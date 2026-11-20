@@ -3830,6 +3830,88 @@ async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
   }
 }
 
+/**
+ * 车主未同意补充报价：随单的补充施工一并撤掉，这张单留痕作废。
+ * 只有原施工还没做完时才把施工恢复成进行中；交车过程中追加的被拒后回到交车，不重开施工。
+ */
+function applyAddonQuoteReject(nodes = [], options = {}) {
+  const quoteId = String((options && options.quoteId) || '')
+  const reason = String((options && options.reason) || '')
+  const list = sortFlowNodes(Array.isArray(nodes) ? nodes : [])
+  const quoteIdx = list.findIndex((n) => n && n.id === quoteId)
+  if (quoteIdx < 0) return { error: '未找到该增项', status: 404, nodes: list }
+  const quote = list[quoteIdx]
+  const doc = quote.document || {}
+  const removeIds = new Set()
+  const collectDescendants = (parentId) => {
+    list.forEach((n) => {
+      if (!n || !n.id || n.id === quote.id) return
+      if (String(n.parentNodeId || '') === parentId && !removeIds.has(n.id)) {
+        removeIds.add(n.id)
+        collectDescendants(n.id)
+      }
+    })
+  }
+  collectDescendants(quote.id)
+  for (let k = quoteIdx + 1; k < list.length; k += 1) {
+    const n = list[k]
+    if (!n || String(n.insertedReason || '') !== 'addon') break
+    if (n.kind === 'work') removeIds.add(n.id)
+    else break
+  }
+  const reopenWork = !workStageFinished(list)
+  let work = null
+  if (reopenWork) {
+    const workId = String(quote.parentNodeId || '').trim()
+    work = workId ? list.find((n) => n && n.id === workId) : null
+    if (!work || work.kind !== 'work') {
+      for (let k = quoteIdx - 1; k >= 0; k -= 1) {
+        if (list[k] && list[k].kind === 'work') {
+          work = list[k]
+          break
+        }
+      }
+    }
+    if (!work) return { error: '未找到可恢复的施工步骤', status: 400, nodes: list }
+  }
+  const nextNodes = list
+    .filter((n) => n && !removeIds.has(n.id))
+    .map((n) => {
+      if (n.id === quote.id) {
+        return {
+          ...n,
+          status: 'completed',
+          document: {
+            ...doc,
+            status: 'cancelled',
+            cancelReason: reason,
+            cancelledBy: 'owner',
+            cancelledAt: new Date().toISOString(),
+            cancelledFromStatus: 'pending_confirm',
+            statusLabel: '车主未同意',
+          },
+        }
+      }
+      if (work && n.id === work.id) return { ...n, status: 'in_progress' }
+      return n
+    })
+  if (!reopenWork) {
+    return { nodes: renumberSortOrders(sortFlowNodes(nextNodes)), reopenedWork: false }
+  }
+  const ordered = sortFlowNodes(nextNodes)
+  const q = ordered.find((n) => n.id === quote.id)
+  const w = ordered.find((n) => n.id === work.id)
+  const beforeWork = ordered.filter(
+    (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) < Number(w.sortOrder),
+  )
+  const afterWork = ordered.filter(
+    (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) >= Number(w.sortOrder),
+  )
+  const rebuilt = beforeWork.concat([q, w], afterWork)
+  renumberSortOrders(rebuilt)
+  return { nodes: rebuilt, reopenedWork: true }
+}
+
 /** 车主不同意：增项等同取消本项并记车主拒绝；首次方案与完工退回门店修改 */
 async function ownerRejectFlowDocument(albumId, userId, nodeId, payload = {}) {
   const { loadAlbum, mapNodesForView } = require('./service-album.service')
@@ -3882,84 +3964,15 @@ async function ownerRejectFlowDocument(albumId, userId, nodeId, payload = {}) {
 
   if (isAddon) {
     await writeFlowPackage(albumId, (pkg) => {
-      const nodes = sortFlowNodes(Array.isArray(pkg.flowNodes) ? pkg.flowNodes : [])
-      const quoteIdx = nodes.findIndex((n) => n && n.id === id)
-      if (quoteIdx < 0) {
-        const err = new Error('未找到该增项')
-        err.status = 404
+      const result = applyAddonQuoteReject(pkg.flowNodes, { quoteId: id, reason })
+      if (result.error) {
+        const err = new Error(result.error)
+        err.status = result.status
         throw err
       }
-      const quote = nodes[quoteIdx]
-      const doc = quote.document || {}
-      const removeIds = new Set()
-      const collectDescendants = (parentId) => {
-        nodes.forEach((n) => {
-          if (!n || !n.id || n.id === quote.id) return
-          if (String(n.parentNodeId || '') === parentId && !removeIds.has(n.id)) {
-            removeIds.add(n.id)
-            collectDescendants(n.id)
-          }
-        })
-      }
-      collectDescendants(quote.id)
-      for (let i = quoteIdx + 1; i < nodes.length; i += 1) {
-        const n = nodes[i]
-        if (!n || String(n.insertedReason || '') !== 'addon') break
-        if (n.kind === 'work') {
-          removeIds.add(n.id)
-        } else {
-          break
-        }
-      }
-      const workId = String(quote.parentNodeId || '').trim()
-      let work = workId ? nodes.find((n) => n && n.id === workId) : null
-      if (!work || work.kind !== 'work') {
-        for (let i = quoteIdx - 1; i >= 0; i -= 1) {
-          if (nodes[i] && nodes[i].kind === 'work') {
-            work = nodes[i]
-            break
-          }
-        }
-      }
-      if (!work) {
-        const err = new Error('未找到可恢复的施工步骤')
-        err.status = 400
-        throw err
-      }
-      const nextNodes = nodes
-        .filter((n) => n && !removeIds.has(n.id))
-        .map((n) => {
-          if (n.id === quote.id) {
-            return {
-              ...n,
-              status: 'completed',
-              document: {
-                ...doc,
-                status: 'cancelled',
-                cancelReason: reason,
-                cancelledBy: 'owner',
-                cancelledAt: new Date().toISOString(),
-                cancelledFromStatus: 'pending_confirm',
-                statusLabel: '车主未同意',
-              },
-            }
-          }
-          if (n.id === work.id) return { ...n, status: 'in_progress' }
-          return n
-        })
-      const ordered = sortFlowNodes(nextNodes)
-      const q = ordered.find((n) => n.id === quote.id)
-      const w = ordered.find((n) => n.id === work.id)
-      const beforeWork = ordered.filter(
-        (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) < Number(w.sortOrder),
-      )
-      const afterWork = ordered.filter(
-        (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) >= Number(w.sortOrder),
-      )
-      const rebuilt = beforeWork.concat([q, w], afterWork)
-      renumberSortOrders(rebuilt)
-      return { ...pkg, flowVersion: FLOW_VERSION, flowNodes: rebuilt }
+      return { ...pkg, flowVersion: FLOW_VERSION, flowNodes: result.nodes }
     })
+
   } else {
     await writeFlowPackage(albumId, (pkg) => {
       const nodes = sortFlowNodes(Array.isArray(pkg.flowNodes) ? pkg.flowNodes : [])
@@ -4073,6 +4086,7 @@ module.exports = {
   ownerConfirmFlowDocument,
   mergeConfirmPayload,
   ownerRejectFlowDocument,
+  applyAddonQuoteReject,
   insertAddonPlan,
   cancelAddonPlan,
   reopenWorkForRework,
