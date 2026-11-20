@@ -28,24 +28,38 @@
             <text class="album-engage__section-title text-h3">我的评价</text>
             <text wx:if="{{existingCreatedAt}}" class="album-engage__card-meta text-caption">{{existingCreatedAt}}</text>
           </view>
-          <view wx:if="{{existingRatingRows.length}}" class="album-engage__rating">
-            <view wx:for="{{existingRatingRows}}" wx:key="key" class="album-engage__rating-row">
-              <text class="album-engage__rating-label text-caption">{{item.label}}</text>
-              <view class="album-engage__rating-stars">
-                <image
-                  wx:for="{{item.stars}}"
-                  wx:for-item="star"
-                  wx:key="key"
-                  class="album-engage__rating-star"
-                  src="{{star.active ? '/assets/mch/star-warning.png' : '/assets/mch/star-faint.png'}}"
-                  mode="aspectFit"
-                />
+          <view wx:if="{{existingRatingGroups.length}}" class="album-engage__rating">
+            <view wx:for="{{existingRatingGroups}}" wx:key="key" wx:for-item="group" class="album-engage__rating-group">
+              <text class="album-engage__rating-group-title text-caption">{{group.title}}</text>
+              <view wx:for="{{group.rows}}" wx:key="key" class="album-engage__rating-row">
+                <text class="album-engage__rating-label text-caption">{{item.label}}</text>
+                <view class="album-engage__rating-stars">
+                  <image
+                    wx:for="{{item.stars}}"
+                    wx:for-item="star"
+                    wx:key="key"
+                    class="album-engage__rating-star"
+                    src="{{star.active ? '/assets/mch/star-warning.png' : '/assets/mch/star-faint.png'}}"
+                    mode="aspectFit"
+                  />
+                </view>
+                <text class="album-engage__rating-num text-caption">{{item.scoreText}}</text>
               </view>
-              <text class="album-engage__rating-num text-caption">{{item.scoreText}}</text>
             </view>
           </view>
           <text wx:if="{{existingContent}}" class="album-engage__review-text text-body">{{existingContent}}</text>
           <text wx:else class="album-engage__review-text album-engage__review-text--muted text-caption">仅评分，未填写文字评价</text>
+          <view wx:if="{{existingImages.length}}" class="album-engage__images">
+            <image
+              wx:for="{{existingImages}}"
+              wx:key="*this"
+              class="album-engage__image"
+              src="{{item}}"
+              mode="aspectFill"
+              data-index="{{index}}"
+              bindtap="onPreviewReviewImage"
+            />
+          </view>
           <view wx:if="{{existingTags.length}}" class="album-engage__tags">
             <ui-tag wx:for="{{existingTags}}" wx:key="*this" variant="info" text="{{item}}" />
           </view>
@@ -65,6 +79,18 @@
             <text wx:if="{{followUpAt}}" class="album-engage__card-meta text-caption">{{followUpAt}}</text>
           </view>
           <text wx:if="{{followUpContent}}" class="album-engage__review-text text-body">{{followUpContent}}</text>
+          <view wx:if="{{followUpImages.length}}" class="album-engage__images">
+            <image
+              wx:for="{{followUpImages}}"
+              wx:key="*this"
+              class="album-engage__image"
+              src="{{item}}"
+              mode="aspectFill"
+              data-source="followUp"
+              data-index="{{index}}"
+              bindtap="onPreviewReviewImage"
+            />
+          </view>
         </ui-card>
 
         <ui-card wx:if="{{canFollowUp}}" shadow="{{true}}" padding="{{true}}">

@@ -3,6 +3,7 @@ const {
   REVIEW_STATUS_LABEL,
   REVIEW_STATUS_VARIANT,
 } = require('../constants/review-status')
+const { resolveMediaUrl } = require('./desensitize-url')
 
 function formatReviewDate(iso) {
   if (!iso) return ''
@@ -73,6 +74,19 @@ function stripTagOnlyReviewContent(content, tags = []) {
   return remaining ? text : ''
 }
 
+/** 评价配图（主评/追评）展示用：归一为可直接渲染的 URL 数组 */
+function buildReviewImageList(images) {
+  return (Array.isArray(images) ? images : [])
+    .map((item) => {
+      if (typeof item === 'string') return resolveMediaUrl(item.trim())
+      if (item && typeof item === 'object') {
+        return resolveMediaUrl(String(item.raw || item.url || '').trim())
+      }
+      return ''
+    })
+    .filter(Boolean)
+}
+
 function buildReviewCardModel(review) {
   if (!review) return null
   const status = review.status || REVIEW_STATUS.REVIEW_APPROVED
@@ -104,6 +118,7 @@ module.exports = {
   buildDisplayNickname,
   normalizeReviewTags,
   stripTagOnlyReviewContent,
+  buildReviewImageList,
   buildReviewCardModel,
   buildReviewCardList,
 }

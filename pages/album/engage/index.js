@@ -37,25 +37,28 @@ const {
   runGateUserAction,
 } = require('../../../utils/album-gate-actions')
 const { formatUpdatedAtDisplay } = require('../../../utils/album-summary')
-const { stripTagOnlyReviewContent, normalizeReviewTags } = require('../../../utils/review-display')
+const { stripTagOnlyReviewContent, normalizeReviewTags, buildReviewImageList } = require('../../../utils/review-display')
 
 function buildStarList(score) {
   const filled = Math.max(0, Math.min(5, Math.round(Number(score) || 0)))
   return [1, 2, 3, 4, 5].map((index) => ({ key: index, active: index <= filled }))
 }
 
-function buildRatingRows(review) {
-  if (!review) return []
-  return [
-    { key: 'repair', label: '维修服务', score: Number(review.repairScore) || 0 },
-    { key: 'album', label: '相册记录', score: Number(review.albumScore) || 0 },
-  ]
-    .filter((row) => row.score > 0)
-    .map((row) => ({
-      ...row,
-      stars: buildStarList(row.score),
-      scoreText: row.score.toFixed(1),
-    }))
+/** 查看态与填写态用同一组细项，避免提交四维、回来看只剩两域分 */
+function buildRatingGroups(review) {
+  const scores = (review && review.scores) || {}
+  return ALBUM_REVIEW_GROUPS.map((group) => ({
+    key: group.key,
+    title: group.title,
+    rows: group.dimensions
+      .map((dim) => ({ key: dim.key, label: dim.label, score: Number(scores[dim.key]) || 0 }))
+      .filter((row) => row.score > 0)
+      .map((row) => ({
+        ...row,
+        stars: buildStarList(row.score),
+        scoreText: row.score.toFixed(1),
+      })),
+  })).filter((group) => group.rows.length)
 }
 
 const authShareHandlers = createAlbumAuthShareHandlers({
@@ -73,15 +76,17 @@ Page({
     eligible: false,
     ineligibleReason: '',
     hasReview: false,
-    existingRatingRows: [],
+    existingRatingGroups: [],
     existingCreatedAt: '',
     existingContent: '',
     existingTags: [],
+    existingImages: [],
     merchantReply: '',
     merchantReplyAt: '',
     hasFollowUp: false,
     canFollowUp: false,
     followUpContent: '',
+    followUpImages: [],
     followUpAt: '',
     followUpDraft: '',
     followUpDraftLength: 0,
@@ -163,9 +168,10 @@ Page({
         eligible: Boolean(reviewCtx.eligible),
         ineligibleReason: reviewCtx.ineligibleReason || '',
         hasReview,
-        existingRatingRows: buildRatingRows(review),
+        existingRatingGroups: buildRatingGroups(review),
         existingCreatedAt: review ? formatUpdatedAtDisplay(review.createdAt) : '',
         existingTags: reviewTags,
+        existingImages: review ? buildReviewImageList(review.images) : [],
         existingContent: review
           ? stripTagOnlyReviewContent(review.content || '', reviewTags)
           : '',
@@ -174,6 +180,7 @@ Page({
         hasFollowUp: Boolean(review && review.hasFollowUp),
         canFollowUp: Boolean(review && review.canFollowUp),
         followUpContent: review ? review.followUpContent || '' : '',
+        followUpImages: review ? buildReviewImageList(review.followUpImages) : [],
         followUpAt: review ? formatUpdatedAtDisplay(review.followUpAt) : '',
         followUpDraft: '',
         followUpDraftLength: 0,
@@ -309,6 +316,15 @@ Page({
 
   onImagesChange(e) {
     this.setData({ 'form.images': e.detail.images || [] })
+  },
+
+  onPreviewReviewImage(e) {
+    const dataset = e.currentTarget.dataset || {}
+    const urls =
+      dataset.source === 'followUp' ? this.data.followUpImages : this.data.existingImages
+    if (!urls.length) return
+    const index = Number(dataset.index) || 0
+    wx.previewImage({ current: urls[index] || urls[0], urls })
   },
 
   onFollowUpInput(e) {

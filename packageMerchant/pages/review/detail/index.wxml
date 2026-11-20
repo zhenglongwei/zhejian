@@ -89,6 +89,17 @@
         <text class="merchant-review-detail__section text-h3">车主评价</text>
         <text wx:if="{{review.content}}" class="text-body">{{review.content}}</text>
         <text wx:else class="merchant-review-detail__empty text-body text-secondary">车主未填写文字评价</text>
+        <view wx:if="{{review.images.length}}" class="merchant-review-detail__images">
+          <image
+            wx:for="{{review.images}}"
+            wx:key="*this"
+            class="merchant-review-detail__image"
+            src="{{item}}"
+            mode="aspectFill"
+            data-index="{{index}}"
+            bindtap="onPreviewReviewImage"
+          />
+        </view>
         <view wx:if="{{review.tags.length}}" class="merchant-review-detail__tag-row">
           <ui-tag
             wx:for="{{review.tags}}"
@@ -102,6 +113,18 @@
       <ui-card wx:if="{{review.hasFollowUp}}" shadow="{{true}}" padding="{{true}}">
         <text class="merchant-review-detail__section text-h3">车主追评</text>
         <text wx:if="{{review.followUpContent}}" class="text-body">{{review.followUpContent}}</text>
+        <view wx:if="{{review.followUpImages.length}}" class="merchant-review-detail__images">
+          <image
+            wx:for="{{review.followUpImages}}"
+            wx:key="*this"
+            class="merchant-review-detail__image"
+            src="{{item}}"
+            mode="aspectFill"
+            data-source="followUp"
+            data-index="{{index}}"
+            bindtap="onPreviewReviewImage"
+          />
+        </view>
         <text wx:if="{{review.followUpAtText || review.followUpAt}}" class="text-caption text-secondary">追评于 {{review.followUpAtText || review.followUpAt}}</text>
       </ui-card>
 

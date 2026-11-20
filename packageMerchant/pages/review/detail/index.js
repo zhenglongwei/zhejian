@@ -9,7 +9,7 @@ const {
 const { REVIEW_DIMENSIONS } = require('../../../../constants/review-dimensions')
 const { ALL_REVIEW_DIMENSIONS } = require('../../../../constants/album-review-dimensions')
 const { formatUpdatedAtDisplay } = require('../../../../utils/album-summary')
-const { stripTagOnlyReviewContent } = require('../../../../utils/review-display')
+const { stripTagOnlyReviewContent, buildReviewImageList } = require('../../../../utils/review-display')
 
 function buildScoreRows(scores = {}) {
   const dims = scores.repairAttitude != null ? ALL_REVIEW_DIMENSIONS : REVIEW_DIMENSIONS
@@ -28,6 +28,8 @@ function decorateReview(review) {
   return {
     ...review,
     content: stripTagOnlyReviewContent(review.content || '', review.tags),
+    images: buildReviewImageList(review.images),
+    followUpImages: buildReviewImageList(review.followUpImages),
     createdAtText: formatUpdatedAtDisplay(review.createdAt),
     merchantReplyAtText: formatUpdatedAtDisplay(review.merchantReplyAt),
     followUpAtText: formatUpdatedAtDisplay(review.followUpAt),
@@ -105,6 +107,16 @@ Page({
   onReplyInput(e) {
     const value = e.detail.value || ''
     this.setData({ replyDraft: value, replyLength: value.length })
+  },
+
+  onPreviewReviewImage(e) {
+    const dataset = e.currentTarget.dataset || {}
+    const review = this.data.review || {}
+    const urls =
+      dataset.source === 'followUp' ? review.followUpImages || [] : review.images || []
+    if (!urls.length) return
+    const index = Number(dataset.index) || 0
+    wx.previewImage({ current: urls[index] || urls[0], urls })
   },
 
   async onSubmitReply() {
