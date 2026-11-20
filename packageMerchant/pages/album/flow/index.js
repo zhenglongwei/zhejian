@@ -3203,6 +3203,7 @@ Page({
     const sending = String(this._previewAcceptAction || '')
     this.setData({
       recordPreview: {
+        reportTitle: title,
         doc: preview.doc,
         quoteLines: preview.quoteLines || [],
         locked: !sending,
@@ -3228,6 +3229,13 @@ Page({
   },
 
   onCloseRecordPreview() {
+    const current = this.data.recordPreview
+    const base = this._recordPreviewBase
+    this._recordPreviewBase = null
+    if (current && current.backTitle && base) {
+      this.setData({ recordPreview: base })
+      return
+    }
     this._previewAcceptAction = ''
     this.setData({ recordPreview: null })
   },
@@ -3587,6 +3595,13 @@ Page({
   },
 
   onCloseDone() {
+    const current = this.data.doneView
+    const base = this._doneViewBase
+    this._doneViewBase = null
+    if (current && current.backTitle && base) {
+      this.setData({ doneView: base })
+      return
+    }
     this.setData({ doneView: null })
   },
 
@@ -3663,6 +3678,7 @@ Page({
     this.setData({
       docBrief: null,
       recordPreview: {
+        reportTitle: brief.title || '完整报告',
         doc: brief.sheetDoc,
         quoteLines: brief.quoteLines || [],
         locked: true,
@@ -3751,22 +3767,50 @@ Page({
     })
   },
 
-  /** 交车凭证里的相关报告入口：用只读层直接打开目标报告 */
+  /** 交车凭证里的相关报告入口：在当前那一层预览里打开目标报告，返回时回到交车凭证 */
   onDocLink(e) {
     const detail = (e && e.detail) || {}
     const nodeId = String(detail.nodeId || '').trim()
     const title = String(detail.title || '').trim()
     if (!nodeId || !title) return
-    const preview = this.reportPreviewFor(title, { issuedOnly: true, nodeId })
-    if (!preview || !preview.doc) {
+    const preview = this.reportPreviewFor(title, { nodeId })
+    if (!preview || !preview.doc || !preview.hasBody) {
       wx.showToast({ title: '该报告暂不可查看', icon: 'none' })
       return
     }
+    const doc = preview.doc
+    const quoteLines = Array.isArray(preview.quoteLines) ? preview.quoteLines : []
+    const linkTitle = doc.title || title
+    const previewing = this.data.recordPreview
+    if (previewing) {
+      this._recordPreviewBase = previewing
+      this.setData({
+        recordPreview: {
+          ...previewing,
+          title: linkTitle,
+          backTitle: previewing.reportTitle,
+          doc,
+          quoteLines,
+        },
+      })
+      return
+    }
+    const done = this.data.doneView
+    if (done) {
+      this._doneViewBase = done
+      this.setData({
+        doneView: { mode: 'doc', title: linkTitle, backTitle: done.title, sheetDoc: doc },
+      })
+      return
+    }
+    // 摘要卡（z-index 80）盖住回看层（z-index 30），只能由预览层承接，关掉即回到摘要卡
     this.setData({
-      doneView: {
-        mode: 'doc',
-        title: preview.doc.title || title,
-        sheetDoc: preview.doc,
+      recordPreview: {
+        reportTitle: linkTitle,
+        doc,
+        quoteLines,
+        locked: true,
+        acceptLabel: '',
       },
     })
   },

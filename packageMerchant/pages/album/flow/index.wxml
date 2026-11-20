@@ -1915,7 +1915,7 @@
         <view class="rec-preview__row" style="padding-right: {{capsulePad}}px;">
           <image class="ov-back" src="/assets/mch/chevron-left-ink.png" mode="aspectFit" catchtap="onCloseRecordPreview" />
           <view class="ov-nav__text">
-            <text class="ov-work__title">预览报告</text>
+            <text class="ov-work__title">{{recordPreview.title || '预览报告'}}</text>
           </view>
         </view>
       </view>
@@ -1929,7 +1929,10 @@
         />
       </scroll-view>
       <view class="st-bar">
-        <block wx:if="{{recordPreview.locked}}">
+        <block wx:if="{{recordPreview.backTitle}}">
+          <view class="st-bar__btn st-bar__btn--go" catchtap="onCloseRecordPreview">返回{{recordPreview.backTitle}}</view>
+        </block>
+        <block wx:elif="{{recordPreview.locked}}">
           <view class="st-bar__btn st-bar__btn--go" catchtap="onCloseRecordPreview">关闭</view>
         </block>
         <block wx:else>

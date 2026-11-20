@@ -132,3 +132,98 @@ test('施工预览按 nodeId 区分首次、补充与返工施工', () => {
   assert.equal(page.data.docBrief.lines[0].name, '补充施工项目')
   assert.equal(page.data.docBrief.sheetDoc.items[0].name, '补充施工项目')
 })
+
+test('交车凭证的相关报告入口在同一层打开，返回时回到交车凭证', () => {
+  const nodes = [
+    { id: 'i0', kind: 'intake', sortOrder: 1, content: { chiefComplaint: '刹车异响' } },
+    {
+      id: 'r0',
+      kind: 'inspection_report',
+      sortOrder: 2,
+      content: { findings: [{ partName: '刹车片', caption: '磨损到 limit' }] },
+      document: { status: 'confirmed' },
+    },
+    {
+      id: 'q0',
+      kind: 'quote_confirm',
+      sortOrder: 3,
+      content: { lines: [{ name: '更换刹车片', amount: 480 }] },
+      document: { status: 'confirmed' },
+    },
+    { id: 'w0', kind: 'work', sortOrder: 4, content: { findings: [{ partName: '刹车片' }] } },
+    { id: 'd0', kind: 'delivery_photos', sortOrder: 5, status: 'completed', content: {} },
+    { id: 'f0', kind: 'repair_report', sortOrder: 6, content: { warrantyPeriod: '1 年' } },
+  ]
+  const page = context(nodes, nodes[5])
+  const finish = page.reportPreviewFor('交车报告', { issuedOnly: true, nodeId: 'f0' })
+  assert.equal(finish.hasBody, true)
+  assert.deepEqual(
+    finish.doc.reportLinks.map((row) => row.title),
+    ['接车报告', '检测报告', '报价单', '维修工单'],
+  )
+
+  page.setData({
+    recordPreview: { reportTitle: '交车报告', doc: finish.doc, quoteLines: [], locked: true, acceptLabel: '' },
+  })
+  page.onDocLink({ detail: { nodeId: 'q0', kind: 'quote_confirm', title: '报价单' } })
+  assert.equal(page.data.recordPreview.doc.title, '报价单')
+  assert.equal(page.data.recordPreview.doc.lines[0].name, '更换刹车片')
+  assert.equal(page.data.recordPreview.backTitle, '交车报告')
+
+  page.onCloseRecordPreview()
+  assert.equal(page.data.recordPreview.doc.title, '交车报告')
+  assert.equal(page.data.recordPreview.backTitle, undefined)
+  assert.equal(page.data.recordPreview.locked, true)
+
+  page.onCloseRecordPreview()
+  assert.equal(page.data.recordPreview, null)
+})
+
+test('回看层的相关报告入口留在本层打开，返回时回到交车报告回看', () => {
+  const nodes = [
+    {
+      id: 'q0',
+      kind: 'quote_confirm',
+      sortOrder: 1,
+      content: { lines: [{ name: '首次报价项目', amount: 400 }] },
+      document: { status: 'confirmed' },
+    },
+    { id: 'f0', kind: 'repair_report', sortOrder: 2, content: { warrantyPeriod: '1 年' } },
+  ]
+  const page = context(nodes, nodes[1])
+  page.setData({ doneView: { mode: 'doc', title: '交车报告', sheetDoc: { title: '交车报告' } } })
+  page.onDocLink({ detail: { nodeId: 'q0', kind: 'quote_confirm', title: '报价单' } })
+  assert.equal(page.data.doneView.title, '报价单')
+  assert.equal(page.data.doneView.sheetDoc.lines[0].name, '首次报价项目')
+  assert.equal(page.data.doneView.backTitle, '交车报告')
+
+  page.onCloseDone()
+  assert.equal(page.data.doneView.title, '交车报告')
+  assert.equal(page.data.doneView.backTitle, undefined)
+
+  page.onCloseDone()
+  assert.equal(page.data.doneView, null)
+})
+
+test('摘要卡的相关报告入口开完整预览，关掉后回到摘要卡', () => {
+  const nodes = [
+    {
+      id: 'q0',
+      kind: 'quote_confirm',
+      sortOrder: 1,
+      content: { lines: [{ name: '首次报价项目', amount: 400 }] },
+      document: { status: 'confirmed' },
+    },
+    { id: 'f0', kind: 'repair_report', sortOrder: 2, content: { warrantyPeriod: '1 年' } },
+  ]
+  const page = context(nodes, nodes[1])
+  page.setData({ docBrief: { title: '交车报告', sheetDoc: { title: '交车报告' } } })
+  page.onDocLink({ detail: { nodeId: 'q0', kind: 'quote_confirm', title: '报价单' } })
+  assert.equal(page.data.docBrief.title, '交车报告')
+  assert.equal(page.data.recordPreview.doc.title, '报价单')
+  assert.equal(page.data.recordPreview.locked, true)
+
+  page.onCloseRecordPreview()
+  assert.equal(page.data.recordPreview, null)
+  assert.equal(page.data.docBrief.title, '交车报告')
+})

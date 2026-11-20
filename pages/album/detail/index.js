@@ -1132,19 +1132,28 @@ Page({
   },
 
   onCloseOwnerDoc() {
+    const current = this.data.openDoc
+    const base = this._openDocBase
+    this._openDocBase = null
+    if (current && current.backTitle && base) {
+      this.setData({ openDoc: base })
+      return
+    }
     this.setData({ openDoc: null })
   },
 
-  /** 交车凭证里的相关报告入口：直接覆盖当前报告层打开目标报告 */
+  /** 交车凭证里的相关报告入口：在同一层打开目标报告，返回时回到交车凭证 */
   onOpenOwnerDocLink(e) {
     const nodeId = String((e && e.detail && e.detail.nodeId) || '').trim()
     if (!nodeId) return
+    const current = this.data.openDoc || {}
     const doc = (this.data.ownerFlowDocs || []).find((row) => row && row.id === nodeId)
     if (!doc || doc.locked) {
       wx.showToast({ title: '该报告暂不可查看', icon: 'none' })
       return
     }
-    this.setData({ openDoc: doc })
+    this._openDocBase = current
+    this.setData({ openDoc: { ...doc, backTitle: current.title || '' } })
   },
 
   onOwnerBoardConfirm() {
