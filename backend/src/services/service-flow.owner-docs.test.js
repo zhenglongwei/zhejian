@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const {
   buildOwnerFlowView,
   healFinishReportPackage,
+  mapFlowNodeForView,
   mergeConfirmPayload,
 } = require('./service-flow.service')
 const {
@@ -444,3 +445,50 @@ test('信封模式下车主确认：方案在节点 content，确认校验能读
   assert.deepEqual(collectQuoteConfirmGaps(mergedWithBlank), [])
 })
 
+
+test('首次报价被车主拒绝后改价：退回草稿不得再把第一版快照当「车主看到的那一版」', () => {
+  // 真实序列：首报冻结 → 车主拒绝（节点退回 draft、快照留在库里）→ 店员改价自动存草稿
+  const nodes = [
+    {
+      id: 'quote_1',
+      kind: 'quote_confirm',
+      title: '方案确认',
+      sortOrder: 4,
+      status: 'in_progress',
+      content: { lines: [{ name: '划痕修复', amount: 300 }, { name: '四轮定位', amount: 150 }] },
+      document: {
+        docType: 'quote_confirm',
+        status: 'draft',
+        statusLabel: '车主未同意',
+        ownerRejectReason: '太贵了',
+        ownerRejectedAt: '2026-11-20T14:56:10.986Z',
+        renderDoc: {
+          family: 'quote',
+          revision: 0,
+          frozenAt: '2026-11-20T14:55:23.702Z',
+          doc: { rows: [], lines: [{ name: '划痕修复', amount: 300 }] },
+          quoteLines: [{ name: '划痕修复', amount: 300 }],
+          hasBody: true,
+        },
+      },
+    },
+  ]
+  const mapped = mapFlowNodeForView(nodes[0], [], null)
+  assert.equal(mapped.renderDoc, null)
+
+  const view = buildOwnerFlowView(albumWithFlow(nodes), [])
+  const card = (view.docs || []).find((d) => d && d.id === 'quote_1')
+  assert.equal(card.statusLabel, '待进行')
+  assert.equal((card.lines || []).length, 0)
+
+  // 认的是「车主不同意」标记，不是历史遗留的 draft 状态：标记清掉后快照重新生效
+  const acked = mapFlowNodeForView(
+    {
+      ...nodes[0],
+      document: { ...nodes[0].document, ownerRejectReason: '', ownerRejectedAt: '' },
+    },
+    [],
+    null,
+  )
+  assert.equal(acked.renderDoc, nodes[0].document.renderDoc)
+})

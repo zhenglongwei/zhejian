@@ -116,7 +116,16 @@ function finishReportStatusSent(doc) {
 function renderDocOf(node) {
   const doc = (node && node.document) || {}
   const snap = doc.renderDoc
-  return snap && snap.doc && typeof snap.doc === 'object' ? snap : null
+  if (!snap || !snap.doc || typeof snap.doc !== 'object') return null
+  // 车主已明确不同意：那一版随之作废，单据一律由节点当前内容现生成。
+  // 商家再次发送（pending_confirm）会清掉这两个标记，届时重新冻结新的一版。
+  if (
+    String(doc.ownerRejectReason || '').trim() ||
+    String(doc.ownerRejectedAt || '').trim()
+  ) {
+    return null
+  }
+  return snap
 }
 
 /**
