@@ -1,7 +1,7 @@
 const { publicReviewerLabel } = require('../utils/public-reviewer-label')
 const { prisma } = require('../lib/prisma')
 const { newId, toIso } = require('../lib/ids')
-const { assertPersistentImageUrl } = require('../lib/media-storage')
+const { resolveClientReadableMediaUrls } = require('../lib/media-storage')
 const { isServiceAlbumRepairDone } = require('../constants/v2')
 const {
   REPAIR_REVIEW_KEYS,
@@ -10,13 +10,13 @@ const {
   ALBUM_REVIEW_STATUS,
   MAX_REVIEW_CONTENT,
   MAX_REVIEW_TAGS,
-  MAX_REVIEW_IMAGES,
   MAX_MERCHANT_REPLY,
   ALBUM_REVIEW_CONSENT_TEXT,
   ALBUM_REVIEW_PUBLIC_CONSENT_TEXT,
 } = require('../constants/album-review')
 const { getUserServiceAlbum } = require('./service-album.service')
 const {
+  sanitizeStoredReviewImages,
   parseRawReviewImages,
   getPublicReviewImages,
   getPublicFollowUpImages,
@@ -46,11 +46,6 @@ function calcOverallScore(scores = {}) {
   if (!repair) return album
   if (!album) return repair
   return Math.round(((repair + album) / 2) * 10) / 10
-}
-
-function sanitizeReviewImages(images) {
-  if (!Array.isArray(images)) return []
-  return images.slice(0, MAX_REVIEW_IMAGES).map((url) => assertPersistentImageUrl(url)).filter(Boolean)
 }
 
 function sanitizeTags(tags) {
@@ -134,8 +129,10 @@ function assertReviewScores(scores) {
 function mapReviewRow(row, extras = {}) {
   if (!row) return null
   const tags = normalizeReviewTags(row.tagsJson)
-  const images = parseRawReviewImages(row.imagesJson)
-  const followUpImages = parseRawReviewImages(row.followUpImagesJson)
+  const images = resolveClientReadableMediaUrls(parseRawReviewImages(row.imagesJson))
+  const followUpImages = resolveClientReadableMediaUrls(
+    parseRawReviewImages(row.followUpImagesJson),
+  )
   const scores =
     row.scoresJson && typeof row.scoresJson === 'object' ? row.scoresJson : {}
   const repairScore = row.repairScore || calcRepairScore(scores)
@@ -324,7 +321,7 @@ async function submitServiceAlbumReview(albumId, userId, payload = {}) {
 
   const repairScore = calcRepairScore(scores)
   const albumScore = calcAlbumScore(scores)
-  const sanitizedImages = sanitizeReviewImages(payload.images)
+  const sanitizedImages = sanitizeStoredReviewImages(payload.images)
 
   const row = await prisma.serviceAlbumReview.create({
     data: {
@@ -403,7 +400,7 @@ async function submitServiceAlbumReviewFollowUp(albumId, userId, payload = {}) {
     err.status = 400
     throw err
   }
-  const sanitizedImages = sanitizeReviewImages(payload.images || payload.followUpImages)
+  const sanitizedImages = sanitizeStoredReviewImages(payload.images || payload.followUpImages)
   if (!content && !sanitizedImages.length) {
     const err = new Error('请填写追评内容或上传配图')
     err.status = 400
@@ -666,6 +663,7 @@ module.exports = {
   replyMerchantAlbumReview,
   getAlbumReviewBrief,
   inviteAlbumReview,
+  mapReviewRow,
   mapPublicReviewRow,
   calcRepairScore,
   calcAlbumScore,
