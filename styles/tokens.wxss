@@ -698,6 +698,12 @@ page {
   color: var(--color-text-tertiary);
 }
 
+/* 必填红星：选填不加任何标记，缺省即可选 */
+.form-req {
+  margin-left: var(--space-xs);
+  color: var(--color-danger);
+}
+
 /**
  * 列表 Cell
  */

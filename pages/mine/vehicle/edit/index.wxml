@@ -20,7 +20,7 @@
     <view class="page-content vehicle-edit__body">
       <ui-card shadow="{{true}}" padding="{{true}}">
         <view class="vehicle-edit__field">
-          <text class="merchant-form__label">品牌</text>
+          <text class="merchant-form__label">品牌<text class="form-req">*</text></text>
           <input
             class="merchant-form__input input"
             placeholder="如宝马"
@@ -30,7 +30,7 @@
           />
         </view>
         <view class="vehicle-edit__field">
-          <text class="merchant-form__label">车型</text>
+          <text class="merchant-form__label">车型<text class="form-req">*</text></text>
           <input
             class="merchant-form__input input"
             placeholder="如 3 系"
@@ -40,7 +40,7 @@
           />
         </view>
         <view class="vehicle-edit__field">
-          <text class="merchant-form__label">年款（选填）</text>
+          <text class="merchant-form__label">年款</text>
           <input
             class="merchant-form__input input"
             placeholder="如 2020"
@@ -50,7 +50,7 @@
           />
         </view>
         <view class="vehicle-edit__field">
-          <text class="merchant-form__label">车牌（选填）</text>
+          <text class="merchant-form__label">车牌</text>
           <input
             class="merchant-form__input input"
             placeholder="保存后将脱敏展示"

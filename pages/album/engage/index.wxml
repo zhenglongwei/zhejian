@@ -157,7 +157,7 @@
       <block wx:else>
         <block wx:for="{{reviewGroups}}" wx:key="key" wx:for-item="group">
           <ui-card shadow="{{true}}" padding="{{true}}">
-            <text class="album-engage__section-title text-h3">{{group.title}}</text>
+            <text class="album-engage__section-title text-h3">{{group.title}}<text class="form-req">*</text></text>
             <ui-rating-dimensions
               values="{{scores}}"
               dimensions="{{group.dimensions}}"
@@ -181,7 +181,7 @@
         </ui-card>
 
         <ui-card shadow="{{true}}" padding="{{true}}">
-          <text class="album-engage__section-title text-h3">文字评价（选填）</text>
+          <text class="album-engage__section-title text-h3">文字评价</text>
           <textarea
             class="album-engage__textarea text-body"
             placeholder="补充本次体验，最多 300 字"
@@ -194,7 +194,7 @@
         </ui-card>
 
         <ui-card shadow="{{true}}" padding="{{true}}">
-          <text class="album-engage__section-title text-h3">配图（选填）</text>
+          <text class="album-engage__section-title text-h3">配图</text>
           <ui-image-uploader images="{{form.images}}" maxCount="{{3}}" bind:change="onImagesChange" />
           <view class="album-engage__notice">
             <ui-compliance-notice type="reviewImageTip" />

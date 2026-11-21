@@ -35,7 +35,7 @@
     </ui-card>
 
     <ui-card shadow="{{true}}" padding="{{true}}">
-      <text class="album-review-submit__section-title text-h3">文字评价（选填）</text>
+      <text class="album-review-submit__section-title text-h3">文字评价</text>
       <textarea
         class="album-review-submit__textarea text-body"
         placeholder="可补充本次服务与相册记录体验，最多 300 字"
@@ -47,7 +47,7 @@
     </ui-card>
 
     <ui-card shadow="{{true}}" padding="{{true}}">
-      <text class="album-review-submit__section-title text-h3">配图（选填）</text>
+      <text class="album-review-submit__section-title text-h3">配图</text>
       <ui-image-uploader images="{{form.images}}" maxCount="{{3}}" bind:change="onImagesChange" />
       <view class="album-review-submit__notice">
         <ui-compliance-notice type="reviewImageTip" />

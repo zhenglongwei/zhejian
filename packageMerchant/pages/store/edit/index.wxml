@@ -34,7 +34,7 @@
     </view>
 
     <view class="merchant-form__section">
-      <text class="merchant-form__label">门店名称 *</text>
+      <text class="merchant-form__label">门店名称<text class="form-req">*</text></text>
       <text wx:if="{{gapNote.name}}" class="merchant-store-edit__gap">{{gapNote.name}}</text>
       <input class="merchant-form__input" placeholder="对外展示的店名" value="{{form.storeName}}" data-field="storeName" bindinput="onInput" maxlength="40" />
     </view>
@@ -327,7 +327,7 @@
           </view>
         </view>
         <view class="merchant-store-edit__tech-media">
-          <text class="text-caption merchant-store-edit__tech-media-label">资质证明（选填，最多 6 张）</text>
+          <text class="text-caption merchant-store-edit__tech-media-label">资质证明（最多 6 张）</text>
           <view class="merchant-onboard__photo-grid">
             <view
               wx:for="{{item.credentialPhotoUrls}}"

@@ -124,7 +124,7 @@
           <view class="mch-steps">
             <view
               wx:for="{{home.featured.steps}}"
-              wx:key="label"
+              wx:key="key"
               class="mch-step {{item.state === 'done' ? 'is-done' : item.state === 'current' ? 'is-current' : ''}}"
             >
               <view wx:if="{{item.state === 'done'}}" class="mch-step__check" />

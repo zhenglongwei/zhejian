@@ -118,7 +118,7 @@
       <text class="text-caption merchant-onboard__optional-hint">选填；上传执照后可自动识别。用于公开展示经营年限（如「成立于 2016 年 · 经营约 10 年」）。</text>
       <picker mode="date" value="{{form.licenseEstablishedOn || today}}" start="1950-01-01" end="{{today}}" bindchange="onLicenseEstablishedChange">
         <view class="merchant-form__picker {{form.licenseEstablishedOn ? '' : 'merchant-form__picker--placeholder'}}">
-          {{form.licenseEstablishedOn || '选择成立日期（选填）'}}
+          {{form.licenseEstablishedOn || '选择成立日期'}}
         </view>
       </picker>
     </view>
@@ -129,15 +129,15 @@
 
     <text class="merchant-onboard__section-title text-h3">门店信息</text>
     <view class="merchant-form__section">
-      <text class="merchant-form__label">门店名称 *</text>
+      <text class="merchant-form__label">门店名称<text class="form-req">*</text></text>
       <input class="merchant-form__input" placeholder="用户端展示名称" value="{{form.storeName}}" data-field="storeName" bindinput="onInput" />
     </view>
     <view class="merchant-form__section">
-      <text class="merchant-form__label">负责人 *</text>
+      <text class="merchant-form__label">负责人<text class="form-req">*</text></text>
       <input class="merchant-form__input" placeholder="负责人姓名" value="{{form.contactName}}" data-field="contactName" bindinput="onInput" />
     </view>
     <view class="merchant-form__section">
-      <text class="merchant-form__label">负责人手机 *</text>
+      <text class="merchant-form__label">负责人手机<text class="form-req">*</text></text>
       <input class="merchant-form__input" type="number" placeholder="11 位手机号" value="{{form.phone}}" data-field="phone" bindinput="onInput" />
     </view>
     <view class="merchant-form__section">
@@ -221,7 +221,7 @@
     </view>
     <block wx:if="{{form.newEnergyEnabled}}">
       <view class="merchant-form__section">
-        <text class="merchant-form__label">新能源资质照片 *</text>
+        <text class="merchant-form__label">新能源资质照片<text class="form-req">*</text></text>
         <view class="merchant-onboard__photo-slot" bindtap="onPickNewEnergy">
           <image wx:if="{{form.newEnergyPhotoUrl}}" class="merchant-onboard__photo" src="{{form.newEnergyPhotoUrl}}" mode="aspectFill" />
           <text wx:else class="text-caption">点击上传</text>

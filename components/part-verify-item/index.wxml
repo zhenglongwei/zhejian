@@ -42,7 +42,7 @@
   </view>
 
   <view class="part-verify-item__detail-toggle" bindtap="onToggleDetail">
-    <text class="text-caption text-link">{{item.detailOpen ? '收起补充说明' : '补充说明与图片（选填）'}}</text>
+    <text class="text-caption text-link">{{item.detailOpen ? '收起补充说明' : '补充说明与图片'}}</text>
   </view>
 
   <block wx:if="{{item.detailOpen}}">

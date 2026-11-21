@@ -24,7 +24,7 @@
 
       <ui-card shadow="{{true}}" padding="{{true}}">
         <view class="merchant-form__section">
-          <text class="merchant-form__label">维修说明 *</text>
+          <text class="merchant-form__label">维修说明<text class="form-req">*</text></text>
           <textarea
             class="merchant-form__textarea"
             placeholder="简要说明本次维修内容"
@@ -46,7 +46,7 @@
         </view>
 
         <view class="merchant-form__section">
-          <text class="merchant-form__label">价格说明{{needPriceNote ? ' *' : ''}}</text>
+          <text class="merchant-form__label">价格说明<text wx:if="{{needPriceNote}}" class="form-req">*</text></text>
           <textarea
             class="merchant-form__textarea"
             placeholder="{{priceNotePlaceholder}}"

@@ -24,7 +24,7 @@
       </ui-card>
 
       <ui-card shadow="{{true}}" padding="{{true}}">
-        <text class="report-submit__section-title text-h3">举报类型 *</text>
+        <text class="report-submit__section-title text-h3">举报类型<text class="form-req">*</text></text>
         <ui-report-type-picker
           options="{{typeOptions}}"
           value="{{form.reportType}}"
@@ -33,7 +33,7 @@
       </ui-card>
 
       <ui-card shadow="{{true}}" padding="{{true}}">
-        <text class="report-submit__section-title text-h3">问题说明 *</text>
+        <text class="report-submit__section-title text-h3">问题说明<text class="form-req">*</text></text>
         <textarea
           class="report-submit__textarea text-body"
           placeholder="请描述具体问题，10–500 字"
@@ -45,7 +45,7 @@
       </ui-card>
 
       <ui-card shadow="{{true}}" padding="{{true}}">
-        <text class="report-submit__section-title text-h3">截图凭证（选填）</text>
+        <text class="report-submit__section-title text-h3">截图凭证</text>
         <ui-image-uploader
           images="{{form.images}}"
           maxCount="{{3}}"
@@ -57,7 +57,7 @@
       </ui-card>
 
       <ui-card shadow="{{true}}" padding="{{true}}">
-        <text class="report-submit__section-title text-h3">联系手机（选填）</text>
+        <text class="report-submit__section-title text-h3">联系手机</text>
         <input
           class="report-submit__input input"
           type="number"
