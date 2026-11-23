@@ -1177,6 +1177,7 @@ model RepairIssue {
   source         String   @default("detection") // owner_request | detection | work_finding | delivery_finding
   ownerRequest   String   @default("") @map("owner_request") @db.Text
   diagnosis      String   @default("") @db.Text
+  plan           String   @default("") @db.Text // 维修方案：修/换、配件等
   status         String   @default("open") // open | quoted | working | rework | done | deferred | rejected
   evidenceJson   Json     @default("[]") @map("evidence_json") // [{url,label}]
   sortOrder      Int      @default(0) @map("sort_order")

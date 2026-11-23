@@ -96,6 +96,7 @@ function projectCard(p) {
       state: workLabel(p.workStatus),
       tone: lineStateTone(p.workStatus),
       decision: p.decision || '',
+      quoteStatus: p.quoteStatus || '',
       quoteCode: p.quoteCode || '',
     }
   }
@@ -107,6 +108,7 @@ function projectCard(p) {
     state: confirmed ? LINE_DECISION_LABEL[state] || lineStateLabel(state) : '待确认',
     tone: lineStateTone(state),
     decision: p.decision || '',
+    quoteStatus: p.quoteStatus || '',
     quoteCode: p.quoteCode || '',
   }
 }
@@ -128,7 +130,7 @@ function issueCard(issue) {
     summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
     status: label,
     tone: issue.tone || toneOfStatus(issue.status),
-    actionLabel: issue.status === 'quoted' ? '查看报价 ›' : '查看问题 ›',
+    actionLabel: '查看问题 ›',
     projects,
   }
 }
@@ -216,6 +218,7 @@ function toIssueDetail(view, issueId) {
     ownerRequest: issue.ownerRequest || '',
     rawSummary: issue.summary || '',
     diagnosis: issue.diagnosis || '',
+    plan: issue.plan || '',
     evidence: (issue.evidence || [])
       .map((e) => (typeof e === 'string' ? { url: e } : e))
       .filter((e) => e && e.url),
@@ -405,7 +408,8 @@ function toOwner(view) {
       return {
         id: issue.id,
         title: issue.title,
-        summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
+        summary: issue.diagnosis || issue.summary || issue.ownerRequest || '',
+        plan: issue.plan || '',
         status: issueLabel(issue.status),
         tone: issue.tone || toneOfStatus(issue.status),
         rows,

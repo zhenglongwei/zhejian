@@ -42,8 +42,7 @@ Page({
       this.setData({ activeCode: active, d: adapter.toQuotePage(view, active) })
       if (!this._prefillUsed && this.data.prefillIssueId) {
         this._prefillUsed = true
-        const existing = (view.quotes || []).filter((q) => q.status !== 'cancelled')
-        if (!existing.length) this.onNewQuote()
+        this.onNewQuote()
       }
     } catch (e) {
       this.setData({ d: null })

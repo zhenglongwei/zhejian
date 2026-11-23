@@ -10,31 +10,37 @@ function buildSteps(detail) {
   const works = detail.works || []
   const projects = detail.projects || []
   const hasDiagnosis = !!(detail.diagnosis || '').trim()
+  const plan = (detail.plan || '').trim()
+  const checkDesc = [detail.diagnosis, plan ? `方案：${plan}` : '']
+    .filter((x) => (x || '').trim())
+    .join('；')
+  const hasCheck = hasDiagnosis || !!plan || evidence.length > 0
 
-  const pendingProjects = projects.filter((p) => p.decision === 'pending').length
   const agreedProjects = projects.filter((p) => p.decision === 'agree').length
   const recheckWorks = works.filter((w) => w.status === 'recheck' || w.status === 'rework')
   const activeWorks = works.filter((w) => w.status === 'working' || w.status === 'pending')
   const doneWorks = works.filter((w) => w.status === 'done')
 
   let quoteStep
+  const allConfirmed =
+    projects.length > 0 && projects.every((p) => p.quoteStatus === 'confirmed')
   if (!projects.length) {
     quoteStep = { status: '待形成报价', tone: 'gray', desc: '只记录了问题，尚未形成报价项目' }
-  } else if (pendingProjects) {
+  } else if (!allConfirmed) {
     quoteStep = {
-      status: '待车主确认',
+      status: '待确认',
       tone: 'orange',
-      desc: `${projects.length} 个项目 · ${pendingProjects} 个待确认`,
+      desc: `${projects.length} 个项目待车主确认报价`,
     }
   } else if (agreedProjects) {
-    quoteStep = { status: '已批准', tone: 'green', desc: `${agreedProjects} 个项目已同意` }
+    quoteStep = { status: '已确认', tone: 'green', desc: `${agreedProjects} 个项目已同意` }
   } else {
-    quoteStep = { status: '已逐项决定', tone: 'gray', desc: '车主已逐项决定，无待确认项目' }
+    quoteStep = { status: '已确认', tone: 'gray', desc: '车主已确认报价，无施工项目' }
   }
 
   let workStep
   if (!works.length) {
-    workStep = { status: '未开始', tone: 'gray', desc: '报价批准后自动生成施工项' }
+    workStep = { status: '未开始', tone: 'gray', desc: '报价确认后生成施工项' }
   } else if (recheckWorks.length) {
     workStep = {
       status: '待复检',
@@ -61,26 +67,28 @@ function buildSteps(detail) {
   const steps = [
     {
       no: 1,
-      title: '现场留证',
-      status: evidence.length ? `已上传 ${evidence.length} 张` : '待补充',
-      tone: evidence.length ? 'green' : 'orange',
-      desc: evidence.length ? '接车与检查时的现场照片' : '建议补充现场照片，便于车主确认',
-      evidence,
-      done: evidence.length > 0,
+      title: '发现的问题',
+      status: detail.title ? '已记录' : '待填写',
+      tone: detail.title ? 'green' : 'orange',
+      desc: detail.title || '点击补充问题名称',
+      editable: true,
+      done: !!detail.title,
     },
     {
       no: 2,
       title: '检查情况',
-      status: hasDiagnosis ? '已记录' : '待填写',
-      tone: hasDiagnosis ? 'green' : 'orange',
-      desc: hasDiagnosis ? detail.diagnosis : '在上方表单补充检查情况',
-      done: hasDiagnosis,
+      status: hasCheck ? '已记录' : '待补充',
+      tone: hasCheck ? 'green' : 'orange',
+      desc: checkDesc || '点击补充检查情况、维修方案与照片',
+      evidence,
+      editable: true,
+      done: hasCheck,
     },
     {
       no: 3,
       title: '报价确认',
       ...quoteStep,
-      done: projects.length > 0 && !pendingProjects,
+      done: allConfirmed,
     },
     {
       no: 4,
@@ -118,10 +126,11 @@ Page({
     issueId: '',
     albumId: '',
     mode: 'view',
-    form: { title: '', diagnosis: '', evidence: [] },
+    form: { title: '', diagnosis: '', plan: '', evidence: [] },
     dirty: false,
     saving: false,
     uploading: false,
+    editing: false,
   },
 
   onLoad(options) {
@@ -131,7 +140,7 @@ Page({
       albumId: opts.albumId || '',
       issueId: opts.id || '',
       mode,
-      form: { title: '', diagnosis: '', evidence: [] },
+      form: { title: '', diagnosis: '', plan: '', evidence: [] },
       dirty: false,
     })
   },
@@ -156,6 +165,7 @@ Page({
           form: {
             title: detail.title,
             diagnosis: detail.diagnosis || '',
+            plan: detail.plan || '',
             evidence: (detail.evidence || []).map((e) => e.url).filter(Boolean),
           },
           dirty: false,
@@ -242,6 +252,7 @@ Page({
       const payload = {
         title,
         diagnosis: (form.diagnosis || '').trim(),
+        plan: (form.plan || '').trim(),
         evidence: (form.evidence || []).map((url) => ({ url })),
       }
       if (this.data.mode === 'create') {
@@ -260,11 +271,13 @@ Page({
           form: {
             title: updated.title || title,
             diagnosis: updated.diagnosis || '',
+            plan: updated.plan || '',
             evidence: savedEvidence
               .map((item) => (typeof item === 'string' ? item : item && item.url))
               .filter(Boolean),
           },
           dirty: false,
+          editing: false,
         })
         await this.refresh({ force: true })
         wx.showToast({ title: '已保存', icon: 'none' })
@@ -274,6 +287,11 @@ Page({
     } finally {
       this.setData({ saving: false })
     }
+  },
+
+  onChainTap(e) {
+    if (!e.currentTarget.dataset.editable) return
+    this.setData({ editing: true })
   },
 
   onQuote() {

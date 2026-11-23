@@ -12,17 +12,7 @@
   </view>
 
   <view class="rp-content">
-    <view class="rp-card" wx:if="{{mode !== 'create'}}">
-      <view class="rp-head">
-        <view>
-          <text class="rp-text rp-strong">车主原始诉求</text>
-          <text class="rp-subtitle">接车记录 · 保留原话</text>
-        </view>
-      </view>
-      <view class="rp-owner-quote">“{{d.ownerRequest}}”</view>
-    </view>
-
-    <view class="rp-card">
+    <view class="rp-card" wx:if="{{mode === 'create' || editing}}">
       <view class="rp-head">
         <text class="rp-text rp-strong">{{mode === 'create' ? '填写问题' : '编辑问题'}}</text>
       </view>
@@ -32,7 +22,10 @@
       <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" disabled="{{saving || uploading}}" />
 
       <text class="rp-label">检查情况（选填）</text>
-      <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="如：刹车片剩余 3mm，建议更换" maxlength="500" disabled="{{saving || uploading}}" />
+      <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="如：刹车片剩余 3mm" maxlength="500" disabled="{{saving || uploading}}" />
+
+      <text class="rp-label">维修方案（选填）</text>
+      <textarea class="rp-textarea" value="{{form.plan}}" data-field="plan" bindinput="onInput" placeholder="如：更换前刹车片（博世）" maxlength="500" disabled="{{saving || uploading}}" />
 
       <text class="rp-label">现场照片（{{form.evidence.length}}/9）</text>
       <view class="rp-evidence rp-evidence--grid">
@@ -57,10 +50,13 @@
       <view class="rp-chain">
         <view class="rp-step rp-step--{{item.marker}}" wx:for="{{steps}}" wx:key="no">
           <view class="rp-step__no">{{item.no}}</view>
-          <view class="rp-step__body">
+          <view class="rp-step__body" data-editable="{{item.editable}}" bindtap="onChainTap">
             <view class="rp-step__title">
               <text>{{item.title}}</text>
-              <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+              <view>
+                <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+                <text class="rp-link" wx:if="{{item.editable}}" style="margin-left: 12rpx;">编辑</text>
+              </view>
             </view>
             <text class="rp-step__desc">{{item.desc}}</text>
             <view wx:if="{{item.evidence.length}}" class="rp-evidence rp-evidence--grid">

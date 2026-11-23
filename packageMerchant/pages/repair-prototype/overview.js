@@ -176,12 +176,14 @@ Page({
   onIssue(e) {
     const id = e.currentTarget.dataset.id
     if (!id) return
-    const issue = (this.data.d.issues || []).find((item) => item.id === id)
-    if (issue && issue.status === '待授权') {
-      wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
-      return
-    }
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}` })
+  },
+
+  onIssueQuote(e) {
+    const id = e.currentTarget.dataset.id
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}&issueId=${id || ''}`,
+    })
   },
 
   onQuote() {

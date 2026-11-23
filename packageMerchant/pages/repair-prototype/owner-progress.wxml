@@ -27,7 +27,8 @@
       <view class="rp-head">
         <view style="flex: 1; min-width: 0;">
           <text class="rp-title">{{item.title}}</text>
-          <text class="rp-subtitle">{{item.summary}}</text>
+          <text class="rp-subtitle" wx:if="{{item.summary}}">{{item.summary}}</text>
+          <text class="rp-subtitle" wx:if="{{item.plan}}">方案：{{item.plan}}</text>
         </view>
         <text class="rp-tag rp-tag--{{item.needCount ? 'orange' : 'green'}}">{{item.needCount ? '待确认 ' + item.needCount + ' 项' : '已全部决定'}}</text>
       </view>

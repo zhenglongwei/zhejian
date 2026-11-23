@@ -254,6 +254,7 @@ async function getRepairView(albumId, opts = {}) {
       sourceLabel: ISSUE_SOURCE_LABEL[issue.source] || issue.source,
       ownerRequest: issue.ownerRequest,
       diagnosis: issue.diagnosis,
+      plan: issue.plan || '',
       evidence: ensureArray(issue.evidenceJson),
       status,
       tone: toneOf(status),
@@ -470,6 +471,7 @@ async function createIssue(albumId, input, opts = {}) {
         source,
         ownerRequest: source === REPAIR_ISSUE_SOURCE.OWNER_REQUEST ? input.ownerRequest || '' : '',
         diagnosis: input.diagnosis || '',
+        plan: input.plan || '',
         evidenceJson: ensureArray(input.evidence),
         sortOrder: (maxOrder._max.sortOrder || 0) + 1,
       },
@@ -494,7 +496,7 @@ async function updateIssue(albumId, issueId, patch, opts = {}) {
   })
   if (!issue) fail('问题不存在', 404)
   const data = {}
-  for (const k of ['title', 'summary', 'diagnosis', 'ownerRequest']) {
+  for (const k of ['title', 'summary', 'diagnosis', 'plan', 'ownerRequest']) {
     if (patch[k] !== undefined) data[k] = patch[k]
   }
   if (patch.evidence !== undefined) data.evidenceJson = ensureArray(patch.evidence)
