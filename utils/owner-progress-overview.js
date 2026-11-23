@@ -127,6 +127,7 @@ function buildOwnerProgressBoard(detail = {}, docs = []) {
     state: rowState(doc),
     locked: Boolean(doc && doc.locked),
   }))
+  const issueList = Array.isArray(flow.issues) ? flow.issues : []
   return {
     plate: bits.plate,
     vehicleName: bits.vehicleName,
@@ -138,6 +139,14 @@ function buildOwnerProgressBoard(detail = {}, docs = []) {
     pendingId: pending ? String(pending.id || '') : '',
     tiles,
     rows,
+    issues: issueList.map((issue) => ({
+      key: String((issue && issue.key) || ''),
+      title: String((issue && issue.title) || ''),
+      status: String((issue && issue.status) || ''),
+      tone: String((issue && issue.tone) || 'gray'),
+      meta: String((issue && issue.meta) || ''),
+    })),
+    issueHeadline: String((flow.issueSummary && flow.issueSummary.headline) || ''),
   }
 }
 

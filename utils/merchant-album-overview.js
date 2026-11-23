@@ -2,6 +2,7 @@
  * 商家打开相册后的详情页。存储仍是原来的记录，这里只排版。
  */
 const { isFlowNodeDone } = require('./service-flow-progress')
+const { buildRepairIssues } = require('./album-issue-view')
 
 function dottedPlate(plate) {
   const raw = String(plate || '').replace(/[·.\s]/g, '')
@@ -462,6 +463,7 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
   const timelineRows = ownerConfirmedDelivery(nodes)
     ? timeline.rows.concat([reviewRow(album, timeline.rows.length + 1)])
     : timeline.rows
+  const issueView = buildRepairIssues(nodes)
   const modelName = String(vehicle.modelName || '').trim()
   const brandSeriesYear = [vehicle.brand, vehicle.series, year ? `${year}款` : '']
     .map((part) => String(part || '').trim())
@@ -527,6 +529,19 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
     docs: docs.filter((item) => item.label !== '待生成' && item.label !== '填写中'),
     rows,
     timelineRows,
+    issues: issueView.issues,
+    issueSummary: {
+      complaint: issueView.complaint,
+      headline: issueView.headline,
+      totals: issueView.totals,
+      counts: issueView.counts,
+      amountLine: [
+        issueView.totals.approvedText ? `已批准 ${issueView.totals.approvedText}` : '',
+        issueView.totals.pendingText ? `待确认 ${issueView.totals.pendingText}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    },
     action: actionLabel(current, finished),
     actionId: (current && (current.nodes.find((node) => !isFlowNodeDone(node)) || current.nodes[0] || {}).id) || '',
   }

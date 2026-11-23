@@ -39,6 +39,7 @@ const {
   parseAmount,
   resolveQuoteConfirmCopy,
   computeUnstartedQuoteItems,
+  quoteLineAgreed,
 } = resolveShared('utils/service-flow-docs.js')
 const {
   buildOwnerPreviewDoc,
@@ -58,6 +59,7 @@ const {
 const { buildFlowProgressView, isFlowNodeDone, buildVisibleFlowNodes } = resolveShared(
   'utils/service-flow-progress.js',
 )
+const { buildOwnerIssues } = resolveShared('utils/album-issue-view.js')
 const { sanitizeAiReviewForView } = require('./node-ai-review.service')
 const { ownerVisiblePlate } = require('../utils/plate-mask')
 
@@ -970,7 +972,15 @@ function collectConfirmedQuoteTotal(nodes = []) {
     .reduce((sum, n) => {
       const lines = contentOfFlowNode(n).lines || []
       if (!Array.isArray(lines)) return sum
-      return sum + lines.reduce((s, line) => s + (Number(line && line.amount) || 0), 0)
+      // 车主暂缓 / 拒绝的行不计入交车合计
+      return (
+        sum +
+        lines.reduce(
+          (s, line) =>
+            quoteLineAgreed(line) ? s + (Number(line && line.amount) || 0) : s,
+          0,
+        )
+      )
     }, 0)
 }
 
@@ -983,6 +993,7 @@ function attachQuoteAmountsToWorkItems(workItems = [], nodes = []) {
     if (String((n.document && n.document.status) || '') !== 'confirmed') return
     const lines = contentOfFlowNode(n).lines || []
     ;(Array.isArray(lines) ? lines : []).forEach((line) => {
+      if (!quoteLineAgreed(line)) return
       const id = String((line && line.id) || '').trim()
       const name = String((line && line.name) || '').trim()
       const amount = parseAmount(line && line.amount)
@@ -3540,6 +3551,13 @@ function buildOwnerFlowView(album, albumNodes = []) {
       latestDocTitle: '',
       pendingConfirmKind: '',
       nodeUpdatedAt: latestFlowActivityAt(album),
+      issues: [],
+      issueSummary: {
+        complaint: '',
+        headline: '',
+        totals: { approved: 0, pending: 0, approvedText: '', pendingText: '' },
+        counts: { pending: 0, rework: 0, working: 0, done: 0 },
+      },
     }
   }
   const allMapped = rawNodes.map((node) => mapFlowNodeForView(node, albumNodes))
@@ -3618,6 +3636,10 @@ function buildOwnerFlowView(album, albumNodes = []) {
     finalDocs.find((row) => row.stepState === 'current') ||
     null
   const latestUnlocked = [...finalDocs].reverse().find((row) => !row.locked)
+  const visibleNodeIds = finalDocs
+    .filter((row) => row && !row.locked)
+    .map((row) => String(row.id || ''))
+  const issueView = buildOwnerIssues(rawNodes, visibleNodeIds)
 
   return {
     flowVersion,
@@ -3629,6 +3651,13 @@ function buildOwnerFlowView(album, albumNodes = []) {
     latestDocTitle: latestUnlocked ? latestUnlocked.title : '',
     pendingConfirmKind: focusPending ? String(focusPending.kind || '') : '',
     nodeUpdatedAt: latestFlowActivityAt(album),
+    issues: issueView.issues,
+    issueSummary: {
+      complaint: issueView.complaint,
+      headline: issueView.headline,
+      totals: issueView.totals,
+      counts: issueView.counts,
+    },
   }
 }
 
@@ -3725,6 +3754,79 @@ function mergeConfirmPayload(node, incoming = {}) {
   }
 }
 
+/**
+ * 已冻结快照补上车主逐项答复：快照仍代表「车主看到的那一版」，
+ * 只把 decision / decisionNote 贴回同名行。版本号与归档语义不变。
+ */
+function annotateRenderDocDecisions(doc = {}, lines = []) {
+  const snap = doc && doc.renderDoc
+  if (!snap || !snap.doc || !Array.isArray(snap.doc.lines)) return doc
+  const picks = new Map()
+  ;(Array.isArray(lines) ? lines : []).forEach((line) => {
+    const name = String((line && line.name) || '').trim()
+    if (!name || !line.decision) return
+    picks.set(name, {
+      decision: line.decision,
+      decisionNote: String(line.decisionNote || ''),
+    })
+  })
+  if (!picks.size) return doc
+  return {
+    ...doc,
+    renderDoc: {
+      ...snap,
+      doc: {
+        ...snap.doc,
+        lines: snap.doc.lines.map((row) => {
+          const pick = picks.get(String((row && row.name) || '').trim())
+          return pick ? { ...row, ...pick } : row
+        }),
+      },
+    },
+  }
+}
+
+/** 车主逐项授权：只写报价行的决策字段，不碰商家方案 */
+function applyOwnerLineDecisions(lines = [], decisions = []) {
+  const list = Array.isArray(lines) ? lines : []
+  const picks = Array.isArray(decisions) ? decisions : []
+  if (!picks.length) return list
+  const byName = new Map()
+  const byId = new Map()
+  picks.forEach((item) => {
+    if (!item) return
+    const name = String(item.name || '').trim()
+    const id = String(item.id || item.lineId || '').trim()
+    const decision = String(item.decision || '').trim()
+    if (decision !== 'agree' && decision !== 'defer' && decision !== 'reject') {
+      const err = new Error('授权选择无效，请重新确认')
+      err.status = 400
+      throw err
+    }
+    const pick = {
+      decision,
+      note: String(item.note || item.decisionNote || '').trim().slice(0, 200),
+    }
+    if (name) byName.set(name, pick)
+    if (id) byId.set(id, pick)
+  })
+  if (!byName.size && !byId.size) return list
+  const decidedAt = new Date().toISOString()
+  return list.map((line) => {
+    const name = String((line && line.name) || '').trim()
+    const id = String((line && line.id) || '').trim()
+    // 车主看到的是行名，id 可能因视图重算，只作兜底
+    const pick = (name && byName.get(name)) || (id && byId.get(id)) || null
+    if (!pick) return line
+    return {
+      ...line,
+      decision: pick.decision,
+      decisionNote: pick.note,
+      decidedAt,
+    }
+  })
+}
+
 /** 车主确认方案 / 完工 */
 async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
   const { loadAlbum, mapNodesForView } = require('./service-album.service')
@@ -3782,7 +3884,8 @@ async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
     }
     // 单据业务内容只在节点 content，document 只留信封字段。
     const mergedPayload = mergeConfirmPayload(nodes[index], payload.content)
-    if (kind === 'quote_confirm' || kind === 'addon_quote_confirm') {
+    const isQuoteDoc = kind === 'quote_confirm' || kind === 'addon_quote_confirm'
+    if (isQuoteDoc) {
       const gaps = collectQuoteConfirmGaps(mergedPayload)
       if (gaps.length) {
         const err = new Error(gaps[0] || '方案内容不完整')
@@ -3790,19 +3893,29 @@ async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
         throw err
       }
     }
+    // 逐项授权落回报价行：同意照常施工，暂缓/拒绝保留在车辆历史
+    const nextContent =
+      isQuoteDoc && Array.isArray(mergedPayload.lines)
+        ? {
+            ...mergedPayload,
+            lines: applyOwnerLineDecisions(mergedPayload.lines, payload.decisions),
+          }
+        : mergedPayload
+    const nextDoc = envelopeOnlyDocument({
+      ...prevDoc,
+      docType: prevDoc.docType || (intakeConfirm ? 'intake_confirm' : prevDoc.docType),
+      status: 'confirmed',
+      confirmedAt: new Date().toISOString(),
+      confirmedBy: 'owner',
+    })
     nodes[index] = {
       ...nodes[index],
+      ...(isQuoteDoc ? { content: nextContent } : {}),
       status: intakeConfirm ? nodes[index].status : 'completed',
-      document: envelopeOnlyDocument({
-        ...prevDoc,
-        docType: prevDoc.docType || (intakeConfirm ? 'intake_confirm' : prevDoc.docType),
-        status: 'confirmed',
-        confirmedAt: new Date().toISOString(),
-        confirmedBy: 'owner',
-      }),
+      document: isQuoteDoc ? annotateRenderDocDecisions(nextDoc, nextContent.lines) : nextDoc,
     }
-    if (kind === 'quote_confirm' || kind === 'addon_quote_confirm') {
-      applyQuoteConfirmedSideEffects(nodes, index, id, mergedPayload)
+    if (isQuoteDoc) {
+      applyQuoteConfirmedSideEffects(nodes, index)
     } else if (!intakeConfirm) {
       unlockNextNode(nodes, index)
     }
@@ -4085,6 +4198,8 @@ module.exports = {
   proxyConfirmFlowDocument,
   ownerConfirmFlowDocument,
   mergeConfirmPayload,
+  applyOwnerLineDecisions,
+  annotateRenderDocDecisions,
   ownerRejectFlowDocument,
   applyAddonQuoteReject,
   insertAddonPlan,

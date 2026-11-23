@@ -2502,6 +2502,131 @@
   color: var(--color-primary);
 }
 
+.ov-views {
+  display: flex;
+  gap: 8rpx;
+  margin-top: 28rpx;
+  padding: 6rpx;
+  border-radius: 999rpx;
+  background: var(--color-bg-muted);
+}
+
+.ov-view {
+  flex: 1;
+  padding: 12rpx 0;
+  border-radius: 999rpx;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.ov-view.is-active {
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--mch-shadow-card);
+}
+
+.ov-issue-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  margin-top: 24rpx;
+  padding: 24rpx 28rpx;
+  border-radius: 28rpx;
+  background: var(--color-primary-light);
+}
+
+.ov-issue-sum__headline {
+  font-size: var(--font-body);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--font-body-lh);
+  color: var(--color-primary-dark);
+}
+
+.ov-issue-sum__amount {
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.ov-issues {
+  margin-top: 20rpx;
+  overflow: hidden;
+  border-radius: 32rpx;
+  background: var(--color-bg-card);
+  box-shadow: var(--mch-shadow-card);
+}
+
+.ov-issue {
+  padding: 26rpx 28rpx;
+  border-top: 1rpx solid var(--color-border);
+}
+
+.ov-issue:first-child {
+  border-top: 0;
+}
+
+.ov-issue__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.ov-issue__title {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-body);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--font-body-lh);
+}
+
+.ov-issue__status {
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: var(--font-status);
+  line-height: var(--font-status-lh);
+}
+
+.ov-issue__status--amber {
+  background: var(--color-mch-amber-soft);
+  color: var(--color-mch-amber-deep);
+}
+
+.ov-issue__status--green {
+  background: var(--color-mch-green-soft);
+  color: var(--color-mch-green-deep);
+}
+
+.ov-issue__status--blue {
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
+}
+
+.ov-issue__status--gray {
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+}
+
+.ov-issue__meta {
+  display: block;
+  margin-top: 8rpx;
+  color: var(--color-mch-caption);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.ov-issues__empty {
+  padding: 48rpx 0;
+  text-align: center;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-caption);
+}
+
 .ov-sec {
   margin-top: 36rpx;
 }

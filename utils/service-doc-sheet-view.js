@@ -138,13 +138,18 @@ function buildQuoteLinesView(lines = []) {
         : []
     return {
       key: `l-${index}`,
+      id: String((line && line.id) || '').trim(),
       name: String((line && line.name) || '').trim(),
       brand: String((line && line.brand) || '').trim(),
       note,
       noteCollapsible: note.length > COLLAPSE_CHARS,
+      amount: Number(line && line.amount) || 0,
       amountText: formatLineAmount(line && line.amount),
       evidenceUrls,
       evidenceUrl: evidenceUrls[0] || '',
+      decision: String((line && line.decision) || '').trim(),
+      decided: Boolean(line && line.decision),
+      decisionNote: String((line && line.decisionNote) || '').trim(),
     }
   })
 }

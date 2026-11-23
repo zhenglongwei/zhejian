@@ -490,3 +490,36 @@ test('时间线已完成行带真实完结时刻，缺时间的留空回落状�
   assert.equal(review.key, 'review')
   assert.equal(review.timeLabel, '11-20 16:02')
 })
+
+test('总览返回维修项目主线与待确认金额', () => {
+  const view = buildMerchantAlbumOverview(
+    { vehicle: { plate: '粤B7K52M', brand: '宝马', series: '3系' } },
+    [
+      node({
+        id: 'quote',
+        kind: 'quote_confirm',
+        sortOrder: 0,
+        content: { lines: [{ name: '更换气门室盖垫', amount: 2860 }] },
+        document: { status: 'confirmed' },
+      }),
+      node({
+        id: 'addon',
+        kind: 'quote_confirm',
+        sortOrder: 1,
+        subKind: 'add_on_quote',
+        content: { lines: [{ name: '节温器座检修', amount: 680 }] },
+        document: { status: 'pending_confirm' },
+      }),
+    ],
+  )
+
+  assert.equal(view.issues.length, 2)
+  assert.equal(view.issueSummary.totals.approved, 2860)
+  assert.equal(view.issueSummary.totals.pending, 680)
+  assert.equal(view.issueSummary.amountLine, '已批准 ¥2,860 · 待确认 ¥680')
+  assert.equal(view.issueSummary.headline, '1 项待车主确认')
+  assert.equal(
+    view.issues.find((issue) => issue.title === '节温器座检修').nodeId,
+    'addon',
+  )
+})

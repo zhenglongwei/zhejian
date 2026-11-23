@@ -76,9 +76,27 @@
           </view>
         </scroll-view>
 
-        <view wx:if="{{archiveCopy && archiveCopy.summary}}" class="op-sec op-archive">
+        <view wx:if="{{ownerBoard.issues.length}}" class="op-sec">
           <view class="op-sec__head">
             <text class="op-sec__no">01</text>
+            <text class="op-sec__title">维修项目</text>
+            <text wx:if="{{ownerBoard.issueHeadline}}" class="op-sec__count">{{ownerBoard.issueHeadline}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{ownerBoard.issues.length}}" class="op-issues">
+          <view wx:for="{{ownerBoard.issues}}" wx:key="key" class="op-issue">
+            <view class="op-issue__head">
+              <text class="op-issue__title">{{item.title}}</text>
+              <text class="op-issue__status op-issue__status--{{item.tone}}">{{item.status}}</text>
+            </view>
+            <text wx:if="{{item.meta}}" class="op-issue__meta">{{item.meta}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{archiveCopy && archiveCopy.summary}}" class="op-sec op-archive">
+          <view class="op-sec__head">
+            <text class="op-sec__no">{{ownerBoard.issues.length ? '02' : '01'}}</text>
             <text class="op-sec__title">本单说明</text>
           </view>
           <text class="op-archive__summary">{{archiveCopy.summary}}</text>
@@ -100,7 +118,7 @@
 
         <view class="op-sec">
           <view class="op-sec__head">
-            <text class="op-sec__no">02</text>
+            <text class="op-sec__no">{{ownerBoard.issues.length ? '03' : '02'}}</text>
             <text class="op-sec__title">进度</text>
             <text wx:if="{{ownerBoard.deliveredCount}}" class="op-sec__count">已送达 {{ownerBoard.deliveredCount}} 份</text>
           </view>

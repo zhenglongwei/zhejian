@@ -337,6 +337,7 @@
 
 .op-hero,
 .op-docs,
+.op-issues,
 .op-sec,
 .op-line,
 .op-protocol {
@@ -468,6 +469,75 @@
 
 .op-doc--live .op-doc__label {
   color: var(--color-primary);
+}
+
+.op-issues {
+  margin-top: 20rpx;
+  overflow: hidden;
+  border-radius: 32rpx;
+  background: var(--color-bg-card);
+  box-shadow: var(--own-shadow-card);
+}
+
+.op-issue {
+  padding: 26rpx 28rpx;
+  border-top: 1rpx solid var(--color-border);
+}
+
+.op-issue:first-child {
+  border-top: 0;
+}
+
+.op-issue__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.op-issue__title {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-body);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--font-body-lh);
+}
+
+.op-issue__status {
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border-radius: var(--radius-full);
+  font-size: var(--font-status);
+  line-height: var(--font-status-lh);
+}
+
+.op-issue__status--amber {
+  background: var(--color-mch-amber-soft);
+  color: var(--color-mch-amber-deep);
+}
+
+.op-issue__status--green {
+  background: var(--color-mch-green-soft);
+  color: var(--color-mch-green-deep);
+}
+
+.op-issue__status--blue {
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
+}
+
+.op-issue__status--gray {
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+}
+
+.op-issue__meta {
+  display: block;
+  margin-top: 8rpx;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
 }
 
 .op-sec {

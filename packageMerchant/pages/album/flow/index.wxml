@@ -174,7 +174,46 @@
           </view>
         </scroll-view>
 
-        <view class="ov-sec">
+        <view class="ov-views">
+          <view
+            class="ov-view {{overviewView === 'issues' ? 'is-active' : ''}}"
+            data-view="issues"
+            bindtap="onSwitchOverviewView"
+          >项目 {{overview.issues.length}}</view>
+          <view
+            class="ov-view {{overviewView === 'timeline' ? 'is-active' : ''}}"
+            data-view="timeline"
+            bindtap="onSwitchOverviewView"
+          >动态</view>
+        </view>
+
+        <block wx:if="{{overviewView === 'issues'}}">
+          <view wx:if="{{overview.issueSummary.headline}}" class="ov-issue-sum">
+            <text class="ov-issue-sum__headline">{{overview.issueSummary.headline}}</text>
+            <text wx:if="{{overview.issueSummary.amountLine}}" class="ov-issue-sum__amount">{{overview.issueSummary.amountLine}}</text>
+          </view>
+          <view class="ov-issues">
+            <view
+              wx:for="{{overview.issues}}"
+              wx:key="key"
+              class="ov-issue"
+              data-id="{{item.nodeId}}"
+              bindtap="onOpenIssue"
+            >
+              <view class="ov-issue__head">
+                <text class="ov-issue__title">{{item.title}}</text>
+                <text class="ov-issue__status ov-issue__status--{{item.tone}}">{{item.status}}</text>
+              </view>
+              <text wx:if="{{item.meta}}" class="ov-issue__meta">{{item.meta}}</text>
+            </view>
+          </view>
+          <view wx:if="{{!overview.issues.length}}" class="ov-issues__empty">
+            <text>还没有可归并的维修项目</text>
+          </view>
+        </block>
+
+        <block wx:if="{{overviewView === 'timeline'}}">
+          <view class="ov-sec">
           <view class="ov-sec__row">
             <text class="ov-sec__title">服务时间线</text>
             <view class="ov-sec__count">
@@ -247,6 +286,7 @@
             </view>
           </view>
         </view>
+        </block>
 
         <view wx:if="{{!readOnly && needManualComplete}}" class="ov-extra">
           <ui-button

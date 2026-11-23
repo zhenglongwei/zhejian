@@ -1159,7 +1159,10 @@ Page({
   onOwnerBoardConfirm() {
     const nodeId = this.data.ownerBoard && this.data.ownerBoard.pendingId
     if (!nodeId) return
-    this.onOwnerFlowConfirm({ detail: { nodeId } })
+    const doc = (this.data.ownerFlowDocs || []).find((row) => row && row.id === nodeId)
+    if (!doc || doc.locked) return
+    // 报价要逐项选择同意 / 暂缓 / 拒绝：先打开单据，由单据底部按钮提交
+    this.setData({ openDoc: doc })
   },
 
   onOwnerBoardReject() {
@@ -1171,6 +1174,7 @@ Page({
 
   async onOwnerFlowConfirm(e) {
     const nodeId = e && e.detail && e.detail.nodeId
+    const decisions = e && e.detail && Array.isArray(e.detail.decisions) ? e.detail.decisions : []
     if (!nodeId || this.data.flowConfirmingId) return
     if (!isLoggedIn() || !checkAuth({ needPhone: true }).ok) {
       wx.showToast({ title: '请先登录', icon: 'none' })
@@ -1184,18 +1188,22 @@ Page({
     }
     this.setData({ flowConfirmingId: nodeId })
     try {
-      const res = await confirmOwnerFlowDocument(this.albumId, nodeId)
+      const res = await confirmOwnerFlowDocument(this.albumId, nodeId, { decisions })
       const ownerFlow = (res && res.ownerFlow) || {}
       const docs = Array.isArray(ownerFlow.docs) ? ownerFlow.docs : null
       if (docs) {
         this.setData({
           ownerFlowDocs: docs,
           showOwnerFlow: docs.length > 0,
-          ownerBoard: buildOwnerProgressBoard(this.data.detail || {}, docs),
+          ownerBoard: buildOwnerProgressBoard(
+            { ...(this.data.detail || {}), ownerFlow },
+            docs,
+          ),
           openDoc: null,
         })
       }
-      wx.showToast({ title: '已确认', icon: 'success' })
+      const partial = decisions.some((row) => row && row.decision && row.decision !== 'agree')
+      wx.showToast({ title: partial ? '已记录你的选择' : '已确认', icon: 'success' })
       await this.loadAlbum()
     } catch (err) {
       wx.showToast({ title: (err && err.message) || '确认失败', icon: 'none' })

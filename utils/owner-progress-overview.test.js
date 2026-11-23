@@ -55,6 +55,34 @@ test('待确认报价排成横排文书，工单摘要不带金额', () => {
   assert.equal(JSON.stringify(board).includes('健康分'), false)
 })
 
+test('进度页按维修项目展示状态与金额来源', () => {
+  const board = buildOwnerProgressBoard(
+    {
+      vehicle: { plate: '粤B7K52M' },
+      ownerFlow: {
+        progressLabel: '施工中',
+        issues: [
+          {
+            key: '气门室盖垫',
+            title: '更换气门室盖垫',
+            status: '已完成',
+            tone: 'green',
+            meta: '检测发现 · 已批准 ¥2,860',
+          },
+        ],
+        issueSummary: { headline: '1 项施工中' },
+      },
+    },
+    [],
+  )
+
+  assert.equal(board.issues.length, 1)
+  assert.equal(board.issues[0].title, '更换气门室盖垫')
+  assert.equal(board.issues[0].status, '已完成')
+  assert.equal(board.issues[0].meta, '检测发现 · 已批准 ¥2,860')
+  assert.equal(board.issueHeadline, '1 项施工中')
+})
+
 test('待确认筛出等车主点确认的相册', () => {
   const albums = [
     { id: 'a', status: 'in_progress', progressLabel: '施工中' },

@@ -4,6 +4,14 @@ const {
   stripTotalPrefix,
 } = require('../../utils/service-doc-sheet-view')
 
+function agreedTotalText(rows, decisions) {
+  const total = (rows || []).reduce((sum, row) => {
+    const pick = (decisions || {})[row.key]
+    return sum + (pick && pick.decision === 'agree' ? Number(row.amount) || 0 : 0)
+  }, 0)
+  return `¥${total.toLocaleString('zh-CN')}`
+}
+
 Component({
   properties: {
     /** 单据展示对象（与 ownerFlow doc / completedStep 对齐） */
@@ -48,6 +56,10 @@ Component({
     totalAmountText: '',
     expandedAdvice: {},
     expandedNotes: {},
+    /** 逐项授权：key 为行 key，值为 { decision, note } */
+    decisions: {},
+    selectedTotalText: '',
+    reasonPresets: ['价格超出预期', '先观察', '下次再处理', '等配件'],
   },
 
   observers: {
@@ -55,13 +67,30 @@ Component({
       const nextId = doc && doc.id
       const keepExpand = nextId && nextId === this._sheetDocId
       this._sheetDocId = nextId || ''
+      const sourceLines = (doc && doc.lines) || []
+      const quoteLineRows = buildQuoteLinesView(sourceLines)
+      const nextDecisions = {}
+      quoteLineRows.forEach((row, index) => {
+        const line = sourceLines[index] || {}
+        const saved = ['agree', 'defer', 'reject'].includes(row.decision)
+          ? row.decision
+          : 'agree'
+        nextDecisions[row.key] = {
+          decision: saved,
+          note: String((line && line.decisionNote) || ''),
+        }
+      })
+      const keepDecision = keepExpand && Object.keys(this.data.decisions || {}).length
+      const decisions = keepDecision ? this.data.decisions : nextDecisions
       this.setData({
         storeInitial: String((doc && doc.storeName) || '').trim().charAt(0) || '店',
         findingGroups: buildFindingGroups((doc && doc.findings) || [], {
           groupForOwner: mode === 'owner',
           quoteLines: quoteLines || [],
         }),
-        quoteLineRows: buildQuoteLinesView((doc && doc.lines) || []),
+        quoteLineRows,
+        decisions,
+        selectedTotalText: quoteLineRows.length ? agreedTotalText(quoteLineRows, decisions) : '',
         totalAmountText: stripTotalPrefix((doc && doc.totalAmountLabel) || ''),
         expandedAdvice: keepExpand ? this.data.expandedAdvice : {},
         expandedNotes: keepExpand ? this.data.expandedNotes : {},
@@ -70,6 +99,51 @@ Component({
   },
 
   methods: {
+    onPickDecision(e) {
+      const dataset = (e && e.currentTarget && e.currentTarget.dataset) || {}
+      const key = String(dataset.key || '').trim()
+      const decision = String(dataset.decision || '').trim()
+      if (!key || !['agree', 'defer', 'reject'].includes(decision)) return
+      const prev = this.data.decisions[key] || {}
+      const decisions = {
+        ...this.data.decisions,
+        [key]: {
+          decision,
+          note: decision === 'agree' ? '' : String(prev.note || ''),
+        },
+      }
+      this.setData({
+        decisions,
+        selectedTotalText: agreedTotalText(this.data.quoteLineRows, decisions),
+      })
+    },
+
+    onPickReason(e) {
+      const dataset = (e && e.currentTarget && e.currentTarget.dataset) || {}
+      const key = String(dataset.key || '').trim()
+      const preset = String(dataset.preset || '').trim()
+      if (!key || !preset) return
+      const prev = this.data.decisions[key] || {}
+      this.setData({
+        decisions: {
+          ...this.data.decisions,
+          [key]: { ...prev, note: prev.note === preset ? '' : preset },
+        },
+      })
+    },
+
+    onDecisionNoteInput(e) {
+      const dataset = (e && e.currentTarget && e.currentTarget.dataset) || {}
+      const key = String(dataset.key || '').trim()
+      if (!key) return
+      const prev = this.data.decisions[key] || {}
+      this.setData({
+        decisions: {
+          ...this.data.decisions,
+          [key]: { ...prev, note: String((e.detail && e.detail.value) || '') },
+        },
+      })
+    },
     onToggleAdvice(e) {
       const key = e.currentTarget.dataset.key
       if (!key) return
@@ -89,7 +163,19 @@ Component({
     onConfirmTap() {
       const doc = this.data.doc || {}
       if (this.data.confirming || !doc.needsConfirm || !doc.id) return
-      this.triggerEvent('confirm', { nodeId: doc.id })
+      const isQuote = doc.kind === 'quote_confirm' || doc.kind === 'addon_quote_confirm'
+      const decisions = isQuote
+        ? this.data.quoteLineRows.map((row) => {
+            const pick = this.data.decisions[row.key] || { decision: 'agree', note: '' }
+            return {
+              id: row.id,
+              name: row.name,
+              decision: pick.decision,
+              note: pick.note || '',
+            }
+          })
+        : []
+      this.triggerEvent('confirm', { nodeId: doc.id, decisions })
     },
 
     onRejectTap() {

@@ -507,6 +507,7 @@ Page({
     errorMessage: '',
     showOverview: true,
     overview: null,
+    overviewView: 'issues',
     vehicleExpanded: false,
     docBrief: null,
     briefSending: false,
@@ -2079,6 +2080,13 @@ Page({
         collectConfirmedQuoteLines(flowNodes),
         collectUnbuiltQuoteItems(flowNodes),
       )
+      const nextOverview = buildMerchantAlbumOverview(album, flowNodes)
+      const nextIssueCount = (nextOverview.issues || []).length
+      const overviewView = nextIssueCount
+        ? this.data.overviewView === 'timeline'
+          ? 'timeline'
+          : 'issues'
+        : 'timeline'
       this.setData({
         status: 'ready',
         serviceName: album.serviceName || '服务相册',
@@ -2250,7 +2258,8 @@ Page({
         hostVisibility: (album.hostMeta && album.hostMeta.visibility) || 'private',
         onPublicWeb: album.hostMeta ? album.hostMeta.onPublicWeb : undefined,
         publicGate: album.publicGate || null,
-        overview: buildMerchantAlbumOverview(album, flowNodes),
+        overview: nextOverview,
+        overviewView,
         workOpen: stageOpen ? true : this.data.workOpen,
         stageKey: openStageBoard ? openStageBoard.selectedKey : this.data.stageKey,
         stageBoard: openStageBoard,
@@ -3616,6 +3625,19 @@ Page({
 
   onOpenOverview(e) {
     const id = String((e.currentTarget.dataset && e.currentTarget.dataset.id) || '')
+    this.openStage(this.resolveStageKey(id))
+  },
+
+  /** 总览在「维修项目 / 服务时间线」之间切换：项目理解业务，时间线追溯过程 */
+  onSwitchOverviewView(e) {
+    const view = String((e.currentTarget.dataset && e.currentTarget.dataset.view) || '')
+    if (view !== 'issues' && view !== 'timeline') return
+    this.setData({ overviewView: view })
+  },
+
+  onOpenIssue(e) {
+    const id = String((e.currentTarget.dataset && e.currentTarget.dataset.id) || '')
+    if (!id) return
     this.openStage(this.resolveStageKey(id))
   },
 

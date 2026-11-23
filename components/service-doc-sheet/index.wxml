@@ -159,11 +159,60 @@
             catchtap="onToggleNote"
           >{{expandedNotes[line.key] ? '收起' : '展开'}}</text>
         </view>
+
+        <view wx:if="{{mode === 'owner' && doc.needsConfirm}}" class="service-doc-sheet__decision">
+          <view class="service-doc-sheet__seg">
+            <text
+              class="service-doc-sheet__seg-item {{decisions[line.key].decision === 'agree' ? 'is-active' : ''}}"
+              data-key="{{line.key}}"
+              data-decision="agree"
+              catchtap="onPickDecision"
+            >同意</text>
+            <text
+              class="service-doc-sheet__seg-item service-doc-sheet__seg-item--defer {{decisions[line.key].decision === 'defer' ? 'is-active' : ''}}"
+              data-key="{{line.key}}"
+              data-decision="defer"
+              catchtap="onPickDecision"
+            >暂缓</text>
+            <text
+              class="service-doc-sheet__seg-item service-doc-sheet__seg-item--reject {{decisions[line.key].decision === 'reject' ? 'is-active' : ''}}"
+              data-key="{{line.key}}"
+              data-decision="reject"
+              catchtap="onPickDecision"
+            >拒绝</text>
+          </view>
+          <view wx:if="{{decisions[line.key].decision === 'defer' || decisions[line.key].decision === 'reject'}}" class="service-doc-sheet__decision-note">
+            <view class="service-doc-sheet__reason-chips">
+              <text
+                wx:for="{{reasonPresets}}"
+                wx:for-item="preset"
+                wx:key="*this"
+                class="service-doc-sheet__reason-chip"
+                data-key="{{line.key}}"
+                data-preset="{{preset}}"
+                catchtap="onPickReason"
+              >{{preset}}</text>
+            </view>
+            <input
+              class="service-doc-sheet__reason-input"
+              value="{{decisions[line.key].note}}"
+              placeholder="原因（选填）"
+              data-key="{{line.key}}"
+              bindinput="onDecisionNoteInput"
+            />
+          </view>
+        </view>
+        <text wx:if="{{line.decided && line.decision !== 'agree'}}" class="service-doc-sheet__decision-badge">{{line.decision === 'reject' ? '车主已拒绝' : '车主已暂缓'}}</text>
       </view>
       <view wx:if="{{totalAmountText}}" class="service-doc-sheet__total">
         <text class="service-doc-sheet__total-label">合计</text>
         <text class="service-doc-sheet__total-amount">{{totalAmountText}}</text>
       </view>
+      <view wx:if="{{mode === 'owner' && doc.needsConfirm}}" class="service-doc-sheet__total service-doc-sheet__total--selected">
+        <text class="service-doc-sheet__total-label">本次同意</text>
+        <text class="service-doc-sheet__total-amount">{{selectedTotalText}}</text>
+      </view>
+      <text wx:if="{{mode === 'owner' && doc.needsConfirm}}" class="service-doc-sheet__decision-hint">可逐项选择：同意进入施工，暂缓保留在车辆历史，拒绝不再处理。</text>
     </view>
   </block>
 

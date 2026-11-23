@@ -6,7 +6,7 @@ const {
   REPAIR_CONFIRM_COPY,
 } = require('../constants/service-flow-nodes')
 const { quoteFace, resolveQuoteConfirmCopy } = require('./service-flow-quote-draft')
-const { formatWorkDurationText } = require('./service-flow-docs')
+const { formatWorkDurationText, quoteLineAgreed } = require('./service-flow-docs')
 
 function photoRows(list) {
   const rows = []
@@ -80,11 +80,15 @@ function quoteRows(lines) {
         if (url && evidenceUrls.indexOf(url) < 0) evidenceUrls.push(url)
       })
       return {
+        id: String((line && line.id) || '').trim(),
         name: String((line && line.name) || '').trim(),
         brand: String((line && line.brand) || '').trim(),
         note: String((line && line.note) || '').trim(),
         amount: line && line.amount != null ? line.amount : '',
         evidenceUrls,
+        // 车主逐项授权结果：单据重绘时保留，不因快照重建丢答复
+        decision: String((line && line.decision) || '').trim(),
+        decisionNote: String((line && line.decisionNote) || '').trim(),
       }
     })
     .filter((line) => line.name)
@@ -146,6 +150,7 @@ function quoteTotalsFromNodes(nodes = []) {
     const status = String((node.document && node.document.status) || '')
     if (status === 'cancelled') return
     quoteLinesOfNode(node).forEach((line) => {
+      if (!quoteLineAgreed(line)) return
       const name = String((line && line.name) || '').trim()
       const amount = Number(line && line.amount)
       if (!name || !Number.isFinite(amount)) return

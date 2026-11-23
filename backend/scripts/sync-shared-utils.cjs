@@ -31,6 +31,8 @@ const FILES = [
   'utils/service-flow-docs.js',
   'utils/service-flow-placeholders.js',
   'utils/service-flow-quote-draft.js',
+  /** 维修项目主线：检测/报价/施工/验收按项目归并 */
+  'utils/album-issue-view.js',
   /** 补充报价节点的插入与补充施工的锁状态 */
   'utils/service-flow-addon-insert.js',
   /** 阶段锁与可编辑判断（补充施工按增项处理） */
