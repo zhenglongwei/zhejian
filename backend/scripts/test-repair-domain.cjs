@@ -92,39 +92,91 @@ async function main() {
     }
     assert(blocked, '应拒绝第二条车主诉求')
 
-    // 3. V1 正式报价：3 行（2 个 createsWork，1 个检测不施工）
+    // 3. 不同问题各自从 V1 编号；同一问题的下一版为 V2。
     const quote = await repair.createQuote(
       albumId,
       {
         kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: det1.id,
         scopeText: '前轮刹车系统',
         lines: [
           {
-            issueId: det1.id,
             name: '前刹车片更换',
-            amount: 680,
+            amount: 1,
             plan: '换配件',
             partBrand: '博世',
+            partFee: 500,
             laborFee: 180,
             note: '含工时',
             createsWork: true,
           },
-          { issueId: det1.id, name: '刹车盘光盘', amount: 300, createsWork: true },
-          { issueId: det2.id, name: '刹车油检测', amount: 120, createsWork: false },
+          {
+            name: '刹车盘光盘',
+            amount: 1,
+            plan: '修复',
+            partBrand: '不应保留',
+            partFee: 999,
+            laborFee: 300,
+            createsWork: true,
+          },
         ],
       },
       opts,
     )
-    assert(quote.code === 'V1', `报价编号应为 V1，实际 ${quote.code}`)
+    const fluidQuote = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: det2.id,
+        lines: [
+          { name: '刹车油检测', plan: '修复', laborFee: 120, createsWork: false },
+        ],
+      },
+      opts,
+    )
+    assert(quote.code === 'V1', `首个问题报价应为 V1，实际 ${quote.code}`)
+    assert(fluidQuote.code === 'V1', `第二个问题报价应独立为 V1，实际 ${fluidQuote.code}`)
+    const quoteV2 = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: det1.id,
+        lines: [{ name: '前刹车片复检', plan: '修复', laborFee: 50, createsWork: false }],
+      },
+      opts,
+    )
+    assert(quoteV2.code === 'V2', `同一问题重报应递增为 V2，实际 ${quoteV2.code}`)
+    await repair.cancelQuote(albumId, quoteV2.id, opts)
     await repair.sendQuote(albumId, quote.id, opts)
+    await repair.sendQuote(albumId, fluidQuote.id, opts)
 
     // 4. 逐行决定：按名称定位行（Prisma 嵌套返回顺序不保证）
-    const linePad = quote.lines.find((l) => l.name === '前刹车片更换') // 680, createsWork
-    const lineDisc = quote.lines.find((l) => l.name === '刹车盘光盘') // 300, createsWork
-    const lineFluid = quote.lines.find((l) => l.name === '刹车油检测') // 120, createsWork=false
+    const linePad = quote.lines.find((l) => l.name === '前刹车片更换') // 500 + 180
+    const lineDisc = quote.lines.find((l) => l.name === '刹车盘光盘') // 修复，仅工时 300
+    const lineFluid = fluidQuote.lines.find((l) => l.name === '刹车油检测') // createsWork=false
     assert(
-      linePad.plan === '换配件' && linePad.partBrand === '博世' && linePad.laborFee === 180,
-      '报价行应保存维修方案、配件品牌和工时费',
+      linePad.plan === '换配件' &&
+        linePad.partBrand === '博世' &&
+        linePad.partFee === 500 &&
+        linePad.laborFee === 180 &&
+        linePad.amount === 680,
+      '换配件应保存配件费，并自动计算总价=配件费+工时费',
+    )
+    assert(
+      lineDisc.plan === '修复' &&
+        lineDisc.partBrand === '' &&
+        lineDisc.partFee === 0 &&
+        lineDisc.laborFee === 300 &&
+        lineDisc.amount === 300,
+      '修复应清空配件信息，并自动计算总价=工时费',
+    )
+    assert(
+      quote.issueId === det1.id && quote.lines.every((l) => l.issueId === det1.id),
+      '报价明细应继承整张报价单的问题归属',
+    )
+    assert(
+      fluidQuote.issueId === det2.id && fluidQuote.lines.every((l) => l.issueId === det2.id),
+      '另一问题的报价与明细不得混入首个问题',
     )
     await repair.decideLines(
       albumId,
@@ -174,15 +226,17 @@ async function main() {
     assert(w.status === REPAIR_WORK_STATUS.DONE, `完工验收后应为 done，实际 ${w.status}`)
     assert(w.acceptance === REPAIR_ACCEPTANCE.PASS, 'acceptance 应为 pass')
 
-    // 7. 再开一项走返工：lineFluid（createsWork=false）改 agree 不应生成施工项；
-    //    lineDisc（createsWork=true）改 agree 应生成第二个施工项。
-    const reConfirm = await repair.confirmQuote(albumId, quote.id, {
+    // 7. 再开一项走返工：另一问题的 lineFluid（createsWork=false）改 agree 不生成施工项；
+    //    本问题的 lineDisc（createsWork=true）改 agree 生成第二个施工项。
+    await repair.confirmQuote(albumId, quote.id, {
       ...opts,
       channel: 'owner',
-      decisions: [
-        { lineId: lineFluid.id, decision: REPAIR_LINE_DECISION.AGREE },
-        { lineId: lineDisc.id, decision: REPAIR_LINE_DECISION.AGREE },
-      ],
+      decisions: [{ lineId: lineDisc.id, decision: REPAIR_LINE_DECISION.AGREE }],
+    })
+    await repair.confirmQuote(albumId, fluidQuote.id, {
+      ...opts,
+      channel: 'owner',
+      decisions: [{ lineId: lineFluid.id, decision: REPAIR_LINE_DECISION.AGREE }],
     })
     const worksAfter = await prisma.repairWork.findMany({ where: { albumId } })
     assert(worksAfter.length === 2, `重新确认后应有 2 个施工项，实际 ${worksAfter.length}`)

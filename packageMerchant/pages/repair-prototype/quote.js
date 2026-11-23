@@ -1,18 +1,33 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 
-function emptyLine() {
-  return { issueId: '', issueLabel: '不关联问题', name: '', plan: '', partBrand: '', laborFee: '', amount: '' }
+function emptyLine(issueId) {
+  return {
+    issueId: issueId || '',
+    name: '',
+    plan: '',
+    partBrand: '',
+    partFee: '',
+    laborFee: '',
+    amount: 0,
+  }
+}
+
+function lineAmount(line) {
+  const laborFee = Number(line.laborFee) || 0
+  if (line.plan === '修复') return laborFee
+  if (line.plan === '换配件') return laborFee + (Number(line.partFee) || 0)
+  return 0
 }
 
 Page({
   data: {
     d: null,
-    activeCode: '',
+    activeQuoteId: '',
     albumId: '',
     prefillIssueId: '',
     repairPlans: ['换配件', '修复'],
-    editor: { open: false, quoteId: '', lines: [] },
+    editor: { open: false, quoteId: '', issueId: '', issueLabel: '', issueLocked: false, lines: [] },
     saving: false,
   },
 
@@ -20,7 +35,7 @@ Page({
     const opts = options || {}
     this.setData({
       albumId: opts.albumId || '',
-      activeCode: opts.code || '',
+      activeQuoteId: opts.quoteId || '',
       prefillIssueId: opts.issueId || '',
     })
   },
@@ -38,9 +53,8 @@ Page({
     try {
       const view = await api.fetchRepairView(this.data.albumId)
       this._view = view
-      const active =
-        this.data.activeCode || ((view.quotes || [])[0] && (view.quotes || [])[0].code) || ''
-      this.setData({ activeCode: active, d: adapter.toQuotePage(view, active) })
+      const d = adapter.toQuotePage(view, this.data.activeQuoteId, this.data.prefillIssueId)
+      this.setData({ activeQuoteId: d.activeQuoteId, d })
       if (!this._prefillUsed && this.data.prefillIssueId) {
         this._prefillUsed = true
         this.onNewQuote()
@@ -54,61 +68,86 @@ Page({
   },
 
   onSelectVersion(e) {
-    const code = e.currentTarget.dataset.code
-    if (!code || code === this.data.activeCode) return
-    this.setData({ activeCode: code })
+    const quoteId = e.currentTarget.dataset.id
+    if (!quoteId || quoteId === this.data.activeQuoteId) return
+    this.setData({ activeQuoteId: quoteId })
     if (this._view) {
-      this.setData({ d: adapter.toQuotePage(this._view, code) })
+      this.setData({
+        d: adapter.toQuotePage(this._view, quoteId, this.data.prefillIssueId),
+      })
     }
   },
 
   onNewQuote() {
+    const issues = (this.data.d && this.data.d.issues) || []
+    const detail = this.data.d && this.data.d.detail
+    const pref = issues.find((i) => i.id === this.data.prefillIssueId)
+    const current = issues.find((i) => detail && i.id === detail.issueId)
+    const selected = pref || current || (issues.length === 1 ? issues[0] : null)
+    const issueId = selected ? selected.id : ''
     const draft = ((this.data.d && this.data.d.versions) || []).find(
-      (v) => v.rawStatus === 'draft',
+      (v) => v.rawStatus === 'draft' && v.issueId === issueId,
     )
     if (draft) {
       wx.showToast({ title: `已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
       return
     }
-    const lines = [emptyLine()]
-    const pref = (this.data.d && this.data.d.issues || []).find(
-      (i) => i.id === this.data.prefillIssueId,
-    )
-    if (pref) {
-      lines[0].issueId = pref.id
-      lines[0].issueLabel = pref.label
-      lines[0].name = pref.title
-    }
-    this.setData({ editor: { open: true, quoteId: '', lines } })
+    this.setData({
+      editor: {
+        open: true,
+        quoteId: '',
+        issueId,
+        issueLabel: selected ? selected.label : '',
+        issueLocked: !!pref,
+        lines: [emptyLine(issueId)],
+      },
+    })
   },
 
   onEditDraft() {
     const detail = this.data.d && this.data.d.detail
     if (!detail) return
-    const options = (this.data.d && this.data.d.issueOptions) || []
+    if (!detail.issueId) {
+      wx.showToast({ title: '历史跨问题报价仅保留查看', icon: 'none' })
+      return
+    }
+    const option = ((this.data.d && this.data.d.issueOptions) || []).find(
+      (o) => o.id === detail.issueId,
+    )
     const lines = (detail.lines || []).map((l) => {
-      const option = options.find((o) => o.id === (l.issueId || ''))
-      return {
-        issueId: l.issueId || '',
-        issueLabel: option ? option.label : '不关联问题',
-        name: l.name,
+      const line = {
+        issueId: detail.issueId,
+        name: l.name || '',
         plan: l.plan || '',
         partBrand: l.partBrand || '',
+        partFee: l.partFee ? String(l.partFee) : '',
         laborFee: l.laborFee ? String(l.laborFee) : '',
-        amount: String(l.amount || 0),
+        amount: 0,
       }
+      line.amount = lineAmount(line)
+      return line
     })
     this.setData({
-      editor: { open: true, quoteId: detail.id, lines: lines.length ? lines : [emptyLine()] },
+      editor: {
+        open: true,
+        quoteId: detail.id,
+        issueId: detail.issueId,
+        issueLabel: option ? option.label : detail.issueTitle,
+        issueLocked: true,
+        lines: lines.length ? lines : [emptyLine(detail.issueId)],
+      },
     })
   },
 
   onCloseEditor() {
-    this.setData({ editor: { open: false, quoteId: '', lines: [] } })
+    this.setData({
+      editor: { open: false, quoteId: '', issueId: '', issueLabel: '', issueLocked: false, lines: [] },
+    })
   },
 
   onAddLine() {
-    this.setData({ 'editor.lines': (this.data.editor.lines || []).concat(emptyLine()) })
+    const lines = (this.data.editor.lines || []).concat(emptyLine(this.data.editor.issueId))
+    this.setData({ 'editor.lines': lines })
   },
 
   onRemoveLine(e) {
@@ -120,47 +159,71 @@ Page({
     this.setData({ 'editor.lines': lines })
   },
 
-  onLineIssue(e) {
-    const index = Number(e.currentTarget.dataset.index)
+  onQuoteIssue(e) {
+    if (this.data.editor.issueLocked) return
     const option = ((this.data.d && this.data.d.issueOptions) || [])[Number(e.detail.value)]
     if (!option) return
-    const patch = {
-      [`editor.lines[${index}].issueId`]: option.id || '',
-      [`editor.lines[${index}].issueLabel`]: option.label,
+    const draft = ((this.data.d && this.data.d.versions) || []).find(
+      (v) => v.rawStatus === 'draft' && v.issueId === option.id,
+    )
+    if (draft) {
+      wx.showToast({ title: `该问题已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
+      return
     }
-    if (option.id && !(this.data.editor.lines[index].name || '').trim()) {
-      patch[`editor.lines[${index}].name`] = option.title
-    }
-    this.setData(patch)
+    const lines = (this.data.editor.lines || []).map((line) => ({ ...line, issueId: option.id }))
+    this.setData({
+      'editor.issueId': option.id,
+      'editor.issueLabel': option.label,
+      'editor.lines': lines,
+    })
   },
 
   onLinePlan(e) {
     const index = Number(e.currentTarget.dataset.index)
     const plan = this.data.repairPlans[Number(e.detail.value)]
     if (!plan) return
-    this.setData({ [`editor.lines[${index}].plan`]: plan })
+    const line = { ...this.data.editor.lines[index], plan }
+    if (plan === '修复') {
+      line.partBrand = ''
+      line.partFee = ''
+    }
+    line.amount = lineAmount(line)
+    this.setData({ [`editor.lines[${index}]`]: line })
   },
 
   onLineInput(e) {
     const index = Number(e.currentTarget.dataset.index)
     const field = e.currentTarget.dataset.field
     if (!field) return
-    this.setData({ [`editor.lines[${index}].${field}`]: e.detail.value })
+    const line = { ...this.data.editor.lines[index], [field]: e.detail.value }
+    if (field === 'laborFee' || field === 'partFee') line.amount = lineAmount(line)
+    this.setData({ [`editor.lines[${index}]`]: line })
   },
 
   async onSaveDraft() {
     if (this.data.saving) return
-    const lines = (this.data.editor.lines || []).map((l) => ({
-      issueId: l.issueId || null,
+    const issueId = this.data.editor.issueId
+    if (!issueId) {
+      wx.showToast({ title: '请选择关联问题', icon: 'none' })
+      return
+    }
+    const sourceLines = this.data.editor.lines || []
+    const lines = sourceLines.map((l) => ({
+      issueId,
       name: (l.name || '').trim(),
       plan: l.plan || '',
-      partBrand: (l.partBrand || '').trim(),
+      partBrand: l.plan === '修复' ? '' : (l.partBrand || '').trim(),
+      partFee: l.plan === '换配件' ? Number(l.partFee) || 0 : 0,
       laborFee: Number(l.laborFee) || 0,
-      amount: Number(l.amount) || 0,
+      amount: lineAmount(l),
       createsWork: true,
     }))
     if (!lines.length || lines.some((l) => !l.name)) {
-      wx.showToast({ title: '请填写项目和名称', icon: 'none' })
+      wx.showToast({ title: '请填写名称', icon: 'none' })
+      return
+    }
+    if (lines.some((l) => !l.plan)) {
+      wx.showToast({ title: '请选择维修方案', icon: 'none' })
       return
     }
     this.setData({ saving: true })
@@ -169,8 +232,12 @@ Page({
         await api.updateRepairQuoteDraft(this.data.albumId, this.data.editor.quoteId, { lines })
         wx.showToast({ title: '草稿已更新', icon: 'none' })
       } else {
-        const created = await api.createRepairQuote(this.data.albumId, { kind: 'formal', lines })
-        if (created && created.code) this.setData({ activeCode: created.code })
+        const created = await api.createRepairQuote(this.data.albumId, {
+          kind: 'formal',
+          issueId,
+          lines,
+        })
+        if (created && created.id) this.setData({ activeQuoteId: created.id })
         wx.showToast({ title: '草稿已保存', icon: 'none' })
       }
       this.onCloseEditor()

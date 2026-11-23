@@ -1184,6 +1184,7 @@ model RepairIssue {
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
   repairOrder    RepairOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  quotes         RepairQuote[]
   quoteLines     RepairQuoteLine[]
   works          RepairWork[]
   reworks        RepairRework[]
@@ -1198,7 +1199,8 @@ model RepairQuote {
   id           String    @id
   orderId      String    @map("order_id")
   albumId      String    @map("album_id")
-  code         String                       // V1 / S1 / S2
+  issueId      String?   @map("issue_id") // 新报价必填；历史跨问题报价保留为空
+  code         String                       // 每个问题独立 V1 / S1 / S2
   kind         String    @default("formal") // authorization | formal | addon
   status       String    @default("draft")  // draft | issued | confirmed | cancelled
   confirmCopy  String    @default("") @map("confirm_copy") @db.Text
@@ -1214,9 +1216,10 @@ model RepairQuote {
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
   repairOrder  RepairOrder      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  issue        RepairIssue?     @relation(fields: [issueId], references: [id], onDelete: SetNull)
   lines        RepairQuoteLine[]
 
-  @@unique([orderId, code])
+  @@unique([orderId, issueId, code])
   @@index([orderId, sortOrder])
   @@map("repair_quotes")
 }
@@ -1230,9 +1233,10 @@ model RepairQuoteLine {
   issueId      String?   @map("issue_id")
   name         String
   note         String    @default("") @db.Text
-  amount       Int       @default(0) // 项目总价（含工时费）
+  amount       Int       @default(0) // 总价：修复=工时费；换配件=工时费+配件费
   plan         String    @default("") @db.Text // 维修方案：换配件/修复
   partBrand    String    @default("") @map("part_brand")
+  partFee      Int       @default(0) @map("part_fee")
   laborFee     Int       @default(0) @map("labor_fee")
   createsWork  Boolean   @default(true) @map("creates_work") // 拆检/检测授权行=false
   decision     String    @default("pending") // pending | agree | defer | reject

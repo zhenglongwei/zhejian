@@ -236,6 +236,8 @@ async function getRepairView(albumId, opts = {}) {
         amountText: money(l.amount),
         plan: l.plan || '',
         partBrand: l.partBrand || '',
+        partFee: Number(l.partFee) || 0,
+        partFeeText: money(l.partFee),
         laborFee: Number(l.laborFee) || 0,
         laborFeeText: money(l.laborFee),
         decision: l.decision,
@@ -272,6 +274,8 @@ async function getRepairView(albumId, opts = {}) {
     return {
       id: q.id,
       code: q.code,
+      issueId: q.issueId || '',
+      issueTitle: (issues.find((issue) => issue.id === q.issueId) || {}).title || '',
       kind: q.kind,
       kindLabel: QUOTE_KIND_LABEL[q.kind] || q.kind,
       status: q.status,
@@ -297,6 +301,8 @@ async function getRepairView(albumId, opts = {}) {
         amountText: money(l.amount),
         plan: l.plan || '',
         partBrand: l.partBrand || '',
+        partFee: Number(l.partFee) || 0,
+        partFeeText: money(l.partFee),
         laborFee: Number(l.laborFee) || 0,
         laborFeeText: money(l.laborFee),
         createsWork: l.createsWork,
@@ -529,26 +535,39 @@ function nextQuoteCode(existingCodes, kind) {
   return `V${max + 1}`
 }
 
-async function validateLinesForOrder(orderId, lines) {
-  const issueIds = [...new Set(lines.map((l) => l.issueId).filter(Boolean))]
-  if (!issueIds.length) return []
-  const found = await prisma.repairIssue.findMany({
-    where: { orderId, id: { in: issueIds } },
-    select: { id: true },
-  })
-  const foundSet = new Set(found.map((i) => i.id))
-  const bad = issueIds.filter((id) => !foundSet.has(id))
-  if (bad.length) fail('报价行引用了不存在的问题', 400)
+function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
+  const plan = String(line.plan || '').trim()
+  const laborFee = Number(line.laborFee) || 0
+  const partFee = plan === '修复' ? 0 : Number(line.partFee) || 0
+  const pricedByPlan = plan === '换配件' || plan === '修复'
+  return {
+    id: genId('rl'),
+    orderId,
+    albumId,
+    issueId: issueId || null,
+    name: String(line.name || '').trim() || '未命名项目',
+    note: line.note || '',
+    amount: pricedByPlan ? laborFee + partFee : Number(line.amount) || 0,
+    plan,
+    partBrand: plan === '修复' ? '' : String(line.partBrand || '').trim(),
+    partFee,
+    laborFee,
+    createsWork: line.createsWork !== false,
+    sortOrder: index + 1,
+  }
 }
 
 async function createQuote(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const kind = input.kind || REPAIR_QUOTE_KIND.FORMAL
+  const issueId = String(input.issueId || '').trim()
+  if (!issueId) fail('请选择关联问题', 400)
+  const issue = await prisma.repairIssue.findFirst({ where: { id: issueId, orderId: order.id } })
+  if (!issue) fail('关联问题不存在', 404)
   const lines = ensureArray(input.lines)
-  await validateLinesForOrder(order.id, lines)
 
   const existing = await prisma.repairQuote.findMany({
-    where: { orderId: order.id },
+    where: { orderId: order.id, issueId },
     select: { code: true, sortOrder: true },
   })
   const code = input.code || nextQuoteCode(existing.map((q) => q.code), kind)
@@ -560,6 +579,7 @@ async function createQuote(albumId, input, opts = {}) {
         id: genId('rq'),
         orderId: order.id,
         albumId,
+        issueId,
         code,
         kind,
         status: REPAIR_QUOTE_STATUS.DRAFT,
@@ -570,20 +590,9 @@ async function createQuote(albumId, input, opts = {}) {
         confirmCopy: input.confirmCopy || '',
         sortOrder,
         lines: {
-          create: lines.map((l, i) => ({
-            id: genId('rl'),
-            orderId: order.id,
-            albumId,
-            issueId: l.issueId || null,
-            name: String(l.name || '').trim() || '未命名项目',
-            note: l.note || '',
-            amount: Number(l.amount) || 0,
-            plan: String(l.plan || '').trim(),
-            partBrand: String(l.partBrand || '').trim(),
-            laborFee: Number(l.laborFee) || 0,
-            createsWork: l.createsWork !== false,
-            sortOrder: i + 1,
-          })),
+          create: lines.map((line, index) =>
+            buildQuoteLineData(line, { orderId: order.id, albumId, issueId }, index),
+          ),
         },
       },
       include: { lines: true },
@@ -591,6 +600,7 @@ async function createQuote(albumId, input, opts = {}) {
     await appendEvent(tx, {
       orderId: order.id,
       albumId,
+      issueId,
       kind: 'quote_issued',
       title: `新建报价 ${code}`,
       text: `${QUOTE_KIND_LABEL[kind] || kind} · ${quote.lines.length} 项`,
@@ -611,7 +621,7 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
   }
   // 行整体替换（草稿态）
   if (Array.isArray(patch.lines)) {
-    await validateLinesForOrder(order.id, patch.lines)
+    if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
     return prisma.$transaction(async (tx) => {
       await tx.repairQuoteLine.deleteMany({ where: { quoteId: quote.id } })
       await tx.repairQuote.update({
@@ -619,20 +629,13 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
         data: {
           ...data,
           lines: {
-            create: patch.lines.map((l, i) => ({
-              id: genId('rl'),
-              orderId: order.id,
-              albumId,
-              issueId: l.issueId || null,
-              name: String(l.name || '').trim() || '未命名项目',
-              note: l.note || '',
-              amount: Number(l.amount) || 0,
-              plan: String(l.plan || '').trim(),
-              partBrand: String(l.partBrand || '').trim(),
-              laborFee: Number(l.laborFee) || 0,
-              createsWork: l.createsWork !== false,
-              sortOrder: i + 1,
-            })),
+            create: patch.lines.map((line, index) =>
+              buildQuoteLineData(
+                line,
+                { orderId: order.id, albumId, issueId: quote.issueId },
+                index,
+              ),
+            ),
           },
         },
       })
@@ -650,6 +653,7 @@ async function sendQuote(albumId, quoteId, opts = {}) {
   })
   if (!quote) fail('报价不存在', 404)
   if (quote.status !== REPAIR_QUOTE_STATUS.DRAFT) fail('仅草稿可发出', 400)
+  if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   if (!quote.lines.length) fail('报价为空，无法发出', 400)
   return prisma.$transaction(async (tx) => {
     const updated = await tx.repairQuote.update({
@@ -734,6 +738,7 @@ async function decideLines(albumId, quoteId, decisions, opts = {}) {
     include: { lines: true },
   })
   if (!quote) fail('报价不存在', 404)
+  if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   if (quote.status !== REPAIR_QUOTE_STATUS.ISSUED) fail('仅已发出报价可逐行决定', 400)
   const decisionMap = decisionsToMap(decisions)
   return prisma.$transaction(async (tx) => {
@@ -758,6 +763,7 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
     include: { lines: true },
   })
   if (!quote) fail('报价不存在', 404)
+  if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   if (
     ![
       REPAIR_QUOTE_STATUS.ISSUED,

@@ -62,6 +62,7 @@ function quoteLineDetailText(line) {
     line.plan ? `方案：${line.plan}` : '',
     line.partBrand ? `配件品牌：${line.partBrand}` : '',
     Number(line.laborFee) ? `工时费：${line.laborFeeText || money(line.laborFee)}` : '',
+    line.plan === '换配件' ? `配件费：${line.partFeeText || money(line.partFee)}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -254,6 +255,8 @@ function quoteVersions(view) {
   return (view.quotes || []).map((q) => ({
     id: q.id,
     code: q.code,
+    issueId: q.issueId || '',
+    issueTitle: q.issueTitle || '',
     kind: q.kindLabel || q.kind,
     kindRaw: q.kind,
     status: q.displayLabel || q.displayStatus || q.status,
@@ -265,14 +268,16 @@ function quoteVersions(view) {
   }))
 }
 
-function quoteDetail(view, code) {
-  const q = (view.quotes || []).find((x) => x.code === code)
+function quoteDetail(view, quoteId) {
+  const q = (view.quotes || []).find((x) => x.id === quoteId)
   if (!q) return null
   const imap = issueMap(view)
   const isDraft = q.status === 'draft'
   return {
     id: q.id,
     code: q.code,
+    issueId: q.issueId || '',
+    issueTitle: q.issueTitle || '',
     kind: q.kindLabel || q.kind,
     title: `${q.code} · ${q.kindLabel || QUOTE_KIND_LABEL[q.kind] || ''}`,
     status: q.displayLabel || q.displayStatus || q.status,
@@ -296,6 +301,7 @@ function quoteDetail(view, code) {
         amount: Number(l.amount) || 0,
         plan: l.plan || '',
         partBrand: l.partBrand || '',
+        partFee: Number(l.partFee) || 0,
         laborFee: Number(l.laborFee) || 0,
         detailText: quoteLineDetailText(l),
         issueTitle: issue ? issue.title : '',
@@ -309,24 +315,42 @@ function quoteDetail(view, code) {
   }
 }
 
-function toQuotePage(view, activeCode) {
-  const versions = quoteVersions(view)
-  const current = activeCode || (versions[0] && versions[0].code)
+function toQuotePage(view, activeQuoteId, issueId) {
+  const scopedView = {
+    ...view,
+    quotes: issueId ? (view.quotes || []).filter((q) => q.issueId === issueId) : view.quotes || [],
+  }
+  const versions = quoteVersions(scopedView).map((v) => ({
+    ...v,
+    label: issueId || !v.issueTitle ? v.code : `${v.code} · ${v.issueTitle}`,
+  }))
+  const current = versions.some((v) => v.id === activeQuoteId)
+    ? activeQuoteId
+    : (versions[0] && versions[0].id) || ''
+  const activeLines = (scopedView.quotes || [])
+    .filter((q) => q.issued)
+    .flatMap((q) => q.lines || [])
+  const approved = activeLines
+    .filter((l) => l.decision === 'agree')
+    .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
+  const pending = activeLines
+    .filter((l) => l.decision === 'pending')
+    .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
   const issues = (view.issues || []).map((i) => ({
     id: i.id,
     title: i.title,
     label: `${i.title}（${i.sourceLabel || i.source}）`,
   }))
   return {
-    approvedText: (view.overview && view.overview.approvedText) || '¥0',
-    pendingText: (view.overview && view.overview.pendingText) || '¥0',
-    approvedValue: (view.overview && view.overview.approved) || 0,
-    pendingValue: (view.overview && view.overview.pending) || 0,
+    approvedText: money(approved),
+    pendingText: money(pending),
+    approvedValue: approved,
+    pendingValue: pending,
     versions,
-    activeCode: current,
-    detail: quoteDetail(view, current),
+    activeQuoteId: current,
+    detail: quoteDetail(scopedView, current),
     issues,
-    issueOptions: [{ id: '', title: '不关联问题', label: '不关联问题' }].concat(issues),
+    issueOptions: issues,
   }
 }
 
@@ -387,8 +411,10 @@ function toWorkPage(view) {
 
 function toOwner(view) {
   const imap = issueMap(view)
-  const issuedCodes = new Set(
-    (view.quotes || []).filter((q) => q.status === 'issued').map((q) => q.code),
+  const issuedLineIds = new Set(
+    (view.quotes || [])
+      .filter((q) => q.status === 'issued')
+      .flatMap((q) => (q.lines || []).map((line) => line.id)),
   )
   const groups = (view.issues || [])
     .map((issue) => {
@@ -417,7 +443,7 @@ function toOwner(view) {
             quoteAt: '',
             decidedAt: '',
             pending: oldDecision === 'pending',
-            canDecide: issuedCodes.has(p.quoteCode),
+            canDecide: issuedLineIds.has(p.id),
           }
         })
       return {
