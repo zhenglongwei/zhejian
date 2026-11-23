@@ -26,7 +26,15 @@
           </picker>
           <text class="rp-label">项目名称</text>
           <input class="rp-input" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="onLineInput" placeholder="如：更换前刹车片" disabled="{{saving}}" />
-          <text class="rp-label">金额（元）</text>
+          <text class="rp-label">维修方案</text>
+          <picker range="{{repairPlans}}" data-index="{{index}}" bindchange="onLinePlan" disabled="{{saving}}">
+            <view class="rp-picker">{{item.plan || '请选择'}}<text class="rp-picker__arrow">›</text></view>
+          </picker>
+          <text class="rp-label">配件品牌</text>
+          <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
+          <text class="rp-label">工时费（元）</text>
+          <input class="rp-input" type="digit" value="{{item.laborFee}}" data-index="{{index}}" data-field="laborFee" bindinput="onLineInput" placeholder="如 180" disabled="{{saving}}" />
+          <text class="rp-label">项目总价（元，含工时费）</text>
           <input class="rp-input" type="digit" value="{{item.amount}}" data-index="{{index}}" data-field="amount" bindinput="onLineInput" placeholder="如 480" disabled="{{saving}}" />
         </view>
         <text class="rp-link" style="display: inline-block; margin-top: 16rpx;" bindtap="onAddLine" wx:if="{{!saving}}">+ 添加项目</text>
@@ -71,6 +79,7 @@
           <text class="rp-tiny rp-muted">{{item.issueTitle || '未关联问题'}}</text>
           <text class="rp-tag rp-tag--{{item.tone}}" wx:if="{{d.detail.rawStatus !== 'issued'}}">{{item.state}}</text>
         </view>
+        <text class="rp-tiny rp-muted" wx:if="{{item.detailText}}">{{item.detailText}}</text>
         <view class="rp-choice" wx:if="{{d.detail.rawStatus === 'issued'}}">
           <view class="rp-choice__item {{item.decision === 'agree' ? 'is-on' : ''}}" data-id="{{item.id}}" data-decision="agree" bindtap="onDecideLine">同意</view>
           <view class="rp-choice__item {{item.decision === 'defer' ? 'is-on' : ''}}" data-id="{{item.id}}" data-decision="defer" bindtap="onDecideLine">暂缓</view>

@@ -44,6 +44,7 @@
           <text class="rp-tiny rp-muted">{{row.quoteCode}} · {{row.quoteAt}}</text>
           <text class="rp-tag rp-tag--{{row.tone}}" wx:if="{{!row.canDecide}}">{{row.state}}</text>
         </view>
+        <text class="rp-tiny rp-muted" wx:if="{{row.detailText}}">{{row.detailText}}</text>
 
         <view class="rp-choice" wx:if="{{row.canDecide}}">
           <view class="rp-choice__item {{row.decision === 'agreed' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="agreed" bindtap="onDecide">同意</view>

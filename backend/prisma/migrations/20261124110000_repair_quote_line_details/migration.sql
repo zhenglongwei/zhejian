@@ -1,0 +1,4 @@
+ALTER TABLE `repair_quote_lines`
+  ADD COLUMN `plan` TEXT NOT NULL,
+  ADD COLUMN `part_brand` VARCHAR(191) NOT NULL DEFAULT '',
+  ADD COLUMN `labor_fee` INTEGER NOT NULL DEFAULT 0;

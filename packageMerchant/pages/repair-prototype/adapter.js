@@ -57,6 +57,16 @@ function lineStateTone(state) {
   return toneOfStatus(state)
 }
 
+function quoteLineDetailText(line) {
+  return [
+    line.plan ? `方案：${line.plan}` : '',
+    line.partBrand ? `配件品牌：${line.partBrand}` : '',
+    Number(line.laborFee) ? `工时费：${line.laborFeeText || money(line.laborFee)}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 /** 车主确认页只呈现“决定”状态，避免显示成施工状态 */
 const DECISION_LABEL = { pending: '待授权', agreed: '已同意', deferred: '已暂缓', rejected: '已拒绝' }
 const DECISION_TONE = { pending: 'orange', agreed: 'green', deferred: 'gray', rejected: 'gray' }
@@ -284,6 +294,10 @@ function quoteDetail(view, code) {
         name: l.name,
         issueId: l.issueId || '',
         amount: Number(l.amount) || 0,
+        plan: l.plan || '',
+        partBrand: l.partBrand || '',
+        laborFee: Number(l.laborFee) || 0,
+        detailText: quoteLineDetailText(l),
         issueTitle: issue ? issue.title : '',
         priceText: l.amountText || money(l.amount),
         decision: l.decision,
@@ -395,6 +409,7 @@ function toOwner(view) {
             name: p.name,
             price: Number(p.amount) || 0,
             priceText: p.amountText || money(p.amount),
+            detailText: quoteLineDetailText(p),
             decision: oldDecision,
             state: DECISION_LABEL[oldDecision],
             tone: DECISION_TONE[oldDecision],

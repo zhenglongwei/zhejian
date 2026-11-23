@@ -79,7 +79,7 @@ function buildSteps(detail) {
       title: '检查情况',
       status: hasCheck ? '已记录' : '待补充',
       tone: hasCheck ? 'green' : 'orange',
-      desc: checkDesc || '点击补充检查情况、维修方案与照片',
+      desc: checkDesc || '点击补充检查情况与照片',
       evidence,
       editable: true,
       done: hasCheck,
@@ -126,7 +126,7 @@ Page({
     issueId: '',
     albumId: '',
     mode: 'view',
-    form: { title: '', diagnosis: '', plan: '', evidence: [] },
+    form: { title: '', diagnosis: '', evidence: [] },
     dirty: false,
     saving: false,
     uploading: false,
@@ -139,7 +139,7 @@ Page({
       albumId: opts.albumId || '',
       issueId: opts.id || '',
       mode,
-      form: { title: '', diagnosis: '', plan: '', evidence: [] },
+      form: { title: '', diagnosis: '', evidence: [] },
       dirty: false,
     })
   },
@@ -164,7 +164,6 @@ Page({
           form: {
             title: detail.title,
             diagnosis: detail.diagnosis || '',
-            plan: detail.plan || '',
             evidence: (detail.evidence || []).map((e) => e.url).filter(Boolean),
           },
           dirty: false,
@@ -251,7 +250,6 @@ Page({
       const payload = {
         title,
         diagnosis: (form.diagnosis || '').trim(),
-        plan: (form.plan || '').trim(),
         evidence: (form.evidence || []).map((url) => ({ url })),
       }
       if (this.data.mode === 'create') {

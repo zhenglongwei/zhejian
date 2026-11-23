@@ -1230,7 +1230,10 @@ model RepairQuoteLine {
   issueId      String?   @map("issue_id")
   name         String
   note         String    @default("") @db.Text
-  amount       Int       @default(0)
+  amount       Int       @default(0) // 项目总价（含工时费）
+  plan         String    @default("") @db.Text // 维修方案：换配件/修复
+  partBrand    String    @default("") @map("part_brand")
+  laborFee     Int       @default(0) @map("labor_fee")
   createsWork  Boolean   @default(true) @map("creates_work") // 拆检/检测授权行=false
   decision     String    @default("pending") // pending | agree | defer | reject
   decisionNote String    @default("") @map("decision_note")

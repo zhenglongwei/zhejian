@@ -27,9 +27,6 @@
       <text class="rp-label">检查情况</text>
       <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="如：刹车片剩余 3mm" maxlength="500" disabled="{{saving || uploading}}" />
 
-      <text class="rp-label">维修方案</text>
-      <textarea class="rp-textarea" value="{{form.plan}}" data-field="plan" bindinput="onInput" placeholder="如：更换前刹车片（博世）" maxlength="500" disabled="{{saving || uploading}}" />
-
       <text class="rp-label">现场照片（{{form.evidence.length}}/9）</text>
       <view class="rp-evidence rp-evidence--grid">
         <view class="rp-evidence__item" wx:for="{{form.evidence}}" wx:key="*this">

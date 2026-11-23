@@ -2,7 +2,7 @@ const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 
 function emptyLine() {
-  return { issueId: '', issueLabel: '不关联问题', name: '', amount: '' }
+  return { issueId: '', issueLabel: '不关联问题', name: '', plan: '', partBrand: '', laborFee: '', amount: '' }
 }
 
 Page({
@@ -11,6 +11,7 @@ Page({
     activeCode: '',
     albumId: '',
     prefillIssueId: '',
+    repairPlans: ['换配件', '修复'],
     editor: { open: false, quoteId: '', lines: [] },
     saving: false,
   },
@@ -91,6 +92,9 @@ Page({
         issueId: l.issueId || '',
         issueLabel: option ? option.label : '不关联问题',
         name: l.name,
+        plan: l.plan || '',
+        partBrand: l.partBrand || '',
+        laborFee: l.laborFee ? String(l.laborFee) : '',
         amount: String(l.amount || 0),
       }
     })
@@ -130,6 +134,13 @@ Page({
     this.setData(patch)
   },
 
+  onLinePlan(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const plan = this.data.repairPlans[Number(e.detail.value)]
+    if (!plan) return
+    this.setData({ [`editor.lines[${index}].plan`]: plan })
+  },
+
   onLineInput(e) {
     const index = Number(e.currentTarget.dataset.index)
     const field = e.currentTarget.dataset.field
@@ -142,6 +153,9 @@ Page({
     const lines = (this.data.editor.lines || []).map((l) => ({
       issueId: l.issueId || null,
       name: (l.name || '').trim(),
+      plan: l.plan || '',
+      partBrand: (l.partBrand || '').trim(),
+      laborFee: Number(l.laborFee) || 0,
       amount: Number(l.amount) || 0,
       createsWork: true,
     }))

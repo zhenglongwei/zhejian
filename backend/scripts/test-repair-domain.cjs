@@ -99,7 +99,16 @@ async function main() {
         kind: REPAIR_QUOTE_KIND.FORMAL,
         scopeText: '前轮刹车系统',
         lines: [
-          { issueId: det1.id, name: '前刹车片更换', amount: 680, note: '含工时', createsWork: true },
+          {
+            issueId: det1.id,
+            name: '前刹车片更换',
+            amount: 680,
+            plan: '换配件',
+            partBrand: '博世',
+            laborFee: 180,
+            note: '含工时',
+            createsWork: true,
+          },
           { issueId: det1.id, name: '刹车盘光盘', amount: 300, createsWork: true },
           { issueId: det2.id, name: '刹车油检测', amount: 120, createsWork: false },
         ],
@@ -113,6 +122,10 @@ async function main() {
     const linePad = quote.lines.find((l) => l.name === '前刹车片更换') // 680, createsWork
     const lineDisc = quote.lines.find((l) => l.name === '刹车盘光盘') // 300, createsWork
     const lineFluid = quote.lines.find((l) => l.name === '刹车油检测') // 120, createsWork=false
+    assert(
+      linePad.plan === '换配件' && linePad.partBrand === '博世' && linePad.laborFee === 180,
+      '报价行应保存维修方案、配件品牌和工时费',
+    )
     await repair.decideLines(
       albumId,
       quote.id,
