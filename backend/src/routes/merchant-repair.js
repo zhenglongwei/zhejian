@@ -171,7 +171,12 @@ router.post(
   requireAuth(['merchant']),
   async (req, res, next) => {
     try {
-      const work = await repair.completeWork(req.params.albumId, req.params.workId, ctx(req))
+      const body = req.body || {}
+      const work = await repair.completeWork(req.params.albumId, req.params.workId, {
+        ...ctx(req),
+        images: Array.isArray(body.images) ? body.images : undefined,
+        evidenceNote: body.evidenceNote || '',
+      })
       return ok(res, work)
     } catch (e) {
       next(e)

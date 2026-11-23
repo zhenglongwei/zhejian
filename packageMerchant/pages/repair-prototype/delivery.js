@@ -75,4 +75,34 @@ Page({
       },
     })
   },
+
+  onOwner() {
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/owner-progress?albumId=${this.data.albumId}`,
+    })
+  },
+
+  onReturn() {
+    wx.showModal({
+      title: '发起交车后返修',
+      editable: true,
+      placeholderText: '请输入返修原因（可选）',
+      success: async (res) => {
+        if (!res.confirm) return
+        try {
+          const result = await api.createRepairFollowUp(
+            this.data.albumId,
+            (res.content || '').trim(),
+          )
+          wx.showToast({
+            title: result && result.followUpId ? '已创建返修相册' : '已提交',
+            icon: 'none',
+          })
+          this.refresh()
+        } catch (e) {
+          wx.showToast({ title: (e && e.message) || '操作失败', icon: 'none' })
+        }
+      },
+    })
+  },
 })

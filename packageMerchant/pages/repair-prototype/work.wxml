@@ -21,6 +21,23 @@
       <view wx:if="{{item.auth}}" class="rp-note">报价来源 {{item.quoteCode}} · 授权记录 {{item.auth}}</view>
       <view wx:if="{{item.evidence}}" class="rp-note">{{item.evidence}}</view>
 
+      <view wx:if="{{item.status === '施工中'}}" style="margin-top: 16rpx;">
+        <text class="rp-label">完工留证图（{{workImages[item.id].length}}/6）</text>
+        <view class="rp-evidence rp-evidence--grid">
+          <view class="rp-evidence__item" wx:for="{{workImages[item.id]}}" wx:for-item="pic" wx:key="*this">
+            <image class="rp-evidence__img" src="{{pic}}" mode="aspectFill" />
+            <text class="rp-evidence__del" data-id="{{item.id}}" data-index="{{index}}" bindtap="onRemoveWorkImage">×</text>
+          </view>
+          <view class="rp-evidence__add" wx:if="{{workImages[item.id].length < 6}}" data-id="{{item.id}}" bindtap="onPickWorkImage">+ 留证图</view>
+        </view>
+      </view>
+
+      <view wx:elif="{{workImages[item.id].length}}" class="rp-evidence rp-evidence--grid" style="margin-top: 16rpx;">
+        <view class="rp-evidence__item" wx:for="{{workImages[item.id]}}" wx:for-item="pic" wx:key="*this">
+          <image class="rp-evidence__img" src="{{pic}}" mode="aspectFill" />
+        </view>
+      </view>
+
       <view class="rp-row" style="margin-top: 12rpx;">
         <text class="rp-link" data-id="{{item.issueId}}" bindtap="onIssue">查看问题 ›</text>
         <text class="rp-tiny rp-muted">项目独立状态：{{item.status}}</text>

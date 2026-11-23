@@ -96,7 +96,13 @@
         "pages/subscription/index",
         "pages/legal-document/index",
         "pages/review/list/index",
-        "pages/review/detail/index"
+        "pages/review/detail/index",
+        "pages/repair-prototype/overview",
+        "pages/repair-prototype/issue",
+        "pages/repair-prototype/quote",
+        "pages/repair-prototype/work",
+        "pages/repair-prototype/owner-progress",
+        "pages/repair-prototype/delivery"
       ]
     }
   ],

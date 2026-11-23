@@ -212,6 +212,7 @@ async function getRepairView(albumId, opts = {}) {
         acceptanceNote: w.acceptanceNote,
         authNote: w.authNote,
         evidenceNote: w.evidenceNote,
+        images: ensureArray(w.imagesJson),
         isVirtual: false,
       }
     })
@@ -331,6 +332,7 @@ async function getRepairView(albumId, opts = {}) {
         REPAIR_REPORT_STATUS.CONFIRMED,
       ].includes(report.status),
     reportNo: report ? report.reportNo : '',
+    reportStatus: report ? report.status : '',
     reportAt: report ? report.generatedAt || report.deliveredAt || report.confirmedAt : null,
     finalAmount: approved,
     finalText: money(approved),
@@ -856,7 +858,11 @@ async function completeWork(albumId, workId, opts = {}) {
   return prisma.$transaction(async (tx) => {
     const updated = await tx.repairWork.update({
       where: { id: work.id },
-      data: { status: REPAIR_WORK_STATUS.RECHECK, completedAt: nowDate() },
+      data: {
+        status: REPAIR_WORK_STATUS.RECHECK,
+        completedAt: nowDate(),
+        ...(Array.isArray(opts.images) ? { imagesJson: ensureArray(opts.images) } : {}),
+      },
     })
     await appendEvent(tx, {
       orderId: order.id,

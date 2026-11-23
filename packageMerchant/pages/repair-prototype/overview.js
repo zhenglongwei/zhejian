@@ -1,14 +1,13 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 
-const SOURCE_LABELS = ['车主诉求', '检测发现', '施工新发现', '交车发现']
-const SOURCE_CODES = ['owner_request', 'detection', 'work_finding', 'delivery_finding']
-
 Page({
   data: {
     d: null,
     activeTab: 'project',
     albumId: '',
+    orderForm: { mileage: '', advisor: '', eta: '' },
+    savingOrder: false,
   },
 
   onLoad(options) {
@@ -27,7 +26,14 @@ Page({
     wx.showLoading({ title: '加载中', mask: true })
     try {
       const view = await api.fetchRepairView(this.data.albumId)
-      this.setData({ d: adapter.toOverview(view, this.data.activeTab) })
+      this.setData({
+        d: adapter.toOverview(view, this.data.activeTab),
+        orderForm: {
+          mileage: view.order && view.order.mileage ? String(view.order.mileage) : '',
+          advisor: (view.order && view.order.advisor) || '',
+          eta: (view.order && view.order.eta) || '',
+        },
+      })
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
@@ -71,23 +77,38 @@ Page({
   },
 
   onRecord() {
-    wx.showActionSheet({
-      itemList: SOURCE_LABELS,
-      success: async (res) => {
-        const source = SOURCE_CODES[res.tapIndex]
-        try {
-          await api.createRepairIssue(this.data.albumId, {
-            source,
-            title: '新问题（待补充）',
-            summary: '尚未形成诊断结论，未生成报价',
-            ownerRequest: source === 'owner_request' ? '（待补充车主原话）' : '',
-          })
-          this.refresh()
-          wx.showToast({ title: '已新增问题', icon: 'none' })
-        } catch (e) {
-          wx.showToast({ title: (e && e.message) || '新增失败', icon: 'none' })
-        }
-      },
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&mode=create`,
     })
+  },
+
+  onOrderInput(e) {
+    const field = e.currentTarget.dataset.field
+    if (!field) return
+    this.setData({ [`orderForm.${field}`]: e.detail.value })
+  },
+
+  async onSaveOrder() {
+    if (this.data.savingOrder) return
+    const form = this.data.orderForm
+    const mileage = Number(form.mileage)
+    if (form.mileage && (Number.isNaN(mileage) || mileage < 0)) {
+      wx.showToast({ title: '里程需为数字', icon: 'none' })
+      return
+    }
+    this.setData({ savingOrder: true })
+    try {
+      await api.updateRepairOrder(this.data.albumId, {
+        mileage: form.mileage === '' ? null : mileage,
+        advisor: (form.advisor || '').trim(),
+        eta: (form.eta || '').trim(),
+      })
+      this.refresh()
+      wx.showToast({ title: '已保存接车信息', icon: 'none' })
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
+    } finally {
+      this.setData({ savingOrder: false })
+    }
   },
 })

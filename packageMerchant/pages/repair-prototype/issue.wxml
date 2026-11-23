@@ -1,5 +1,9 @@
-<view class="rp-page" wx:if="{{d}}">
-  <view class="rp-band">
+<view class="rp-page" wx:if="{{d || mode === 'create'}}">
+  <view class="rp-band" wx:if="{{mode === 'create'}}">
+    <text class="rp-band__plate">新增问题</text>
+    <text class="rp-band__meta">填写问题与诊断，可附现场留证图</text>
+  </view>
+  <view class="rp-band" wx:else>
     <text class="rp-band__plate">{{d.title}}</text>
     <text class="rp-band__meta">问题编号 {{d.id}} · 来源：{{d.source}}</text>
     <view class="rp-band__row">
@@ -9,7 +13,7 @@
   </view>
 
   <view class="rp-content">
-    <view class="rp-card">
+    <view class="rp-card" wx:if="{{mode !== 'create'}}">
       <view class="rp-head">
         <view>
           <text class="rp-text rp-strong">车主原始诉求</text>
@@ -21,6 +25,38 @@
     </view>
 
     <view class="rp-card">
+      <view class="rp-head">
+        <view>
+          <text class="rp-text rp-strong">{{mode === 'create' ? '填写问题' : '编辑问题与诊断'}}</text>
+          <text class="rp-subtitle">保存后写入维修单，可随时补充</text>
+        </view>
+      </view>
+      <view class="rp-divider"></view>
+
+      <text class="rp-label">问题标题</text>
+      <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" />
+
+      <text class="rp-label">一句话摘要</text>
+      <input class="rp-input" value="{{form.summary}}" data-field="summary" bindinput="onInput" placeholder="如：建议更换前刹车片" />
+
+      <text class="rp-label">诊断结论</text>
+      <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="技师检查到的具体数据与结论" maxlength="500" />
+
+      <text class="rp-label">留证图（{{form.evidence.length}}/9）</text>
+      <view class="rp-evidence rp-evidence--grid">
+        <view class="rp-evidence__item" wx:for="{{form.evidence}}" wx:key="*this">
+          <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+          <text class="rp-evidence__del" data-index="{{index}}" bindtap="onRemoveImage">×</text>
+        </view>
+        <view class="rp-evidence__add" bindtap="onPickImage" wx:if="{{form.evidence.length < 9}}">+ 上传图片</view>
+      </view>
+
+      <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSaveIssue" disabled="{{saving}}">
+        {{saving ? '保存中…' : (mode === 'create' ? '创建问题' : '保存修改')}}
+      </button>
+    </view>
+
+    <view class="rp-card" wx:if="{{mode !== 'create'}}">
       <view class="rp-head rp-head--center">
         <text class="rp-text rp-strong">问题处理链</text>
         <text class="rp-link" bindtap="onQuote">查看报价 ›</text>
@@ -35,10 +71,9 @@
               <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
             </view>
             <text class="rp-step__desc">{{item.desc}}</text>
-            <view wx:if="{{item.evidence.length}}" class="rp-evidence">
-              <view class="rp-evidence__item" wx:for="{{item.evidence}}" wx:for-item="pic" wx:key="*this">
-                <view class="rp-evidence__thumb"></view>
-                <text class="rp-evidence__label">{{pic}}</text>
+            <view wx:if="{{item.evidence.length}}" class="rp-evidence rp-evidence--grid">
+              <view class="rp-evidence__item" wx:for="{{item.evidence}}" wx:for-item="pic" wx:key="url">
+                <image class="rp-evidence__img" src="{{pic.url}}" mode="aspectFill" />
               </view>
             </view>
             <block wx:if="{{item.ai}}">
@@ -52,7 +87,7 @@
       </view>
     </view>
 
-    <view class="rp-card">
+    <view class="rp-card" wx:if="{{mode !== 'create'}}">
       <view class="rp-head rp-head--center">
         <text class="rp-text rp-strong">问题内事件</text>
         <text class="rp-link" bindtap="onWork">进入施工 ›</text>
@@ -68,7 +103,7 @@
       </view>
     </view>
 
-    <view class="rp-card">
+    <view class="rp-card" wx:if="{{mode !== 'create'}}">
       <text class="rp-tiny rp-muted">关联项目：</text>
       <view class="rp-project" wx:for="{{d.projects}}" wx:key="id" style="border-bottom: 0;">
         <view class="rp-dot rp-dot--{{item.tone}}"></view>

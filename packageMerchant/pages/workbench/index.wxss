@@ -437,3 +437,45 @@ page {
 .mch-empty__retry--press {
   opacity: 0.55;
 }
+
+.mch-proto-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin: 20rpx 32rpx 4rpx;
+  padding: var(--space-md);
+  background: var(--color-primary-light);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-sizing: border-box;
+}
+
+.mch-proto-entry__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.mch-proto-entry__title {
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.mch-proto-entry__sub {
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.mch-proto-entry__go {
+  flex: none;
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: var(--font-weight-semibold);
+}

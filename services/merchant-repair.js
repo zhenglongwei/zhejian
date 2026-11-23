@@ -58,8 +58,10 @@ function startRepairWork(albumId, workId) {
   return post(`${base(albumId)}/works/${workId}/start`, {})
 }
 
-function completeRepairWork(albumId, workId) {
-  return post(`${base(albumId)}/works/${workId}/complete`, {})
+function completeRepairWork(albumId, workId, images) {
+  return post(`${base(albumId)}/works/${workId}/complete`, {
+    images: Array.isArray(images) ? images : undefined,
+  })
 }
 
 function acceptRepairWork(albumId, workId, input) {

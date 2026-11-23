@@ -48,6 +48,19 @@
   </view>
 
   <view class="rp-content" wx:else>
+    <view class="rp-card" wx:if="{{d.reportStatus !== 'confirmed'}}">
+      <text class="rp-text rp-strong">报告流转</text>
+      <text class="rp-subtitle">生成后先发送车主，车主确认后再确认交车</text>
+      <view class="rp-divider"></view>
+      <button wx:if="{{d.reportStatus === 'generated'}}" class="rp-btn rp-btn--block" bindtap="onSend">发送车主</button>
+      <button wx:elif="{{d.reportStatus === 'delivered'}}" class="rp-btn rp-btn--block" bindtap="onConfirm">确认交车</button>
+      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">{{d.reportStatus === 'generated' ? '当前：已生成，待发送车主' : '当前：已发送车主，待车主确认'}}</text>
+    </view>
+    <view class="rp-card" wx:else>
+      <text class="rp-text rp-strong">已交车</text>
+      <text class="rp-subtitle">车主已确认报告，内容已冻结，不可再改写</text>
+    </view>
+
     <view class="rp-settlement">
       <text class="rp-settlement__label">最终结算（演示金额）</text>
       <text class="rp-settlement__value">{{d.finalText}}</text>

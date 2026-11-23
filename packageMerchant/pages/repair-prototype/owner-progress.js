@@ -85,4 +85,18 @@ Page({
   onBack() {
     wx.navigateBack()
   },
+
+  onContact() {
+    wx.showModal({
+      title: '联系门店',
+      content: '请拨打门店服务电话与顾问确认；演示环境未接入实时通话。',
+      showCancel: false,
+    })
+  },
+
+  onQuote() {
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}`,
+    })
+  },
 })

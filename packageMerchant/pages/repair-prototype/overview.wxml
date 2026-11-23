@@ -29,6 +29,25 @@
       </view>
     </view>
 
+    <view class="rp-card">
+      <view class="rp-head">
+        <view>
+          <text class="rp-text rp-strong">接车信息</text>
+          <text class="rp-subtitle">里程、顾问与预计交车，写入维修单</text>
+        </view>
+      </view>
+      <view class="rp-divider"></view>
+      <text class="rp-tiny rp-muted">里程（km）</text>
+      <input class="rp-input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
+      <text class="rp-tiny rp-muted" style="display: block; margin-top: 16rpx;">服务顾问</text>
+      <input class="rp-input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
+      <text class="rp-tiny rp-muted" style="display: block; margin-top: 16rpx;">预计交车</text>
+      <input class="rp-input" value="{{orderForm.eta}}" data-field="eta" bindinput="onOrderInput" placeholder="如 今日 18:30" />
+      <button class="rp-btn rp-btn--soft rp-btn--block" style="margin-top: 20rpx;" bindtap="onSaveOrder" disabled="{{savingOrder}}">
+        {{savingOrder ? '保存中…' : '保存接车信息'}}
+      </button>
+    </view>
+
     <view class="rp-seg">
       <view class="rp-seg__item {{d.tab === 'project' ? 'is-on' : ''}}" data-tab="project" bindtap="onTab">项目视图</view>
       <view class="rp-seg__item {{d.tab === 'activity' ? 'is-on' : ''}}" data-tab="activity" bindtap="onTab">动态视图</view>

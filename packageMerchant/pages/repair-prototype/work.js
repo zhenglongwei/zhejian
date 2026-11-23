@@ -1,10 +1,15 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
+const { uploadImagesBatch } = require('../../../utils/media-upload')
+
+const MAX_WORK_IMAGES = 6
 
 Page({
   data: {
     d: null,
     albumId: '',
+    workImages: {},
+    uploadingId: '',
   },
 
   onLoad(options) {
@@ -23,7 +28,12 @@ Page({
     wx.showLoading({ title: '加载中', mask: true })
     try {
       const view = await api.fetchRepairView(this.data.albumId)
-      this.setData({ d: adapter.toWorkPage(view) })
+      const page = adapter.toWorkPage(view)
+      const workImages = {}
+      ;(page.work || []).concat(page.blocked || []).forEach((w) => {
+        workImages[w.id] = (w.images || []).slice()
+      })
+      this.setData({ d: page, workImages })
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
@@ -46,18 +56,94 @@ Page({
   async onFinish(e) {
     const id = e.currentTarget.dataset.id
     if (!id) return
+    const images = (this.data.workImages && this.data.workImages[id]) || []
     try {
-      await api.completeRepairWork(this.data.albumId, id)
+      await api.completeRepairWork(this.data.albumId, id, images)
       this.refresh()
+      wx.showToast({ title: '已进入待复检', icon: 'none' })
     } catch (err) {
       wx.showToast({ title: (err && err.message) || '操作失败', icon: 'none' })
     }
+  },
+
+  async onPickWorkImage(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id) return
+    const current = (this.data.workImages && this.data.workImages[id]) || []
+    const remain = MAX_WORK_IMAGES - current.length
+    if (remain <= 0) {
+      wx.showToast({ title: `最多 ${MAX_WORK_IMAGES} 张`, icon: 'none' })
+      return
+    }
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((f) => f.tempFilePath)
+        if (!paths.length) return
+        this.setData({ uploadingId: id })
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const urls = uploaded.filter(Boolean).map((x) => x.url)
+          if (!urls.length) throw new Error('上传失败')
+          this.setData({ [`workImages.${id}`]: current.concat(urls) })
+        } catch (err) {
+          wx.showToast({ title: (err && err.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ uploadingId: '' })
+        }
+      },
+    })
+  },
+
+  onRemoveWorkImage(e) {
+    const id = e.currentTarget.dataset.id
+    const index = Number(e.currentTarget.dataset.index)
+    if (!id) return
+    const list = ((this.data.workImages && this.data.workImages[id]) || []).slice()
+    if (Number.isNaN(index) || index < 0 || index >= list.length) return
+    list.splice(index, 1)
+    this.setData({ [`workImages.${id}`]: list })
+  },
+
+  onRecheckPass(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id) return
+    this.applyAccept(id, 'pass')
+  },
+
+  onRecheckFail(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id) return
+    this.applyAccept(id, 'rework')
+  },
+
+  onIssue(e) {
+    const issueId = e.currentTarget.dataset.id
+    if (!issueId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${issueId}`,
+    })
+  },
+
+  onQuote() {
+    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
+  },
+
+  onS1() {
+    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
   },
 
   onAccept(e) {
     const id = e.currentTarget.dataset.id
     const result = e.currentTarget.dataset.result
     if (!id || !result) return
+    this.applyAccept(id, result)
+  },
+
+  applyAccept(id, result) {
     if (result === 'rework') {
       wx.showModal({
         title: '复检不通过，转返工',

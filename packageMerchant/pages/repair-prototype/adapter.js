@@ -144,8 +144,11 @@ function toIssueDetail(view, issueId) {
     status: label,
     tone: issue.tone || toneOfStatus(issue.status),
     ownerRequest: issue.ownerRequest || '',
+    rawSummary: issue.summary || '',
     diagnosis: issue.diagnosis || '',
-    evidence: issue.evidence || [],
+    evidence: (issue.evidence || [])
+      .map((e) => (typeof e === 'string' ? { url: e } : e))
+      .filter((e) => e && e.url),
     projects: (issue.projects || []).map(projectCard),
     work: null,
     rework: (view.reworks || []).filter((r) => r.issueId === issue.id),
@@ -232,6 +235,7 @@ function workCard(view, w) {
     tone: toneOfStatus(w.status),
     auth: w.authNote || '',
     evidence: w.evidenceNote || '',
+    images: w.images || [],
     reworks: (view.reworks || [])
       .filter((r) => r.workId === w.id)
       .map((r) => ({
@@ -329,6 +333,7 @@ function toDelivery(view) {
   const imap = issueMap(view)
   return {
     generated: !!d.generated,
+    reportStatus: d.reportStatus || '',
     reportNo: d.reportNo || '',
     reportAt: fmtTime(d.reportAt),
     album: albumOf(view),
