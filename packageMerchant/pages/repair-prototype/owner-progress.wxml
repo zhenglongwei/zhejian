@@ -10,14 +10,13 @@
 
   <view class="rp-content">
     <view class="rp-card">
-      <text class="rp-text rp-strong">本次你关心的问题</text>
-      <text class="rp-subtitle">{{d.groups.length}} 个问题 · 门店会按问题说明检查、费用和处理结果</text>
-      <view class="rp-divider"></view>
       <view class="rp-row">
-        <text class="rp-tiny rp-muted">需要你确认</text>
-        <text class="rp-tag rp-tag--orange">{{d.needTotal}} 项</text>
+        <view>
+          <text class="rp-text rp-strong">本次你关心的问题</text>
+          <text class="rp-subtitle">{{d.groups.length}} 个问题</text>
+        </view>
+        <text class="rp-tag rp-tag--{{d.needTotal ? 'orange' : 'green'}}">{{d.needTotal ? '待确认 ' + d.needTotal + ' 项' : '已全部决定'}}</text>
       </view>
-      <text class="rp-tiny rp-muted" style="display: block; margin-top: 8rpx;">只有同意项目进入施工并计入批准金额；暂缓、拒绝本次不施工、不计费。</text>
     </view>
 
     <view
@@ -30,7 +29,7 @@
           <text class="rp-title">{{item.title}}</text>
           <text class="rp-subtitle">{{item.summary}}</text>
         </view>
-        <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+        <text class="rp-tag rp-tag--{{item.needCount ? 'orange' : 'green'}}">{{item.needCount ? '待确认 ' + item.needCount + ' 项' : '已全部决定'}}</text>
       </view>
 
       <view class="rp-divider"></view>
@@ -41,34 +40,24 @@
           <text class="rp-quote-line__price">{{row.priceText}}</text>
         </view>
         <view class="rp-row" style="margin-top: 6rpx;">
-          <text class="rp-tiny rp-muted">报价版本 {{row.quoteCode}} · {{row.quoteAt}} 发出 · 仅本项目</text>
-          <text class="rp-tag rp-tag--{{row.tone}}">{{row.state}}</text>
+          <text class="rp-tiny rp-muted">{{row.quoteCode}} · {{row.quoteAt}}</text>
+          <text class="rp-tag rp-tag--{{row.tone}}" wx:if="{{!row.canDecide}}">{{row.state}}</text>
         </view>
 
-        <block wx:if="{{row.canDecide}}">
-          <view class="rp-actions" style="margin-top: 12rpx;">
-            <button class="rp-btn rp-btn--ghost" data-id="{{row.id}}" data-decision="deferred" bindtap="onDecide">暂缓</button>
-            <button class="rp-btn rp-btn--danger" data-id="{{row.id}}" data-decision="rejected" bindtap="onDecide">拒绝</button>
-            <button class="rp-btn" data-id="{{row.id}}" data-decision="agreed" bindtap="onDecide">同意</button>
-          </view>
-        </block>
-        <view wx:else class="rp-note">
-          <text wx:if="{{row.decision === 'agreed'}}">已确认：{{row.name}} {{row.priceText}} {{row.decidedAt}}</text>
-          <text wx:elif="{{row.decision === 'deferred'}}">你已暂缓 · 本次不施工、不计费，建议保留在交车报告</text>
-          <text wx:elif="{{row.decision === 'rejected'}}">你已拒绝 · 本次不施工、不计费，决定保留</text>
-          <text wx:else>决定已记录 · {{row.decidedAt}}</text>
+        <view class="rp-choice" wx:if="{{row.canDecide}}">
+          <view class="rp-choice__item {{row.decision === 'agreed' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="agreed" bindtap="onDecide">同意</view>
+          <view class="rp-choice__item {{row.decision === 'deferred' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="deferred" bindtap="onDecide">暂缓</view>
+          <view class="rp-choice__item {{row.decision === 'rejected' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="rejected" bindtap="onDecide">拒绝</view>
+          <text class="rp-link" wx:if="{{row.decision !== 'pending'}}" data-id="{{row.id}}" bindtap="onReset">撤销</text>
         </view>
       </view>
 
-      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">对说明有疑问，<text class="rp-link" bindtap="onContact">联系门店</text>。决定提交后不可静默改写，改变主意需生成新的变更版本。</text>
-    </view>
-
-    <view class="rp-card">
-      <text class="rp-tiny rp-muted">仅同意项目计入批准金额；暂缓、拒绝与待确认不阻断交车，会在交车报告中列为“本次未处理建议”。</text>
+      <text class="rp-link" style="display: block; margin-top: 12rpx;" bindtap="onContact">联系门店</text>
     </view>
   </view>
 
   <view class="rp-footbar">
-    <button class="rp-btn rp-btn--ghost" bindtap="onQuote">查看完整报价</button>
+    <button class="rp-btn" wx:if="{{!d.needTotal}}" bindtap="onConfirm">确认报价</button>
+    <button class="rp-btn rp-btn--ghost" wx:else bindtap="onQuote">查看完整报价</button>
   </view>
 </view>

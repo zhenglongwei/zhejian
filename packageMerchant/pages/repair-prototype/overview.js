@@ -1,13 +1,117 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
+const { uploadImagesBatch } = require('../../../utils/media-upload')
+
+const ORDER_PHOTO_LIMITS = { exterior: 9, odometer: 1, fuelGauge: 1 }
+
+function normalizeOrderForm(order = {}) {
+  const initialState =
+    order.initialState && typeof order.initialState === 'object' && !Array.isArray(order.initialState)
+      ? order.initialState
+      : {}
+  const savedPhotos =
+    initialState.photos && typeof initialState.photos === 'object' && !Array.isArray(initialState.photos)
+      ? initialState.photos
+      : {}
+  const photos = {}
+  Object.keys(ORDER_PHOTO_LIMITS).forEach((group) => {
+    photos[group] = Array.isArray(savedPhotos[group]) ? savedPhotos[group].filter(Boolean) : []
+  })
+  return {
+    mileage: order.mileage !== null && order.mileage !== undefined ? String(order.mileage) : '',
+    advisor: order.advisor || '',
+    eta: order.eta || '',
+    initialState,
+    photos,
+  }
+}
+
+function orderPhotoCount(photos = {}) {
+  return Object.keys(ORDER_PHOTO_LIMITS).reduce(
+    (total, group) => total + ((photos[group] && photos[group].length) || 0),
+    0,
+  )
+}
+
+const ACTIVE_WORK_STATUS = ['pending', 'working', 'recheck', 'rework']
+
+/** 按真实数据推导当前最该做的一步，避免引导与实际可用功能脱节 */
+function computeNextStep(view = {}) {
+  const issues = view.issues || []
+  if (!issues.length) return null
+  const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
+  const draft = quotes.find((q) => q.status === 'draft')
+  if (draft) {
+    return { title: '报价草稿待发送', action: 'quote', label: '去发送报价' }
+  }
+  if (!quotes.length) {
+    return { title: '为问题创建报价', action: 'quote', label: '去创建报价' }
+  }
+  const issuedQuotes = quotes.filter((q) => q.issued)
+  const pendingLines = issuedQuotes.reduce(
+    (total, q) => total + (q.lines || []).filter((l) => l.decision === 'pending').length,
+    0,
+  )
+  if (pendingLines) {
+    return {
+      title: '等待车主确认报价',
+      action: 'owner',
+      label: '请车主确认',
+      alt: { action: 'quote', label: '代车主确认' },
+    }
+  }
+  const works = (view.work || []).filter((w) => !w.isVirtual)
+  const active = works.filter((w) => ACTIVE_WORK_STATUS.includes(w.status))
+  if (active.length) {
+    return { title: '推进施工与复检', action: 'work', label: '去项目施工' }
+  }
+  const done = works.filter((w) => w.status === 'done')
+  if (done.length) {
+    return { title: '生成交车报告', action: 'delivery', label: '去交车报告' }
+  }
+  const unconfirmed = issuedQuotes.find((q) => q.status === 'issued')
+  if (unconfirmed) {
+    return {
+      title: '车主尚未确认报价',
+      action: 'owner',
+      label: '请车主确认',
+      alt: { action: 'quote', label: '代车主确认' },
+    }
+  }
+  if (quotes.some((q) => q.status === 'confirmed')) {
+    return { title: '报价已确认', action: 'delivery', label: '去交车报告' }
+  }
+  return { title: '继续记录维修问题', action: 'record', label: '+ 继续记录问题' }
+}
+
+function deriveStage(order = {}, issueCount = 0) {
+  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
+  const hasCompleteIntake =
+    order.mileage !== null &&
+    order.mileage !== undefined &&
+    String(order.advisor || '').trim() &&
+    String(order.eta || '').trim()
+  if (!initialState.intakeSaved && !hasCompleteIntake && !issueCount) return 'intake'
+  return issueCount ? 'manage' : 'issue'
+}
 
 Page({
   data: {
     d: null,
     activeTab: 'project',
     albumId: '',
-    orderForm: { mileage: '', advisor: '', eta: '' },
+    stage: 'intake',
+    initialized: false,
+    orderEditing: true,
+    orderDirty: false,
+    orderPhotoCount: 0,
+    orderPhotoList: [],
+    orderForm: normalizeOrderForm(),
     savingOrder: false,
+    uploadingGroup: '',
+    nextStep: null,
+    financeVisible: false,
+    intakeLocked: false,
   },
 
   onLoad(options) {
@@ -18,7 +122,7 @@ Page({
     if (this.data.albumId) this.refresh()
   },
 
-  async refresh() {
+  async refresh(options = {}) {
     if (!this.data.albumId) {
       this.setData({ d: null })
       return
@@ -26,14 +130,34 @@ Page({
     wx.showLoading({ title: '加载中', mask: true })
     try {
       const view = await api.fetchRepairView(this.data.albumId)
-      this.setData({
-        d: adapter.toOverview(view, this.data.activeTab),
-        orderForm: {
-          mileage: view.order && view.order.mileage ? String(view.order.mileage) : '',
-          advisor: (view.order && view.order.advisor) || '',
-          eta: (view.order && view.order.eta) || '',
-        },
-      })
+      const d = adapter.toOverview(view, this.data.activeTab)
+      const stage = deriveStage(view.order || {}, d.issueCount)
+      const canSyncOrder =
+        options.forceOrder ||
+        (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
+      const patch = { d, stage, initialized: true }
+      const intakeLocked =
+        (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
+        !!(view.delivery && view.delivery.generated)
+      patch.intakeLocked = intakeLocked
+      if (intakeLocked) patch.orderEditing = false
+      patch.nextStep = computeNextStep(view)
+      patch.financeVisible = (d.approvedValue || 0) > 0 || (d.pendingValue || 0) > 0
+      if (canSyncOrder) {
+        const orderForm = normalizeOrderForm(view.order || {})
+        patch.orderForm = orderForm
+        patch.orderPhotoCount = orderPhotoCount(orderForm.photos)
+        if (!this.data.initialized || options.forceOrder) {
+          patch.orderEditing = options.forceOrder ? false : stage === 'intake'
+        }
+      }
+      const photos = (patch.orderForm || this.data.orderForm).photos
+      patch.orderPhotoList = [
+        ...photos.exterior,
+        ...photos.odometer,
+        ...photos.fuelGauge,
+      ]
+      this.setData(patch)
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
@@ -82,28 +206,128 @@ Page({
     })
   },
 
+  onNextStep(e) {
+    const action = e.currentTarget.dataset.action
+    if (action === 'work') return this.onWork()
+    if (action === 'owner') return this.onOwner()
+    if (action === 'delivery') return this.onDelivery()
+    if (action === 'quote') return this.onQuote()
+    return this.onRecord()
+  },
+
+  onEditOrder() {
+    if (this.data.intakeLocked) {
+      wx.showToast({ title: '报价已发出，接车信息已锁定', icon: 'none' })
+      return
+    }
+    this.setData({ orderEditing: true })
+  },
+
   onOrderInput(e) {
     const field = e.currentTarget.dataset.field
     if (!field) return
-    this.setData({ [`orderForm.${field}`]: e.detail.value })
+    this.setData({ [`orderForm.${field}`]: e.detail.value, orderDirty: true })
+  },
+
+  onPickOrderImage(e) {
+    if (this.data.savingOrder || this.data.uploadingGroup) return
+    const group = e.currentTarget.dataset.group
+    const limit = ORDER_PHOTO_LIMITS[group]
+    if (!limit) return
+    const current = this.data.orderForm.photos[group] || []
+    const remain = limit - current.length
+    if (remain <= 0) {
+      wx.showToast({ title: limit === 1 ? '请先删除原图再上传' : `最多 ${limit} 张`, icon: 'none' })
+      return
+    }
+    const wasDirty = this.data.orderDirty
+    this.setData({ orderDirty: true, uploadingGroup: group })
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
+        if (!paths.length) {
+          this.setData({ uploadingGroup: '', orderDirty: wasDirty })
+          return
+        }
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const urls = uploaded.filter(Boolean).map((item) => item.url)
+          if (!urls.length) throw new Error('上传失败')
+          const latest = this.data.orderForm.photos[group] || []
+          this.setData({
+            [`orderForm.photos.${group}`]: latest.concat(urls).slice(0, limit),
+            orderDirty: true,
+          })
+          if (urls.length < paths.length) {
+            wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
+          }
+        } catch (err) {
+          wx.showToast({ title: (err && err.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ uploadingGroup: '' })
+        }
+      },
+      fail: () => {
+        this.setData({ uploadingGroup: '', orderDirty: wasDirty })
+      },
+    })
+  },
+
+  onRemoveOrderImage(e) {
+    if (this.data.savingOrder || this.data.uploadingGroup) return
+    const group = e.currentTarget.dataset.group
+    const index = Number(e.currentTarget.dataset.index)
+    if (!ORDER_PHOTO_LIMITS[group]) return
+    const list = (this.data.orderForm.photos[group] || []).slice()
+    if (Number.isNaN(index) || index < 0 || index >= list.length) return
+    list.splice(index, 1)
+    this.setData({ [`orderForm.photos.${group}`]: list, orderDirty: true })
+  },
+
+  onPreviewOrderPhotos() {
+    const urls = this.data.orderPhotoList || []
+    if (!urls.length) return
+    wx.previewImage({ current: urls[0], urls })
   },
 
   async onSaveOrder() {
     if (this.data.savingOrder) return
+    if (this.data.uploadingGroup) {
+      wx.showToast({ title: '请等待图片上传完成', icon: 'none' })
+      return
+    }
     const form = this.data.orderForm
     const mileage = Number(form.mileage)
     if (form.mileage && (Number.isNaN(mileage) || mileage < 0)) {
       wx.showToast({ title: '里程需为数字', icon: 'none' })
       return
     }
+    const initialState = form.initialState || {}
+    const savedPhotos = initialState.photos || {}
     this.setData({ savingOrder: true })
     try {
       await api.updateRepairOrder(this.data.albumId, {
         mileage: form.mileage === '' ? null : mileage,
         advisor: (form.advisor || '').trim(),
         eta: (form.eta || '').trim(),
+        initialState: {
+          ...initialState,
+          intakeSaved: true,
+          intakeSavedAt: initialState.intakeSavedAt || new Date().toISOString(),
+          photos: {
+            ...savedPhotos,
+            exterior: (form.photos.exterior || []).slice(),
+            odometer: (form.photos.odometer || []).slice(),
+            fuelGauge: (form.photos.fuelGauge || []).slice(),
+          },
+        },
       })
-      this.refresh()
+      this.setData({ orderDirty: false })
+      await this.refresh({ forceOrder: true })
       wx.showToast({ title: '已保存接车信息', icon: 'none' })
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })

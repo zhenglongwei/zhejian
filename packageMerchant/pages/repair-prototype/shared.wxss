@@ -225,6 +225,32 @@ page {
   box-shadow: var(--shadow-card-soft);
 }
 
+.rp-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.rp-choice__item {
+  flex: 1;
+  padding: var(--space-xs) 0;
+  border: 1rpx solid var(--color-album-frame-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-card);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  text-align: center;
+}
+
+.rp-choice__item.is-on {
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
 .rp-money {
   display: flex;
   gap: var(--space-sm);
@@ -819,4 +845,116 @@ page {
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
   text-align: center;
+}
+
+.rp-intake-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+}
+
+.rp-intake-bar__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.rp-intake-bar__facts {
+  display: block;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-intake-bar__meta {
+  display: block;
+  margin-top: 2rpx;
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.rp-guide {
+  margin-top: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-primary-light);
+  border: 1rpx solid var(--color-primary);
+  border-radius: var(--radius-lg);
+}
+
+.rp-guide__step,
+.rp-guide__title,
+.rp-guide__desc {
+  display: block;
+}
+
+.rp-guide__step {
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-guide__title {
+  margin-top: var(--space-xs);
+  color: var(--color-text-primary);
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-guide__desc {
+  margin-top: var(--space-xs);
+  color: var(--color-text-secondary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+}
+
+.rp-guide .rp-btn {
+  margin-top: var(--space-lg);
+}
+
+.rp-guide .rp-actions {
+  margin-top: var(--space-sm);
+}
+
+.rp-guide .rp-actions .rp-btn {
+  margin-top: 0;
+}
+
+/* 报价录入 */
+.rp-editor {
+  padding-top: var(--space-sm);
+  margin-top: var(--space-sm);
+  border-top: 1rpx dashed var(--color-album-frame-line);
+}
+
+.rp-editor--first {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: 0;
+}
+
+.rp-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--button-height-sm);
+  padding: 0 var(--space-md);
+  margin-top: 8rpx;
+  background: var(--color-bg-muted);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+}
+
+.rp-picker__arrow {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-body);
 }

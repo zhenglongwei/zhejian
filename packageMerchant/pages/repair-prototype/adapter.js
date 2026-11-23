@@ -22,6 +22,14 @@ function fmtTime(value) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function fmtDateTime(value) {
+  if (!value) return ''
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => (n < 10 ? `0${n}` : `${n}`)
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 function toneOfStatus(status) {
   return STATUS_TONE[status] || toneOf(status) || 'gray'
 }
@@ -49,6 +57,10 @@ function lineStateTone(state) {
   return toneOfStatus(state)
 }
 
+/** 车主确认页只呈现“决定”状态，避免显示成施工状态 */
+const DECISION_LABEL = { pending: '待授权', agreed: '已同意', deferred: '已暂缓', rejected: '已拒绝' }
+const DECISION_TONE = { pending: 'orange', agreed: 'green', deferred: 'gray', rejected: 'gray' }
+
 function albumOf(view) {
   const a = view.album || {}
   const o = view.order || {}
@@ -73,13 +85,16 @@ function issueMap(view) {
 }
 
 function projectCard(p) {
-  const state = p.state
+  // 只有真正生成了施工项才显示施工状态；否则显示车主的决定
+  const hasWork = !!p.workStatus
+  const state = hasWork ? p.workStatus : p.decision || p.state
   return {
     id: p.id,
     name: p.name,
     priceText: p.amountText || money(p.amount),
-    state: lineStateLabel(state),
+    state: hasWork ? workLabel(state) : LINE_DECISION_LABEL[state] || lineStateLabel(state),
     tone: lineStateTone(state),
+    decision: p.decision || '',
     quoteCode: p.quoteCode || '',
   }
 }
@@ -98,7 +113,7 @@ function issueCard(issue) {
     title: issue.title,
     source: issue.sourceLabel || issue.source,
     sourceNote,
-    summary: issue.summary || '',
+    summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
     status: label,
     tone: issue.tone || toneOfStatus(issue.status),
     actionLabel: issue.status === 'quoted' ? '查看报价 ›' : '查看问题 ›',
@@ -107,14 +122,57 @@ function issueCard(issue) {
 }
 
 function eventRow(e) {
+  const by = e.actorName || ''
+  const note = e.note || ''
   return {
+    id: e.id || '',
+    at: e.createdAt || '',
     time: fmtTime(e.createdAt),
     title: e.title || '',
     text: e.text || '',
-    by: e.actorName || e.actorRole || '',
-    note: e.note || '',
+    by,
+    note,
+    meta: [by, note].filter(Boolean).join(' · '),
     issueId: e.issueId || '',
   }
+}
+
+/** 接车作为时间线起点，与事件一起按时间倒序排列 */
+function intakeRow(view) {
+  const order = view.order || {}
+  const initial = order.initialState || {}
+  if (!initial.intakeSaved) return null
+  const at = initial.intakeSavedAt || order.openedAt
+  if (!at) return null
+  const photoCount = Object.keys(initial.photos || {}).reduce(
+    (total, key) => total + ((initial.photos[key] || []).length || 0),
+    0,
+  )
+  const facts = [
+    order.mileage ? `${order.mileage} km` : '未填里程',
+    order.advisor || '未填顾问',
+    photoCount ? `${photoCount} 张照片` : '',
+  ].filter(Boolean)
+  return {
+    id: 'intake',
+    at,
+    time: fmtDateTime(at),
+    title: '接车',
+    text: facts.join(' · '),
+    meta: '',
+    issueId: '',
+  }
+}
+
+function overviewEvents(view) {
+  const rows = (view.events || []).map(eventRow)
+  const intake = intakeRow(view)
+  if (intake) rows.push(intake)
+  return rows.sort((a, b) => {
+    const ta = a.at ? new Date(a.at).getTime() : 0
+    const tb = b.at ? new Date(b.at).getTime() : 0
+    return tb - ta
+  })
 }
 
 function toOverview(view, activeTab) {
@@ -128,7 +186,7 @@ function toOverview(view, activeTab) {
     pendingValue: (view.overview && view.overview.pending) || 0,
     tab: activeTab || 'project',
     issues,
-    events: (view.events || []).map(eventRow),
+    events: overviewEvents(view),
     issueCount: issues.length,
   }
 }
@@ -150,7 +208,16 @@ function toIssueDetail(view, issueId) {
       .map((e) => (typeof e === 'string' ? { url: e } : e))
       .filter((e) => e && e.url),
     projects: (issue.projects || []).map(projectCard),
-    work: null,
+    works: (view.work || [])
+      .filter((w) => w.issueId === issue.id && !w.isVirtual)
+      .map((w) => ({
+        id: w.id,
+        name: w.name,
+        status: w.status,
+        statusLabel: workLabel(w.status),
+        tone: toneOfStatus(w.status),
+        images: w.images || [],
+      })),
     rework: (view.reworks || []).filter((r) => r.issueId === issue.id),
     events: (view.events || []).filter((e) => e.issueId === issue.id).map(eventRow),
     approvedText: (view.overview && view.overview.approvedText) || '¥0',
@@ -163,7 +230,9 @@ function quoteVersions(view) {
     id: q.id,
     code: q.code,
     kind: q.kindLabel || q.kind,
+    kindRaw: q.kind,
     status: q.displayLabel || q.displayStatus || q.status,
+    rawStatus: q.status,
     issued: !!q.issued,
     issuedAt: fmtTime(q.issuedAt),
     tone: toneOfStatus(q.displayStatus || q.status),
@@ -175,12 +244,14 @@ function quoteDetail(view, code) {
   const q = (view.quotes || []).find((x) => x.code === code)
   if (!q) return null
   const imap = issueMap(view)
+  const isDraft = q.status === 'draft'
   return {
     id: q.id,
     code: q.code,
     kind: q.kindLabel || q.kind,
     title: `${q.code} · ${q.kindLabel || QUOTE_KIND_LABEL[q.kind] || ''}`,
     status: q.displayLabel || q.displayStatus || q.status,
+    rawStatus: q.status,
     tone: toneOfStatus(q.displayStatus || q.status),
     issued: !!q.issued,
     issuedAt: fmtTime(q.issuedAt),
@@ -190,16 +261,19 @@ function quoteDetail(view, code) {
     discovery: q.discovery || '',
     impact: q.impact || '',
     totalText: q.totalText || money(q.total),
+    pendingCount: isDraft ? 0 : (q.lines || []).filter((l) => l.decision === 'pending').length,
     lines: (q.lines || []).map((l) => {
       const issue = imap[l.issueId]
       return {
         id: l.id,
         name: l.name,
+        issueId: l.issueId || '',
+        amount: Number(l.amount) || 0,
         issueTitle: issue ? issue.title : '',
         priceText: l.amountText || money(l.amount),
         decision: l.decision,
-        state: lineStateLabel(l.decision),
-        tone: lineStateTone(l.decision),
+        state: isDraft ? '未发送' : lineStateLabel(l.decision),
+        tone: isDraft ? 'gray' : lineStateTone(l.decision),
         decidedAt: fmtTime(l.decidedAt),
       }
     }),
@@ -209,6 +283,11 @@ function quoteDetail(view, code) {
 function toQuotePage(view, activeCode) {
   const versions = quoteVersions(view)
   const current = activeCode || (versions[0] && versions[0].code)
+  const issues = (view.issues || []).map((i) => ({
+    id: i.id,
+    title: i.title,
+    label: `${i.title}（${i.sourceLabel || i.source}）`,
+  }))
   return {
     approvedText: (view.overview && view.overview.approvedText) || '¥0',
     pendingText: (view.overview && view.overview.pendingText) || '¥0',
@@ -217,7 +296,8 @@ function toQuotePage(view, activeCode) {
     versions,
     activeCode: current,
     detail: quoteDetail(view, current),
-    canSendS1: !!(view.quotes || []).find((q) => q.kind === 'addon' && q.status === 'draft'),
+    issues,
+    issueOptions: [{ id: '', title: '不关联问题', label: '不关联问题' }].concat(issues),
   }
 }
 
@@ -278,6 +358,9 @@ function toWorkPage(view) {
 
 function toOwner(view) {
   const imap = issueMap(view)
+  const issuedCodes = new Set(
+    (view.quotes || []).filter((q) => q.status === 'issued').map((q) => q.code),
+  )
   const groups = (view.issues || [])
     .map((issue) => {
       const rows = (issue.projects || [])
@@ -298,22 +381,23 @@ function toOwner(view) {
             price: Number(p.amount) || 0,
             priceText: p.amountText || money(p.amount),
             decision: oldDecision,
-            state: lineStateLabel(p.state),
-            tone: lineStateTone(p.state),
+            state: DECISION_LABEL[oldDecision],
+            tone: DECISION_TONE[oldDecision],
             quoteCode: p.quoteCode,
             quoteAt: '',
             decidedAt: '',
-            canDecide: decision === 'pending',
+            pending: oldDecision === 'pending',
+            canDecide: issuedCodes.has(p.quoteCode),
           }
         })
       return {
         id: issue.id,
         title: issue.title,
-        summary: issue.summary || '',
+        summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
         status: issueLabel(issue.status),
         tone: issue.tone || toneOfStatus(issue.status),
         rows,
-        needCount: rows.filter((r) => r.canDecide).length,
+        needCount: rows.filter((r) => r.pending).length,
       }
     })
     .filter((g) => g.rows.length)

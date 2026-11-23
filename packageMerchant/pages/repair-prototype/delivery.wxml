@@ -11,7 +11,7 @@
   <view class="rp-content" wx:if="{{!d.generated}}">
     <view class="rp-card">
       <text class="rp-empty__title">交车报告尚未生成</text>
-      <text class="rp-tiny rp-muted">先保存并结束交车节点。待确认、暂缓或拒绝项目不会阻断交车，会进入“未处理建议”。</text>
+      <text class="rp-tiny rp-muted">先保存并结束交车节点。</text>
       <view wx:if="{{d.incomplete.length}}" class="rp-note rp-note--warning" style="margin-top: 16rpx;">
         已批准项目仍有 {{d.incomplete.length}} 项未完成验证：{{d.incomplete}}。生成后会在报告中醒目提醒。
       </view>
@@ -19,7 +19,6 @@
         当前 {{d.unprocessed.length}} 项未处理建议将进入报告，不混入已完成项目，也不计入最终结算。
       </view>
       <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onGenerate">检查生成条件并生成报告</button>
-      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">报告从已结束交车节点生成，不从编辑底稿临时拼装。</text>
     </view>
 
     <view class="rp-card">
@@ -50,21 +49,17 @@
   <view class="rp-content" wx:else>
     <view class="rp-card" wx:if="{{d.reportStatus !== 'confirmed'}}">
       <text class="rp-text rp-strong">报告流转</text>
-      <text class="rp-subtitle">生成后先发送车主，车主确认后再确认交车</text>
       <view class="rp-divider"></view>
       <button wx:if="{{d.reportStatus === 'generated'}}" class="rp-btn rp-btn--block" bindtap="onSend">发送车主</button>
       <button wx:elif="{{d.reportStatus === 'delivered'}}" class="rp-btn rp-btn--block" bindtap="onConfirm">确认交车</button>
-      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">{{d.reportStatus === 'generated' ? '当前：已生成，待发送车主' : '当前：已发送车主，待车主确认'}}</text>
     </view>
     <view class="rp-card" wx:else>
       <text class="rp-text rp-strong">已交车</text>
-      <text class="rp-subtitle">车主已确认报告，内容已冻结，不可再改写</text>
     </view>
 
     <view class="rp-settlement">
-      <text class="rp-settlement__label">最终结算（演示金额）</text>
+      <text class="rp-settlement__label">最终结算</text>
       <text class="rp-settlement__value">{{d.finalText}}</text>
-      <text class="rp-tiny rp-muted">拆检诊断 + 已批准并完成的维修项目</text>
     </view>
 
     <view class="rp-card">
@@ -78,7 +73,7 @@
           <text class="rp-quote-line__name">{{item.name}}</text>
           <text class="rp-quote-line__price">{{item.priceText}}</text>
         </view>
-        <text class="rp-quote-line__meta">{{item.verify || '已完成 · 拆检诊断结论已记录'}}</text>
+        <text class="rp-quote-line__meta">{{item.verify || '已完成'}}</text>
       </view>
       <view wx:if="{{!d.completed.length}}" class="rp-note">暂无已完成项目。</view>
     </view>
@@ -93,7 +88,7 @@
         <text class="rp-quote-line__name">{{item.name}} · 返工 {{item.priceText}}</text>
         <text class="rp-quote-line__meta">{{item.note}}</text>
       </view>
-      <view wx:if="{{!d.reworks.length}}" class="rp-note">本次无返工记录。首次复检记录不因后续处理被覆盖。</view>
+      <view wx:if="{{!d.reworks.length}}" class="rp-note">本次无返工记录。</view>
     </view>
 
     <view class="rp-card">
@@ -101,7 +96,6 @@
         <text class="rp-text rp-strong">本次未处理建议</text>
         <text class="rp-tag rp-tag--orange">{{d.unprocessed.length}} 项</text>
       </view>
-      <text class="rp-subtitle">未处理不等于已完成，也不计入最终结算</text>
       <view class="rp-divider"></view>
       <view class="rp-quote-line" wx:for="{{d.unprocessed}}" wx:key="id">
         <view class="rp-row">
@@ -124,12 +118,10 @@
       <view wx:if="{{d.incomplete.length}}" class="rp-note rp-note--warning" style="margin-top: 12rpx;">
         注意：{{d.incomplete}} 缺少完工验证，报告已保留提醒。
       </view>
-      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">报告发出后内容冻结；商家预览与车主打开读取同一份，不因后续返修改写。</text>
     </view>
 
     <view class="rp-card">
       <text class="rp-text rp-strong">交车后返修</text>
-      <text class="rp-subtitle">已创建关联返修相册时，原交付记录保持不变</text>
       <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onReturn">发起交车后返修</button>
     </view>
   </view>

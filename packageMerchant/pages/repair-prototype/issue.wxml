@@ -1,7 +1,6 @@
 <view class="rp-page" wx:if="{{d || mode === 'create'}}">
   <view class="rp-band" wx:if="{{mode === 'create'}}">
     <text class="rp-band__plate">新增问题</text>
-    <text class="rp-band__meta">填写问题与诊断，可附现场留证图</text>
   </view>
   <view class="rp-band" wx:else>
     <text class="rp-band__plate">{{d.title}}</text>
@@ -21,28 +20,21 @@
         </view>
       </view>
       <view class="rp-owner-quote">“{{d.ownerRequest}}”</view>
-      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">诉求与诊断结论分开保存，不把车主描述直接当作故障。</text>
     </view>
 
     <view class="rp-card">
       <view class="rp-head">
-        <view>
-          <text class="rp-text rp-strong">{{mode === 'create' ? '填写问题' : '编辑问题与诊断'}}</text>
-          <text class="rp-subtitle">保存后写入维修单，可随时补充</text>
-        </view>
+        <text class="rp-text rp-strong">{{mode === 'create' ? '填写问题' : '编辑问题'}}</text>
       </view>
       <view class="rp-divider"></view>
 
-      <text class="rp-label">问题标题</text>
-      <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" />
+      <text class="rp-label">问题名称</text>
+      <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" disabled="{{saving || uploading}}" />
 
-      <text class="rp-label">一句话摘要</text>
-      <input class="rp-input" value="{{form.summary}}" data-field="summary" bindinput="onInput" placeholder="如：建议更换前刹车片" />
+      <text class="rp-label">检查情况（选填）</text>
+      <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="如：刹车片剩余 3mm，建议更换" maxlength="500" disabled="{{saving || uploading}}" />
 
-      <text class="rp-label">诊断结论</text>
-      <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="技师检查到的具体数据与结论" maxlength="500" />
-
-      <text class="rp-label">留证图（{{form.evidence.length}}/9）</text>
+      <text class="rp-label">现场照片（{{form.evidence.length}}/9）</text>
       <view class="rp-evidence rp-evidence--grid">
         <view class="rp-evidence__item" wx:for="{{form.evidence}}" wx:key="*this">
           <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
@@ -51,19 +43,19 @@
         <view class="rp-evidence__add" bindtap="onPickImage" wx:if="{{form.evidence.length < 9}}">+ 上传图片</view>
       </view>
 
-      <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSaveIssue" disabled="{{saving}}">
-        {{saving ? '保存中…' : (mode === 'create' ? '创建问题' : '保存修改')}}
+      <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSaveIssue" disabled="{{saving || uploading}}">
+        {{saving ? '保存中…' : (uploading ? '图片上传中…' : (mode === 'create' ? '创建问题' : '保存修改'))}}
       </button>
     </view>
 
     <view class="rp-card" wx:if="{{mode !== 'create'}}">
       <view class="rp-head rp-head--center">
         <text class="rp-text rp-strong">问题处理链</text>
-        <text class="rp-link" bindtap="onQuote">查看报价 ›</text>
+        <text class="rp-link" bindtap="onQuote">去报价 ›</text>
       </view>
       <view class="rp-divider"></view>
       <view class="rp-chain">
-        <view class="rp-step rp-step--{{item.tone === 'green' ? 'done' : item.tone === 'blue' ? 'current' : ''}}" wx:for="{{steps}}" wx:key="no">
+        <view class="rp-step rp-step--{{item.marker}}" wx:for="{{steps}}" wx:key="no">
           <view class="rp-step__no">{{item.no}}</view>
           <view class="rp-step__body">
             <view class="rp-step__title">
@@ -76,12 +68,6 @@
                 <image class="rp-evidence__img" src="{{pic.url}}" mode="aspectFill" />
               </view>
             </view>
-            <block wx:if="{{item.ai}}">
-              <view class="rp-ai" wx:if="{{aiOpen}}">
-                AI 辅助建议 · 未自动写入：可补充“清洁后复检”的留证图，便于交车时对照渗油位置。最终结论仍由技师确认。
-              </view>
-              <text class="rp-link" style="display: inline-block; margin-top: 8rpx;" bindtap="onToggleAi">{{aiOpen ? '收起 AI 建议' : '查看 AI 建议'}}</text>
-            </block>
           </view>
         </view>
       </view>
@@ -92,13 +78,12 @@
         <text class="rp-text rp-strong">问题内事件</text>
         <text class="rp-link" bindtap="onWork">进入施工 ›</text>
       </view>
-      <text class="rp-subtitle">只显示与“{{d.title}}”关联的记录</text>
       <view class="rp-divider"></view>
       <view class="rp-timeline">
         <view class="rp-timeline__item" wx:for="{{d.events}}" wx:key="time">
           <text class="rp-timeline__time">{{item.time}} · {{item.title}}</text>
           <text class="rp-timeline__title">{{item.text}}</text>
-          <text class="rp-timeline__desc">{{item.by}}：{{item.note}}</text>
+          <text class="rp-timeline__desc" wx:if="{{item.meta}}">{{item.meta}}</text>
         </view>
       </view>
     </view>

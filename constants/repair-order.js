@@ -82,6 +82,7 @@ const ISSUE_SOURCE_LABEL = {
 const ISSUE_STATUS_LABEL = {
   open: '处理中',
   quoted: '待授权',
+  approved: '待施工',
   working: '施工中',
   recheck: '待复检',
   rework: '返工中',
@@ -132,6 +133,7 @@ const STATUS_TONE = {
   // 通用功能色，前端按 token 映射
   open: 'gray',
   quoted: 'orange',
+  approved: 'orange',
   working: 'blue',
   recheck: 'purple',
   rework: 'red',

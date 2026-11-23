@@ -4,67 +4,124 @@ const { uploadImagesBatch } = require('../../../utils/media-upload')
 
 const MAX_EVIDENCE = 9
 
+/** 处理链按后端真实数据推导，不预设尚未发生的状态 */
 function buildSteps(detail) {
-  const issueTotal = (detail.projects || [])
-    .filter((p) => p.state !== '已暂缓' && p.state !== '已拒绝')
-    .map((p) => `${p.name} ${p.priceText} · ${p.state}`)
-    .join('；')
-  const done = detail.status === '已完成'
-  return [
+  const evidence = detail.evidence || []
+  const works = detail.works || []
+  const projects = detail.projects || []
+  const hasDiagnosis = !!(detail.diagnosis || '').trim()
+
+  const pendingProjects = projects.filter((p) => p.decision === 'pending').length
+  const agreedProjects = projects.filter((p) => p.decision === 'agree').length
+  const recheckWorks = works.filter((w) => w.status === 'recheck' || w.status === 'rework')
+  const activeWorks = works.filter((w) => w.status === 'working' || w.status === 'pending')
+  const doneWorks = works.filter((w) => w.status === 'done')
+
+  let quoteStep
+  if (!projects.length) {
+    quoteStep = { status: '待形成报价', tone: 'gray', desc: '只记录了问题，尚未形成报价项目' }
+  } else if (pendingProjects) {
+    quoteStep = {
+      status: '待车主确认',
+      tone: 'orange',
+      desc: `${projects.length} 个项目 · ${pendingProjects} 个待确认`,
+    }
+  } else if (agreedProjects) {
+    quoteStep = { status: '已批准', tone: 'green', desc: `${agreedProjects} 个项目已同意` }
+  } else {
+    quoteStep = { status: '已逐项决定', tone: 'gray', desc: '车主已逐项决定，无待确认项目' }
+  }
+
+  let workStep
+  if (!works.length) {
+    workStep = { status: '未开始', tone: 'gray', desc: '报价批准后自动生成施工项' }
+  } else if (recheckWorks.length) {
+    workStep = {
+      status: '待复检',
+      tone: 'purple',
+      desc: `${recheckWorks.length} 个施工项等待复检`,
+    }
+  } else if (activeWorks.length) {
+    workStep = { status: '施工中', tone: 'blue', desc: `${activeWorks.length} 个施工项进行中` }
+  } else if (doneWorks.length === works.length) {
+    workStep = { status: '已完成', tone: 'green', desc: `${doneWorks.length} 个施工项已通过复检` }
+  } else {
+    workStep = { status: '已暂停', tone: 'gray', desc: '施工项已暂缓或拒绝' }
+  }
+
+  let verifyStep
+  if (works.length && doneWorks.length === works.length) {
+    verifyStep = { status: '已完成', tone: 'green', desc: '全部施工项复检通过，可生成交车报告' }
+  } else if (recheckWorks.length) {
+    verifyStep = { status: '待复检', tone: 'orange', desc: '复检通过后才计入交车报告' }
+  } else {
+    verifyStep = { status: '待施工完成', tone: 'gray', desc: '施工完成后记录复检结果与对照图' }
+  }
+
+  const steps = [
     {
       no: 1,
-      title: '诉求与留证',
-      status: '已完成',
-      tone: 'green',
-      desc: `${detail.evidence.length || 0} 张留证图`,
-      evidence: detail.evidence,
+      title: '现场留证',
+      status: evidence.length ? `已上传 ${evidence.length} 张` : '待补充',
+      tone: evidence.length ? 'green' : 'orange',
+      desc: evidence.length ? '接车与检查时的现场照片' : '建议补充现场照片，便于车主确认',
+      evidence,
+      done: evidence.length > 0,
     },
     {
       no: 2,
-      title: '诊断与拆检授权',
-      status: '已确认',
-      tone: 'green',
-      desc: '授权拆检以查明故障点，不含配件更换',
-      evidence: [],
+      title: '检查情况',
+      status: hasDiagnosis ? '已记录' : '待填写',
+      tone: hasDiagnosis ? 'green' : 'orange',
+      desc: hasDiagnosis ? detail.diagnosis : '在上方表单补充检查情况',
+      done: hasDiagnosis,
     },
     {
       no: 3,
-      title: '技师诊断结论',
-      status: '已记录',
-      tone: 'green',
-      desc: detail.diagnosis || '待诊断',
-      ai: true,
-      evidence: [],
+      title: '报价确认',
+      ...quoteStep,
+      done: projects.length > 0 && !pendingProjects,
     },
     {
       no: 4,
-      title: '报价与施工',
-      status: detail.status,
-      tone: detail.tone,
-      desc: issueTotal || '尚未形成报价',
-      evidence: [],
+      title: '施工',
+      ...workStep,
+      evidence: works.reduce(
+        (list, w) => list.concat((w.images || []).map((url) => ({ url }))),
+        [],
+      ),
+      done: works.length > 0 && doneWorks.length === works.length,
     },
     {
       no: 5,
       title: '完工验证',
-      status: done ? '已完成' : '待复检',
-      tone: done ? 'green' : 'orange',
-      desc: '施工完成后记录清洁、复检结果与对照图。',
-      evidence: [],
+      ...verifyStep,
+      done: works.length > 0 && doneWorks.length === works.length,
     },
   ]
+
+  let marked = false
+  return steps.map((step) => {
+    if (step.done) return { ...step, marker: 'done' }
+    if (!marked) {
+      marked = true
+      return { ...step, marker: 'current' }
+    }
+    return { ...step, marker: '' }
+  })
 }
 
 Page({
   data: {
     d: null,
     steps: [],
-    aiOpen: false,
     issueId: '',
     albumId: '',
     mode: 'view',
-    form: { title: '', summary: '', diagnosis: '', evidence: [] },
+    form: { title: '', diagnosis: '', evidence: [] },
+    dirty: false,
     saving: false,
+    uploading: false,
   },
 
   onLoad(options) {
@@ -74,19 +131,18 @@ Page({
       albumId: opts.albumId || '',
       issueId: opts.id || '',
       mode,
+      form: { title: '', diagnosis: '', evidence: [] },
+      dirty: false,
     })
   },
 
   onShow() {
-    if (!this.data.albumId) return
-    if (this.data.mode === 'create') {
-      this.setData({ form: { title: '', summary: '', diagnosis: '', evidence: [] } })
-      return
-    }
-    this.refresh()
+    if (!this.data.albumId || this.data.mode === 'create') return
+    if (!this.data.dirty && !this.data.saving && !this.data.uploading) this.refresh()
   },
 
-  async refresh() {
+  async refresh(options = {}) {
+    if (this.data.dirty && !options.force) return
     wx.showLoading({ title: '加载中', mask: true })
     try {
       const view = await api.fetchRepairView(this.data.albumId)
@@ -99,14 +155,13 @@ Page({
           steps: buildSteps(detail),
           form: {
             title: detail.title,
-            summary: detail.rawSummary || '',
             diagnosis: detail.diagnosis || '',
             evidence: (detail.evidence || []).map((e) => e.url).filter(Boolean),
           },
+          dirty: false,
         })
       }
     } catch (e) {
-      this.setData({ d: null, steps: [] })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
     } finally {
       wx.hideLoading()
@@ -116,68 +171,102 @@ Page({
   onInput(e) {
     const field = e.currentTarget.dataset.field
     if (!field) return
-    this.setData({ [`form.${field}`]: e.detail.value })
+    this.setData({ [`form.${field}`]: e.detail.value, dirty: true })
   },
 
   async onPickImage() {
+    if (this.data.saving || this.data.uploading) return
     const current = this.data.form.evidence || []
     const remain = MAX_EVIDENCE - current.length
     if (remain <= 0) {
       wx.showToast({ title: `最多 ${MAX_EVIDENCE} 张`, icon: 'none' })
       return
     }
+    const wasDirty = this.data.dirty
+    this.setData({ dirty: true, uploading: true })
     wx.chooseMedia({
       count: remain,
       mediaType: ['image'],
       success: async (res) => {
         const paths = (res.tempFiles || []).map((f) => f.tempFilePath)
-        if (!paths.length) return
+        if (!paths.length) {
+          this.setData({ uploading: false, dirty: wasDirty })
+          return
+        }
         wx.showLoading({ title: '上传中', mask: true })
         try {
           const uploaded = await uploadImagesBatch(paths)
           const urls = uploaded.filter(Boolean).map((x) => x.url)
           if (!urls.length) throw new Error('上传失败')
-          this.setData({ 'form.evidence': current.concat(urls) })
+          const latest = this.data.form.evidence || []
+          this.setData({ 'form.evidence': latest.concat(urls).slice(0, MAX_EVIDENCE), dirty: true })
+          if (urls.length < paths.length) {
+            wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
+          }
         } catch (err) {
           wx.showToast({ title: (err && err.message) || '上传失败', icon: 'none' })
         } finally {
           wx.hideLoading()
+          this.setData({ uploading: false })
         }
+      },
+      fail: () => {
+        this.setData({ uploading: false, dirty: wasDirty })
       },
     })
   },
 
   onRemoveImage(e) {
+    if (this.data.saving || this.data.uploading) return
     const index = Number(e.currentTarget.dataset.index)
     const list = (this.data.form.evidence || []).slice()
     if (Number.isNaN(index) || index < 0 || index >= list.length) return
     list.splice(index, 1)
-    this.setData({ 'form.evidence': list })
+    this.setData({ 'form.evidence': list, dirty: true })
   },
 
   async onSaveIssue() {
     if (this.data.saving) return
+    if (this.data.uploading) {
+      wx.showToast({ title: '请等待图片上传完成', icon: 'none' })
+      return
+    }
     const form = this.data.form
     const title = (form.title || '').trim()
     if (!title) {
-      wx.showToast({ title: '请填写问题标题', icon: 'none' })
+      wx.showToast({ title: '请填写问题名称', icon: 'none' })
       return
     }
     this.setData({ saving: true })
     try {
       const payload = {
         title,
-        summary: (form.summary || '').trim(),
         diagnosis: (form.diagnosis || '').trim(),
         evidence: (form.evidence || []).map((url) => ({ url })),
       }
       if (this.data.mode === 'create') {
-        await api.createRepairIssue(this.data.albumId, { ...payload, source: 'detection' })
+        const created = await api.createRepairIssue(this.data.albumId, {
+          ...payload,
+          source: 'detection',
+        })
+        if (!created || !created.id) throw new Error('保存结果异常，请返回后刷新')
+        this.setData({ dirty: false })
         wx.showToast({ title: '已新增问题', icon: 'none' })
         setTimeout(() => wx.navigateBack(), 600)
       } else {
-        await api.updateRepairIssue(this.data.albumId, this.data.issueId, payload)
-        this.refresh()
+        const updated = await api.updateRepairIssue(this.data.albumId, this.data.issueId, payload)
+        const savedEvidence = Array.isArray(updated.evidenceJson) ? updated.evidenceJson : []
+        this.setData({
+          form: {
+            title: updated.title || title,
+            diagnosis: updated.diagnosis || '',
+            evidence: savedEvidence
+              .map((item) => (typeof item === 'string' ? item : item && item.url))
+              .filter(Boolean),
+          },
+          dirty: false,
+        })
+        await this.refresh({ force: true })
         wx.showToast({ title: '已保存', icon: 'none' })
       }
     } catch (e) {
@@ -187,12 +276,10 @@ Page({
     }
   },
 
-  onToggleAi() {
-    this.setData({ aiOpen: !this.data.aiOpen })
-  },
-
   onQuote() {
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}&issueId=${this.data.issueId}`,
+    })
   },
 
   onWork() {

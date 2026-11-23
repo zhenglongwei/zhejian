@@ -115,7 +115,12 @@ function computeIssueStatus(activeLines, works) {
   if (decided.length && decided.every((l) => l.decision === REPAIR_LINE_DECISION.REJECT))
     return 'rejected'
   if (works.length && works.every((w) => w.status === REPAIR_WORK_STATUS.DONE)) return 'done'
-  if (activeLines.some((l) => l.decision === REPAIR_LINE_DECISION.AGREE)) return 'working'
+  const agreed = activeLines.filter((l) => l.decision === REPAIR_LINE_DECISION.AGREE)
+  if (agreed.length) {
+    // 车主已同意但报价尚未确认时，仍属于待车主确认，不能算施工中
+    if (agreed.some((l) => l.quoteStatus !== REPAIR_QUOTE_STATUS.CONFIRMED)) return 'quoted'
+    return 'approved'
+  }
   return 'open'
 }
 
@@ -222,21 +227,24 @@ async function getRepairView(albumId, opts = {}) {
     const issueLines = allLines.filter((l) => l.issueId === issue.id)
     const issueWorks = works.filter((w) => w.issueId === issue.id)
     const status = computeIssueStatus(issueLines, issueWorks)
-    const projects = issueLines.map((l) => ({
-      id: l.id,
-      name: l.name,
-      amount: Number(l.amount) || 0,
-      amountText: money(l.amount),
-      decision: l.decision,
-      decisionLabel: LINE_DECISION_LABEL[l.decision] || l.decision,
-      state: (function lineState() {
-        const w = works.find((x) => x.quoteLineId === l.id)
-        if (w) return w.status
-        if (l.decision === REPAIR_LINE_DECISION.AGREE) return REPAIR_WORK_STATUS.PENDING
-        return l.decision
-      })(),
-      quoteCode: l.quoteCode,
-    }))
+    const projects = issueLines.map((l) => {
+      const work = works.find((x) => x.quoteLineId === l.id)
+      return {
+        id: l.id,
+        name: l.name,
+        amount: Number(l.amount) || 0,
+        amountText: money(l.amount),
+        decision: l.decision,
+        decisionLabel: LINE_DECISION_LABEL[l.decision] || l.decision,
+        workStatus: work ? work.status : '',
+        state: (function lineState() {
+          if (work) return work.status
+          if (l.decision === REPAIR_LINE_DECISION.AGREE) return REPAIR_WORK_STATUS.PENDING
+          return l.decision
+        })(),
+        quoteCode: l.quoteCode,
+      }
+    })
     return {
       id: issue.id,
       title: issue.title,
