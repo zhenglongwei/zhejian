@@ -1,6 +1,9 @@
-<view class="rp-page" wx:if="{{d || mode === 'create'}}">
+<view class="rp-page" wx:if="{{d || mode !== 'view'}}">
   <view class="rp-band" wx:if="{{mode === 'create'}}">
     <text class="rp-band__plate">新增问题</text>
+  </view>
+  <view class="rp-band" wx:elif="{{mode === 'edit'}}">
+    <text class="rp-band__plate">编辑问题</text>
   </view>
   <view class="rp-band" wx:else>
     <text class="rp-band__plate">{{d.title}}</text>
@@ -12,7 +15,7 @@
   </view>
 
   <view class="rp-content">
-    <view class="rp-card" wx:if="{{mode === 'create' || editing}}">
+    <view class="rp-card" wx:if="{{mode !== 'view'}}">
       <view class="rp-head">
         <text class="rp-text rp-strong">{{mode === 'create' ? '填写问题' : '编辑问题'}}</text>
       </view>
@@ -21,10 +24,10 @@
       <text class="rp-label">问题名称</text>
       <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" disabled="{{saving || uploading}}" />
 
-      <text class="rp-label">检查情况（选填）</text>
+      <text class="rp-label">检查情况</text>
       <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="如：刹车片剩余 3mm" maxlength="500" disabled="{{saving || uploading}}" />
 
-      <text class="rp-label">维修方案（选填）</text>
+      <text class="rp-label">维修方案</text>
       <textarea class="rp-textarea" value="{{form.plan}}" data-field="plan" bindinput="onInput" placeholder="如：更换前刹车片（博世）" maxlength="500" disabled="{{saving || uploading}}" />
 
       <text class="rp-label">现场照片（{{form.evidence.length}}/9）</text>
@@ -41,7 +44,7 @@
       </button>
     </view>
 
-    <view class="rp-card" wx:if="{{mode !== 'create'}}">
+    <view class="rp-card" wx:if="{{mode === 'view'}}">
       <view class="rp-head rp-head--center">
         <text class="rp-text rp-strong">问题处理链</text>
         <text class="rp-link" bindtap="onQuote">去报价 ›</text>
@@ -69,7 +72,7 @@
       </view>
     </view>
 
-    <view class="rp-card" wx:if="{{mode !== 'create'}}">
+    <view class="rp-card" wx:if="{{mode === 'view'}}">
       <view class="rp-head rp-head--center">
         <text class="rp-text rp-strong">问题内事件</text>
         <text class="rp-link" bindtap="onWork">进入施工 ›</text>
@@ -84,7 +87,7 @@
       </view>
     </view>
 
-    <view class="rp-card" wx:if="{{mode !== 'create'}}">
+    <view class="rp-card" wx:if="{{mode === 'view'}}">
       <text class="rp-tiny rp-muted">关联项目：</text>
       <view class="rp-project" wx:for="{{d.projects}}" wx:key="id" style="border-bottom: 0;">
         <view class="rp-dot rp-dot--{{item.tone}}"></view>

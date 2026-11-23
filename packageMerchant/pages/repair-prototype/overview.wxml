@@ -114,10 +114,7 @@
           </view>
           <view class="rp-issue__foot">
             <text>{{item.summary}}</text>
-            <view class="rp-row--gap">
-              <text class="rp-link" data-id="{{item.id}}" bindtap="onIssueQuote">去报价</text>
-              <text class="rp-link" data-id="{{item.id}}" bindtap="onIssue">{{item.actionLabel}}</text>
-            </view>
+            <text class="rp-link" data-id="{{item.id}}" bindtap="onIssue">{{item.actionLabel}}</text>
           </view>
         </view>
 

@@ -130,12 +130,11 @@ Page({
     dirty: false,
     saving: false,
     uploading: false,
-    editing: false,
   },
 
   onLoad(options) {
     const opts = options || {}
-    const mode = opts.mode === 'create' ? 'create' : 'view'
+    const mode = opts.mode === 'create' ? 'create' : opts.mode === 'edit' ? 'edit' : 'view'
     this.setData({
       albumId: opts.albumId || '',
       issueId: opts.id || '',
@@ -265,22 +264,10 @@ Page({
         wx.showToast({ title: '已新增问题', icon: 'none' })
         setTimeout(() => wx.navigateBack(), 600)
       } else {
-        const updated = await api.updateRepairIssue(this.data.albumId, this.data.issueId, payload)
-        const savedEvidence = Array.isArray(updated.evidenceJson) ? updated.evidenceJson : []
-        this.setData({
-          form: {
-            title: updated.title || title,
-            diagnosis: updated.diagnosis || '',
-            plan: updated.plan || '',
-            evidence: savedEvidence
-              .map((item) => (typeof item === 'string' ? item : item && item.url))
-              .filter(Boolean),
-          },
-          dirty: false,
-          editing: false,
-        })
-        await this.refresh({ force: true })
+        await api.updateRepairIssue(this.data.albumId, this.data.issueId, payload)
+        this.setData({ dirty: false })
         wx.showToast({ title: '已保存', icon: 'none' })
+        setTimeout(() => wx.navigateBack(), 600)
       }
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
@@ -291,7 +278,9 @@ Page({
 
   onChainTap(e) {
     if (!e.currentTarget.dataset.editable) return
-    this.setData({ editing: true })
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${this.data.issueId}&mode=edit`,
+    })
   },
 
   onQuote() {

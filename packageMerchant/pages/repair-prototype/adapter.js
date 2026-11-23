@@ -130,7 +130,7 @@ function issueCard(issue) {
     summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
     status: label,
     tone: issue.tone || toneOfStatus(issue.status),
-    actionLabel: '查看问题 ›',
+    actionLabel: ['done', 'rejected'].includes(issue.status) ? '查看问题 ›' : '继续处理 ›',
     projects,
   }
 }

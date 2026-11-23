@@ -179,13 +179,6 @@ Page({
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}` })
   },
 
-  onIssueQuote(e) {
-    const id = e.currentTarget.dataset.id
-    wx.navigateTo({
-      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}&issueId=${id || ''}`,
-    })
-  },
-
   onQuote() {
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
   },
