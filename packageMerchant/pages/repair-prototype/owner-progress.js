@@ -5,13 +5,11 @@ const DECISION_MAP = {
   agreed: 'agree',
   deferred: 'defer',
   rejected: 'reject',
-  pending: 'pending',
 }
 const DECISION_LABEL = {
   agreed: '已同意',
   deferred: '已暂缓',
   rejected: '已拒绝',
-  pending: '已撤销',
 }
 
 Page({
@@ -56,10 +54,6 @@ Page({
     const id = e.currentTarget.dataset.id
     const decision = e.currentTarget.dataset.decision
     this.submitDecision(id, decision)
-  },
-
-  onReset(e) {
-    this.submitDecision(e.currentTarget.dataset.id, 'pending')
   },
 
   onConfirm() {

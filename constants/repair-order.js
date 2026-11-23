@@ -81,7 +81,7 @@ const ISSUE_SOURCE_LABEL = {
 
 const ISSUE_STATUS_LABEL = {
   open: '处理中',
-  quoted: '待授权',
+  quoted: '待确认',
   approved: '待施工',
   working: '施工中',
   recheck: '待复检',

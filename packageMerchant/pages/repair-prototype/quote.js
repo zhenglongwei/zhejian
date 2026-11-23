@@ -207,24 +207,6 @@ Page({
     }
   },
 
-  async onResetLine(e) {
-    const lineId = e.currentTarget.dataset.id
-    const detail = this.data.d && this.data.d.detail
-    if (!lineId || !detail) return
-    try {
-      await api.decideRepairLines(
-        this.data.albumId,
-        detail.id,
-        [{ lineId, decision: 'pending' }],
-        'merchant',
-      )
-      await this.refresh()
-      wx.showToast({ title: '已撤销', icon: 'none' })
-    } catch (err) {
-      wx.showToast({ title: (err && err.message) || '撤销失败', icon: 'none' })
-    }
-  },
-
   onConfirmQuote() {
     const detail = this.data.d && this.data.d.detail
     if (!detail) return

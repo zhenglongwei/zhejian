@@ -85,14 +85,26 @@ function issueMap(view) {
 }
 
 function projectCard(p) {
-  // 只有真正生成了施工项才显示施工状态；否则显示车主的决定
+  // 报价未确认前，车主可随时改选，所有项目统一显示“待确认”
+  const confirmed = p.quoteStatus === 'confirmed'
   const hasWork = !!p.workStatus
-  const state = hasWork ? p.workStatus : p.decision || p.state
+  if (hasWork) {
+    return {
+      id: p.id,
+      name: p.name,
+      priceText: p.amountText || money(p.amount),
+      state: workLabel(p.workStatus),
+      tone: lineStateTone(p.workStatus),
+      decision: p.decision || '',
+      quoteCode: p.quoteCode || '',
+    }
+  }
+  const state = confirmed ? p.decision || p.state : 'pending'
   return {
     id: p.id,
     name: p.name,
     priceText: p.amountText || money(p.amount),
-    state: hasWork ? workLabel(state) : LINE_DECISION_LABEL[state] || lineStateLabel(state),
+    state: confirmed ? LINE_DECISION_LABEL[state] || lineStateLabel(state) : '待确认',
     tone: lineStateTone(state),
     decision: p.decision || '',
     quoteCode: p.quoteCode || '',

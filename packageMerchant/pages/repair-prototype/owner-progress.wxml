@@ -48,7 +48,6 @@
           <view class="rp-choice__item {{row.decision === 'agreed' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="agreed" bindtap="onDecide">同意</view>
           <view class="rp-choice__item {{row.decision === 'deferred' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="deferred" bindtap="onDecide">暂缓</view>
           <view class="rp-choice__item {{row.decision === 'rejected' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="rejected" bindtap="onDecide">拒绝</view>
-          <text class="rp-link" wx:if="{{row.decision !== 'pending'}}" data-id="{{row.id}}" bindtap="onReset">撤销</text>
         </view>
       </view>
 

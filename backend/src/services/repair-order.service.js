@@ -237,6 +237,7 @@ async function getRepairView(albumId, opts = {}) {
         decision: l.decision,
         decisionLabel: LINE_DECISION_LABEL[l.decision] || l.decision,
         workStatus: work ? work.status : '',
+        quoteStatus: l.quoteStatus,
         state: (function lineState() {
           if (work) return work.status
           if (l.decision === REPAIR_LINE_DECISION.AGREE) return REPAIR_WORK_STATUS.PENDING
