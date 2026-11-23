@@ -1,0 +1,88 @@
+<view class="rp-page" wx:if="{{d}}">
+  <view class="rp-band">
+    <text class="rp-band__plate">{{d.title}}</text>
+    <text class="rp-band__meta">问题编号 {{d.id}} · 来源：{{d.source}}</text>
+    <view class="rp-band__row">
+      <text class="rp-band__pill">{{d.status}}</text>
+      <text class="rp-band__note">已批准 {{d.approvedText}} · 待批准 {{d.pendingText}}</text>
+    </view>
+  </view>
+
+  <view class="rp-content">
+    <view class="rp-card">
+      <view class="rp-head">
+        <view>
+          <text class="rp-text rp-strong">车主原始诉求</text>
+          <text class="rp-subtitle">接车记录 · 保留原话</text>
+        </view>
+      </view>
+      <view class="rp-owner-quote">“{{d.ownerRequest}}”</view>
+      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">诉求与诊断结论分开保存，不把车主描述直接当作故障。</text>
+    </view>
+
+    <view class="rp-card">
+      <view class="rp-head rp-head--center">
+        <text class="rp-text rp-strong">问题处理链</text>
+        <text class="rp-link" bindtap="onQuote">查看报价 ›</text>
+      </view>
+      <view class="rp-divider"></view>
+      <view class="rp-chain">
+        <view class="rp-step rp-step--{{item.tone === 'green' ? 'done' : item.tone === 'blue' ? 'current' : ''}}" wx:for="{{steps}}" wx:key="no">
+          <view class="rp-step__no">{{item.no}}</view>
+          <view class="rp-step__body">
+            <view class="rp-step__title">
+              <text>{{item.title}}</text>
+              <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+            </view>
+            <text class="rp-step__desc">{{item.desc}}</text>
+            <view wx:if="{{item.evidence.length}}" class="rp-evidence">
+              <view class="rp-evidence__item" wx:for="{{item.evidence}}" wx:for-item="pic" wx:key="*this">
+                <view class="rp-evidence__thumb"></view>
+                <text class="rp-evidence__label">{{pic}}</text>
+              </view>
+            </view>
+            <block wx:if="{{item.ai}}">
+              <view class="rp-ai" wx:if="{{aiOpen}}">
+                AI 辅助建议 · 未自动写入：可补充“清洁后复检”的留证图，便于交车时对照渗油位置。最终结论仍由技师确认。
+              </view>
+              <text class="rp-link" style="display: inline-block; margin-top: 8rpx;" bindtap="onToggleAi">{{aiOpen ? '收起 AI 建议' : '查看 AI 建议'}}</text>
+            </block>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="rp-card">
+      <view class="rp-head rp-head--center">
+        <text class="rp-text rp-strong">问题内事件</text>
+        <text class="rp-link" bindtap="onWork">进入施工 ›</text>
+      </view>
+      <text class="rp-subtitle">只显示与“{{d.title}}”关联的记录</text>
+      <view class="rp-divider"></view>
+      <view class="rp-timeline">
+        <view class="rp-timeline__item" wx:for="{{d.events}}" wx:key="time">
+          <text class="rp-timeline__time">{{item.time}} · {{item.title}}</text>
+          <text class="rp-timeline__title">{{item.text}}</text>
+          <text class="rp-timeline__desc">{{item.by}}：{{item.note}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="rp-card">
+      <text class="rp-tiny rp-muted">关联项目：</text>
+      <view class="rp-project" wx:for="{{d.projects}}" wx:key="id" style="border-bottom: 0;">
+        <view class="rp-dot rp-dot--{{item.tone}}"></view>
+        <text class="rp-project__name">{{item.name}}</text>
+        <text class="rp-project__price">{{item.priceText}}</text>
+        <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
+      </view>
+      <button class="rp-btn rp-btn--soft rp-btn--block" style="margin-top: 16rpx;" bindtap="onOwner">查看车主确认页</button>
+    </view>
+  </view>
+</view>
+<view class="rp-page" wx:else>
+  <view class="rp-empty">
+    <text class="rp-empty__title">问题不存在</text>
+    <text>该演示数据已被重置，请返回总览重新进入。</text>
+  </view>
+</view>

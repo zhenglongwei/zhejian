@@ -1,0 +1,203 @@
+/**
+ * 维修主线领域常量（前后端共用 · 纯数据，无依赖）
+ * 真源：constants/repair-order.js；前端与 backend 均直接 require 本文件。
+ */
+
+const REPAIR_ORDER_STATUS = {
+  OPEN: 'open',
+  WORKING: 'working',
+  DELIVERED: 'delivered',
+  CLOSED: 'closed',
+}
+
+const REPAIR_ISSUE_SOURCE = {
+  OWNER_REQUEST: 'owner_request',
+  DETECTION: 'detection',
+  WORK_FINDING: 'work_finding',
+  DELIVERY_FINDING: 'delivery_finding',
+}
+
+const REPAIR_ISSUE_STATUS = {
+  OPEN: 'open',
+  QUOTED: 'quoted',
+  WORKING: 'working',
+  RECHECK: 'recheck',
+  REWORK: 'rework',
+  DONE: 'done',
+  DEFERRED: 'deferred',
+  REJECTED: 'rejected',
+}
+
+const REPAIR_QUOTE_KIND = {
+  AUTHORIZATION: 'authorization',
+  FORMAL: 'formal',
+  ADDON: 'addon',
+}
+
+const REPAIR_QUOTE_STATUS = {
+  DRAFT: 'draft',
+  ISSUED: 'issued',
+  CONFIRMED: 'confirmed',
+  CANCELLED: 'cancelled',
+}
+
+const REPAIR_LINE_DECISION = {
+  PENDING: 'pending',
+  AGREE: 'agree',
+  DEFER: 'defer',
+  REJECT: 'reject',
+}
+
+const REPAIR_WORK_STATUS = {
+  PENDING_AUTH: 'pending_auth',
+  PENDING: 'pending',
+  WORKING: 'working',
+  RECHECK: 'recheck',
+  REWORK: 'rework',
+  DONE: 'done',
+  DEFERRED: 'deferred',
+  REJECTED: 'rejected',
+}
+
+const REPAIR_ACCEPTANCE = {
+  PASS: 'pass',
+  OBSERVE: 'observe',
+  REWORK: 'rework',
+}
+
+const REPAIR_REPORT_STATUS = {
+  DRAFT: 'draft',
+  GENERATED: 'generated',
+  DELIVERED: 'delivered',
+  CONFIRMED: 'confirmed',
+}
+
+const ISSUE_SOURCE_LABEL = {
+  owner_request: '车主诉求',
+  detection: '检测发现',
+  work_finding: '施工新发现',
+  delivery_finding: '交车发现',
+}
+
+const ISSUE_STATUS_LABEL = {
+  open: '处理中',
+  quoted: '待授权',
+  working: '施工中',
+  recheck: '待复检',
+  rework: '返工中',
+  done: '已完成',
+  deferred: '已暂缓',
+  rejected: '已拒绝',
+}
+
+const QUOTE_KIND_LABEL = {
+  authorization: '拆检授权',
+  formal: '正式报价',
+  addon: '补充报价',
+}
+
+const QUOTE_STATUS_LABEL = {
+  draft: '草稿',
+  issued: '已发出',
+  confirmed: '已确认',
+  cancelled: '已作废',
+}
+
+const LINE_DECISION_LABEL = {
+  pending: '待确认',
+  agree: '已同意',
+  defer: '已暂缓',
+  reject: '已拒绝',
+}
+
+const WORK_STATUS_LABEL = {
+  pending_auth: '待授权',
+  pending: '待施工',
+  working: '施工中',
+  recheck: '待复检',
+  rework: '返工中',
+  done: '已完成',
+  deferred: '已暂缓',
+  rejected: '已拒绝',
+}
+
+const REPORT_STATUS_LABEL = {
+  draft: '草稿',
+  generated: '已生成',
+  delivered: '已发出',
+  confirmed: '已确认',
+}
+
+const STATUS_TONE = {
+  // 通用功能色，前端按 token 映射
+  open: 'gray',
+  quoted: 'orange',
+  working: 'blue',
+  recheck: 'purple',
+  rework: 'red',
+  done: 'green',
+  deferred: 'gray',
+  rejected: 'gray',
+  pending_auth: 'orange',
+  pending: 'blue',
+  pass: 'green',
+  observe: 'orange',
+  generated: 'blue',
+  delivered: 'orange',
+}
+
+function toneOf(status) {
+  return STATUS_TONE[status] || 'gray'
+}
+
+function money(n) {
+  const v = Number(n) || 0
+  return `¥${v.toLocaleString('zh-CN')}`
+}
+
+/** 由报价行决定推导报价展示状态（DB 只存 draft/issued/confirmed/cancelled） */
+function deriveQuoteDisplayStatus(quote, lines = []) {
+  if (!quote) return 'draft'
+  if (quote.status === 'draft') return 'draft'
+  if (quote.status === 'cancelled') return 'cancelled'
+  if (quote.status === 'confirmed') return 'confirmed'
+  // issued
+  const decided = lines.filter((l) => l.decision !== 'pending')
+  const hasPending = lines.some((l) => l.decision === 'pending')
+  if (decided.length && !hasPending) return 'all_decided'
+  if (decided.length && hasPending) return 'partially_confirmed'
+  return 'issued'
+}
+
+const QUOTE_DISPLAY_LABEL = {
+  draft: '草稿',
+  issued: '待确认',
+  partially_confirmed: '部分确认',
+  all_decided: '已全部决定',
+  confirmed: '已确认',
+  cancelled: '已作废',
+}
+
+module.exports = {
+  REPAIR_ORDER_STATUS,
+  REPAIR_ISSUE_SOURCE,
+  REPAIR_ISSUE_STATUS,
+  REPAIR_QUOTE_KIND,
+  REPAIR_QUOTE_STATUS,
+  REPAIR_LINE_DECISION,
+  REPAIR_WORK_STATUS,
+  REPAIR_ACCEPTANCE,
+  REPAIR_REPORT_STATUS,
+  ISSUE_SOURCE_LABEL,
+  ISSUE_STATUS_LABEL,
+  QUOTE_KIND_LABEL,
+  QUOTE_STATUS_LABEL,
+  LINE_DECISION_LABEL,
+  WORK_STATUS_LABEL,
+  REPORT_STATUS_LABEL,
+  STATUS_TONE,
+  QUOTE_DISPLAY_LABEL,
+  toneOf,
+  money,
+  deriveQuoteDisplayStatus,
+}

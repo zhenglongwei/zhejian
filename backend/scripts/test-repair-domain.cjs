@@ -1,0 +1,229 @@
+/**
+ * 维修领域服务端到端校验（本地 DB）
+ * 运行：cd backend && node scripts/test-repair-domain.cjs [--albumId=xxx] [--keep]
+ * 默认创建临时相册并在结束后清理；--keep 保留数据供页面查看。
+ */
+require('dotenv').config()
+const { prisma } = require('../src/lib/prisma')
+const repair = require('../src/services/repair-order.service')
+const {
+  REPAIR_ISSUE_SOURCE,
+  REPAIR_QUOTE_KIND,
+  REPAIR_LINE_DECISION,
+  REPAIR_WORK_STATUS,
+  REPAIR_ACCEPTANCE,
+} = require('../../constants/repair-order')
+
+function parseArgs() {
+  const out = {}
+  process.argv.slice(2).forEach((a) => {
+    const m = /^--(\w+)(?:=(.*))?$/.exec(a)
+    if (m) out[m[1]] = m[2] === undefined ? true : m[2]
+  })
+  return out
+}
+
+function assert(cond, msg) {
+  if (!cond) {
+    const e = new Error('断言失败：' + msg)
+    e.code = 'ASSERT'
+    throw e
+  }
+}
+
+async function main() {
+  const args = parseArgs()
+  const useExisting = !!args.albumId
+  let albumId = args.albumId
+  let scratch = null
+
+  if (!albumId) {
+    scratch = await prisma.album.create({
+      data: {
+        id: `test_repair_${Date.now()}`,
+        merchantId: 'test_merchant_repair',
+        storeId: 'test_store_repair',
+        storeName: '测试门店',
+        serviceName: '维修领域校验',
+        userPhone: '13800000000',
+        vehicleJson: { plate: '浙A·T0001', brand: '测试', series: '车型', modelYear: '2024' },
+      },
+    })
+    albumId = scratch.id
+    console.log('[setup] 临时相册', albumId)
+  }
+
+  const opts = {
+    storeId: 'test_store_repair',
+    merchantId: 'test_merchant_repair',
+    storeName: '测试门店',
+    actorRole: 'merchant',
+    actorName: '测试顾问',
+  }
+
+  try {
+    // 1. ensureOrder + updateOrder
+    const order = await repair.ensureOrder(albumId, { storeId: opts.storeId, storeName: opts.storeName })
+    assert(order && order.id, '维修单应创建')
+    await repair.updateOrder(albumId, { mileage: 58000, advisor: '张顾问', eta: '今日 18:00' }, opts)
+
+    // 2. 问题：1 条车主诉求 + 2 条检测
+    const ownerIssue = await repair.createIssue(
+      albumId,
+      { title: '刹车异响', source: REPAIR_ISSUE_SOURCE.OWNER_REQUEST, ownerRequest: '踩刹车有金属摩擦声' },
+      opts,
+    )
+    const det1 = await repair.createIssue(
+      albumId,
+      { title: '前刹车片磨损', source: REPAIR_ISSUE_SOURCE.DETECTION, diagnosis: '厚度 3mm' },
+      opts,
+    )
+    const det2 = await repair.createIssue(
+      albumId,
+      { title: '刹车油含水量高', source: REPAIR_ISSUE_SOURCE.DETECTION },
+      opts,
+    )
+    // 约束：不能再建一条 owner_request
+    let blocked = false
+    try {
+      await repair.createIssue(albumId, { title: 'x', source: REPAIR_ISSUE_SOURCE.OWNER_REQUEST }, opts)
+    } catch (e) {
+      blocked = true
+    }
+    assert(blocked, '应拒绝第二条车主诉求')
+
+    // 3. V1 正式报价：3 行（2 个 createsWork，1 个检测不施工）
+    const quote = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        scopeText: '前轮刹车系统',
+        lines: [
+          { issueId: det1.id, name: '前刹车片更换', amount: 680, note: '含工时', createsWork: true },
+          { issueId: det1.id, name: '刹车盘光盘', amount: 300, createsWork: true },
+          { issueId: det2.id, name: '刹车油检测', amount: 120, createsWork: false },
+        ],
+      },
+      opts,
+    )
+    assert(quote.code === 'V1', `报价编号应为 V1，实际 ${quote.code}`)
+    await repair.sendQuote(albumId, quote.id, opts)
+
+    // 4. 逐行决定：按名称定位行（Prisma 嵌套返回顺序不保证）
+    const linePad = quote.lines.find((l) => l.name === '前刹车片更换') // 680, createsWork
+    const lineDisc = quote.lines.find((l) => l.name === '刹车盘光盘') // 300, createsWork
+    const lineFluid = quote.lines.find((l) => l.name === '刹车油检测') // 120, createsWork=false
+    await repair.decideLines(
+      albumId,
+      quote.id,
+      [
+        { lineId: linePad.id, decision: REPAIR_LINE_DECISION.AGREE },
+        { lineId: lineDisc.id, decision: REPAIR_LINE_DECISION.DEFER, note: '下次再做' },
+        // lineFluid 保持 pending
+      ],
+      { ...opts, channel: 'owner' },
+    )
+
+    // 5. 确认报价 → 仅 line1 生成施工项
+    await repair.confirmQuote(albumId, quote.id, { ...opts, channel: 'owner', channelNote: '车主确认' })
+    const view1 = await repair.getRepairView(albumId, opts)
+    const realWorks = view1.work.filter((w) => !w.isVirtual)
+    assert(realWorks.length === 1, `应生成 1 个施工项，实际 ${realWorks.length}`)
+    assert(
+      realWorks[0].status === REPAIR_WORK_STATUS.PENDING,
+      '新施工项应为 pending',
+    )
+    assert(
+      view1.overview.approved === 680,
+      `批准金额应为 680，实际 ${view1.overview.approved}`,
+    )
+    assert(
+      view1.overview.pending === 120,
+      `待批准金额应为 120，实际 ${view1.overview.pending}`,
+    )
+    // 虚拟施工项：defer/pending 行应出现
+    assert(
+      view1.work.some((w) => w.isVirtual && w.status === REPAIR_WORK_STATUS.DEFERRED),
+      '应有暂缓虚拟项',
+    )
+    assert(
+      view1.work.some((w) => w.isVirtual && w.status === REPAIR_WORK_STATUS.PENDING_AUTH),
+      '应有待授权虚拟项',
+    )
+
+    // 6. 施工流转：start → complete → accept pass
+    const workId = realWorks[0].id
+    await repair.startWork(albumId, workId, opts)
+    await repair.completeWork(albumId, workId, opts)
+    await repair.acceptWork(albumId, workId, { result: REPAIR_ACCEPTANCE.PASS, note: '无异响' }, opts)
+    const view2 = await repair.getRepairView(albumId, opts)
+    const w = view2.work.find((x) => x.id === workId)
+    assert(w.status === REPAIR_WORK_STATUS.DONE, `完工验收后应为 done，实际 ${w.status}`)
+    assert(w.acceptance === REPAIR_ACCEPTANCE.PASS, 'acceptance 应为 pass')
+
+    // 7. 再开一项走返工：lineFluid（createsWork=false）改 agree 不应生成施工项；
+    //    lineDisc（createsWork=true）改 agree 应生成第二个施工项。
+    const reConfirm = await repair.confirmQuote(albumId, quote.id, {
+      ...opts,
+      channel: 'owner',
+      decisions: [
+        { lineId: lineFluid.id, decision: REPAIR_LINE_DECISION.AGREE },
+        { lineId: lineDisc.id, decision: REPAIR_LINE_DECISION.AGREE },
+      ],
+    })
+    const worksAfter = await prisma.repairWork.findMany({ where: { albumId } })
+    assert(worksAfter.length === 2, `重新确认后应有 2 个施工项，实际 ${worksAfter.length}`)
+    const newWork = worksAfter.find((x) => x.id !== workId)
+    await repair.startWork(albumId, newWork.id, opts)
+    await repair.completeWork(albumId, newWork.id, opts)
+    const acceptRes = await repair.acceptWork(
+      albumId,
+      newWork.id,
+      { result: REPAIR_ACCEPTANCE.REWORK, reason: '光盘后仍抖' },
+      opts,
+    )
+    assert(acceptRes.rework && acceptRes.rework.id, '验收 rework 应创建返工记录')
+    const reworkAfter = await prisma.repairRework.findMany({ where: { albumId } })
+    assert(reworkAfter.length === 1, '应有 1 条返工')
+    await repair.finishRework(albumId, acceptRes.rework.id, opts)
+    const reworkDone = await prisma.repairRework.findUnique({ where: { id: acceptRes.rework.id } })
+    assert(reworkDone.status === 'done', '返工应完成')
+    const workBack = await prisma.repairWork.findUnique({ where: { id: newWork.id } })
+    assert(workBack.status === REPAIR_WORK_STATUS.RECHECK, '返工完成后施工项应回到 recheck')
+
+    // 8. 报告：generate → deliver → confirm
+    await repair.generateReport(albumId, { ...opts, conclusion: '刹车系统恢复正常' })
+    await repair.deliverReport(albumId, opts)
+    await repair.confirmReport(albumId, opts)
+    const report = await prisma.repairReport.findUnique({ where: { orderId: order.id } })
+    assert(report.status === 'confirmed', '报告应为 confirmed')
+    const orderFinal = await prisma.repairOrder.findUnique({ where: { albumId } })
+    assert(orderFinal.status === 'delivered', '确认报告后维修单应为 delivered')
+
+    console.log('[PASS] 维修领域端到端校验通过')
+    console.log('  金额口径：approved=%d pending=%d', view1.overview.approved, view1.overview.pending)
+    console.log('  施工项：%d 条；返工：%d 条', worksAfter.length, reworkAfter.length)
+  } finally {
+    if (!args.keep && scratch) {
+      console.log('[cleanup] 删除临时相册及维修数据', albumId)
+      await prisma.repairEvent.deleteMany({ where: { albumId } })
+      await prisma.repairReport.deleteMany({ where: { albumId } })
+      await prisma.repairRework.deleteMany({ where: { albumId } })
+      await prisma.repairWork.deleteMany({ where: { albumId } })
+      await prisma.repairQuoteLine.deleteMany({ where: { albumId } })
+      await prisma.repairQuote.deleteMany({ where: { albumId } })
+      await prisma.repairIssue.deleteMany({ where: { albumId } })
+      await prisma.repairOrder.deleteMany({ where: { albumId } })
+      await prisma.album.delete({ where: { id: albumId } })
+    } else if (args.keep) {
+      console.log('[keep] 保留数据，相册', albumId)
+    }
+    await prisma.$disconnect()
+  }
+}
+
+main().catch((e) => {
+  console.error('[FAIL]', e && e.message)
+  console.error(e && e.stack)
+  process.exit(1)
+})

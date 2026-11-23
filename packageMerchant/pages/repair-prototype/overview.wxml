@@ -1,0 +1,105 @@
+<view class="rp-page" wx:if="{{d}}">
+  <view class="rp-band">
+    <text class="rp-band__plate">{{d.album.plate}}</text>
+    <text class="rp-band__meta">{{d.album.model}} · {{d.album.mileage}}</text>
+    <view class="rp-band__row">
+      <text class="rp-band__pill">{{d.album.status}}</text>
+      <text class="rp-band__note">{{d.album.albumNo}} · 服务回合仅作辅助编号</text>
+    </view>
+  </view>
+
+  <view class="rp-content">
+    <view class="rp-attention">
+      <text class="rp-attention__label">当前待办</text>
+      <text class="rp-attention__title">{{d.todo.label}}</text>
+      <view class="rp-row">
+        <text class="rp-tiny rp-muted">{{d.todo.desc}}</text>
+        <text class="rp-link" bindtap="onQuote">去跟进 ›</text>
+      </view>
+    </view>
+
+    <view class="rp-money">
+      <view class="rp-money__box">
+        <text class="rp-money__label">当前已批准</text>
+        <text class="rp-money__value rp-money__value--blue">{{d.approvedText}}</text>
+      </view>
+      <view class="rp-money__box">
+        <text class="rp-money__label">待车主批准</text>
+        <text class="rp-money__value rp-money__value--orange">{{d.pendingText}}</text>
+      </view>
+    </view>
+
+    <view class="rp-seg">
+      <view class="rp-seg__item {{d.tab === 'project' ? 'is-on' : ''}}" data-tab="project" bindtap="onTab">项目视图</view>
+      <view class="rp-seg__item {{d.tab === 'activity' ? 'is-on' : ''}}" data-tab="activity" bindtap="onTab">动态视图</view>
+    </view>
+
+    <block wx:if="{{d.tab === 'project'}}">
+      <view class="rp-row" style="margin-bottom: 16rpx;">
+        <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
+        <text class="rp-link" bindtap="onRecord">+ 记录问题</text>
+      </view>
+
+      <view
+        wx:for="{{d.issues}}"
+        wx:key="id"
+        class="rp-card rp-card--tight"
+      >
+        <view class="rp-issue__head">
+          <view class="rp-row--start" style="display: flex; justify-content: space-between; gap: 16rpx;">
+            <view style="flex: 1; min-width: 0;">
+              <text class="rp-title">{{item.title}}</text>
+              <text class="rp-subtitle">来源：{{item.source}} · {{item.sourceNote}}</text>
+            </view>
+            <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+          </view>
+        </view>
+        <view class="rp-issue__body">
+          <view class="rp-project" wx:for="{{item.projects}}" wx:for-item="p" wx:key="id">
+            <view class="rp-dot rp-dot--{{p.tone}}"></view>
+            <text class="rp-project__name">{{p.name}}</text>
+            <text class="rp-project__price">{{p.priceText}}</text>
+            <text class="rp-tag rp-tag--{{p.tone}}">{{p.state}}</text>
+          </view>
+          <view wx:if="{{!item.projects.length}}" class="rp-note">尚未形成项目，待诊断后补充。</view>
+        </view>
+        <view class="rp-issue__foot">
+          <text>{{item.summary}}</text>
+          <text class="rp-link" data-id="{{item.id}}" bindtap="onIssue">{{item.actionLabel}}</text>
+        </view>
+      </view>
+
+      <view class="rp-card">
+        <view class="rp-head">
+          <view>
+            <text class="rp-text rp-strong">施工与交车</text>
+            <text class="rp-subtitle">逐项流转，未确认项目不阻断其他项目</text>
+          </view>
+        </view>
+        <view class="rp-divider"></view>
+        <view class="rp-actions">
+          <button class="rp-btn rp-btn--ghost" bindtap="onWork">项目施工</button>
+          <button class="rp-btn rp-btn--ghost" bindtap="onDelivery">交车报告</button>
+          <button class="rp-btn rp-btn--soft" bindtap="onOwner">车主确认页</button>
+        </view>
+      </view>
+    </block>
+
+    <block wx:else>
+      <view class="rp-card">
+        <text class="rp-text rp-strong">完整事件记录 · 只读追溯</text>
+        <view class="rp-divider"></view>
+        <view class="rp-timeline">
+          <view class="rp-timeline__item" wx:for="{{d.events}}" wx:key="time">
+            <text class="rp-timeline__time">{{item.time}} · {{item.title}}</text>
+            <text class="rp-timeline__title">{{item.text}}</text>
+            <text class="rp-timeline__desc">{{item.by}}：{{item.note}}</text>
+          </view>
+        </view>
+      </view>
+      <view class="rp-card">
+        <text class="rp-tiny rp-muted">事件按发生时间排列，与问题关联但不再复制一份时间线。项目视图回答“卡在哪里”，动态视图回答“怎么演变成现在”。</text>
+      </view>
+    </block>
+  </view>
+</view>

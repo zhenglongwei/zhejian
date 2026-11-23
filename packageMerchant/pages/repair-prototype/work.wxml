@@ -1,0 +1,84 @@
+<view class="rp-page" wx:if="{{d}}">
+  <view class="rp-band">
+    <text class="rp-band__plate">维修工单 · 项目施工</text>
+    <text class="rp-band__meta">逐项流转：只有已批准项目能进入施工，未批准不阻断其他项目</text>
+    <view class="rp-band__row">
+      <text class="rp-band__pill">已批准 {{d.approvedText}}</text>
+      <text class="rp-band__note">{{d.focus ? '当前重点：' + d.focus.name : '当前无施工中项目'}}</text>
+    </view>
+  </view>
+
+  <view class="rp-content">
+    <view class="rp-card" wx:for="{{d.work}}" wx:key="id">
+      <view class="rp-head">
+        <view style="flex: 1; min-width: 0;">
+          <text class="rp-title">{{item.name}}</text>
+          <text class="rp-subtitle">{{item.issueTitle}} · {{item.quoteCode}} · {{item.priceText}}</text>
+        </view>
+        <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+      </view>
+
+      <view wx:if="{{item.auth}}" class="rp-note">报价来源 {{item.quoteCode}} · 授权记录 {{item.auth}}</view>
+      <view wx:if="{{item.evidence}}" class="rp-note">{{item.evidence}}</view>
+
+      <view class="rp-row" style="margin-top: 12rpx;">
+        <text class="rp-link" data-id="{{item.issueId}}" bindtap="onIssue">查看问题 ›</text>
+        <text class="rp-tiny rp-muted">项目独立状态：{{item.status}}</text>
+      </view>
+
+      <block wx:if="{{item.status === '待施工'}}">
+        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onStart">开始施工</button>
+      </block>
+
+      <block wx:elif="{{item.status === '施工中'}}">
+        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onFinish">施工完成，待复检</button>
+      </block>
+
+      <block wx:elif="{{item.status === '待复检'}}">
+        <view class="rp-quote-line" style="margin-top: 8rpx;">
+          <text class="rp-quote-line__name">复检描述</text>
+          <text class="rp-quote-line__meta">清洁原渗油区域，静置后检查密封位置</text>
+        </view>
+        <view class="rp-actions">
+          <button class="rp-btn rp-btn--danger" data-id="{{item.id}}" bindtap="onRecheckFail">复检仍渗漏</button>
+          <button class="rp-btn" data-id="{{item.id}}" bindtap="onRecheckPass">复检通过</button>
+        </view>
+        <text class="rp-tiny rp-muted" style="display: block; margin-top: 10rpx;">复检失败不直接标完成，会生成关联原项目的返工记录。</text>
+      </block>
+
+      <block wx:elif="{{item.status === '返工中'}}">
+        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onFinishRework">返工完成，再次复检</button>
+      </block>
+
+      <view wx:if="{{item.reworks.length}}" class="rp-note rp-note--danger" style="margin-top: 12rpx;">
+        <text wx:for="{{item.reworks}}" wx:key="id">返工记录 {{item.id}} {{item.priceText}} · {{item.note}}</text>
+      </view>
+    </view>
+
+    <view class="rp-card" wx:if="{{d.blocked.length}}">
+      <text class="rp-text rp-strong">未批准项目</text>
+      <text class="rp-subtitle">车主确认前不可施工，也不影响上面已批准项目</text>
+      <view class="rp-divider"></view>
+      <view class="rp-project" wx:for="{{d.blocked}}" wx:key="id">
+        <view class="rp-dot rp-dot--{{item.tone}}"></view>
+        <text class="rp-project__name">{{item.name}}</text>
+        <text class="rp-project__price">{{item.priceText}}</text>
+        <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+      </view>
+      <text class="rp-link" style="display: inline-block; margin-top: 8rpx;" bindtap="onQuote">查看报价 ›</text>
+    </view>
+
+    <view class="rp-card" wx:if="{{d.s1}}">
+      <view class="rp-head">
+        <view>
+          <text class="rp-text rp-strong">施工中新发现 {{d.s1.code}}</text>
+          <text class="rp-subtitle">水管接头渗漏 · {{d.s1.totalText}}</text>
+        </view>
+        <text class="rp-tag rp-tag--{{d.s1.tone}}">{{d.s1.status}}</text>
+      </view>
+      <view class="rp-note">{{d.s1.discovery}}</view>
+      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">先保存问题、证据与发现工序，再形成补充报价；不直接改动 V2。</text>
+      <button class="rp-btn rp-btn--soft rp-btn--block" style="margin-top: 16rpx;" bindtap="onS1">处理补充报价 {{d.s1.code}}</button>
+    </view>
+  </view>
+</view>

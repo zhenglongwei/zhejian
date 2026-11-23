@@ -197,6 +197,7 @@ model Album {
   publicCase          PublicCase?
   shareTokens         AlbumShareToken[]
   inspectionReports   AlbumInspectionReport[]
+  repairOrder         RepairOrder?
 
   @@index([merchantId, status])
   @@index([userPhone])
@@ -1137,4 +1138,197 @@ model PlatformSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")
+}
+
+
+/// 维修主线领域模型（真源）：一车一次服务一张维修单
+/// flowNodes 不再参与本模块读写，旧流程页与本套数据互不干扰
+model RepairOrder {
+  id              String    @id
+  albumId         String    @unique @map("album_id")
+  storeId         String    @default("") @map("store_id")
+  status          String    @default("open") // open | working | delivered | closed
+  mileageKm       Int?      @map("mileage_km")
+  advisorName     String    @default("") @map("advisor_name")
+  etaText         String    @default("") @map("eta_text")
+  initialStateJson Json     @default("{}") @map("initial_state_json") // 接车初始状态：外观/内饰/油量/随车物品/照片
+  openedAt        DateTime  @default(now()) @map("opened_at")
+  deliveredAt     DateTime? @map("delivered_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  album           Album     @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  issues          RepairIssue[]
+  quotes          RepairQuote[]
+  works           RepairWork[]
+  reworks         RepairRework[]
+  events          RepairEvent[]
+  report          RepairReport?
+
+  @@map("repair_orders")
+}
+
+/// 维修问题/事项：第一张 source=owner_request，后续来自检测/施工/交车发现
+model RepairIssue {
+  id             String   @id
+  orderId        String   @map("order_id")
+  albumId        String   @map("album_id")
+  title          String
+  summary        String   @default("") @db.Text // 问题卡片一行结论
+  source         String   @default("detection") // owner_request | detection | work_finding | delivery_finding
+  ownerRequest   String   @default("") @map("owner_request") @db.Text
+  diagnosis      String   @default("") @db.Text
+  status         String   @default("open") // open | quoted | working | rework | done | deferred | rejected
+  evidenceJson   Json     @default("[]") @map("evidence_json") // [{url,label}]
+  sortOrder      Int      @default(0) @map("sort_order")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  repairOrder    RepairOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  quoteLines     RepairQuoteLine[]
+  works          RepairWork[]
+  reworks        RepairRework[]
+  events         RepairEvent[]
+
+  @@index([orderId, sortOrder])
+  @@map("repair_issues")
+}
+
+/// 报价版本：V1/V2 授权/正式，S1/S2 补充；已发出版本不可改行，只能新增
+model RepairQuote {
+  id           String    @id
+  orderId      String    @map("order_id")
+  albumId      String    @map("album_id")
+  code         String                       // V1 / S1 / S2
+  kind         String    @default("formal") // authorization | formal | addon
+  status       String    @default("draft")  // draft | issued | confirmed | cancelled
+  confirmCopy  String    @default("") @map("confirm_copy") @db.Text
+  scopeText    String    @default("") @map("scope_text") @db.Text // 授权/施工范围
+  boundaryText String    @default("") @map("boundary_text") @db.Text // 不包含事项/边界
+  discovery    String    @default("") @db.Text
+  impact       String    @default("") @db.Text
+  issuedAt     DateTime? @map("issued_at")
+  confirmedAt  DateTime? @map("confirmed_at")
+  confirmedBy  String    @default("") @map("confirmed_by") // owner | merchant_proxy
+  channelNote  String    @default("") @map("channel_note")
+  sortOrder    Int       @default(0) @map("sort_order")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  repairOrder  RepairOrder      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lines        RepairQuoteLine[]
+
+  @@unique([orderId, code])
+  @@index([orderId, sortOrder])
+  @@map("repair_quotes")
+}
+
+/// 报价行：同时归属一个报价版本和一个问题；原型里的“项目”即此
+model RepairQuoteLine {
+  id           String    @id
+  orderId      String    @map("order_id")
+  albumId      String    @map("album_id")
+  quoteId      String    @map("quote_id")
+  issueId      String?   @map("issue_id")
+  name         String
+  note         String    @default("") @db.Text
+  amount       Int       @default(0)
+  createsWork  Boolean   @default(true) @map("creates_work") // 拆检/检测授权行=false
+  decision     String    @default("pending") // pending | agree | defer | reject
+  decisionNote String    @default("") @map("decision_note")
+  decidedAt    DateTime? @map("decided_at")
+  decidedBy    String    @default("") @map("decided_by") // owner | merchant_proxy
+  workId       String    @default("") @map("work_id")
+  sortOrder    Int       @default(0) @map("sort_order")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  quote        RepairQuote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  issue        RepairIssue?  @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, quoteId, sortOrder])
+  @@map("repair_quote_lines")
+}
+
+/// 施工项：由已确认报价行（agree && createsWork）生成
+model RepairWork {
+  id             String    @id
+  orderId        String    @map("order_id")
+  albumId        String    @map("album_id")
+  issueId        String?   @map("issue_id")
+  quoteLineId    String    @default("") @map("quote_line_id")
+  name           String
+  amount         Int       @default(0)
+  status         String    @default("pending") // pending_auth | pending | working | recheck | rework | done | deferred | rejected
+  evidenceNote   String    @default("") @map("evidence_note") @db.Text
+  authNote       String    @default("") @map("auth_note") // 授权凭证展示，如“A-02 · 王师傅”
+  acceptance     String    @default("") // '' | pass | observe | rework
+  acceptanceNote String    @default("") @map("acceptance_note") @db.Text
+  imagesJson     Json      @default("[]") @map("images_json")
+  completedAt    DateTime? @map("completed_at")
+  sortOrder      Int       @default(0) @map("sort_order")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  repairOrder    RepairOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  issue          RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, status])
+  @@map("repair_works")
+}
+
+/// 返工记录
+model RepairRework {
+  id        String    @id
+  orderId   String    @map("order_id")
+  albumId   String    @map("album_id")
+  workId    String    @default("") @map("work_id")
+  issueId   String?   @map("issue_id")
+  itemNames Json      @default("[]") @map("item_names")
+  reason    String    @default("") @db.Text
+  amount    Int       @default(0)
+  status    String    @default("open") // open | done
+  doneAt    DateTime? @map("done_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  repairOrder RepairOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  issue       RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, status])
+  @@map("repair_reworks")
+}
+
+/// 事件时间线
+model RepairEvent {
+  id        String   @id
+  orderId   String   @map("order_id")
+  albumId   String   @map("album_id")
+  issueId   String?  @map("issue_id")
+  kind      String   @default("") // issue | quote_issued | quote_confirmed | work | rework | report
+  title     String
+  text      String   @default("") @db.Text
+  note      String   @default("") @db.Text
+  actorRole String   @default("") @map("actor_role") // merchant | owner | system
+  actorName String   @default("") @map("actor_name")
+  createdAt DateTime @default(now()) @map("created_at")
+  repairOrder RepairOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  issue       RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@map("repair_events")
+}
+
+/// 交车报告快照
+model RepairReport {
+  id             String    @id
+  orderId        String    @unique @map("order_id")
+  albumId        String    @map("album_id")
+  reportNo       String    @default("") @map("report_no")
+  status         String    @default("draft") // draft | generated | delivered | confirmed
+  snapshotJson   Json?     @map("snapshot_json")
+  warrantyPeriod String    @default("") @map("warranty_period")
+  warrantyNotes  String    @default("") @map("warranty_notes") @db.Text
+  conclusion     String    @default("") @db.Text
+  generatedAt    DateTime? @map("generated_at")
+  deliveredAt    DateTime? @map("delivered_at")
+  confirmedAt    DateTime? @map("confirmed_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  repairOrder    RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("repair_reports")
 }

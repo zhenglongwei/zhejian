@@ -1,0 +1,78 @@
+const api = require('../../../services/merchant-repair')
+const adapter = require('./adapter')
+
+Page({
+  data: {
+    d: null,
+    albumId: '',
+  },
+
+  onLoad(options) {
+    this.setData({ albumId: (options && options.albumId) || '' })
+  },
+
+  onShow() {
+    if (this.data.albumId) this.refresh()
+  },
+
+  async refresh() {
+    if (!this.data.albumId) {
+      this.setData({ d: null })
+      return
+    }
+    wx.showLoading({ title: '加载中', mask: true })
+    try {
+      const view = await api.fetchRepairView(this.data.albumId)
+      this.setData({ d: adapter.toDelivery(view) })
+    } catch (e) {
+      this.setData({ d: null })
+      wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
+    } finally {
+      wx.hideLoading()
+    }
+  },
+
+  async onGenerate() {
+    try {
+      await api.generateRepairReport(this.data.albumId, {})
+      this.refresh()
+      wx.showToast({ title: '报告已生成', icon: 'none' })
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '生成失败', icon: 'none' })
+    }
+  },
+
+  onSend() {
+    wx.showModal({
+      title: '发送交车报告',
+      content: '报告将发送给车主确认；确认后本次服务进入已交车状态。',
+      success: async (res) => {
+        if (!res.confirm) return
+        try {
+          await api.deliverRepairReport(this.data.albumId)
+          this.refresh()
+          wx.showToast({ title: '已发送车主', icon: 'none' })
+        } catch (e) {
+          wx.showToast({ title: (e && e.message) || '发送失败', icon: 'none' })
+        }
+      },
+    })
+  },
+
+  onConfirm() {
+    wx.showModal({
+      title: '确认交车',
+      content: '车主已确认报告，确认后维修单状态变为已交车。',
+      success: async (res) => {
+        if (!res.confirm) return
+        try {
+          await api.confirmRepairReport(this.data.albumId)
+          this.refresh()
+          wx.showToast({ title: '已交车', icon: 'none' })
+        } catch (e) {
+          wx.showToast({ title: (e && e.message) || '确认失败', icon: 'none' })
+        }
+      },
+    })
+  },
+})

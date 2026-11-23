@@ -1,0 +1,131 @@
+<view class="rp-page" wx:if="{{d}}">
+  <view class="rp-band">
+    <text class="rp-band__plate">报价与授权</text>
+    <text class="rp-band__meta">每次发出都冻结；变更追加新版本，不覆盖旧报价</text>
+    <view class="rp-band__row">
+      <text class="rp-band__pill">当前批准总额 {{d.approvedText}}</text>
+      <text class="rp-band__note">待批准 {{d.pendingText}}</text>
+    </view>
+  </view>
+
+  <view class="rp-content">
+    <view class="rp-money">
+      <view class="rp-money__box">
+        <text class="rp-money__label">当前已批准</text>
+        <text class="rp-money__value rp-money__value--blue">{{d.approvedText}}</text>
+      </view>
+      <view class="rp-money__box">
+        <text class="rp-money__label">待批准金额</text>
+        <text class="rp-money__value rp-money__value--orange">{{d.pendingText}}</text>
+      </view>
+    </view>
+
+    <view
+      wx:for="{{d.versions}}"
+      wx:key="code"
+      class="rp-version {{item.code === d.activeCode ? 'is-on' : ''}}"
+      data-code="{{item.code}}"
+      bindtap="onSelectVersion"
+    >
+      <view>
+        <text class="rp-version__code">{{item.code}} · {{item.kind}} {{item.totalText}}</text>
+        <text class="rp-version__meta">{{item.issued ? '发出于 ' + item.issuedAt + ' · 发出后冻结' : '草稿未发送 · 不影响金额'}}</text>
+      </view>
+      <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+    </view>
+
+    <view class="rp-card" wx:if="{{d.detail}}">
+      <view class="rp-head rp-head--center">
+        <view>
+          <text class="rp-title">{{d.detail.code}} · {{d.detail.kind}}</text>
+          <text class="rp-subtitle">{{d.detail.code === 'V1' ? '授权对象不是正式维修，而是拆卸相关附件查明漏点' : d.detail.code === 'S1' ? '施工新发现，先保存问题与证据，再形成补充报价' : '诊断明确后的项目报价，逐行由车主决定'}}</text>
+        </view>
+        <text class="rp-tag rp-tag--{{d.detail.tone}}">{{d.detail.status}}</text>
+      </view>
+
+      <block wx:if="{{d.detail.code === 'V1'}}">
+        <view class="rp-divider"></view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">授权范围</text>
+          <text class="rp-text--sm">{{d.detail.scope}}</text>
+        </view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">诊断费用</text>
+          <text class="rp-quote-line__price">{{d.detail.totalText}}</text>
+        </view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">风险与边界</text>
+          <text class="rp-text--sm">{{d.detail.boundary}}</text>
+        </view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">确认凭证</text>
+          <text class="rp-text--sm">{{d.detail.confirmNote}}</text>
+        </view>
+      </block>
+
+      <block wx:elif="{{d.detail.code === 'S1'}}">
+        <view class="rp-divider"></view>
+        <view class="rp-quote-line">
+          <text class="rp-quote-line__name">水管接头渗漏</text>
+          <text class="rp-quote-line__meta">{{d.detail.discovery}}</text>
+        </view>
+        <view class="rp-note">{{d.detail.impact}}</view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">新增配件与工时</text>
+          <text class="rp-quote-line__price">{{d.detail.totalText}}</text>
+        </view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">对原批准金额影响</text>
+          <text class="rp-text--sm">{{d.detail.issued ? '已计入待批准' : '尚未计入'}}</text>
+        </view>
+        <view class="rp-sheet-row">
+          <text class="rp-tiny rp-muted">对原报价 V2 影响</text>
+          <text class="rp-text--sm">不变</text>
+        </view>
+        <block wx:if="{{!d.detail.issued}}">
+          <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSendS1">确认并发送 S1</button>
+          <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">发送前会确认版本、项目范围与金额；发送后不可覆盖。</text>
+        </block>
+        <block wx:else>
+          <view class="rp-quote-line" wx:for="{{d.detail.lines}}" wx:key="id">
+            <view class="rp-row">
+              <text class="rp-quote-line__name">{{item.name}}</text>
+              <text class="rp-quote-line__price">{{item.priceText}}</text>
+            </view>
+            <view class="rp-row" style="margin-top: 6rpx;">
+              <text class="rp-tiny rp-muted">关联问题：{{item.issueTitle}}</text>
+              <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
+            </view>
+          </view>
+          <text class="rp-link" style="display: block; margin-top: 12rpx;" bindtap="onOwner">查看车主待确认项 ›</text>
+        </block>
+      </block>
+
+      <block wx:else>
+        <text class="rp-subtitle" wx:if="{{d.detail.issued}}">{{d.detail.issuedAt}} 已发出并冻结。以下决定按项目保存，合计不会因暂缓或拒绝计入批准金额。</text>
+        <view class="rp-divider"></view>
+        <view class="rp-quote-line" wx:for="{{d.detail.lines}}" wx:key="id">
+          <view class="rp-row">
+            <text class="rp-quote-line__name">{{item.name}}</text>
+            <text class="rp-quote-line__price">{{item.priceText}}</text>
+          </view>
+          <view class="rp-row" style="margin-top: 6rpx;">
+            <text class="rp-tiny rp-muted">关联问题：{{item.issueTitle}}</text>
+            <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
+          </view>
+          <text wx:if="{{item.decision === 'pending'}}" class="rp-link" style="display: inline-block; margin-top: 10rpx;" bindtap="onOwner">等待车主逐项决定 · 去确认页 ›</text>
+        </view>
+        <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onFrozen">为什么不能再编辑 V2？</button>
+      </block>
+    </view>
+
+    <view class="rp-card">
+      <text class="rp-tiny rp-muted">批准金额只计算“已发出且车主同意”的报价行；草稿、暂缓、拒绝与 ¥0 返工不计入。施工中新发现通过 S1 追加，不改动 V2。</text>
+    </view>
+  </view>
+
+  <view class="rp-footbar">
+    <button class="rp-btn rp-btn--ghost" bindtap="onWork">项目施工</button>
+    <button class="rp-btn" bindtap="onOwner">查看车主确认页</button>
+  </view>
+</view>

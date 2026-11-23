@@ -1,0 +1,279 @@
+const express = require('express')
+const { ok } = require('../lib/response')
+const { requireAuth } = require('../middleware/auth')
+const { resolveStoreId } = require('../lib/merchant-request')
+const repair = require('../services/repair-order.service')
+
+const router = express.Router()
+
+function ctx(req) {
+  return {
+    storeId: resolveStoreId(req),
+    merchantId: req.auth.merchantId,
+    storeName: req.auth.storeName || '',
+    actorRole: 'merchant',
+    actorName: req.auth.merchantName || req.auth.nickname || req.auth.name || '',
+  }
+}
+
+router.get('/service-albums/:albumId/repair', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const view = await repair.getRepairView(req.params.albumId, ctx(req))
+    return ok(res, view)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.put('/service-albums/:albumId/repair/order', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const order = await repair.updateOrder(req.params.albumId, req.body || {}, ctx(req))
+    return ok(res, order)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.post('/service-albums/:albumId/repair/issues', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const issue = await repair.createIssue(req.params.albumId, req.body || {}, ctx(req))
+    return ok(res, issue)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.put(
+  '/service-albums/:albumId/repair/issues/:issueId',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const issue = await repair.updateIssue(
+        req.params.albumId,
+        req.params.issueId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, issue)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post('/service-albums/:albumId/repair/quotes', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const quote = await repair.createQuote(req.params.albumId, req.body || {}, ctx(req))
+    return ok(res, quote)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.put(
+  '/service-albums/:albumId/repair/quotes/:quoteId',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const quote = await repair.updateQuoteDraft(
+        req.params.albumId,
+        req.params.quoteId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, quote)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/quotes/:quoteId/send',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const quote = await repair.sendQuote(req.params.albumId, req.params.quoteId, ctx(req))
+      return ok(res, quote)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/quotes/:quoteId/cancel',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const quote = await repair.cancelQuote(req.params.albumId, req.params.quoteId, ctx(req))
+      return ok(res, quote)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/quotes/:quoteId/decisions',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const body = req.body || {}
+      const quote = await repair.decideLines(
+        req.params.albumId,
+        req.params.quoteId,
+        body.decisions || [],
+        { ...ctx(req), channel: body.channel || 'merchant', channelNote: body.channelNote || '' },
+      )
+      return ok(res, quote)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/quotes/:quoteId/confirm',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const body = req.body || {}
+      const quote = await repair.confirmQuote(req.params.albumId, req.params.quoteId, {
+        ...ctx(req),
+        channel: body.channel || 'merchant',
+        channelNote: body.channelNote || '',
+        decisions: body.decisions || [],
+        authNote: body.authNote || '',
+      })
+      return ok(res, quote)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/works/:workId/start',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const work = await repair.startWork(req.params.albumId, req.params.workId, ctx(req))
+      return ok(res, work)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/works/:workId/complete',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const work = await repair.completeWork(req.params.albumId, req.params.workId, ctx(req))
+      return ok(res, work)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/works/:workId/acceptance',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const work = await repair.acceptWork(
+        req.params.albumId,
+        req.params.workId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, work)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post('/service-albums/:albumId/repair/reworks', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const rework = await repair.createRework(req.params.albumId, req.body || {}, ctx(req))
+    return ok(res, rework)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.post(
+  '/service-albums/:albumId/repair/reworks/:reworkId/done',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const rework = await repair.finishRework(req.params.albumId, req.params.reworkId, ctx(req))
+      return ok(res, rework)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/report/generate',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const report = await repair.generateReport(req.params.albumId, {
+        ...ctx(req),
+        warrantyPeriod: req.body && req.body.warrantyPeriod,
+        warrantyNotes: req.body && req.body.warrantyNotes,
+        conclusion: req.body && req.body.conclusion,
+      })
+      return ok(res, report)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/report/deliver',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const report = await repair.deliverReport(req.params.albumId, ctx(req))
+      return ok(res, report)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/report/confirm',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const report = await repair.confirmReport(req.params.albumId, ctx(req))
+      return ok(res, report)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/follow-up-album',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const result = await repair.createFollowUp(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+module.exports = router

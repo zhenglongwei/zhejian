@@ -1,0 +1,14 @@
+@import "./shared.wxss";
+
+.rp-card--need {
+  border-color: var(--color-warning);
+}
+
+.rp-owner-row {
+  padding: var(--space-sm) 0;
+  border-bottom: 1rpx solid var(--color-album-frame-line);
+}
+
+.rp-owner-row:last-child {
+  border-bottom: 0;
+}
