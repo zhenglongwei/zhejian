@@ -65,10 +65,6 @@ function computeNextStep(view = {}) {
   if (active.length) {
     return { title: '推进施工', action: 'work', label: '去项目施工' }
   }
-  const done = works.filter((w) => w.status === 'done')
-  if (done.length) {
-    return { title: '生成交车报告', action: 'delivery', label: '去交车报告' }
-  }
   const unconfirmed = issuedQuotes.find((q) => q.status === 'issued')
   if (unconfirmed) {
     return {
@@ -78,9 +74,7 @@ function computeNextStep(view = {}) {
       alt: { action: 'quote', label: '代车主确认' },
     }
   }
-  if (quotes.some((q) => q.status === 'confirmed')) {
-    return { title: '报价已确认', action: 'delivery', label: '去交车报告' }
-  }
+  if (quotes.some((q) => q.status === 'confirmed')) return null
   return { title: '继续记录维修问题', action: 'record', label: '+ 继续记录问题' }
 }
 
@@ -205,7 +199,6 @@ Page({
     const action = e.currentTarget.dataset.action
     if (action === 'work') return this.onWork()
     if (action === 'owner') return this.onOwner()
-    if (action === 'delivery') return this.onDelivery()
     if (action === 'quote') return this.onQuote()
     return this.onRecord()
   },

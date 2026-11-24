@@ -137,4 +137,8 @@
       <button class="rp-btn rp-btn--soft rp-btn--block" style="margin-top: 16rpx;" bindtap="onS1">处理补充报价 {{d.s1.code}}</button>
     </view>
   </view>
+
+  <view class="rp-footbar" wx:if="{{d.canDeliver}}">
+    <button class="rp-btn" bindtap="onDelivery">交车报告</button>
+  </view>
 </view>

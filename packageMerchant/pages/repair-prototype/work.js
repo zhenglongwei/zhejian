@@ -20,6 +20,12 @@ Page({
     if (this.data.albumId) this.refresh()
   },
 
+  onDelivery() {
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/delivery?albumId=${this.data.albumId}`,
+    })
+  },
+
   async refresh() {
     if (!this.data.albumId) {
       this.setData({ d: null })

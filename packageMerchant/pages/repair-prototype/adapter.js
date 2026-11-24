@@ -455,10 +455,15 @@ function toWorkPage(view) {
     actionable.find((w) => ['working', 'rework'].includes(w.status)) ||
     actionable[0] ||
     null
+  const hasActiveWork = all.some(
+    (w) => !w.isVirtual && ['pending', 'working', 'rework'].includes(w.status),
+  )
+  const hasDoneWork = all.some((w) => !w.isVirtual && w.status === 'done')
   const s1 = (view.quotes || []).find((q) => q.kind === 'addon')
   return {
     focus: focus ? { name: focus.name } : null,
     approvedText: (view.overview && view.overview.approvedText) || '¥0',
+    canDeliver: hasDoneWork && !hasActiveWork,
     work: actionable.map(withChildren),
     blocked: blocked.map(withChildren),
     s1: s1
