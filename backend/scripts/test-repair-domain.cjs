@@ -396,6 +396,36 @@ async function main() {
       ownerLatest.pendingValue === ownerBeforeLatest.pendingValue + 50,
       '最新版应替换旧版待确认金额，不得重复汇总',
     )
+    assert(
+      viewLatest.overview.approved === ownerLatest.approvedValue &&
+        viewLatest.overview.pending === ownerLatest.pendingValue,
+      '主线与代车主确认页应使用同一套最新版本金额',
+    )
+    const overviewLatest = adapter.toOverview(viewLatest)
+    const overviewLatestIssue = overviewLatest.issues.find((issue) => issue.id === rejectIssue.id)
+    assert(
+      overviewLatestIssue.projects.length === 1 &&
+        overviewLatestIssue.projects[0].quoteCode === 'V2' &&
+        overviewLatestIssue.sourceNote === '1 个项目',
+      '主线同一问题只能展示最新 V2，不得重复展示旧 V1',
+    )
+    const unaffectedIssue = overviewLatest.issues.find((issue) => issue.id === det1.id)
+    assert(
+      unaffectedIssue.projects.length === 2 &&
+        unaffectedIssue.projects.every((project) => project.quoteCode === 'V1'),
+      '另一问题的 V1 不应受当前问题 V2 影响',
+    )
+    assert(
+      viewLatest.quotes.filter((quote) => quote.issueId === rejectIssue.id).length === 2,
+      '主线隐藏旧版时仍应保留报价历史',
+    )
+    const quotePageLatest = adapter.toQuotePage(viewLatest, rejectQuoteV2.id, rejectIssue.id)
+    assert(
+      quotePageLatest.versions.length === 2 &&
+        quotePageLatest.approvedValue === 0 &&
+        quotePageLatest.pendingValue === 550,
+      '报价页可切换历史版本，但金额只能使用当前最新版',
+    )
     const latestVirtualWorks = viewLatest.work.filter((work) => work.issueId === rejectIssue.id)
     assert(
       latestVirtualWorks.length === 1 &&
@@ -427,11 +457,21 @@ async function main() {
       '最新版生成真实施工项后，旧版不得继续显示在未批准项目中',
     )
     await repair.completeWork(albumId, latestRealWork.id, opts)
-    const donePage = adapter.toWorkPage(await repair.getRepairView(albumId, opts))
+    const doneView = await repair.getRepairView(albumId, opts)
+    const donePage = adapter.toWorkPage(doneView)
     assert(
       donePage.work.find((work) => work.id === latestRealWork.id).status === '已完成' &&
         !donePage.blocked.some((work) => work.issueId === rejectIssue.id),
       '完成施工后应只显示已完成，不得被旧版待施工项目覆盖',
+    )
+    const doneOverview = adapter.toOverview(doneView)
+    const doneIssue = doneOverview.issues.find((issue) => issue.id === rejectIssue.id)
+    assert(
+      doneIssue.status === '已完成' &&
+        doneIssue.projects.length === 1 &&
+        doneIssue.projects[0].quoteCode === 'V2' &&
+        doneIssue.projects[0].state === '已完成',
+      '最新版完工后主线应显示一个已完成项目，旧版不得再把问题拉回待确认',
     )
 
     console.log('[PASS] 维修领域端到端校验通过')

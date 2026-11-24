@@ -352,16 +352,18 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const current = versions.some((v) => v.id === activeQuoteId)
     ? activeQuoteId
     : (fallback && fallback.id) || ''
-  const approved = scopedView.quotes
-    .filter((q) => q.status === 'confirmed')
-    .flatMap((q) => q.lines || [])
-    .filter((l) => l.decision === 'agree')
-    .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
-  const pending = scopedView.quotes
-    .filter((q) => q.issued)
-    .flatMap((q) =>
-      (q.lines || []).filter((l) => q.status === 'issued' || l.decision === 'pending'),
-    )
+  const currentQuote = scopedView.quotes
+    .filter((q) => q.issueId === activeIssueId && q.issued)
+    .slice(-1)[0]
+  const currentLines = (currentQuote && currentQuote.lines) || []
+  const approved =
+    currentQuote && currentQuote.status === 'confirmed'
+      ? currentLines
+          .filter((l) => l.decision === 'agree')
+          .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
+      : 0
+  const pending = currentLines
+    .filter((l) => currentQuote.status === 'issued' || l.decision === 'pending')
     .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
   return {
     approvedText: money(approved),

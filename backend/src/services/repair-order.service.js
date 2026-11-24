@@ -151,16 +151,22 @@ async function getRepairView(albumId, opts = {}) {
   const allLines = issuedQuotes.flatMap((q) =>
     q.lines.map((l) => ({ ...l, quoteCode: q.code, quoteStatus: q.status, quoteKind: q.kind })),
   )
+  const latestQuoteIdByIssue = {}
+  issuedQuotes.forEach((q) => {
+    if (q.issueId) latestQuoteIdByIssue[q.issueId] = q.id
+  })
+  // 同一问题只以最新车主可见版本参与当前业务视图，历史报价仍完整保留在 quotes 中。
+  const currentLines = allLines.filter((l) => latestQuoteIdByIssue[l.issueId] === l.quoteId)
 
   // 确认前选择不影响真实状态：已发出金额全部待确认；确认后仅 agree 计入批准。
-  const approved = allLines
+  const approved = currentLines
     .filter(
       (l) =>
         l.quoteStatus === REPAIR_QUOTE_STATUS.CONFIRMED &&
         l.decision === REPAIR_LINE_DECISION.AGREE,
     )
     .reduce((s, l) => s + (Number(l.amount) || 0), 0)
-  const pendingLines = allLines.filter(
+  const pendingLines = currentLines.filter(
     (l) =>
       l.quoteStatus === REPAIR_QUOTE_STATUS.ISSUED ||
       l.decision === REPAIR_LINE_DECISION.PENDING,
@@ -182,12 +188,8 @@ async function getRepairView(albumId, opts = {}) {
         }
 
   const workIdSet = new Set(works.map((w) => w.quoteLineId).filter(Boolean))
-  const latestQuoteIdByIssue = {}
-  issuedQuotes.forEach((q) => {
-    if (q.issueId) latestQuoteIdByIssue[q.issueId] = q.id
-  })
-  const virtualWorks = allLines
-    .filter((l) => latestQuoteIdByIssue[l.issueId] === l.quoteId && !workIdSet.has(l.id))
+  const virtualWorks = currentLines
+    .filter((l) => !workIdSet.has(l.id))
     .map((l) => {
       let status = REPAIR_WORK_STATUS.PENDING_AUTH
       if (l.quoteStatus === REPAIR_QUOTE_STATUS.CONFIRMED) {
@@ -227,7 +229,7 @@ async function getRepairView(albumId, opts = {}) {
     .concat(virtualWorks)
 
   const issuesView = issues.map((issue) => {
-    const issueLines = allLines.filter((l) => l.issueId === issue.id)
+    const issueLines = currentLines.filter((l) => l.issueId === issue.id)
     const issueWorks = works.filter((w) => w.issueId === issue.id)
     const status = computeIssueStatus(issueLines, issueWorks)
     const projects = issueLines.map((l) => {
@@ -329,7 +331,7 @@ async function getRepairView(albumId, opts = {}) {
       REPAIR_WORK_STATUS.REWORK,
     ].includes(w.status),
   )
-  const unprocessed = allLines
+  const unprocessed = currentLines
     .filter((l) => l.decision !== REPAIR_LINE_DECISION.AGREE)
     .map((l) => ({
       id: l.id,
