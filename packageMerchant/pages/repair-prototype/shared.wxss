@@ -206,6 +206,43 @@ page {
   border-radius: var(--radius-md);
 }
 
+.rp-issue-tabs {
+  display: flex;
+  white-space: nowrap;
+  margin-bottom: var(--space-sm);
+}
+
+.rp-issue-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: var(--space-xs) var(--space-md);
+  margin-right: var(--space-xs);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-card);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.rp-issue-tab.is-on {
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-issue-tab__count {
+  font-size: 22rpx;
+  opacity: 0.8;
+}
+
+.rp-issue-tab__dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: var(--color-warning, #faad14);
+}
+
 .rp-seg__item {
   flex: 1;
   padding: var(--space-xs) 0;

@@ -316,18 +316,43 @@ function quoteDetail(view, quoteId) {
 }
 
 function toQuotePage(view, activeQuoteId, issueId) {
+  const quotes = view.quotes || []
+  const issues = (view.issues || []).map((i) => ({
+    id: i.id,
+    title: i.title,
+    label: `${i.title}（${i.sourceLabel || i.source}）`,
+  }))
+  // 顶部 tab 为维修问题，每个问题各自拥有 V1/V2/V3 报价版本
+  const issueTabs = issues.map((i) => {
+    const list = quotes.filter((q) => q.issueId === i.id)
+    return {
+      id: i.id,
+      title: i.title,
+      label: i.label,
+      count: list.length,
+      hasDraft: list.some((q) => q.status === 'draft'),
+    }
+  })
+  const quoteIssueId = (quotes.find((q) => q.id === activeQuoteId) || {}).issueId || ''
+  const preferred = [issueId, quoteIssueId].find(
+    (id) => id && issueTabs.some((t) => t.id === id),
+  )
+  const activeIssueId =
+    preferred ||
+    (issueTabs.find((t) => t.count) || issueTabs[0] || {}).id ||
+    ''
   const scopedView = {
     ...view,
-    quotes: issueId ? (view.quotes || []).filter((q) => q.issueId === issueId) : view.quotes || [],
+    quotes: quotes.filter((q) => q.issueId === activeIssueId),
   }
-  const versions = quoteVersions(scopedView).map((v) => ({
-    ...v,
-    label: issueId || !v.issueTitle ? v.code : `${v.code} · ${v.issueTitle}`,
-  }))
+  const versions = quoteVersions(scopedView)
+  const fallback =
+    [...versions].reverse().find((v) => v.rawStatus !== 'cancelled') ||
+    versions[versions.length - 1]
   const current = versions.some((v) => v.id === activeQuoteId)
     ? activeQuoteId
-    : (versions[0] && versions[0].id) || ''
-  const activeLines = (scopedView.quotes || [])
+    : (fallback && fallback.id) || ''
+  const activeLines = scopedView.quotes
     .filter((q) => q.issued)
     .flatMap((q) => q.lines || [])
   const approved = activeLines
@@ -336,16 +361,14 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const pending = activeLines
     .filter((l) => l.decision === 'pending')
     .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
-  const issues = (view.issues || []).map((i) => ({
-    id: i.id,
-    title: i.title,
-    label: `${i.title}（${i.sourceLabel || i.source}）`,
-  }))
   return {
     approvedText: money(approved),
     pendingText: money(pending),
     approvedValue: approved,
     pendingValue: pending,
+    issueTabs,
+    activeIssueId,
+    activeIssueLabel: (issues.find((i) => i.id === activeIssueId) || {}).label || '',
     versions,
     activeQuoteId: current,
     detail: quoteDetail(scopedView, current),

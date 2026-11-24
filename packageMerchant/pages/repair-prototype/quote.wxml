@@ -1,6 +1,6 @@
 <view class="rp-page" wx:if="{{d}}">
   <view class="rp-band">
-    <text class="rp-band__plate">报价与授权</text>
+    <text class="rp-band__plate">报价</text>
     <view class="rp-band__row">
       <text class="rp-band__pill">已批准 {{d.approvedText}}</text>
       <text class="rp-band__note">待批准 {{d.pendingText}}</text>
@@ -8,19 +8,30 @@
   </view>
 
   <view class="rp-content">
+    <scroll-view class="rp-issue-tabs" scroll-x wx:if="{{d.issueTabs.length}}">
+      <view
+        class="rp-issue-tab {{item.id === d.activeIssueId ? 'is-on' : ''}}"
+        wx:for="{{d.issueTabs}}"
+        wx:key="id"
+        data-id="{{item.id}}"
+        bindtap="onSelectIssue"
+      >
+        <text>{{item.title}}</text>
+        <text class="rp-issue-tab__count" wx:if="{{item.count}}">{{item.count}}</text>
+        <view class="rp-issue-tab__dot" wx:if="{{item.hasDraft}}"></view>
+      </view>
+    </scroll-view>
+
     <view class="rp-card">
       <view class="rp-head rp-head--center">
-        <text class="rp-text rp-strong">报价录入</text>
-        <text class="rp-link" bindtap="onNewQuote" wx:if="{{!editor.open}}">+ 新建报价</text>
+        <text class="rp-text rp-strong">{{editor.open ? '报价录入' : (d.activeIssueLabel || '报价录入')}}</text>
+        <text class="rp-link" bindtap="onNewQuote" wx:if="{{!editor.open}}">{{d.versions.length ? '修改报价' : '+ 新建报价'}}</text>
       </view>
 
       <block wx:if="{{editor.open}}">
         <view class="rp-divider"></view>
-        <text class="rp-label">关联问题</text>
-        <picker wx:if="{{!editor.issueLocked}}" range="{{d.issueOptions}}" range-key="label" bindchange="onQuoteIssue" disabled="{{saving}}">
-          <view class="rp-picker">{{editor.issueLabel || '请选择维修问题'}}<text class="rp-picker__arrow">›</text></view>
-        </picker>
-        <view wx:else class="rp-input">{{editor.issueLabel}}</view>
+        <text class="rp-tiny rp-muted">关联问题：{{editor.issueLabel}}</text>
+        <text class="rp-tiny rp-muted" wx:if="{{editor.copyFromCode}}" style="display: block;">基于 {{editor.copyFromCode}} 修改，保存后生成新版本</text>
         <view class="rp-editor {{index === 0 ? 'rp-editor--first' : ''}}" wx:for="{{editor.lines}}" wx:key="index">
           <view class="rp-row">
             <text class="rp-label">名称</text>
@@ -43,13 +54,13 @@
         <text class="rp-link" style="display: inline-block; margin-top: 16rpx;" bindtap="onAddLine" wx:if="{{!saving}}">+ 添加项目</text>
         <view class="rp-actions" style="margin-top: 24rpx;">
           <button class="rp-btn rp-btn--ghost" bindtap="onCloseEditor" disabled="{{saving}}">取消</button>
-          <button class="rp-btn" bindtap="onSaveDraft" disabled="{{saving}}">{{saving ? '保存中…' : '保存草稿'}}</button>
+          <button class="rp-btn" bindtap="onSaveDraft" disabled="{{saving}}">{{saving ? '保存中…' : (editor.copyFromCode ? '保存并生成新版本' : '保存草稿')}}</button>
         </view>
       </block>
 
       <block wx:if="{{!d.versions.length && !editor.open}}">
         <view class="rp-divider"></view>
-        <text class="rp-subtitle">还没有报价</text>
+        <text class="rp-subtitle">{{d.activeIssueId ? '该问题还没有报价' : '还没有维修问题'}}</text>
       </block>
     </view>
 
@@ -60,7 +71,7 @@
         wx:key="id"
         data-id="{{item.id}}"
         bindtap="onSelectVersion"
-      >{{item.label}}</view>
+      >{{item.code}}</view>
     </view>
 
     <view class="rp-card" wx:if="{{d.detail}}">
@@ -77,10 +88,6 @@
         <view class="rp-row">
           <text class="rp-quote-line__name">{{item.name}}</text>
           <text class="rp-quote-line__price">{{item.priceText}}</text>
-        </view>
-        <view class="rp-row" style="margin-top: 6rpx;">
-          <text class="rp-tiny rp-muted">{{item.issueTitle || '未关联问题'}}</text>
-          <text class="rp-tag rp-tag--{{item.tone}}" wx:if="{{d.detail.rawStatus !== 'issued'}}">{{item.state}}</text>
         </view>
         <text class="rp-tiny rp-muted" wx:if="{{item.detailText}}">{{item.detailText}}</text>
         <view class="rp-choice" wx:if="{{d.detail.rawStatus === 'issued'}}">

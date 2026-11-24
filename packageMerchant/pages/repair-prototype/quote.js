@@ -26,7 +26,14 @@ Page({
     albumId: '',
     prefillIssueId: '',
     repairPlans: ['换配件', '修复'],
-    editor: { open: false, quoteId: '', issueId: '', issueLabel: '', issueLocked: false, lines: [] },
+    editor: {
+      open: false,
+      quoteId: '',
+      issueId: '',
+      issueLabel: '',
+      copyFromCode: '',
+      lines: [],
+    },
     saving: false,
   },
 
@@ -54,15 +61,20 @@ Page({
       this._view = view
       const d = adapter.toQuotePage(view, this.data.activeQuoteId, this.data.prefillIssueId)
       this.setData({ activeQuoteId: d.activeQuoteId, d })
-      if (!this._prefillUsed && this.data.prefillIssueId) {
-        this._prefillUsed = true
-        this.onNewQuote()
-      }
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
     } finally {
       wx.hideLoading()
+    }
+  },
+
+  onSelectIssue(e) {
+    const issueId = e.currentTarget.dataset.id
+    if (!issueId || issueId === this.data.d.activeIssueId) return
+    this.setData({ activeQuoteId: '' })
+    if (this._view) {
+      this.setData({ d: adapter.toQuotePage(this._view, '', issueId) })
     }
   },
 
@@ -72,33 +84,44 @@ Page({
     this.setData({ activeQuoteId: quoteId })
     if (this._view) {
       this.setData({
-        d: adapter.toQuotePage(this._view, quoteId, this.data.prefillIssueId),
+        d: adapter.toQuotePage(this._view, quoteId, this.data.d.activeIssueId),
       })
     }
   },
 
   onNewQuote() {
-    const issues = (this.data.d && this.data.d.issues) || []
-    const detail = this.data.d && this.data.d.detail
-    const pref = issues.find((i) => i.id === this.data.prefillIssueId)
-    const current = issues.find((i) => detail && i.id === detail.issueId)
-    const selected = pref || current || (issues.length === 1 ? issues[0] : null)
-    const issueId = selected ? selected.id : ''
-    const draft = ((this.data.d && this.data.d.versions) || []).find(
-      (v) => v.rawStatus === 'draft' && v.issueId === issueId,
-    )
+    const d = this.data.d
+    const issueId = d && d.activeIssueId
+    if (!issueId) {
+      wx.showToast({ title: '请先选择维修问题', icon: 'none' })
+      return
+    }
+    const draft = (d.versions || []).find((v) => v.rawStatus === 'draft')
     if (draft) {
       wx.showToast({ title: `已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
       return
     }
+    // 未发送的草稿走编辑，不生成新版本；已发出的版本复制项目后生成下一版
+    const previous = d.detail
+    const lines = previous && previous.lines.length
+      ? previous.lines.map((l) => ({
+          issueId,
+          name: l.name || '',
+          plan: l.plan || '',
+          partBrand: l.partBrand || '',
+          partFee: String(Number(l.partFee) || 0),
+          laborFee: l.laborFee ? String(l.laborFee) : '',
+          amount: lineAmount(l),
+        }))
+      : [emptyLine(issueId)]
     this.setData({
       editor: {
         open: true,
         quoteId: '',
         issueId,
-        issueLabel: selected ? selected.label : '',
-        issueLocked: !!pref,
-        lines: [emptyLine(issueId)],
+        issueLabel: d.activeIssueLabel,
+        copyFromCode: previous ? previous.code : '',
+        lines,
       },
     })
   },
@@ -132,7 +155,7 @@ Page({
         quoteId: detail.id,
         issueId: detail.issueId,
         issueLabel: option ? option.label : detail.issueTitle,
-        issueLocked: true,
+        copyFromCode: '',
         lines: lines.length ? lines : [emptyLine(detail.issueId)],
       },
     })
@@ -140,7 +163,7 @@ Page({
 
   onCloseEditor() {
     this.setData({
-      editor: { open: false, quoteId: '', issueId: '', issueLabel: '', issueLocked: false, lines: [] },
+      editor: { open: false, quoteId: '', issueId: '', issueLabel: '', copyFromCode: '', lines: [] },
     })
   },
 
@@ -156,25 +179,6 @@ Page({
     if (Number.isNaN(index) || index < 0 || index >= lines.length) return
     lines.splice(index, 1)
     this.setData({ 'editor.lines': lines })
-  },
-
-  onQuoteIssue(e) {
-    if (this.data.editor.issueLocked) return
-    const option = ((this.data.d && this.data.d.issueOptions) || [])[Number(e.detail.value)]
-    if (!option) return
-    const draft = ((this.data.d && this.data.d.versions) || []).find(
-      (v) => v.rawStatus === 'draft' && v.issueId === option.id,
-    )
-    if (draft) {
-      wx.showToast({ title: `该问题已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
-      return
-    }
-    const lines = (this.data.editor.lines || []).map((line) => ({ ...line, issueId: option.id }))
-    this.setData({
-      'editor.issueId': option.id,
-      'editor.issueLabel': option.label,
-      'editor.lines': lines,
-    })
   },
 
   onLinePlan(e) {
@@ -233,7 +237,7 @@ Page({
           lines,
         })
         if (created && created.id) this.setData({ activeQuoteId: created.id })
-        wx.showToast({ title: '草稿已保存', icon: 'none' })
+        wx.showToast({ title: created && created.code ? `已生成 ${created.code}` : '已保存', icon: 'none' })
       }
       this.onCloseEditor()
       await this.refresh()
