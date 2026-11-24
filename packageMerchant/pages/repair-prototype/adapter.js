@@ -62,7 +62,7 @@ function quoteLineDetailText(line) {
     line.plan ? `方案：${line.plan}` : '',
     line.partBrand ? `配件品牌：${line.partBrand}` : '',
     Number(line.laborFee) ? `工时费：${line.laborFeeText || money(line.laborFee)}` : '',
-    line.plan === '换配件' ? `配件费：${line.partFeeText || money(line.partFee)}` : '',
+    Number(line.partFee) ? `配件费：${line.partFeeText || money(line.partFee)}` : '',
   ]
     .filter(Boolean)
     .join(' · ')

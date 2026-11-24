@@ -114,7 +114,7 @@ async function main() {
             name: '刹车盘光盘',
             amount: 1,
             plan: '修复',
-            partBrand: '不应保留',
+            partBrand: '泰明顿',
             partFee: 999,
             laborFee: 300,
             createsWork: true,
@@ -152,7 +152,7 @@ async function main() {
 
     // 4. 逐行决定：按名称定位行（Prisma 嵌套返回顺序不保证）
     const linePad = quote.lines.find((l) => l.name === '前刹车片更换') // 500 + 180
-    const lineDisc = quote.lines.find((l) => l.name === '刹车盘光盘') // 修复，仅工时 300
+    const lineDisc = quote.lines.find((l) => l.name === '刹车盘光盘') // 修复，保留配件费 999
     const lineFluid = fluidQuote.lines.find((l) => l.name === '刹车油检测') // createsWork=false
     assert(
       linePad.plan === '换配件' &&
@@ -164,11 +164,11 @@ async function main() {
     )
     assert(
       lineDisc.plan === '修复' &&
-        lineDisc.partBrand === '' &&
-        lineDisc.partFee === 0 &&
+        lineDisc.partBrand === '泰明顿' &&
+        lineDisc.partFee === 999 &&
         lineDisc.laborFee === 300 &&
-        lineDisc.amount === 300,
-      '修复应清空配件信息，并自动计算总价=工时费',
+        lineDisc.amount === 1299,
+      '修复应保留配件信息，并自动计算总价=配件费+工时费',
     )
     assert(
       quote.issueId === det1.id && quote.lines.every((l) => l.issueId === det1.id),

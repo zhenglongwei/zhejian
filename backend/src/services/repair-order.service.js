@@ -538,7 +538,7 @@ function nextQuoteCode(existingCodes, kind) {
 function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
   const plan = String(line.plan || '').trim()
   const laborFee = Number(line.laborFee) || 0
-  const partFee = plan === '修复' ? 0 : Number(line.partFee) || 0
+  const partFee = Number(line.partFee) || 0
   const pricedByPlan = plan === '换配件' || plan === '修复'
   return {
     id: genId('rl'),
@@ -549,7 +549,7 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
     note: line.note || '',
     amount: pricedByPlan ? laborFee + partFee : Number(line.amount) || 0,
     plan,
-    partBrand: plan === '修复' ? '' : String(line.partBrand || '').trim(),
+    partBrand: String(line.partBrand || '').trim(),
     partFee,
     laborFee,
     createsWork: line.createsWork !== false,

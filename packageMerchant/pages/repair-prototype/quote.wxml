@@ -31,12 +31,10 @@
           <picker range="{{repairPlans}}" data-index="{{index}}" bindchange="onLinePlan" disabled="{{saving}}">
             <view class="rp-picker">{{item.plan || '请选择'}}<text class="rp-picker__arrow">›</text></view>
           </picker>
-          <block wx:if="{{item.plan === '换配件'}}">
-            <text class="rp-label">配件品牌</text>
-            <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
-            <text class="rp-label">配件价格（元）</text>
-            <input class="rp-input" type="digit" value="{{item.partFee}}" data-index="{{index}}" data-field="partFee" bindinput="onLineInput" placeholder="如 300" disabled="{{saving}}" />
-          </block>
+          <text class="rp-label">配件品牌</text>
+          <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
+          <text class="rp-label">配件价格（元）</text>
+          <input class="rp-input" type="digit" value="{{item.partFee}}" data-index="{{index}}" data-field="partFee" bindinput="onLineInput" placeholder="0" disabled="{{saving}}" />
           <text class="rp-label">工时费（元）</text>
           <input class="rp-input" type="digit" value="{{item.laborFee}}" data-index="{{index}}" data-field="laborFee" bindinput="onLineInput" placeholder="如 180" disabled="{{saving}}" />
           <text class="rp-label">总价（元，自动计算）</text>
@@ -118,8 +116,4 @@
     </view>
   </view>
 
-  <view class="rp-footbar">
-    <button class="rp-btn rp-btn--ghost" bindtap="onWork">项目施工</button>
-    <button class="rp-btn" bindtap="onOwner">车主确认页</button>
-  </view>
 </view>

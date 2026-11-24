@@ -7,7 +7,7 @@ function emptyLine(issueId) {
     name: '',
     plan: '',
     partBrand: '',
-    partFee: '',
+    partFee: '0',
     laborFee: '',
     amount: 0,
   }
@@ -15,9 +15,8 @@ function emptyLine(issueId) {
 
 function lineAmount(line) {
   const laborFee = Number(line.laborFee) || 0
-  if (line.plan === '修复') return laborFee
-  if (line.plan === '换配件') return laborFee + (Number(line.partFee) || 0)
-  return 0
+  const partFee = Number(line.partFee) || 0
+  return laborFee + partFee
 }
 
 Page({
@@ -120,7 +119,7 @@ Page({
         name: l.name || '',
         plan: l.plan || '',
         partBrand: l.partBrand || '',
-        partFee: l.partFee ? String(l.partFee) : '',
+        partFee: String(Number(l.partFee) || 0),
         laborFee: l.laborFee ? String(l.laborFee) : '',
         amount: 0,
       }
@@ -183,10 +182,6 @@ Page({
     const plan = this.data.repairPlans[Number(e.detail.value)]
     if (!plan) return
     const line = { ...this.data.editor.lines[index], plan }
-    if (plan === '修复') {
-      line.partBrand = ''
-      line.partFee = ''
-    }
     line.amount = lineAmount(line)
     this.setData({ [`editor.lines[${index}]`]: line })
   },
@@ -212,8 +207,8 @@ Page({
       issueId,
       name: (l.name || '').trim(),
       plan: l.plan || '',
-      partBrand: l.plan === '修复' ? '' : (l.partBrand || '').trim(),
-      partFee: l.plan === '换配件' ? Number(l.partFee) || 0 : 0,
+      partBrand: (l.partBrand || '').trim(),
+      partFee: Number(l.partFee) || 0,
       laborFee: Number(l.laborFee) || 0,
       amount: lineAmount(l),
       createsWork: true,

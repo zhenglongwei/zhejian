@@ -1233,7 +1233,7 @@ model RepairQuoteLine {
   issueId      String?   @map("issue_id")
   name         String
   note         String    @default("") @db.Text
-  amount       Int       @default(0) // 总价：修复=工时费；换配件=工时费+配件费
+  amount       Int       @default(0) // 总价：工时费+配件费（配件费默认 0）
   plan         String    @default("") @db.Text // 维修方案：换配件/修复
   partBrand    String    @default("") @map("part_brand")
   partFee      Int       @default(0) @map("part_fee")
