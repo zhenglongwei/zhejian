@@ -609,18 +609,20 @@ async function main() {
     )
     await assertRejects(
       repair.startWork(albumId, historyPending.id, opts),
-      /不可开工/,
-      '已失效的旧版待施工准备不得继续开工',
+      /替换/,
+      '旧版待施工准备在新报价确认前不得开工',
     )
     const preservedDone = await prisma.repairWork.findUnique({ where: { id: historyDone.id } })
     const preservedWorking = await prisma.repairWork.findUnique({ where: { id: historyWorking.id } })
-    const invalidatedPending = await prisma.repairWork.findUnique({ where: { id: historyPending.id } })
+    const pendingBeforeConfirm = await prisma.repairWork.findUnique({
+      where: { id: historyPending.id },
+    })
     assert(
       preservedDone.status === REPAIR_WORK_STATUS.DONE &&
         preservedDone.completedAt.getTime() === historyDoneBefore.completedAt.getTime() &&
         preservedWorking.status === REPAIR_WORK_STATUS.WORKING &&
-        invalidatedPending.status === REPAIR_WORK_STATUS.CANCELLED,
-      '替换报价不得改动施工中/完工历史，只能失效未开工准备',
+        pendingBeforeConfirm.status === REPAIR_WORK_STATUS.PENDING,
+      '替换报价不得改动施工中/完工历史，未开工准备待确认后再处理',
     )
     const confirmedHistoryV3 = await repair.confirmQuote(albumId, historyV3.id, {
       ...opts,
@@ -629,6 +631,13 @@ async function main() {
         { lineId: historyV3.lines[0].id, decision: REPAIR_LINE_DECISION.AGREE },
       ],
     })
+    const invalidatedPendingAfterConfirm = await prisma.repairWork.findUnique({
+      where: { id: historyPending.id },
+    })
+    assert(
+      invalidatedPendingAfterConfirm.status === REPAIR_WORK_STATUS.CANCELLED,
+      '新版未再承接的旧待施工准备应在确认后失效',
+    )
     const replacementLine = await prisma.repairQuoteLine.findUnique({
       where: { id: confirmedHistoryV3.lines[0].id },
     })
@@ -668,7 +677,7 @@ async function main() {
       '已确认旧版作废后仍应保留当时的明细决定，不得回退为待确认',
     )
 
-    // 12. 新版本重报已完工项目：复用原施工项，不得再出现“已完成 + 待施工”并存
+    // 12. 重新报价按来源行处理：未修改沿用原施工项，修改且已开工/完工追加子施工项，删除只保留原记录
     const repeatIssue = await repair.createIssue(
       albumId,
       { title: '重复报价项目', source: REPAIR_ISSUE_SOURCE.DETECTION },
@@ -695,13 +704,19 @@ async function main() {
     await repair.startWork(albumId, repeatLineV1.workId, opts)
     await repair.completeWork(albumId, repeatLineV1.workId, opts)
 
+    // V2：底板未修改（带来源行）+ 新增油箱阀
     const repeatV2 = await repair.createQuote(
       albumId,
       {
         kind: REPAIR_QUOTE_KIND.FORMAL,
         issueId: repeatIssue.id,
         lines: [
-          { name: '底板', amount: 2100, createsWork: true },
+          {
+            name: '底板',
+            amount: 2100,
+            createsWork: true,
+            originLineId: repeatLineV1.id,
+          },
           { name: '油箱阀', amount: 20, createsWork: true },
         ],
       },
@@ -716,41 +731,93 @@ async function main() {
         decision: REPAIR_LINE_DECISION.AGREE,
       })),
     })
-    const repeatWorks = await prisma.repairWork.findMany({
-      where: { orderId: view1.order.id, issueId: repeatIssue.id },
-    })
-    const repeatLines = await prisma.repairQuoteLine.findMany({
+    const repeatLinesV2 = await prisma.repairQuoteLine.findMany({
       where: { quoteId: repeatV2.id },
     })
-    const repeatBoardLine = repeatLines.find((line) => line.name === '底板')
-    const repeatTankLine = repeatLines.find((line) => line.name === '油箱阀')
+    const boardV2 = repeatLinesV2.find((line) => line.name === '底板')
+    const tankV2 = repeatLinesV2.find((line) => line.name === '油箱阀')
     assert(
-      repeatWorks.filter((work) => work.name === '底板').length === 1 &&
-        repeatBoardLine.workId === repeatLineV1.workId &&
-        repeatTankLine.workId &&
-        repeatTankLine.workId !== repeatBoardLine.workId,
-      '新版本重报已完工项目应复用原施工项，新项目单独生成',
+      boardV2.workId === repeatLineV1.workId && tankV2.workId !== boardV2.workId,
+      '未修改的旧项目应沿用原施工项，新项目单独生成',
+    )
+
+    // V3：底板涨价（修改，原施工项已完工）+ 油箱阀未修改
+    const repeatV3 = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: repeatIssue.id,
+        lines: [
+          { name: '底板', amount: 2500, createsWork: true, originLineId: boardV2.id },
+          { name: '油箱阀', amount: 20, createsWork: true, originLineId: tankV2.id },
+        ],
+      },
+      opts,
+    )
+    await repair.sendQuote(albumId, repeatV3.id, opts)
+    await repair.confirmQuote(albumId, repeatV3.id, {
+      ...opts,
+      channel: 'owner',
+      decisions: repeatV3.lines.map((line) => ({
+        lineId: line.id,
+        decision: REPAIR_LINE_DECISION.AGREE,
+      })),
+    })
+    const repeatLinesV3 = await prisma.repairQuoteLine.findMany({
+      where: { quoteId: repeatV3.id },
+    })
+    const boardV3 = repeatLinesV3.find((line) => line.name === '底板')
+    const tankV3 = repeatLinesV3.find((line) => line.name === '油箱阀')
+    const boardChild = await prisma.repairWork.findUnique({ where: { id: boardV3.workId } })
+    const boardParent = await prisma.repairWork.findUnique({ where: { id: repeatLineV1.workId } })
+    assert(
+      boardChild.parentWorkId === boardParent.id &&
+        boardChild.status === REPAIR_WORK_STATUS.PENDING &&
+        boardChild.amount === 2500 &&
+        tankV3.workId === tankV2.workId,
+      '已完工项目被修改后应在原施工项下追加子施工项，未修改项目继续沿用',
     )
     const repeatView = await repair.getRepairView(albumId, opts)
-    const repeatRows = repeatView.work.filter((work) => work.issueId === repeatIssue.id)
-    assert(
-      repeatRows.every((work) => !work.isVirtual) &&
-        !repeatRows.some((work) => work.name === '底板' && work.status === 'pending'),
-      '同一项目不得同时出现已完成和待施工',
-    )
     const repeatPage = adapter.toWorkPage(repeatView)
+    const boardCard = repeatPage.work.find((card) => card.id === boardParent.id)
     assert(
-      repeatPage.work.find((work) => work.name === '底板').status === '已完成' &&
-        !repeatPage.blocked.some((work) => work.name === '底板'),
-      '施工页底部不得再出现已完工项目的待施工残留',
+      boardCard.status === '已完成' &&
+        boardCard.children.length === 1 &&
+        boardCard.children[0].id === boardChild.id &&
+        boardCard.children[0].status === '待施工' &&
+        !repeatPage.blocked.some((card) => card.id === boardChild.id),
+      '施工页应在原项目图文下追加子施工项，不进入未批准项目',
     )
-    const repeatOverview = adapter.toOverview(repeatView)
-    const repeatOverviewIssue = repeatOverview.issues.find((issue) => issue.id === repeatIssue.id)
+
+    // V4：删除油箱阀，底板保持不变
+    const repeatV4 = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: repeatIssue.id,
+        lines: [{ name: '底板', amount: 2500, createsWork: true, originLineId: boardV3.id }],
+      },
+      opts,
+    )
+    await repair.sendQuote(albumId, repeatV4.id, opts)
+    await repair.confirmQuote(albumId, repeatV4.id, {
+      ...opts,
+      channel: 'owner',
+      decisions: [{ lineId: repeatV4.lines[0].id, decision: REPAIR_LINE_DECISION.AGREE }],
+    })
+    const tankAfterDelete = await prisma.repairWork.findUnique({ where: { id: tankV2.workId } })
+    const boardAfterDelete = await prisma.repairWork.findUnique({ where: { id: boardChild.id } })
     assert(
-      repeatOverviewIssue.projects.length === 2 &&
-        repeatOverviewIssue.projects.find((p) => p.name === '底板').state === '已完成' &&
-        repeatOverviewIssue.projects.find((p) => p.name === '油箱阀').state === '待施工',
-      '主线应显示底板已完成、油箱阀待施工，且不重复',
+      tankAfterDelete.status === REPAIR_WORK_STATUS.CANCELLED &&
+        boardAfterDelete.status === REPAIR_WORK_STATUS.PENDING,
+      '被删除的未开工项目准备失效，已存在的施工记录保留',
+    )
+    const deleteView = await repair.getRepairView(albumId, opts)
+    const deleteRows = deleteView.work.filter((work) => work.issueId === repeatIssue.id)
+    assert(
+      !deleteRows.some((work) => work.id === tankV2.workId) &&
+        deleteRows.some((work) => work.id === boardParent.id && work.status === 'done'),
+      '当前施工列表只保留原施工记录，不含被删除项目',
     )
 
     console.log('[PASS] 维修领域端到端校验通过')

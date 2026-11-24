@@ -1244,6 +1244,7 @@ model RepairQuoteLine {
   decidedAt    DateTime? @map("decided_at")
   decidedBy    String    @default("") @map("decided_by") // owner | merchant_proxy
   workId       String    @default("") @map("work_id")
+  originLineId String    @default("") @map("origin_line_id") // 重新报价时的复制来源行，用于关联原施工记录
   sortOrder    Int       @default(0) @map("sort_order")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -1261,6 +1262,7 @@ model RepairWork {
   albumId        String    @map("album_id")
   issueId        String?   @map("issue_id")
   quoteLineId    String    @default("") @map("quote_line_id")
+  parentWorkId   String    @default("") @map("parent_work_id") // 重新报价后挂在原施工项下的子施工项
   name           String
   amount         Int       @default(0)
   status         String    @default("pending") // pending_auth | pending | working | recheck | rework | done | deferred | rejected

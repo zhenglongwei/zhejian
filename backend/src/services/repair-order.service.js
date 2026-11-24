@@ -57,6 +57,20 @@ function actorOf(opts = {}) {
   }
 }
 
+/** 重新报价时判断报价行相对来源行是否被修改。 */
+function isSameQuoteLine(line, origin) {
+  if (!line || !origin) return false
+  const sameText = (a, b) => String(a || '').trim() === String(b || '').trim()
+  return (
+    sameText(line.name, origin.name) &&
+    sameText(line.plan, origin.plan) &&
+    sameText(line.partBrand, origin.partBrand) &&
+    (Number(line.partFee) || 0) === (Number(origin.partFee) || 0) &&
+    (Number(line.laborFee) || 0) === (Number(origin.laborFee) || 0) &&
+    (Number(line.amount) || 0) === (Number(origin.amount) || 0)
+  )
+}
+
 /** 鉴权 + 取维修单（不存在则自动创建） */
 async function loadRepairContext(albumId, { storeId = '', merchantId = '' } = {}) {
   const album = await loadAlbum(albumId)
@@ -227,6 +241,7 @@ async function getRepairView(albumId, opts = {}) {
         issueId: w.issueId,
         quoteLineId: w.quoteLineId,
         quoteCode: quote ? quote.code : '',
+        parentWorkId: w.parentWorkId || '',
         name: w.name,
         amount: Number(w.amount) || 0,
         status: w.status,
@@ -568,6 +583,7 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
     partFee,
     laborFee,
     createsWork: line.createsWork !== false,
+    originLineId: String(line.originLineId || '').trim(),
     sortOrder: index + 1,
   }
 }
@@ -697,26 +713,12 @@ async function sendQuote(albumId, quoteId, opts = {}) {
         sortOrder: { lt: quote.sortOrder },
         status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
       },
-      include: { lines: { select: { id: true } } },
     })
-    const previousLineIds = previousQuotes.flatMap((item) => item.lines.map((line) => line.id))
-    let invalidatedWorks = 0
     if (previousQuotes.length) {
       await tx.repairQuote.updateMany({
         where: { id: { in: previousQuotes.map((item) => item.id) } },
         data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
       })
-      if (previousLineIds.length) {
-        const result = await tx.repairWork.updateMany({
-          where: {
-            orderId: order.id,
-            quoteLineId: { in: previousLineIds },
-            status: REPAIR_WORK_STATUS.PENDING,
-          },
-          data: { status: REPAIR_WORK_STATUS.CANCELLED },
-        })
-        invalidatedWorks = result.count
-      }
     }
     const updated = await tx.repairQuote.update({
       where: { id: quote.id },
@@ -726,7 +728,6 @@ async function sendQuote(albumId, quoteId, opts = {}) {
     if (previousQuotes.length) {
       replacementNotes.push(`已替换并作废 ${previousQuotes.map((item) => item.code).join('、')}`)
     }
-    if (invalidatedWorks) replacementNotes.push(`${invalidatedWorks} 个未开工施工准备已失效`)
     await appendEvent(tx, {
       orderId: order.id,
       albumId,
@@ -863,39 +864,36 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       include: { lines: true },
     })
 
-    // 为 agree && createsWork 行生成施工项：按报价行一一对应。
-    // 同问题同名同价的在用施工项直接复用，避免新版本重报已完工项目时又冒出“待施工”。
-    const issueIds = [...new Set(refreshed.lines.map((l) => l.issueId).filter(Boolean))]
+    // 重新报价按来源行处理：未修改行沿用原施工项；已修改行未开工则原地更新，
+    // 已开工或已完工则在原施工项下追加子施工项，不依赖名称匹配。
+    const originIds = [...new Set(refreshed.lines.map((l) => l.originLineId).filter(Boolean))]
+    const originLines = originIds.length
+      ? await tx.repairQuoteLine.findMany({ where: { id: { in: originIds } } })
+      : []
+    const originById = new Map(originLines.map((line) => [line.id, line]))
+    const issueIds = [
+      ...new Set(
+        [...refreshed.lines.map((l) => l.issueId), ...originLines.map((l) => l.issueId)].filter(
+          Boolean,
+        ),
+      ),
+    ]
     const existingWorks = issueIds.length
       ? await tx.repairWork.findMany({ where: { orderId: order.id, issueId: { in: issueIds } } })
       : []
-    const activeWorks = existingWorks.filter(
-      (w) => w.status !== REPAIR_WORK_STATUS.CANCELLED,
-    )
-    const workByIssueName = new Map(
-      activeWorks.map((w) => [
-        `${w.issueId || ''}::${String(w.name).trim()}::${Number(w.amount) || 0}`,
-        w,
-      ]),
-    )
+    const workById = new Map(existingWorks.map((w) => [w.id, w]))
     const maxSort = existingWorks.reduce((m, w) => Math.max(m, w.sortOrder || 0), 0)
     let sortCursor = maxSort
     const createdWorks = []
-    for (const line of refreshed.lines) {
-      if (line.decision !== REPAIR_LINE_DECISION.AGREE || !line.createsWork) continue
-      if (line.workId) continue
-      const key = `${line.issueId || ''}::${String(line.name).trim()}::${Number(line.amount) || 0}`
-      const reusable = workByIssueName.get(key)
-      if (reusable) {
-        await tx.repairQuoteLine.update({
-          where: { id: line.id },
-          data: { workId: reusable.id },
-        })
-        continue
-      }
-      workByIssueName.set(key, null)
+    const addedChildren = []
+    const boundWorkIds = new Set()
+    const bindLine = async (lineId, workId) => {
+      await tx.repairQuoteLine.update({ where: { id: lineId }, data: { workId } })
+      boundWorkIds.add(workId)
+    }
+    const createWork = async (line, extra = {}) => {
       sortCursor += 1
-      const work = await tx.repairWork.create({
+      return tx.repairWork.create({
         data: {
           id: genId('rwk'),
           orderId: order.id,
@@ -907,12 +905,56 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
           status: REPAIR_WORK_STATUS.PENDING,
           authNote: opts.authNote || '',
           sortOrder: sortCursor,
+          ...extra,
         },
       })
-      createdWorks.push(work)
-      await tx.repairQuoteLine.update({
-        where: { id: line.id },
-        data: { workId: work.id },
+    }
+    for (const line of refreshed.lines) {
+      if (line.decision !== REPAIR_LINE_DECISION.AGREE || !line.createsWork) continue
+      if (line.workId) {
+        boundWorkIds.add(line.workId)
+        continue
+      }
+      const origin = originById.get(line.originLineId)
+      const validOrigin =
+        origin && origin.orderId === order.id && origin.issueId === line.issueId ? origin : null
+      const originWork =
+        validOrigin && validOrigin.workId ? workById.get(validOrigin.workId) : null
+      if (!originWork || originWork.status === REPAIR_WORK_STATUS.CANCELLED) {
+        const work = await createWork(line)
+        createdWorks.push(work)
+        await bindLine(line.id, work.id)
+        continue
+      }
+      if (isSameQuoteLine(line, validOrigin)) {
+        await bindLine(line.id, originWork.id)
+        continue
+      }
+      if (originWork.status === REPAIR_WORK_STATUS.PENDING) {
+        await tx.repairWork.update({
+          where: { id: originWork.id },
+          data: {
+            name: line.name,
+            amount: Number(line.amount) || 0,
+            quoteLineId: line.id,
+          },
+        })
+        await bindLine(line.id, originWork.id)
+        continue
+      }
+      const child = await createWork(line, { parentWorkId: originWork.id })
+      createdWorks.push(child)
+      addedChildren.push(child)
+      await bindLine(line.id, child.id)
+    }
+
+    // 新版未承接且尚未开工的施工准备失效；施工中/返工中/已完工记录一律保留。
+    for (const work of existingWorks) {
+      if (work.status !== REPAIR_WORK_STATUS.PENDING) continue
+      if (boundWorkIds.has(work.id)) continue
+      await tx.repairWork.update({
+        where: { id: work.id },
+        data: { status: REPAIR_WORK_STATUS.CANCELLED },
       })
     }
 
@@ -921,7 +963,9 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       albumId,
       kind: 'quote_confirmed',
       title: `报价 ${quote.code} 已确认`,
-      text: `生成 ${createdWorks.length} 个施工项`,
+      text: `生成 ${createdWorks.length} 个施工项${
+        addedChildren.length ? `（其中 ${addedChildren.length} 个为重新报价追加）` : ''
+      }`,
       note: opts.channelNote || '',
       ...actorOf(opts),
     })
@@ -937,9 +981,29 @@ async function getWorkForOrder(orderId, workId) {
   return work
 }
 
+async function assertWorkFromCurrentQuote(orderId, work) {
+  if (!work.quoteLineId || work.status !== REPAIR_WORK_STATUS.PENDING) return
+  const line = await prisma.repairQuoteLine.findUnique({ where: { id: work.quoteLineId } })
+  if (!line) return
+  const quote = await prisma.repairQuote.findUnique({ where: { id: line.quoteId } })
+  if (!quote) return
+  const newer = await prisma.repairQuote.findFirst({
+    where: {
+      orderId,
+      issueId: quote.issueId,
+      sortOrder: { gt: quote.sortOrder },
+      status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
+    },
+    orderBy: { sortOrder: 'desc' },
+    select: { code: true },
+  })
+  if (newer) fail(`该施工项属于已被 ${newer.code} 替换的报价，请等待最新报价确认`, 409)
+}
+
 async function startWork(albumId, workId, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const work = await getWorkForOrder(order.id, workId)
+  await assertWorkFromCurrentQuote(order.id, work)
   if (![REPAIR_WORK_STATUS.PENDING, REPAIR_WORK_STATUS.REWORK].includes(work.status))
     fail('当前状态不可开工', 400)
   return prisma.$transaction(async (tx) => {

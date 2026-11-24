@@ -30,9 +30,14 @@ Page({
       const view = await api.fetchRepairView(this.data.albumId)
       const page = adapter.toWorkPage(view)
       const workImages = {}
-      ;(page.work || []).concat(page.blocked || []).forEach((w) => {
-        workImages[w.id] = (w.images || []).slice()
-      })
+      const collect = (list) => {
+        ;(list || []).forEach((w) => {
+          workImages[w.id] = (w.images || []).slice()
+          collect(w.children)
+        })
+      }
+      collect(page.work)
+      collect(page.blocked)
       this.setData({ d: page, workImages })
     } catch (e) {
       this.setData({ d: null })

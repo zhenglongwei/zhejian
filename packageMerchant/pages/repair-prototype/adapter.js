@@ -299,6 +299,7 @@ function quoteDetail(view, quoteId) {
         id: l.id,
         name: l.name,
         issueId: l.issueId || '',
+        originLineId: l.originLineId || '',
         amount: Number(l.amount) || 0,
         plan: l.plan || '',
         partBrand: l.partBrand || '',
@@ -400,6 +401,7 @@ function workCard(view, w) {
     issueId: w.issueId,
     issueTitle: issue ? issue.title : '',
     quoteCode: w.quoteCode || '',
+    parentWorkId: w.parentWorkId || '',
     priceText: money(w.amount),
     status: workLabel(w.status),
     tone: toneOfStatus(w.status),
@@ -432,12 +434,23 @@ function toWorkPage(view) {
       }
       return work
     })
-  const actionable = all.filter(
+  const topLevel = all.filter(
+    (w) => !w.parentWorkId || !all.some((parent) => parent.id === w.parentWorkId),
+  )
+  const actionable = topLevel.filter(
     (w) => !w.isVirtual && ['pending', 'working', 'rework', 'done'].includes(w.status),
   )
-  const blocked = all.filter(
+  const blocked = topLevel.filter(
     (w) => w.isVirtual || ['pending_auth', 'deferred', 'rejected'].includes(w.status),
   )
+  const withChildren = (w) => {
+    const card = workCard(view, w)
+    card.children = all
+      .filter((child) => child.parentWorkId === w.id)
+      .map((child) => workCard(view, child))
+    card.hasChildren = card.children.length > 0
+    return card
+  }
   const focus =
     actionable.find((w) => ['working', 'rework'].includes(w.status)) ||
     actionable[0] ||
@@ -446,8 +459,8 @@ function toWorkPage(view) {
   return {
     focus: focus ? { name: focus.name } : null,
     approvedText: (view.overview && view.overview.approvedText) || '¥0',
-    work: actionable.map((w) => workCard(view, w)),
-    blocked: blocked.map((w) => workCard(view, w)),
+    work: actionable.map(withChildren),
+    blocked: blocked.map(withChildren),
     s1: s1
       ? {
           code: s1.code,

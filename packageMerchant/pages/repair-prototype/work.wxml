@@ -60,6 +60,58 @@
       <view wx:if="{{item.reworks.length}}" class="rp-note rp-note--danger" style="margin-top: 12rpx;">
         <text wx:for="{{item.reworks}}" wx:for-item="rw" wx:key="id" style="display: block;">返工记录 · {{rw.note}}</text>
       </view>
+
+      <view
+        wx:for="{{item.children}}"
+        wx:for-item="child"
+        wx:key="id"
+        style="margin-top: 20rpx; padding-top: 16rpx; border-top: 1rpx solid #e5e5e5;"
+      >
+        <text class="rp-tiny rp-muted">重新报价后追加的施工记录</text>
+        <view class="rp-head" style="margin-top: 8rpx;">
+          <view style="flex: 1; min-width: 0;">
+            <text class="rp-text rp-strong">{{child.quoteCode}} · {{child.name}}</text>
+            <text class="rp-subtitle">{{child.priceText}}</text>
+          </view>
+          <text class="rp-tag rp-tag--{{child.tone}}">{{child.status}}</text>
+        </view>
+
+        <view wx:if="{{child.evidence}}" class="rp-note">{{child.evidence}}</view>
+
+        <view wx:if="{{child.status === '施工中'}}" style="margin-top: 12rpx;">
+          <text class="rp-label">完工留证图（{{workImages[child.id].length}}/6）</text>
+          <view class="rp-evidence rp-evidence--grid">
+            <view class="rp-evidence__item" wx:for="{{workImages[child.id]}}" wx:for-item="pic" wx:key="*this">
+              <image class="rp-evidence__img" src="{{pic}}" mode="aspectFill" />
+              <text class="rp-evidence__del" data-id="{{child.id}}" data-index="{{index}}" bindtap="onRemoveWorkImage">×</text>
+            </view>
+            <view class="rp-evidence__add" wx:if="{{workImages[child.id].length < 6}}" data-id="{{child.id}}" bindtap="onPickWorkImage">+ 留证图</view>
+          </view>
+        </view>
+
+        <view wx:elif="{{workImages[child.id].length}}" class="rp-evidence rp-evidence--grid" style="margin-top: 12rpx;">
+          <view class="rp-evidence__item" wx:for="{{workImages[child.id]}}" wx:for-item="pic" wx:key="*this">
+            <image class="rp-evidence__img" src="{{pic}}" mode="aspectFill" />
+          </view>
+        </view>
+
+        <block wx:if="{{child.status === '待施工'}}">
+          <button class="rp-btn rp-btn--block" style="margin-top: 12rpx;" data-id="{{child.id}}" bindtap="onStart">开始施工</button>
+        </block>
+        <block wx:elif="{{child.status === '施工中'}}">
+          <button class="rp-btn rp-btn--block" style="margin-top: 12rpx;" data-id="{{child.id}}" bindtap="onFinish">施工完成</button>
+        </block>
+        <block wx:elif="{{child.status === '返工中'}}">
+          <button class="rp-btn rp-btn--block" style="margin-top: 12rpx;" data-id="{{child.id}}" bindtap="onFinishRework">返工完成</button>
+        </block>
+        <block wx:elif="{{child.status === '已完成'}}">
+          <text class="rp-link" style="display: inline-block; margin-top: 12rpx;" data-id="{{child.id}}" bindtap="onRework">发起返工 ›</text>
+        </block>
+
+        <view wx:if="{{child.reworks.length}}" class="rp-note rp-note--danger" style="margin-top: 12rpx;">
+          <text wx:for="{{child.reworks}}" wx:for-item="rw" wx:key="id" style="display: block;">返工记录 · {{rw.note}}</text>
+        </view>
+      </view>
     </view>
 
     <view class="rp-card" wx:if="{{d.blocked.length}}">

@@ -106,6 +106,7 @@ Page({
     const lines = previous && previous.lines.length
       ? previous.lines.map((l) => ({
           issueId,
+          originLineId: l.originLineId || l.id,
           name: l.name || '',
           plan: l.plan || '',
           partBrand: l.partBrand || '',
@@ -139,6 +140,7 @@ Page({
     const lines = (detail.lines || []).map((l) => {
       const line = {
         issueId: detail.issueId,
+        originLineId: l.originLineId || '',
         name: l.name || '',
         plan: l.plan || '',
         partBrand: l.partBrand || '',
@@ -209,6 +211,7 @@ Page({
     const sourceLines = this.data.editor.lines || []
     const lines = sourceLines.map((l) => ({
       issueId,
+      originLineId: l.originLineId || '',
       name: (l.name || '').trim(),
       plan: l.plan || '',
       partBrand: (l.partBrand || '').trim(),
