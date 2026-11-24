@@ -390,7 +390,12 @@ async function getRepairView(albumId, opts = {}) {
     reportAt: report ? report.generatedAt || report.deliveredAt || report.confirmedAt : null,
     finalAmount: approved,
     finalText: money(approved),
-    completed: doneWorks.map((w) => ({ id: w.id, name: w.name, amount: Number(w.amount) || 0 })),
+    completed: doneWorks.map((w) => ({
+      id: w.id,
+      name: w.name,
+      amount: Number(w.amount) || 0,
+      verify: w.evidenceNote || '',
+    })),
     unprocessed,
     reworks: reworks.map((r) => ({
       id: r.id,

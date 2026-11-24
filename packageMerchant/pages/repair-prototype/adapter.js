@@ -560,7 +560,7 @@ function toDelivery(view) {
     completed: (d.completed || []).map((c) => ({
       name: c.name,
       priceText: money(c.amount),
-      verify: '复检通过，未再发现异常',
+      verify: c.verify || '已完工',
     })),
     reworks: (d.reworks || []).map((r) => ({
       id: r.id,
