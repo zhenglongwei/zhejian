@@ -165,8 +165,22 @@ Page({
   async onFinishRework(e) {
     const id = e.currentTarget.dataset.id
     if (!id) return
+    const list = (this.data.d && this.data.d.work) || []
+    let card = list.find((w) => w.id === id)
+    if (!card) {
+      list.some((w) => {
+        card = (w.children || []).find((c) => c.id === id)
+        return !!card
+      })
+    }
+    const reworks = (card && card.reworks) || []
+    const rework = reworks.find((r) => r.status === 'open') || reworks[0]
+    if (!rework) {
+      wx.showToast({ title: '未找到返工记录', icon: 'none' })
+      return
+    }
     try {
-      await api.finishRepairRework(this.data.albumId, id)
+      await api.finishRepairRework(this.data.albumId, rework.id)
       this.refresh()
       wx.showToast({ title: '返工完成', icon: 'none' })
     } catch (err) {

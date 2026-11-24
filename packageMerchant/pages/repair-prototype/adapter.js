@@ -412,6 +412,7 @@ function workCard(view, w) {
       .filter((r) => r.workId === w.id)
       .map((r) => ({
         id: r.id,
+        status: r.status,
         priceText: money(r.amount || 0),
         note: r.reason || '',
       })),
