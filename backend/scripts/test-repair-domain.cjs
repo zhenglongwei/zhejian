@@ -433,6 +433,33 @@ async function main() {
         latestVirtualWorks[0].status === REPAIR_WORK_STATUS.PENDING_AUTH,
       '施工页未批准项目只能保留最新版，确认前必须显示待确认',
     )
+    const legacyVirtualWork = {
+      id: 'legacy_v1_virtual',
+      issueId: rejectIssue.id,
+      quoteLineId: rejectQuote.lines[0].id,
+      quoteCode: 'V1',
+      name: rejectQuote.lines[0].name,
+      amount: rejectQuote.lines[0].amount,
+      status: REPAIR_WORK_STATUS.PENDING,
+      isVirtual: true,
+      images: [],
+    }
+    const staleWorkPage = adapter.toWorkPage({
+      ...viewLatest,
+      work: viewLatest.work
+        .map((work) =>
+          work.quoteLineId === rejectQuoteV2.lines[0].id
+            ? { ...work, status: REPAIR_WORK_STATUS.PENDING }
+            : work,
+        )
+        .concat(legacyVirtualWork),
+    })
+    assert(
+      !staleWorkPage.blocked.some((work) => work.id === legacyVirtualWork.id) &&
+        staleWorkPage.blocked.find((work) => work.id === latestVirtualWorks[0].id).status ===
+          '待确认',
+      '即使响应残留旧版待施工项，页面也应过滤旧版并把确认前最新版校正为待确认',
+    )
 
     await repair.decideLines(
       albumId,
@@ -463,6 +490,15 @@ async function main() {
       donePage.work.find((work) => work.id === latestRealWork.id).status === '已完成' &&
         !donePage.blocked.some((work) => work.issueId === rejectIssue.id),
       '完成施工后应只显示已完成，不得被旧版待施工项目覆盖',
+    )
+    const doneWithStalePage = adapter.toWorkPage({
+      ...doneView,
+      work: doneView.work.concat(legacyVirtualWork),
+    })
+    assert(
+      doneWithStalePage.work.find((work) => work.id === latestRealWork.id).status === '已完成' &&
+        !doneWithStalePage.blocked.some((work) => work.id === legacyVirtualWork.id),
+      '最新版已完工而响应残留旧版待施工项时，上下状态必须一致且旧版不得渲染',
     )
     const doneOverview = adapter.toOverview(doneView)
     const doneIssue = doneOverview.issues.find((issue) => issue.id === rejectIssue.id)

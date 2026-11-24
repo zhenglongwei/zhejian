@@ -315,6 +315,17 @@ function quoteDetail(view, quoteId) {
   }
 }
 
+/** 各问题当前车主可见报价：新版替换旧版，草稿不遮蔽已发出版本。 */
+function currentIssueQuotes(view) {
+  const latestByIssue = {}
+  // getRepairView 按 sortOrder 升序返回；同问题后出现的报价覆盖旧版。
+  ;((view && view.quotes) || []).forEach((q) => {
+    if (!q.issueId || !['issued', 'confirmed'].includes(q.status)) return
+    latestByIssue[q.issueId] = q
+  })
+  return Object.keys(latestByIssue).map((issueId) => latestByIssue[issueId])
+}
+
 function toQuotePage(view, activeQuoteId, issueId) {
   const quotes = view.quotes || []
   const issues = (view.issues || []).map((i) => ({
@@ -352,9 +363,7 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const current = versions.some((v) => v.id === activeQuoteId)
     ? activeQuoteId
     : (fallback && fallback.id) || ''
-  const currentQuote = scopedView.quotes
-    .filter((q) => q.issueId === activeIssueId && q.issued)
-    .slice(-1)[0]
+  const currentQuote = currentIssueQuotes(scopedView).find((q) => q.issueId === activeIssueId)
   const currentLines = (currentQuote && currentQuote.lines) || []
   const approved =
     currentQuote && currentQuote.status === 'confirmed'
@@ -407,7 +416,21 @@ function workCard(view, w) {
 }
 
 function toWorkPage(view) {
-  const all = view.work || []
+  const quoteByLine = {}
+  currentIssueQuotes(view).forEach((quote) => {
+    ;(quote.lines || []).forEach((line) => {
+      quoteByLine[line.id] = quote
+    })
+  })
+  const all = (view.work || [])
+    .filter((work) => !work.isVirtual || quoteByLine[work.quoteLineId])
+    .map((work) => {
+      const quote = quoteByLine[work.quoteLineId]
+      if (work.isVirtual && quote && quote.status !== 'confirmed') {
+        return { ...work, status: 'pending_auth' }
+      }
+      return work
+    })
   const actionable = all.filter(
     (w) => !w.isVirtual && ['pending', 'working', 'rework', 'done'].includes(w.status),
   )
@@ -437,13 +460,7 @@ function toWorkPage(view) {
 }
 
 function toOwner(view) {
-  const latestQuoteByIssue = {}
-  // getRepairView 按 sortOrder 升序返回；同问题后出现的报价覆盖旧版。
-  ;(view.quotes || []).forEach((q) => {
-    if (!q.issueId || !['issued', 'confirmed'].includes(q.status)) return
-    latestQuoteByIssue[q.issueId] = q
-  })
-  const latestQuotes = Object.keys(latestQuoteByIssue).map((issueId) => latestQuoteByIssue[issueId])
+  const latestQuotes = currentIssueQuotes(view)
   const latestLineIds = new Set(
     latestQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
   )
