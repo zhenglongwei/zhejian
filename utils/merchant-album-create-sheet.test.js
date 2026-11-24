@@ -1,17 +1,11 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { validateCreateSheet, parseMileage, isValidVin } = require('./merchant-album-create-sheet')
+const { validateCreateSheet, isValidVin } = require('./merchant-album-create-sheet')
 
-test('mileage keeps the digits', () => {
-  assert.equal(parseMileage('32,000'), 32000)
-  assert.equal(parseMileage(''), null)
-})
-
-test('sheet requires plate, mileage, brand and series', () => {
+test('sheet requires plate, brand and series', () => {
   assert.equal(validateCreateSheet({}).ok, false)
   const result = validateCreateSheet({
     plate: '浙a12345',
-    mileage: '18600',
     vin: 'LSVAA4185E2123456',
     vehicleBrand: '大众',
     vehicleSeries: '途观',
@@ -20,14 +14,12 @@ test('sheet requires plate, mileage, brand and series', () => {
   })
   assert.equal(result.ok, true)
   assert.equal(result.plate, '浙A12345')
-  assert.equal(result.mileage, 18600)
   assert.equal(result.vin, 'LSVAA4185E2123456')
 })
 
 test('short vin and short phone are rejected', () => {
   const base = {
     plate: '浙A12345',
-    mileage: '1',
     vehicleBrand: '大众',
     vehicleSeries: '途观',
   }

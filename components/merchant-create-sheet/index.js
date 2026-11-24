@@ -14,7 +14,6 @@ const {
 
 const EMPTY_FORM = {
   plate: '',
-  mileage: '',
   vin: '',
   vehicleBrand: '',
   vehicleSeries: '',
@@ -180,7 +179,6 @@ Component({
       const vehicle = {
         ...(this.data.decodedVehicle || {}),
         plate: checked.plate,
-        mileage: checked.mileage,
         brand: checked.vehicleBrand,
         series: checked.vehicleSeries,
       }

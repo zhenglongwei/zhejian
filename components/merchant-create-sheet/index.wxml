@@ -13,36 +13,18 @@
     </view>
 
     <scroll-view class="mch-create__body" scroll-y>
-      <view class="mch-create__pair">
-        <view class="mch-create__field">
-          <text class="mch-create__label">车牌号</text>
-          <view class="mch-create__box">
-            <input
-              class="mch-create__input"
-              placeholder-class="mch-create__ph"
-              placeholder="粤B·"
-              value="{{form.plate}}"
-              maxlength="12"
-              data-field="plate"
-              bindinput="onInput"
-            />
-          </view>
-        </view>
-        <view class="mch-create__field">
-          <text class="mch-create__label">当前里程</text>
-          <view class="mch-create__box">
-            <input
-              class="mch-create__input"
-              placeholder-class="mch-create__ph"
-              type="digit"
-              placeholder="请输入"
-              value="{{form.mileage}}"
-              maxlength="7"
-              data-field="mileage"
-              bindinput="onInput"
-            />
-            <text class="mch-create__unit">km</text>
-          </view>
+      <view class="mch-create__field">
+        <text class="mch-create__label">车牌号</text>
+        <view class="mch-create__box">
+          <input
+            class="mch-create__input"
+            placeholder-class="mch-create__ph"
+            placeholder="粤B·"
+            value="{{form.plate}}"
+            maxlength="12"
+            data-field="plate"
+            bindinput="onInput"
+          />
         </view>
       </view>
 
