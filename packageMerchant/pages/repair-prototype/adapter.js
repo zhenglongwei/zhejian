@@ -273,6 +273,7 @@ function quoteDetail(view, quoteId) {
   if (!q) return null
   const imap = issueMap(view)
   const isDraft = q.status === 'draft'
+  const hasConfirmed = q.status === 'confirmed' || !!q.confirmedAt
   return {
     id: q.id,
     code: q.code,
@@ -307,8 +308,8 @@ function quoteDetail(view, quoteId) {
         issueTitle: issue ? issue.title : '',
         priceText: l.amountText || money(l.amount),
         decision: l.decision,
-        state: isDraft ? '未发送' : q.status === 'confirmed' ? lineStateLabel(l.decision) : '待确认',
-        tone: isDraft ? 'gray' : q.status === 'confirmed' ? lineStateTone(l.decision) : 'orange',
+        state: isDraft ? '未发送' : hasConfirmed ? lineStateLabel(l.decision) : '待确认',
+        tone: isDraft ? 'gray' : hasConfirmed ? lineStateTone(l.decision) : 'orange',
         decidedAt: fmtTime(l.decidedAt),
       }
     }),

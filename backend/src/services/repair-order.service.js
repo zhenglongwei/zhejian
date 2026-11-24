@@ -141,6 +141,7 @@ async function getRepairView(albumId, opts = {}) {
   const issues = full.issues
   const quotes = full.quotes
   const works = full.works
+  const activeWorks = works.filter((w) => w.status !== REPAIR_WORK_STATUS.CANCELLED)
   const reworks = full.reworks
   const events = full.events
   const report = full.report
@@ -148,6 +149,12 @@ async function getRepairView(albumId, opts = {}) {
   const issuedQuotes = quotes.filter((q) =>
     [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(q.status),
   )
+  const quoteByLineId = {}
+  quotes.forEach((quote) => {
+    quote.lines.forEach((line) => {
+      quoteByLineId[line.id] = quote
+    })
+  })
   const allLines = issuedQuotes.flatMap((q) =>
     q.lines.map((l) => ({ ...l, quoteCode: q.code, quoteStatus: q.status, quoteKind: q.kind })),
   )
@@ -187,7 +194,7 @@ async function getRepairView(albumId, opts = {}) {
           desc: `${order.advisorName || '顾问'} 正在推进已批准项目`,
         }
 
-  const workIdSet = new Set(works.map((w) => w.quoteLineId).filter(Boolean))
+  const workIdSet = new Set(activeWorks.map((w) => w.quoteLineId).filter(Boolean))
   const virtualWorks = currentLines
     .filter((l) => !workIdSet.has(l.id))
     .map((l) => {
@@ -209,14 +216,14 @@ async function getRepairView(albumId, opts = {}) {
       }
     })
 
-  const workView = works
+  const workView = activeWorks
     .map((w) => {
-      const line = allLines.find((l) => l.id === w.quoteLineId)
+      const quote = quoteByLineId[w.quoteLineId]
       return {
         id: w.id,
         issueId: w.issueId,
         quoteLineId: w.quoteLineId,
-        quoteCode: line ? line.quoteCode : '',
+        quoteCode: quote ? quote.code : '',
         name: w.name,
         amount: Number(w.amount) || 0,
         status: w.status,
@@ -230,10 +237,10 @@ async function getRepairView(albumId, opts = {}) {
 
   const issuesView = issues.map((issue) => {
     const issueLines = currentLines.filter((l) => l.issueId === issue.id)
-    const issueWorks = works.filter((w) => w.issueId === issue.id)
+    const issueWorks = activeWorks.filter((w) => w.issueId === issue.id)
     const status = computeIssueStatus(issueLines, issueWorks)
     const projects = issueLines.map((l) => {
-      const work = works.find((x) => x.quoteLineId === l.id)
+      const work = activeWorks.find((x) => x.quoteLineId === l.id)
       return {
         id: l.id,
         name: l.name,
@@ -615,10 +622,28 @@ async function createQuote(albumId, input, opts = {}) {
   })
 }
 
+async function assertQuoteCurrent(db, orderId, quote) {
+  if (quote.status === REPAIR_QUOTE_STATUS.CANCELLED) {
+    fail(`报价 ${quote.code} 已作废，仅可查看`, 409)
+  }
+  const newer = await db.repairQuote.findFirst({
+    where: {
+      orderId,
+      issueId: quote.issueId,
+      sortOrder: { gt: quote.sortOrder },
+      status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
+    },
+    orderBy: { sortOrder: 'desc' },
+    select: { code: true },
+  })
+  if (newer) fail(`报价 ${quote.code} 已被 ${newer.code} 替换，仅可查看`, 409)
+}
+
 async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const quote = await prisma.repairQuote.findFirst({ where: { id: quoteId, orderId: order.id } })
   if (!quote) fail('报价不存在', 404)
+  await assertQuoteCurrent(prisma, order.id, quote)
   if (quote.status !== REPAIR_QUOTE_STATUS.DRAFT) fail('仅草稿可修改', 400)
   const data = {}
   for (const k of ['scopeText', 'boundaryText', 'discovery', 'impact', 'confirmCopy']) {
@@ -661,18 +686,54 @@ async function sendQuote(albumId, quoteId, opts = {}) {
   if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   if (!quote.lines.length) fail('报价为空，无法发出', 400)
   return prisma.$transaction(async (tx) => {
+    await assertQuoteCurrent(tx, order.id, quote)
+    const previousQuotes = await tx.repairQuote.findMany({
+      where: {
+        orderId: order.id,
+        issueId: quote.issueId,
+        sortOrder: { lt: quote.sortOrder },
+        status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
+      },
+      include: { lines: { select: { id: true } } },
+    })
+    const previousLineIds = previousQuotes.flatMap((item) => item.lines.map((line) => line.id))
+    let invalidatedWorks = 0
+    if (previousQuotes.length) {
+      await tx.repairQuote.updateMany({
+        where: { id: { in: previousQuotes.map((item) => item.id) } },
+        data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
+      })
+      if (previousLineIds.length) {
+        const result = await tx.repairWork.updateMany({
+          where: {
+            orderId: order.id,
+            quoteLineId: { in: previousLineIds },
+            status: REPAIR_WORK_STATUS.PENDING,
+          },
+          data: { status: REPAIR_WORK_STATUS.CANCELLED },
+        })
+        invalidatedWorks = result.count
+      }
+    }
     const updated = await tx.repairQuote.update({
       where: { id: quote.id },
       data: { status: REPAIR_QUOTE_STATUS.ISSUED, issuedAt: nowDate() },
     })
+    const replacementNotes = []
+    if (previousQuotes.length) {
+      replacementNotes.push(`已替换并作废 ${previousQuotes.map((item) => item.code).join('、')}`)
+    }
+    if (invalidatedWorks) replacementNotes.push(`${invalidatedWorks} 个未开工施工准备已失效`)
     await appendEvent(tx, {
       orderId: order.id,
       albumId,
+      issueId: quote.issueId,
       kind: 'quote_issued',
       title: `报价 ${quote.code} 已发出`,
       text: `${quote.lines.length} 项 · 合计 ${money(
         quote.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0),
       )}`,
+      note: replacementNotes.join('；'),
       ...actorOf(opts),
     })
     return updated
@@ -744,6 +805,7 @@ async function decideLines(albumId, quoteId, decisions, opts = {}) {
   })
   if (!quote) fail('报价不存在', 404)
   if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
+  await assertQuoteCurrent(prisma, order.id, quote)
   if (quote.status !== REPAIR_QUOTE_STATUS.ISSUED) fail('仅已发出报价可逐行决定', 400)
   const decisionMap = decisionsToMap(decisions)
   return prisma.$transaction(async (tx) => {
@@ -769,14 +831,9 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
   })
   if (!quote) fail('报价不存在', 404)
   if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
-  if (
-    ![
-      REPAIR_QUOTE_STATUS.ISSUED,
-      REPAIR_QUOTE_STATUS.DRAFT,
-      REPAIR_QUOTE_STATUS.CONFIRMED,
-    ].includes(quote.status)
-  )
-    fail('报价状态不可确认', 400)
+  await assertQuoteCurrent(prisma, order.id, quote)
+  if (![REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(quote.status))
+    fail('仅当前已发出报价可确认', 400)
 
   const decisionMap = decisionsToMap(opts.decisions)
   const now = nowDate()
@@ -810,7 +867,10 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       : []
     const usedNames = new Set(
       existingWorks
-        .filter((w) => w.status !== REPAIR_WORK_STATUS.REJECTED)
+        .filter(
+          (w) =>
+            ![REPAIR_WORK_STATUS.REJECTED, REPAIR_WORK_STATUS.CANCELLED].includes(w.status),
+        )
         .map((w) => `${w.issueId || ''}::${String(w.name).trim()}`),
     )
     const maxSort = existingWorks.reduce((m, w) => Math.max(m, w.sortOrder || 0), 0)

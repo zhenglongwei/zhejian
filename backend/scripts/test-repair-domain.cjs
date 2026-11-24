@@ -7,9 +7,11 @@ require('dotenv').config()
 const { prisma } = require('../src/lib/prisma')
 const repair = require('../src/services/repair-order.service')
 const adapter = require('../../packageMerchant/pages/repair-prototype/adapter')
+const { rejects: assertRejects } = require('node:assert/strict')
 const {
   REPAIR_ISSUE_SOURCE,
   REPAIR_QUOTE_KIND,
+  REPAIR_QUOTE_STATUS,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
 } = require('../../constants/repair-order')
@@ -373,6 +375,26 @@ async function main() {
       ],
     }, opts)
     await repair.sendQuote(albumId, rejectQuoteV2.id, opts)
+    const replacedQuote = await prisma.repairQuote.findUnique({ where: { id: rejectQuote.id } })
+    assert(
+      replacedQuote.status === REPAIR_QUOTE_STATUS.CANCELLED,
+      '新版发出后同题旧版必须正式作废，而不是只在页面隐藏',
+    )
+    await assertRejects(
+      repair.decideLines(
+        albumId,
+        rejectQuote.id,
+        [{ lineId: rejectQuote.lines[0].id, decision: REPAIR_LINE_DECISION.REJECT }],
+        { ...opts, channel: 'owner' },
+      ),
+      /作废|替换/,
+      '旧版作废后后端必须拒绝继续逐项选择',
+    )
+    await assertRejects(
+      repair.confirmQuote(albumId, rejectQuote.id, { ...opts, channel: 'owner' }),
+      /作废|替换/,
+      '旧版作废后后端必须拒绝确认及生成施工项',
+    )
     const viewLatest = await repair.getRepairView(albumId, opts)
     const ownerLatest = adapter.toOwner(viewLatest)
     const latestGroup = ownerLatest.groups.find((group) => group.id === rejectIssue.id)
@@ -508,6 +530,142 @@ async function main() {
         doneIssue.projects[0].quoteCode === 'V2' &&
         doneIssue.projects[0].state === '已完成',
       '最新版完工后主线应显示一个已完成项目，旧版不得再把问题拉回待确认',
+    )
+
+    // 11. 新版发出：旧版与未开工准备失效，施工中/完工历史保留
+    const historyIssue = await repair.createIssue(
+      albumId,
+      { title: '施工变更历史', source: REPAIR_ISSUE_SOURCE.DETECTION },
+      opts,
+    )
+    const historyV1 = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: historyIssue.id,
+        lines: [
+          { name: '历史完工', amount: 100, createsWork: true },
+          { name: '历史施工', amount: 200, createsWork: true },
+          { name: '历史待施工', amount: 300, createsWork: true },
+        ],
+      },
+      opts,
+    )
+    await repair.sendQuote(albumId, historyV1.id, opts)
+    await repair.confirmQuote(albumId, historyV1.id, {
+      ...opts,
+      channel: 'owner',
+      decisions: historyV1.lines.map((line) => ({
+        lineId: line.id,
+        decision: REPAIR_LINE_DECISION.AGREE,
+      })),
+    })
+    const historyWorks = await prisma.repairWork.findMany({
+      where: { orderId: view1.order.id, issueId: historyIssue.id },
+    })
+    const historyDone = historyWorks.find((work) => work.name === '历史完工')
+    const historyWorking = historyWorks.find((work) => work.name === '历史施工')
+    const historyPending = historyWorks.find((work) => work.name === '历史待施工')
+    await repair.startWork(albumId, historyDone.id, opts)
+    await repair.completeWork(albumId, historyDone.id, opts)
+    await repair.startWork(albumId, historyWorking.id, opts)
+    const historyDoneBefore = await prisma.repairWork.findUnique({ where: { id: historyDone.id } })
+
+    const historyV2 = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: historyIssue.id,
+        lines: [{ name: '未发出的旧草稿', amount: 1, createsWork: true }],
+      },
+      opts,
+    )
+    const historyV3 = await repair.createQuote(
+      albumId,
+      {
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        issueId: historyIssue.id,
+        lines: [{ name: '历史待施工', amount: 350, createsWork: true }],
+      },
+      opts,
+    )
+    await assertRejects(
+      repair.confirmQuote(albumId, historyV3.id, { ...opts, channel: 'owner' }),
+      /仅当前已发出报价可确认/,
+      '草稿不得绕过发出事务直接确认',
+    )
+    await repair.sendQuote(albumId, historyV3.id, opts)
+    const replacedHistoryQuotes = await prisma.repairQuote.findMany({
+      where: { id: { in: [historyV1.id, historyV2.id] } },
+    })
+    assert(
+      replacedHistoryQuotes.every((quote) => quote.status === REPAIR_QUOTE_STATUS.CANCELLED),
+      '新版发出必须同时作废旧已确认报价和旧草稿',
+    )
+    await assertRejects(
+      repair.updateQuoteDraft(albumId, historyV2.id, { scopeText: '不允许修改' }, opts),
+      /作废|替换/,
+      '旧草稿被新版替换后也必须只读',
+    )
+    await assertRejects(
+      repair.startWork(albumId, historyPending.id, opts),
+      /不可开工/,
+      '已失效的旧版待施工准备不得继续开工',
+    )
+    const preservedDone = await prisma.repairWork.findUnique({ where: { id: historyDone.id } })
+    const preservedWorking = await prisma.repairWork.findUnique({ where: { id: historyWorking.id } })
+    const invalidatedPending = await prisma.repairWork.findUnique({ where: { id: historyPending.id } })
+    assert(
+      preservedDone.status === REPAIR_WORK_STATUS.DONE &&
+        preservedDone.completedAt.getTime() === historyDoneBefore.completedAt.getTime() &&
+        preservedWorking.status === REPAIR_WORK_STATUS.WORKING &&
+        invalidatedPending.status === REPAIR_WORK_STATUS.CANCELLED,
+      '替换报价不得改动施工中/完工历史，只能失效未开工准备',
+    )
+    const confirmedHistoryV3 = await repair.confirmQuote(albumId, historyV3.id, {
+      ...opts,
+      channel: 'owner',
+      decisions: [
+        { lineId: historyV3.lines[0].id, decision: REPAIR_LINE_DECISION.AGREE },
+      ],
+    })
+    const replacementLine = await prisma.repairQuoteLine.findUnique({
+      where: { id: confirmedHistoryV3.lines[0].id },
+    })
+    const replacementWorkId = replacementLine.workId
+    assert(
+      replacementWorkId && replacementWorkId !== historyPending.id,
+      '旧版同名待施工准备失效后，新版确认必须能生成自己的施工项',
+    )
+    const historyView = await repair.getRepairView(albumId, opts)
+    const historyRows = historyView.work.filter((work) => work.issueId === historyIssue.id)
+    assert(
+      historyRows.some(
+        (work) => work.id === historyDone.id && work.status === 'done' && work.quoteCode === 'V1',
+      ) &&
+        historyRows.some(
+          (work) =>
+            work.id === historyWorking.id && work.status === 'working' && work.quoteCode === 'V1',
+        ) &&
+        historyRows.some(
+          (work) => work.id === replacementWorkId && work.status === 'pending',
+        ) &&
+        !historyRows.some((work) => work.id === historyPending.id),
+      '当前施工列表应保留旧施工历史和新版项目，但排除已失效准备',
+    )
+    assert(
+      historyView.quotes.find((quote) => quote.issueId === det1.id).status === 'confirmed',
+      '同题替换不得作废其他问题的报价',
+    )
+    const replacedHistoryDetail = adapter.toQuotePage(
+      historyView,
+      historyV1.id,
+      historyIssue.id,
+    ).detail
+    assert(
+      replacedHistoryDetail.rawStatus === 'cancelled' &&
+        replacedHistoryDetail.lines.every((line) => line.state === '已同意'),
+      '已确认旧版作废后仍应保留当时的明细决定，不得回退为待确认',
     )
 
     console.log('[PASS] 维修领域端到端校验通过')

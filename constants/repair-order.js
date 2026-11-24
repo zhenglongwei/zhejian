@@ -53,6 +53,7 @@ const REPAIR_WORK_STATUS = {
   WORKING: 'working',
   REWORK: 'rework',
   DONE: 'done',
+  CANCELLED: 'cancelled',
   DEFERRED: 'deferred',
   REJECTED: 'rejected',
 }
@@ -108,6 +109,7 @@ const WORK_STATUS_LABEL = {
   working: '施工中',
   rework: '返工中',
   done: '已完成',
+  cancelled: '已失效',
   deferred: '已暂缓',
   rejected: '已拒绝',
 }
