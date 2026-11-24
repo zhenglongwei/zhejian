@@ -60,7 +60,7 @@ Page({
     try {
       await api.completeRepairWork(this.data.albumId, id, images)
       this.refresh()
-      wx.showToast({ title: '已进入待复检', icon: 'none' })
+      wx.showToast({ title: '已完工', icon: 'none' })
     } catch (err) {
       wx.showToast({ title: (err && err.message) || '操作失败', icon: 'none' })
     }
@@ -108,18 +108,6 @@ Page({
     this.setData({ [`workImages.${id}`]: list })
   },
 
-  onRecheckPass(e) {
-    const id = e.currentTarget.dataset.id
-    if (!id) return
-    this.applyAccept(id, 'pass')
-  },
-
-  onRecheckFail(e) {
-    const id = e.currentTarget.dataset.id
-    if (!id) return
-    this.applyAccept(id, 'rework')
-  },
-
   onIssue(e) {
     const issueId = e.currentTarget.dataset.id
     if (!issueId) return
@@ -136,48 +124,26 @@ Page({
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
   },
 
-  onAccept(e) {
+  onRework(e) {
     const id = e.currentTarget.dataset.id
-    const result = e.currentTarget.dataset.result
-    if (!id || !result) return
-    this.applyAccept(id, result)
-  },
-
-  applyAccept(id, result) {
-    if (result === 'rework') {
-      wx.showModal({
-        title: '复检不通过，转返工',
-        editable: true,
-        placeholderText: '请输入返工原因（必填）',
-        success: async (res) => {
-          if (!res.confirm) return
-          if (!res.content || !res.content.trim()) {
-            wx.showToast({ title: '返工原因必填', icon: 'none' })
-            return
-          }
-          try {
-            await api.acceptRepairWork(this.data.albumId, id, {
-              result: 'rework',
-              reason: res.content.trim(),
-            })
-            this.refresh()
-            wx.showToast({ title: '已转返工', icon: 'none' })
-          } catch (err) {
-            wx.showToast({ title: (err && err.message) || '操作失败', icon: 'none' })
-          }
-        },
-      })
-      return
-    }
+    if (!id) return
     wx.showModal({
-      title: result === 'pass' ? '确认复检通过' : '标记为需观察',
-      content: '将记录验收结论与复检图片，交车报告会引用本次验收结果。',
+      title: '发起返工',
+      editable: true,
+      placeholderText: '请输入返工原因（必填）',
       success: async (res) => {
         if (!res.confirm) return
+        if (!res.content || !res.content.trim()) {
+          wx.showToast({ title: '返工原因必填', icon: 'none' })
+          return
+        }
         try {
-          await api.acceptRepairWork(this.data.albumId, id, { result })
+          await api.createRepairRework(this.data.albumId, {
+            workId: id,
+            reason: res.content.trim(),
+          })
           this.refresh()
-          wx.showToast({ title: '已记录', icon: 'none' })
+          wx.showToast({ title: '已转返工', icon: 'none' })
         } catch (err) {
           wx.showToast({ title: (err && err.message) || '操作失败', icon: 'none' })
         }
@@ -191,7 +157,7 @@ Page({
     try {
       await api.finishRepairRework(this.data.albumId, id)
       this.refresh()
-      wx.showToast({ title: '返工完成，待复检', icon: 'none' })
+      wx.showToast({ title: '返工完成', icon: 'none' })
     } catch (err) {
       wx.showToast({ title: (err && err.message) || '操作失败', icon: 'none' })
     }

@@ -20,7 +20,6 @@ const {
   REPAIR_QUOTE_KIND,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
-  REPAIR_ACCEPTANCE,
   REPAIR_REPORT_STATUS,
   money,
   toneOf,
@@ -107,7 +106,6 @@ async function appendEvent(db, payload) {
 function computeIssueStatus(activeLines, works) {
   if (works.some((w) => w.status === REPAIR_WORK_STATUS.REWORK)) return 'rework'
   if (works.some((w) => w.status === REPAIR_WORK_STATUS.WORKING)) return 'working'
-  if (works.some((w) => w.status === REPAIR_WORK_STATUS.RECHECK)) return 'recheck'
   if (activeLines.some((l) => l.decision === REPAIR_LINE_DECISION.PENDING)) return 'quoted'
   // 报价未确认前，车主仍可改选逐项决定，问题保持「待确认」，
   // 不能因为单项都选了拒绝/暂缓就提前判为已拒绝/已暂缓
@@ -211,8 +209,6 @@ async function getRepairView(albumId, opts = {}) {
         name: w.name,
         amount: Number(w.amount) || 0,
         status: w.status,
-        acceptance: w.acceptance,
-        acceptanceNote: w.acceptanceNote,
         authNote: w.authNote,
         evidenceNote: w.evidenceNote,
         images: ensureArray(w.imagesJson),
@@ -888,7 +884,7 @@ async function completeWork(albumId, workId, opts = {}) {
     const updated = await tx.repairWork.update({
       where: { id: work.id },
       data: {
-        status: REPAIR_WORK_STATUS.RECHECK,
+        status: REPAIR_WORK_STATUS.DONE,
         completedAt: nowDate(),
         ...(Array.isArray(opts.images) ? { imagesJson: ensureArray(opts.images) } : {}),
       },
@@ -898,7 +894,7 @@ async function completeWork(albumId, workId, opts = {}) {
       albumId,
       issueId: work.issueId,
       kind: 'work',
-      title: '施工完成，待复检',
+      title: '施工完成',
       text: work.name,
       ...actorOf(opts),
     })
@@ -906,74 +902,10 @@ async function completeWork(albumId, workId, opts = {}) {
   })
 }
 
-async function acceptWork(albumId, workId, input, opts = {}) {
-  const { order } = await loadRepairContext(albumId, opts)
-  const work = await getWorkForOrder(order.id, workId)
-  if (work.status !== REPAIR_WORK_STATUS.RECHECK) fail('仅待复检可验收', 400)
-  const result = input.result
-  if (![REPAIR_ACCEPTANCE.PASS, REPAIR_ACCEPTANCE.OBSERVE, REPAIR_ACCEPTANCE.REWORK].includes(result))
-    fail('验收结果无效', 400)
-  return prisma.$transaction(async (tx) => {
-    if (result === REPAIR_ACCEPTANCE.REWORK) {
-      const rework = await tx.repairRework.create({
-        data: {
-          id: genId('rwr'),
-          orderId: order.id,
-          albumId,
-          workId: work.id,
-          issueId: work.issueId,
-          itemNames: [work.name],
-          reason: input.reason || input.note || '复检不通过',
-          amount: Number(input.amount) || 0,
-          status: 'open',
-        },
-      })
-      await tx.repairWork.update({
-        where: { id: work.id },
-        data: {
-          status: REPAIR_WORK_STATUS.REWORK,
-          acceptance: REPAIR_ACCEPTANCE.REWORK,
-          acceptanceNote: input.note || input.reason || '',
-        },
-      })
-      await appendEvent(tx, {
-        orderId: order.id,
-        albumId,
-        issueId: work.issueId,
-        kind: 'rework',
-        title: '复检不通过，转返工',
-        text: work.name,
-        note: input.reason || '',
-        ...actorOf(opts),
-      })
-      return { work: await tx.repairWork.findUnique({ where: { id: work.id } }), rework }
-    }
-    const updated = await tx.repairWork.update({
-      where: { id: work.id },
-      data: {
-        status: REPAIR_WORK_STATUS.DONE,
-        acceptance: result,
-        acceptanceNote: input.note || '',
-        imagesJson: ensureArray(input.images),
-      },
-    })
-    await appendEvent(tx, {
-      orderId: order.id,
-      albumId,
-      issueId: work.issueId,
-      kind: 'work',
-      title: result === REPAIR_ACCEPTANCE.PASS ? '复检通过' : '复检通过（需观察）',
-      text: work.name,
-      note: input.note || '',
-      ...actorOf(opts),
-    })
-    return { work: updated }
-  })
-}
-
 async function createRework(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const work = input.workId ? await getWorkForOrder(order.id, input.workId) : null
+  if (work && work.status !== REPAIR_WORK_STATUS.DONE) fail('仅已完工项目可发起返工', 400)
   return prisma.$transaction(async (tx) => {
     if (work) {
       await tx.repairWork.update({
@@ -1022,7 +954,7 @@ async function finishRework(albumId, reworkId, opts = {}) {
     if (rework.workId) {
       await tx.repairWork.update({
         where: { id: rework.workId },
-        data: { status: REPAIR_WORK_STATUS.RECHECK },
+        data: { status: REPAIR_WORK_STATUS.DONE, completedAt: nowDate() },
       })
     }
     await appendEvent(tx, {
@@ -1030,7 +962,7 @@ async function finishRework(albumId, reworkId, opts = {}) {
       albumId,
       issueId: rework.issueId,
       kind: 'rework',
-      title: '返工完成，待复检',
+      title: '返工完成',
       ...actorOf(opts),
     })
     return updated
@@ -1170,7 +1102,6 @@ module.exports = {
   confirmQuote,
   startWork,
   completeWork,
-  acceptWork,
   createRework,
   finishRework,
   generateReport,

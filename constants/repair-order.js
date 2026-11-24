@@ -21,7 +21,6 @@ const REPAIR_ISSUE_STATUS = {
   OPEN: 'open',
   QUOTED: 'quoted',
   WORKING: 'working',
-  RECHECK: 'recheck',
   REWORK: 'rework',
   DONE: 'done',
   DEFERRED: 'deferred',
@@ -52,17 +51,10 @@ const REPAIR_WORK_STATUS = {
   PENDING_AUTH: 'pending_auth',
   PENDING: 'pending',
   WORKING: 'working',
-  RECHECK: 'recheck',
   REWORK: 'rework',
   DONE: 'done',
   DEFERRED: 'deferred',
   REJECTED: 'rejected',
-}
-
-const REPAIR_ACCEPTANCE = {
-  PASS: 'pass',
-  OBSERVE: 'observe',
-  REWORK: 'rework',
 }
 
 const REPAIR_REPORT_STATUS = {
@@ -84,7 +76,6 @@ const ISSUE_STATUS_LABEL = {
   quoted: '待确认',
   approved: '待施工',
   working: '施工中',
-  recheck: '待复检',
   rework: '返工中',
   done: '已完成',
   deferred: '已暂缓',
@@ -115,7 +106,6 @@ const WORK_STATUS_LABEL = {
   pending_auth: '待授权',
   pending: '待施工',
   working: '施工中',
-  recheck: '待复检',
   rework: '返工中',
   done: '已完成',
   deferred: '已暂缓',
@@ -135,7 +125,6 @@ const STATUS_TONE = {
   quoted: 'orange',
   approved: 'orange',
   working: 'blue',
-  recheck: 'purple',
   rework: 'red',
   done: 'green',
   deferred: 'gray',
@@ -188,7 +177,6 @@ module.exports = {
   REPAIR_QUOTE_STATUS,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
-  REPAIR_ACCEPTANCE,
   REPAIR_REPORT_STATUS,
   ISSUE_SOURCE_LABEL,
   ISSUE_STATUS_LABEL,

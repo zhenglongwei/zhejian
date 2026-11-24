@@ -11,7 +11,6 @@ const {
   REPAIR_QUOTE_KIND,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
-  REPAIR_ACCEPTANCE,
 } = require('../../constants/repair-order')
 
 function parseArgs() {
@@ -216,15 +215,20 @@ async function main() {
       '应有待授权虚拟项',
     )
 
-    // 6. 施工流转：start → complete → accept pass
+    // 6. 施工流转：start → complete 即完成（不再有复检环节）
     const workId = realWorks[0].id
     await repair.startWork(albumId, workId, opts)
-    await repair.completeWork(albumId, workId, opts)
-    await repair.acceptWork(albumId, workId, { result: REPAIR_ACCEPTANCE.PASS, note: '无异响' }, opts)
+    await repair.completeWork(albumId, workId, {
+      ...opts,
+      images: ['https://example.com/work-1.jpg'],
+    })
     const view2 = await repair.getRepairView(albumId, opts)
     const w = view2.work.find((x) => x.id === workId)
-    assert(w.status === REPAIR_WORK_STATUS.DONE, `完工验收后应为 done，实际 ${w.status}`)
-    assert(w.acceptance === REPAIR_ACCEPTANCE.PASS, 'acceptance 应为 pass')
+    assert(w.status === REPAIR_WORK_STATUS.DONE, `完工后应直接为 done，实际 ${w.status}`)
+    assert(
+      w.images.length === 1 && w.images[0] === 'https://example.com/work-1.jpg',
+      '完工留证图应保留',
+    )
 
     // 7. 再开一项走返工：另一问题的 lineFluid（createsWork=false）改 agree 不生成施工项；
     //    本问题的 lineDisc（createsWork=true）改 agree 生成第二个施工项。
@@ -243,20 +247,21 @@ async function main() {
     const newWork = worksAfter.find((x) => x.id !== workId)
     await repair.startWork(albumId, newWork.id, opts)
     await repair.completeWork(albumId, newWork.id, opts)
-    const acceptRes = await repair.acceptWork(
+    const createRes = await repair.createRework(
       albumId,
-      newWork.id,
-      { result: REPAIR_ACCEPTANCE.REWORK, reason: '光盘后仍抖' },
+      { workId: newWork.id, reason: '光盘后仍抖' },
       opts,
     )
-    assert(acceptRes.rework && acceptRes.rework.id, '验收 rework 应创建返工记录')
+    assert(createRes && createRes.id, '完工后应可发起返工')
+    const workRework = await prisma.repairWork.findUnique({ where: { id: newWork.id } })
+    assert(workRework.status === REPAIR_WORK_STATUS.REWORK, '发起返工后施工项应为 rework')
     const reworkAfter = await prisma.repairRework.findMany({ where: { albumId } })
     assert(reworkAfter.length === 1, '应有 1 条返工')
-    await repair.finishRework(albumId, acceptRes.rework.id, opts)
-    const reworkDone = await prisma.repairRework.findUnique({ where: { id: acceptRes.rework.id } })
+    await repair.finishRework(albumId, createRes.id, opts)
+    const reworkDone = await prisma.repairRework.findUnique({ where: { id: createRes.id } })
     assert(reworkDone.status === 'done', '返工应完成')
     const workBack = await prisma.repairWork.findUnique({ where: { id: newWork.id } })
-    assert(workBack.status === REPAIR_WORK_STATUS.RECHECK, '返工完成后施工项应回到 recheck')
+    assert(workBack.status === REPAIR_WORK_STATUS.DONE, '返工完成后施工项应直接为 done')
 
     // 8. 报告：generate → deliver → confirm
     await repair.generateReport(albumId, { ...opts, conclusion: '刹车系统恢复正常' })

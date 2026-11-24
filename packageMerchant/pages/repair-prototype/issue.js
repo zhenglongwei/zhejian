@@ -17,7 +17,6 @@ function buildSteps(detail) {
   const hasCheck = hasDiagnosis || !!plan || evidence.length > 0
 
   const agreedProjects = projects.filter((p) => p.decision === 'agree').length
-  const recheckWorks = works.filter((w) => w.status === 'recheck' || w.status === 'rework')
   const activeWorks = works.filter((w) => w.status === 'working' || w.status === 'pending')
   const doneWorks = works.filter((w) => w.status === 'done')
 
@@ -41,27 +40,19 @@ function buildSteps(detail) {
   let workStep
   if (!works.length) {
     workStep = { status: '未开始', tone: 'gray', desc: '报价确认后生成施工项' }
-  } else if (recheckWorks.length) {
-    workStep = {
-      status: '待复检',
-      tone: 'purple',
-      desc: `${recheckWorks.length} 个施工项等待复检`,
-    }
   } else if (activeWorks.length) {
     workStep = { status: '施工中', tone: 'blue', desc: `${activeWorks.length} 个施工项进行中` }
   } else if (doneWorks.length === works.length) {
-    workStep = { status: '已完成', tone: 'green', desc: `${doneWorks.length} 个施工项已通过复检` }
+    workStep = { status: '已完成', tone: 'green', desc: `${doneWorks.length} 个施工项已完工` }
   } else {
     workStep = { status: '已暂停', tone: 'gray', desc: '施工项已暂缓或拒绝' }
   }
 
   let verifyStep
   if (works.length && doneWorks.length === works.length) {
-    verifyStep = { status: '已完成', tone: 'green', desc: '全部施工项复检通过，可生成交车报告' }
-  } else if (recheckWorks.length) {
-    verifyStep = { status: '待复检', tone: 'orange', desc: '复检通过后才计入交车报告' }
+    verifyStep = { status: '已完成', tone: 'green', desc: '全部施工项已完工，可生成交车报告' }
   } else {
-    verifyStep = { status: '待施工完成', tone: 'gray', desc: '施工完成后记录复检结果与对照图' }
+    verifyStep = { status: '待施工完成', tone: 'gray', desc: '施工完成后记录完工留证图' }
   }
 
   const steps = [

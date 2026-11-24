@@ -184,24 +184,6 @@ router.post(
   },
 )
 
-router.post(
-  '/service-albums/:albumId/repair/works/:workId/acceptance',
-  requireAuth(['merchant']),
-  async (req, res, next) => {
-    try {
-      const work = await repair.acceptWork(
-        req.params.albumId,
-        req.params.workId,
-        req.body || {},
-        ctx(req),
-      )
-      return ok(res, work)
-    } catch (e) {
-      next(e)
-    }
-  },
-)
-
 router.post('/service-albums/:albumId/repair/reworks', requireAuth(['merchant']), async (req, res, next) => {
   try {
     const rework = await repair.createRework(req.params.albumId, req.body || {}, ctx(req))

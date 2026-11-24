@@ -405,13 +405,13 @@ function workCard(view, w) {
 function toWorkPage(view) {
   const all = view.work || []
   const actionable = all.filter(
-    (w) => !w.isVirtual && ['pending', 'working', 'recheck', 'rework', 'done'].includes(w.status),
+    (w) => !w.isVirtual && ['pending', 'working', 'rework', 'done'].includes(w.status),
   )
   const blocked = all.filter(
     (w) => w.isVirtual || ['pending_auth', 'deferred', 'rejected'].includes(w.status),
   )
   const focus =
-    actionable.find((w) => ['working', 'recheck', 'rework'].includes(w.status)) ||
+    actionable.find((w) => ['working', 'rework'].includes(w.status)) ||
     actionable[0] ||
     null
   const s1 = (view.quotes || []).find((q) => q.kind === 'addon')

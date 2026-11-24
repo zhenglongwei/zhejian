@@ -11,7 +11,6 @@ const {
   REPAIR_QUOTE_KIND,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
-  REPAIR_ACCEPTANCE,
 } = require('../../constants/repair-order')
 
 function parseArgs() {
@@ -146,7 +145,7 @@ async function main() {
     ],
   })
 
-  // 施工流转：光盘 → 施工中；刹车片 → 完工待复检
+  // 施工流转：光盘 → 施工中；刹车片 → 已完工
   const works = await prisma.repairWork.findMany({ where: { albumId } })
   const workDisc = works.find((w) => w.name === '前刹车盘光盘')
   const workPad = works.find((w) => w.name === '前刹车片更换')
@@ -158,16 +157,15 @@ async function main() {
     await repair.completeWork(albumId, workPad.id, opts)
   }
 
-  // 再生成一条返工：刹车片复检不通过 → 返工 → 完成
+  // 再生成一条返工：刹车片完工后返工 → 完成
   if (workPad) {
-    const acc = await repair.acceptWork(
+    const rework = await repair.createRework(
       albumId,
-      workPad.id,
-      { result: REPAIR_ACCEPTANCE.REWORK, reason: '试车仍有轻微异响，需重新装配' },
+      { workId: workPad.id, reason: '试车仍有轻微异响，需重新装配' },
       opts,
     )
-    if (acc && acc.rework) {
-      await repair.finishRework(albumId, acc.rework.id, opts)
+    if (rework) {
+      await repair.finishRework(albumId, rework.id, opts)
     }
   }
 

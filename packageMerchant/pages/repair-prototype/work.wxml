@@ -46,22 +46,19 @@
       </block>
 
       <block wx:elif="{{item.status === '施工中'}}">
-        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onFinish">施工完成，待复检</button>
-      </block>
-
-      <block wx:elif="{{item.status === '待复检'}}">
-        <view class="rp-actions">
-          <button class="rp-btn rp-btn--danger" data-id="{{item.id}}" bindtap="onRecheckFail">复检不通过</button>
-          <button class="rp-btn" data-id="{{item.id}}" bindtap="onRecheckPass">复检通过</button>
-        </view>
+        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onFinish">施工完成</button>
       </block>
 
       <block wx:elif="{{item.status === '返工中'}}">
-        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onFinishRework">返工完成，再次复检</button>
+        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-id="{{item.id}}" bindtap="onFinishRework">返工完成</button>
+      </block>
+
+      <block wx:elif="{{item.status === '已完成'}}">
+        <text class="rp-link" style="display: inline-block; margin-top: 12rpx;" data-id="{{item.id}}" bindtap="onRework">发起返工 ›</text>
       </block>
 
       <view wx:if="{{item.reworks.length}}" class="rp-note rp-note--danger" style="margin-top: 12rpx;">
-        <text wx:for="{{item.reworks}}" wx:key="id">返工记录 {{item.id}} {{item.priceText}} · {{item.note}}</text>
+        <text wx:for="{{item.reworks}}" wx:for-item="rw" wx:key="id" style="display: block;">返工记录 · {{rw.note}}</text>
       </view>
     </view>
 

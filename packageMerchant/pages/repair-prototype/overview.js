@@ -33,7 +33,7 @@ function orderPhotoCount(photos = {}) {
   )
 }
 
-const ACTIVE_WORK_STATUS = ['pending', 'working', 'recheck', 'rework']
+const ACTIVE_WORK_STATUS = ['pending', 'working', 'rework']
 
 /** 按真实数据推导当前最该做的一步，避免引导与实际可用功能脱节 */
 function computeNextStep(view = {}) {
@@ -63,7 +63,7 @@ function computeNextStep(view = {}) {
   const works = (view.work || []).filter((w) => !w.isVirtual)
   const active = works.filter((w) => ACTIVE_WORK_STATUS.includes(w.status))
   if (active.length) {
-    return { title: '推进施工与复检', action: 'work', label: '去项目施工' }
+    return { title: '推进施工', action: 'work', label: '去项目施工' }
   }
   const done = works.filter((w) => w.status === 'done')
   if (done.length) {

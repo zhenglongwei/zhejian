@@ -64,10 +64,6 @@ function completeRepairWork(albumId, workId, images) {
   })
 }
 
-function acceptRepairWork(albumId, workId, input) {
-  return post(`${base(albumId)}/works/${workId}/acceptance`, input || {})
-}
-
 function createRepairRework(albumId, input) {
   return post(`${base(albumId)}/reworks`, input || {})
 }
@@ -109,7 +105,6 @@ module.exports = {
   confirmRepairQuote,
   startRepairWork,
   completeRepairWork,
-  acceptRepairWork,
   createRepairRework,
   finishRepairRework,
   generateRepairReport,
