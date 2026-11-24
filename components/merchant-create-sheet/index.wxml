@@ -15,16 +15,22 @@
     <scroll-view class="mch-create__body" scroll-y>
       <view class="mch-create__field">
         <text class="mch-create__label">车牌号</text>
-        <view class="mch-create__box">
-          <input
-            class="mch-create__input"
-            placeholder-class="mch-create__ph"
-            placeholder="粤B·"
-            value="{{form.plate}}"
-            maxlength="12"
-            data-field="plate"
-            bindinput="onInput"
-          />
+        <view class="mch-create__vin">
+          <view class="mch-create__box mch-create__box--grow">
+            <input
+              class="mch-create__input"
+              placeholder-class="mch-create__ph"
+              placeholder="粤B·"
+              value="{{form.plate}}"
+              maxlength="12"
+              data-field="plate"
+              bindinput="onInput"
+            />
+          </view>
+          <view class="mch-create__scan" bindtap="onScanPlate">
+            <image class="mch-create__scan-ico" src="/assets/mch/scan-blue.png" mode="aspectFit" />
+            <text>扫描</text>
+          </view>
         </view>
       </view>
 
