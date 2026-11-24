@@ -29,7 +29,7 @@
         <text class="rp-project__name">已完成项目与验证</text>
         <text class="rp-tiny rp-muted">{{d.completed.length}} 项</text>
       </view>
-      <view class="rp-project">
+      <view class="rp-project" wx:if="{{d.reworks.length}}">
         <view class="rp-dot rp-dot--red"></view>
         <text class="rp-project__name">返工与质量记录</text>
         <text class="rp-tiny rp-muted">{{d.reworks.length}} 次</text>
@@ -78,17 +78,16 @@
       <view wx:if="{{!d.completed.length}}" class="rp-note">暂无已完成项目。</view>
     </view>
 
-    <view class="rp-card">
+    <view class="rp-card" wx:if="{{d.reworks.length}}">
       <view class="rp-head rp-head--center">
         <text class="rp-text rp-strong">返工与质量记录</text>
-        <text class="rp-tag rp-tag--{{d.reworks.length ? 'red' : 'gray'}}">{{d.reworks.length}} 次</text>
+        <text class="rp-tag rp-tag--red">{{d.reworks.length}} 次</text>
       </view>
       <view class="rp-divider"></view>
       <view class="rp-quote-line" wx:for="{{d.reworks}}" wx:key="id">
         <text class="rp-quote-line__name">{{item.name}} · 返工 {{item.priceText}}</text>
         <text class="rp-quote-line__meta">{{item.note}}</text>
       </view>
-      <view wx:if="{{!d.reworks.length}}" class="rp-note">本次无返工记录。</view>
     </view>
 
     <view class="rp-card">
