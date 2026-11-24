@@ -92,7 +92,6 @@
         <text class="rp-project__price">{{item.priceText}}</text>
         <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
       </view>
-      <button class="rp-btn rp-btn--soft rp-btn--block" style="margin-top: 16rpx;" bindtap="onOwner">查看车主确认页</button>
     </view>
   </view>
 </view>

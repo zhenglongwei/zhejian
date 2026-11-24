@@ -109,18 +109,16 @@ function computeIssueStatus(activeLines, works) {
   if (works.some((w) => w.status === REPAIR_WORK_STATUS.WORKING)) return 'working'
   if (works.some((w) => w.status === REPAIR_WORK_STATUS.RECHECK)) return 'recheck'
   if (activeLines.some((l) => l.decision === REPAIR_LINE_DECISION.PENDING)) return 'quoted'
+  // 报价未确认前，车主仍可改选逐项决定，问题保持「待确认」，
+  // 不能因为单项都选了拒绝/暂缓就提前判为已拒绝/已暂缓
+  if (activeLines.some((l) => l.quoteStatus !== REPAIR_QUOTE_STATUS.CONFIRMED)) return 'quoted'
   const decided = activeLines.filter((l) => l.decision !== REPAIR_LINE_DECISION.PENDING)
   if (decided.length && decided.every((l) => l.decision === REPAIR_LINE_DECISION.DEFER))
     return 'deferred'
   if (decided.length && decided.every((l) => l.decision === REPAIR_LINE_DECISION.REJECT))
     return 'rejected'
   if (works.length && works.every((w) => w.status === REPAIR_WORK_STATUS.DONE)) return 'done'
-  const agreed = activeLines.filter((l) => l.decision === REPAIR_LINE_DECISION.AGREE)
-  if (agreed.length) {
-    // 车主已同意但报价尚未确认时，仍属于待车主确认，不能算施工中
-    if (agreed.some((l) => l.quoteStatus !== REPAIR_QUOTE_STATUS.CONFIRMED)) return 'quoted'
-    return 'approved'
-  }
+  if (activeLines.some((l) => l.decision === REPAIR_LINE_DECISION.AGREE)) return 'approved'
   return 'open'
 }
 

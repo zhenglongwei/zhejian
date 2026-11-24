@@ -267,6 +267,33 @@ async function main() {
     const orderFinal = await prisma.repairOrder.findUnique({ where: { albumId } })
     assert(orderFinal.status === 'delivered', '确认报告后维修单应为 delivered')
 
+    // 9. 车主单项拒绝但未确认报价时，问题仍为「待确认」，不能提前判为已拒绝
+    const rejectIssue = await repair.createIssue(
+      albumId,
+      { title: '轮胎老化', source: REPAIR_ISSUE_SOURCE.DETECTION },
+      opts,
+    )
+    const rejectQuote = await repair.createQuote(albumId, {
+      kind: REPAIR_QUOTE_KIND.FORMAL,
+      issueId: rejectIssue.id,
+      lines: [
+        { name: '更换轮胎', plan: '换配件', partFee: 400, laborFee: 100, createsWork: true },
+      ],
+    }, opts)
+    await repair.sendQuote(albumId, rejectQuote.id, opts)
+    await repair.decideLines(
+      albumId,
+      rejectQuote.id,
+      [{ lineId: rejectQuote.lines[0].id, decision: REPAIR_LINE_DECISION.REJECT }],
+      { ...opts, channel: 'owner' },
+    )
+    const viewReject = await repair.getRepairView(albumId, opts)
+    const ri = viewReject.issues.find((i) => i.id === rejectIssue.id)
+    assert(
+      ri && ri.status === 'quoted',
+      `单项拒绝但未确认报价时问题应为待确认，实际 ${ri && ri.status}`,
+    )
+
     console.log('[PASS] 维修领域端到端校验通过')
     console.log('  金额口径：approved=%d pending=%d', view1.overview.approved, view1.overview.pending)
     console.log('  施工项：%d 条；返工：%d 条', worksAfter.length, reworkAfter.length)

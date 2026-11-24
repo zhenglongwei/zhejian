@@ -260,7 +260,13 @@ Page({
         if (!created || !created.id) throw new Error('保存结果异常，请返回后刷新')
         this.setData({ dirty: false })
         wx.showToast({ title: '已新增问题', icon: 'none' })
-        setTimeout(() => wx.navigateBack(), 600)
+        setTimeout(
+          () =>
+            wx.redirectTo({
+              url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${created.id}`,
+            }),
+          600,
+        )
       } else {
         await api.updateRepairIssue(this.data.albumId, this.data.issueId, payload)
         this.setData({ dirty: false })
@@ -289,9 +295,5 @@ Page({
 
   onWork() {
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/work?albumId=${this.data.albumId}` })
-  },
-
-  onOwner() {
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/owner-progress?albumId=${this.data.albumId}` })
   },
 })
