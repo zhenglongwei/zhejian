@@ -194,9 +194,12 @@ async function getRepairView(albumId, opts = {}) {
           desc: `${order.advisorName || '顾问'} 正在推进已批准项目`,
         }
 
+  const activeWorkIds = new Set(activeWorks.map((w) => w.id))
   const workIdSet = new Set(activeWorks.map((w) => w.quoteLineId).filter(Boolean))
+  const hasWork = (line) =>
+    workIdSet.has(line.id) || (!!line.workId && activeWorkIds.has(line.workId))
   const virtualWorks = currentLines
-    .filter((l) => !workIdSet.has(l.id))
+    .filter((l) => !hasWork(l))
     .map((l) => {
       let status = REPAIR_WORK_STATUS.PENDING_AUTH
       if (l.quoteStatus === REPAIR_QUOTE_STATUS.CONFIRMED) {
@@ -240,7 +243,7 @@ async function getRepairView(albumId, opts = {}) {
     const issueWorks = activeWorks.filter((w) => w.issueId === issue.id)
     const status = computeIssueStatus(issueLines, issueWorks)
     const projects = issueLines.map((l) => {
-      const work = activeWorks.find((x) => x.quoteLineId === l.id)
+      const work = activeWorks.find((x) => x.id === l.workId || x.quoteLineId === l.id)
       return {
         id: l.id,
         name: l.name,
@@ -860,27 +863,37 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       include: { lines: true },
     })
 
-    // 为 agree && createsWork 行生成施工项（同问题下同名未拒绝的不重复生成）
+    // 为 agree && createsWork 行生成施工项：按报价行一一对应。
+    // 同问题同名同价的在用施工项直接复用，避免新版本重报已完工项目时又冒出“待施工”。
     const issueIds = [...new Set(refreshed.lines.map((l) => l.issueId).filter(Boolean))]
     const existingWorks = issueIds.length
       ? await tx.repairWork.findMany({ where: { orderId: order.id, issueId: { in: issueIds } } })
       : []
-    const usedNames = new Set(
-      existingWorks
-        .filter(
-          (w) =>
-            ![REPAIR_WORK_STATUS.REJECTED, REPAIR_WORK_STATUS.CANCELLED].includes(w.status),
-        )
-        .map((w) => `${w.issueId || ''}::${String(w.name).trim()}`),
+    const activeWorks = existingWorks.filter(
+      (w) => w.status !== REPAIR_WORK_STATUS.CANCELLED,
+    )
+    const workByIssueName = new Map(
+      activeWorks.map((w) => [
+        `${w.issueId || ''}::${String(w.name).trim()}::${Number(w.amount) || 0}`,
+        w,
+      ]),
     )
     const maxSort = existingWorks.reduce((m, w) => Math.max(m, w.sortOrder || 0), 0)
     let sortCursor = maxSort
     const createdWorks = []
     for (const line of refreshed.lines) {
       if (line.decision !== REPAIR_LINE_DECISION.AGREE || !line.createsWork) continue
-      const key = `${line.issueId || ''}::${String(line.name).trim()}`
-      if (usedNames.has(key)) continue
-      usedNames.add(key)
+      if (line.workId) continue
+      const key = `${line.issueId || ''}::${String(line.name).trim()}::${Number(line.amount) || 0}`
+      const reusable = workByIssueName.get(key)
+      if (reusable) {
+        await tx.repairQuoteLine.update({
+          where: { id: line.id },
+          data: { workId: reusable.id },
+        })
+        continue
+      }
+      workByIssueName.set(key, null)
       sortCursor += 1
       const work = await tx.repairWork.create({
         data: {
