@@ -268,44 +268,6 @@ Page({
     })
   },
 
-  async onDecideLine(e) {
-    const lineId = e.currentTarget.dataset.id
-    const decision = e.currentTarget.dataset.decision
-    const detail = this.data.d && this.data.d.detail
-    if (!lineId || !decision || !detail) return
-    try {
-      await api.decideRepairLines(
-        this.data.albumId,
-        detail.id,
-        [{ lineId, decision }],
-        'merchant',
-      )
-      await this.refresh()
-    } catch (err) {
-      wx.showToast({ title: (err && err.message) || '提交失败', icon: 'none' })
-    }
-  },
-
-  onConfirmQuote() {
-    const detail = this.data.d && this.data.d.detail
-    if (!detail) return
-    wx.showModal({
-      title: '代车主确认报价',
-      content: '请确认已获得车主授权',
-      confirmText: '已获授权',
-      success: async (res) => {
-        if (!res.confirm) return
-        try {
-          await api.confirmRepairQuote(this.data.albumId, detail.id, { channel: 'merchant' })
-          await this.refresh()
-          wx.showToast({ title: '报价已确认', icon: 'none' })
-        } catch (e) {
-          wx.showToast({ title: (e && e.message) || '确认失败', icon: 'none' })
-        }
-      },
-    })
-  },
-
   onCancelDraft() {
     const detail = this.data.d && this.data.d.detail
     if (!detail) return

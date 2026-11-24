@@ -13,7 +13,7 @@
       <view class="rp-row">
         <view>
           <text class="rp-text rp-strong">本次你关心的问题</text>
-          <text class="rp-subtitle">{{d.groups.length}} 个问题</text>
+          <text class="rp-subtitle">{{d.groups.length}} 个问题 · 商家代操作须先取得车主授权</text>
         </view>
         <text class="rp-tag rp-tag--{{d.needTotal ? 'orange' : 'green'}}">{{d.needTotal ? '待确认 ' + d.needTotal + ' 项' : '已全部决定'}}</text>
       </view>
@@ -57,8 +57,8 @@
     </view>
   </view>
 
-  <view class="rp-footbar">
-    <button class="rp-btn" wx:if="{{!d.needTotal}}" bindtap="onConfirm">确认报价</button>
+  <view class="rp-footbar" wx:if="{{d.hasIssued}}">
+    <button class="rp-btn" wx:if="{{!d.needTotal}}" bindtap="onConfirm">代车主确认报价</button>
     <button class="rp-btn rp-btn--ghost" wx:else bindtap="onQuote">查看完整报价</button>
   </view>
 </view>

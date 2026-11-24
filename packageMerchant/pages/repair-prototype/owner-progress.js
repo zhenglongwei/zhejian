@@ -60,13 +60,17 @@ Page({
     const issued = ((this._view && this._view.quotes) || []).filter((q) => q.status === 'issued')
     if (!issued.length) return
     wx.showModal({
-      title: '确认报价',
-      content: '',
+      title: '代车主确认报价',
+      content: '请确认已获得车主对本次报价及逐项选择的授权。确认后将生成施工项。',
+      confirmText: '已获授权',
       success: async (res) => {
         if (!res.confirm) return
         try {
           for (const q of issued) {
-            await api.confirmRepairQuote(this.data.albumId, q.id, { channel: 'owner' })
+            await api.confirmRepairQuote(this.data.albumId, q.id, {
+              channel: 'merchant',
+              channelNote: '商家代车主确认，已确认获得车主授权',
+            })
           }
           await this.refresh()
           wx.showToast({ title: '报价已确认', icon: 'none' })
@@ -94,7 +98,7 @@ Page({
         this.data.albumId,
         quoteId,
         [{ lineId: id, decision: newDecision }],
-        'owner',
+        'merchant',
       )
       this.refresh()
       wx.showToast({ title: DECISION_LABEL[decision], icon: 'none' })

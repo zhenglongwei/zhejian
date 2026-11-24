@@ -488,6 +488,7 @@ function toOwner(view) {
     pendingValue: (view.overview && view.overview.pending) || 0,
     approvedValue: (view.overview && view.overview.approved) || 0,
     groups,
+    hasIssued: issuedLineIds.size > 0,
     needTotal: groups.reduce((s, g) => s + g.needCount, 0),
   }
 }

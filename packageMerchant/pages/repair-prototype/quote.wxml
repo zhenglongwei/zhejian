@@ -90,10 +90,9 @@
           <text class="rp-quote-line__price">{{item.priceText}}</text>
         </view>
         <text class="rp-tiny rp-muted" wx:if="{{item.detailText}}">{{item.detailText}}</text>
-        <view class="rp-choice" wx:if="{{d.detail.rawStatus === 'issued'}}">
-          <view class="rp-choice__item {{item.decision === 'agree' ? 'is-on' : ''}}" data-id="{{item.id}}" data-decision="agree" bindtap="onDecideLine">同意</view>
-          <view class="rp-choice__item {{item.decision === 'defer' ? 'is-on' : ''}}" data-id="{{item.id}}" data-decision="defer" bindtap="onDecideLine">暂缓</view>
-          <view class="rp-choice__item {{item.decision === 'reject' ? 'is-on' : ''}}" data-id="{{item.id}}" data-decision="reject" bindtap="onDecideLine">拒绝</view>
+        <view class="rp-row" style="margin-top: 12rpx;" wx:if="{{d.detail.rawStatus === 'issued'}}">
+          <text class="rp-tiny rp-muted">车主决定</text>
+          <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
         </view>
       </view>
 
@@ -109,8 +108,7 @@
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'issued'}}">
-        <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" wx:if="{{!d.detail.pendingCount}}" bindtap="onConfirmQuote">确认报价</button>
-        <text class="rp-link" wx:else style="display: block; margin-top: 16rpx;" bindtap="onOwner">车主确认页 ›</text>
+        <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onOwner">前往车主确认</button>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'cancelled'}}">
