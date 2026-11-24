@@ -57,8 +57,8 @@ Page({
   },
 
   onConfirm() {
-    const issued = ((this._view && this._view.quotes) || []).filter((q) => q.status === 'issued')
-    if (!issued.length) return
+    const quoteIds = (this.data.d && this.data.d.confirmQuoteIds) || []
+    if (!quoteIds.length) return
     wx.showModal({
       title: '代车主确认报价',
       content: '请确认车主已同意本次报价，并授权商家代为操作。确认后将生成施工项。',
@@ -66,8 +66,8 @@ Page({
       success: async (res) => {
         if (!res.confirm) return
         try {
-          for (const q of issued) {
-            await api.confirmRepairQuote(this.data.albumId, q.id, {
+          for (const quoteId of quoteIds) {
+            await api.confirmRepairQuote(this.data.albumId, quoteId, {
               channel: 'merchant',
               channelNote: '车主已同意本次报价，并授权商家代为操作',
             })

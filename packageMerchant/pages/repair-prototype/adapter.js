@@ -433,16 +433,31 @@ function toWorkPage(view) {
 }
 
 function toOwner(view) {
-  const imap = issueMap(view)
-  const issuedLineIds = new Set(
-    (view.quotes || [])
-      .filter((q) => q.status === 'issued')
-      .flatMap((q) => (q.lines || []).map((line) => line.id)),
+  const latestQuoteByIssue = {}
+  // getRepairView 按 sortOrder 升序返回；同问题后出现的报价覆盖旧版。
+  ;(view.quotes || []).forEach((q) => {
+    if (!q.issueId || !['issued', 'confirmed'].includes(q.status)) return
+    latestQuoteByIssue[q.issueId] = q
+  })
+  const latestQuotes = Object.keys(latestQuoteByIssue).map((issueId) => latestQuoteByIssue[issueId])
+  const latestLineIds = new Set(
+    latestQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
   )
+  const issuedQuotes = latestQuotes.filter((q) => q.status === 'issued')
+  const issuedLineIds = new Set(
+    issuedQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
+  )
+  const latestLines = latestQuotes.flatMap((q) => q.lines || [])
+  const approvedValue = latestLines
+    .filter((line) => line.decision === 'agree')
+    .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
+  const pendingValue = latestLines
+    .filter((line) => line.decision === 'pending')
+    .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
   const groups = (view.issues || [])
     .map((issue) => {
       const rows = (issue.projects || [])
-        .filter((p) => p.quoteCode)
+        .filter((p) => p.quoteCode && latestLineIds.has(p.id))
         .map((p) => {
           const decision = p.decision
           const oldDecision =
@@ -483,11 +498,12 @@ function toOwner(view) {
     .filter((g) => g.rows.length)
   return {
     album: albumOf(view),
-    approvedText: (view.overview && view.overview.approvedText) || '¥0',
-    pendingText: (view.overview && view.overview.pendingText) || '¥0',
-    pendingValue: (view.overview && view.overview.pending) || 0,
-    approvedValue: (view.overview && view.overview.approved) || 0,
+    approvedText: money(approvedValue),
+    pendingText: money(pendingValue),
+    pendingValue,
+    approvedValue,
     groups,
+    confirmQuoteIds: issuedQuotes.map((q) => q.id),
     hasIssued: issuedLineIds.size > 0,
     needTotal: groups.reduce((s, g) => s + g.needCount, 0),
   }

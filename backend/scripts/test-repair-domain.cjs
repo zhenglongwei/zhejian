@@ -6,6 +6,7 @@
 require('dotenv').config()
 const { prisma } = require('../src/lib/prisma')
 const repair = require('../src/services/repair-order.service')
+const adapter = require('../../packageMerchant/pages/repair-prototype/adapter')
 const {
   REPAIR_ISSUE_SOURCE,
   REPAIR_QUOTE_KIND,
@@ -297,6 +298,45 @@ async function main() {
     assert(
       ri && ri.status === 'quoted',
       `单项拒绝但未确认报价时问题应为待确认，实际 ${ri && ri.status}`,
+    )
+
+    // 10. 代车主确认只展示、汇总并确认同一问题的最新已发出报价
+    await repair.decideLines(
+      albumId,
+      rejectQuote.id,
+      [{ lineId: rejectQuote.lines[0].id, decision: REPAIR_LINE_DECISION.AGREE }],
+      { ...opts, channel: 'merchant' },
+    )
+    const ownerBeforeLatest = adapter.toOwner(await repair.getRepairView(albumId, opts))
+    const rejectQuoteV2 = await repair.createQuote(albumId, {
+      kind: REPAIR_QUOTE_KIND.FORMAL,
+      issueId: rejectIssue.id,
+      lines: [
+        { name: '更换轮胎', plan: '换配件', partFee: 450, laborFee: 100, createsWork: true },
+      ],
+    }, opts)
+    await repair.sendQuote(albumId, rejectQuoteV2.id, opts)
+    const ownerLatest = adapter.toOwner(await repair.getRepairView(albumId, opts))
+    const latestGroup = ownerLatest.groups.find((group) => group.id === rejectIssue.id)
+    assert(
+      latestGroup &&
+        latestGroup.rows.length === 1 &&
+        latestGroup.rows[0].id === rejectQuoteV2.lines[0].id &&
+        latestGroup.rows[0].quoteCode === 'V2',
+      '同一问题存在多个已发出报价时，代车主确认页只能展示最新 V2',
+    )
+    assert(
+      ownerLatest.confirmQuoteIds.includes(rejectQuoteV2.id) &&
+        !ownerLatest.confirmQuoteIds.includes(rejectQuote.id),
+      '代车主确认范围只能包含最新版，不得确认隐藏的旧版',
+    )
+    assert(
+      ownerLatest.approvedValue === ownerBeforeLatest.approvedValue - 500,
+      '旧版已同意金额不得重复计入顶部已批准金额',
+    )
+    assert(
+      ownerLatest.pendingValue === ownerBeforeLatest.pendingValue + 550,
+      '顶部待确认金额应只增加最新版金额',
     )
 
     console.log('[PASS] 维修领域端到端校验通过')
