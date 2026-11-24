@@ -103,7 +103,7 @@ const LINE_DECISION_LABEL = {
 }
 
 const WORK_STATUS_LABEL = {
-  pending_auth: '待授权',
+  pending_auth: '待确认',
   pending: '待施工',
   working: '施工中',
   rework: '返工中',

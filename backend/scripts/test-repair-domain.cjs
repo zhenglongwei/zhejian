@@ -214,6 +214,19 @@ async function main() {
       ownerBeforeConfirm.groups.every((group) => group.rows.every((row) => row.state === '待确认')),
       '车主确认与代车主确认页在正式提交前均应显示待确认',
     )
+    const workPageBefore = adapter.toWorkPage(viewBeforeConfirm)
+    assert(
+      viewBeforeConfirm.work.length === 3 &&
+        viewBeforeConfirm.work.every(
+          (work) => work.isVirtual && work.status === REPAIR_WORK_STATUS.PENDING_AUTH,
+        ),
+      '确认前选择同意或暂缓不得生成待施工或已暂缓项目',
+    )
+    assert(
+      workPageBefore.blocked.length === 3 &&
+        workPageBefore.blocked.every((work) => work.status === '待确认'),
+      '施工页确认前的虚拟项目均应显示待确认',
+    )
 
     // 5. 确认报价 → 仅 line1 生成施工项
     await repair.confirmQuote(albumId, quote.id, { ...opts, channel: 'owner', channelNote: '车主确认' })
@@ -360,7 +373,8 @@ async function main() {
       ],
     }, opts)
     await repair.sendQuote(albumId, rejectQuoteV2.id, opts)
-    const ownerLatest = adapter.toOwner(await repair.getRepairView(albumId, opts))
+    const viewLatest = await repair.getRepairView(albumId, opts)
+    const ownerLatest = adapter.toOwner(viewLatest)
     const latestGroup = ownerLatest.groups.find((group) => group.id === rejectIssue.id)
     assert(
       latestGroup &&
@@ -381,6 +395,43 @@ async function main() {
     assert(
       ownerLatest.pendingValue === ownerBeforeLatest.pendingValue + 50,
       '最新版应替换旧版待确认金额，不得重复汇总',
+    )
+    const latestVirtualWorks = viewLatest.work.filter((work) => work.issueId === rejectIssue.id)
+    assert(
+      latestVirtualWorks.length === 1 &&
+        latestVirtualWorks[0].quoteLineId === rejectQuoteV2.lines[0].id &&
+        latestVirtualWorks[0].status === REPAIR_WORK_STATUS.PENDING_AUTH,
+      '施工页未批准项目只能保留最新版，确认前必须显示待确认',
+    )
+
+    await repair.decideLines(
+      albumId,
+      rejectQuoteV2.id,
+      [{ lineId: rejectQuoteV2.lines[0].id, decision: REPAIR_LINE_DECISION.AGREE }],
+      { ...opts, channel: 'merchant' },
+    )
+    await repair.confirmQuote(albumId, rejectQuoteV2.id, { ...opts, channel: 'merchant' })
+    const confirmedLatestView = await repair.getRepairView(albumId, opts)
+    const latestRealWork = confirmedLatestView.work.find(
+      (work) => !work.isVirtual && work.quoteLineId === rejectQuoteV2.lines[0].id,
+    )
+    assert(latestRealWork, '最新版正式确认后应生成真实施工项')
+    await repair.startWork(albumId, latestRealWork.id, opts)
+    const workingPage = adapter.toWorkPage(await repair.getRepairView(albumId, opts))
+    assert(
+      workingPage.work.find((work) => work.id === latestRealWork.id).status === '施工中',
+      '开始施工后真实施工项应显示施工中',
+    )
+    assert(
+      !workingPage.blocked.some((work) => work.issueId === rejectIssue.id),
+      '最新版生成真实施工项后，旧版不得继续显示在未批准项目中',
+    )
+    await repair.completeWork(albumId, latestRealWork.id, opts)
+    const donePage = adapter.toWorkPage(await repair.getRepairView(albumId, opts))
+    assert(
+      donePage.work.find((work) => work.id === latestRealWork.id).status === '已完成' &&
+        !donePage.blocked.some((work) => work.issueId === rejectIssue.id),
+      '完成施工后应只显示已完成，不得被旧版待施工项目覆盖',
     )
 
     console.log('[PASS] 维修领域端到端校验通过')

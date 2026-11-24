@@ -182,13 +182,19 @@ async function getRepairView(albumId, opts = {}) {
         }
 
   const workIdSet = new Set(works.map((w) => w.quoteLineId).filter(Boolean))
+  const latestQuoteIdByIssue = {}
+  issuedQuotes.forEach((q) => {
+    if (q.issueId) latestQuoteIdByIssue[q.issueId] = q.id
+  })
   const virtualWorks = allLines
-    .filter((l) => !workIdSet.has(l.id))
+    .filter((l) => latestQuoteIdByIssue[l.issueId] === l.quoteId && !workIdSet.has(l.id))
     .map((l) => {
       let status = REPAIR_WORK_STATUS.PENDING_AUTH
-      if (l.decision === REPAIR_LINE_DECISION.AGREE) status = REPAIR_WORK_STATUS.PENDING
-      else if (l.decision === REPAIR_LINE_DECISION.DEFER) status = REPAIR_WORK_STATUS.DEFERRED
-      else if (l.decision === REPAIR_LINE_DECISION.REJECT) status = REPAIR_WORK_STATUS.REJECTED
+      if (l.quoteStatus === REPAIR_QUOTE_STATUS.CONFIRMED) {
+        if (l.decision === REPAIR_LINE_DECISION.AGREE) status = REPAIR_WORK_STATUS.PENDING
+        else if (l.decision === REPAIR_LINE_DECISION.DEFER) status = REPAIR_WORK_STATUS.DEFERRED
+        else if (l.decision === REPAIR_LINE_DECISION.REJECT) status = REPAIR_WORK_STATUS.REJECTED
+      }
       return {
         id: `virtual_${l.id}`,
         issueId: l.issueId,
