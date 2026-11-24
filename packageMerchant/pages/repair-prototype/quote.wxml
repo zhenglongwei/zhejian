@@ -90,8 +90,8 @@
           <text class="rp-quote-line__price">{{item.priceText}}</text>
         </view>
         <text class="rp-tiny rp-muted" wx:if="{{item.detailText}}">{{item.detailText}}</text>
-        <view class="rp-row" style="margin-top: 12rpx;" wx:if="{{d.detail.rawStatus === 'issued'}}">
-          <text class="rp-tiny rp-muted">车主决定</text>
+        <view class="rp-row" style="margin-top: 12rpx;" wx:if="{{d.detail.rawStatus === 'issued' || d.detail.rawStatus === 'confirmed'}}">
+          <text class="rp-tiny rp-muted">确认状态</text>
           <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
         </view>
       </view>

@@ -146,25 +146,18 @@ function money(n) {
   return `¥${v.toLocaleString('zh-CN')}`
 }
 
-/** 由报价行决定推导报价展示状态（DB 只存 draft/issued/confirmed/cancelled） */
-function deriveQuoteDisplayStatus(quote, lines = []) {
+/** 报价真实状态只由正式确认推进，逐项选择不提前改变状态 */
+function deriveQuoteDisplayStatus(quote) {
   if (!quote) return 'draft'
   if (quote.status === 'draft') return 'draft'
   if (quote.status === 'cancelled') return 'cancelled'
   if (quote.status === 'confirmed') return 'confirmed'
-  // issued
-  const decided = lines.filter((l) => l.decision !== 'pending')
-  const hasPending = lines.some((l) => l.decision === 'pending')
-  if (decided.length && !hasPending) return 'all_decided'
-  if (decided.length && hasPending) return 'partially_confirmed'
   return 'issued'
 }
 
 const QUOTE_DISPLAY_LABEL = {
   draft: '草稿',
   issued: '待确认',
-  partially_confirmed: '部分确认',
-  all_decided: '已全部决定',
   confirmed: '已确认',
   cancelled: '已作废',
 }

@@ -189,6 +189,32 @@ async function main() {
       { ...opts, channel: 'owner' },
     )
 
+    const viewBeforeConfirm = await repair.getRepairView(albumId, opts)
+    const issuedQuote = viewBeforeConfirm.quotes.find((q) => q.id === quote.id)
+    assert(
+      issuedQuote.displayStatus === 'issued' && issuedQuote.displayLabel === '待确认',
+      '逐项选择完成后、正式确认前，报价单仍应为待确认',
+    )
+    assert(
+      viewBeforeConfirm.overview.approved === 0 && viewBeforeConfirm.overview.pending === 2099,
+      '确认前同意或拒绝不得影响批准金额，全部已发出金额应待确认',
+    )
+    const quotePageBefore = adapter.toQuotePage(viewBeforeConfirm, quote.id, det1.id)
+    assert(
+      quotePageBefore.detail.status === '待确认' &&
+        quotePageBefore.detail.lines.every((line) => line.state === '待确认'),
+      '报价页确认前整单与全部报价项均应显示待确认',
+    )
+    assert(
+      quotePageBefore.approvedValue === 0 && quotePageBefore.pendingValue === 1979,
+      '报价页确认前不得把已选同意计入已批准',
+    )
+    const ownerBeforeConfirm = adapter.toOwner(viewBeforeConfirm)
+    assert(
+      ownerBeforeConfirm.groups.every((group) => group.rows.every((row) => row.state === '待确认')),
+      '车主确认与代车主确认页在正式提交前均应显示待确认',
+    )
+
     // 5. 确认报价 → 仅 line1 生成施工项
     await repair.confirmQuote(albumId, quote.id, { ...opts, channel: 'owner', channelNote: '车主确认' })
     const view1 = await repair.getRepairView(albumId, opts)
@@ -205,6 +231,24 @@ async function main() {
     assert(
       view1.overview.pending === 120,
       `待批准金额应为 120，实际 ${view1.overview.pending}`,
+    )
+    const quotePageAfter = adapter.toQuotePage(view1, quote.id, det1.id)
+    assert(
+      quotePageAfter.detail.status === '已确认' &&
+        quotePageAfter.detail.lines.find((line) => line.id === linePad.id).state === '已同意' &&
+        quotePageAfter.detail.lines.find((line) => line.id === lineDisc.id).state === '已暂缓',
+      '正式确认后才应显示各项已同意或已暂缓状态',
+    )
+    assert(
+      quotePageAfter.approvedValue === 680 && quotePageAfter.pendingValue === 0,
+      '正式确认后报价页才应按各项决定计算批准金额',
+    )
+    const ownerAfterConfirm = adapter.toOwner(view1)
+    const confirmedGroup = ownerAfterConfirm.groups.find((group) => group.id === det1.id)
+    assert(
+      confirmedGroup.rows.find((row) => row.id === linePad.id).state === '已同意' &&
+        confirmedGroup.rows.find((row) => row.id === lineDisc.id).state === '已暂缓',
+      '确认页也应在正式提交后才更新各项真实状态',
     )
     // 虚拟施工项：defer/pending 行应出现
     assert(
@@ -331,12 +375,12 @@ async function main() {
       '代车主确认范围只能包含最新版，不得确认隐藏的旧版',
     )
     assert(
-      ownerLatest.approvedValue === ownerBeforeLatest.approvedValue - 500,
-      '旧版已同意金额不得重复计入顶部已批准金额',
+      ownerLatest.approvedValue === ownerBeforeLatest.approvedValue,
+      '确认前即使已选同意，新旧版本都不得计入已批准金额',
     )
     assert(
-      ownerLatest.pendingValue === ownerBeforeLatest.pendingValue + 550,
-      '顶部待确认金额应只增加最新版金额',
+      ownerLatest.pendingValue === ownerBeforeLatest.pendingValue + 50,
+      '最新版应替换旧版待确认金额，不得重复汇总',
     )
 
     console.log('[PASS] 维修领域端到端校验通过')

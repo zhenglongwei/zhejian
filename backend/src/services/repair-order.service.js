@@ -152,23 +152,26 @@ async function getRepairView(albumId, opts = {}) {
     q.lines.map((l) => ({ ...l, quoteCode: q.code, quoteStatus: q.status, quoteKind: q.kind })),
   )
 
-  // 金额口径：批准 = 已发出/已确认 且 agree；待批准 = 已发出/已确认 且 pending（含部分确认）
+  // 确认前选择不影响真实状态：已发出金额全部待确认；确认后仅 agree 计入批准。
   const approved = allLines
-    .filter((l) => l.decision === REPAIR_LINE_DECISION.AGREE)
+    .filter(
+      (l) =>
+        l.quoteStatus === REPAIR_QUOTE_STATUS.CONFIRMED &&
+        l.decision === REPAIR_LINE_DECISION.AGREE,
+    )
     .reduce((s, l) => s + (Number(l.amount) || 0), 0)
-  const pending = allLines
-    .filter((l) => l.decision === REPAIR_LINE_DECISION.PENDING)
-    .reduce((s, l) => s + (Number(l.amount) || 0), 0)
+  const pendingLines = allLines.filter(
+    (l) =>
+      l.quoteStatus === REPAIR_QUOTE_STATUS.ISSUED ||
+      l.decision === REPAIR_LINE_DECISION.PENDING,
+  )
+  const pending = pendingLines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
 
-  const pendingCount = allLines.filter(
-    (l) => l.decision === REPAIR_LINE_DECISION.PENDING,
-  ).length
+  const pendingCount = pendingLines.length
   const todo =
     pendingCount > 0
       ? {
-          label: `${
-            allLines.find((l) => l.decision === REPAIR_LINE_DECISION.PENDING).name
-          } 报价待确认`,
+          label: `${pendingLines[0].name} 报价待确认`,
           desc: `${order.advisorName || '顾问'} · ${order.etaText || '待更新预计交车'}`,
           amountText: money(pending),
           count: pendingCount,

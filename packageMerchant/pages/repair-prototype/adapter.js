@@ -68,8 +68,8 @@ function quoteLineDetailText(line) {
     .join(' · ')
 }
 
-/** 代车主确认页只呈现“决定”状态，避免显示成施工状态 */
-const DECISION_LABEL = { pending: '待授权', agreed: '已同意', deferred: '已暂缓', rejected: '已拒绝' }
+/** 选择高亮与真实状态分离，正式确认前统一显示“待确认” */
+const DECISION_LABEL = { pending: '待确认', agreed: '已同意', deferred: '已暂缓', rejected: '已拒绝' }
 const DECISION_TONE = { pending: 'orange', agreed: 'green', deferred: 'gray', rejected: 'gray' }
 
 function albumOf(view) {
@@ -307,8 +307,8 @@ function quoteDetail(view, quoteId) {
         issueTitle: issue ? issue.title : '',
         priceText: l.amountText || money(l.amount),
         decision: l.decision,
-        state: isDraft ? '未发送' : lineStateLabel(l.decision),
-        tone: isDraft ? 'gray' : lineStateTone(l.decision),
+        state: isDraft ? '未发送' : q.status === 'confirmed' ? lineStateLabel(l.decision) : '待确认',
+        tone: isDraft ? 'gray' : q.status === 'confirmed' ? lineStateTone(l.decision) : 'orange',
         decidedAt: fmtTime(l.decidedAt),
       }
     }),
@@ -352,14 +352,16 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const current = versions.some((v) => v.id === activeQuoteId)
     ? activeQuoteId
     : (fallback && fallback.id) || ''
-  const activeLines = scopedView.quotes
-    .filter((q) => q.issued)
+  const approved = scopedView.quotes
+    .filter((q) => q.status === 'confirmed')
     .flatMap((q) => q.lines || [])
-  const approved = activeLines
     .filter((l) => l.decision === 'agree')
     .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
-  const pending = activeLines
-    .filter((l) => l.decision === 'pending')
+  const pending = scopedView.quotes
+    .filter((q) => q.issued)
+    .flatMap((q) =>
+      (q.lines || []).filter((l) => q.status === 'issued' || l.decision === 'pending'),
+    )
     .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
   return {
     approvedText: money(approved),
@@ -447,12 +449,15 @@ function toOwner(view) {
   const issuedLineIds = new Set(
     issuedQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
   )
-  const latestLines = latestQuotes.flatMap((q) => q.lines || [])
-  const approvedValue = latestLines
+  const approvedValue = latestQuotes
+    .filter((q) => q.status === 'confirmed')
+    .flatMap((q) => q.lines || [])
     .filter((line) => line.decision === 'agree')
     .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
-  const pendingValue = latestLines
-    .filter((line) => line.decision === 'pending')
+  const pendingValue = latestQuotes
+    .flatMap((q) =>
+      (q.lines || []).filter((line) => q.status === 'issued' || line.decision === 'pending'),
+    )
     .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
   const groups = (view.issues || [])
     .map((issue) => {
@@ -475,8 +480,8 @@ function toOwner(view) {
             priceText: p.amountText || money(p.amount),
             detailText: quoteLineDetailText(p),
             decision: oldDecision,
-            state: DECISION_LABEL[oldDecision],
-            tone: DECISION_TONE[oldDecision],
+            state: p.quoteStatus === 'confirmed' ? DECISION_LABEL[oldDecision] : '待确认',
+            tone: p.quoteStatus === 'confirmed' ? DECISION_TONE[oldDecision] : 'orange',
             quoteCode: p.quoteCode,
             quoteAt: '',
             decidedAt: '',
