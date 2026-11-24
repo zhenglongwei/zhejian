@@ -61,7 +61,7 @@ Page({
     if (!issued.length) return
     wx.showModal({
       title: '代车主确认报价',
-      content: '请确认已获得车主对本次报价及逐项选择的授权。确认后将生成施工项。',
+      content: '请确认车主已同意本次报价，并授权商家代为操作。确认后将生成施工项。',
       confirmText: '已获授权',
       success: async (res) => {
         if (!res.confirm) return
@@ -69,7 +69,7 @@ Page({
           for (const q of issued) {
             await api.confirmRepairQuote(this.data.albumId, q.id, {
               channel: 'merchant',
-              channelNote: '商家代车主确认，已确认获得车主授权',
+              channelNote: '车主已同意本次报价，并授权商家代为操作',
             })
           }
           await this.refresh()
@@ -109,14 +109,6 @@ Page({
 
   onBack() {
     wx.navigateBack()
-  },
-
-  onContact() {
-    wx.showModal({
-      title: '联系门店',
-      content: '请拨打门店服务电话与顾问确认；演示环境未接入实时通话。',
-      showCancel: false,
-    })
   },
 
   onQuote() {

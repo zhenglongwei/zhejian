@@ -155,7 +155,7 @@
   </view>
 
   <view class="rp-footbar" wx:if="{{stage === 'manage'}}">
-    <button class="rp-btn rp-btn--ghost" bindtap="onOwner">车主确认页</button>
+    <button class="rp-btn rp-btn--ghost" bindtap="onOwner">代车主确认</button>
     <button class="rp-btn rp-btn--ghost" bindtap="onDelivery">交车报告</button>
   </view>
 </view>

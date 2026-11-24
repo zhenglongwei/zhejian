@@ -108,7 +108,7 @@
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'issued'}}">
-        <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onOwner">前往车主确认</button>
+        <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onOwner">代车主确认</button>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'cancelled'}}">

@@ -12,8 +12,8 @@
     <view class="rp-card">
       <view class="rp-row">
         <view>
-          <text class="rp-text rp-strong">本次你关心的问题</text>
-          <text class="rp-subtitle">{{d.groups.length}} 个问题 · 商家代操作须先取得车主授权</text>
+          <text class="rp-text rp-strong">待车主确认的问题</text>
+          <text class="rp-subtitle">经车主授权，商家可代为选择报价项目并确认报价</text>
         </view>
         <text class="rp-tag rp-tag--{{d.needTotal ? 'orange' : 'green'}}">{{d.needTotal ? '待确认 ' + d.needTotal + ' 项' : '已全部决定'}}</text>
       </view>
@@ -53,7 +53,6 @@
         </view>
       </view>
 
-      <text class="rp-link" style="display: block; margin-top: 12rpx;" bindtap="onContact">联系门店</text>
     </view>
   </view>
 

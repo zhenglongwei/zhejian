@@ -68,7 +68,7 @@ function quoteLineDetailText(line) {
     .join(' · ')
 }
 
-/** 车主确认页只呈现“决定”状态，避免显示成施工状态 */
+/** 代车主确认页只呈现“决定”状态，避免显示成施工状态 */
 const DECISION_LABEL = { pending: '待授权', agreed: '已同意', deferred: '已暂缓', rejected: '已拒绝' }
 const DECISION_TONE = { pending: 'orange', agreed: 'green', deferred: 'gray', rejected: 'gray' }
 
