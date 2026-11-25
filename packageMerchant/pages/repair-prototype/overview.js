@@ -21,6 +21,7 @@ function normalizeOrderForm(order = {}) {
     mileage: order.mileage !== null && order.mileage !== undefined ? String(order.mileage) : '',
     advisor: order.advisor || '',
     eta: order.eta || '',
+    ownerRequest: String(initialState.ownerRequest || ''),
     initialState,
     photos,
   }
@@ -319,6 +320,7 @@ Page({
           ...initialState,
           intakeSaved: true,
           intakeSavedAt: initialState.intakeSavedAt || new Date().toISOString(),
+          ownerRequest: (form.ownerRequest || '').trim(),
           photos: {
             ...savedPhotos,
             exterior: (form.photos.exterior || []).slice(),

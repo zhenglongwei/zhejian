@@ -2,6 +2,7 @@
   <view class="rp-card rp-intake-bar">
     <view class="rp-intake-bar__main" bindtap="onPreviewOrderPhotos">
       <text class="rp-intake-bar__facts">{{orderForm.mileage ? orderForm.mileage + ' km' : '未填里程'}} · {{orderForm.advisor || '未填顾问'}} · {{orderForm.eta || '未填交期'}}</text>
+      <text class="rp-intake-bar__meta" wx:if="{{orderForm.ownerRequest}}">车主诉求：{{orderForm.ownerRequest}}</text>
       <text class="rp-intake-bar__meta">{{orderPhotoCount}} 张接车照片</text>
     </view>
     <text class="rp-link" bindtap="onEditOrder" wx:if="{{!intakeLocked}}">编辑</text>
@@ -31,6 +32,9 @@
       <input class="rp-input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
       <text class="rp-label">预计交车</text>
       <input class="rp-input" value="{{orderForm.eta}}" data-field="eta" bindinput="onOrderInput" placeholder="如 今日 18:30" />
+
+      <text class="rp-label">车主诉求</text>
+      <textarea class="rp-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup}}" />
 
       <text class="rp-label">环车外观（{{orderForm.photos.exterior.length}}/9）</text>
       <view class="rp-evidence rp-evidence--grid">
