@@ -85,6 +85,22 @@ function computeNextStep(view = {}) {
   const issues = view.issues || []
   if (!issues.length) return null
   const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
+  // 施工中新增诉求或新发现的问题没有报价时，优先回到报价，而不是继续推进施工
+  const quotedIssueIds = new Set()
+  quotes.forEach((q) => {
+    if (q.issueId) quotedIssueIds.add(q.issueId)
+    ;(q.lines || []).forEach((line) => {
+      if (line.issueId) quotedIssueIds.add(line.issueId)
+    })
+  })
+  const unquoted = issues.filter((it) => !quotedIssueIds.has(it.id))
+  if (unquoted.length) {
+    return {
+      title: unquoted.length === 1 ? `${unquoted[0].title} 待报价` : `${unquoted.length} 个问题待报价`,
+      action: 'quote',
+      label: '去报价',
+    }
+  }
   const draft = quotes.find((q) => q.status === 'draft')
   if (draft) {
     return { title: '报价草稿待发送', action: 'quote', label: '去发送报价' }
@@ -123,28 +139,25 @@ function computeNextStep(view = {}) {
   return { title: '继续检测并记录发现', action: 'record', label: '+ 记录检测发现' }
 }
 
-function buildSteps(view = {}, stage = 'intake') {
+/** 维修单是多问题并行、可回退的，用问题状态汇总代替线性进度条 */
+function buildSummary(view = {}) {
+  const issues = view.issues || []
   const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
   const works = (view.work || []).filter((w) => !w.isVirtual)
-  const delivery = view.delivery || {}
-  const hasIssues = (view.issues || []).length > 0
-  const intakeDone = stage !== 'intake'
-  const quoteDone = quotes.some((q) => q.status === 'confirmed')
-  const workDone =
-    !!delivery.generated ||
-    (works.length > 0 && works.every((w) => w.status === 'done'))
-  const deliveryDone = !!delivery.generated
-  return [
-    { key: 'intake', label: '接车', state: intakeDone ? 'done' : 'current' },
-    { key: 'detect', label: '检测', state: !intakeDone ? 'todo' : hasIssues ? 'done' : 'current' },
-    { key: 'quote', label: '报价', state: !hasIssues ? 'todo' : quoteDone ? 'done' : 'current' },
-    { key: 'work', label: '施工', state: !quoteDone ? 'todo' : workDone ? 'done' : 'current' },
-    {
-      key: 'delivery',
-      label: '交车',
-      state: deliveryDone ? 'done' : workDone ? 'current' : 'todo',
-    },
-  ]
+  const pendingLines = quotes
+    .filter((q) => q.issued)
+    .reduce(
+      (total, q) => total + (q.lines || []).filter((l) => l.decision === 'pending').length,
+      0,
+    )
+  const working = works.filter((w) => ['pending', 'working', 'rework'].includes(w.status)).length
+  const done = works.filter((w) => w.status === 'done').length
+  const parts = []
+  if (issues.length) parts.push(`${issues.length} 个问题`)
+  if (pendingLines) parts.push(`${pendingLines} 项待确认`)
+  if (working) parts.push(`${working} 项施工中`)
+  if (done && !working) parts.push(`${done} 项已完工`)
+  return parts.join(' · ')
 }
 
 function deriveStage(order = {}, issueCount = 0) {  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
@@ -163,7 +176,7 @@ Page({
     activeTab: 'project',
     albumId: '',
     stage: 'intake',
-    steps: [],
+    summary: '',
     initialized: false,
     orderEditing: true,
     orderDirty: false,
@@ -207,7 +220,7 @@ Page({
       const canSyncOrder =
         options.forceOrder ||
         (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
-      const patch = { d, stage, steps: buildSteps(view, stage), initialized: true }
+      const patch = { d, stage, summary: buildSummary(view), initialized: true }
       const intakeLocked =
         (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
         !!(view.delivery && view.delivery.generated)

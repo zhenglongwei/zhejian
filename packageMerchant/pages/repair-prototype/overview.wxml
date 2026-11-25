@@ -83,11 +83,8 @@
   </view>
 
   <view class="rp-content">
-    <view class="rp-steps">
-      <view class="rp-steps__item rp-steps__item--{{item.state}}" wx:for="{{steps}}" wx:key="key">
-        <view class="rp-steps__dot">{{item.state === 'done' ? '✓' : index + 1}}</view>
-        <text class="rp-steps__label">{{item.label}}</text>
-      </view>
+    <view class="rp-card rp-summary" wx:if="{{summary}}">
+      <text class="rp-summary__text">{{summary}}</text>
     </view>
 
     <view class="rp-card" wx:if="{{orderEditing}}">
@@ -171,7 +168,7 @@
 
         <view class="rp-row" style="margin-bottom: 16rpx;">
           <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
-          <text class="rp-link" bindtap="onRecord">+ 记录问题</text>
+          <text class="rp-link" bindtap="onRecord">+ 记录新发现</text>
         </view>
 
         <view

@@ -1035,73 +1035,15 @@ page {
   font-weight: var(--font-weight-semibold);
 }
 
-/* 工序步骤条：任何阶段都显示当前位置 */
-.rp-steps {
-  display: flex;
-  padding: 24rpx 8rpx;
-  margin-bottom: var(--space-md);
-  background: #fff;
-  border-radius: 16rpx;
+/* 问题状态汇总：多问题并行时表达整单处境，不做线性进度 */
+.rp-summary {
+  padding: var(--space-sm) var(--space-md);
 }
 
-.rp-steps__item {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8rpx;
-  position: relative;
-}
-
-.rp-steps__item::after {
-  content: '';
-  position: absolute;
-  top: 22rpx;
-  left: 50%;
-  width: 100%;
-  height: 2rpx;
-  background: #e6eaf0;
-}
-
-.rp-steps__item:last-child::after {
-  display: none;
-}
-
-.rp-steps__dot {
-  width: 44rpx;
-  height: 44rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22rpx;
-  background: #eef1f6;
-  color: #8a93a3;
-  position: relative;
-  z-index: 1;
-}
-
-.rp-steps__item--done .rp-steps__dot {
-  background: var(--color-primary);
-  color: #fff;
-}
-
-.rp-steps__item--current .rp-steps__dot {
-  background: #fff;
-  color: var(--color-primary);
-  border: 2rpx solid var(--color-primary);
-  font-weight: 600;
-}
-
-.rp-steps__label {
-  font-size: 22rpx;
+.rp-summary__text {
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
   color: var(--color-text-secondary);
-}
-
-.rp-steps__item--current .rp-steps__label {
-  color: var(--color-primary);
-  font-weight: 600;
 }
 
 /* AI 辅助输入（交互预览）：浅底区块，结果直接落到表单，不单独占一个面板 */.rp-ai {
