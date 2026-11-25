@@ -12,56 +12,69 @@
 
 <template name="inspectionCard">
   <view class="rp-card">
-    <view class="rp-head">
-      <text class="rp-text rp-strong">检测清单</text>
-      <text class="rp-tiny rp-muted" wx:if="{{inspection && inspection.matchedByLabel}}">{{inspection.matchedByLabel}}</text>
+    <view class="rp-row" style="justify-content: space-between; align-items: center;">
+      <text class="rp-text rp-strong">检测清单 · 参考</text>
+      <text class="rp-tiny rp-link" wx:if="{{inspection}}" bindtap="onToggleInspection">
+        {{inspectionExpanded ? '收起' : inspection.items.length + ' 项建议'}}
+      </text>
     </view>
-    <view class="rp-divider"></view>
 
-    <block wx:if="{{inspection}}">
-      <text class="rp-subtitle" wx:if="{{inspection.categoryText}}">归类：{{inspection.categoryText}}</text>
-      <text class="rp-tiny rp-muted" wx:if="{{inspection.sourceText}}">车主诉求：{{inspection.sourceText}}</text>
+    <block wx:if="{{inspection && inspectionExpanded}}">
+      <view class="rp-divider"></view>
+      <text class="rp-tiny rp-muted">按车主诉求生成的检查建议，供参考，不必逐项填写；发现问题再记录即可。</text>
 
       <view class="rp-check" wx:for="{{inspection.items}}" wx:key="key">
-        <view class="rp-row" style="justify-content: space-between; align-items: flex-start;">
-          <text class="rp-check__label">{{item.label}}</text>
-          <text class="rp-tag rp-tag--{{item.tone}}" wx:if="{{item.result}}">{{item.resultLabel}}</text>
-        </view>
-        <text class="rp-tiny rp-muted" wx:if="{{item.hint}}">{{item.hint}}</text>
-        <view class="rp-choice">
-          <view class="rp-choice__item {{item.result === 'normal' ? 'is-on' : ''}}" data-index="{{index}}" data-result="normal" bindtap="onInspectionResult">正常</view>
-          <view class="rp-choice__item {{item.result === 'watch' ? 'is-on' : ''}}" data-index="{{index}}" data-result="watch" bindtap="onInspectionResult">建议关注</view>
-          <view class="rp-choice__item {{item.result === 'action' ? 'is-on' : ''}}" data-index="{{index}}" data-result="action" bindtap="onInspectionResult">需处理</view>
+        <view class="rp-check__row">
+          <view class="rp-check__main">
+            <text class="rp-check__label">{{item.label}}</text>
+            <text class="rp-tiny rp-muted" wx:if="{{item.hint}}">{{item.hint}}</text>
+          </view>
+          <text class="rp-tag rp-tag--{{item.tone}}" wx:if="{{item.result}}" data-index="{{index}}" bindtap="onInspectionEdit">{{item.resultLabel}}</text>
+          <text class="rp-link" wx:else data-index="{{index}}" bindtap="onInspectionEdit">记录</text>
         </view>
 
-        <block wx:if="{{item.result === 'watch' || item.result === 'action'}}">
-          <input class="rp-input" value="{{item.note}}" data-index="{{index}}" bindinput="onInspectionNote" placeholder="异常说明（可选）" />
-          <view class="rp-evidence rp-evidence--grid">
-            <view class="rp-evidence__item" wx:for="{{item.photos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="*this">
-              <image class="rp-evidence__img" src="{{photo}}" mode="aspectFill" />
-              <text class="rp-evidence__del" data-index="{{index}}" data-photo-index="{{photoIndex}}" bindtap="onRemoveInspectionPhoto">×</text>
-            </view>
-            <view class="rp-evidence__add" wx:if="{{item.photos.length < 3}}" data-index="{{index}}" bindtap="onPickInspectionPhoto">+ 照片</view>
+        <block wx:if="{{inspectionEditingIndex === index}}">
+          <view class="rp-choice">
+            <view class="rp-choice__item {{item.result === 'normal' ? 'is-on' : ''}}" data-index="{{index}}" data-result="normal" bindtap="onInspectionResult">正常</view>
+            <view class="rp-choice__item {{item.result === 'watch' ? 'is-on' : ''}}" data-index="{{index}}" data-result="watch" bindtap="onInspectionResult">建议关注</view>
+            <view class="rp-choice__item {{item.result === 'action' ? 'is-on' : ''}}" data-index="{{index}}" data-result="action" bindtap="onInspectionResult">需处理</view>
           </view>
-          <view class="rp-row" style="margin-top: 8rpx;">
-            <text class="rp-link" data-index="{{index}}" bindtap="onInspectionToIssue">转检测发现</text>
+
+          <block wx:if="{{item.result === 'watch' || item.result === 'action'}}">
+            <input class="rp-input" value="{{item.note}}" data-index="{{index}}" bindinput="onInspectionNote" placeholder="异常说明（可选）" />
+            <view class="rp-evidence rp-evidence--grid">
+              <view class="rp-evidence__item" wx:for="{{item.photos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="*this">
+                <image class="rp-evidence__img" src="{{photo}}" mode="aspectFill" />
+                <text class="rp-evidence__del" data-index="{{index}}" data-photo-index="{{photoIndex}}" bindtap="onRemoveInspectionPhoto">×</text>
+              </view>
+              <view class="rp-evidence__add" wx:if="{{item.photos.length < 3}}" data-index="{{index}}" bindtap="onPickInspectionPhoto">+ 照片</view>
+            </view>
+            <view class="rp-row" style="justify-content: space-between; margin-top: 8rpx;">
+              <text class="rp-link" data-index="{{index}}" bindtap="onInspectionToIssue">转检测发现</text>
+              <text class="rp-tiny rp-muted" data-index="{{index}}" bindtap="onInspectionClear">清除记录</text>
+            </view>
+          </block>
+
+          <view class="rp-row" style="justify-content: flex-end; margin-top: 8rpx;">
+            <text class="rp-tiny rp-muted" bindtap="onInspectionCloseEdit">收起</text>
           </view>
         </block>
       </view>
 
-      <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onSaveInspection" disabled="{{savingInspection || uploadingInspection}}">
-        {{savingInspection ? '保存中…' : (inspectionDirty ? '保存检测清单' : '已保存')}}
+      <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onSaveInspection" disabled="{{savingInspection || uploadingInspection}}">
+        {{savingInspection ? '保存中…' : (inspectionDirty ? '保存记录' : '已保存')}}
       </button>
-      <view class="rp-row" style="justify-content: center; margin-top: 16rpx;">
-        <text class="rp-link" bindtap="onRegenerateInspection">{{generatingInspection ? '生成中…' : '按诉求重新生成'}}</text>
+      <view class="rp-row" style="justify-content: center; margin-top: 12rpx;">
+        <text class="rp-tiny rp-muted" bindtap="onRegenerateInspection">{{generatingInspection ? '生成中…' : '按诉求重新生成'}}</text>
       </view>
     </block>
 
-    <block wx:else>
-      <text class="rp-subtitle">{{ownerRequest ? '车主诉求：' + ownerRequest : '未填写车主诉求，将生成通用检查清单'}}</text>
-      <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onGenerateInspection" disabled="{{generatingInspection}}">
-        {{generatingInspection ? '生成中…' : '按车主诉求生成检测清单'}}
-      </button>
+    <block wx:elif="{{!inspection}}">
+      <view class="rp-divider"></view>
+      <view class="rp-row" style="justify-content: space-between; align-items: center;">
+        <text class="rp-tiny rp-muted">{{ownerRequest ? '可生成参考检查项，不强制使用' : '未填诉求，可生成通用检查项'}}</text>
+        <text class="rp-link" bindtap="onGenerateInspection">{{generatingInspection ? '生成中…' : '生成'}}</text>
+      </view>
     </block>
   </view>
 </template>
@@ -213,7 +226,7 @@
 
       <view class="rp-guide">
         <text class="rp-guide__step">第 2 步 · 检测</text>
-        <text class="rp-guide__title">按车主诉求逐项检查，把发现的问题记录下来</text>
+        <text class="rp-guide__title">按车主诉求检查，发现问题记录即可</text>
         <button class="rp-btn rp-btn--block" bindtap="onRecord">+ 记录检测发现</button>
       </view>
     </block>

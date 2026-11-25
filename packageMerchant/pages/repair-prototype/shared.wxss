@@ -1015,9 +1015,20 @@ page {
   border-bottom: none;
 }
 
-.rp-check__label {
+.rp-check__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.rp-check__main {
   flex: 1;
   min-width: 0;
+}
+
+.rp-check__label {
+  display: block;
   color: var(--color-text-primary);
   font-size: var(--font-sub);
   line-height: var(--font-sub-lh);

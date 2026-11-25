@@ -152,6 +152,8 @@ Page({
     financeVisible: false,
     intakeLocked: false,
     inspection: null,
+    inspectionExpanded: false,
+    inspectionEditingIndex: -1,
     inspectionDirty: false,
     generatingInspection: false,
     savingInspection: false,
@@ -370,7 +372,7 @@ Page({
       })
       const inspection = decorateInspection(res)
       if (!inspection) throw new Error('未能生成检测清单')
-      this.setData({ inspection, inspectionDirty: true })
+      this.setData({ inspection, inspectionExpanded: true, inspectionEditingIndex: -1, inspectionDirty: true })
       wx.showLoading({ title: '保存中', mask: true })
       try {
         await this.persistInspection(inspection)
@@ -388,8 +390,40 @@ Page({
 
   onRegenerateInspection() {
     if (this.data.generatingInspection) return
-    this.setData({ inspection: null, inspectionDirty: false })
+    this.setData({ inspection: null, inspectionDirty: false, inspectionEditingIndex: -1 })
     this.onGenerateInspection()
+  },
+
+  /** 清单默认收起，只是参考，不要求逐项处理 */
+  onToggleInspection() {
+    this.setData({
+      inspectionExpanded: !this.data.inspectionExpanded,
+      inspectionEditingIndex: -1,
+    })
+  },
+
+  /** 点某一项才展开判定，未点即视为未检查，不强制记录 */
+  onInspectionEdit(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    if (!this.data.inspection || !this.data.inspection.items[index]) return
+    this.setData({ inspectionExpanded: true, inspectionEditingIndex: index })
+  },
+
+  onInspectionCloseEdit() {
+    this.setData({ inspectionEditingIndex: -1 })
+  },
+
+  onInspectionClear(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    if (!this.data.inspection || !this.data.inspection.items[index]) return
+    this.setData({
+      [`inspection.items[${index}].result`]: '',
+      [`inspection.items[${index}].resultLabel`]: '',
+      [`inspection.items[${index}].tone`]: 'gray',
+      [`inspection.items[${index}].note`]: '',
+      [`inspection.items[${index}].photos`]: [],
+      inspectionDirty: true,
+    })
   },
 
   onInspectionResult(e) {
