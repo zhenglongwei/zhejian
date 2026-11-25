@@ -11,7 +11,7 @@
 </template>
 
 <template name="inspectionCard">
-  <view class="rp-card">
+  <view class="rp-inspection">
     <view class="rp-row" style="justify-content: space-between; align-items: center;">
       <text class="rp-text rp-strong">检测清单</text>
       <text class="rp-tiny rp-link" wx:if="{{inspection}}" bindtap="onToggleInspection">
@@ -83,9 +83,16 @@
   </view>
 
   <view class="rp-content">
+    <view class="rp-steps">
+      <view class="rp-steps__item rp-steps__item--{{item.state}}" wx:for="{{steps}}" wx:key="key">
+        <view class="rp-steps__dot">{{item.state === 'done' ? '✓' : index + 1}}</view>
+        <text class="rp-steps__label">{{item.label}}</text>
+      </view>
+    </view>
+
     <view class="rp-card" wx:if="{{orderEditing}}">
       <view class="rp-head">
-        <text class="rp-text rp-strong">第 1 步 · 接车信息</text>
+        <text class="rp-text rp-strong">接车信息</text>
       </view>
       <view class="rp-divider"></view>
       <text class="rp-label">里程（km）</text>
@@ -142,6 +149,14 @@
         </view>
       </view>
 
+      <view class="rp-guide" wx:if="{{nextStep}}">
+        <text class="rp-guide__title">{{nextStep.title}}</text>
+        <view class="rp-actions" style="margin-top: 16rpx; gap: var(--space-xs);">
+          <button class="rp-btn" data-action="{{nextStep.action}}" bindtap="onNextStep">{{nextStep.label}}</button>
+          <button class="rp-btn rp-btn--ghost" wx:if="{{nextStep.alt}}" data-action="{{nextStep.alt.action}}" bindtap="onNextStep">{{nextStep.alt.label}}</button>
+        </view>
+      </view>
+
       <view class="rp-seg">
         <view class="rp-seg__item {{d.tab === 'project' ? 'is-on' : ''}}" data-tab="project" bindtap="onTab">项目视图</view>
         <view class="rp-seg__item {{d.tab === 'activity' ? 'is-on' : ''}}" data-tab="activity" bindtap="onTab">动态视图</view>
@@ -150,7 +165,9 @@
       <block wx:if="{{d.tab === 'project'}}">
         <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
 
-        <template is="inspectionCard" wx:if="{{inspection}}" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
+        <view class="rp-card" wx:if="{{inspection}}">
+          <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
+        </view>
 
         <view class="rp-row" style="margin-bottom: 16rpx;">
           <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
@@ -185,15 +202,6 @@
             <text class="rp-link" data-id="{{item.id}}" bindtap="onIssue">{{item.actionLabel}}</text>
           </view>
         </view>
-
-        <view class="rp-guide" wx:if="{{nextStep}}">
-          <text class="rp-guide__step">第 3 步</text>
-          <text class="rp-guide__title">{{nextStep.title}}</text>
-          <view class="rp-actions" style="margin-top: 16rpx; gap: var(--space-xs);">
-            <button class="rp-btn" data-action="{{nextStep.action}}" bindtap="onNextStep">{{nextStep.label}}</button>
-            <button class="rp-btn rp-btn--ghost" wx:if="{{nextStep.alt}}" data-action="{{nextStep.alt.action}}" bindtap="onNextStep">{{nextStep.alt.label}}</button>
-          </view>
-        </view>
       </block>
 
       <block wx:else>
@@ -212,14 +220,16 @@
     </block>
 
     <block wx:elif="{{stage === 'issue'}}">
-      <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
-
-      <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
-
       <view class="rp-guide">
-        <text class="rp-guide__step">第 2 步 · 检测</text>
+        <text class="rp-guide__step">检测</text>
         <text class="rp-guide__title">记录发现的问题</text>
         <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" bindtap="onBatchInspect">记录检测发现</button>
+      </view>
+
+      <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
+
+      <view class="rp-card">
+        <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
       </view>
     </block>
   </view>

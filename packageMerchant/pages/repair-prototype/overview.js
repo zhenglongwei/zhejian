@@ -123,8 +123,31 @@ function computeNextStep(view = {}) {
   return { title: '继续检测并记录发现', action: 'record', label: '+ 记录检测发现' }
 }
 
-function deriveStage(order = {}, issueCount = 0) {
-  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
+function buildSteps(view = {}, stage = 'intake') {
+  const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
+  const works = (view.work || []).filter((w) => !w.isVirtual)
+  const delivery = view.delivery || {}
+  const hasIssues = (view.issues || []).length > 0
+  const intakeDone = stage !== 'intake'
+  const quoteDone = quotes.some((q) => q.status === 'confirmed')
+  const workDone =
+    !!delivery.generated ||
+    (works.length > 0 && works.every((w) => w.status === 'done'))
+  const deliveryDone = !!delivery.generated
+  return [
+    { key: 'intake', label: '接车', state: intakeDone ? 'done' : 'current' },
+    { key: 'detect', label: '检测', state: !intakeDone ? 'todo' : hasIssues ? 'done' : 'current' },
+    { key: 'quote', label: '报价', state: !hasIssues ? 'todo' : quoteDone ? 'done' : 'current' },
+    { key: 'work', label: '施工', state: !quoteDone ? 'todo' : workDone ? 'done' : 'current' },
+    {
+      key: 'delivery',
+      label: '交车',
+      state: deliveryDone ? 'done' : workDone ? 'current' : 'todo',
+    },
+  ]
+}
+
+function deriveStage(order = {}, issueCount = 0) {  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
   const hasCompleteIntake =
     order.mileage !== null &&
     order.mileage !== undefined &&
@@ -140,6 +163,7 @@ Page({
     activeTab: 'project',
     albumId: '',
     stage: 'intake',
+    steps: [],
     initialized: false,
     orderEditing: true,
     orderDirty: false,
@@ -183,7 +207,7 @@ Page({
       const canSyncOrder =
         options.forceOrder ||
         (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
-      const patch = { d, stage, initialized: true }
+      const patch = { d, stage, steps: buildSteps(view, stage), initialized: true }
       const intakeLocked =
         (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
         !!(view.delivery && view.delivery.generated)
