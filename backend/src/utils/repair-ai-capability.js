@@ -3,7 +3,7 @@
  * 真源：docs/04_维修过程相册/31_维修主线AI能力方案.md §3
  * 模型/key 复用 config.geoLlm（文本）与 config.albumVision（视觉），此处只判定可用性。
  */
-const config = require('../config')
+const { config } = require('../config')
 const {
   MERCHANT_PLAN,
   MERCHANT_SUBSCRIPTION_STATUS,

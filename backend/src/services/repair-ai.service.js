@@ -8,7 +8,7 @@
  * - 留证原图 URL 不落入 payload（rules 层已剥离）。
  */
 const { prisma } = require('../lib/prisma')
-const config = require('../config')
+const { config } = require('../config')
 const { chatCompletion } = require('../lib/dashscope-chat')
 const repairService = require('./repair-order.service')
 const { resolveRepairAiCapability } = require('../utils/repair-ai-capability')

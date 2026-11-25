@@ -14,6 +14,9 @@ process.env.REPAIR_AI_TIMEOUT_MS = '3000'
 
 const BACKEND = path.resolve(__dirname, '..', 'backend', 'src')
 
+// 先捕获真实 config 模块（随后会被 mock 覆盖 require.cache），用于导出形状契约断言
+const realConfigMod = require(path.join(BACKEND, 'config'))
+
 const calls = { business: [] }
 const aiStore = []
 
@@ -149,7 +152,7 @@ inject('lib/prisma', { prisma: mockPrisma })
 inject('lib/dashscope-chat', mockChat)
 inject('services/repair-order.service', mockRepairService)
 inject('services/merchant-subscription.service', mockSubService)
-inject('config', mockConfig)
+inject('config', { config: mockConfig, isStagingPublicHost: () => false })
 
 const service = require(path.join(BACKEND, 'services/repair-ai.service'))
 const rules = require(path.join(BACKEND, 'utils/repair-ai-rules'))
@@ -167,6 +170,10 @@ function assert(cond, msg) {
 }
 
 async function main() {
+  console.log('== config contract ==')
+  assert(realConfigMod.config && 'repairAi' in realConfigMod.config, 'config 模块应导出 config.repairAi（防 require 层级回归）')
+  assert(realConfigMod.config && 'geoLlm' in realConfigMod.config, 'config 模块应导出 config.geoLlm')
+
   console.log('== capability ==')
   assert(resolveRepairAiCapability(null, { enabled: false }).reason === 'ai_disabled', 'AC-01 disabled → ai_disabled')
   assert(resolveRepairAiCapability({ plan: 'free', status: 'active' }, { enabled: true, requirePaid: true, paidPlans: ['index_99'] }).entitled === false, 'AC-02 非付费套餐 → entitled false')
