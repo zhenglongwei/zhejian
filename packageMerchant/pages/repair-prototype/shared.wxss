@@ -1046,6 +1046,22 @@ page {
   color: var(--color-text-secondary);
 }
 
+/* 常用项目快捷选项 */
+.rp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 16rpx;
+}
+
+.rp-chip {
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+}
+
 /* AI 辅助输入（交互预览）：浅底区块，结果直接落到表单，不单独占一个面板 */.rp-ai {
   margin-top: var(--space-md);
   padding: var(--space-md);

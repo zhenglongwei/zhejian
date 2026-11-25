@@ -598,13 +598,16 @@ async function createQuote(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const kind = input.kind || REPAIR_QUOTE_KIND.FORMAL
   const issueId = String(input.issueId || '').trim()
-  if (!issueId) fail('请选择关联问题', 400)
-  const issue = await prisma.repairIssue.findFirst({ where: { id: issueId, orderId: order.id } })
-  if (!issue) fail('关联问题不存在', 404)
+  // 允许无关联问题：常规保养没有检测异常时也可直接开报价
+  if (issueId) {
+    const issue = await prisma.repairIssue.findFirst({ where: { id: issueId, orderId: order.id } })
+    if (!issue) fail('关联问题不存在', 404)
+  }
+  const issueKey = issueId || null
   const lines = ensureArray(input.lines)
 
   const existing = await prisma.repairQuote.findMany({
-    where: { orderId: order.id, issueId },
+    where: { orderId: order.id, issueId: issueKey },
     select: { code: true, sortOrder: true },
   })
   const code = input.code || nextQuoteCode(existing.map((q) => q.code), kind)
@@ -616,7 +619,7 @@ async function createQuote(albumId, input, opts = {}) {
         id: genId('rq'),
         orderId: order.id,
         albumId,
-        issueId,
+        issueId: issueKey,
         code,
         kind,
         status: REPAIR_QUOTE_STATUS.DRAFT,
@@ -628,7 +631,7 @@ async function createQuote(albumId, input, opts = {}) {
         sortOrder,
         lines: {
           create: lines.map((line, index) =>
-            buildQuoteLineData(line, { orderId: order.id, albumId, issueId }, index),
+            buildQuoteLineData(line, { orderId: order.id, albumId, issueId: issueKey }, index),
           ),
         },
       },
@@ -637,7 +640,7 @@ async function createQuote(albumId, input, opts = {}) {
     await appendEvent(tx, {
       orderId: order.id,
       albumId,
-      issueId,
+      issueId: issueKey,
       kind: 'quote_issued',
       title: `新建报价 ${code}`,
       text: `${QUOTE_KIND_LABEL[kind] || kind} · ${quote.lines.length} 项`,

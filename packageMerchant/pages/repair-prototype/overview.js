@@ -295,6 +295,13 @@ Page({
     })
   },
 
+  /** 常规保养无异常，跳过检测直接开报价 */
+  onBareQuote() {
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}`,
+    })
+  },
+
   onNextStep(e) {
     const action = e.currentTarget.dataset.action
     if (action === 'work') return this.onWork()

@@ -34,6 +34,10 @@
         <text class="rp-tiny rp-muted">关联问题：{{editor.issueLabel}}</text>
         <text class="rp-tiny rp-muted" wx:if="{{editor.copyFromCode}}" style="display: block;">基于 {{editor.copyFromCode}} 修改，保存后生成新版本</text>
 
+        <view class="rp-chips">
+          <text class="rp-chip" wx:for="{{serviceItems}}" wx:key="name" data-index="{{index}}" bindtap="onQuickItem">{{item.name}}</text>
+        </view>
+
         <view class="rp-ai">
           <view class="rp-ai__head">
             <text class="rp-ai__badge">AI</text>
@@ -72,7 +76,7 @@
 
       <block wx:if="{{!d.versions.length && !editor.open}}">
         <view class="rp-divider"></view>
-        <text class="rp-subtitle">{{d.activeIssueId ? '该问题还没有报价' : '还没有维修问题'}}</text>
+        <text class="rp-subtitle">{{d.activeIssueId ? '该问题还没有报价' : '还没有报价'}}</text>
       </block>
     </view>
 

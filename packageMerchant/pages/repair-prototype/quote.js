@@ -2,6 +2,7 @@ const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 const aiHelper = require('./ai-helper')
 const aiMock = require('./ai-mock')
+const { REPAIR_SERVICE_ITEMS } = require('../../../constants/repair-service-items')
 
 function emptyLine(issueId) {
   return {
@@ -28,6 +29,7 @@ Page({
     albumId: '',
     prefillIssueId: '',
     repairPlans: ['换配件', '修复'],
+    serviceItems: REPAIR_SERVICE_ITEMS,
     editor: {
       open: false,
       quoteId: '',
@@ -98,11 +100,8 @@ Page({
 
   onNewQuote() {
     const d = this.data.d
-    const issueId = d && d.activeIssueId
-    if (!issueId) {
-      wx.showToast({ title: '请先选择维修问题', icon: 'none' })
-      return
-    }
+    // 无维修问题（常规保养）也允许直接开报价
+    const issueId = (d && d.activeIssueId) || ''
     const draft = (d.versions || []).find((v) => v.rawStatus === 'draft')
     if (draft) {
       wx.showToast({ title: `已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
@@ -127,7 +126,7 @@ Page({
         open: true,
         quoteId: '',
         issueId,
-        issueLabel: d.activeIssueLabel,
+        issueLabel: d.activeIssueLabel || '常规保养',
         copyFromCode: previous ? previous.code : '',
         lines,
       },
@@ -179,6 +178,16 @@ Page({
   onAddLine() {
     const lines = (this.data.editor.lines || []).concat(emptyLine(this.data.editor.issueId))
     this.setData({ 'editor.lines': lines })
+  },
+
+  /** 常用项目点一下加一行，价格留空由门店填写 */
+  onQuickItem(e) {
+    if (!this.data.editor.open || this.data.saving) return
+    const item = (this.data.serviceItems || [])[Number(e.currentTarget.dataset.index)]
+    if (!item) return
+    const line = { ...emptyLine(this.data.editor.issueId), name: item.name, plan: item.plan }
+    const filled = (this.data.editor.lines || []).filter((l) => (l.name || '').trim())
+    this.setData({ 'editor.lines': filled.concat(line) })
   },
 
   onAiInput(e) {
@@ -247,11 +256,7 @@ Page({
 
   async onSaveDraft() {
     if (this.data.saving) return
-    const issueId = this.data.editor.issueId
-    if (!issueId) {
-      wx.showToast({ title: '请选择关联问题', icon: 'none' })
-      return
-    }
+    const issueId = this.data.editor.issueId || ''
     const sourceLines = this.data.editor.lines || []
     const lines = sourceLines.map((l) => ({
       issueId,

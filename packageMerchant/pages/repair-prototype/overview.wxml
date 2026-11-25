@@ -221,6 +221,9 @@
         <text class="rp-guide__step">检测</text>
         <text class="rp-guide__title">记录发现的问题</text>
         <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" bindtap="onBatchInspect">记录检测发现</button>
+        <view class="rp-row" style="justify-content: center; margin-top: 12rpx;">
+          <text class="rp-link" bindtap="onBareQuote">常规保养报价</text>
+        </view>
       </view>
 
       <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />

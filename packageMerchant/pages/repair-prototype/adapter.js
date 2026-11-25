@@ -317,13 +317,13 @@ function quoteDetail(view, quoteId) {
   }
 }
 
-/** 各问题当前车主可见报价：新版替换旧版，草稿不遮蔽已发出版本。 */
+/** 各问题当前车主可见报价：新版替换旧版，草稿不遮蔽已发出版本；无问题的保养报价也纳入。 */
 function currentIssueQuotes(view) {
   const latestByIssue = {}
   // getRepairView 按 sortOrder 升序返回；同问题后出现的报价覆盖旧版。
   ;((view && view.quotes) || []).forEach((q) => {
-    if (!q.issueId || !['issued', 'confirmed'].includes(q.status)) return
-    latestByIssue[q.issueId] = q
+    if (!['issued', 'confirmed'].includes(q.status)) return
+    latestByIssue[q.issueId || ''] = q
   })
   return Object.keys(latestByIssue).map((issueId) => latestByIssue[issueId])
 }
@@ -356,7 +356,7 @@ function toQuotePage(view, activeQuoteId, issueId) {
     ''
   const scopedView = {
     ...view,
-    quotes: quotes.filter((q) => q.issueId === activeIssueId),
+    quotes: quotes.filter((q) => (q.issueId || '') === activeIssueId),
   }
   const versions = quoteVersions(scopedView)
   const fallback =
@@ -365,7 +365,10 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const current = versions.some((v) => v.id === activeQuoteId)
     ? activeQuoteId
     : (fallback && fallback.id) || ''
-  const currentQuote = currentIssueQuotes(scopedView).find((q) => q.issueId === activeIssueId)
+  const currentQuote =
+    [...scopedView.quotes]
+      .reverse()
+      .find((q) => ['issued', 'confirmed'].includes(q.status)) || null
   const currentLines = (currentQuote && currentQuote.lines) || []
   const approved =
     currentQuote && currentQuote.status === 'confirmed'
