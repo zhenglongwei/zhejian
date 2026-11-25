@@ -13,7 +13,7 @@
 <template name="inspectionCard">
   <view class="rp-card">
     <view class="rp-row" style="justify-content: space-between; align-items: center;">
-      <text class="rp-text rp-strong">检测清单 · 参考</text>
+      <text class="rp-text rp-strong">检测清单</text>
       <text class="rp-tiny rp-link" wx:if="{{inspection}}" bindtap="onToggleInspection">
         {{inspectionExpanded ? '收起' : inspection.items.length + ' 项建议'}}
       </text>
@@ -21,7 +21,6 @@
 
     <block wx:if="{{inspection && inspectionExpanded}}">
       <view class="rp-divider"></view>
-      <text class="rp-tiny rp-muted">按车主诉求生成的检查建议，供参考，不必逐项填写；发现问题再记录即可。</text>
 
       <view class="rp-check" wx:for="{{inspection.items}}" wx:key="key">
         <view class="rp-check__row">
@@ -71,9 +70,8 @@
 
     <block wx:elif="{{!inspection}}">
       <view class="rp-divider"></view>
-      <view class="rp-row" style="justify-content: space-between; align-items: center;">
-        <text class="rp-tiny rp-muted">{{ownerRequest ? '可生成参考检查项，不强制使用' : '未填诉求，可生成通用检查项'}}</text>
-        <text class="rp-link" bindtap="onGenerateInspection">{{generatingInspection ? '生成中…' : '生成'}}</text>
+      <view class="rp-row" style="justify-content: flex-end;">
+        <text class="rp-link" bindtap="onGenerateInspection">{{generatingInspection ? '生成中…' : '生成建议'}}</text>
       </view>
     </block>
   </view>
@@ -226,11 +224,8 @@
 
       <view class="rp-guide">
         <text class="rp-guide__step">第 2 步 · 检测</text>
-        <text class="rp-guide__title">按车主诉求检查，发现问题记录即可</text>
-        <view class="rp-actions" style="margin-top: 16rpx; gap: var(--space-xs);">
-          <button class="rp-btn" bindtap="onBatchInspect">上传照片，AI 生成发现</button>
-          <button class="rp-btn rp-btn--ghost" bindtap="onRecord">手动记录</button>
-        </view>
+        <text class="rp-guide__title">记录发现的问题</text>
+        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" bindtap="onBatchInspect">记录检测发现</button>
       </view>
     </block>
   </view>

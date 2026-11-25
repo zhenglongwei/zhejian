@@ -1,5 +1,28 @@
 @import "./shared.wxss";
 
+.rp-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  padding: 64rpx 0;
+  border: 1rpx dashed var(--color-album-frame-line);
+  border-radius: 16rpx;
+  background: #fafbfd;
+}
+
+.rp-upload__icon {
+  font-size: 56rpx;
+  line-height: 1;
+  color: #b0b7c3;
+}
+
+.rp-upload__text {
+  font-size: var(--font-sub);
+  color: var(--color-text-secondary);
+}
+
 .rp-batch__thumb {
   width: 120rpx;
   height: 120rpx;
