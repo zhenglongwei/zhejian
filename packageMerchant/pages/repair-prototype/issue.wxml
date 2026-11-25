@@ -21,6 +21,22 @@
       </view>
       <view class="rp-divider"></view>
 
+      <view class="rp-ai" wx:if="{{mode === 'create'}}">
+        <view class="rp-ai__head">
+          <text class="rp-ai__badge">AI</text>
+          <text class="rp-ai__title">一句话帮写</text>
+        </view>
+        <text class="rp-ai__desc">说或写一句发现，自动填好下面两项，填完可改</text>
+        <textarea class="rp-textarea rp-ai__input" value="{{aiText}}" bindinput="onAiInput" placeholder="如：左前刹车片磨到极限，盘有沟槽" maxlength="120" disabled="{{saving || aiLoading}}" />
+        <button class="rp-btn rp-btn--block rp-ai__btn" bindtap="onAiFill" disabled="{{aiLoading || saving}}">
+          {{aiLoading ? 'AI 正在整理…' : 'AI 帮我填'}}
+        </button>
+      </view>
+      <view class="rp-ai__note" wx:if="{{aiFilled}}">
+        <text>AI 草稿已填好，可直接修改</text>
+        <text class="rp-link" bindtap="onAiReset">清空重填</text>
+      </view>
+
       <text class="rp-label">发现的问题</text>
       <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" disabled="{{saving || uploading}}" />
 

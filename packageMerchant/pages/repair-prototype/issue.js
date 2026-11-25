@@ -1,5 +1,6 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
+const aiMock = require('./ai-mock')
 const { uploadImagesBatch } = require('../../../utils/media-upload')
 
 const MAX_EVIDENCE = 9
@@ -118,6 +119,9 @@ Page({
     albumId: '',
     mode: 'view',
     form: { title: '', diagnosis: '', evidence: [] },
+    aiText: '',
+    aiLoading: false,
+    aiFilled: false,
     dirty: false,
     saving: false,
     uploading: false,
@@ -145,6 +149,9 @@ Page({
         evidence: [],
       },
       dirty: false,
+      aiText: '',
+      aiLoading: false,
+      aiFilled: false,
     })
   },
 
@@ -186,6 +193,43 @@ Page({
     this.setData({ [`form.${field}`]: e.detail.value, dirty: true })
   },
 
+  onAiInput(e) {
+    this.setData({ aiText: e.detail.value })
+  },
+
+  /** 交互预览：本地模拟 AI 把一句话整理成问题名与检查情况，接入后端后替换为真实接口 */
+  async onAiFill() {
+    const text = (this.data.aiText || '').trim()
+    if (!text) {
+      wx.showToast({ title: '先用一句话描述发现', icon: 'none' })
+      return
+    }
+    if (this.data.aiLoading) return
+    this.setData({ aiLoading: true })
+    try {
+      const guess = await aiMock.parseIssue(text)
+      this.setData({
+        'form.title': guess.title,
+        'form.diagnosis': guess.diagnosis,
+        aiLoading: false,
+        aiFilled: true,
+        dirty: true,
+      })
+    } catch (e) {
+      this.setData({ aiLoading: false })
+      wx.showToast({ title: 'AI 生成失败，请手动填写', icon: 'none' })
+    }
+  },
+
+  onAiReset() {
+    this.setData({
+      'form.title': '',
+      'form.diagnosis': '',
+      aiFilled: false,
+      dirty: true,
+    })
+  },
+
   async onPickImage() {
     if (this.data.saving || this.data.uploading) return
     const current = this.data.form.evidence || []
@@ -206,12 +250,15 @@ Page({
           return
         }
         wx.showLoading({ title: '上传中', mask: true })
+        let autoFill = false
         try {
           const uploaded = await uploadImagesBatch(paths)
           const urls = uploaded.filter(Boolean).map((x) => x.url)
           if (!urls.length) throw new Error('上传失败')
           const latest = this.data.form.evidence || []
           this.setData({ 'form.evidence': latest.concat(urls).slice(0, MAX_EVIDENCE), dirty: true })
+          // 表单还空着时，按照片预填一次，避免覆盖店员已写内容
+          autoFill = !(this.data.form.title || '').trim() && !(this.data.form.diagnosis || '').trim()
           if (urls.length < paths.length) {
             wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
           }
@@ -220,6 +267,20 @@ Page({
         } finally {
           wx.hideLoading()
           this.setData({ uploading: false })
+        }
+        if (autoFill) {
+          try {
+            const guess = await aiMock.visionIssue()
+            this.setData({
+              'form.title': guess.title,
+              'form.diagnosis': guess.diagnosis,
+              aiFilled: true,
+              dirty: true,
+            })
+            wx.showToast({ title: 'AI 已按照片预填，可修改', icon: 'none' })
+          } catch (e) {
+            // 预填失败不打扰店员，保持手动填写
+          }
         }
       },
       fail: () => {

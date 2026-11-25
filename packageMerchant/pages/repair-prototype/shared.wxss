@@ -1035,3 +1035,60 @@ page {
   font-weight: var(--font-weight-semibold);
 }
 
+/* AI 辅助输入（交互预览）：浅底区块，结果直接落到表单，不单独占一个面板 */
+.rp-ai {
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+  border-radius: 16rpx;
+  background: var(--color-primary-light);
+}
+
+.rp-ai__head {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.rp-ai__badge {
+  padding: 2rpx 12rpx;
+  border-radius: 999rpx;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 20rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+}
+
+.rp-ai__title {
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-ai__desc {
+  display: block;
+  margin-top: 8rpx;
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
+
+.rp-ai__input {
+  margin-top: 16rpx;
+  background: #fff;
+}
+
+.rp-ai__btn {
+  margin-top: 16rpx;
+}
+
+.rp-ai__note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12rpx;
+  padding: 0 4rpx;
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+}
+

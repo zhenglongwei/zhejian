@@ -1,6 +1,7 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 const aiHelper = require('./ai-helper')
+const aiMock = require('./ai-mock')
 
 function emptyLine(issueId) {
   return {
@@ -36,6 +37,8 @@ Page({
       lines: [],
     },
     saving: false,
+    aiText: '',
+    aiLoadingQuote: false,
     aiLoading: false,
     aiSuggestions: [],
     aiReason: '',
@@ -176,6 +179,43 @@ Page({
   onAddLine() {
     const lines = (this.data.editor.lines || []).concat(emptyLine(this.data.editor.issueId))
     this.setData({ 'editor.lines': lines })
+  },
+
+  onAiInput(e) {
+    this.setData({ aiText: e.detail.value })
+  },
+
+  /** 交互预览：本地模拟 AI 生成报价行，接入后端后替换为真实接口 */
+  async onAiFillQuote() {
+    const text = (this.data.aiText || '').trim()
+    if (!text) {
+      wx.showToast({ title: '先描述要修什么', icon: 'none' })
+      return
+    }
+    if (!this.data.editor.open) {
+      wx.showToast({ title: '请先新建报价', icon: 'none' })
+      return
+    }
+    if (this.data.aiLoadingQuote || this.data.saving) return
+    this.setData({ aiLoadingQuote: true })
+    try {
+      const guesses = await aiMock.parseQuote(text)
+      const issueId = this.data.editor.issueId
+      const existing = (this.data.editor.lines || []).filter((l) => (l.name || '').trim())
+      const added = guesses.map((guess) => {
+        const line = { ...emptyLine(issueId), ...guess }
+        line.amount = lineAmount(line)
+        return line
+      })
+      const lines = existing.concat(added).slice(0, 8)
+      this.setData({
+        'editor.lines': lines.length ? lines : [emptyLine(issueId)],
+        aiLoadingQuote: false,
+      })
+    } catch (e) {
+      this.setData({ aiLoadingQuote: false })
+      wx.showToast({ title: 'AI 生成失败，请手动录入', icon: 'none' })
+    }
   },
 
   onRemoveLine(e) {
