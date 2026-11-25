@@ -249,6 +249,7 @@ Page({
             [`orderForm.photos.${group}`]: latest.concat(urls).slice(0, limit),
             orderDirty: true,
           })
+          this.syncPhotoCount()
           if (urls.length < paths.length) {
             wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
           }
@@ -274,6 +275,18 @@ Page({
     if (Number.isNaN(index) || index < 0 || index >= list.length) return
     list.splice(index, 1)
     this.setData({ [`orderForm.photos.${group}`]: list, orderDirty: true })
+    this.syncPhotoCount()
+  },
+
+  /** 编辑接车时照片增删后同步计数与预览列表，避免等保存才刷新 */
+  syncPhotoCount() {
+    const photos = (this.data.orderForm && this.data.orderForm.photos) || {}
+    const list = [
+      ...(photos.exterior || []),
+      ...(photos.odometer || []),
+      ...(photos.fuelGauge || []),
+    ]
+    this.setData({ orderPhotoCount: orderPhotoCount(photos), orderPhotoList: list })
   },
 
   onPreviewOrderPhotos() {
