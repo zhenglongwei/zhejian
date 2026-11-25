@@ -103,7 +103,7 @@
 
       <view class="mch-proto-entry" bindtap="onRepairPrototype">
         <view class="mch-proto-entry__main">
-          <text class="mch-proto-entry__title">维修问题主线 · 交互预览</text>
+          <text class="mch-proto-entry__title">维修主线</text>
           <text class="mch-proto-entry__sub">项目视图 · 逐项授权 · 施工返工 · 交车报告</text>
         </view>
         <text class="mch-proto-entry__go">查看</text>

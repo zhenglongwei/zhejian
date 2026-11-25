@@ -1,4 +1,4 @@
-const MERCHANT_ALBUM_FLOW_PAGE = '/packageMerchant/pages/album/flow/index'
+const MERCHANT_ALBUM_FLOW_PAGE = '/packageMerchant/pages/repair-prototype/overview'
 const MERCHANT_ALBUM_INVITE_PAGE = '/packageMerchant/pages/album/invite/index'
 
 function resolveAlbumHasOwner(album = {}) {
@@ -9,7 +9,7 @@ function resolveAlbumHasOwner(album = {}) {
   )
 }
 
-/** 商家进相册作业：只进 DOC-FLOW 进度页（旧四阶段 edit 已废止） */
+/** 商家进相册作业：进入维修主线（旧 album/flow 流程页已下线） */
 function resolveMerchantAlbumEditPage() {
   return MERCHANT_ALBUM_FLOW_PAGE
 }

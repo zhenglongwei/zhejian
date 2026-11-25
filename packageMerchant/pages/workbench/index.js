@@ -522,10 +522,11 @@ Page({
   onRepairPrototype() {
     const featured = this.data.home && this.data.home.featured
     const albumId = featured && featured.albumId
-    const url = albumId
-      ? `/packageMerchant/pages/repair-prototype/overview?albumId=${albumId}`
-      : '/packageMerchant/pages/repair-prototype/overview'
-    wx.navigateTo({ url })
+    if (!albumId) {
+      wx.navigateTo({ url: '/packageMerchant/pages/album/list/index' })
+      return
+    }
+    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/overview?albumId=${albumId}` })
   },
 
   onRetryAlbums() {

@@ -625,7 +625,7 @@ Page({
     }
     if (!this.albumId) return
     wx.navigateTo({
-      url: `/packageMerchant/pages/album/flow/index?albumId=${encodeURIComponent(this.albumId)}`,
+      url: `/packageMerchant/pages/repair-prototype/overview?albumId=${encodeURIComponent(this.albumId)}`,
     })
   },
 

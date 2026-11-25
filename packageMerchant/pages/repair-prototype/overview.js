@@ -159,7 +159,9 @@ Page({
   },
 
   onLoad(options) {
-    this.setData({ albumId: (options && options.albumId) || '' })
+    const albumId = (options && options.albumId) || ''
+    this.setData({ albumId })
+    if (!albumId) wx.showToast({ title: '缺少相册信息', icon: 'none' })
   },
 
   onShow() {

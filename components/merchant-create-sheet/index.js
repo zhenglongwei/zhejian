@@ -198,7 +198,7 @@ Component({
         if (!album || !album.albumId) throw new Error('创建失败')
         this.setData({ form: { ...EMPTY_FORM }, decodedVehicle: null, vehicleHint: '' })
         wx.redirectTo({
-          url: `/packageMerchant/pages/album/flow/index?albumId=${album.albumId}`,
+          url: `/packageMerchant/pages/repair-prototype/overview?albumId=${album.albumId}`,
         })
       } catch (e) {
         wx.showToast({ title: (e && e.message) || '创建失败', icon: 'none' })
