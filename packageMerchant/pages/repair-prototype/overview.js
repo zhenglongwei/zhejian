@@ -195,6 +195,9 @@ Page({
     generatingInspection: false,
     savingInspection: false,
     uploadingInspection: false,
+    avatarText: '',
+    intakePercent: 0,
+    primaryLabel: '',
   },
 
   onLoad(options) {
@@ -246,6 +249,7 @@ Page({
         ...photos.fuelGauge,
       ]
       this.setData(patch)
+      this.syncIntakeMeta()
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
@@ -302,6 +306,27 @@ Page({
     })
   },
 
+  /** 顶部阶段 tab 切换（次级导航；下次 onShow 仍按真实数据重算） */
+  onStageTap(e) {
+    const stage = e.currentTarget.dataset.stage
+    if (!stage || stage === this.data.stage) return
+    this.setData({ stage })
+    this.syncIntakeMeta()
+  },
+
+  /** 底部主按钮：接车→保存并推进；检测→进入项目管理 */
+  onPrimaryTap() {
+    const stage = this.data.stage
+    if (stage === 'intake') {
+      this.onSaveOrder()
+      return
+    }
+    if (stage === 'issue') {
+      this.setData({ stage: 'manage' })
+      this.syncIntakeMeta()
+    }
+  },
+
   onNextStep(e) {
     const action = e.currentTarget.dataset.action
     if (action === 'work') return this.onWork()
@@ -322,6 +347,7 @@ Page({
     const field = e.currentTarget.dataset.field
     if (!field) return
     this.setData({ [`orderForm.${field}`]: e.detail.value, orderDirty: true })
+    this.syncIntakeMeta()
   },
 
   onPickOrderImage(e) {
@@ -385,6 +411,35 @@ Page({
     this.syncPhotoCount()
   },
 
+  /** 计算接车完成度、车辆头像首字与底部主按钮文案 */
+  syncIntakeMeta() {
+    const album = (this.data.d && this.data.d.album) || {}
+    const form = this.data.orderForm || {}
+    const photos = form.photos || {}
+    const checks = [
+      !!String(form.mileage || '').trim(),
+      !!String(form.advisor || '').trim(),
+      !!String(form.eta || '').trim(),
+      !!String(form.ownerRequest || '').trim(),
+      !!(photos.exterior && photos.exterior.length),
+      !!(photos.odometer && photos.odometer.length),
+      !!(photos.fuelGauge && photos.fuelGauge.length),
+    ]
+    const filled = checks.filter(Boolean).length
+    const intakePercent = Math.round((filled / checks.length) * 100)
+    const model = String(album.model || '').trim()
+    const plate = String(album.plate || '').trim()
+    const avatarText = model ? model.slice(0, 2) : plate ? plate.slice(0, 1) : ''
+    const stage = this.data.stage
+    let primaryLabel = ''
+    if (stage === 'intake') {
+      primaryLabel = this.data.savingOrder ? '保存中…' : '保存，下一步'
+    } else if (stage === 'issue') {
+      primaryLabel = '完成检测，进入项目管理'
+    }
+    this.setData({ intakePercent, avatarText, primaryLabel })
+  },
+
   /** 编辑接车时照片增删后同步计数与预览列表，避免等保存才刷新 */
   syncPhotoCount() {
     const photos = (this.data.orderForm && this.data.orderForm.photos) || {}
@@ -394,6 +449,7 @@ Page({
       ...(photos.fuelGauge || []),
     ]
     this.setData({ orderPhotoCount: orderPhotoCount(photos), orderPhotoList: list })
+    this.syncIntakeMeta()
   },
 
   onPreviewOrderPhotos() {
@@ -627,6 +683,7 @@ Page({
       wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
     } finally {
       this.setData({ savingOrder: false })
+      this.syncIntakeMeta()
     }
   },
 })

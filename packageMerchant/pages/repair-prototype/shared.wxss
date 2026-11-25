@@ -1133,3 +1133,580 @@ page {
   font-size: var(--font-caption);
 }
 
+/* ============ 新版商家端流程外壳与组件（对齐 Figma 原型） ============ */
+
+/* 阶段 Tab：接车留证 / 车辆检测 / 项目处理 */
+.mch-stage-tabs {
+  display: flex;
+  gap: 12rpx;
+  padding: var(--space-sm) var(--page-padding-x) 0;
+}
+
+.mch-stage-tab {
+  flex: 1;
+  padding: 20rpx 0;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-card);
+  border: 1rpx solid var(--color-border);
+  color: var(--color-text-secondary);
+  text-align: center;
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+}
+
+.mch-stage-tab.is-on {
+  background: var(--color-primary);
+  color: #fff;
+  border-color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 车辆条 */
+.mch-vehicle-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin: var(--space-sm) var(--page-padding-x) 0;
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-bg-card);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.mch-vehicle-bar::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6rpx;
+  background: linear-gradient(180deg, var(--color-mch-hero-start), var(--color-mch-hero-end));
+}
+
+.mch-vehicle-bar__avatar {
+  flex: none;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: var(--radius-full);
+  background: linear-gradient(135deg, var(--color-mch-hero-mid), var(--color-mch-hero-end));
+  color: #fff;
+  font-size: 28rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mch-vehicle-bar__info {
+  flex: 1;
+  min-width: 0;
+}
+
+.mch-vehicle-bar__plate {
+  display: block;
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-vehicle-bar__meta {
+  display: block;
+  margin-top: 4rpx;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+/* 状态 pill */
+.mch-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6rpx 18rpx;
+  border-radius: var(--radius-full);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: 600;
+}
+
+.mch-pill--blue {
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+}
+
+.mch-pill--green {
+  color: var(--color-mch-green);
+  background: rgba(20, 168, 121, 0.12);
+}
+
+.mch-pill--amber {
+  color: var(--color-warning);
+  background: var(--color-tag-warning-bg, rgba(245, 158, 11, 0.12));
+}
+
+/* 区段标题（置于带横向 padding 的容器内，自身不再加横向缩进） */
+.mch-stage-head {
+  padding: var(--space-md) 0 var(--space-xs);
+}
+
+.mch-kicker {
+  display: block;
+  font-size: var(--font-mch-kicker);
+  line-height: var(--font-mch-kicker-lh);
+  letter-spacing: 2rpx;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.mch-stage-head__title {
+  display: block;
+  margin-top: 4rpx;
+  font-size: var(--font-h2);
+  line-height: var(--font-h2-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-stage-head__desc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  color: var(--color-text-secondary);
+}
+
+/* 通用卡片 */
+.mch-card {
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-lg);
+  background: var(--color-bg-card);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-sizing: border-box;
+}
+
+.mch-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.mch-card__title {
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-card__action {
+  flex: none;
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: 600;
+}
+
+/* 入口网格（AI 识图 / 手动添加） */
+.mch-entry-grid {
+  display: flex;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-sm);
+}
+
+.mch-entry {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg) var(--space-sm);
+  background: var(--color-bg-card);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+
+.mch-entry__icon {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: 44rpx;
+  line-height: 88rpx;
+  text-align: center;
+}
+
+.mch-entry__title {
+  display: block;
+  margin-top: var(--space-sm);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-entry__desc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+/* 接车完成度圆环卡 */
+.mch-intake-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-lg);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, var(--color-mch-hero-start), var(--color-mch-hero-mid) 55%, var(--color-mch-hero-end));
+  color: #fff;
+}
+
+.mch-ring {
+  flex: none;
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 50%;
+  background: conic-gradient(#fff calc(var(--p, 0) * 1%), rgba(255, 255, 255, 0.25) 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mch-ring__inner {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background: var(--color-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.mch-ring__value {
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+}
+
+.mch-ring__label {
+  margin-top: 4rpx;
+  font-size: 18rpx;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.mch-intake-hero__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mch-intake-hero__title {
+  display: block;
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: 600;
+  color: #fff;
+}
+
+.mch-intake-hero__desc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* 信息双列网格 */
+.mch-info-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.mch-info-item {
+  width: calc(50% - var(--space-sm) / 2);
+  box-sizing: border-box;
+}
+
+.mch-info-item__label {
+  display: block;
+  margin-bottom: 8rpx;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+.mch-info-item__input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18rpx 20rpx;
+  background: var(--color-bg-page);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  color: var(--color-text-primary);
+}
+
+/* 表单字段（标签 + 控件） */
+.mch-field {
+  margin-top: var(--space-md);
+}
+
+.mch-field:first-child {
+  margin-top: 0;
+}
+
+.mch-field__label {
+  display: block;
+  margin-bottom: 8rpx;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+.mch-field__label .req {
+  color: var(--color-danger);
+  margin-right: 4rpx;
+}
+
+.mch-field__control {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 20rpx;
+  background: var(--color-bg-page);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  color: var(--color-text-primary);
+}
+
+.mch-textarea {
+  min-height: 140rpx;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* 底部固定操作栏 */
+.mch-action-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-fixed);
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--page-padding-x);
+  padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom));
+  background: var(--color-bg-card);
+  border-top: 1rpx solid var(--color-border);
+}
+
+.mch-action-bar .mch-btn {
+  flex: 1;
+}
+
+.mch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 96rpx;
+  padding: 0 var(--space-lg);
+  border: 0;
+  border-radius: 48rpx;
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: 600;
+  box-sizing: border-box;
+}
+
+.mch-btn::after {
+  border: none;
+}
+
+.mch-btn--primary {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.mch-btn--secondary {
+  background: var(--color-bg-card);
+  color: var(--color-text-primary);
+  border: 1rpx solid var(--color-border-strong);
+}
+
+.mch-btn--block {
+  width: 100%;
+}
+
+.mch-btn[disabled] {
+  opacity: 0.5;
+}
+
+/* 底部操作栏占位，避免内容被遮挡 */
+.mch-action-spacer {
+  height: calc(140rpx + env(safe-area-inset-bottom));
+}
+
+/* 上传区（虚线选择框） */
+.mch-upload-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xl) var(--space-md);
+  border: 2rpx dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-page);
+}
+
+.mch-upload-zone__icon {
+  width: 96rpx;
+  height: 96rpx;
+  line-height: 92rpx;
+  text-align: center;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: 56rpx;
+  font-weight: 300;
+}
+
+.mch-upload-zone__title {
+  display: block;
+  margin-top: var(--space-sm);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-upload-zone__desc {
+  display: block;
+  margin-top: 4rpx;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+/* 次级文字链接行（手动填写 / 常规保养报价） */
+.mch-entry-links {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-lg);
+  margin-top: var(--space-md);
+}
+
+.mch-entry-links__item {
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 批量识图：已选摘要 / 状态 / 文字链接 */
+.mch-batch-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-sm);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+.mch-batch-summary__num {
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.mch-batch-status {
+  display: block;
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-link {
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: 600;
+}
+
+.mch-link.is-muted {
+  color: var(--color-text-tertiary);
+}
+
+/* 批量识图：识别结果项 */
+.mch-batch-item {
+  padding: var(--space-md) 0;
+  border-top: 1rpx solid var(--color-border);
+}
+
+.mch-batch-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.mch-batch-item__main {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+}
+
+.mch-batch-item__main .mch-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.mch-batch-item__thumb {
+  flex: none;
+  width: 144rpx;
+  height: 144rpx;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-page);
+}
+
+.mch-batch-item__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-xs);
+}
+
+.mch-batch-item__del {
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-tertiary);
+}
+
+/* AI 安全提示（不可推断的专业约束，允许保留） */
+.mch-safety-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin: 0 0 var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-primary-light);
+  border-radius: var(--radius-md);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-primary);
+}
+

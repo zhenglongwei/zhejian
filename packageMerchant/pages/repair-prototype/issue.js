@@ -56,6 +56,8 @@ Page({
       },
       dirty: false,
     })
+    const titleMap = { create: '记录检测发现', edit: '编辑问题', view: '维修问题详情' }
+    wx.setNavigationBarTitle({ title: titleMap[mode] || '维修问题详情' })
   },
 
   onShow() {

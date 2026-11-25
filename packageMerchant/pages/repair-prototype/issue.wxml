@@ -1,11 +1,5 @@
 <view class="rp-page" wx:if="{{d || mode !== 'view'}}">
-  <view class="rp-band" wx:if="{{mode === 'create'}}">
-    <text class="rp-band__plate">记录检测发现</text>
-  </view>
-  <view class="rp-band" wx:elif="{{mode === 'edit'}}">
-    <text class="rp-band__plate">编辑问题</text>
-  </view>
-  <view class="rp-band" wx:else>
+  <view class="rp-band" wx:if="{{mode === 'view'}}">
     <text class="rp-band__plate">{{d.title}}</text>
     <text class="rp-band__meta">问题编号 {{d.id}} · 来源：{{d.source}}</text>
     <view class="rp-band__row">
@@ -15,30 +9,29 @@
   </view>
 
   <view class="rp-content">
-    <view class="rp-card" wx:if="{{mode !== 'view'}}">
-      <view class="rp-head">
-        <text class="rp-text rp-strong">{{mode === 'create' ? '填写检测发现' : '编辑问题'}}</text>
+    <view class="mch-stage-head" wx:if="{{mode !== 'view'}}">
+      <text class="mch-kicker">{{mode === 'create' ? 'NEW INSPECTION PROJECT' : 'EDIT PROJECT'}}</text>
+      <text class="mch-stage-head__title">{{mode === 'create' ? '记录检测发现' : '编辑问题'}}</text>
+    </view>
+    <view class="mch-card" wx:if="{{mode !== 'view'}}">
+      <view class="mch-field">
+        <text class="mch-field__label"><text class="req">*</text>项目名称</text>
+        <input class="mch-field__control" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：气门室盖垫渗油" disabled="{{saving || uploading}}" />
       </view>
-      <view class="rp-divider"></view>
-
-      <text class="rp-label">发现的问题</text>
-      <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" disabled="{{saving || uploading}}" />
-
-      <text class="rp-label">检查情况</text>
-      <textarea class="rp-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="如：刹车片剩余 3mm" maxlength="500" disabled="{{saving || uploading}}" />
-
-      <text class="rp-label">现场照片（{{form.evidence.length}}/9）</text>
-      <view class="rp-evidence rp-evidence--grid">
-        <view class="rp-evidence__item" wx:for="{{form.evidence}}" wx:key="*this">
-          <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-          <text class="rp-evidence__del" data-index="{{index}}" bindtap="onRemoveImage">×</text>
+      <view class="mch-field">
+        <text class="mch-field__label"><text class="req">*</text>检测结果</text>
+        <textarea class="mch-field__control mch-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="填写看到的现象、测量结果和判断依据" maxlength="500" disabled="{{saving || uploading}}" />
+      </view>
+      <view class="mch-field">
+        <text class="mch-field__label">现场照片（{{form.evidence.length}}/9）</text>
+        <view class="rp-evidence rp-evidence--grid">
+          <view class="rp-evidence__item" wx:for="{{form.evidence}}" wx:key="*this">
+            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+            <text class="rp-evidence__del" data-index="{{index}}" bindtap="onRemoveImage">×</text>
+          </view>
+          <view class="rp-evidence__add" bindtap="onPickImage" wx:if="{{form.evidence.length < 9}}">＋ 上传图片</view>
         </view>
-        <view class="rp-evidence__add" bindtap="onPickImage" wx:if="{{form.evidence.length < 9}}">+ 上传图片</view>
       </view>
-
-      <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSaveIssue" disabled="{{saving || uploading}}">
-        {{saving ? '保存中…' : (uploading ? '图片上传中…' : (mode === 'create' ? '保存检测发现' : '保存修改'))}}
-      </button>
     </view>
 
     <view class="rp-card" wx:if="{{mode === 'view'}}">
@@ -92,6 +85,12 @@
         <text class="rp-tag rp-tag--{{item.tone}}">{{item.statusLabel}}</text>
       </view>
     </view>
+
+    <view class="mch-action-spacer" wx:if="{{mode !== 'view'}}"></view>
+  </view>
+
+  <view class="mch-action-bar" wx:if="{{mode !== 'view'}}">
+    <button class="mch-btn mch-btn--primary mch-btn--block" bindtap="onSaveIssue" disabled="{{saving || uploading}}">{{saving ? '保存中…' : (uploading ? '图片上传中…' : (mode === 'create' ? '保存检测发现' : '保存修改'))}}</button>
   </view>
 
   <view class="rp-footbar" wx:if="{{mode === 'view' && primaryAction}}">

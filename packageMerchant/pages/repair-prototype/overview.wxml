@@ -73,7 +73,22 @@
 
 
 <view class="rp-page" wx:if="{{d}}">
-  <view class="rp-band">
+  <block wx:if="{{stage === 'intake' || stage === 'issue'}}">
+    <view class="mch-stage-tabs">
+      <view class="mch-stage-tab {{stage === 'intake' ? 'is-on' : ''}}" data-stage="intake" bindtap="onStageTap">接车留证</view>
+      <view class="mch-stage-tab {{stage === 'issue' ? 'is-on' : ''}}" data-stage="issue" bindtap="onStageTap">车辆检测</view>
+      <view class="mch-stage-tab" data-stage="manage" bindtap="onStageTap">项目处理</view>
+    </view>
+    <view class="mch-vehicle-bar">
+      <view class="mch-vehicle-bar__avatar">{{avatarText}}</view>
+      <view class="mch-vehicle-bar__info">
+        <text class="mch-vehicle-bar__plate">{{d.album.plate}}</text>
+        <text class="mch-vehicle-bar__meta">{{d.album.model}} · {{d.album.mileage}} km · {{d.album.albumNo}}</text>
+      </view>
+      <text class="mch-pill mch-pill--blue">{{d.album.status}}</text>
+    </view>
+  </block>
+  <view class="rp-band" wx:else>
     <text class="rp-band__plate">{{d.album.plate}}</text>
     <text class="rp-band__meta">{{d.album.model}} · {{d.album.mileage}}</text>
     <view class="rp-band__row">
@@ -87,50 +102,89 @@
       <text class="rp-summary__text">{{summary}}</text>
     </view>
 
-    <view class="rp-card" wx:if="{{orderEditing}}">
-      <view class="rp-head">
-        <text class="rp-text rp-strong">接车信息</text>
+    <block wx:if="{{stage === 'intake'}}">
+      <view class="mch-stage-head">
+        <text class="mch-kicker">接车留证</text>
+        <text class="mch-stage-head__title">先把进店信息留全</text>
+        <text class="mch-stage-head__desc">信息越完整，后续检测、报价、交车越顺</text>
       </view>
-      <view class="rp-divider"></view>
-      <text class="rp-label">里程（km）</text>
-      <input class="rp-input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
-      <text class="rp-label">服务顾问</text>
-      <input class="rp-input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
-      <text class="rp-label">预计交车</text>
-      <input class="rp-input" value="{{orderForm.eta}}" data-field="eta" bindinput="onOrderInput" placeholder="如 今日 18:30" />
-
-      <text class="rp-label">车主诉求</text>
-      <textarea class="rp-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup}}" />
-
-      <text class="rp-label">环车外观（{{orderForm.photos.exterior.length}}/9）</text>
-      <view class="rp-evidence rp-evidence--grid">
-        <view class="rp-evidence__item" wx:for="{{orderForm.photos.exterior}}" wx:key="*this">
-          <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-          <text class="rp-evidence__del" data-group="exterior" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+      <view class="mch-intake-hero">
+        <view class="mch-ring" style="--p: {{intakePercent}};">
+          <view class="mch-ring__inner">
+            <text class="mch-ring__value">{{intakePercent}}</text>
+            <text class="mch-ring__label">完成度</text>
+          </view>
         </view>
-        <view class="rp-evidence__add" wx:if="{{orderForm.photos.exterior.length < 9}}" data-group="exterior" bindtap="onPickOrderImage">+ 外观照片</view>
-      </view>
-
-      <text class="rp-label">里程表（{{orderForm.photos.odometer.length}}/1）</text>
-      <view class="rp-evidence rp-evidence--grid">
-        <view class="rp-evidence__item" wx:for="{{orderForm.photos.odometer}}" wx:key="*this">
-          <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-          <text class="rp-evidence__del" data-group="odometer" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+        <view class="mch-intake-hero__text">
+          <text class="mch-intake-hero__title">接车信息</text>
+          <text class="mch-intake-hero__desc">补全后可进入车辆检测</text>
         </view>
-        <view class="rp-evidence__add" wx:if="{{!orderForm.photos.odometer.length}}" data-group="odometer" bindtap="onPickOrderImage">+ 里程表</view>
       </view>
+    </block>
 
-      <text class="rp-label">油量表（{{orderForm.photos.fuelGauge.length}}/1）</text>
-      <view class="rp-evidence rp-evidence--grid">
-        <view class="rp-evidence__item" wx:for="{{orderForm.photos.fuelGauge}}" wx:key="*this">
-          <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-          <text class="rp-evidence__del" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+    <view class="mch-card" wx:if="{{orderEditing}}">
+      <view class="mch-card__head">
+        <text class="mch-card__title">本次进店</text>
+      </view>
+      <view class="mch-info-grid">
+        <view class="mch-info-item">
+          <text class="mch-info-item__label">车牌号</text>
+          <view class="mch-info-item__input" style="color: var(--color-text-secondary);">{{d.album.plate}}</view>
         </view>
-        <view class="rp-evidence__add" wx:if="{{!orderForm.photos.fuelGauge.length}}" data-group="fuelGauge" bindtap="onPickOrderImage">+ 油量表</view>
+        <view class="mch-info-item">
+          <text class="mch-info-item__label">进店里程（km）</text>
+          <input class="mch-info-item__input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
+        </view>
+        <view class="mch-info-item">
+          <text class="mch-info-item__label">服务顾问</text>
+          <input class="mch-info-item__input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
+        </view>
+        <view class="mch-info-item">
+          <text class="mch-info-item__label">预计交车</text>
+          <input class="mch-info-item__input" value="{{orderForm.eta}}" data-field="eta" bindinput="onOrderInput" placeholder="如 今日 18:30" />
+        </view>
       </view>
 
-      <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onSaveOrder" disabled="{{savingOrder || uploadingGroup}}">
-        {{savingOrder ? '保存中…' : (stage === 'intake' ? '保存，下一步' : '保存接车信息')}}
+      <view class="mch-field">
+        <text class="mch-field__label">车主诉求</text>
+        <textarea class="mch-field__control mch-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup}}" />
+      </view>
+
+      <view class="mch-field">
+        <text class="mch-field__label">环车外观（{{orderForm.photos.exterior.length}}/9）</text>
+        <view class="rp-evidence rp-evidence--grid">
+          <view class="rp-evidence__item" wx:for="{{orderForm.photos.exterior}}" wx:key="*this">
+            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+            <text class="rp-evidence__del" data-group="exterior" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+          </view>
+          <view class="rp-evidence__add" wx:if="{{orderForm.photos.exterior.length < 9}}" data-group="exterior" bindtap="onPickOrderImage">+ 外观照片</view>
+        </view>
+      </view>
+
+      <view class="mch-field">
+        <text class="mch-field__label">里程表（{{orderForm.photos.odometer.length}}/1）</text>
+        <view class="rp-evidence rp-evidence--grid">
+          <view class="rp-evidence__item" wx:for="{{orderForm.photos.odometer}}" wx:key="*this">
+            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+            <text class="rp-evidence__del" data-group="odometer" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+          </view>
+          <view class="rp-evidence__add" wx:if="{{!orderForm.photos.odometer.length}}" data-group="odometer" bindtap="onPickOrderImage">+ 里程表</view>
+        </view>
+      </view>
+
+      <view class="mch-field">
+        <text class="mch-field__label">油量表（{{orderForm.photos.fuelGauge.length}}/1）</text>
+        <view class="rp-evidence rp-evidence--grid">
+          <view class="rp-evidence__item" wx:for="{{orderForm.photos.fuelGauge}}" wx:key="*this">
+            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+            <text class="rp-evidence__del" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+          </view>
+          <view class="rp-evidence__add" wx:if="{{!orderForm.photos.fuelGauge.length}}" data-group="fuelGauge" bindtap="onPickOrderImage">+ 油量表</view>
+        </view>
+      </view>
+
+      <button class="mch-btn mch-btn--primary mch-btn--block" style="margin-top: 24rpx;" wx:if="{{stage === 'manage'}}" bindtap="onSaveOrder" disabled="{{savingOrder || uploadingGroup}}">
+        {{savingOrder ? '保存中…' : '保存接车信息'}}
       </button>
     </view>
 
@@ -216,21 +270,37 @@
     </block>
 
     <block wx:elif="{{stage === 'issue'}}">
-      <view class="rp-guide">
-        <text class="rp-guide__step">检测</text>
-        <text class="rp-guide__title">记录发现的问题</text>
-        <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" bindtap="onBatchInspect">记录检测发现</button>
-        <view class="rp-row" style="justify-content: center; margin-top: 12rpx;">
-          <text class="rp-link" bindtap="onBareQuote">常规保养报价</text>
+      <view class="mch-stage-head">
+        <text class="mch-kicker">车辆检测</text>
+        <text class="mch-stage-head__title">把每一项异常变成可追踪的项目</text>
+        <text class="mch-stage-head__desc">检测完成后进入项目管理</text>
+      </view>
+      <view class="mch-entry-grid">
+        <view class="mch-entry" bindtap="onBatchInspect">
+          <view class="mch-entry__icon">✦</view>
+          <text class="mch-entry__title">AI 批量识图</text>
+          <text class="mch-entry__desc">一次拍全，自动拆分</text>
+        </view>
+        <view class="mch-entry" bindtap="onRecord">
+          <view class="mch-entry__icon">＋</view>
+          <text class="mch-entry__title">手动添加</text>
+          <text class="mch-entry__desc">逐项填写，保存即生成</text>
         </view>
       </view>
 
       <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
 
-      <view class="rp-card">
+      <view class="mch-card">
         <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
       </view>
     </block>
+
+    <view class="mch-action-spacer" wx:if="{{stage === 'intake' || stage === 'issue'}}"></view>
+  </view>
+
+  <view class="mch-action-bar" wx:if="{{stage === 'intake' || stage === 'issue'}}">
+    <button class="mch-btn mch-btn--secondary" bindtap="onOwner">预览记录</button>
+    <button class="mch-btn mch-btn--primary" bindtap="onPrimaryTap">{{primaryLabel}}</button>
   </view>
 
   <view class="rp-footbar rp-footbar--stack" wx:if="{{stage === 'manage'}}">

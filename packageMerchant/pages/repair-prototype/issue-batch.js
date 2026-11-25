@@ -15,6 +15,7 @@ Page({
     albumId: '',
     phase: 'pick',
     photos: [],
+    picked: [],
     items: [],
     checkedCount: 0,
     saving: false,
@@ -24,17 +25,50 @@ Page({
     this.setData({ albumId: (options && options.albumId) || '' })
   },
 
+  /** 不拍照时直接进单条填写 */
+  onManual() {
+    wx.redirectTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&mode=create`,
+    })
+  },
+
+  /** 无异常保养单，跳过检测直接开报价 */
+  onBareQuote() {
+    wx.redirectTo({
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}`,
+    })
+  },
+
   onPick() {
     if (this.data.phase === 'uploading' || this.data.phase === 'recognizing') return
+    const current = this.data.picked || []
+    const remain = MAX_PHOTOS - current.length
+    if (remain <= 0) {
+      wx.showToast({ title: `最多 ${MAX_PHOTOS} 张`, icon: 'none' })
+      return
+    }
     wx.chooseMedia({
-      count: MAX_PHOTOS,
+      count: remain,
       mediaType: ['image'],
-      success: async (res) => {
+      success: (res) => {
         const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
         if (!paths.length) return
-        await this.runRecognize(paths)
+        const picked = current.concat(paths).slice(0, MAX_PHOTOS)
+        this.setData({ phase: 'picked', picked })
       },
     })
+  },
+
+  /** 选好照片后才触发上传 + 识别，与原型「开始 AI 识别」对应 */
+  onRecognize() {
+    const picked = this.data.picked || []
+    if (!picked.length) return
+    this.runRecognize(picked)
+  },
+
+  /** 清空已选，回到初始选择态 */
+  onResetPick() {
+    this.setData({ phase: 'pick', picked: [] })
   },
 
   /** 上传后同步等待识别结果，店员只需在结果上勾选和微调 */
@@ -55,7 +89,7 @@ Page({
       }))
       this.setData({ phase: 'review', items, checkedCount: items.length })
     } catch (e) {
-      this.setData({ phase: 'pick' })
+      this.setData({ phase: 'pick', picked: [] })
       wx.showToast({ title: (e && e.message) || '识别失败，请重试', icon: 'none' })
     }
   },
