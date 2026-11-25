@@ -1,6 +1,6 @@
 <view class="rp-page" wx:if="{{d || mode !== 'view'}}">
   <view class="rp-band" wx:if="{{mode === 'create'}}">
-    <text class="rp-band__plate">新增问题</text>
+    <text class="rp-band__plate">记录检测发现</text>
   </view>
   <view class="rp-band" wx:elif="{{mode === 'edit'}}">
     <text class="rp-band__plate">编辑问题</text>
@@ -17,11 +17,11 @@
   <view class="rp-content">
     <view class="rp-card" wx:if="{{mode !== 'view'}}">
       <view class="rp-head">
-        <text class="rp-text rp-strong">{{mode === 'create' ? '填写问题' : '编辑问题'}}</text>
+        <text class="rp-text rp-strong">{{mode === 'create' ? '填写检测发现' : '编辑问题'}}</text>
       </view>
       <view class="rp-divider"></view>
 
-      <text class="rp-label">问题名称</text>
+      <text class="rp-label">发现的问题</text>
       <input class="rp-input" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：前刹车片磨损" disabled="{{saving || uploading}}" />
 
       <text class="rp-label">检查情况</text>
@@ -37,7 +37,7 @@
       </view>
 
       <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSaveIssue" disabled="{{saving || uploading}}">
-        {{saving ? '保存中…' : (uploading ? '图片上传中…' : (mode === 'create' ? '创建问题' : '保存修改'))}}
+        {{saving ? '保存中…' : (uploading ? '图片上传中…' : (mode === 'create' ? '保存检测发现' : '保存修改'))}}
       </button>
     </view>
 

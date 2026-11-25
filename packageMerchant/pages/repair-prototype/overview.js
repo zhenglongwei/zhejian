@@ -76,7 +76,7 @@ function computeNextStep(view = {}) {
     }
   }
   if (quotes.some((q) => q.status === 'confirmed')) return null
-  return { title: '继续记录维修问题', action: 'record', label: '+ 继续记录问题' }
+  return { title: '继续检测并记录发现', action: 'record', label: '+ 记录检测发现' }
 }
 
 function deriveStage(order = {}, issueCount = 0) {
