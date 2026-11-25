@@ -1163,6 +1163,7 @@ model RepairOrder {
   reworks         RepairRework[]
   events          RepairEvent[]
   report          RepairReport?
+  aiSuggestions   RepairAiSuggestion[]
 
   @@map("repair_orders")
 }
@@ -1291,6 +1292,7 @@ model RepairRework {
   issueId   String?   @map("issue_id")
   itemNames Json      @default("[]") @map("item_names")
   reason    String    @default("") @db.Text
+  note      String    @default("") @db.Text // 交车报告 AI 起草的返工说明（采纳后写入）
   amount    Int       @default(0)
   status    String    @default("open") // open | done
   doneAt    DateTime? @map("done_at")
@@ -1341,4 +1343,30 @@ model RepairReport {
   repairOrder    RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@map("repair_reports")
+}
+
+/// 维修主线 AI 建议留痕：只建议不决定；只有 action=accept 才写业务表
+model RepairAiSuggestion {
+  id           String    @id
+  orderId      String    @map("order_id")
+  albumId      String    @map("album_id")
+  issueId      String?   @map("issue_id")
+  quoteId      String?   @map("quote_id")
+  workId       String?   @map("work_id")
+  reworkId     String?   @map("rework_id")
+  stage        String    // quote | work | delivery
+  kind         String    // quote_name | quote_missing | quote_split | work_instruction | work_evidence | delivery_*
+  payloadJson  Json      @map("payload_json")
+  status       String    @default("suggested") // suggested | accepted | ignored | stale
+  inputHash    String    @default("") @map("input_hash")
+  model        String    @default("")
+  modelVersion String    @default("") @map("model_version")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  acceptedAt   DateTime? @map("accepted_at")
+  acceptedBy   String    @default("") @map("accepted_by")
+  repairOrder  RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([albumId, stage, createdAt])
+  @@index([orderId, status])
+  @@map("repair_ai_suggestions")
 }

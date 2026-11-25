@@ -1,5 +1,6 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
+const aiHelper = require('./ai-helper')
 
 function emptyLine(issueId) {
   return {
@@ -35,6 +36,9 @@ Page({
       lines: [],
     },
     saving: false,
+    aiLoading: false,
+    aiSuggestions: [],
+    aiReason: '',
   },
 
   onLoad(options) {
@@ -296,5 +300,21 @@ Page({
 
   onWork() {
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/work?albumId=${this.data.albumId}` })
+  },
+
+  onAiCheckQuote() {
+    const detail = this.data.d && this.data.d.detail
+    if (!detail || detail.rawStatus !== 'draft') {
+      wx.showToast({ title: '仅草稿可 AI 检查', icon: 'none' })
+      return
+    }
+    aiHelper.generate(this, this.data.albumId, 'quote', { quoteId: detail.id })
+  },
+
+  onAiPanelTap(e) {
+    const { action, id } = e.currentTarget.dataset
+    if (!id) return
+    if (action === 'accept') aiHelper.accept(this, this.data.albumId, id)
+    else if (action === 'ignore') aiHelper.ignore(this, this.data.albumId, id)
   },
 })

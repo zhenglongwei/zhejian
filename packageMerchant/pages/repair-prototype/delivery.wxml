@@ -1,3 +1,4 @@
+<import src="./ai-panel.wxml" />
 <view class="rp-page" wx:if="{{d}}">
   <view class="rp-band">
     <text class="rp-band__plate">{{d.generated ? '本次服务交车报告' : '交车报告'}}</text>
@@ -39,6 +40,18 @@
         <text class="rp-project__name">本次未处理建议</text>
         <text class="rp-tiny rp-muted">{{d.unprocessed.length}} 项</text>
       </view>
+    </view>
+
+    <view class="rp-card">
+      <text class="rp-text rp-strong">AI 起草（逐段确认）</text>
+      <view class="rp-divider"></view>
+      <view class="rp-row" style="flex-wrap: wrap;">
+        <text class="rp-link" data-kind="delivery_completed" catchtap="onAiDelivery">已完成与验证</text>
+        <text class="rp-link" data-kind="delivery_rework" catchtap="onAiDelivery" style="margin-left: 24rpx;">返工记录</text>
+        <text class="rp-link" data-kind="delivery_unprocessed" catchtap="onAiDelivery" style="margin-left: 24rpx;">未处理建议</text>
+        <text class="rp-link" data-kind="delivery_warranty" catchtap="onAiDelivery" style="margin-left: 24rpx;">质保后续</text>
+      </view>
+      <template is="aiPanel" data="{{aiLoading, aiSuggestions, aiReason}}" />
     </view>
 
     <view class="rp-card">

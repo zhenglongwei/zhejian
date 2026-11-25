@@ -1,0 +1,29 @@
+<!-- 维修主线 AI 建议面板（quote/work/delivery 共用模板） -->
+<!-- 页面需提供 data: aiLoading / aiSuggestions / aiReason，并实现 onAiPanelTap(e) -->
+<template name="aiPanel">
+  <view class="rp-card" wx:if="{{aiLoading || aiReason || (aiSuggestions && aiSuggestions.length)}}">
+    <view class="rp-head rp-head--center">
+      <text class="rp-text rp-strong">AI 建议</text>
+    </view>
+    <view class="rp-divider"></view>
+    <block wx:if="{{aiLoading}}">
+      <text class="rp-tiny rp-muted">AI 正在分析…</text>
+    </block>
+    <block wx:elif="{{aiReason}}">
+      <text class="rp-tiny rp-muted">{{aiReason}}</text>
+    </block>
+    <block wx:else>
+      <view class="rp-ai-item" wx:for="{{aiSuggestions}}" wx:key="id">
+        <view class="rp-row">
+          <text class="rp-tag">{{item.title}}</text>
+          <text class="rp-tiny rp-muted" wx:if="{{item.status === 'accepted'}}">已采纳</text>
+        </view>
+        <text class="rp-tiny" style="white-space: pre-wrap; display: block; margin-top: 8rpx;">{{item.desc}}</text>
+        <view class="rp-row" style="margin-top: 12rpx; justify-content: flex-end;" wx:if="{{item.status !== 'accepted'}}">
+          <text class="rp-link" data-action="ignore" data-id="{{item.id}}" catchtap="onAiPanelTap">忽略</text>
+          <text class="rp-link" data-action="accept" data-id="{{item.id}}" catchtap="onAiPanelTap" style="margin-left: 24rpx;">采纳</text>
+        </view>
+      </view>
+    </block>
+  </view>
+</template>

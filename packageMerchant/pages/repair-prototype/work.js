@@ -1,6 +1,7 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 const { uploadImagesBatch } = require('../../../utils/media-upload')
+const aiHelper = require('./ai-helper')
 
 const MAX_WORK_IMAGES = 6
 
@@ -10,6 +11,9 @@ Page({
     albumId: '',
     workImages: {},
     uploadingId: '',
+    aiLoading: false,
+    aiSuggestions: [],
+    aiReason: '',
   },
 
   onLoad(options) {
@@ -208,5 +212,18 @@ Page({
         }
       },
     })
+  },
+
+  onAiWork(e) {
+    const { id, kind } = e.currentTarget.dataset
+    if (!id || !kind) return
+    aiHelper.generate(this, this.data.albumId, 'work', { workId: id, kind })
+  },
+
+  onAiPanelTap(e) {
+    const { action, id } = e.currentTarget.dataset
+    if (!id) return
+    if (action === 'accept') aiHelper.accept(this, this.data.albumId, id)
+    else if (action === 'ignore') aiHelper.ignore(this, this.data.albumId, id)
   },
 })

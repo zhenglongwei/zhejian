@@ -1,10 +1,14 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
+const aiHelper = require('./ai-helper')
 
 Page({
   data: {
     d: null,
     albumId: '',
+    aiLoading: false,
+    aiSuggestions: [],
+    aiReason: '',
   },
 
   onLoad(options) {
@@ -80,6 +84,19 @@ Page({
     wx.navigateTo({
       url: `/packageMerchant/pages/repair-prototype/owner-progress?albumId=${this.data.albumId}`,
     })
+  },
+
+  onAiDelivery(e) {
+    const kind = e.currentTarget.dataset.kind
+    if (!kind) return
+    aiHelper.generate(this, this.data.albumId, 'delivery', { kind })
+  },
+
+  onAiPanelTap(e) {
+    const { action, id } = e.currentTarget.dataset
+    if (!id) return
+    if (action === 'accept') aiHelper.accept(this, this.data.albumId, id)
+    else if (action === 'ignore') aiHelper.ignore(this, this.data.albumId, id)
   },
 
   onReturn() {

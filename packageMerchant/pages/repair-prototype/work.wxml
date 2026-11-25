@@ -1,3 +1,4 @@
+<import src="./ai-panel.wxml" />
 <view class="rp-page" wx:if="{{d}}">
   <view class="rp-band">
     <text class="rp-band__plate">维修工单 · 项目施工</text>
@@ -39,6 +40,10 @@
 
       <view class="rp-row" style="margin-top: 12rpx;">
         <text class="rp-link" data-id="{{item.issueId}}" bindtap="onIssue">查看问题 ›</text>
+      </view>
+      <view class="rp-row" style="margin-top: 8rpx;">
+        <text class="rp-link" data-id="{{item.id}}" data-kind="work_instruction" catchtap="onAiWork">AI 生成说明</text>
+        <text class="rp-link" data-id="{{item.id}}" data-kind="work_evidence" catchtap="onAiWork" style="margin-left: 24rpx;">AI 查留证</text>
       </view>
 
       <block wx:if="{{item.status === '待施工'}}">
@@ -95,6 +100,10 @@
           </view>
         </view>
 
+        <view class="rp-row" style="margin-top: 12rpx;">
+          <text class="rp-link" data-id="{{child.id}}" data-kind="work_instruction" catchtap="onAiWork">AI 生成说明</text>
+          <text class="rp-link" data-id="{{child.id}}" data-kind="work_evidence" catchtap="onAiWork" style="margin-left: 24rpx;">AI 查留证</text>
+        </view>
         <block wx:if="{{child.status === '待施工'}}">
           <button class="rp-btn rp-btn--block" style="margin-top: 12rpx;" data-id="{{child.id}}" bindtap="onStart">开始施工</button>
         </block>
@@ -136,6 +145,8 @@
       <view class="rp-note">{{d.s1.discovery}}</view>
       <button class="rp-btn rp-btn--soft rp-btn--block" style="margin-top: 16rpx;" bindtap="onS1">处理补充报价 {{d.s1.code}}</button>
     </view>
+
+    <template is="aiPanel" data="{{aiLoading, aiSuggestions, aiReason}}" />
   </view>
 
   <view class="rp-footbar">

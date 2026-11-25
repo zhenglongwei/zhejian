@@ -234,6 +234,21 @@ const config = {
           )
         : envBool('NODE_AI_REVIEW_LLM_ENABLED', false),
   },
+  /**
+   * 维修主线 AI（P0）：报价检查 / 施工说明与留证 / 交车报告起草
+   * 总闸默认关；模型与 key 复用 geoLlm（文本）与 albumVision（视觉），不重复配
+   * 真源：docs/04_维修过程相册/31_维修主线AI能力方案.md
+   */
+  repairAi: {
+    enabled: envBool('REPAIR_AI_ENABLED', false),
+    requirePaid: envBool('REPAIR_AI_REQUIRE_PAID', false),
+    paidPlans: envStr('REPAIR_AI_PAID_PLANS', 'index_99,optimize_299')
+      .split(/[,，\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean),
+    // 单次模型调用上层超时（覆盖 chatCompletion 默认 45s），超时即降级
+    timeoutMs: Number(process.env.REPAIR_AI_TIMEOUT_MS || 20000),
+  },
   geoProbe: {
     enabled: process.env.GEO_PROBE_ENABLED === 'true',
     dryRun: process.env.GEO_PROBE_DRY_RUN === 'true',

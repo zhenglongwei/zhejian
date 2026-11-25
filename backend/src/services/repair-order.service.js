@@ -402,6 +402,7 @@ async function getRepairView(albumId, opts = {}) {
       workId: r.workId,
       issueId: r.issueId,
       reason: r.reason,
+      note: r.note || '',
       itemNames: ensureArray(r.itemNames),
       status: r.status,
       doneAt: r.doneAt,

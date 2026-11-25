@@ -1,3 +1,4 @@
+<import src="./ai-panel.wxml" />
 <view class="rp-page" wx:if="{{d}}">
   <view class="rp-band">
     <text class="rp-band__plate">报价</text>
@@ -98,7 +99,8 @@
 
       <block wx:if="{{d.detail.rawStatus === 'draft'}}">
         <block wx:if="{{d.detail.issueId}}">
-          <view class="rp-actions" style="margin-top: 24rpx;">
+          <text class="rp-link" style="display: block; margin: 16rpx 0;" bindtap="onAiCheckQuote">AI 检查报价（命名 / 漏项 / 拆分）</text>
+          <view class="rp-actions" style="margin-top: 8rpx;">
             <button class="rp-btn rp-btn--ghost" bindtap="onEditDraft">编辑草稿</button>
             <button class="rp-btn" bindtap="onSend">发送给车主</button>
           </view>
@@ -119,6 +121,8 @@
         <text class="rp-link" style="display: block; margin-top: 16rpx;" bindtap="onWork">进入项目施工 ›</text>
       </block>
     </view>
+
+    <template is="aiPanel" data="{{aiLoading, aiSuggestions, aiReason}}" />
   </view>
 
 </view>

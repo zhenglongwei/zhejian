@@ -3,6 +3,7 @@ const { ok } = require('../lib/response')
 const { requireAuth } = require('../middleware/auth')
 const { resolveStoreId } = require('../lib/merchant-request')
 const repair = require('../services/repair-order.service')
+const repairAi = require('../services/repair-ai.service')
 
 const router = express.Router()
 
@@ -256,6 +257,58 @@ router.post(
   async (req, res, next) => {
     try {
       const result = await repair.createFollowUp(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+/* ----------------------------- AI 建议（P0） ----------------------------- */
+
+router.get(
+  '/service-albums/:albumId/repair/ai',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const list = await repairAi.listRepairAi(req.params.albumId, req.query || {})
+      return ok(res, list)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/ai/:stage',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const result = await repairAi.generateRepairAi(
+        req.params.albumId,
+        req.params.stage,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.patch(
+  '/service-albums/:albumId/repair/ai/:suggestionId',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const body = req.body || {}
+      const result = await repairAi.updateRepairAi(
+        req.params.albumId,
+        req.params.suggestionId,
+        body.action,
+        ctx(req),
+      )
       return ok(res, result)
     } catch (e) {
       next(e)

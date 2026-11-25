@@ -3,7 +3,7 @@
  * 后端：/api/v1/merchant/service-albums/:albumId/repair/*
  * 真源：backend/src/routes/merchant-repair.js
  */
-const { get, post, put } = require('./request')
+const { get, post, put, patch } = require('./request')
 
 function base(albumId) {
   return `/merchant/service-albums/${albumId}/repair`
@@ -92,6 +92,35 @@ function createRepairFollowUp(albumId, reason) {
   return post(`${base(albumId)}/follow-up-album`, { reason: reason || '' })
 }
 
+/* ----------------------------- AI 建议（P0） ----------------------------- */
+
+function generateRepairAi(albumId, stage, opts = {}) {
+  return post(`${base(albumId)}/ai/${stage}`, {
+    issueId: opts.issueId,
+    quoteId: opts.quoteId,
+    workId: opts.workId,
+    kind: opts.kind,
+    force: opts.force === true,
+  })
+}
+
+function listRepairAi(albumId, opts = {}) {
+  return get(`${base(albumId)}/ai`, {
+    stage: opts.stage,
+    quoteId: opts.quoteId,
+    workId: opts.workId,
+    kind: opts.kind,
+  })
+}
+
+function acceptRepairAi(albumId, suggestionId) {
+  return patch(`${base(albumId)}/ai/${suggestionId}`, { action: 'accept' })
+}
+
+function ignoreRepairAi(albumId, suggestionId) {
+  return patch(`${base(albumId)}/ai/${suggestionId}`, { action: 'ignore' })
+}
+
 module.exports = {
   fetchRepairView,
   updateRepairOrder,
@@ -111,4 +140,8 @@ module.exports = {
   deliverRepairReport,
   confirmRepairReport,
   createRepairFollowUp,
+  generateRepairAi,
+  listRepairAi,
+  acceptRepairAi,
+  ignoreRepairAi,
 }

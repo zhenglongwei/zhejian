@@ -414,7 +414,7 @@ function workCard(view, w) {
         id: r.id,
         status: r.status,
         priceText: money(r.amount || 0),
-        note: r.reason || '',
+        note: r.note || r.reason || '',
       })),
   }
 }
@@ -567,7 +567,7 @@ function toDelivery(view) {
       id: r.id,
       name: (r.itemNames && r.itemNames[0]) || '返工',
       priceText: money(r.amount || 0),
-      note: r.reason || '',
+      note: r.note || r.reason || '',
     })),
     unprocessed: (d.unprocessed || []).map((u) => {
       const issue = imap[u.issueId]
