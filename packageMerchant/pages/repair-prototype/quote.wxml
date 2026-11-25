@@ -99,7 +99,7 @@
 
       <block wx:if="{{d.detail.rawStatus === 'draft'}}">
         <block wx:if="{{d.detail.issueId}}">
-          <text class="rp-link" style="display: block; margin: 16rpx 0;" bindtap="onAiCheckQuote">AI 检查报价（命名 / 漏项 / 拆分）</text>
+          <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onAiCheckQuote">AI 检查报价（命名 / 漏项 / 拆分）</button>
           <view class="rp-actions" style="margin-top: 8rpx;">
             <button class="rp-btn rp-btn--ghost" bindtap="onEditDraft">编辑草稿</button>
             <button class="rp-btn" bindtap="onSend">发送给车主</button>
@@ -111,6 +111,7 @@
 
       <block wx:elif="{{d.detail.rawStatus === 'issued'}}">
         <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onOwner">代车主确认</button>
+        <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">报价已发出，AI 检查仅支持草稿版本</text>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'cancelled'}}">
@@ -119,6 +120,7 @@
 
       <block wx:else>
         <text class="rp-link" style="display: block; margin-top: 16rpx;" bindtap="onWork">进入项目施工 ›</text>
+        <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">报价已确认，AI 检查仅支持草稿版本</text>
       </block>
     </view>
 
