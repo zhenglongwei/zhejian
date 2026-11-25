@@ -126,11 +126,24 @@ Page({
   onLoad(options) {
     const opts = options || {}
     const mode = opts.mode === 'create' ? 'create' : opts.mode === 'edit' ? 'edit' : 'view'
+    // 从检测清单「转检测发现」带入时预填问题名称与检查情况
+    const decoded = (v) => {
+      if (!v) return ''
+      try {
+        return decodeURIComponent(v)
+      } catch (_) {
+        return String(v)
+      }
+    }
     this.setData({
       albumId: opts.albumId || '',
       issueId: opts.id || '',
       mode,
-      form: { title: '', diagnosis: '', evidence: [] },
+      form: {
+        title: mode === 'create' ? decoded(opts.title) : '',
+        diagnosis: mode === 'create' ? decoded(opts.diagnosis) : '',
+        evidence: [],
+      },
       dirty: false,
     })
   },

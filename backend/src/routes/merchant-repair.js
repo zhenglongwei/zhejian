@@ -4,6 +4,7 @@ const { requireAuth } = require('../middleware/auth')
 const { resolveStoreId } = require('../lib/merchant-request')
 const repair = require('../services/repair-order.service')
 const repairAi = require('../services/repair-ai.service')
+const repairInspection = require('../services/repair-inspection.service')
 
 const router = express.Router()
 
@@ -257,6 +258,24 @@ router.post(
   async (req, res, next) => {
     try {
       const result = await repair.createFollowUp(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+/* ----------------------------- 检测清单（v1） ----------------------------- */
+
+router.get(
+  '/service-albums/:albumId/repair/inspection',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const result = await repairInspection.generateInspection(req.params.albumId, {
+        ...ctx(req),
+        ownerRequest: req.query && req.query.ownerRequest,
+      })
       return ok(res, result)
     } catch (e) {
       next(e)

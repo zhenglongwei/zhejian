@@ -1004,3 +1004,23 @@ page {
   color: var(--color-text-tertiary);
   font-size: var(--font-body);
 }
+
+/* 检测清单 */
+.rp-check {
+  padding: var(--space-sm) 0;
+  border-bottom: 1rpx solid var(--color-album-frame-line);
+}
+
+.rp-check:last-child {
+  border-bottom: none;
+}
+
+.rp-check__label {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+}
+

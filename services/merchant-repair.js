@@ -92,6 +92,14 @@ function createRepairFollowUp(albumId, reason) {
   return post(`${base(albumId)}/follow-up-album`, { reason: reason || '' })
 }
 
+/* ----------------------------- 检测清单（v1） ----------------------------- */
+
+function fetchRepairInspection(albumId, opts = {}) {
+  return get(`${base(albumId)}/inspection`, {
+    ownerRequest: opts.ownerRequest,
+  })
+}
+
 /* ----------------------------- AI 建议（P0） ----------------------------- */
 
 function generateRepairAi(albumId, stage, opts = {}) {
@@ -140,6 +148,7 @@ module.exports = {
   deliverRepairReport,
   confirmRepairReport,
   createRepairFollowUp,
+  fetchRepairInspection,
   generateRepairAi,
   listRepairAi,
   acceptRepairAi,

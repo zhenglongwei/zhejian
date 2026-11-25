@@ -1,8 +1,52 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 const { uploadImagesBatch } = require('../../../utils/media-upload')
+const {
+  REPAIR_INSPECTION_RESULT,
+  REPAIR_INSPECTION_RESULT_LABEL,
+  REPAIR_INSPECTION_RESULT_TONE,
+  REPAIR_INSPECTION_MATCH_LABEL,
+} = require('../../../constants/repair-inspection')
 
 const ORDER_PHOTO_LIMITS = { exterior: 9, odometer: 1, fuelGauge: 1 }
+const INSPECTION_PHOTO_LIMIT = 3
+const INSPECTION_RESULTS = Object.values(REPAIR_INSPECTION_RESULT)
+
+/** 后端返回的清单补上展示字段；非法结构视为无清单 */
+function decorateInspection(raw) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items)) return null
+  const items = raw.items
+    .filter((item) => item && item.key)
+    .map((item) => {
+      const result = INSPECTION_RESULTS.includes(item.result) ? item.result : ''
+      return {
+        key: item.key,
+        label: item.label || '',
+        hint: item.hint || '',
+        categoryKey: item.categoryKey || '',
+        note: item.note || '',
+        photos: Array.isArray(item.photos) ? item.photos.filter(Boolean) : [],
+        result,
+        resultLabel: REPAIR_INSPECTION_RESULT_LABEL[result] || '',
+        tone: REPAIR_INSPECTION_RESULT_TONE[result] || 'gray',
+      }
+    })
+  if (!items.length) return null
+  return {
+    categoryKeys: Array.isArray(raw.categoryKeys) ? raw.categoryKeys : [],
+    categories: Array.isArray(raw.categories) ? raw.categories : [],
+    matchedBy: raw.matchedBy || '',
+    matchedByLabel: REPAIR_INSPECTION_MATCH_LABEL[raw.matchedBy] || '',
+    sourceText: raw.sourceText || '',
+    generatedAt: raw.generatedAt || '',
+    categoryText: (Array.isArray(raw.categories) ? raw.categories : [])
+      .map((c) => (c && c.label) || '')
+      .filter(Boolean)
+      .join(' / '),
+    items,
+  }
+}
+
 
 function normalizeOrderForm(order = {}) {
   const initialState =
@@ -107,6 +151,11 @@ Page({
     nextStep: null,
     financeVisible: false,
     intakeLocked: false,
+    inspection: null,
+    inspectionDirty: false,
+    generatingInspection: false,
+    savingInspection: false,
+    uploadingInspection: false,
   },
 
   onLoad(options) {
@@ -145,6 +194,9 @@ Page({
         if (!this.data.initialized || options.forceOrder) {
           patch.orderEditing = options.forceOrder ? false : stage === 'intake'
         }
+      }
+      if (!this.data.inspectionDirty && !this.data.savingInspection && !this.data.uploadingInspection) {
+        patch.inspection = decorateInspection(((view.order || {}).initialState || {}).inspection)
       }
       const photos = (patch.orderForm || this.data.orderForm).photos
       patch.orderPhotoList = [
@@ -294,6 +346,159 @@ Page({
     const urls = this.data.orderPhotoList || []
     if (!urls.length) return
     wx.previewImage({ current: urls[0], urls })
+  },
+
+  /* ----------------------------- 检测清单 ----------------------------- */
+
+  /** 只写 initialState.inspection，不动接车字段，避免覆盖未保存的接车编辑 */
+  async persistInspection(inspection) {
+    const base = (this.data.orderForm && this.data.orderForm.initialState) || {}
+    const nextState = { ...base, inspection }
+    await api.updateRepairOrder(this.data.albumId, { initialState: nextState })
+    this.setData({ 'orderForm.initialState': nextState })
+  },
+
+  async onGenerateInspection() {
+    if (this.data.generatingInspection) return
+    this.setData({ generatingInspection: true })
+    wx.showLoading({ title: '生成清单中', mask: true })
+    try {
+      const res = await api.fetchRepairInspection(this.data.albumId, {
+        ownerRequest: this.data.orderForm.ownerRequest,
+      })
+      const inspection = decorateInspection(res)
+      if (!inspection) throw new Error('未能生成检测清单')
+      this.setData({ inspection, inspectionDirty: true })
+      wx.showLoading({ title: '保存中', mask: true })
+      try {
+        await this.persistInspection(inspection)
+        this.setData({ inspectionDirty: false })
+      } catch (_) {
+        // 自动保存失败不阻断使用，店员可手动保存
+      }
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '生成失败', icon: 'none' })
+    } finally {
+      wx.hideLoading()
+      this.setData({ generatingInspection: false })
+    }
+  },
+
+  onRegenerateInspection() {
+    if (this.data.generatingInspection) return
+    this.setData({ inspection: null, inspectionDirty: false })
+    this.onGenerateInspection()
+  },
+
+  onInspectionResult(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const result = e.currentTarget.dataset.result
+    if (!INSPECTION_RESULTS.includes(result)) return
+    const item = this.data.inspection && this.data.inspection.items[index]
+    if (!item) return
+    this.setData({
+      [`inspection.items[${index}].result`]: result,
+      [`inspection.items[${index}].resultLabel`]: REPAIR_INSPECTION_RESULT_LABEL[result] || '',
+      [`inspection.items[${index}].tone`]: REPAIR_INSPECTION_RESULT_TONE[result] || 'gray',
+      inspectionDirty: true,
+    })
+  },
+
+  onInspectionNote(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    if (!this.data.inspection || !this.data.inspection.items[index]) return
+    this.setData({
+      [`inspection.items[${index}].note`]: e.detail.value,
+      inspectionDirty: true,
+    })
+  },
+
+  onPickInspectionPhoto(e) {
+    if (this.data.uploadingInspection || this.data.savingInspection) return
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.inspection && this.data.inspection.items[index]
+    if (!item) return
+    const current = item.photos || []
+    const remain = INSPECTION_PHOTO_LIMIT - current.length
+    if (remain <= 0) {
+      wx.showToast({ title: `每项最多 ${INSPECTION_PHOTO_LIMIT} 张`, icon: 'none' })
+      return
+    }
+    this.setData({ uploadingInspection: true })
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
+        if (!paths.length) {
+          this.setData({ uploadingInspection: false })
+          return
+        }
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const urls = uploaded.filter(Boolean).map((it) => it.url)
+          if (!urls.length) throw new Error('上传失败')
+          const latest = (this.data.inspection.items[index] || {}).photos || []
+          this.setData({
+            [`inspection.items[${index}].photos`]: latest.concat(urls).slice(0, INSPECTION_PHOTO_LIMIT),
+            inspectionDirty: true,
+          })
+        } catch (err) {
+          wx.showToast({ title: (err && err.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ uploadingInspection: false })
+        }
+      },
+      fail: () => {
+        this.setData({ uploadingInspection: false })
+      },
+    })
+  },
+
+  onRemoveInspectionPhoto(e) {
+    if (this.data.uploadingInspection || this.data.savingInspection) return
+    const index = Number(e.currentTarget.dataset.index)
+    const photoIndex = Number(e.currentTarget.dataset.photoIndex)
+    const item = this.data.inspection && this.data.inspection.items[index]
+    if (!item || !Array.isArray(item.photos)) return
+    if (Number.isNaN(photoIndex) || photoIndex < 0 || photoIndex >= item.photos.length) return
+    const list = item.photos.slice()
+    list.splice(photoIndex, 1)
+    this.setData({ [`inspection.items[${index}].photos`]: list, inspectionDirty: true })
+  },
+
+  async onSaveInspection() {
+    if (!this.data.inspection || this.data.savingInspection) return
+    if (this.data.uploadingInspection) {
+      wx.showToast({ title: '请等待图片上传完成', icon: 'none' })
+      return
+    }
+    this.setData({ savingInspection: true })
+    try {
+      await this.persistInspection(this.data.inspection)
+      this.setData({ inspectionDirty: false })
+      wx.showToast({ title: '已保存检测清单', icon: 'none' })
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
+    } finally {
+      this.setData({ savingInspection: false })
+    }
+  },
+
+  /** 异常项转检测发现：预填问题名称与检查情况，复用现有的记录问题流程 */
+  onInspectionToIssue(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.inspection && this.data.inspection.items[index]
+    if (!item) return
+    const title = item.label || ''
+    const diagnosis = [item.hint, item.note].filter(Boolean).join('；')
+    wx.navigateTo({
+      url:
+        `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&mode=create` +
+        `&title=${encodeURIComponent(title)}&diagnosis=${encodeURIComponent(diagnosis)}`,
+    })
   },
 
   async onSaveOrder() {
