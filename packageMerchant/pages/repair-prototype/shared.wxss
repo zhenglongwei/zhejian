@@ -684,6 +684,21 @@ page {
   flex: 1;
 }
 
+.rp-footbar--stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.rp-footbar--stack .rp-btn {
+  flex: 0 0 auto;
+}
+.rp-footbar__row {
+  display: flex;
+  gap: var(--space-sm);
+}
+.rp-footbar__row .rp-btn {
+  flex: 1;
+}
+
 .rp-empty {
   padding: var(--space-xl) var(--space-md);
   text-align: center;

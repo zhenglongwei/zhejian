@@ -5,116 +5,25 @@ const { uploadImagesBatch } = require('../../../utils/media-upload')
 
 const MAX_EVIDENCE = 9
 
-/** 处理链按后端真实数据推导，不预设尚未发生的状态 */
-function buildSteps(detail) {
-  const evidence = detail.evidence || []
-  const works = detail.works || []
+/** 单问题当前最该做的一步：按真实数据推导，不画线性进度 */
+function computeIssueAction(detail) {
   const projects = detail.projects || []
-  const hasDiagnosis = !!(detail.diagnosis || '').trim()
-  const plan = (detail.plan || '').trim()
-  const checkDesc = [detail.diagnosis, plan ? `方案：${plan}` : '']
-    .filter((x) => (x || '').trim())
-    .join('；')
-  const hasCheck = hasDiagnosis || !!plan || evidence.length > 0
-
-  const agreedProjects = projects.filter((p) => p.decision === 'agree').length
-  const activeWorks = works.filter((w) => w.status === 'working' || w.status === 'pending')
+  const works = detail.works || []
+  if (!projects.length) return { label: '去报价', action: 'quote' }
+  const confirmed = projects.some((p) => p.quoteStatus === 'confirmed')
+  if (!confirmed) return { label: '去报价', action: 'quote' }
+  if (!works.length) return { label: '进入施工', action: 'work' }
+  const activeWorks = works.filter((w) => ['pending', 'working', 'rework'].includes(w.status))
+  if (activeWorks.length) return { label: '推进施工', action: 'work' }
   const doneWorks = works.filter((w) => w.status === 'done')
-
-  let quoteStep
-  const allConfirmed =
-    projects.length > 0 && projects.every((p) => p.quoteStatus === 'confirmed')
-  if (!projects.length) {
-    quoteStep = { status: '待形成报价', tone: 'gray', desc: '只记录了问题，尚未形成报价项目' }
-  } else if (!allConfirmed) {
-    quoteStep = {
-      status: '待确认',
-      tone: 'orange',
-      desc: `${projects.length} 个项目待车主确认报价`,
-    }
-  } else if (agreedProjects) {
-    quoteStep = { status: '已确认', tone: 'green', desc: `${agreedProjects} 个项目已同意` }
-  } else {
-    quoteStep = { status: '已确认', tone: 'gray', desc: '车主已确认报价，无施工项目' }
-  }
-
-  let workStep
-  if (!works.length) {
-    workStep = { status: '未开始', tone: 'gray', desc: '报价确认后生成施工项' }
-  } else if (activeWorks.length) {
-    workStep = { status: '施工中', tone: 'blue', desc: `${activeWorks.length} 个施工项进行中` }
-  } else if (doneWorks.length === works.length) {
-    workStep = { status: '已完成', tone: 'green', desc: `${doneWorks.length} 个施工项已完工` }
-  } else {
-    workStep = { status: '已暂停', tone: 'gray', desc: '施工项已暂缓或拒绝' }
-  }
-
-  let verifyStep
-  if (works.length && doneWorks.length === works.length) {
-    verifyStep = { status: '已完成', tone: 'green', desc: '全部施工项已完工，可生成交车报告' }
-  } else {
-    verifyStep = { status: '待施工完成', tone: 'gray', desc: '施工完成后记录完工留证图' }
-  }
-
-  const steps = [
-    {
-      no: 1,
-      title: '发现的问题',
-      status: detail.title ? '已记录' : '待填写',
-      tone: detail.title ? 'green' : 'orange',
-      desc: detail.title || '点击补充问题名称',
-      editable: true,
-      done: !!detail.title,
-    },
-    {
-      no: 2,
-      title: '检查情况',
-      status: hasCheck ? '已记录' : '待补充',
-      tone: hasCheck ? 'green' : 'orange',
-      desc: checkDesc || '点击补充检查情况与照片',
-      evidence,
-      editable: true,
-      done: hasCheck,
-    },
-    {
-      no: 3,
-      title: '报价确认',
-      ...quoteStep,
-      done: allConfirmed,
-    },
-    {
-      no: 4,
-      title: '施工',
-      ...workStep,
-      evidence: works.reduce(
-        (list, w) => list.concat((w.images || []).map((url) => ({ url }))),
-        [],
-      ),
-      done: works.length > 0 && doneWorks.length === works.length,
-    },
-    {
-      no: 5,
-      title: '完工验证',
-      ...verifyStep,
-      done: works.length > 0 && doneWorks.length === works.length,
-    },
-  ]
-
-  let marked = false
-  return steps.map((step) => {
-    if (step.done) return { ...step, marker: 'done' }
-    if (!marked) {
-      marked = true
-      return { ...step, marker: 'current' }
-    }
-    return { ...step, marker: '' }
-  })
+  if (works.length && doneWorks.length === works.length) return { label: '完工验证', action: 'work' }
+  return null
 }
 
 Page({
   data: {
     d: null,
-    steps: [],
+    primaryAction: null,
     issueId: '',
     albumId: '',
     mode: 'view',
@@ -161,11 +70,11 @@ Page({
       const view = await api.fetchRepairView(this.data.albumId)
       const detail = adapter.toIssueDetail(view, this.data.issueId)
       if (!detail) {
-        this.setData({ d: null, steps: [] })
+        this.setData({ d: null, primaryAction: null })
       } else {
         this.setData({
           d: detail,
-          steps: buildSteps(detail),
+          primaryAction: computeIssueAction(detail),
           form: {
             title: detail.title,
             diagnosis: detail.diagnosis || '',
@@ -301,11 +210,16 @@ Page({
     }
   },
 
-  onChainTap(e) {
-    if (!e.currentTarget.dataset.editable) return
+  onEdit() {
     wx.navigateTo({
       url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${this.data.issueId}&mode=edit`,
     })
+  },
+
+  onPrimaryAction(e) {
+    const action = e.currentTarget.dataset.action
+    if (action === 'work') return this.onWork()
+    this.onQuote()
   },
 
   onQuote() {

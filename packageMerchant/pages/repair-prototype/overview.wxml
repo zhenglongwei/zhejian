@@ -168,7 +168,6 @@
 
         <view class="rp-row" style="margin-bottom: 16rpx;">
           <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
-          <text class="rp-link" bindtap="onRecord">+ 记录新发现</text>
         </view>
 
         <view
@@ -234,8 +233,11 @@
     </block>
   </view>
 
-  <view class="rp-footbar" wx:if="{{stage === 'manage'}}">
-    <button class="rp-btn rp-btn--ghost" bindtap="onOwner">代车主确认</button>
-    <button class="rp-btn rp-btn--ghost" bindtap="onDelivery">交车报告</button>
+  <view class="rp-footbar rp-footbar--stack" wx:if="{{stage === 'manage'}}">
+    <button class="rp-btn rp-btn--block" bindtap="onRecord">+ 记录新发现</button>
+    <view class="rp-footbar__row">
+      <button class="rp-btn rp-btn--ghost" bindtap="onOwner">代车主确认</button>
+      <button class="rp-btn rp-btn--ghost" bindtap="onDelivery">交车报告</button>
+    </view>
   </view>
 </view>

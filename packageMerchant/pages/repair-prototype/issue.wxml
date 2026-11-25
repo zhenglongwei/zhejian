@@ -42,57 +42,60 @@
     </view>
 
     <view class="rp-card" wx:if="{{mode === 'view'}}">
-      <view class="rp-head rp-head--center">
-        <text class="rp-text rp-strong">问题处理链</text>
-        <text class="rp-link" bindtap="onQuote">去报价 ›</text>
+      <view class="rp-head">
+        <text class="rp-text rp-strong">检测信息</text>
+        <text class="rp-link" bindtap="onEdit">编辑</text>
       </view>
       <view class="rp-divider"></view>
-      <view class="rp-chain">
-        <view class="rp-step rp-step--{{item.marker}}" wx:for="{{steps}}" wx:key="no">
-          <view class="rp-step__no">{{item.no}}</view>
-          <view class="rp-step__body" data-editable="{{item.editable}}" bindtap="onChainTap">
-            <view class="rp-step__title">
-              <text>{{item.title}}</text>
-              <view>
-                <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
-                <text class="rp-link" wx:if="{{item.editable}}" style="margin-left: 12rpx;">编辑</text>
-              </view>
-            </view>
-            <text class="rp-step__desc">{{item.desc}}</text>
-            <view wx:if="{{item.evidence.length}}" class="rp-evidence rp-evidence--grid">
-              <view class="rp-evidence__item" wx:for="{{item.evidence}}" wx:for-item="pic" wx:key="url">
-                <image class="rp-evidence__img" src="{{pic.url}}" mode="aspectFill" />
-              </view>
-            </view>
+      <text class="rp-label">问题名称</text>
+      <text class="rp-text">{{d.title}}</text>
+      <block wx:if="{{d.diagnosis}}">
+        <text class="rp-label">检查情况</text>
+        <text class="rp-text">{{d.diagnosis}}</text>
+      </block>
+      <block wx:if="{{d.evidence.length}}">
+        <text class="rp-label">现场照片</text>
+        <view class="rp-evidence rp-evidence--grid">
+          <view class="rp-evidence__item" wx:for="{{d.evidence}}" wx:key="url">
+            <image class="rp-evidence__img" src="{{item.url}}" mode="aspectFill" />
           </view>
         </view>
-      </view>
+      </block>
     </view>
 
     <view class="rp-card" wx:if="{{mode === 'view'}}">
-      <view class="rp-head rp-head--center">
-        <text class="rp-text rp-strong">问题内事件</text>
-        <text class="rp-link" bindtap="onWork">进入施工 ›</text>
+      <view class="rp-head">
+        <text class="rp-text rp-strong">报价</text>
+        <text class="rp-link" bindtap="onQuote" wx:if="{{d.projects.length}}">查看</text>
       </view>
       <view class="rp-divider"></view>
-      <view class="rp-timeline">
-        <view class="rp-timeline__item" wx:for="{{d.events}}" wx:key="time">
-          <text class="rp-timeline__time">{{item.time}} · {{item.title}}</text>
-          <text class="rp-timeline__title">{{item.text}}</text>
-          <text class="rp-timeline__desc" wx:if="{{item.meta}}">{{item.meta}}</text>
+      <block wx:if="{{d.projects.length}}">
+        <view class="rp-project" wx:for="{{d.projects}}" wx:key="id">
+          <view class="rp-dot rp-dot--{{item.tone}}"></view>
+          <text class="rp-project__name">{{item.name}}</text>
+          <text class="rp-project__price">{{item.priceText}}</text>
+          <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
         </view>
-      </view>
+      </block>
+      <view wx:else class="rp-note">还没有报价</view>
     </view>
 
-    <view class="rp-card" wx:if="{{mode === 'view'}}">
-      <text class="rp-tiny rp-muted">关联项目：</text>
-      <view class="rp-project" wx:for="{{d.projects}}" wx:key="id" style="border-bottom: 0;">
+    <view class="rp-card" wx:if="{{mode === 'view' && d.works.length}}">
+      <view class="rp-head">
+        <text class="rp-text rp-strong">施工</text>
+        <text class="rp-link" bindtap="onWork">查看</text>
+      </view>
+      <view class="rp-divider"></view>
+      <view class="rp-project" wx:for="{{d.works}}" wx:key="id">
         <view class="rp-dot rp-dot--{{item.tone}}"></view>
         <text class="rp-project__name">{{item.name}}</text>
-        <text class="rp-project__price">{{item.priceText}}</text>
-        <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
+        <text class="rp-tag rp-tag--{{item.tone}}">{{item.statusLabel}}</text>
       </view>
     </view>
+  </view>
+
+  <view class="rp-footbar" wx:if="{{mode === 'view' && primaryAction}}">
+    <button class="rp-btn rp-btn--block" data-action="{{primaryAction.action}}" bindtap="onPrimaryAction">{{primaryAction.label}}</button>
   </view>
 </view>
 <view class="rp-page" wx:else>
