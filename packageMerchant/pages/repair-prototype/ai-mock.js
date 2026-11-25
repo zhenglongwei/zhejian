@@ -6,50 +6,6 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-const ISSUE_RULES = [
-  {
-    test: /刹车|制动/,
-    title: '前刹车片磨损',
-    diagnosis: '拆检左前轮，刹车片剩余约 2mm，已接近磨损极限；刹车盘有轻微沟槽，建议一并处理。',
-  },
-  {
-    test: /异响|响|噪音/,
-    title: '行驶异响',
-    diagnosis: '路试复现异响，声源集中在底盘左前区域；举升检查发现悬挂衬套老化开裂。',
-  },
-  {
-    test: /空调|不冷|制冷/,
-    title: '空调制冷不足',
-    diagnosis: '出风口温度 12℃，制冷剂压力偏低，系统存在轻微泄漏，建议先检漏再定量加注。',
-  },
-  {
-    test: /轮胎|胎/,
-    title: '轮胎磨损',
-    diagnosis: '左前轮胎纹深度约 2.1mm，低于建议更换值，胎侧无鼓包，建议成对更换。',
-  },
-  {
-    test: /电瓶|电池|打不着|启动/,
-    title: '电瓶启动能力不足',
-    diagnosis: '静态电压 11.9V，启动瞬间跌至 8.2V，冷启动电流不足，建议更换蓄电池。',
-  },
-  {
-    test: /机油|保养/,
-    title: '常规保养到期',
-    diagnosis: '距上次保养已行驶 8,200km，机油及机滤到更换周期，空气滤芯积尘明显。',
-  },
-]
-
-const ISSUE_FALLBACK = {
-  title: '车辆检查异常',
-  diagnosis: '按车主描述完成路试与举升检查，相关部件存在异常，建议进一步拆检确认。',
-}
-
-async function parseIssue(text) {
-  await wait(700)
-  const hit = ISSUE_RULES.find((rule) => rule.test.test(text || ''))
-  return hit ? { title: hit.title, diagnosis: hit.diagnosis } : ISSUE_FALLBACK
-}
-
 async function visionIssue() {
   await wait(1000)
   return {
@@ -93,4 +49,22 @@ async function parseQuote(text) {
   return (hits.length ? hits : [{ line: LINE_FALLBACK }]).map((rule) => ({ ...rule.line }))
 }
 
-module.exports = { parseIssue, visionIssue, parseQuote }
+const VISION_ITEMS = [
+  { title: '前刹车片磨损', diagnosis: '照片识别：左前刹车片摩擦材料剩余约 2mm，边缘出现台阶，建议拆检确认剩余厚度。' },
+  { title: '刹车盘轻微沟槽', diagnosis: '照片识别：前刹车盘表面有环状沟槽，磨损较轻，建议测量盘厚后决定车削或更换。' },
+  { title: '空气滤芯积尘', diagnosis: '照片识别：空气滤芯滤纸发黑积尘，建议本次保养一并更换。' },
+  { title: '轮胎磨损接近极限', diagnosis: '照片识别：左前轮胎纹深度约 2.1mm，胎面磨损均匀，建议成对更换。' },
+  { title: '减震器渗油', diagnosis: '照片识别：右后减震器筒身有油迹，疑似渗油，建议清洁后复查确认。' },
+  { title: '蓄电池桩头氧化', diagnosis: '照片识别：电瓶正极桩头有白色氧化物，建议清理并涂防护脂。' },
+]
+
+async function visionBatch(urls) {
+  await wait(2400)
+  const list = Array.isArray(urls) ? urls.filter(Boolean) : []
+  return list.map((url, index) => ({
+    ...VISION_ITEMS[index % VISION_ITEMS.length],
+    photo: url,
+  }))
+}
+
+module.exports = { visionIssue, parseQuote, visionBatch }

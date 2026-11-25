@@ -1,0 +1,57 @@
+<view class="rp-page">
+  <view class="rp-band">
+    <text class="rp-band__plate">批量识图 · 检测发现</text>
+    <text class="rp-band__meta">上传检测照片，AI 按部位分项生成发现</text>
+  </view>
+
+  <view class="rp-content">
+    <view class="rp-card" wx:if="{{phase === 'pick'}}">
+      <text class="rp-text rp-strong">选择检测照片</text>
+      <view class="rp-divider"></view>
+      <text class="rp-tiny rp-muted">一次最多 9 张。AI 会按部位拆分并写出检查情况，识别约需 30 秒。</text>
+      <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onPick">选择照片并识别</button>
+      <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">也可以返回上一页，手动逐条记录。</text>
+    </view>
+
+    <view class="rp-card" wx:elif="{{phase === 'uploading' || phase === 'recognizing'}}">
+      <text class="rp-text rp-strong">{{phase === 'uploading' ? '正在上传照片…' : 'AI 正在识别…'}}</text>
+      <view class="rp-divider"></view>
+      <text class="rp-tiny rp-muted">
+        已上传 {{photos.length}} 张{{phase === 'recognizing' ? '，约需 30 秒，请稍候' : ''}}
+      </text>
+      <view class="rp-evidence rp-evidence--grid" style="margin-top: 16rpx;">
+        <view class="rp-evidence__item" wx:for="{{photos}}" wx:key="*this">
+          <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+        </view>
+      </view>
+    </view>
+
+    <block wx:elif="{{phase === 'review'}}">
+      <view class="rp-row" style="margin-bottom: 12rpx;">
+        <text class="rp-text rp-strong">识别出 {{items.length}} 项</text>
+        <text class="rp-link" bindtap="onAddManual">+ 手动补一项</text>
+      </view>
+      <text class="rp-tiny rp-muted" style="display: block; margin-bottom: 16rpx;">逐条核对，可改后保存；不需要的点「不保存」。</text>
+
+      <view class="rp-card">
+        <view class="rp-batch__item" wx:for="{{items}}" wx:key="key">
+          <view class="rp-row" style="justify-content: space-between; align-items: flex-start; gap: 16rpx;">
+            <view class="rp-check__main">
+              <input class="rp-input" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onItemInput" placeholder="发现的问题" disabled="{{saving}}" />
+              <textarea class="rp-textarea" value="{{item.diagnosis}}" data-index="{{index}}" data-field="diagnosis" bindinput="onItemInput" placeholder="检查情况" maxlength="200" disabled="{{saving}}" />
+            </view>
+            <image class="rp-batch__thumb" src="{{item.photo}}" mode="aspectFill" wx:if="{{item.photo}}" />
+          </view>
+          <view class="rp-row" style="justify-content: space-between; margin-top: 8rpx;">
+            <text class="rp-link {{item.checked ? '' : 'rp-muted'}}" data-index="{{index}}" bindtap="onToggleItem">{{item.checked ? '✓ 保存此项' : '不保存'}}</text>
+            <text class="rp-tiny rp-muted" data-index="{{index}}" bindtap="onRemoveItem">删除</text>
+          </view>
+        </view>
+      </view>
+
+      <button class="rp-btn rp-btn--block" style="margin-top: 20rpx;" bindtap="onSave" disabled="{{saving}}">
+        {{saving ? '保存中…' : '保存 ' + checkedCount + ' 项检测发现'}}
+      </button>
+    </block>
+  </view>
+</view>

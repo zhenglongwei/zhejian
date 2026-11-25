@@ -119,9 +119,6 @@ Page({
     albumId: '',
     mode: 'view',
     form: { title: '', diagnosis: '', evidence: [] },
-    aiText: '',
-    aiLoading: false,
-    aiFilled: false,
     dirty: false,
     saving: false,
     uploading: false,
@@ -149,9 +146,6 @@ Page({
         evidence: [],
       },
       dirty: false,
-      aiText: '',
-      aiLoading: false,
-      aiFilled: false,
     })
   },
 
@@ -191,43 +185,6 @@ Page({
     const field = e.currentTarget.dataset.field
     if (!field) return
     this.setData({ [`form.${field}`]: e.detail.value, dirty: true })
-  },
-
-  onAiInput(e) {
-    this.setData({ aiText: e.detail.value })
-  },
-
-  /** 交互预览：本地模拟 AI 把一句话整理成问题名与检查情况，接入后端后替换为真实接口 */
-  async onAiFill() {
-    const text = (this.data.aiText || '').trim()
-    if (!text) {
-      wx.showToast({ title: '先用一句话描述发现', icon: 'none' })
-      return
-    }
-    if (this.data.aiLoading) return
-    this.setData({ aiLoading: true })
-    try {
-      const guess = await aiMock.parseIssue(text)
-      this.setData({
-        'form.title': guess.title,
-        'form.diagnosis': guess.diagnosis,
-        aiLoading: false,
-        aiFilled: true,
-        dirty: true,
-      })
-    } catch (e) {
-      this.setData({ aiLoading: false })
-      wx.showToast({ title: 'AI 生成失败，请手动填写', icon: 'none' })
-    }
-  },
-
-  onAiReset() {
-    this.setData({
-      'form.title': '',
-      'form.diagnosis': '',
-      aiFilled: false,
-      dirty: true,
-    })
   },
 
   async onPickImage() {
@@ -274,7 +231,6 @@ Page({
             this.setData({
               'form.title': guess.title,
               'form.diagnosis': guess.diagnosis,
-              aiFilled: true,
               dirty: true,
             })
             wx.showToast({ title: 'AI 已按照片预填，可修改', icon: 'none' })
