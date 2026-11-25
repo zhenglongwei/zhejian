@@ -6,14 +6,14 @@
 const { config } = require('../config')
 const { chatCompletion } = require('../lib/dashscope-chat')
 const repairService = require('./repair-order.service')
-const repairAiService = require('./repair-ai.service')
 const rules = require('../utils/repair-inspection-rules')
 const { REPAIR_INSPECTION_MATCH } = require('../../../constants/repair-inspection')
 
-async function classifyByAi(text, extra = {}, opts = {}) {
+async function classifyByAi(text, extra = {}) {
   try {
-    const capability = await repairAiService.resolveCapabilityForMerchant(opts.merchantId)
-    if (!capability.enabled || !capability.entitled || !capability.llmEnabled) return []
+    // 属于系统自动归类，非店员主动发起：不按门店账号类型/套餐限制，
+    // 只受全局 AI 总闸与模型配置约束；不满足即静默回落通用检查。
+    if (!config.repairAi || config.repairAi.enabled !== true) return []
     const engine = config.geoLlm || {}
     if (!engine.apiKey || !engine.apiUrl) return []
     const result = await chatCompletion({
@@ -53,11 +53,10 @@ async function generateInspection(albumId, opts = {}) {
   const byKeyword = rules.classifyByKeyword(text, generatedAt)
   if (byKeyword) return byKeyword
 
-  const keys = await classifyByAi(
-    text,
-    { modelLine: (view.album || {}).modelLine || '', mileage: order.mileage || '' },
-    opts,
-  )
+  const keys = await classifyByAi(text, {
+    modelLine: (view.album || {}).modelLine || '',
+    mileage: order.mileage || '',
+  })
   if (keys.length) {
     return rules.buildInspection({
       text,
