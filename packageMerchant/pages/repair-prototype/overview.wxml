@@ -17,6 +17,7 @@
       <text class="rp-tiny rp-link" wx:if="{{inspection}}" bindtap="onToggleInspection">
         {{inspectionExpanded ? '收起' : inspection.items.length + ' 项建议'}}
       </text>
+      <text class="rp-link" wx:else bindtap="onGenerateInspection">{{generatingInspection ? '生成中…' : '生成建议'}}</text>
     </view>
 
     <block wx:if="{{inspection && inspectionExpanded}}">
@@ -65,13 +66,6 @@
       </button>
       <view class="rp-row" style="justify-content: center; margin-top: 12rpx;">
         <text class="rp-tiny rp-muted" bindtap="onRegenerateInspection">{{generatingInspection ? '生成中…' : '按诉求重新生成'}}</text>
-      </view>
-    </block>
-
-    <block wx:elif="{{!inspection}}">
-      <view class="rp-divider"></view>
-      <view class="rp-row" style="justify-content: flex-end;">
-        <text class="rp-link" bindtap="onGenerateInspection">{{generatingInspection ? '生成中…' : '生成建议'}}</text>
       </view>
     </block>
   </view>
