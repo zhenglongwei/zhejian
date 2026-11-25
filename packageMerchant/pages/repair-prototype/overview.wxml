@@ -158,7 +158,7 @@
       <block wx:if="{{d.tab === 'project'}}">
         <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
 
-        <template is="inspectionCard" wx:if="{{inspection}}" data="{{inspection: inspection, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
+        <template is="inspectionCard" wx:if="{{inspection}}" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
 
         <view class="rp-row" style="margin-bottom: 16rpx;">
           <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
@@ -222,7 +222,7 @@
     <block wx:elif="{{stage === 'issue'}}">
       <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
 
-      <template is="inspectionCard" data="{{inspection: inspection, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
+      <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
 
       <view class="rp-guide">
         <text class="rp-guide__step">第 2 步 · 检测</text>
