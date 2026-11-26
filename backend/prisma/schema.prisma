@@ -1241,6 +1241,7 @@ model RepairQuoteLine {
   laborFee     Int       @default(0) @map("labor_fee")
   isFree       Boolean   @default(false) @map("is_free") // 免费项目：金额固定为 0，区别于未定价
   createsWork  Boolean   @default(true) @map("creates_work") // 拆检/检测授权行=false
+  businessType String    @default("") @map("business_type") // 业务类型分组：保养/维修/钣喷/美容/其他，空串归其他
   decision     String    @default("pending") // pending | agree | defer | reject
   decisionNote String    @default("") @map("decision_note")
   decidedAt    DateTime? @map("decided_at")

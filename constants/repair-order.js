@@ -65,6 +65,32 @@ const REPAIR_REPORT_STATUS = {
   CONFIRMED: 'confirmed',
 }
 
+/** 报价行业务类型分组：一张工单可同时存在多个类型；空串归「其他」 */
+const REPAIR_BUSINESS_TYPE = {
+  MAINTENANCE: 'maintenance', // 保养
+  REPAIR: 'repair', // 维修
+  BODY: 'body', // 钣喷
+  BEAUTY: 'beauty', // 美容
+  OTHER: 'other', // 其他
+}
+
+const BUSINESS_TYPE_LABEL = {
+  maintenance: '保养',
+  repair: '维修',
+  body: '钣喷',
+  beauty: '美容',
+  other: '其他',
+}
+
+/** 业务类型选项（前端下拉用），空串归其他 */
+const BUSINESS_TYPE_OPTIONS = [
+  { key: 'maintenance', label: '保养' },
+  { key: 'repair', label: '维修' },
+  { key: 'body', label: '钣喷' },
+  { key: 'beauty', label: '美容' },
+  { key: 'other', label: '其他' },
+]
+
 const ISSUE_SOURCE_LABEL = {
   owner_request: '车主诉求',
   detection: '检测发现',
@@ -173,6 +199,9 @@ module.exports = {
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
+  REPAIR_BUSINESS_TYPE,
+  BUSINESS_TYPE_LABEL,
+  BUSINESS_TYPE_OPTIONS,
   ISSUE_SOURCE_LABEL,
   ISSUE_STATUS_LABEL,
   QUOTE_KIND_LABEL,

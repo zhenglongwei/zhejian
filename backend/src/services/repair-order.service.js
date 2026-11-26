@@ -21,6 +21,8 @@ const {
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
+  REPAIR_BUSINESS_TYPE,
+  BUSINESS_TYPE_LABEL,
   money,
   toneOf,
   deriveQuoteDisplayStatus,
@@ -80,6 +82,12 @@ function isSameQuoteLine(line, origin) {
     (Number(line.laborFee) || 0) === (Number(origin.laborFee) || 0) &&
     (Number(line.amount) || 0) === (Number(origin.amount) || 0)
   )
+}
+
+/** 业务类型归一化：非法值归空串（前端按「其他」展示） */
+function normalizeBusinessType(value) {
+  const key = String(value || '').trim()
+  return BUSINESS_TYPE_LABEL[key] ? key : ''
 }
 
 /** 鉴权 + 取维修单（不存在则自动创建） */
@@ -183,12 +191,15 @@ async function getRepairView(albumId, opts = {}) {
   const allLines = issuedQuotes.flatMap((q) =>
     q.lines.map((l) => ({ ...l, quoteCode: q.code, quoteStatus: q.status, quoteKind: q.kind })),
   )
+  // 以（问题 or 工单）为键取最新车主可见版本：工单级报价 issueId 为空，统一归到 '' 键。
   const latestQuoteIdByIssue = {}
   issuedQuotes.forEach((q) => {
-    if (q.issueId) latestQuoteIdByIssue[q.issueId] = q.id
+    latestQuoteIdByIssue[q.issueId || ''] = q.id
   })
-  // 同一问题只以最新车主可见版本参与当前业务视图，历史报价仍完整保留在 quotes 中。
-  const currentLines = allLines.filter((l) => latestQuoteIdByIssue[l.issueId] === l.quoteId)
+  // 同一分组只以最新车主可见版本参与当前业务视图，历史报价仍完整保留在 quotes 中。
+  const currentLines = allLines.filter(
+    (l) => latestQuoteIdByIssue[l.issueId || ''] === l.quoteId,
+  )
 
   // 确认前选择不影响真实状态：已发出金额全部待确认；确认后仅 agree 计入批准。
   const approved = currentLines
@@ -337,6 +348,8 @@ async function getRepairView(albumId, opts = {}) {
       lines: q.lines.map((l) => ({
         id: l.id,
         issueId: l.issueId,
+        businessType: l.businessType || '',
+        businessTypeLabel: BUSINESS_TYPE_LABEL[l.businessType] || BUSINESS_TYPE_LABEL.other,
         name: l.name,
         note: l.note,
         amount: Number(l.amount) || 0,
@@ -620,6 +633,7 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
     laborFee,
     isFree,
     createsWork: line.createsWork !== false,
+    businessType: normalizeBusinessType(line.businessType),
     originLineId: String(line.originLineId || '').trim(),
     sortOrder: index + 1,
   }
@@ -636,6 +650,15 @@ async function createQuote(albumId, input, opts = {}) {
   }
   const issueKey = issueId || null
   const lines = ensureArray(input.lines)
+
+  // 重新报价：未改动的来源行继承原决定（已同意保持已同意），改动/新增行重置为待确认
+  const originIds = [
+    ...new Set(lines.map((l) => String(l.originLineId || '').trim()).filter(Boolean)),
+  ]
+  const originLines = originIds.length
+    ? await prisma.repairQuoteLine.findMany({ where: { id: { in: originIds } } })
+    : []
+  const originById = new Map(originLines.map((l) => [l.id, l]))
 
   const existing = await prisma.repairQuote.findMany({
     where: { orderId: order.id, issueId: issueKey },
@@ -661,9 +684,22 @@ async function createQuote(albumId, input, opts = {}) {
         confirmCopy: input.confirmCopy || '',
         sortOrder,
         lines: {
-          create: lines.map((line, index) =>
-            buildQuoteLineData(line, { orderId: order.id, albumId, issueId: issueKey }, index),
-          ),
+          create: lines.map((line, index) => {
+            const data = buildQuoteLineData(
+              line,
+              { orderId: order.id, albumId, issueId: issueKey },
+              index,
+            )
+            // 重新报价：未改动的来源行继承原决定，改动/新增行重置为待确认
+            const origin = originById.get(String(line.originLineId || '').trim())
+            if (origin && origin.decision !== REPAIR_LINE_DECISION.PENDING && isSameQuoteLine(data, origin)) {
+              data.decision = origin.decision
+              data.decidedAt = origin.decidedAt
+              data.decidedBy = origin.decidedBy
+              data.decisionNote = origin.decisionNote || ''
+            }
+            return data
+          }),
         },
       },
       include: { lines: true },
@@ -710,7 +746,6 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
   }
   // 行整体替换（草稿态）
   if (Array.isArray(patch.lines)) {
-    if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
     return prisma.$transaction(async (tx) => {
       await tx.repairQuoteLine.deleteMany({ where: { quoteId: quote.id } })
       await tx.repairQuote.update({
@@ -742,7 +777,6 @@ async function sendQuote(albumId, quoteId, opts = {}) {
   })
   if (!quote) fail('报价不存在', 404)
   if (quote.status !== REPAIR_QUOTE_STATUS.DRAFT) fail('仅草稿可发出', 400)
-  if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   if (!quote.lines.length) fail('报价为空，无法发出', 400)
   return prisma.$transaction(async (tx) => {
     await assertQuoteCurrent(tx, order.id, quote)
@@ -848,7 +882,6 @@ async function decideLines(albumId, quoteId, decisions, opts = {}) {
     include: { lines: true },
   })
   if (!quote) fail('报价不存在', 404)
-  if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   await assertQuoteCurrent(prisma, order.id, quote)
   if (quote.status !== REPAIR_QUOTE_STATUS.ISSUED) fail('仅已发出报价可逐行决定', 400)
   const decisionMap = decisionsToMap(decisions)
@@ -874,7 +907,6 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
     include: { lines: true },
   })
   if (!quote) fail('报价不存在', 404)
-  if (!quote.issueId) fail('历史跨问题报价仅保留查看', 400)
   await assertQuoteCurrent(prisma, order.id, quote)
   if (![REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(quote.status))
     fail('仅当前已发出报价可确认', 400)
@@ -918,9 +950,10 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
         ),
       ),
     ]
-    const existingWorks = issueIds.length
-      ? await tx.repairWork.findMany({ where: { orderId: order.id, issueId: { in: issueIds } } })
-      : []
+    // 工单级报价（issueId 为空）重新报价时，也要承接 issueId 为空的历史施工项
+    const workWhere = { orderId: order.id }
+    if (issueIds.length) workWhere.issueId = { in: issueIds }
+    const existingWorks = await tx.repairWork.findMany({ where: workWhere })
     const workById = new Map(existingWorks.map((w) => [w.id, w]))
     const maxSort = existingWorks.reduce((m, w) => Math.max(m, w.sortOrder || 0), 0)
     let sortCursor = maxSort
