@@ -32,13 +32,6 @@ Page({
     })
   },
 
-  /** 无异常保养单，跳过检测直接开报价 */
-  onBareQuote() {
-    wx.redirectTo({
-      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}`,
-    })
-  },
-
   onPick() {
     if (this.data.phase === 'uploading' || this.data.phase === 'recognizing') return
     const current = this.data.picked || []

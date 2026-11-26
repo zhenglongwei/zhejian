@@ -12,7 +12,6 @@
       </view>
       <view class="mch-entry-links">
         <text class="mch-entry-links__item" bindtap="onManual">手动填写</text>
-        <text class="mch-entry-links__item" bindtap="onBareQuote">常规保养报价</text>
       </view>
     </view>
 

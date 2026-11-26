@@ -335,13 +335,6 @@ Page({
     })
   },
 
-  /** 常规保养无异常，跳过检测直接开报价 */
-  onBareQuote() {
-    wx.navigateTo({
-      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}`,
-    })
-  },
-
   /** 检测建议入口：没有清单时生成，有清单时展开 / 收起 */
   onInspectionEntry() {
     if (!this.data.inspection) {
