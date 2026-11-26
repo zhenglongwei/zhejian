@@ -4,10 +4,10 @@ const aiHelper = require('./ai-helper')
 const aiMock = require('./ai-mock')
 const { REPAIR_SERVICE_ITEMS } = require('../../../constants/repair-service-items')
 
-function emptyLine(issueId) {
+function emptyLine(issueId, name) {
   return {
     issueId: issueId || '',
-    name: '',
+    name: name || '',
     plan: '',
     partBrand: '',
     partFee: '0',
@@ -122,7 +122,7 @@ Page({
           amount: lineAmount(l),
           isFree: !!l.isFree,
         }))
-      : [emptyLine(issueId)]
+      : [emptyLine(issueId, d.activeIssueLabel)]
     this.setData({
       editor: {
         open: true,

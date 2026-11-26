@@ -31,12 +31,7 @@
 
       <block wx:if="{{editor.open}}">
         <view class="rp-divider"></view>
-        <text class="rp-tiny rp-muted">关联问题：{{editor.issueLabel}}</text>
         <text class="rp-tiny rp-muted" wx:if="{{editor.copyFromCode}}" style="display: block;">基于 {{editor.copyFromCode}} 修改，保存后生成新版本</text>
-
-        <view class="rp-chips">
-          <text class="rp-chip" wx:for="{{serviceItems}}" wx:key="name" data-index="{{index}}" bindtap="onQuickItem">{{item.name}}</text>
-        </view>
 
         <view class="rp-ai">
           <view class="rp-ai__head">
@@ -54,23 +49,44 @@
             <text class="rp-link" data-index="{{index}}" bindtap="onRemoveLine" wx:if="{{editor.lines.length > 1}}">删除</text>
           </view>
           <input class="rp-input" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="onLineInput" placeholder="如：更换前刹车片" disabled="{{saving}}" />
-          <text class="rp-label">维修方案</text>
-          <picker range="{{repairPlans}}" data-index="{{index}}" bindchange="onLinePlan" disabled="{{saving}}">
-            <view class="rp-picker">{{item.plan || '请选择'}}<text class="rp-picker__arrow">›</text></view>
-          </picker>
-          <text class="rp-label">配件品牌</text>
-          <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
+          <view class="rp-g2">
+            <view class="rp-cell">
+              <text class="rp-label">维修方案</text>
+              <picker range="{{repairPlans}}" data-index="{{index}}" bindchange="onLinePlan" disabled="{{saving}}">
+                <view class="rp-picker">{{item.plan || '请选择'}}<text class="rp-picker__arrow">›</text></view>
+              </picker>
+            </view>
+            <view class="rp-cell">
+              <text class="rp-label">配件品牌</text>
+              <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
+            </view>
+          </view>
           <view class="rp-row">
-            <text class="rp-label">配件价格（元）</text>
+            <text class="rp-label">费用（元）</text>
             <view class="rp-chip {{item.isFree ? 'is-on' : ''}}" data-index="{{index}}" bindtap="onToggleFree">免费</view>
           </view>
-          <input class="rp-input" type="digit" value="{{item.partFee}}" data-index="{{index}}" data-field="partFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree}}" />
-          <text class="rp-label">工时费（元）</text>
-          <input class="rp-input" type="digit" value="{{item.laborFee}}" data-index="{{index}}" data-field="laborFee" bindinput="onLineInput" placeholder="如 180" disabled="{{saving || item.isFree}}" />
-          <text class="rp-label">总价（元，自动计算）</text>
-          <input class="rp-input" value="{{item.amount}}" disabled />
+          <view class="rp-g3">
+            <view class="rp-cell">
+              <text class="rp-label">配件</text>
+              <input class="rp-input" type="digit" value="{{item.partFee}}" data-index="{{index}}" data-field="partFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree}}" />
+            </view>
+            <view class="rp-cell">
+              <text class="rp-label">工时</text>
+              <input class="rp-input" type="digit" value="{{item.laborFee}}" data-index="{{index}}" data-field="laborFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree}}" />
+            </view>
+            <view class="rp-cell">
+              <text class="rp-label">合计</text>
+              <input class="rp-input" value="{{item.amount}}" disabled />
+            </view>
+          </view>
         </view>
-        <text class="rp-link" style="display: inline-block; margin-top: 16rpx;" bindtap="onAddLine" wx:if="{{!saving}}">+ 添加项目</text>
+        <view class="rp-chips rp-chips--labeled" wx:if="{{!saving}}">
+          <text class="rp-label">常用项目</text>
+          <view class="rp-chips__wrap">
+            <text class="rp-chip" wx:for="{{serviceItems}}" wx:key="name" data-index="{{index}}" bindtap="onQuickItem">{{item.name}}</text>
+          </view>
+        </view>
+        <text class="rp-link" style="display: inline-block; margin-top: 16rpx;" bindtap="onAddLine" wx:if="{{!saving}}">+ 添加空行</text>
         <view class="rp-actions" style="margin-top: 24rpx;">
           <button class="rp-btn rp-btn--ghost" bindtap="onCloseEditor" disabled="{{saving}}">取消</button>
           <button class="rp-btn" bindtap="onSaveDraft" disabled="{{saving}}">{{saving ? '保存中…' : (editor.copyFromCode ? '保存并生成新版本' : '保存草稿')}}</button>

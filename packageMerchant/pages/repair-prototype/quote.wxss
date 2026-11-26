@@ -1,10 +1,11 @@
 @import "./shared.wxss";
 
-/* 免费标记：选中态用颜色表达，不加说明文字 */
+/* 胶囊：默认中性，选中态用颜色表达，不加说明文字 */
 .rp-chip {
   padding: 6rpx 20rpx;
   border: 1rpx solid var(--color-border);
   border-radius: var(--radius-full);
+  background: var(--color-bg-card);
   color: var(--color-text-secondary);
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
@@ -14,4 +15,27 @@
   border-color: var(--color-mch-green);
   background: var(--color-mch-green-soft);
   color: var(--color-mch-green-deep);
+}
+
+/* 两列 / 三列紧凑排布，避免每个字段独占一行 */
+.rp-g2,
+.rp-g3 {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.rp-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.rp-chips--labeled {
+  display: block;
+}
+
+.rp-chips__wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 8rpx;
 }
