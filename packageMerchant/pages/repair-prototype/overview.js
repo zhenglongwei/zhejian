@@ -213,7 +213,7 @@ Page({
     primaryLabel: '',
     vehicleMeta: '',
     vehicleForm: emptyVehicleForm(),
-    vehicleExpanded: false,
+    vehicleSheet: false,
     etaColumns: [[], []],
     etaDateValues: [],
     etaTimeValues: [],
@@ -245,16 +245,16 @@ Page({
         options.forceOrder ||
         (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
       const patch = { d, stage, summary: buildSummary(view), initialized: true }
-      // 接车阶段默认展开整块；从接车进入检测时收起，之后保持用户手动状态
-      const stageChanged = this._lastStage !== stage
-      this._lastStage = stage
-      if (stage === 'intake') patch.vehicleExpanded = true
-      else if (stageChanged) patch.vehicleExpanded = false
       const intakeLocked =
         (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
         !!(view.delivery && view.delivery.generated)
       patch.intakeLocked = intakeLocked
       if (intakeLocked) patch.orderEditing = false
+      // 接车阶段进页即打开车辆与接车信息弹窗
+      if (stage === 'intake' && !intakeLocked && !this._intakeSheetOpened) {
+        this._intakeSheetOpened = true
+        patch.vehicleSheet = true
+      }
       patch.nextStep = computeNextStep(view)
       patch.financeVisible = (d.approvedValue || 0) > 0 || (d.pendingValue || 0) > 0
       if (canSyncOrder) {
@@ -362,9 +362,10 @@ Page({
       return
     }
     if (stage === 'issue') {
-      // 有未保存的接车改动时，先保存再推进
+      // 保存只在车辆弹窗内完成，这里只拦未保存改动
       if (this.data.orderDirty) {
-        this.onSaveOrder()
+        wx.showToast({ title: '请先保存接车信息', icon: 'none' })
+        this.setData({ vehicleSheet: true })
         return
       }
       this.setData({ stage: 'manage' })
@@ -524,10 +525,23 @@ Page({
     this.syncIntakeMeta()
   },
 
-  /** 点标题任意区域展开 / 收起整块车辆与接车信息 */
-  onToggleVehicle() {
-    this.setData({ vehicleExpanded: !this.data.vehicleExpanded })
+  /** 点车辆条打开弹窗，车辆档案与接车信息在弹窗内统一编辑保存 */
+  onOpenVehicle() {
+    this.setData({ vehicleSheet: true })
   },
+
+  onCloseVehicleSheet() {
+    if (this.data.savingOrder) return
+    this.setData({ vehicleSheet: false })
+  },
+
+  /** 弹窗内保存：成功后再关闭，避免误以为已保存 */
+  async onSaveSheet() {
+    const ok = await this.onSaveOrder()
+    if (ok) this.setData({ vehicleSheet: false })
+  },
+
+  noop() {},
 
   /** 计算接车完成度、车辆头像首字与底部主按钮文案 */
   syncIntakeMeta() {
@@ -554,7 +568,7 @@ Page({
     if (stage === 'intake') {
       primaryLabel = this.data.savingOrder ? '保存中…' : '保存，下一步'
     } else if (stage === 'issue') {
-      primaryLabel = this.data.orderDirty ? '保存接车信息' : '完成检测，进入项目管理'
+      primaryLabel = '完成检测，进入项目管理'
     }
     this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta })
     this.syncEtaPickerIndex()
@@ -764,16 +778,16 @@ Page({
   },
 
   async onSaveOrder() {
-    if (this.data.savingOrder) return
+    if (this.data.savingOrder) return false
     if (this.data.uploadingGroup) {
       wx.showToast({ title: '请等待图片上传完成', icon: 'none' })
-      return
+      return false
     }
     const form = this.data.orderForm
     const mileage = Number(form.mileage)
     if (form.mileage && (Number.isNaN(mileage) || mileage < 0)) {
       wx.showToast({ title: '里程需为数字', icon: 'none' })
-      return
+      return false
     }
     const initialState = form.initialState || {}
     const savedPhotos = initialState.photos || {}
@@ -800,8 +814,10 @@ Page({
       this.setData({ orderDirty: false })
       await this.refresh({ forceOrder: true })
       wx.showToast({ title: '已保存接车信息', icon: 'none' })
+      return true
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
+      return false
     } finally {
       this.setData({ savingOrder: false })
       this.syncIntakeMeta()

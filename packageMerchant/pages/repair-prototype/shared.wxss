@@ -1204,30 +1204,103 @@ page {
   height: 16rpx;
   border-right: 3rpx solid var(--color-text-tertiary);
   border-bottom: 3rpx solid var(--color-text-tertiary);
-  transform: rotate(45deg) translateY(-4rpx);
+  transform: rotate(-45deg);
 }
 
-.mch-vehicle-card__caret.is-on {
-  transform: rotate(-135deg) translateY(-4rpx);
+/* 车辆与接车信息弹窗（参考新建档案 sheet） */
+.mch-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-popup);
 }
 
-.mch-vehicle-card__body {
-  padding: 0 var(--space-lg) var(--space-lg);
+/* 背景模糊，突出弹窗内容 */
+.mch-sheet__mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--color-mask);
+  -webkit-backdrop-filter: blur(10rpx);
+  backdrop-filter: blur(10rpx);
 }
 
-/* 建档车辆信息：可编辑字段网格 */
-.mch-vehicle-card__form {
+.mch-sheet__panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 90vh;
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  padding-top: var(--space-sm);
-  border-top: 1rpx solid var(--color-border);
+  flex-direction: column;
+  padding: 36rpx var(--page-padding-x) 0;
+  background: var(--color-bg-card);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-popup);
+  box-sizing: border-box;
 }
 
-.mch-vehicle-card__divider {
+.mch-sheet__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.mch-sheet__head-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.mch-sheet__kicker {
+  display: block;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: 600;
+  letter-spacing: 2rpx;
+  color: var(--color-primary);
+}
+
+.mch-sheet__title {
+  display: block;
+  margin-top: 8rpx;
+  font-size: var(--font-h1);
+  line-height: var(--font-h1-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mch-sheet__close {
+  flex: none;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: 36rpx;
+  line-height: 64rpx;
+  text-align: center;
+}
+
+.mch-sheet__body {
+  flex: 1;
+  max-height: 62vh;
+  margin-top: var(--space-md);
+  box-sizing: border-box;
+}
+
+.mch-sheet__divider {
   height: 1rpx;
   background: var(--color-border);
-  margin: var(--space-sm) 0 0;
+  margin: var(--space-md) 0 0;
+}
+
+.mch-sheet__foot {
+  padding: var(--space-sm) 0 calc(var(--space-md) + env(safe-area-inset-bottom));
 }
 
 /* 状态 pill */
