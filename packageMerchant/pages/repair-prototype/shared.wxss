@@ -1135,32 +1135,6 @@ page {
 
 /* ============ 新版商家端流程外壳与组件（对齐 Figma 原型） ============ */
 
-/* 阶段 Tab：接车留证 / 车辆检测 / 项目处理 */
-.mch-stage-tabs {
-  display: flex;
-  gap: 12rpx;
-  padding: var(--space-sm) var(--page-padding-x) 0;
-}
-
-.mch-stage-tab {
-  flex: 1;
-  padding: 20rpx 0;
-  border-radius: var(--radius-md);
-  background: var(--color-bg-card);
-  border: 1rpx solid var(--color-border);
-  color: var(--color-text-secondary);
-  text-align: center;
-  font-size: var(--font-sub);
-  line-height: var(--font-sub-lh);
-}
-
-.mch-stage-tab.is-on {
-  background: var(--color-primary);
-  color: #fff;
-  border-color: var(--color-primary);
-  font-weight: 600;
-}
-
 /* 车辆条 */
 .mch-vehicle-bar {
   position: relative;
@@ -1220,7 +1194,7 @@ page {
   color: var(--color-text-secondary);
 }
 
-.mch-vehicle-bar__more {
+.mch-vehicle-bar__edit {
   flex: none;
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
@@ -1293,6 +1267,36 @@ page {
 /* 区段标题（置于带横向 padding 的容器内，自身不再加横向缩进） */
 .mch-stage-head {
   padding: var(--space-md) 0 var(--space-xs);
+}
+
+/* 标题与右侧动作同一行 */
+.mch-stage-head--split {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.mch-stage-head__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.mch-stage-head__action {
+  flex: none;
+  padding: 8rpx 20rpx;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mch-stage-head__action.is-on {
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
 }
 
 .mch-kicker {

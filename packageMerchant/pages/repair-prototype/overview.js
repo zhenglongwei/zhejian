@@ -314,12 +314,16 @@ Page({
     })
   },
 
-  /** 顶部阶段 tab 切换（次级导航；下次 onShow 仍按真实数据重算） */
-  onStageTap(e) {
-    const stage = e.currentTarget.dataset.stage
-    if (!stage || stage === this.data.stage) return
-    this.setData({ stage })
-    this.syncIntakeMeta()
+  /** 检测建议入口：没有清单时生成，有清单时展开 / 收起 */
+  onInspectionEntry() {
+    if (!this.data.inspection) {
+      this.onGenerateInspection()
+      return
+    }
+    this.setData({
+      inspectionExpanded: !this.data.inspectionExpanded,
+      inspectionEditingIndex: -1,
+    })
   },
 
   /** 底部主按钮：接车→保存并推进；检测→进入项目管理 */
