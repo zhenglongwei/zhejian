@@ -453,9 +453,13 @@ Page({
   syncEtaPickerIndex() {
     const m = String(this.data.orderForm.eta || '').match(/^(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/)
     if (!m) return
-    const key = `-${m[1]}-${m[2]}`
-    const dateIdx = (this.data.etaDateValues || []).findIndex((v) => v.endsWith(key))
-    const timeIdx = (this.data.etaTimeValues || []).indexOf(`${m[3]}:${m[4]}`)
+    const month = Number(m[1])
+    const day = Number(m[2])
+    const dateIdx = (this.data.etaDateValues || []).findIndex((v) => {
+      const parts = v.split('-')
+      return Number(parts[1]) === month && Number(parts[2]) === day
+    })
+    const timeIdx = (this.data.etaTimeValues || []).indexOf(`${Number(m[3]) < 10 ? '0' : ''}${Number(m[3])}:${m[4]}`)
     if (dateIdx >= 0 && timeIdx >= 0) this.setData({ etaPickerValue: [dateIdx, timeIdx] })
   },
 
