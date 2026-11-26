@@ -79,13 +79,20 @@
       <view class="mch-stage-tab {{stage === 'issue' ? 'is-on' : ''}}" data-stage="issue" bindtap="onStageTap">车辆检测</view>
       <view class="mch-stage-tab" data-stage="manage" bindtap="onStageTap">项目处理</view>
     </view>
-    <view class="mch-vehicle-bar">
+    <view class="mch-vehicle-bar" bindtap="onToggleVehicle">
       <view class="mch-vehicle-bar__avatar">{{avatarText}}</view>
       <view class="mch-vehicle-bar__info">
         <text class="mch-vehicle-bar__plate">{{d.album.plate}}</text>
-        <text class="mch-vehicle-bar__meta">{{d.album.model}} · {{d.album.mileage}} km · {{d.album.albumNo}}</text>
+        <text class="mch-vehicle-bar__meta">{{vehicleMeta}}</text>
       </view>
       <text class="mch-pill mch-pill--blue">{{d.album.status}}</text>
+      <text class="mch-vehicle-bar__more" wx:if="{{vehicleFields.length}}">{{vehicleExpanded ? '收起' : '详情'}}</text>
+    </view>
+    <view class="mch-vehicle-detail" wx:if="{{vehicleExpanded}}">
+      <view class="mch-vehicle-detail__row" wx:for="{{vehicleFields}}" wx:key="label">
+        <text class="mch-vehicle-detail__label">{{item.label}}</text>
+        <text class="mch-vehicle-detail__value">{{item.value}}</text>
+      </view>
     </view>
   </block>
   <view class="rp-band" wx:else>
@@ -129,7 +136,7 @@
       <view class="mch-info-grid">
         <view class="mch-info-item">
           <text class="mch-info-item__label">车牌号</text>
-          <view class="mch-info-item__input" style="color: var(--color-text-secondary);">{{d.album.plate}}</view>
+          <view class="mch-info-item__input mch-info-item__static">{{d.album.plate}}</view>
         </view>
         <view class="mch-info-item">
           <text class="mch-info-item__label">进店里程（km）</text>
@@ -141,7 +148,9 @@
         </view>
         <view class="mch-info-item">
           <text class="mch-info-item__label">预计交车</text>
-          <input class="mch-info-item__input" value="{{orderForm.eta}}" data-field="eta" bindinput="onOrderInput" placeholder="如 今日 18:30" />
+          <picker mode="multiSelector" range="{{etaColumns}}" value="{{etaPickerValue}}" bindchange="onEtaChange">
+            <view class="mch-info-item__input mch-info-item__picker {{orderForm.eta ? '' : 'is-placeholder'}}">{{orderForm.eta || '选择日期时间'}}</view>
+          </picker>
         </view>
       </view>
 

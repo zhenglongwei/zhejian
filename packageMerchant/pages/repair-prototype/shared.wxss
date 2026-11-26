@@ -1220,6 +1220,48 @@ page {
   color: var(--color-text-secondary);
 }
 
+.mch-vehicle-bar__more {
+  flex: none;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 车辆完整信息（默认折叠，点车辆条展开） */
+.mch-vehicle-detail {
+  margin: 8rpx var(--page-padding-x) 0;
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-bg-card);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.mch-vehicle-detail__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: 8rpx 0;
+}
+
+.mch-vehicle-detail__label {
+  flex: none;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-tertiary);
+}
+
+.mch-vehicle-detail__value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-primary);
+  word-break: break-all;
+}
+
 /* 状态 pill */
 .mch-pill {
   flex: none;
@@ -1453,13 +1495,30 @@ page {
   width: 100%;
   box-sizing: border-box;
   height: 84rpx;
-  padding: 18rpx 20rpx;
+  padding: 0 20rpx;
   background: var(--color-bg-page);
   border: 1rpx solid var(--color-border);
   border-radius: var(--radius-md);
   font-size: var(--font-body);
   line-height: var(--font-body-lh);
   color: var(--color-text-primary);
+}
+
+/* 只读展示值：与输入框同高，垂直居中 */
+.mch-info-item__static {
+  display: flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+}
+
+/* 选择器触发器：与输入框同高，垂直居中 */
+.mch-info-item__picker {
+  display: flex;
+  align-items: center;
+}
+
+.mch-info-item__picker.is-placeholder {
+  color: var(--color-text-tertiary);
 }
 
 /* 表单字段（标签 + 控件） */
@@ -1488,7 +1547,7 @@ page {
   width: 100%;
   box-sizing: border-box;
   height: 88rpx;
-  padding: 20rpx;
+  padding: 0 20rpx;
   background: var(--color-bg-page);
   border: 1rpx solid var(--color-border);
   border-radius: var(--radius-md);
@@ -1497,8 +1556,11 @@ page {
   color: var(--color-text-primary);
 }
 
+/* 多行：恢复上下内边距与自适应高度 */
 .mch-textarea {
+  height: auto;
   min-height: 140rpx;
+  padding: 20rpx;
   width: 100%;
   box-sizing: border-box;
 }

@@ -198,11 +198,19 @@ Page({
     avatarText: '',
     intakePercent: 0,
     primaryLabel: '',
+    vehicleMeta: '',
+    vehicleFields: [],
+    vehicleExpanded: false,
+    etaColumns: [[], []],
+    etaDateValues: [],
+    etaTimeValues: [],
+    etaPickerValue: [0, 0],
   },
 
   onLoad(options) {
     const albumId = (options && options.albumId) || ''
     this.setData({ albumId })
+    this.initEtaOptions()
     if (!albumId) wx.showToast({ title: '缺少相册信息', icon: 'none' })
   },
 
@@ -411,6 +419,65 @@ Page({
     this.syncPhotoCount()
   },
 
+  /** 预计交车：日期（未来 14 天）+ 时间（08:00–20:00，每 30 分钟） */
+  initEtaOptions() {
+    const week = ['日', '一', '二', '三', '四', '五', '六']
+    const pad = (n) => (n < 10 ? `0${n}` : `${n}`)
+    const dateLabels = []
+    const dateValues = []
+    const base = new Date()
+    for (let i = 0; i < 14; i += 1) {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i)
+      const value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+      dateValues.push(value)
+      dateLabels.push(`${pad(d.getMonth() + 1)}-${pad(d.getDate())} 周${week[d.getDay()]}`)
+    }
+    const timeLabels = []
+    const timeValues = []
+    for (let h = 8; h <= 20; h += 1) {
+      for (let m = 0; m < 60; m += 30) {
+        if (h === 20 && m > 0) continue
+        const t = `${pad(h)}:${pad(m)}`
+        timeValues.push(t)
+        timeLabels.push(t)
+      }
+    }
+    this.setData({
+      etaColumns: [dateLabels, timeLabels],
+      etaDateValues: dateValues,
+      etaTimeValues: timeValues,
+    })
+  },
+
+  /** 已有交车时间时，把选择器定位到对应日期与时刻 */
+  syncEtaPickerIndex() {
+    const m = String(this.data.orderForm.eta || '').match(/^(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/)
+    if (!m) return
+    const key = `-${m[1]}-${m[2]}`
+    const dateIdx = (this.data.etaDateValues || []).findIndex((v) => v.endsWith(key))
+    const timeIdx = (this.data.etaTimeValues || []).indexOf(`${m[3]}:${m[4]}`)
+    if (dateIdx >= 0 && timeIdx >= 0) this.setData({ etaPickerValue: [dateIdx, timeIdx] })
+  },
+
+  onEtaChange(e) {
+    const [dateIdx, timeIdx] = e.detail.value || []
+    const date = (this.data.etaDateValues || [])[dateIdx]
+    const time = (this.data.etaTimeValues || [])[timeIdx]
+    if (!date || !time) return
+    this.setData({
+      'orderForm.eta': `${date.slice(5)} ${time}`,
+      etaPickerValue: [dateIdx, timeIdx],
+      orderDirty: true,
+    })
+    this.syncIntakeMeta()
+  },
+
+  /** 展开 / 收起车辆完整信息 */
+  onToggleVehicle() {
+    if (!(this.data.vehicleFields || []).length) return
+    this.setData({ vehicleExpanded: !this.data.vehicleExpanded })
+  },
+
   /** 计算接车完成度、车辆头像首字与底部主按钮文案 */
   syncIntakeMeta() {
     const album = (this.data.d && this.data.d.album) || {}
@@ -430,6 +497,15 @@ Page({
     const model = String(album.model || '').trim()
     const plate = String(album.plate || '').trim()
     const avatarText = model ? model.slice(0, 2) : plate ? plate.slice(0, 1) : ''
+    const vehicleMeta = [model, album.mileage].filter(Boolean).join(' · ')
+    const vehicleFields = [
+      { label: '车架号', value: album.vin },
+      { label: '发动机型号', value: album.engineModel },
+      { label: '底盘型号', value: album.chassisCode },
+      { label: '排量', value: album.displacement },
+      { label: '变速箱', value: album.gearbox },
+      { label: '车辆名称', value: album.modelName },
+    ].filter((item) => String(item.value || '').trim())
     const stage = this.data.stage
     let primaryLabel = ''
     if (stage === 'intake') {
@@ -437,7 +513,8 @@ Page({
     } else if (stage === 'issue') {
       primaryLabel = '完成检测，进入项目管理'
     }
-    this.setData({ intakePercent, avatarText, primaryLabel })
+    this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta, vehicleFields })
+    this.syncEtaPickerIndex()
   },
 
   /** 编辑接车时照片增删后同步计数与预览列表，避免等保存才刷新 */

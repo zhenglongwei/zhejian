@@ -449,6 +449,12 @@ async function getRepairView(albumId, opts = {}) {
       storeName: album.storeName || '',
       status: album.status,
       completedAt: album.completedAt,
+      vin: vehicle.vin || '',
+      engineModel: vehicle.engineModel || '',
+      chassisCode: vehicle.chassisCode || '',
+      displacement: vehicle.displacement || '',
+      gearbox: vehicle.gearbox || '',
+      modelName: vehicle.modelName || '',
     },
     overview: {
       approved,

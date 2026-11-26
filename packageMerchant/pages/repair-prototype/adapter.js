@@ -84,6 +84,12 @@ function albumOf(view) {
     owner: a.owner || '',
     advisor: o.advisor || '',
     eta: o.eta || '',
+    vin: a.vin || '',
+    engineModel: a.engineModel || '',
+    chassisCode: a.chassisCode || '',
+    displacement: a.displacement || '',
+    gearbox: a.gearbox || '',
+    modelName: a.modelName || '',
   }
 }
 
