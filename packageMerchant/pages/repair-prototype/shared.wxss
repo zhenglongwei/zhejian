@@ -1452,6 +1452,7 @@ page {
 .mch-info-item__input {
   width: 100%;
   box-sizing: border-box;
+  height: 84rpx;
   padding: 18rpx 20rpx;
   background: var(--color-bg-page);
   border: 1rpx solid var(--color-border);
@@ -1486,6 +1487,7 @@ page {
 .mch-field__control {
   width: 100%;
   box-sizing: border-box;
+  height: 88rpx;
   padding: 20rpx;
   background: var(--color-bg-page);
   border: 1rpx solid var(--color-border);
