@@ -84,13 +84,6 @@ function emptyVehicleForm() {
   }
 }
 
-function orderPhotoCount(photos = {}) {
-  return Object.keys(ORDER_PHOTO_LIMITS).reduce(
-    (total, group) => total + ((photos[group] && photos[group].length) || 0),
-    0,
-  )
-}
-
 const ACTIVE_WORK_STATUS = ['pending', 'working', 'rework']
 
 /** 按真实数据推导当前最该做的一步，避免引导与实际可用功能脱节 */
@@ -192,8 +185,6 @@ Page({
     summary: '',
     initialized: false,
     orderDirty: false,
-    orderPhotoCount: 0,
-    orderPhotoList: [],
     orderForm: normalizeOrderForm(),
     savingOrder: false,
     uploadingGroup: '',
@@ -258,7 +249,6 @@ Page({
       if (canSyncOrder) {
         const orderForm = normalizeOrderForm(view.order || {})
         patch.orderForm = orderForm
-        patch.orderPhotoCount = orderPhotoCount(orderForm.photos)
         const album = d.album || {}
         patch.vehicleForm = {
           plate: album.plate || '',
@@ -273,12 +263,6 @@ Page({
       if (!this.data.inspectionDirty && !this.data.savingInspection && !this.data.uploadingInspection) {
         patch.inspection = decorateInspection(((view.order || {}).initialState || {}).inspection)
       }
-      const photos = (patch.orderForm || this.data.orderForm).photos
-      patch.orderPhotoList = [
-        ...photos.exterior,
-        ...photos.odometer,
-        ...photos.fuelGauge,
-      ]
       this.setData(patch)
       this.syncIntakeMeta()
     } catch (e) {
@@ -418,7 +402,7 @@ Page({
             [`orderForm.photos.${group}`]: latest.concat(urls).slice(0, limit),
             orderDirty: true,
           })
-          this.syncPhotoCount()
+          this.syncIntakeMeta()
           if (urls.length < paths.length) {
             wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
           }
@@ -444,7 +428,7 @@ Page({
     if (Number.isNaN(index) || index < 0 || index >= list.length) return
     list.splice(index, 1)
     this.setData({ [`orderForm.photos.${group}`]: list, orderDirty: true })
-    this.syncPhotoCount()
+    this.syncIntakeMeta()
   },
 
   /** 预计交车：日期（未来 14 天）+ 时间（08:00–20:00，每 30 分钟） */
@@ -552,24 +536,6 @@ Page({
     }
     this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta })
     this.syncEtaPickerIndex()
-  },
-
-  /** 编辑接车时照片增删后同步计数与预览列表，避免等保存才刷新 */
-  syncPhotoCount() {
-    const photos = (this.data.orderForm && this.data.orderForm.photos) || {}
-    const list = [
-      ...(photos.exterior || []),
-      ...(photos.odometer || []),
-      ...(photos.fuelGauge || []),
-    ]
-    this.setData({ orderPhotoCount: orderPhotoCount(photos), orderPhotoList: list })
-    this.syncIntakeMeta()
-  },
-
-  onPreviewOrderPhotos() {
-    const urls = this.data.orderPhotoList || []
-    if (!urls.length) return
-    wx.previewImage({ current: urls[0], urls })
   },
 
   /* ----------------------------- 检测清单 ----------------------------- */

@@ -1,15 +1,3 @@
-<template name="intakeBar">
-  <view class="rp-card rp-intake-bar">
-    <view class="rp-intake-bar__main" bindtap="onPreviewOrderPhotos">
-      <text class="rp-intake-bar__facts">{{orderForm.mileage ? orderForm.mileage + ' km' : '未填里程'}} · {{orderForm.advisor || '未填顾问'}} · {{orderForm.eta || '未填交期'}}</text>
-      <text class="rp-intake-bar__meta" wx:if="{{orderForm.ownerRequest}}">车主诉求：{{orderForm.ownerRequest}}</text>
-      <text class="rp-intake-bar__meta">{{orderPhotoCount}} 张接车照片</text>
-    </view>
-    <text class="rp-link" bindtap="onOpenVehicle" wx:if="{{!intakeLocked}}">编辑</text>
-    <text class="rp-tag rp-tag--gray" wx:else>已锁定</text>
-  </view>
-</template>
-
 <template name="inspectionCard">
   <view class="rp-inspection">
     <view class="rp-row" style="justify-content: space-between; align-items: center;">
@@ -193,8 +181,6 @@
       </view>
 
       <block wx:if="{{d.tab === 'project'}}">
-        <template is="intakeBar" data="{{orderForm: orderForm, orderPhotoCount: orderPhotoCount, intakeLocked: intakeLocked}}" />
-
         <view class="rp-card" wx:if="{{inspection}}">
           <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
         </view>
