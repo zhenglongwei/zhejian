@@ -191,7 +191,6 @@ Page({
     stage: 'intake',
     summary: '',
     initialized: false,
-    orderEditing: true,
     orderDirty: false,
     orderPhotoCount: 0,
     orderPhotoList: [],
@@ -249,7 +248,6 @@ Page({
         (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
         !!(view.delivery && view.delivery.generated)
       patch.intakeLocked = intakeLocked
-      if (intakeLocked) patch.orderEditing = false
       // 接车阶段进页即打开车辆与接车信息弹窗
       if (stage === 'intake' && !intakeLocked && !this._intakeSheetOpened) {
         this._intakeSheetOpened = true
@@ -270,9 +268,6 @@ Page({
           chassisCode: album.chassisCode || '',
           displacement: album.displacement || '',
           gearbox: album.gearbox || '',
-        }
-        if (!this.data.initialized || options.forceOrder) {
-          patch.orderEditing = options.forceOrder ? false : stage === 'intake'
         }
       }
       if (!this.data.inspectionDirty && !this.data.savingInspection && !this.data.uploadingInspection) {
@@ -372,14 +367,6 @@ Page({
     if (action === 'owner') return this.onOwner()
     if (action === 'quote') return this.onQuote()
     return this.onRecord()
-  },
-
-  onEditOrder() {
-    if (this.data.intakeLocked) {
-      wx.showToast({ title: '报价已发出，接车信息已锁定', icon: 'none' })
-      return
-    }
-    this.setData({ orderEditing: true })
   },
 
   /** 车辆档案字段（车牌 / 车辆名称 / 车架号 / 发动机 / 底盘 / 排量 / 变速箱） */

@@ -5,7 +5,7 @@
       <text class="rp-intake-bar__meta" wx:if="{{orderForm.ownerRequest}}">车主诉求：{{orderForm.ownerRequest}}</text>
       <text class="rp-intake-bar__meta">{{orderPhotoCount}} 张接车照片</text>
     </view>
-    <text class="rp-link" bindtap="onEditOrder" wx:if="{{!intakeLocked}}">编辑</text>
+    <text class="rp-link" bindtap="onOpenVehicle" wx:if="{{!intakeLocked}}">编辑</text>
     <text class="rp-tag rp-tag--gray" wx:else>已锁定</text>
   </view>
 </template>
@@ -130,15 +130,6 @@
 
 
 <view class="rp-page" wx:if="{{d}}">
-  <view class="rp-band" wx:if="{{stage === 'manage'}}">
-    <text class="rp-band__plate">{{d.album.plate}}</text>
-    <text class="rp-band__meta">{{d.album.model}} · {{d.album.mileage}}</text>
-    <view class="rp-band__row">
-      <text class="rp-band__pill">{{d.album.status}}</text>
-      <text class="rp-band__note">{{d.album.albumNo}}</text>
-    </view>
-  </view>
-
   <view class="rp-content">
     <view class="rp-card rp-summary" wx:if="{{summary}}">
       <text class="rp-summary__text">{{summary}}</text>
@@ -164,7 +155,7 @@
       </view>
     </block>
 
-    <view class="mch-vehicle-card" wx:if="{{stage === 'intake' || stage === 'issue'}}">
+    <view class="mch-vehicle-card">
       <view class="mch-vehicle-card__head" bindtap="onOpenVehicle">
         <view class="mch-vehicle-card__avatar">{{avatarText}}</view>
         <view class="mch-vehicle-card__info">
@@ -174,16 +165,6 @@
         <text class="mch-pill mch-pill--blue">{{d.album.status}}</text>
         <view class="mch-vehicle-card__caret"></view>
       </view>
-    </view>
-
-    <view class="mch-card" wx:if="{{stage === 'manage' && orderEditing}}">
-      <view class="mch-card__head">
-        <text class="mch-card__title">本次进店</text>
-      </view>
-      <template is="intakeForm" data="{{orderForm: orderForm, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
-      <button class="mch-btn mch-btn--primary mch-btn--block" style="margin-top: 24rpx;" bindtap="onSaveOrder" disabled="{{savingOrder || uploadingGroup}}">
-        {{savingOrder ? '保存中…' : '保存接车信息'}}
-      </button>
     </view>
 
     <block wx:if="{{stage === 'manage'}}">
