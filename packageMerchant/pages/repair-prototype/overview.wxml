@@ -191,23 +191,23 @@
             <view class="rp-row--start" style="display: flex; justify-content: space-between; gap: 16rpx;">
               <view style="flex: 1; min-width: 0;">
                 <text class="rp-title">{{item.title}}</text>
-                <text class="rp-subtitle">来源：{{item.source}} · {{item.sourceNote}}</text>
+                <text class="rp-subtitle">来源：{{item.source}}{{item.sourceNote ? ' · ' + item.sourceNote : ''}}</text>
               </view>
               <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
             </view>
           </view>
-          <view class="rp-issue__body">
+          <view class="rp-issue__body" wx:if="{{item.projects.length}}">
             <view class="rp-project" wx:for="{{item.projects}}" wx:for-item="p" wx:key="id">
               <view class="rp-dot rp-dot--{{p.tone}}"></view>
               <text class="rp-project__name">{{p.name}}</text>
-              <text class="rp-project__price">{{p.priceText}}</text>
+              <text class="rp-project__price" wx:if="{{!p.isFree}}">{{p.priceText}}</text>
+              <text class="rp-tag rp-tag--green" wx:if="{{p.isFree}}">免费</text>
               <text class="rp-tag rp-tag--{{p.tone}}">{{p.state}}</text>
             </view>
-            <view wx:if="{{!item.projects.length}}" class="rp-note">暂无项目</view>
           </view>
           <view class="rp-issue__foot">
-            <text>{{item.summary}}</text>
-            <text class="rp-link" data-id="{{item.id}}" data-act="{{item.actionKey}}" bindtap="onIssueAction">{{item.actionLabel}}</text>
+            <text class="rp-issue__summary">{{item.summary || '尚无项目'}}</text>
+            <view class="rp-act" data-id="{{item.id}}" data-act="{{item.actionKey}}" bindtap="onIssueAction">{{item.actionLabel}}</view>
           </view>
         </view>
       </block>

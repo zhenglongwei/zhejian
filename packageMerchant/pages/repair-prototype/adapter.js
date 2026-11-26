@@ -132,31 +132,47 @@ function projectCard(p) {
   }
 }
 
+/** 问题状态按项目聚合，不直接用 issue.status 的笼统「处理中」 */
+function issueStage(issue, raw) {
+  if (issue.status === 'done') return { label: '已完成', tone: 'green' }
+  if (issue.status === 'rejected') return { label: '已取消', tone: 'gray' }
+  if (!raw.length) return { label: '待报价', tone: 'orange' }
+  if (raw.some((p) => p.quoteStatus === 'draft')) return { label: '待发送', tone: 'orange' }
+  if (raw.some((p) => !p.isFree && !(Number(p.amount) > 0))) return { label: '待报价', tone: 'orange' }
+  if (raw.some((p) => p.quoteStatus === 'issued' && p.decision === 'pending'))
+    return { label: '待确认', tone: 'blue' }
+  if (raw.some((p) => ['pending', 'working', 'rework'].includes(p.workStatus)))
+    return { label: '施工中', tone: 'blue' }
+  if (raw.every((p) => p.workStatus === 'done')) return { label: '已完工', tone: 'green' }
+  if (raw.every((p) => p.quoteStatus === 'confirmed')) return { label: '待施工', tone: 'blue' }
+  return { label: '进行中', tone: 'blue' }
+}
+
 /** 每个问题各自的下一步，维修是多问题并行，不能用一个全局「下一步」概括 */
 function issueAction(issue, projects) {
-  if (['done', 'rejected'].includes(issue.status)) return { actionKey: 'view', actionLabel: '查看问题 ›' }
+  if (['done', 'rejected'].includes(issue.status)) return { actionKey: 'view', actionLabel: '查看' }
   const raw = issue.projects || []
   // 待报价：没有项目，或有项目但存在未定价（未选免费且金额为空 / 0）的项
   const unpriced = !raw.length || raw.some((p) => !p.isFree && !(Number(p.amount) > 0))
-  if (raw.some((p) => p.quoteStatus === 'draft')) return { actionKey: 'quote', actionLabel: '去发送报价 ›' }
-  if (unpriced) return { actionKey: 'quote', actionLabel: '去报价 ›' }
+  if (raw.some((p) => p.quoteStatus === 'draft')) return { actionKey: 'quote', actionLabel: '去发送' }
+  if (unpriced) return { actionKey: 'quote', actionLabel: '去报价' }
   if (raw.some((p) => p.quoteStatus === 'issued' && p.decision === 'pending'))
-    return { actionKey: 'owner', actionLabel: '请车主确认 ›' }
+    return { actionKey: 'owner', actionLabel: '请车主确认' }
   if (raw.some((p) => ['pending', 'working', 'rework'].includes(p.workStatus)))
-    return { actionKey: 'work', actionLabel: '推进施工 ›' }
-  if (raw.every((p) => p.quoteStatus === 'confirmed')) return { actionKey: 'work', actionLabel: '去施工 ›' }
-  if (raw.every((p) => p.workStatus === 'done')) return { actionKey: 'view', actionLabel: '查看 ›' }
-  return { actionKey: 'view', actionLabel: '继续处理 ›' }
+    return { actionKey: 'work', actionLabel: '推进施工' }
+  if (raw.every((p) => p.quoteStatus === 'confirmed')) return { actionKey: 'work', actionLabel: '去施工' }
+  if (raw.every((p) => p.workStatus === 'done')) return { actionKey: 'view', actionLabel: '查看' }
+  return { actionKey: 'view', actionLabel: '继续处理' }
 }
 
 function issueCard(issue) {
-  const label = issueLabel(issue.status)
   const projects = (issue.projects || []).map(projectCard)
+  const stage = issueStage(issue, issue.projects || [])
   const next = issueAction(issue, projects)
   let sourceNote = ''
   if (issue.source === 'owner_request' && issue.ownerRequest) {
     sourceNote = issue.ownerRequest.length > 22 ? `${issue.ownerRequest.slice(0, 22)}…` : issue.ownerRequest
-  } else {
+  } else if (projects.length) {
     sourceNote = `${projects.length} 个项目`
   }
   return {
@@ -165,8 +181,8 @@ function issueCard(issue) {
     source: issue.sourceLabel || issue.source,
     sourceNote,
     summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
-    status: label,
-    tone: issue.tone || toneOfStatus(issue.status),
+    status: stage.label,
+    tone: stage.tone,
     actionKey: next.actionKey,
     actionLabel: next.actionLabel,
     projects,

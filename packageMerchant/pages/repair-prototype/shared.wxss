@@ -371,6 +371,33 @@ page {
   line-height: var(--font-caption-lh);
 }
 
+/* 问题卡摘要最多两行，全文进详情看 */
+.rp-issue__summary {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+/* 问题卡主行动：按钮化，避免小链接换行 */
+.rp-act {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 152rpx;
+  height: 80rpx;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
 .rp-project {
   display: flex;
   align-items: center;
