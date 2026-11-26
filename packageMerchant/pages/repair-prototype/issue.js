@@ -5,6 +5,12 @@ const { uploadImagesBatch } = require('../../../utils/media-upload')
 
 const MAX_EVIDENCE = 9
 
+let aiSeq = 0
+function nextKey() {
+  aiSeq += 1
+  return `ai_${Date.now()}_${aiSeq}`
+}
+
 /** 单问题当前最该做的一步：按真实数据推导，不画线性进度 */
 function computeIssueAction(detail) {
   const projects = detail.projects || []
@@ -31,6 +37,10 @@ Page({
     dirty: false,
     saving: false,
     uploading: false,
+    aiRecognizing: false,
+    aiPhase: 'form',
+    aiItems: [],
+    aiCheckedCount: 0,
   },
 
   onLoad(options) {
@@ -118,15 +128,12 @@ Page({
           return
         }
         wx.showLoading({ title: '上传中', mask: true })
-        let autoFill = false
         try {
           const uploaded = await uploadImagesBatch(paths)
           const urls = uploaded.filter(Boolean).map((x) => x.url)
           if (!urls.length) throw new Error('上传失败')
           const latest = this.data.form.evidence || []
           this.setData({ 'form.evidence': latest.concat(urls).slice(0, MAX_EVIDENCE), dirty: true })
-          // 表单还空着时，按照片预填一次，避免覆盖店员已写内容
-          autoFill = !(this.data.form.title || '').trim() && !(this.data.form.diagnosis || '').trim()
           if (urls.length < paths.length) {
             wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
           }
@@ -135,19 +142,6 @@ Page({
         } finally {
           wx.hideLoading()
           this.setData({ uploading: false })
-        }
-        if (autoFill) {
-          try {
-            const guess = await aiMock.visionIssue()
-            this.setData({
-              'form.title': guess.title,
-              'form.diagnosis': guess.diagnosis,
-              dirty: true,
-            })
-            wx.showToast({ title: 'AI 已按照片预填，可修改', icon: 'none' })
-          } catch (e) {
-            // 预填失败不打扰店员，保持手动填写
-          }
         }
       },
       fail: () => {
@@ -163,6 +157,108 @@ Page({
     if (Number.isNaN(index) || index < 0 || index >= list.length) return
     list.splice(index, 1)
     this.setData({ 'form.evidence': list, dirty: true })
+  },
+
+  /** 悬浮 AI 分析：用当前已传照片识别，1 项回填表单，多项展开结果列表 */
+  async onAiAnalyze() {
+    if (this.data.aiRecognizing || this.data.saving || this.data.uploading) return
+    const evidence = this.data.form.evidence || []
+    if (!evidence.length) {
+      wx.showToast({ title: '先上传现场照片，AI 才能识别', icon: 'none' })
+      return
+    }
+    this.setData({ aiRecognizing: true })
+    try {
+      const guesses = await aiMock.visionBatch(evidence)
+      const items = (guesses || []).map((g) => ({
+        key: nextKey(),
+        photo: g.photo || '',
+        title: g.title || '',
+        diagnosis: g.diagnosis || '',
+        checked: true,
+      }))
+      if (!items.length) {
+        wx.showToast({ title: '未识别出异常，可手动填写', icon: 'none' })
+        return
+      }
+      if (items.length === 1) {
+        this.setData({
+          'form.title': items[0].title,
+          'form.diagnosis': items[0].diagnosis,
+          dirty: true,
+        })
+        wx.showToast({ title: 'AI 已生成，可修改后保存', icon: 'none' })
+      } else {
+        this.setData({ aiPhase: 'result', aiItems: items, aiCheckedCount: items.length })
+      }
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '识别失败，请重试', icon: 'none' })
+    } finally {
+      this.setData({ aiRecognizing: false })
+    }
+  },
+
+  onAiItemInput(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const field = e.currentTarget.dataset.field
+    if (!field || !this.data.aiItems[index]) return
+    this.setData({ [`aiItems[${index}].${field}`]: e.detail.value })
+  },
+
+  onAiToggle(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.aiItems[index]
+    if (!item) return
+    this.setData({ [`aiItems[${index}].checked`]: !item.checked })
+    this.refreshAiChecked()
+  },
+
+  onAiRemove(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const items = (this.data.aiItems || []).slice()
+    if (Number.isNaN(index) || index < 0 || index >= items.length) return
+    items.splice(index, 1)
+    this.setData({ aiItems: items })
+    this.refreshAiChecked()
+    if (!items.length) this.setData({ aiPhase: 'form' })
+  },
+
+  refreshAiChecked() {
+    const n = (this.data.aiItems || []).filter((i) => i.checked).length
+    this.setData({ aiCheckedCount: n })
+  },
+
+  onAiBack() {
+    this.setData({ aiPhase: 'form' })
+  },
+
+  async onAiSave() {
+    if (this.data.saving) return
+    const rows = (this.data.aiItems || []).filter((i) => i.checked && (i.title || '').trim())
+    if (!rows.length) {
+      wx.showToast({ title: '至少保留一项有名称的发现', icon: 'none' })
+      return
+    }
+    this.setData({ saving: true })
+    let done = 0
+    try {
+      for (const row of rows) {
+        await api.createRepairIssue(this.data.albumId, {
+          title: row.title.trim(),
+          diagnosis: (row.diagnosis || '').trim(),
+          evidence: row.photo ? [{ url: row.photo }] : [],
+          source: 'detection',
+        })
+        done += 1
+      }
+      this.setData({ dirty: false })
+      wx.showToast({ title: `已生成 ${done} 项检测发现`, icon: 'none' })
+      setTimeout(() => wx.navigateBack(), 600)
+    } catch (e) {
+      this.setData({ saving: false })
+      const prefix = done ? `已保存 ${done} 项，其余失败：` : ''
+      wx.showToast({ title: prefix + ((e && e.message) || '保存失败'), icon: 'none' })
+    }
   },
 
   async onSaveIssue() {

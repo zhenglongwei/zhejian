@@ -9,10 +9,14 @@
   </view>
 
   <view class="rp-content">
-    <view class="mch-stage-head" wx:if="{{mode !== 'view'}}">
+    <view class="mch-stage-head" wx:if="{{mode !== 'view' && aiPhase === 'form'}}">
       <text class="mch-stage-head__title">{{mode === 'create' ? '记录检测发现' : '编辑问题'}}</text>
     </view>
-    <view class="mch-card" wx:if="{{mode !== 'view'}}">
+    <view class="mch-stage-head" wx:if="{{mode === 'create' && aiPhase === 'result'}}">
+      <text class="mch-stage-head__title">识别出 {{aiItems.length}} 项</text>
+      <text class="mch-stage-head__desc">勾选要保存的项目，可微调名称与描述</text>
+    </view>
+    <view class="mch-card" wx:if="{{mode !== 'view' && aiPhase === 'form'}}">
       <view class="mch-field">
         <text class="mch-field__label"><text class="req">*</text>项目名称</text>
         <input class="mch-field__control" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：气门室盖垫渗油" disabled="{{saving || uploading}}" />
@@ -29,6 +33,23 @@
             <text class="rp-evidence__del" data-index="{{index}}" bindtap="onRemoveImage">×</text>
           </view>
           <view class="rp-evidence__add" bindtap="onPickImage" wx:if="{{form.evidence.length < 9}}">＋ 上传图片</view>
+        </view>
+      </view>
+    </view>
+    <view class="mch-card" wx:if="{{mode === 'create' && aiPhase === 'result'}}">
+      <view class="mch-batch-item" wx:for="{{aiItems}}" wx:key="key">
+        <view class="mch-batch-item__main">
+          <view class="mch-field" style="margin-top: 0;">
+            <input class="mch-field__control" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onAiItemInput" placeholder="发现的问题" disabled="{{saving}}" />
+          </view>
+          <view class="mch-field">
+            <textarea class="mch-field__control mch-textarea" value="{{item.diagnosis}}" data-index="{{index}}" data-field="diagnosis" bindinput="onAiItemInput" placeholder="检查情况" maxlength="200" disabled="{{saving}}" />
+          </view>
+          <image class="mch-batch-item__thumb" src="{{item.photo}}" mode="aspectFill" wx:if="{{item.photo}}" />
+        </view>
+        <view class="mch-batch-item__foot">
+          <text class="mch-link {{item.checked ? '' : 'is-muted'}}" data-index="{{index}}" bindtap="onAiToggle">{{item.checked ? '✓ 保存此项' : '不保存'}}</text>
+          <text class="mch-batch-item__del" data-index="{{index}}" bindtap="onAiRemove">删除</text>
         </view>
       </view>
     </view>
@@ -88,9 +109,16 @@
     <view class="mch-action-spacer" wx:if="{{mode !== 'view'}}"></view>
   </view>
 
-  <view class="mch-action-bar" wx:if="{{mode !== 'view'}}">
+  <view class="mch-action-bar" wx:if="{{mode !== 'view' && aiPhase === 'form'}}">
     <button class="mch-btn mch-btn--primary mch-btn--block" bindtap="onSaveIssue" disabled="{{saving || uploading}}">{{saving ? '保存中…' : (uploading ? '图片上传中…' : (mode === 'create' ? '保存检测发现' : '保存修改'))}}</button>
   </view>
+
+  <view class="mch-action-bar" wx:if="{{mode === 'create' && aiPhase === 'result'}}">
+    <button class="mch-btn mch-btn--secondary" bindtap="onAiBack">返回</button>
+    <button class="mch-btn mch-btn--primary" bindtap="onAiSave" disabled="{{saving}}">{{saving ? '保存中…' : '保存 ' + aiCheckedCount + ' 项检测发现'}}</button>
+  </view>
+
+  <ai-fab wx:if="{{mode === 'create' && aiPhase === 'form'}}" waiting="{{aiRecognizing}}" bind:tap="onAiAnalyze" />
 
   <view class="rp-footbar" wx:if="{{mode === 'view' && primaryAction}}">
     <button class="rp-btn rp-btn--block" data-action="{{primaryAction.action}}" bindtap="onPrimaryAction">{{primaryAction.label}}</button>
