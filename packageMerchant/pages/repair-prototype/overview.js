@@ -84,70 +84,18 @@ function emptyVehicleForm() {
   }
 }
 
-const ACTIVE_WORK_STATUS = ['pending', 'working', 'rework']
-
-/** 按真实数据推导当前最该做的一步，避免引导与实际可用功能脱节 */
-function computeNextStep(view = {}) {
+/** 多问题并行时，只统计能驱动全局按钮的两件事，不虚构单一「下一步」 */
+function computeManageFlags(view = {}) {
   const issues = view.issues || []
-  if (!issues.length) return null
-  const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
-  // 施工中新增诉求或新发现的问题没有报价时，优先回到报价，而不是继续推进施工
-  const quotedIssueIds = new Set()
-  quotes.forEach((q) => {
-    if (q.issueId) quotedIssueIds.add(q.issueId)
-    ;(q.lines || []).forEach((line) => {
-      if (line.issueId) quotedIssueIds.add(line.issueId)
-    })
-  })
-  const unquoted = issues.filter((it) => !quotedIssueIds.has(it.id))
-  if (unquoted.length) {
-    return {
-      title: unquoted.length === 1 ? `${unquoted[0].title} 待报价` : `${unquoted.length} 个问题待报价`,
-      action: 'quote',
-      label: '去报价',
-    }
-  }
-  const draft = quotes.find((q) => q.status === 'draft')
-  if (draft) {
-    return { title: '报价草稿待发送', action: 'quote', label: '去发送报价' }
-  }
-  if (!quotes.length) {
-    return { title: '为问题创建报价', action: 'quote', label: '去创建报价' }
-  }
-  const issuedQuotes = quotes.filter((q) => q.issued)
-  const pendingLines = issuedQuotes.reduce(
-    (total, q) => total + (q.lines || []).filter((l) => l.decision === 'pending').length,
-    0,
+  const pendingConfirm = issues.some((it) =>
+    (it.projects || []).some((p) => p.quoteStatus === 'issued' && p.decision === 'pending'),
   )
-  if (pendingLines) {
-    return {
-      title: '等待车主确认报价',
-      action: 'owner',
-      label: '请车主确认',
-      alt: { action: 'quote', label: '代车主确认' },
-    }
-  }
-  const works = (view.work || []).filter((w) => !w.isVirtual)
-  const active = works.filter((w) => ACTIVE_WORK_STATUS.includes(w.status))
-  if (active.length) {
-    return { title: '推进施工', action: 'work', label: '去项目施工' }
-  }
-  const unconfirmed = issuedQuotes.find((q) => q.status === 'issued')
-  if (unconfirmed) {
-    return {
-      title: '车主尚未确认报价',
-      action: 'owner',
-      label: '请车主确认',
-      alt: { action: 'quote', label: '代车主确认' },
-    }
-  }
-  if (quotes.some((q) => q.status === 'confirmed')) return null
-  return { title: '继续检测并记录发现', action: 'record', label: '+ 记录检测发现' }
+  const allDone = issues.length > 0 && issues.every((it) => ['done', 'rejected'].includes(it.status))
+  return { pendingConfirm, allDone }
 }
 
 /** 维修单是多问题并行、可回退的，用问题状态汇总代替线性进度条 */
 function buildSummary(view = {}) {
-  const issues = view.issues || []
   const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
   const works = (view.work || []).filter((w) => !w.isVirtual)
   const pendingLines = quotes
@@ -159,7 +107,6 @@ function buildSummary(view = {}) {
   const working = works.filter((w) => ['pending', 'working', 'rework'].includes(w.status)).length
   const done = works.filter((w) => w.status === 'done').length
   const parts = []
-  if (issues.length) parts.push(`${issues.length} 个问题`)
   if (pendingLines) parts.push(`${pendingLines} 项待确认`)
   if (working) parts.push(`${working} 项施工中`)
   if (done && !working) parts.push(`${done} 项已完工`)
@@ -188,7 +135,8 @@ Page({
     orderForm: normalizeOrderForm(),
     savingOrder: false,
     uploadingGroup: '',
-    nextStep: null,
+    pendingConfirm: false,
+    allDone: false,
     financeVisible: false,
     intakeLocked: false,
     inspection: null,
@@ -244,7 +192,9 @@ Page({
         this._intakeSheetOpened = true
         patch.vehicleSheet = true
       }
-      patch.nextStep = computeNextStep(view)
+      const flags = computeManageFlags(view)
+      patch.pendingConfirm = flags.pendingConfirm
+      patch.allDone = flags.allDone
       patch.financeVisible = (d.approvedValue || 0) > 0 || (d.pendingValue || 0) > 0
       if (canSyncOrder) {
         const orderForm = normalizeOrderForm(view.order || {})
@@ -278,16 +228,6 @@ Page({
     if (!tab || tab === this.data.activeTab) return
     this.setData({ activeTab: tab })
     this.refresh()
-  },
-
-  onIssue(e) {
-    const id = e.currentTarget.dataset.id
-    if (!id) return
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}` })
-  },
-
-  onQuote() {
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
   },
 
   onWork() {
@@ -345,12 +285,21 @@ Page({
     }
   },
 
-  onNextStep(e) {
-    const action = e.currentTarget.dataset.action
-    if (action === 'work') return this.onWork()
-    if (action === 'owner') return this.onOwner()
-    if (action === 'quote') return this.onQuote()
-    return this.onRecord()
+  /** 问题卡片上的动作：按该问题自己的状态决定去哪 */
+  onIssueAction(e) {
+    const id = e.currentTarget.dataset.id
+    const act = e.currentTarget.dataset.act
+    if (!id) return
+    if (act === 'quote') {
+      return wx.navigateTo({
+        url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}&issueId=${id}`,
+      })
+    }
+    if (act === 'owner') return this.onOwner()
+    if (act === 'work') return this.onWork()
+    return wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}`,
+    })
   },
 
   /** 车辆档案字段（车牌 / 车辆名称 / 车架号 / 发动机 / 底盘 / 排量 / 变速箱） */

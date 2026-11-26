@@ -908,54 +908,6 @@ page {
   text-align: center;
 }
 
-.rp-guide {
-  margin-top: var(--space-md);
-  padding: var(--space-lg);
-  background: var(--color-primary-light);
-  border: 1rpx solid var(--color-primary);
-  border-radius: var(--radius-lg);
-}
-
-.rp-guide__step,
-.rp-guide__title,
-.rp-guide__desc {
-  display: block;
-}
-
-.rp-guide__step {
-  color: var(--color-primary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.rp-guide__title {
-  margin-top: var(--space-xs);
-  color: var(--color-text-primary);
-  font-size: var(--font-h3);
-  line-height: var(--font-h3-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.rp-guide__desc {
-  margin-top: var(--space-xs);
-  color: var(--color-text-secondary);
-  font-size: var(--font-sub);
-  line-height: var(--font-sub-lh);
-}
-
-.rp-guide .rp-btn {
-  margin-top: var(--space-lg);
-}
-
-.rp-guide .rp-actions {
-  margin-top: var(--space-sm);
-}
-
-.rp-guide .rp-actions .rp-btn {
-  margin-top: 0;
-}
-
 /* 报价录入 */
 .rp-editor {
   padding-top: var(--space-sm);

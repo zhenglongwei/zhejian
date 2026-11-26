@@ -130,9 +130,25 @@ function projectCard(p) {
   }
 }
 
+/** 每个问题各自的下一步，维修是多问题并行，不能用一个全局「下一步」概括 */
+function issueAction(issue, projects) {
+  if (['done', 'rejected'].includes(issue.status)) return { actionKey: 'view', actionLabel: '查看问题 ›' }
+  const raw = issue.projects || []
+  if (!raw.length) return { actionKey: 'quote', actionLabel: '去报价 ›' }
+  if (raw.some((p) => p.quoteStatus === 'draft')) return { actionKey: 'quote', actionLabel: '去发送报价 ›' }
+  if (raw.some((p) => p.quoteStatus === 'issued' && p.decision === 'pending'))
+    return { actionKey: 'owner', actionLabel: '请车主确认 ›' }
+  if (raw.some((p) => ['pending', 'working', 'rework'].includes(p.workStatus)))
+    return { actionKey: 'work', actionLabel: '推进施工 ›' }
+  if (raw.every((p) => p.quoteStatus === 'confirmed')) return { actionKey: 'work', actionLabel: '去施工 ›' }
+  if (raw.every((p) => p.workStatus === 'done')) return { actionKey: 'view', actionLabel: '查看 ›' }
+  return { actionKey: 'view', actionLabel: '继续处理 ›' }
+}
+
 function issueCard(issue) {
   const label = issueLabel(issue.status)
   const projects = (issue.projects || []).map(projectCard)
+  const next = issueAction(issue, projects)
   let sourceNote = ''
   if (issue.source === 'owner_request' && issue.ownerRequest) {
     sourceNote = issue.ownerRequest.length > 22 ? `${issue.ownerRequest.slice(0, 22)}…` : issue.ownerRequest
@@ -147,7 +163,8 @@ function issueCard(issue) {
     summary: issue.summary || issue.diagnosis || issue.ownerRequest || '',
     status: label,
     tone: issue.tone || toneOfStatus(issue.status),
-    actionLabel: ['done', 'rejected'].includes(issue.status) ? '查看问题 ›' : '继续处理 ›',
+    actionKey: next.actionKey,
+    actionLabel: next.actionLabel,
     projects,
   }
 }
