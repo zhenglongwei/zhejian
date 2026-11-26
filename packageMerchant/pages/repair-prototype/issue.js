@@ -66,8 +66,8 @@ Page({
       },
       dirty: false,
     })
-    const titleMap = { create: '记录检测发现', edit: '编辑问题', view: '维修问题详情' }
-    wx.setNavigationBarTitle({ title: titleMap[mode] || '维修问题详情' })
+    const titleMap = { create: '记录检测发现', edit: '编辑检测发现', view: '检测发现详情' }
+    wx.setNavigationBarTitle({ title: titleMap[mode] || '检测发现详情' })
   },
 
   onShow() {
@@ -322,7 +322,7 @@ Page({
 
   onQuote() {
     wx.navigateTo({
-      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}&issueId=${this.data.issueId}`,
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}`,
     })
   },
 

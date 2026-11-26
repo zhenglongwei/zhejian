@@ -1711,4 +1711,86 @@ page {
   color: var(--color-text-tertiary);
 }
 
+/* 行右侧操作区 */
+.rp-row__right {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+/* 已同意行在编辑器内置灰 */
+.rp-editor--locked {
+  opacity: 0.7;
+}
+
+.rp-editor--locked .rp-input,
+.rp-editor--locked .rp-picker {
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+}
+
+/* 业务类型分组头 */
+.rp-bt-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+}
+
+.rp-bt-group__label {
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.rp-bt-group__total {
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+/* 车主确认勾选框 */
+.rp-owner-check {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: var(--space-sm);
+}
+
+.rp-owner-check__text {
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  color: var(--color-text-primary);
+}
+
+.rp-cb {
+  width: 36rpx;
+  height: 36rpx;
+  box-sizing: border-box;
+  border: 2rpx solid var(--color-border-strong);
+  border-radius: 8rpx;
+  background: var(--color-bg-card);
+  position: relative;
+}
+
+.rp-cb.is-on {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.rp-cb.is-on::after {
+  content: '';
+  position: absolute;
+  left: 10rpx;
+  top: 4rpx;
+  width: 10rpx;
+  height: 18rpx;
+  border: solid #fff;
+  border-width: 0 4rpx 4rpx 0;
+  transform: rotate(45deg);
+}
+
 

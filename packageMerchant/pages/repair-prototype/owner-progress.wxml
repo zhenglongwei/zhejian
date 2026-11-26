@@ -11,11 +11,8 @@
   <view class="rp-content">
     <view class="rp-card">
       <view class="rp-row">
-        <view>
-          <text class="rp-text rp-strong">待车主确认的问题</text>
-          <text class="rp-subtitle">经车主授权，商家可代为选择报价项目并确认报价</text>
-        </view>
-        <text class="rp-tag rp-tag--{{d.needTotal ? 'orange' : 'green'}}">{{d.needTotal ? '待确认 ' + d.needTotal + ' 项' : '已全部决定'}}</text>
+        <text class="rp-text rp-strong">车主确认</text>
+        <text class="rp-tag rp-tag--{{d.needTotal ? 'orange' : 'green'}}">{{d.needTotal ? '待确认 ' + d.needTotal + ' 项' : '已全部同意'}}</text>
       </view>
     </view>
 
@@ -30,7 +27,7 @@
           <text class="rp-subtitle" wx:if="{{item.summary}}">{{item.summary}}</text>
           <text class="rp-subtitle" wx:if="{{item.plan}}">方案：{{item.plan}}</text>
         </view>
-        <text class="rp-tag rp-tag--{{item.needCount ? 'orange' : 'green'}}">{{item.needCount ? '待确认 ' + item.needCount + ' 项' : '已全部决定'}}</text>
+        <text class="rp-tag rp-tag--{{item.needCount ? 'orange' : 'green'}}">{{item.needCount ? '待确认 ' + item.needCount + ' 项' : '已全部同意'}}</text>
       </view>
 
       <view class="rp-divider"></view>
@@ -46,10 +43,9 @@
         </view>
         <text class="rp-tiny rp-muted" wx:if="{{row.detailText}}">{{row.detailText}}</text>
 
-        <view class="rp-choice" wx:if="{{row.canDecide}}">
-          <view class="rp-choice__item {{row.decision === 'agreed' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="agreed" bindtap="onDecide">同意</view>
-          <view class="rp-choice__item {{row.decision === 'deferred' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="deferred" bindtap="onDecide">暂缓</view>
-          <view class="rp-choice__item {{row.decision === 'rejected' ? 'is-on' : ''}}" data-id="{{row.id}}" data-decision="rejected" bindtap="onDecide">拒绝</view>
+        <view class="rp-owner-check" data-id="{{row.id}}" data-checked="{{row.checked}}" bindtap="onToggle" wx:if="{{row.canDecide}}">
+          <view class="rp-cb {{row.checked ? 'is-on' : ''}}"></view>
+          <text class="rp-owner-check__text">{{row.checked ? '已同意' : '同意此项'}}</text>
         </view>
       </view>
 
