@@ -10,7 +10,6 @@
 
   <view class="rp-content">
     <view class="mch-stage-head" wx:if="{{mode !== 'view'}}">
-      <text class="mch-kicker">{{mode === 'create' ? 'NEW INSPECTION PROJECT' : 'EDIT PROJECT'}}</text>
       <text class="mch-stage-head__title">{{mode === 'create' ? '记录检测发现' : '编辑问题'}}</text>
     </view>
     <view class="mch-card" wx:if="{{mode !== 'view'}}">

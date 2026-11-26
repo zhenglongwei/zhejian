@@ -1728,14 +1728,6 @@ page {
   color: var(--color-text-primary);
 }
 
-.mch-upload-zone__desc {
-  display: block;
-  margin-top: 4rpx;
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-secondary);
-}
-
 /* 次级文字链接行（手动填写 / 常规保养报价） */
 .mch-entry-links {
   display: flex;
@@ -1829,17 +1821,4 @@ page {
   color: var(--color-text-tertiary);
 }
 
-/* AI 安全提示（不可推断的专业约束，允许保留） */
-.mch-safety-note {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-xs);
-  margin: 0 0 var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-primary-light);
-  border-radius: var(--radius-md);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-primary);
-}
 
