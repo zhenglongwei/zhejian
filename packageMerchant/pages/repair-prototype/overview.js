@@ -71,6 +71,19 @@ function normalizeOrderForm(order = {}) {
   }
 }
 
+/** 车辆信息可能来自 VIN 解析，也可能是店员手填，接车页允许修正 */
+function emptyVehicleForm() {
+  return {
+    plate: '',
+    modelName: '',
+    vin: '',
+    engineModel: '',
+    chassisCode: '',
+    displacement: '',
+    gearbox: '',
+  }
+}
+
 function orderPhotoCount(photos = {}) {
   return Object.keys(ORDER_PHOTO_LIMITS).reduce(
     (total, group) => total + ((photos[group] && photos[group].length) || 0),
@@ -199,7 +212,7 @@ Page({
     intakePercent: 0,
     primaryLabel: '',
     vehicleMeta: '',
-    vehicleFields: [],
+    vehicleForm: emptyVehicleForm(),
     vehicleExpanded: false,
     etaColumns: [[], []],
     etaDateValues: [],
@@ -248,6 +261,16 @@ Page({
         const orderForm = normalizeOrderForm(view.order || {})
         patch.orderForm = orderForm
         patch.orderPhotoCount = orderPhotoCount(orderForm.photos)
+        const album = d.album || {}
+        patch.vehicleForm = {
+          plate: album.plate || '',
+          modelName: album.modelName || '',
+          vin: album.vin || '',
+          engineModel: album.engineModel || '',
+          chassisCode: album.chassisCode || '',
+          displacement: album.displacement || '',
+          gearbox: album.gearbox || '',
+        }
         if (!this.data.initialized || options.forceOrder) {
           patch.orderEditing = options.forceOrder ? false : stage === 'intake'
         }
@@ -363,6 +386,15 @@ Page({
       return
     }
     this.setData({ orderEditing: true })
+  },
+
+  /** 车辆档案字段（车牌 / 车辆名称 / 车架号 / 发动机 / 底盘 / 排量 / 变速箱） */
+  onVehicleInput(e) {
+    if (this.data.intakeLocked) return
+    const field = e.currentTarget.dataset.field
+    if (!field) return
+    this.setData({ [`vehicleForm.${field}`]: e.detail.value, orderDirty: true })
+    this.syncIntakeMeta()
   },
 
   onOrderInput(e) {
@@ -517,14 +549,6 @@ Page({
     const plate = String(album.plate || '').trim()
     const avatarText = model ? model.slice(0, 2) : plate ? plate.slice(0, 1) : ''
     const vehicleMeta = [model, album.mileage].filter(Boolean).join(' · ')
-    const vehicleFields = [
-      { label: '车架号', value: album.vin },
-      { label: '发动机型号', value: album.engineModel },
-      { label: '底盘型号', value: album.chassisCode },
-      { label: '排量', value: album.displacement },
-      { label: '变速箱', value: album.gearbox },
-      { label: '车辆名称', value: album.modelName },
-    ].filter((item) => String(item.value || '').trim())
     const stage = this.data.stage
     let primaryLabel = ''
     if (stage === 'intake') {
@@ -532,7 +556,7 @@ Page({
     } else if (stage === 'issue') {
       primaryLabel = this.data.orderDirty ? '保存接车信息' : '完成检测，进入项目管理'
     }
-    this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta, vehicleFields })
+    this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta })
     this.syncEtaPickerIndex()
   },
 
@@ -759,6 +783,7 @@ Page({
         mileage: form.mileage === '' ? null : mileage,
         advisor: (form.advisor || '').trim(),
         eta: (form.eta || '').trim(),
+        vehicle: this.data.vehicleForm || {},
         initialState: {
           ...initialState,
           intakeSaved: true,

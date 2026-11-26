@@ -1215,35 +1215,13 @@ page {
   padding: 0 var(--space-lg) var(--space-lg);
 }
 
-/* 建档车辆信息：只读行 */
-.mch-vehicle-card__rows {
-  padding: var(--space-sm) 0;
-  border-top: 1rpx solid var(--color-border);
-}
-
-.mch-vehicle-card__row {
+/* 建档车辆信息：可编辑字段网格 */
+.mch-vehicle-card__form {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-md);
-  padding: 8rpx 0;
-}
-
-.mch-vehicle-card__row-label {
-  flex: none;
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-tertiary);
-}
-
-.mch-vehicle-card__row-value {
-  flex: 1;
-  min-width: 0;
-  text-align: right;
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-primary);
-  word-break: break-all;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1rpx solid var(--color-border);
 }
 
 .mch-vehicle-card__divider {
@@ -1503,6 +1481,11 @@ page {
   box-sizing: border-box;
 }
 
+/* 车架号等长字段占满一行 */
+.mch-info-item--full {
+  width: 100%;
+}
+
 .mch-info-item__label {
   display: block;
   margin-bottom: 8rpx;
@@ -1522,13 +1505,6 @@ page {
   font-size: var(--font-body);
   line-height: var(--font-body-lh);
   color: var(--color-text-primary);
-}
-
-/* 只读展示值：与输入框同高，垂直居中 */
-.mch-info-item__static {
-  display: flex;
-  align-items: center;
-  color: var(--color-text-secondary);
 }
 
 /* 选择器触发器：与输入框同高，垂直居中 */

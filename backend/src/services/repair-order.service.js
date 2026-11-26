@@ -31,6 +31,17 @@ const {
   WORK_STATUS_LABEL,
 } = require('../../../constants/repair-order')
 
+/** 接车页允许店员修正的车辆字段（写入 album.vehicleJson） */
+const VEHICLE_EDITABLE_FIELDS = [
+  'plate',
+  'modelName',
+  'vin',
+  'engineModel',
+  'chassisCode',
+  'displacement',
+  'gearbox',
+]
+
 function genId(prefix) {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 }
@@ -444,7 +455,7 @@ async function getRepairView(albumId, opts = {}) {
       albumId: album.id,
       albumNo: album.id,
       plate: vehicle.plate || vehicle.plateNumber || '',
-      modelLine,
+      modelLine: modelLine || vehicle.modelName || '',
       owner: album.userPhone || '',
       storeName: album.storeName || '',
       status: album.status,
@@ -491,13 +502,23 @@ async function getRepairView(albumId, opts = {}) {
 /* ----------------------------- 写：维修单头 ----------------------------- */
 
 async function updateOrder(albumId, patch, opts = {}) {
-  const { order } = await loadRepairContext(albumId, opts)
+  const { album, order } = await loadRepairContext(albumId, opts)
   const data = {}
   if (patch.mileage !== undefined) data.mileageKm = patch.mileage
   if (patch.advisor !== undefined) data.advisorName = patch.advisor
   if (patch.eta !== undefined) data.etaText = patch.eta
   if (patch.initialState !== undefined) data.initialStateJson = patch.initialState
   if (patch.status !== undefined) data.status = patch.status
+  // 车辆信息可能来自 VIN 解析，也可能是店员手填，允许在接车页修正
+  if (patch.vehicle && typeof patch.vehicle === 'object') {
+    const current =
+      album.vehicleJson && typeof album.vehicleJson === 'object' ? album.vehicleJson : {}
+    const next = { ...current }
+    VEHICLE_EDITABLE_FIELDS.forEach((key) => {
+      if (patch.vehicle[key] !== undefined) next[key] = String(patch.vehicle[key] || '').trim()
+    })
+    await prisma.album.update({ where: { id: albumId }, data: { vehicleJson: next } })
+  }
   return prisma.repairOrder.update({ where: { id: order.id }, data })
 }
 

@@ -69,12 +69,10 @@
       </view>
     </block>
   </view>
+</template>
+
 <template name="intakeForm">
   <view class="mch-info-grid">
-    <view class="mch-info-item">
-      <text class="mch-info-item__label">车牌号</text>
-      <view class="mch-info-item__input mch-info-item__static">{{plate}}</view>
-    </view>
     <view class="mch-info-item">
       <text class="mch-info-item__label">进店里程（km）</text>
       <input class="mch-info-item__input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
@@ -178,14 +176,38 @@
       </view>
 
       <view class="mch-vehicle-card__body" wx:if="{{vehicleExpanded}}">
-        <view class="mch-vehicle-card__rows" wx:if="{{vehicleFields.length}}">
-          <view class="mch-vehicle-card__row" wx:for="{{vehicleFields}}" wx:key="label">
-            <text class="mch-vehicle-card__row-label">{{item.label}}</text>
-            <text class="mch-vehicle-card__row-value">{{item.value}}</text>
+        <view class="mch-vehicle-card__form">
+          <view class="mch-info-item">
+            <text class="mch-info-item__label">车牌号</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.plate}}" data-field="plate" bindinput="onVehicleInput" placeholder="如 粤B12345" />
+          </view>
+          <view class="mch-info-item">
+            <text class="mch-info-item__label">车辆名称</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.modelName}}" data-field="modelName" bindinput="onVehicleInput" placeholder="如 大众高尔夫 2022款" />
+          </view>
+          <view class="mch-info-item mch-info-item--full">
+            <text class="mch-info-item__label">车架号（VIN）</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.vin}}" data-field="vin" bindinput="onVehicleInput" placeholder="17 位车架号" maxlength="17" />
+          </view>
+          <view class="mch-info-item">
+            <text class="mch-info-item__label">发动机型号</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.engineModel}}" data-field="engineModel" bindinput="onVehicleInput" placeholder="选填" />
+          </view>
+          <view class="mch-info-item">
+            <text class="mch-info-item__label">底盘型号</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.chassisCode}}" data-field="chassisCode" bindinput="onVehicleInput" placeholder="选填" />
+          </view>
+          <view class="mch-info-item">
+            <text class="mch-info-item__label">排量</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.displacement}}" data-field="displacement" bindinput="onVehicleInput" placeholder="如 1.4T" />
+          </view>
+          <view class="mch-info-item">
+            <text class="mch-info-item__label">变速箱</text>
+            <input class="mch-info-item__input" value="{{vehicleForm.gearbox}}" data-field="gearbox" bindinput="onVehicleInput" placeholder="如 7 速双离合" />
           </view>
         </view>
-        <view class="mch-vehicle-card__divider" wx:if="{{vehicleFields.length}}"></view>
-        <template is="intakeForm" data="{{orderForm: orderForm, plate: d.album.plate, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
+        <view class="mch-vehicle-card__divider"></view>
+        <template is="intakeForm" data="{{orderForm: orderForm, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
       </view>
     </view>
 
@@ -193,7 +215,7 @@
       <view class="mch-card__head">
         <text class="mch-card__title">本次进店</text>
       </view>
-      <template is="intakeForm" data="{{orderForm: orderForm, plate: d.album.plate, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
+      <template is="intakeForm" data="{{orderForm: orderForm, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
       <button class="mch-btn mch-btn--primary mch-btn--block" style="margin-top: 24rpx;" bindtap="onSaveOrder" disabled="{{savingOrder || uploadingGroup}}">
         {{savingOrder ? '保存中…' : '保存接车信息'}}
       </button>
