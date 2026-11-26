@@ -179,12 +179,22 @@ Page({
     const lines = (this.data.editor.lines || []).slice()
     if (lines.length <= 1) return
     if (Number.isNaN(index) || index < 0 || index >= lines.length) return
+    const remove = () => {
+      lines.splice(index, 1)
+      this.setData({ 'editor.lines': lines })
+    }
     if (lines[index] && lines[index].locked) {
-      wx.showToast({ title: '车主已同意的项目不能删除', icon: 'none' })
+      wx.showModal({
+        title: '删除已同意项目',
+        content: '该项目车主已同意。从新版本删除后，需车主重新确认报价。确定删除？',
+        confirmText: '删除',
+        success: (res) => {
+          if (res.confirm) remove()
+        },
+      })
       return
     }
-    lines.splice(index, 1)
-    this.setData({ 'editor.lines': lines })
+    remove()
   },
 
   onLinePlan(e) {

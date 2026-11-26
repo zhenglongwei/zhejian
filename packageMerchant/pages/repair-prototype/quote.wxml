@@ -25,7 +25,7 @@
             <text class="rp-label">项目 {{index + 1}}</text>
             <view class="rp-row__right">
               <text class="rp-tag rp-tag--green" wx:if="{{item.locked}}">车主已同意</text>
-              <text class="rp-link" data-index="{{index}}" bindtap="onRemoveLine" wx:if="{{editor.lines.length > 1 && !item.locked}}">删除</text>
+              <text class="rp-link" data-index="{{index}}" bindtap="onRemoveLine" wx:if="{{editor.lines.length > 1}}">删除</text>
             </view>
           </view>
           <view class="rp-row">
