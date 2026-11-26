@@ -14,41 +14,6 @@ async function visionIssue() {
   }
 }
 
-const LINE_RULES = [
-  {
-    test: /刹车片|刹车|制动/,
-    line: { name: '更换前刹车片', plan: '换配件', partBrand: '博世', partFee: '320', laborFee: '180' },
-  },
-  {
-    test: /刹车盘|盘/,
-    line: { name: '更换前刹车盘', plan: '换配件', partBrand: '博世', partFee: '560', laborFee: '220' },
-  },
-  {
-    test: /机油|保养/,
-    line: { name: '更换机油机滤', plan: '换配件', partBrand: '嘉实多', partFee: '280', laborFee: '80' },
-  },
-  {
-    test: /空调|制冷/,
-    line: { name: '空调系统检漏加注', plan: '修复', partBrand: '', partFee: '160', laborFee: '200' },
-  },
-  {
-    test: /电瓶|电池/,
-    line: { name: '更换蓄电池', plan: '换配件', partBrand: '瓦尔塔', partFee: '480', laborFee: '50' },
-  },
-  {
-    test: /轮胎|胎/,
-    line: { name: '更换前轮胎', plan: '换配件', partBrand: '米其林', partFee: '680', laborFee: '80' },
-  },
-]
-
-const LINE_FALLBACK = { name: '检查并维修', plan: '修复', partBrand: '', partFee: '0', laborFee: '150' }
-
-async function parseQuote(text) {
-  await wait(800)
-  const hits = LINE_RULES.filter((rule) => rule.test.test(text || ''))
-  return (hits.length ? hits : [{ line: LINE_FALLBACK }]).map((rule) => ({ ...rule.line }))
-}
-
 const VISION_ITEMS = [
   { title: '前刹车片磨损', diagnosis: '左前刹车片摩擦材料剩余约 2mm，边缘出现台阶，建议拆检确认剩余厚度。' },
   { title: '刹车盘轻微沟槽', diagnosis: '前刹车盘表面有环状沟槽，磨损较轻，建议测量盘厚后决定车削或更换。' },
@@ -67,4 +32,4 @@ async function visionBatch(urls) {
   }))
 }
 
-module.exports = { visionIssue, parseQuote, visionBatch }
+module.exports = { visionIssue, visionBatch }

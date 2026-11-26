@@ -206,41 +206,28 @@ page {
   border-radius: var(--radius-md);
 }
 
-.rp-issue-tabs {
+.rp-issue-context {
   display: flex;
-  white-space: nowrap;
+  align-items: center;
+  gap: var(--space-xs);
   margin-bottom: var(--space-sm);
+  padding: var(--space-xs) 0;
 }
 
-.rp-issue-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6rpx;
-  padding: var(--space-xs) var(--space-md);
-  margin-right: var(--space-xs);
-  border-radius: var(--radius-full);
-  background: var(--color-bg-card);
-  color: var(--color-text-secondary);
+.rp-issue-context__label {
+  flex: none;
+  color: var(--color-text-tertiary);
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
 }
 
-.rp-issue-tab.is-on {
-  background: var(--color-primary);
-  color: var(--color-text-inverse);
+.rp-issue-context__title {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
   font-weight: var(--font-weight-semibold);
-}
-
-.rp-issue-tab__count {
-  font-size: 22rpx;
-  opacity: 0.8;
-}
-
-.rp-issue-tab__dot {
-  width: 10rpx;
-  height: 10rpx;
-  border-radius: 50%;
-  background: var(--color-warning, #faad14);
 }
 
 .rp-seg__item {
@@ -1030,55 +1017,6 @@ page {
   padding: var(--space-md);
   border-radius: 16rpx;
   background: var(--color-primary-light);
-}
-
-.rp-ai__head {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-}
-
-.rp-ai__badge {
-  padding: 2rpx 12rpx;
-  border-radius: 999rpx;
-  background: var(--color-primary);
-  color: #fff;
-  font-size: 20rpx;
-  font-weight: 600;
-  letter-spacing: 1rpx;
-}
-
-.rp-ai__title {
-  color: var(--color-text-primary);
-  font-size: var(--font-sub);
-  font-weight: var(--font-weight-semibold);
-}
-
-.rp-ai__desc {
-  display: block;
-  margin-top: 8rpx;
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: 1.5;
-}
-
-.rp-ai__input {
-  margin-top: 16rpx;
-  background: #fff;
-}
-
-.rp-ai__btn {
-  margin-top: 16rpx;
-}
-
-.rp-ai__note {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12rpx;
-  padding: 0 4rpx;
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
 }
 
 /* ============ 新版商家端流程外壳与组件（对齐 Figma 原型） ============ */

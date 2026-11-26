@@ -9,19 +9,10 @@
   </view>
 
   <view class="rp-content">
-    <scroll-view class="rp-issue-tabs" scroll-x wx:if="{{d.issueTabs.length}}">
-      <view
-        class="rp-issue-tab {{item.id === d.activeIssueId ? 'is-on' : ''}}"
-        wx:for="{{d.issueTabs}}"
-        wx:key="id"
-        data-id="{{item.id}}"
-        bindtap="onSelectIssue"
-      >
-        <text>{{item.title}}</text>
-        <text class="rp-issue-tab__count" wx:if="{{item.count}}">{{item.count}}</text>
-        <view class="rp-issue-tab__dot" wx:if="{{item.hasDraft}}"></view>
-      </view>
-    </scroll-view>
+    <view class="rp-issue-context" wx:if="{{d.activeIssueLabel}}">
+      <text class="rp-issue-context__label">当前问题</text>
+      <text class="rp-issue-context__title">{{d.activeIssueLabel}}</text>
+    </view>
 
     <view class="rp-card">
       <view class="rp-head rp-head--center">
@@ -33,16 +24,6 @@
         <view class="rp-divider"></view>
         <text class="rp-tiny rp-muted" wx:if="{{editor.copyFromCode}}" style="display: block;">基于 {{editor.copyFromCode}} 修改，保存后生成新版本</text>
 
-        <view class="rp-ai">
-          <view class="rp-ai__head">
-            <text class="rp-ai__badge">AI</text>
-            <text class="rp-ai__title">一句话出项目</text>
-          </view>
-          <input class="rp-input rp-ai__input" value="{{aiText}}" bindinput="onAiInput" placeholder="如：换前刹车片，顺便看下刹车盘" disabled="{{saving || aiLoadingQuote}}" />
-          <button class="rp-btn rp-btn--block rp-ai__btn" bindtap="onAiFillQuote" disabled="{{aiLoadingQuote || saving}}">
-            {{aiLoadingQuote ? 'AI 正在生成…' : 'AI 生成报价项'}}
-          </button>
-        </view>
         <view class="rp-editor {{index === 0 ? 'rp-editor--first' : ''}}" wx:for="{{editor.lines}}" wx:key="index">
           <view class="rp-row">
             <text class="rp-label">名称</text>
