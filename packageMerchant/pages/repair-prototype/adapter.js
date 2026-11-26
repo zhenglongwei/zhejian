@@ -115,6 +115,7 @@ function projectCard(p) {
       decision: p.decision || '',
       quoteStatus: p.quoteStatus || '',
       quoteCode: p.quoteCode || '',
+      isFree: !!p.isFree,
     }
   }
   const state = confirmed ? p.decision || p.state : 'pending'
@@ -127,6 +128,7 @@ function projectCard(p) {
     decision: p.decision || '',
     quoteStatus: p.quoteStatus || '',
     quoteCode: p.quoteCode || '',
+    isFree: !!p.isFree,
   }
 }
 
@@ -134,8 +136,8 @@ function projectCard(p) {
 function issueAction(issue, projects) {
   if (['done', 'rejected'].includes(issue.status)) return { actionKey: 'view', actionLabel: '查看问题 ›' }
   const raw = issue.projects || []
-  // 待报价：没有项目，或有项目但存在未定价（金额为空 / 0）的项
-  const unpriced = !raw.length || raw.some((p) => !(Number(p.amount) > 0))
+  // 待报价：没有项目，或有项目但存在未定价（未选免费且金额为空 / 0）的项
+  const unpriced = !raw.length || raw.some((p) => !p.isFree && !(Number(p.amount) > 0))
   if (raw.some((p) => p.quoteStatus === 'draft')) return { actionKey: 'quote', actionLabel: '去发送报价 ›' }
   if (unpriced) return { actionKey: 'quote', actionLabel: '去报价 ›' }
   if (raw.some((p) => p.quoteStatus === 'issued' && p.decision === 'pending'))

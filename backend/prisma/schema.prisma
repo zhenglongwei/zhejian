@@ -1239,6 +1239,7 @@ model RepairQuoteLine {
   partBrand    String    @default("") @map("part_brand")
   partFee      Int       @default(0) @map("part_fee")
   laborFee     Int       @default(0) @map("labor_fee")
+  isFree       Boolean   @default(false) @map("is_free") // 免费项目：金额固定为 0，区别于未定价
   createsWork  Boolean   @default(true) @map("creates_work") // 拆检/检测授权行=false
   decision     String    @default("pending") // pending | agree | defer | reject
   decisionNote String    @default("") @map("decision_note")

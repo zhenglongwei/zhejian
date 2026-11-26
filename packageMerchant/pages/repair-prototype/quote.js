@@ -13,6 +13,7 @@ function emptyLine(issueId) {
     partFee: '0',
     laborFee: '',
     amount: 0,
+    isFree: false,
   }
 }
 
@@ -119,6 +120,7 @@ Page({
           partFee: String(Number(l.partFee) || 0),
           laborFee: l.laborFee ? String(l.laborFee) : '',
           amount: lineAmount(l),
+          isFree: !!l.isFree,
         }))
       : [emptyLine(issueId)]
     this.setData({
@@ -153,6 +155,7 @@ Page({
         partFee: String(Number(l.partFee) || 0),
         laborFee: l.laborFee ? String(l.laborFee) : '',
         amount: 0,
+        isFree: !!l.isFree,
       }
       line.amount = lineAmount(line)
       return line
@@ -254,6 +257,18 @@ Page({
     this.setData({ [`editor.lines[${index}]`]: line })
   },
 
+  /** 免费项必须显式选择：勾选后价格清零并锁住输入 */
+  onToggleFree(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const line = this.data.editor.lines[index]
+    if (!line) return
+    const isFree = !line.isFree
+    const next = isFree
+      ? { ...line, isFree: true, partFee: '0', laborFee: '0', amount: 0 }
+      : { ...line, isFree: false }
+    this.setData({ [`editor.lines[${index}]`]: next })
+  },
+
   async onSaveDraft() {
     if (this.data.saving) return
     const issueId = this.data.editor.issueId || ''
@@ -264,9 +279,10 @@ Page({
       name: (l.name || '').trim(),
       plan: l.plan || '',
       partBrand: (l.partBrand || '').trim(),
-      partFee: Number(l.partFee) || 0,
-      laborFee: Number(l.laborFee) || 0,
-      amount: lineAmount(l),
+      partFee: l.isFree ? 0 : Number(l.partFee) || 0,
+      laborFee: l.isFree ? 0 : Number(l.laborFee) || 0,
+      amount: l.isFree ? 0 : lineAmount(l),
+      isFree: !!l.isFree,
       createsWork: true,
     }))
     if (!lines.length || lines.some((l) => !l.name)) {
@@ -275,6 +291,10 @@ Page({
     }
     if (lines.some((l) => !l.plan)) {
       wx.showToast({ title: '请选择维修方案', icon: 'none' })
+      return
+    }
+    if (lines.some((l) => !l.isFree && !(l.amount > 0))) {
+      wx.showToast({ title: '请填写价格，或标记为免费', icon: 'none' })
       return
     }
     this.setData({ saving: true })

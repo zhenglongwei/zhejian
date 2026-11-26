@@ -281,6 +281,7 @@ async function getRepairView(albumId, opts = {}) {
         partFeeText: money(l.partFee),
         laborFee: Number(l.laborFee) || 0,
         laborFeeText: money(l.laborFee),
+        isFree: !!l.isFree,
         decision: l.decision,
         decisionLabel: LINE_DECISION_LABEL[l.decision] || l.decision,
         workStatus: work ? work.status : '',
@@ -347,6 +348,7 @@ async function getRepairView(albumId, opts = {}) {
         laborFee: Number(l.laborFee) || 0,
         laborFeeText: money(l.laborFee),
         createsWork: l.createsWork,
+        isFree: !!l.isFree,
         decision: l.decision,
         decisionLabel: LINE_DECISION_LABEL[l.decision] || l.decision,
         decisionNote: l.decisionNote,
@@ -600,8 +602,9 @@ function nextQuoteCode(existingCodes, kind) {
 
 function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
   const plan = String(line.plan || '').trim()
-  const laborFee = Number(line.laborFee) || 0
-  const partFee = Number(line.partFee) || 0
+  const isFree = line.isFree === true
+  const laborFee = isFree ? 0 : Number(line.laborFee) || 0
+  const partFee = isFree ? 0 : Number(line.partFee) || 0
   const pricedByPlan = plan === '换配件' || plan === '修复'
   return {
     id: genId('rl'),
@@ -610,11 +613,12 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
     issueId: issueId || null,
     name: String(line.name || '').trim() || '未命名项目',
     note: line.note || '',
-    amount: pricedByPlan ? laborFee + partFee : Number(line.amount) || 0,
+    amount: isFree ? 0 : pricedByPlan ? laborFee + partFee : Number(line.amount) || 0,
     plan,
     partBrand: String(line.partBrand || '').trim(),
     partFee,
     laborFee,
+    isFree,
     createsWork: line.createsWork !== false,
     originLineId: String(line.originLineId || '').trim(),
     sortOrder: index + 1,

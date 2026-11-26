@@ -1,1 +1,17 @@
 @import "./shared.wxss";
+
+/* 免费标记：选中态用颜色表达，不加说明文字 */
+.rp-chip {
+  padding: 6rpx 20rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.rp-chip.is-on {
+  border-color: var(--color-mch-green);
+  background: var(--color-mch-green-soft);
+  color: var(--color-mch-green-deep);
+}
