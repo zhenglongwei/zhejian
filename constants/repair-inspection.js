@@ -143,15 +143,27 @@ const REPAIR_INSPECTION_CATEGORIES = [
     ],
   },
   {
-    key: 'maintenance',
-    label: '常规保养',
-    keywords: ['保养', '换机油', '机油', '滤芯', '首保', '小保养', '大保养'],
+    key: 'maintenance_minor',
+    label: '小保养',
+    keywords: ['小保养', '小保', '常规保养', '保养', '换机油', '机油', '机滤', '机油滤', '首保', '滤芯'],
     items: [
-      { key: 'maint_oil', label: '机油液位与状态', hint: '按里程/时间更换' },
-      { key: 'maint_filter', label: '机滤/空滤/空调滤', hint: '脏堵需更换' },
+      { key: 'maint_oil', label: '机油与机油滤', hint: '按里程/时间更换，查油位与乳化' },
+      { key: 'maint_air_filter', label: '空气滤与空调滤', hint: '脏堵需更换' },
       { key: 'maint_fluid', label: '防冻液/刹车油/玻璃水', hint: '液位与状态检查' },
-      { key: 'maint_belt', label: '皮带与张紧轮', hint: '开裂、异响需更换' },
+      { key: 'maint_tire', label: '轮胎气压与胎纹', hint: '四轮检查，注意偏磨' },
       { key: 'maint_light', label: '灯光与雨刮', hint: '功能与老化检查' },
+    ],
+  },
+  {
+    key: 'maintenance_major',
+    label: '大保养',
+    keywords: ['大保养', '大保', '火花塞', '变速箱油', '正时', '汽油滤', '四万公里', '六万公里'],
+    items: [
+      { key: 'maint_spark_plug', label: '火花塞', hint: '按里程更换，查电极烧蚀' },
+      { key: 'maint_gearbox_oil', label: '变速箱油', hint: '按里程与变速箱类型更换' },
+      { key: 'maint_fuel_filter', label: '汽油滤清器', hint: '按里程更换' },
+      { key: 'maint_timing_belt', label: '正时皮带与张紧轮', hint: '开裂、异响需更换' },
+      { key: 'maint_suspension', label: '悬挂球头与衬套', hint: '松旷、异响需处理' },
     ],
   },
 ]
