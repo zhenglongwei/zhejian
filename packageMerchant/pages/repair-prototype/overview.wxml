@@ -69,28 +69,70 @@
       </view>
     </block>
   </view>
+<template name="intakeForm">
+  <view class="mch-info-grid">
+    <view class="mch-info-item">
+      <text class="mch-info-item__label">车牌号</text>
+      <view class="mch-info-item__input mch-info-item__static">{{plate}}</view>
+    </view>
+    <view class="mch-info-item">
+      <text class="mch-info-item__label">进店里程（km）</text>
+      <input class="mch-info-item__input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
+    </view>
+    <view class="mch-info-item">
+      <text class="mch-info-item__label">服务顾问</text>
+      <input class="mch-info-item__input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
+    </view>
+    <view class="mch-info-item">
+      <text class="mch-info-item__label">预计交车</text>
+      <picker mode="multiSelector" range="{{etaColumns}}" value="{{etaPickerValue}}" bindchange="onEtaChange">
+        <view class="mch-info-item__input mch-info-item__picker {{orderForm.eta ? '' : 'is-placeholder'}}">{{orderForm.eta || '选择日期时间'}}</view>
+      </picker>
+    </view>
+  </view>
+
+  <view class="mch-field">
+    <text class="mch-field__label">车主诉求</text>
+    <textarea class="mch-field__control mch-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup}}" />
+  </view>
+
+  <view class="mch-field">
+    <text class="mch-field__label">环车外观（{{orderForm.photos.exterior.length}}/9）</text>
+    <view class="rp-evidence rp-evidence--grid">
+      <view class="rp-evidence__item" wx:for="{{orderForm.photos.exterior}}" wx:key="*this">
+        <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+        <text class="rp-evidence__del" data-group="exterior" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+      </view>
+      <view class="rp-evidence__add" wx:if="{{orderForm.photos.exterior.length < 9}}" data-group="exterior" bindtap="onPickOrderImage">+ 外观照片</view>
+    </view>
+  </view>
+
+  <view class="mch-field">
+    <text class="mch-field__label">里程表（{{orderForm.photos.odometer.length}}/1）</text>
+    <view class="rp-evidence rp-evidence--grid">
+      <view class="rp-evidence__item" wx:for="{{orderForm.photos.odometer}}" wx:key="*this">
+        <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+        <text class="rp-evidence__del" data-group="odometer" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+      </view>
+      <view class="rp-evidence__add" wx:if="{{!orderForm.photos.odometer.length}}" data-group="odometer" bindtap="onPickOrderImage">+ 里程表</view>
+    </view>
+  </view>
+
+  <view class="mch-field">
+    <text class="mch-field__label">油量表（{{orderForm.photos.fuelGauge.length}}/1）</text>
+    <view class="rp-evidence rp-evidence--grid">
+      <view class="rp-evidence__item" wx:for="{{orderForm.photos.fuelGauge}}" wx:key="*this">
+        <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+        <text class="rp-evidence__del" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+      </view>
+      <view class="rp-evidence__add" wx:if="{{!orderForm.photos.fuelGauge.length}}" data-group="fuelGauge" bindtap="onPickOrderImage">+ 油量表</view>
+    </view>
+  </view>
 </template>
 
 
 <view class="rp-page" wx:if="{{d}}">
-  <block wx:if="{{stage === 'intake' || stage === 'issue'}}">
-    <view class="mch-vehicle-bar" bindtap="onToggleVehicle">
-      <view class="mch-vehicle-bar__avatar">{{avatarText}}</view>
-      <view class="mch-vehicle-bar__info">
-        <text class="mch-vehicle-bar__plate">{{d.album.plate}}</text>
-        <text class="mch-vehicle-bar__meta">{{vehicleMeta}}</text>
-      </view>
-      <text class="mch-pill mch-pill--blue">{{d.album.status}}</text>
-      <text class="mch-vehicle-bar__edit" wx:if="{{stage === 'issue' && !intakeLocked}}" catchtap="onEditOrder">编辑接车</text>
-    </view>
-    <view class="mch-vehicle-detail" wx:if="{{vehicleExpanded}}">
-      <view class="mch-vehicle-detail__row" wx:for="{{vehicleFields}}" wx:key="label">
-        <text class="mch-vehicle-detail__label">{{item.label}}</text>
-        <text class="mch-vehicle-detail__value">{{item.value}}</text>
-      </view>
-    </view>
-  </block>
-  <view class="rp-band" wx:else>
+  <view class="rp-band" wx:if="{{stage === 'manage'}}">
     <text class="rp-band__plate">{{d.album.plate}}</text>
     <text class="rp-band__meta">{{d.album.model}} · {{d.album.mileage}}</text>
     <view class="rp-band__row">
@@ -124,70 +166,35 @@
       </view>
     </block>
 
-    <view class="mch-card" wx:if="{{orderEditing}}">
+    <view class="mch-vehicle-card" wx:if="{{stage === 'intake' || stage === 'issue'}}">
+      <view class="mch-vehicle-card__head" bindtap="onToggleVehicle">
+        <view class="mch-vehicle-card__avatar">{{avatarText}}</view>
+        <view class="mch-vehicle-card__info">
+          <text class="mch-vehicle-card__plate">{{d.album.plate}}</text>
+          <text class="mch-vehicle-card__meta">{{vehicleMeta}}</text>
+        </view>
+        <text class="mch-pill mch-pill--blue">{{d.album.status}}</text>
+        <view class="mch-vehicle-card__caret {{vehicleExpanded ? 'is-on' : ''}}"></view>
+      </view>
+
+      <view class="mch-vehicle-card__body" wx:if="{{vehicleExpanded}}">
+        <view class="mch-vehicle-card__rows" wx:if="{{vehicleFields.length}}">
+          <view class="mch-vehicle-card__row" wx:for="{{vehicleFields}}" wx:key="label">
+            <text class="mch-vehicle-card__row-label">{{item.label}}</text>
+            <text class="mch-vehicle-card__row-value">{{item.value}}</text>
+          </view>
+        </view>
+        <view class="mch-vehicle-card__divider" wx:if="{{vehicleFields.length}}"></view>
+        <template is="intakeForm" data="{{orderForm: orderForm, plate: d.album.plate, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
+      </view>
+    </view>
+
+    <view class="mch-card" wx:if="{{stage === 'manage' && orderEditing}}">
       <view class="mch-card__head">
         <text class="mch-card__title">本次进店</text>
       </view>
-      <view class="mch-info-grid">
-        <view class="mch-info-item">
-          <text class="mch-info-item__label">车牌号</text>
-          <view class="mch-info-item__input mch-info-item__static">{{d.album.plate}}</view>
-        </view>
-        <view class="mch-info-item">
-          <text class="mch-info-item__label">进店里程（km）</text>
-          <input class="mch-info-item__input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
-        </view>
-        <view class="mch-info-item">
-          <text class="mch-info-item__label">服务顾问</text>
-          <input class="mch-info-item__input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
-        </view>
-        <view class="mch-info-item">
-          <text class="mch-info-item__label">预计交车</text>
-          <picker mode="multiSelector" range="{{etaColumns}}" value="{{etaPickerValue}}" bindchange="onEtaChange">
-            <view class="mch-info-item__input mch-info-item__picker {{orderForm.eta ? '' : 'is-placeholder'}}">{{orderForm.eta || '选择日期时间'}}</view>
-          </picker>
-        </view>
-      </view>
-
-      <view class="mch-field">
-        <text class="mch-field__label">车主诉求</text>
-        <textarea class="mch-field__control mch-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup}}" />
-      </view>
-
-      <view class="mch-field">
-        <text class="mch-field__label">环车外观（{{orderForm.photos.exterior.length}}/9）</text>
-        <view class="rp-evidence rp-evidence--grid">
-          <view class="rp-evidence__item" wx:for="{{orderForm.photos.exterior}}" wx:key="*this">
-            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-            <text class="rp-evidence__del" data-group="exterior" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
-          </view>
-          <view class="rp-evidence__add" wx:if="{{orderForm.photos.exterior.length < 9}}" data-group="exterior" bindtap="onPickOrderImage">+ 外观照片</view>
-        </view>
-      </view>
-
-      <view class="mch-field">
-        <text class="mch-field__label">里程表（{{orderForm.photos.odometer.length}}/1）</text>
-        <view class="rp-evidence rp-evidence--grid">
-          <view class="rp-evidence__item" wx:for="{{orderForm.photos.odometer}}" wx:key="*this">
-            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-            <text class="rp-evidence__del" data-group="odometer" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
-          </view>
-          <view class="rp-evidence__add" wx:if="{{!orderForm.photos.odometer.length}}" data-group="odometer" bindtap="onPickOrderImage">+ 里程表</view>
-        </view>
-      </view>
-
-      <view class="mch-field">
-        <text class="mch-field__label">油量表（{{orderForm.photos.fuelGauge.length}}/1）</text>
-        <view class="rp-evidence rp-evidence--grid">
-          <view class="rp-evidence__item" wx:for="{{orderForm.photos.fuelGauge}}" wx:key="*this">
-            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-            <text class="rp-evidence__del" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
-          </view>
-          <view class="rp-evidence__add" wx:if="{{!orderForm.photos.fuelGauge.length}}" data-group="fuelGauge" bindtap="onPickOrderImage">+ 油量表</view>
-        </view>
-      </view>
-
-      <button class="mch-btn mch-btn--primary mch-btn--block" style="margin-top: 24rpx;" wx:if="{{stage === 'manage' || stage === 'issue'}}" bindtap="onSaveOrder" disabled="{{savingOrder || uploadingGroup}}">
+      <template is="intakeForm" data="{{orderForm: orderForm, plate: d.album.plate, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
+      <button class="mch-btn mch-btn--primary mch-btn--block" style="margin-top: 24rpx;" bindtap="onSaveOrder" disabled="{{savingOrder || uploadingGroup}}">
         {{savingOrder ? '保存中…' : '保存接车信息'}}
       </button>
     </view>

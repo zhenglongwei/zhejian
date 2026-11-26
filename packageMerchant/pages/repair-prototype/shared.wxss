@@ -1135,21 +1135,17 @@ page {
 
 /* ============ 新版商家端流程外壳与组件（对齐 Figma 原型） ============ */
 
-/* 车辆条 */
-.mch-vehicle-bar {
+/* 车辆信息卡：建档信息 + 接车信息合成一块，点标题展开编辑 */
+.mch-vehicle-card {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  margin: var(--space-sm) var(--page-padding-x) 0;
-  padding: var(--space-md) var(--space-lg);
+  margin: 0 0 var(--space-sm);
   background: var(--color-bg-card);
   border: 1rpx solid var(--color-border);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
-.mch-vehicle-bar::before {
+.mch-vehicle-card::before {
   content: '';
   position: absolute;
   left: 0;
@@ -1159,13 +1155,20 @@ page {
   background: linear-gradient(180deg, var(--color-mch-hero-start), var(--color-mch-hero-end));
 }
 
-.mch-vehicle-bar__avatar {
+.mch-vehicle-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+}
+
+.mch-vehicle-card__avatar {
   flex: none;
   width: 72rpx;
   height: 72rpx;
   border-radius: var(--radius-full);
   background: linear-gradient(135deg, var(--color-mch-hero-mid), var(--color-mch-hero-end));
-  color: #fff;
+  color: var(--color-text-inverse);
   font-size: 28rpx;
   font-weight: 600;
   display: flex;
@@ -1173,12 +1176,12 @@ page {
   justify-content: center;
 }
 
-.mch-vehicle-bar__info {
+.mch-vehicle-card__info {
   flex: 1;
   min-width: 0;
 }
 
-.mch-vehicle-bar__plate {
+.mch-vehicle-card__plate {
   display: block;
   font-size: var(--font-h3);
   line-height: var(--font-h3-lh);
@@ -1186,7 +1189,7 @@ page {
   color: var(--color-text-primary);
 }
 
-.mch-vehicle-bar__meta {
+.mch-vehicle-card__meta {
   display: block;
   margin-top: 4rpx;
   font-size: var(--font-caption);
@@ -1194,24 +1197,31 @@ page {
   color: var(--color-text-secondary);
 }
 
-.mch-vehicle-bar__edit {
+/* 展开指示：纯图形，不用按钮 */
+.mch-vehicle-card__caret {
   flex: none;
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-primary);
-  font-weight: 600;
+  width: 16rpx;
+  height: 16rpx;
+  border-right: 3rpx solid var(--color-text-tertiary);
+  border-bottom: 3rpx solid var(--color-text-tertiary);
+  transform: rotate(45deg) translateY(-4rpx);
 }
 
-/* 车辆完整信息（默认折叠，点车辆条展开） */
-.mch-vehicle-detail {
-  margin: 8rpx var(--page-padding-x) 0;
-  padding: var(--space-md) var(--space-lg);
-  background: var(--color-bg-card);
-  border: 1rpx solid var(--color-border);
-  border-radius: var(--radius-lg);
+.mch-vehicle-card__caret.is-on {
+  transform: rotate(-135deg) translateY(-4rpx);
 }
 
-.mch-vehicle-detail__row {
+.mch-vehicle-card__body {
+  padding: 0 var(--space-lg) var(--space-lg);
+}
+
+/* 建档车辆信息：只读行 */
+.mch-vehicle-card__rows {
+  padding: var(--space-sm) 0;
+  border-top: 1rpx solid var(--color-border);
+}
+
+.mch-vehicle-card__row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1219,14 +1229,14 @@ page {
   padding: 8rpx 0;
 }
 
-.mch-vehicle-detail__label {
+.mch-vehicle-card__row-label {
   flex: none;
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
   color: var(--color-text-tertiary);
 }
 
-.mch-vehicle-detail__value {
+.mch-vehicle-card__row-value {
   flex: 1;
   min-width: 0;
   text-align: right;
@@ -1234,6 +1244,12 @@ page {
   line-height: var(--font-caption-lh);
   color: var(--color-text-primary);
   word-break: break-all;
+}
+
+.mch-vehicle-card__divider {
+  height: 1rpx;
+  background: var(--color-border);
+  margin: var(--space-sm) 0 0;
 }
 
 /* 状态 pill */

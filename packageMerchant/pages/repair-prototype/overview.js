@@ -232,6 +232,11 @@ Page({
         options.forceOrder ||
         (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
       const patch = { d, stage, summary: buildSummary(view), initialized: true }
+      // 接车阶段默认展开整块；从接车进入检测时收起，之后保持用户手动状态
+      const stageChanged = this._lastStage !== stage
+      this._lastStage = stage
+      if (stage === 'intake') patch.vehicleExpanded = true
+      else if (stageChanged) patch.vehicleExpanded = false
       const intakeLocked =
         (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
         !!(view.delivery && view.delivery.generated)
@@ -334,6 +339,11 @@ Page({
       return
     }
     if (stage === 'issue') {
+      // 有未保存的接车改动时，先保存再推进
+      if (this.data.orderDirty) {
+        this.onSaveOrder()
+        return
+      }
       this.setData({ stage: 'manage' })
       this.syncIntakeMeta()
     }
@@ -356,6 +366,7 @@ Page({
   },
 
   onOrderInput(e) {
+    if (this.data.intakeLocked) return
     const field = e.currentTarget.dataset.field
     if (!field) return
     this.setData({ [`orderForm.${field}`]: e.detail.value, orderDirty: true })
@@ -363,7 +374,7 @@ Page({
   },
 
   onPickOrderImage(e) {
-    if (this.data.savingOrder || this.data.uploadingGroup) return
+    if (this.data.intakeLocked || this.data.savingOrder || this.data.uploadingGroup) return
     const group = e.currentTarget.dataset.group
     const limit = ORDER_PHOTO_LIMITS[group]
     if (!limit) return
@@ -412,7 +423,7 @@ Page({
   },
 
   onRemoveOrderImage(e) {
-    if (this.data.savingOrder || this.data.uploadingGroup) return
+    if (this.data.intakeLocked || this.data.savingOrder || this.data.uploadingGroup) return
     const group = e.currentTarget.dataset.group
     const index = Number(e.currentTarget.dataset.index)
     if (!ORDER_PHOTO_LIMITS[group]) return
@@ -468,6 +479,7 @@ Page({
   },
 
   onEtaChange(e) {
+    if (this.data.intakeLocked) return
     const [dateIdx, timeIdx] = e.detail.value || []
     const date = (this.data.etaDateValues || [])[dateIdx]
     const time = (this.data.etaTimeValues || [])[timeIdx]
@@ -480,9 +492,8 @@ Page({
     this.syncIntakeMeta()
   },
 
-  /** 展开 / 收起车辆完整信息 */
+  /** 点标题任意区域展开 / 收起整块车辆与接车信息 */
   onToggleVehicle() {
-    if (!(this.data.vehicleFields || []).length) return
     this.setData({ vehicleExpanded: !this.data.vehicleExpanded })
   },
 
@@ -519,7 +530,7 @@ Page({
     if (stage === 'intake') {
       primaryLabel = this.data.savingOrder ? '保存中…' : '保存，下一步'
     } else if (stage === 'issue') {
-      primaryLabel = '完成检测，进入项目管理'
+      primaryLabel = this.data.orderDirty ? '保存接车信息' : '完成检测，进入项目管理'
     }
     this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta, vehicleFields })
     this.syncEtaPickerIndex()
