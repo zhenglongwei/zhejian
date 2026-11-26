@@ -1789,21 +1789,16 @@ page {
   padding-top: 0;
 }
 
+/* 每项自上而下：项目名称 → 检测结果 → 照片 */
 .mch-batch-item__main {
-  display: flex;
-  gap: var(--space-sm);
-  align-items: flex-start;
-}
-
-.mch-batch-item__main .mch-field {
-  flex: 1;
-  min-width: 0;
+  display: block;
 }
 
 .mch-batch-item__thumb {
-  flex: none;
+  display: block;
   width: 144rpx;
   height: 144rpx;
+  margin-top: var(--space-sm);
   border-radius: var(--radius-md);
   background: var(--color-bg-page);
 }
