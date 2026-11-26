@@ -1272,6 +1272,15 @@ page {
   padding: var(--space-sm) 0 calc(var(--space-md) + env(safe-area-inset-bottom));
 }
 
+.mch-sheet__locked {
+  display: block;
+  padding: var(--space-sm) 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  text-align: center;
+}
+
 /* 状态 pill */
 .mch-pill {
   flex: none;

@@ -63,15 +63,15 @@
   <view class="mch-info-grid">
     <view class="mch-info-item">
       <text class="mch-info-item__label">进店里程（km）</text>
-      <input class="mch-info-item__input" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
+      <input class="mch-info-item__input" disabled="{{intakeLocked}}" type="number" value="{{orderForm.mileage}}" data-field="mileage" bindinput="onOrderInput" placeholder="如 62000" />
     </view>
     <view class="mch-info-item">
       <text class="mch-info-item__label">服务顾问</text>
-      <input class="mch-info-item__input" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
+      <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{orderForm.advisor}}" data-field="advisor" bindinput="onOrderInput" placeholder="如 李顾问" />
     </view>
     <view class="mch-info-item">
       <text class="mch-info-item__label">预计交车</text>
-      <picker mode="multiSelector" range="{{etaColumns}}" value="{{etaPickerValue}}" bindchange="onEtaChange">
+      <picker mode="multiSelector" range="{{etaColumns}}" value="{{etaPickerValue}}" disabled="{{intakeLocked}}" bindchange="onEtaChange">
         <view class="mch-info-item__input mch-info-item__picker {{orderForm.eta ? '' : 'is-placeholder'}}">{{orderForm.eta || '选择日期时间'}}</view>
       </picker>
     </view>
@@ -79,7 +79,7 @@
 
   <view class="mch-field">
     <text class="mch-field__label">车主诉求</text>
-    <textarea class="mch-field__control mch-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup}}" />
+    <textarea class="mch-field__control mch-textarea" value="{{orderForm.ownerRequest}}" data-field="ownerRequest" bindinput="onOrderInput" placeholder="如：刹车有异响，开快了还抖" maxlength="300" disabled="{{savingOrder || uploadingGroup || intakeLocked}}" />
   </view>
 
   <view class="mch-field">
@@ -87,9 +87,9 @@
     <view class="rp-evidence rp-evidence--grid">
       <view class="rp-evidence__item" wx:for="{{orderForm.photos.exterior}}" wx:key="*this">
         <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-        <text class="rp-evidence__del" data-group="exterior" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+        <text class="rp-evidence__del" wx:if="{{!intakeLocked}}" data-group="exterior" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
       </view>
-      <view class="rp-evidence__add" wx:if="{{orderForm.photos.exterior.length < 9}}" data-group="exterior" bindtap="onPickOrderImage">+ 外观照片</view>
+      <view class="rp-evidence__add" wx:if="{{!intakeLocked && orderForm.photos.exterior.length < 9}}" data-group="exterior" bindtap="onPickOrderImage">+ 外观照片</view>
     </view>
   </view>
 
@@ -98,9 +98,9 @@
     <view class="rp-evidence rp-evidence--grid">
       <view class="rp-evidence__item" wx:for="{{orderForm.photos.odometer}}" wx:key="*this">
         <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-        <text class="rp-evidence__del" data-group="odometer" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+        <text class="rp-evidence__del" wx:if="{{!intakeLocked}}" data-group="odometer" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
       </view>
-      <view class="rp-evidence__add" wx:if="{{!orderForm.photos.odometer.length}}" data-group="odometer" bindtap="onPickOrderImage">+ 里程表</view>
+      <view class="rp-evidence__add" wx:if="{{!intakeLocked && !orderForm.photos.odometer.length}}" data-group="odometer" bindtap="onPickOrderImage">+ 里程表</view>
     </view>
   </view>
 
@@ -109,9 +109,9 @@
     <view class="rp-evidence rp-evidence--grid">
       <view class="rp-evidence__item" wx:for="{{orderForm.photos.fuelGauge}}" wx:key="*this">
         <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
-        <text class="rp-evidence__del" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
+        <text class="rp-evidence__del" wx:if="{{!intakeLocked}}" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveOrderImage">×</text>
       </view>
-      <view class="rp-evidence__add" wx:if="{{!orderForm.photos.fuelGauge.length}}" data-group="fuelGauge" bindtap="onPickOrderImage">+ 油量表</view>
+      <view class="rp-evidence__add" wx:if="{{!intakeLocked && !orderForm.photos.fuelGauge.length}}" data-group="fuelGauge" bindtap="onPickOrderImage">+ 油量表</view>
     </view>
   </view>
 </template>
@@ -291,43 +291,46 @@
         <view class="mch-info-grid">
           <view class="mch-info-item">
             <text class="mch-info-item__label">车牌号</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.plate}}" data-field="plate" bindinput="onVehicleInput" placeholder="如 粤B12345" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.plate}}" data-field="plate" bindinput="onVehicleInput" placeholder="如 粤B12345" />
           </view>
           <view class="mch-info-item">
             <text class="mch-info-item__label">车辆名称</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.modelName}}" data-field="modelName" bindinput="onVehicleInput" placeholder="如 大众高尔夫 2022款" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.modelName}}" data-field="modelName" bindinput="onVehicleInput" placeholder="如 大众高尔夫 2022款" />
           </view>
           <view class="mch-info-item mch-info-item--full">
             <text class="mch-info-item__label">车架号（VIN）</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.vin}}" data-field="vin" bindinput="onVehicleInput" placeholder="17 位车架号" maxlength="17" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.vin}}" data-field="vin" bindinput="onVehicleInput" placeholder="17 位车架号" maxlength="17" />
           </view>
           <view class="mch-info-item">
             <text class="mch-info-item__label">发动机型号</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.engineModel}}" data-field="engineModel" bindinput="onVehicleInput" placeholder="选填" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.engineModel}}" data-field="engineModel" bindinput="onVehicleInput" placeholder="选填" />
           </view>
           <view class="mch-info-item">
             <text class="mch-info-item__label">底盘型号</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.chassisCode}}" data-field="chassisCode" bindinput="onVehicleInput" placeholder="选填" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.chassisCode}}" data-field="chassisCode" bindinput="onVehicleInput" placeholder="选填" />
           </view>
           <view class="mch-info-item">
             <text class="mch-info-item__label">排量</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.displacement}}" data-field="displacement" bindinput="onVehicleInput" placeholder="如 1.4T" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.displacement}}" data-field="displacement" bindinput="onVehicleInput" placeholder="如 1.4T" />
           </view>
           <view class="mch-info-item">
             <text class="mch-info-item__label">变速箱</text>
-            <input class="mch-info-item__input" value="{{vehicleForm.gearbox}}" data-field="gearbox" bindinput="onVehicleInput" placeholder="如 7 速双离合" />
+            <input class="mch-info-item__input" disabled="{{intakeLocked}}" value="{{vehicleForm.gearbox}}" data-field="gearbox" bindinput="onVehicleInput" placeholder="如 7 速双离合" />
           </view>
         </view>
 
         <view class="mch-sheet__divider"></view>
 
-        <template is="intakeForm" data="{{orderForm: orderForm, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup}}" />
+        <template is="intakeForm" data="{{orderForm: orderForm, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup, intakeLocked: intakeLocked}}" />
       </scroll-view>
 
-      <view class="mch-sheet__foot">
+      <view class="mch-sheet__foot" wx:if="{{!intakeLocked}}">
         <button class="mch-btn mch-btn--primary mch-btn--block" bindtap="onSaveSheet" disabled="{{savingOrder || uploadingGroup}}">
           {{savingOrder ? '保存中…' : '保存'}}
         </button>
+      </view>
+      <view class="mch-sheet__foot" wx:else>
+        <text class="mch-sheet__locked">报价已发出，接车信息已锁定</text>
       </view>
     </view>
   </view>
