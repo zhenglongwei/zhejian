@@ -177,6 +177,23 @@
           <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
         </view>
 
+        <view class="rp-card" wx:if="{{d.issues.length}}">
+          <view class="rp-row" style="justify-content: space-between; align-items: center;">
+            <text class="rp-text rp-strong">检测记录</text>
+            <text class="rp-tiny rp-muted">{{d.issues.length}} 条</text>
+          </view>
+          <view class="rp-divider"></view>
+          <view class="rp-issue-row" wx:for="{{d.issues}}" wx:key="id" data-id="{{item.id}}" bindtap="onIssue">
+            <image class="rp-issue-row__thumb" src="{{item.thumb}}" mode="aspectFill" wx:if="{{item.thumb}}" />
+            <view class="rp-issue-row__thumb rp-issue-row__thumb--ph" wx:else>无图</view>
+            <view class="rp-issue-row__main">
+              <text class="rp-issue-row__title">{{item.title}}</text>
+              <text class="rp-tiny rp-muted">{{item.source}}{{item.photoCount ? ' · ' + item.photoCount + ' 张照片' : ''}}</text>
+            </view>
+            <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+          </view>
+        </view>
+
         <view class="rp-card">
           <view class="rp-row" style="justify-content: space-between; align-items: center;">
             <text class="rp-text rp-strong">报价</text>
@@ -191,7 +208,7 @@
                 <text class="rp-tiny rp-muted">{{item.count}} 项</text>
               </view>
               <view style="display: flex; align-items: center; gap: 12rpx;">
-                <text class="rp-tag rp-tag--ok" wx:if="{{item.agreedCount}}">已同意 {{item.agreedCount}}</text>
+                <text class="rp-tag rp-tag--green" wx:if="{{item.agreedCount}}">已同意 {{item.agreedCount}}</text>
                 <text class="rp-tag" wx:if="{{item.pendingCount}}">待确认 {{item.pendingCount}}</text>
                 <text class="rp-bt-group__total">{{item.totalText}}</text>
               </view>

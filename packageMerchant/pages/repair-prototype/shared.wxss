@@ -1793,4 +1793,50 @@ page {
   transform: rotate(45deg);
 }
 
+/* 检测记录回看行 */
+.rp-issue-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+}
+
+.rp-issue-row + .rp-issue-row {
+  border-top: 1rpx solid var(--color-border);
+}
+
+.rp-issue-row__thumb {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 12rpx;
+  flex-shrink: 0;
+  background: var(--color-bg-muted);
+}
+
+.rp-issue-row__thumb--ph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-caption);
+  color: var(--color-text-tertiary);
+}
+
+.rp-issue-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.rp-issue-row__title {
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 

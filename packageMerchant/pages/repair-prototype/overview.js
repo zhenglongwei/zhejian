@@ -291,6 +291,15 @@ Page({
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
   },
 
+  /** 查看单条检测发现详情：回看现场照片与检查情况 */
+  onIssue(e) {
+    const id = e.currentTarget.dataset.id
+    if (!id) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}`,
+    })
+  },
+
   /** 报价主行动作：去报价 / 请车主确认 / 进入施工 */
   onQuoteAction(e) {
     const act = e.currentTarget.dataset.act

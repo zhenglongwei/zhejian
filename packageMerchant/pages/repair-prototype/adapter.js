@@ -325,6 +325,21 @@ function toOverview(view, activeTab) {
     cur && cur.status === 'issued'
       ? curLines.filter((l) => l.decision === 'pending').reduce((s, l) => s + (Number(l.amount) || 0), 0)
       : 0
+  // 检测发现回看列表：轻量展示，点进详情看照片与检查情况（报价仍为工单级，不以 issue 组织）
+  const issues = (view.issues || []).map((i) => {
+    const evidence = (i.evidence || [])
+      .map((e) => (typeof e === 'string' ? e : (e && e.url) || ''))
+      .filter(Boolean)
+    return {
+      id: i.id,
+      title: i.title || '',
+      source: i.sourceLabel || i.source || '',
+      status: issueLabel(i.status),
+      tone: i.tone || toneOfStatus(i.status),
+      thumb: evidence[0] || '',
+      photoCount: evidence.length,
+    }
+  })
   return {
     album: albumOf(view),
     todo: (view.overview && view.overview.todo) || { label: '当前无阻塞事项', desc: '' },
@@ -339,7 +354,8 @@ function toOverview(view, activeTab) {
     quoteAction: quoteAction(view),
     quoteExists: !!cur,
     events: overviewEvents(view),
-    issueCount: (view.issues || []).length,
+    issues,
+    issueCount: issues.length,
   }
 }
 
