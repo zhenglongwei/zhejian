@@ -91,6 +91,24 @@ router.put(
 )
 
 router.post(
+  '/service-albums/:albumId/repair/quotes/batch-send',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const body = req.body || {}
+      const result = await repair.sendQuotesBatch(
+        req.params.albumId,
+        body.quoteIds || [],
+        ctx(req),
+      )
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
   '/service-albums/:albumId/repair/quotes/:quoteId/send',
   requireAuth(['merchant']),
   async (req, res, next) => {

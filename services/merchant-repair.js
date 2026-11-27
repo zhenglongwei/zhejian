@@ -37,6 +37,11 @@ function sendRepairQuote(albumId, quoteId) {
   return post(`${base(albumId)}/quotes/${quoteId}/send`, {})
 }
 
+/** 批量发出报价：一次性把多张「已报价未通知」的草稿发给车主。quoteIds 为选中的草稿 id。 */
+function batchIssueRepairQuote(albumId, quoteIds) {
+  return post(`${base(albumId)}/quotes/batch-send`, { quoteIds: quoteIds || [] })
+}
+
 function cancelRepairQuote(albumId, quoteId) {
   return post(`${base(albumId)}/quotes/${quoteId}/cancel`, {})
 }
@@ -137,6 +142,7 @@ module.exports = {
   createRepairQuote,
   updateRepairQuoteDraft,
   sendRepairQuote,
+  batchIssueRepairQuote,
   cancelRepairQuote,
   decideRepairLines,
   confirmRepairQuote,

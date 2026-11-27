@@ -39,3 +39,95 @@
   gap: 12rpx;
   margin-top: 8rpx;
 }
+
+/* ===== 报价页专属布局（全部走设计令牌，不写裸色值/px） ===== */
+
+.q-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-md) var(--space-md) 0;
+}
+
+.q-card__title {
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.q-card__actions {
+  margin-top: var(--space-lg);
+}
+
+.q-empty {
+  padding: var(--space-xl) var(--space-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.q-actions {
+  display: flex;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.q-actions__btn {
+  flex: 1;
+}
+
+.q-link {
+  display: block;
+  margin-top: var(--space-sm);
+  text-align: center;
+}
+
+/* 发送勾选弹层的列表行 */
+.q-send-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-md) 0;
+  border-bottom: 1rpx solid var(--color-border);
+}
+
+.q-send-row:last-child {
+  border-bottom: none;
+}
+
+.q-send-row__check {
+  margin: 0;
+}
+
+.q-send-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.q-send-row__title {
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  color: var(--color-text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.q-send-row__meta {
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-tertiary);
+}
+
+.q-send-row__amount {
+  font-size: var(--font-price);
+  line-height: var(--font-price-lh);
+  color: var(--color-text-primary);
+  font-weight: 600;
+}

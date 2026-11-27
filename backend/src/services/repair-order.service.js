@@ -769,6 +769,46 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
   return prisma.repairQuote.update({ where: { id: quote.id }, data })
 }
 
+/** 单张报价发出的事务内逻辑：断言当前有效、作废旧版本、置为已发出并写事件。单条与批量共用。 */
+async function issueOneQuote(tx, order, albumId, quote, opts = {}) {
+  await assertQuoteCurrent(tx, order.id, quote)
+  const previousQuotes = await tx.repairQuote.findMany({
+    where: {
+      orderId: order.id,
+      issueId: quote.issueId,
+      sortOrder: { lt: quote.sortOrder },
+      status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
+    },
+  })
+  if (previousQuotes.length) {
+    await tx.repairQuote.updateMany({
+      where: { id: { in: previousQuotes.map((item) => item.id) } },
+      data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
+    })
+  }
+  const updated = await tx.repairQuote.update({
+    where: { id: quote.id },
+    data: { status: REPAIR_QUOTE_STATUS.ISSUED, issuedAt: nowDate() },
+  })
+  const replacementNotes = []
+  if (previousQuotes.length) {
+    replacementNotes.push(`已替换并作废 ${previousQuotes.map((item) => item.code).join('、')}`)
+  }
+  await appendEvent(tx, {
+    orderId: order.id,
+    albumId,
+    issueId: quote.issueId,
+    kind: 'quote_issued',
+    title: `报价 ${quote.code} 已发出`,
+    text: `${quote.lines.length} 项 · 合计 ${money(
+      quote.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0),
+    )}`,
+    note: replacementNotes.join('；'),
+    ...actorOf(opts),
+  })
+  return updated
+}
+
 async function sendQuote(albumId, quoteId, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const quote = await prisma.repairQuote.findFirst({
@@ -778,44 +818,52 @@ async function sendQuote(albumId, quoteId, opts = {}) {
   if (!quote) fail('报价不存在', 404)
   if (quote.status !== REPAIR_QUOTE_STATUS.DRAFT) fail('仅草稿可发出', 400)
   if (!quote.lines.length) fail('报价为空，无法发出', 400)
-  return prisma.$transaction(async (tx) => {
-    await assertQuoteCurrent(tx, order.id, quote)
-    const previousQuotes = await tx.repairQuote.findMany({
-      where: {
-        orderId: order.id,
-        issueId: quote.issueId,
-        sortOrder: { lt: quote.sortOrder },
-        status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
-      },
-    })
-    if (previousQuotes.length) {
-      await tx.repairQuote.updateMany({
-        where: { id: { in: previousQuotes.map((item) => item.id) } },
-        data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
-      })
-    }
-    const updated = await tx.repairQuote.update({
-      where: { id: quote.id },
-      data: { status: REPAIR_QUOTE_STATUS.ISSUED, issuedAt: nowDate() },
-    })
-    const replacementNotes = []
-    if (previousQuotes.length) {
-      replacementNotes.push(`已替换并作废 ${previousQuotes.map((item) => item.code).join('、')}`)
-    }
-    await appendEvent(tx, {
-      orderId: order.id,
-      albumId,
-      issueId: quote.issueId,
-      kind: 'quote_issued',
-      title: `报价 ${quote.code} 已发出`,
-      text: `${quote.lines.length} 项 · 合计 ${money(
-        quote.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0),
-      )}`,
-      note: replacementNotes.join('；'),
-      ...actorOf(opts),
-    })
-    return updated
+  return prisma.$transaction((tx) => issueOneQuote(tx, order, albumId, quote, opts))
+}
+
+/**
+ * 批量发出报价：逐张校验草稿与非空，合法的在同一事务内发出，
+ * 不合法的跳过并返回原因。用于门店把「已报价未通知」的草稿一次性发给车主。
+ */
+async function sendQuotesBatch(albumId, quoteIds, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  const ids = Array.from(new Set((quoteIds || []).filter(Boolean).map(String)))
+  if (!ids.length) fail('请选择要发送的报价', 400)
+  const quotes = await prisma.repairQuote.findMany({
+    where: { id: { in: ids }, orderId: order.id },
+    include: { lines: true },
   })
+  const byId = Object.fromEntries(quotes.map((q) => [String(q.id), q]))
+  const toSend = []
+  const skipped = []
+  for (const id of ids) {
+    const q = byId[id]
+    if (!q) {
+      skipped.push({ id, reason: '报价不存在' })
+      continue
+    }
+    if (q.status !== REPAIR_QUOTE_STATUS.DRAFT) {
+      skipped.push({ id, code: q.code, reason: '非草稿，不可发出' })
+      continue
+    }
+    if (!q.lines.length) {
+      skipped.push({ id, code: q.code, reason: '报价为空' })
+      continue
+    }
+    toSend.push(q)
+  }
+  if (!toSend.length) fail('没有可发出的报价', 400)
+  const sent = await prisma.$transaction(async (tx) => {
+    const out = []
+    for (const q of toSend) {
+      out.push(await issueOneQuote(tx, order, albumId, q, opts))
+    }
+    return out
+  })
+  return {
+    sent: sent.map((q) => ({ id: q.id, code: q.code })),
+    skipped,
+  }
 }
 
 async function cancelQuote(albumId, quoteId, opts = {}) {
@@ -1318,6 +1366,7 @@ module.exports = {
   createQuote,
   updateQuoteDraft,
   sendQuote,
+  sendQuotesBatch,
   cancelQuote,
   decideLines,
   confirmQuote,

@@ -1,7 +1,5 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
-const aiHelper = require('./ai-helper')
-const { REPAIR_SERVICE_ITEMS } = require('../../../constants/repair-service-items')
 
 function emptyLine(issueId, name) {
   return {
@@ -29,7 +27,6 @@ Page({
     albumId: '',
     prefillIssueId: '',
     repairPlans: ['换配件', '修复'],
-    serviceItems: REPAIR_SERVICE_ITEMS,
     editor: {
       open: false,
       quoteId: '',
@@ -39,9 +36,8 @@ Page({
       lines: [],
     },
     saving: false,
-    aiLoading: false,
-    aiSuggestions: [],
-    aiReason: '',
+    sending: false,
+    sendSheet: { open: false, items: [], checked: {}, checkedCount: 0 },
   },
 
   onLoad(options) {
@@ -68,6 +64,8 @@ Page({
       this._view = view
       const d = adapter.toQuotePage(view, this.data.activeQuoteId, this.data.prefillIssueId)
       this.setData({ activeQuoteId: d.activeQuoteId, d })
+      wx.setNavigationBarTitle({ title: d.activeIssueLabel || '报价' })
+      this.maybeAutoOpen(d)
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
@@ -87,18 +85,26 @@ Page({
     }
   },
 
-  onNewQuote() {
-    const d = this.data.d
-    // 无行项目（常规保养）也允许直接开报价
-    const issueId = (d && d.activeIssueId) || ''
-    const draft = (d.versions || []).find((v) => v.rawStatus === 'draft')
-    if (draft) {
-      wx.showToast({ title: `已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
+  /** 进入页面或切到下一项时，若该行项目还没报价，自动展开录入表单 */
+  maybeAutoOpen(d) {
+    if (this._forceOpen) {
+      this._forceOpen = false
+      if (d && d.activeIssueId) this.openEditor(d.activeIssueId)
       return
     }
-    // 未发送的草稿走编辑，不生成新版本；已发出的版本复制项目后生成下一版
-    const previous = d.detail
-    const lines = previous && previous.lines.length
+    if (this._didAutoOpen) return
+    this._didAutoOpen = true
+    if (d && d.activeIssueId && !(d.versions && d.versions.length)) {
+      this.openEditor(d.activeIssueId)
+    }
+  },
+
+  /** 打开报价录入：有旧版本则复制项目生成新版本，否则用行项目名预填一行 */
+  openEditor(issueId) {
+    const d = this.data.d
+    issueId = issueId || (d && d.activeIssueId) || ''
+    const previous = d && d.detail
+    const lines = previous && previous.lines && previous.lines.length
       ? previous.lines.map((l) => ({
           issueId,
           originLineId: l.originLineId || l.id,
@@ -110,17 +116,28 @@ Page({
           amount: lineAmount(l),
           isFree: !!l.isFree,
         }))
-      : [emptyLine(issueId, d.activeIssueLabel)]
+      : [emptyLine(issueId, (d && d.activeIssueLabel) || '')]
     this.setData({
       editor: {
         open: true,
         quoteId: '',
         issueId,
-        issueLabel: d.activeIssueLabel || '常规保养',
+        issueLabel: (d && d.activeIssueLabel) || '常规保养',
         copyFromCode: previous ? previous.code : '',
         lines,
       },
     })
+  },
+
+  onNewQuote() {
+    const d = this.data.d
+    const draft = ((d && d.versions) || []).find((v) => v.rawStatus === 'draft')
+    if (draft) {
+      wx.showToast({ title: `已有草稿 ${draft.code}，请先编辑或作废`, icon: 'none' })
+      return
+    }
+    // 无行项目（常规保养）也允许直接开报价
+    this.openEditor((d && d.activeIssueId) || '')
   },
 
   onEditDraft() {
@@ -164,21 +181,6 @@ Page({
     this.setData({
       editor: { open: false, quoteId: '', issueId: '', issueLabel: '', copyFromCode: '', lines: [] },
     })
-  },
-
-  onAddLine() {
-    const lines = (this.data.editor.lines || []).concat(emptyLine(this.data.editor.issueId))
-    this.setData({ 'editor.lines': lines })
-  },
-
-  /** 常用项目点一下加一行，价格留空由门店填写 */
-  onQuickItem(e) {
-    if (!this.data.editor.open || this.data.saving) return
-    const item = (this.data.serviceItems || [])[Number(e.currentTarget.dataset.index)]
-    if (!item) return
-    const line = { ...emptyLine(this.data.editor.issueId), name: item.name, plan: item.plan }
-    const filled = (this.data.editor.lines || []).filter((l) => (l.name || '').trim())
-    this.setData({ 'editor.lines': filled.concat(line) })
   },
 
   onRemoveLine(e) {
@@ -271,24 +273,62 @@ Page({
     }
   },
 
-  onSend() {
-    const detail = this.data.d && this.data.d.detail
-    if (!detail) return
-    wx.showModal({
-      title: `发送 ${detail.code}`,
-      content: '发送后该版本冻结，等待车主逐项决定；后续变更需新建版本，不覆盖本次报价。',
-      confirmText: '确认发送',
-      success: async (res) => {
-        if (!res.confirm) return
-        try {
-          await api.sendRepairQuote(this.data.albumId, detail.id)
-          await this.refresh()
-          wx.showToast({ title: `${detail.code} 已发送`, icon: 'none' })
-        } catch (e) {
-          wx.showToast({ title: (e && e.message) || '发送失败', icon: 'none' })
-        }
-      },
-    })
+  /** 打开「发送给车主」勾选弹层：已报价未通知的草稿默认全选 */
+  onOpenSendSheet() {
+    const items = (this.data.d && this.data.d.unsentDrafts) || []
+    if (!items.length) {
+      wx.showToast({ title: '没有可发送的报价', icon: 'none' })
+      return
+    }
+    const checked = {}
+    items.forEach((it) => { checked[it.id] = true })
+    this.setData({ sendSheet: { open: true, items, checked, checkedCount: items.length } })
+  },
+
+  onSendSheetChange(e) {
+    const values = (e && e.detail && e.detail.value) || []
+    const checked = {}
+    values.forEach((id) => { checked[id] = true })
+    this.setData({ 'sendSheet.checked': checked, 'sendSheet.checkedCount': values.length })
+  },
+
+  onCloseSendSheet() {
+    if (this.data.sending) return
+    this.setData({ 'sendSheet.open': false })
+  },
+
+  async onConfirmSendSheet() {
+    if (this.data.sending) return
+    const checked = this.data.sendSheet.checked || {}
+    const ids = Object.keys(checked).filter((id) => checked[id])
+    if (!ids.length) {
+      wx.showToast({ title: '请至少选择一项', icon: 'none' })
+      return
+    }
+    this.setData({ sending: true })
+    try {
+      const res = await api.batchIssueRepairQuote(this.data.albumId, ids)
+      const sent = (res && res.sent) || []
+      const skipped = (res && res.skipped) || []
+      this.setData({ 'sendSheet.open': false })
+      await this.refresh()
+      let msg = sent.length ? `已发送 ${sent.length} 项` : '发送完成'
+      if (skipped.length) msg += `，${skipped.length} 项未发出`
+      wx.showToast({ title: msg, icon: 'none' })
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '发送失败', icon: 'none' })
+    } finally {
+      this.setData({ sending: false })
+    }
+  },
+
+  /** 跳到下一个还没报价的行项目并自动展开录入 */
+  onNextQuote() {
+    const next = this.data.d && this.data.d.nextIssueToQuoteId
+    if (!next) return
+    this._forceOpen = true
+    this.setData({ prefillIssueId: next, activeQuoteId: '' })
+    this.refresh()
   },
 
   onCancelDraft() {
@@ -318,19 +358,4 @@ Page({
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/work?albumId=${this.data.albumId}` })
   },
 
-  onAiCheckQuote() {
-    const detail = this.data.d && this.data.d.detail
-    if (!detail || detail.rawStatus !== 'draft') {
-      wx.showToast({ title: '仅草稿可 AI 检查', icon: 'none' })
-      return
-    }
-    aiHelper.generate(this, this.data.albumId, 'quote', { quoteId: detail.id })
-  },
-
-  onAiPanelTap(e) {
-    const { action, id } = e.currentTarget.dataset
-    if (!id) return
-    if (action === 'accept') aiHelper.accept(this, this.data.albumId, id)
-    else if (action === 'ignore') aiHelper.ignore(this, this.data.albumId, id)
-  },
 })

@@ -376,7 +376,7 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const issues = (view.issues || []).map((i) => ({
     id: i.id,
     title: i.title,
-    label: `${i.title}（${i.sourceLabel || i.source}）`,
+    label: i.title,
   }))
   // 顶部 tab 为行项目，每个行项目各自拥有 V1/V2/V3 报价版本
   const issueTabs = issues.map((i) => {
@@ -422,6 +422,30 @@ function toQuotePage(view, activeQuoteId, issueId) {
   const pending = currentLines
     .filter((l) => currentQuote.status === 'issued' || l.decision === 'pending')
     .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
+  // 已报价未通知：所有草稿态报价，供「发送给车主」勾选确认
+  const unsentDrafts = (view.quotes || [])
+    .filter((q) => q.status === 'draft')
+    .map((q) => ({
+      id: q.id,
+      code: q.code,
+      issueId: q.issueId || '',
+      issueTitle: q.issueTitle || '常规保养',
+      amount:
+        Number(q.total) ||
+        (q.lines || []).reduce((s, l) => s + (Number(l.amount) || 0), 0),
+      lineCount: (q.lines || []).length,
+    }))
+  // 下一个还没报价的行项目（跳过当前），全部报完则为空
+  const activeIndex = issues.findIndex((i) => i.id === activeIssueId)
+  let nextIssueToQuoteId = ''
+  for (let k = 1; k <= issues.length; k++) {
+    const idx = (activeIndex + k) % issues.length
+    if (idx === activeIndex) break
+    if (issueTabs[idx] && issueTabs[idx].count === 0) {
+      nextIssueToQuoteId = issues[idx].id
+      break
+    }
+  }
   return {
     approvedText: money(approved),
     pendingText: money(pending),
@@ -429,12 +453,15 @@ function toQuotePage(view, activeQuoteId, issueId) {
     pendingValue: pending,
     issueTabs,
     activeIssueId,
-    activeIssueLabel: (issues.find((i) => i.id === activeIssueId) || {}).label || '',
+    activeIssueLabel: (issues.find((i) => i.id === activeIssueId) || {}).title || '',
     versions,
     activeQuoteId: current,
     detail: quoteDetail(scopedView, current),
     issues,
     issueOptions: issues,
+    unsentDrafts,
+    unsentCount: unsentDrafts.length,
+    nextIssueToQuoteId,
   }
 }
 
