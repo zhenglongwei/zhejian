@@ -89,19 +89,20 @@ Page({
   maybeAutoOpen(d) {
     if (this._forceOpen) {
       this._forceOpen = false
-      if (d && d.activeIssueId) this.openEditor(d.activeIssueId)
+      if (d && d.activeIssueId) this.openEditor(d.activeIssueId, d)
       return
     }
     if (this._didAutoOpen) return
     this._didAutoOpen = true
     if (d && d.activeIssueId && !(d.versions && d.versions.length)) {
-      this.openEditor(d.activeIssueId)
+      this.openEditor(d.activeIssueId, d)
     }
   },
 
-  /** 打开报价录入：有旧版本则复制项目生成新版本，否则用行项目名预填一行 */
-  openEditor(issueId) {
-    const d = this.data.d
+  /** 打开报价录入：有旧版本则复制项目生成新版本，否则用行项目名预填一行。
+   *  d 传最新视图（setData 尚未 flush 时避免读到旧 issue 的数据）。 */
+  openEditor(issueId, d) {
+    d = d || this.data.d
     issueId = issueId || (d && d.activeIssueId) || ''
     const previous = d && d.detail
     const lines = previous && previous.lines && previous.lines.length
