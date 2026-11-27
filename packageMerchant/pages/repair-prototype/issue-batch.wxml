@@ -2,7 +2,7 @@
   <view class="rp-content">
     <view class="mch-stage-head">
       <text class="mch-stage-head__title">上传照片，AI 自动拆分项目</text>
-      <text class="mch-stage-head__desc">全景、部件位置与细节近景一起上传，识别更准</text>
+      <text class="mch-stage-head__desc">全景、部件位置与问题近景一起上传，识别更准</text>
     </view>
 
     <view class="mch-card" wx:if="{{phase === 'pick'}}">
@@ -48,7 +48,7 @@
         <view class="mch-batch-item" wx:for="{{items}}" wx:key="key">
           <view class="mch-batch-item__main">
             <view class="mch-field" style="margin-top: 0;">
-              <input class="mch-field__control" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onItemInput" placeholder="发现的项目" disabled="{{saving}}" />
+              <input class="mch-field__control" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onItemInput" placeholder="发现的问题" disabled="{{saving}}" />
             </view>
             <view class="mch-field">
               <textarea class="mch-field__control mch-textarea" value="{{item.diagnosis}}" data-index="{{index}}" data-field="diagnosis" bindinput="onItemInput" placeholder="检查情况" maxlength="200" disabled="{{saving}}" />

@@ -1,7 +1,7 @@
 <view class="rp-page" wx:if="{{d || mode !== 'view'}}">
   <view class="rp-band" wx:if="{{mode === 'view'}}">
     <text class="rp-band__plate">{{d.title}}</text>
-    <text class="rp-band__meta">编号 {{d.id}} · 来源：{{d.source}}</text>
+    <text class="rp-band__meta">问题编号 {{d.id}} · 来源：{{d.source}}</text>
     <view class="rp-band__row">
       <text class="rp-band__pill">{{d.status}}</text>
       <text class="rp-band__note">已批准 {{d.approvedText}} · 待批准 {{d.pendingText}}</text>
@@ -10,7 +10,7 @@
 
   <view class="rp-content">
     <view class="mch-stage-head" wx:if="{{mode !== 'view' && aiPhase === 'form'}}">
-      <text class="mch-stage-head__title">{{mode === 'create' ? '记录检测发现' : '编辑检测发现'}}</text>
+      <text class="mch-stage-head__title">{{mode === 'create' ? '记录检测发现' : '编辑问题'}}</text>
     </view>
     <view class="mch-stage-head" wx:if="{{mode === 'create' && aiPhase === 'result'}}">
       <text class="mch-stage-head__title">识别出 {{aiItems.length}} 项</text>
@@ -40,7 +40,7 @@
       <view class="mch-batch-item" wx:for="{{aiItems}}" wx:key="key">
         <view class="mch-batch-item__main">
           <view class="mch-field" style="margin-top: 0;">
-            <input class="mch-field__control" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onAiItemInput" placeholder="发现的项目" disabled="{{saving}}" />
+            <input class="mch-field__control" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onAiItemInput" placeholder="发现的问题" disabled="{{saving}}" />
           </view>
           <view class="mch-field">
             <textarea class="mch-field__control mch-textarea" value="{{item.diagnosis}}" data-index="{{index}}" data-field="diagnosis" bindinput="onAiItemInput" placeholder="检查情况" maxlength="200" disabled="{{saving}}" />
@@ -60,7 +60,7 @@
         <text class="rp-link" bindtap="onEdit">编辑</text>
       </view>
       <view class="rp-divider"></view>
-      <text class="rp-label">项目名称</text>
+      <text class="rp-label">问题名称</text>
       <text class="rp-text">{{d.title}}</text>
       <block wx:if="{{d.diagnosis}}">
         <text class="rp-label">检查情况</text>
@@ -126,7 +126,7 @@
 </view>
 <view class="rp-page" wx:else>
   <view class="rp-empty">
-    <text class="rp-empty__title">未找到该记录</text>
+    <text class="rp-empty__title">问题不存在</text>
     <text>该演示数据已被重置，请返回总览重新进入。</text>
   </view>
 </view>

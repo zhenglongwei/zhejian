@@ -84,13 +84,13 @@ function emptyVehicleForm() {
   }
 }
 
-/** 只统计能驱动全局按钮的两件事：待车主确认 / 全部完工 */
+/** 多问题并行时，只统计能驱动全局按钮的两件事，不虚构单一「下一步」 */
 function computeManageFlags(view = {}) {
-  const cur = adapter.currentOrderQuote(view)
-  const lines = (cur && cur.lines) || []
-  const pendingConfirm = lines.some((l) => l.decision === 'pending')
-  const works = (view.work || []).filter((w) => !w.isVirtual)
-  const allDone = works.length > 0 && works.every((w) => w.status === 'done')
+  const issues = view.issues || []
+  const pendingConfirm = issues.some((it) =>
+    (it.projects || []).some((p) => p.quoteStatus === 'issued' && p.decision === 'pending'),
+  )
+  const allDone = issues.length > 0 && issues.every((it) => ['done', 'rejected'].includes(it.status))
   return { pendingConfirm, allDone }
 }
 
@@ -113,15 +113,14 @@ function buildSummary(view = {}) {
   return parts.join(' · ')
 }
 
-function deriveStage(order = {}, issueCount = 0, quoteExists = false) {
-  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
+function deriveStage(order = {}, issueCount = 0) {  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
   const hasCompleteIntake =
     order.mileage !== null &&
     order.mileage !== undefined &&
     String(order.advisor || '').trim() &&
     String(order.eta || '').trim()
-  if (!initialState.intakeSaved && !hasCompleteIntake && !issueCount && !quoteExists) return 'intake'
-  return issueCount || quoteExists ? 'manage' : 'issue'
+  if (!initialState.intakeSaved && !hasCompleteIntake && !issueCount) return 'intake'
+  return issueCount ? 'manage' : 'issue'
 }
 
 Page({
@@ -179,7 +178,7 @@ Page({
     try {
       const view = await api.fetchRepairView(this.data.albumId)
       const d = adapter.toOverview(view, this.data.activeTab)
-      const stage = deriveStage(view.order || {}, d.issueCount, d.quoteExists)
+      const stage = deriveStage(view.order || {}, d.issueCount)
       const canSyncOrder =
         options.forceOrder ||
         (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
@@ -286,26 +285,21 @@ Page({
     }
   },
 
-  /** 进报价页 */
-  onQuotePage() {
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
-  },
-
-  /** 查看单条检测发现详情：回看现场照片与检查情况 */
-  onIssue(e) {
+  /** 问题卡片上的动作：按该问题自己的状态决定去哪 */
+  onIssueAction(e) {
     const id = e.currentTarget.dataset.id
-    if (!id) return
-    wx.navigateTo({
-      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}`,
-    })
-  },
-
-  /** 报价主行动作：去报价 / 请车主确认 / 进入施工 */
-  onQuoteAction(e) {
     const act = e.currentTarget.dataset.act
+    if (!id) return
+    if (act === 'quote') {
+      return wx.navigateTo({
+        url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}&issueId=${id}`,
+      })
+    }
     if (act === 'owner') return this.onOwner()
     if (act === 'work') return this.onWork()
-    return this.onQuotePage()
+    return wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}`,
+    })
   },
 
   /** 车辆档案字段（车牌 / 车辆名称 / 车架号 / 发动机 / 底盘 / 排量 / 变速箱） */

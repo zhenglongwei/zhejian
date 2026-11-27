@@ -1,7 +1,7 @@
 /**
  * 维修主线 · 后端视图 → 页面展示模型（仅展示映射，不做业务推导）
  * 后端真源：services/merchant-repair.fetchRepairView 返回的 view。
- * 模型：一张工单一份当前报价（issueId 为空 = 工单级），项目按业务类型分组。
+ * 输出形状与原 store.js 保持一致，WXML 无需改动。
  */
 const {
   ISSUE_STATUS_LABEL,
@@ -10,21 +10,9 @@ const {
   QUOTE_KIND_LABEL,
   LINE_DECISION_LABEL,
   STATUS_TONE,
-  BUSINESS_TYPE_LABEL,
   money,
   toneOf,
 } = require('../../../constants/repair-order')
-
-/** 业务类型展示顺序：保养 / 维修 / 钣喷 / 美容 / 其他 */
-const BT_ORDER = ['maintenance', 'repair', 'body', 'beauty', 'other']
-
-function btKey(line) {
-  const k = (line && line.businessType) || ''
-  return BUSINESS_TYPE_LABEL[k] ? k : 'other'
-}
-function btLabel(key) {
-  return BUSINESS_TYPE_LABEL[key] || BUSINESS_TYPE_LABEL.other
-}
 
 function fmtTime(value) {
   if (!value) return ''
@@ -255,106 +243,18 @@ function overviewEvents(view) {
   })
 }
 
-/* ----------------------- 工单级报价与业务类型分组 ----------------------- */
-
-/** 工单级报价（issueId 为空）；若全是历史按问题报价，则回退全部展示，避免空页 */
-function orderQuotes(view) {
-  const all = view.quotes || []
-  const orderLevel = all.filter((q) => !q.issueId)
-  return orderLevel.length ? orderLevel : all
-}
-
-/** 当前车主可见版本：最新已发出 / 已确认（用于金额统计、分组、车主确认） */
-function currentOrderQuote(view) {
-  return (
-    [...orderQuotes(view)]
-      .reverse()
-      .find((q) => ['issued', 'confirmed'].includes(q.status)) || null
-  )
-}
-
-/** 按业务类型把行分组，保持 BT_ORDER 顺序 */
-function groupByBusinessType(lines) {
-  const buckets = {}
-  BT_ORDER.forEach((k) => {
-    buckets[k] = []
-  })
-  ;(lines || []).forEach((l) => {
-    buckets[btKey(l)].push(l)
-  })
-  return BT_ORDER.filter((k) => buckets[k].length).map((k) => {
-    const list = buckets[k]
-    const total = list.reduce((s, l) => s + (Number(l.amount) || 0), 0)
-    return {
-      key: k,
-      label: btLabel(k),
-      lines: list,
-      count: list.length,
-      total,
-      totalText: money(total),
-      agreedCount: list.filter((l) => l.decision === 'agree').length,
-      pendingCount: list.filter((l) => l.decision === 'pending').length,
-    }
-  })
-}
-
-/** 报价主行动作：按当前报价状态决定去哪 */
-function quoteAction(view) {
-  const cur = currentOrderQuote(view)
-  const lines = (cur && cur.lines) || []
-  if (!cur || !lines.length) return { label: '去报价', act: 'quote' }
-  if (cur.status === 'draft') return { label: '完善报价', act: 'quote' }
-  if (cur.status === 'issued') {
-    if (lines.some((l) => l.decision === 'pending')) return { label: '请车主确认', act: 'owner' }
-    return { label: '进入施工', act: 'work' }
-  }
-  if (cur.status === 'confirmed') return { label: '进入施工', act: 'work' }
-  return { label: '查看报价', act: 'quote' }
-}
-
 function toOverview(view, activeTab) {
-  const cur = currentOrderQuote(view)
-  const curLines = (cur && cur.lines) || []
-  const quoteGroups = groupByBusinessType(curLines)
-  const quoteTotal = curLines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
-  const approvedValue =
-    cur && cur.status === 'confirmed'
-      ? curLines.filter((l) => l.decision === 'agree').reduce((s, l) => s + (Number(l.amount) || 0), 0)
-      : 0
-  const pendingValue =
-    cur && cur.status === 'issued'
-      ? curLines.filter((l) => l.decision === 'pending').reduce((s, l) => s + (Number(l.amount) || 0), 0)
-      : 0
-  // 检测发现回看列表：轻量展示，点进详情看照片与检查情况（报价仍为工单级，不以 issue 组织）
-  const issues = (view.issues || []).map((i) => {
-    const evidence = (i.evidence || [])
-      .map((e) => (typeof e === 'string' ? e : (e && e.url) || ''))
-      .filter(Boolean)
-    return {
-      id: i.id,
-      title: i.title || '',
-      source: i.sourceLabel || i.source || '',
-      status: issueLabel(i.status),
-      tone: i.tone || toneOfStatus(i.status),
-      thumb: evidence[0] || '',
-      photoCount: evidence.length,
-    }
-  })
+  const issues = (view.issues || []).map(issueCard)
   return {
     album: albumOf(view),
     todo: (view.overview && view.overview.todo) || { label: '当前无阻塞事项', desc: '' },
-    approvedText: money(approvedValue),
-    pendingText: money(pendingValue),
-    approvedValue,
-    pendingValue,
+    approvedText: (view.overview && view.overview.approvedText) || '¥0',
+    pendingText: (view.overview && view.overview.pendingText) || '¥0',
+    approvedValue: (view.overview && view.overview.approved) || 0,
+    pendingValue: (view.overview && view.overview.pending) || 0,
     tab: activeTab || 'project',
-    quoteGroups,
-    quoteTotal,
-    quoteTotalText: money(quoteTotal),
-    quoteAction: quoteAction(view),
-    quoteExists: !!cur,
-    events: overviewEvents(view),
     issues,
+    events: overviewEvents(view),
     issueCount: issues.length,
   }
 }
@@ -394,10 +294,12 @@ function toIssueDetail(view, issueId) {
   }
 }
 
-function quoteVersions(list) {
-  return list.map((q) => ({
+function quoteVersions(view) {
+  return (view.quotes || []).map((q) => ({
     id: q.id,
     code: q.code,
+    issueId: q.issueId || '',
+    issueTitle: q.issueTitle || '',
     kind: q.kindLabel || q.kind,
     kindRaw: q.kind,
     status: q.displayLabel || q.displayStatus || q.status,
@@ -412,30 +314,14 @@ function quoteVersions(list) {
 function quoteDetail(view, quoteId) {
   const q = (view.quotes || []).find((x) => x.id === quoteId)
   if (!q) return null
+  const imap = issueMap(view)
   const isDraft = q.status === 'draft'
   const hasConfirmed = q.status === 'confirmed' || !!q.confirmedAt
-  const lines = (q.lines || []).map((l) => ({
-    id: l.id,
-    name: l.name,
-    businessType: btKey(l),
-    businessTypeLabel: btLabel(btKey(l)),
-    originLineId: l.originLineId || '',
-    amount: Number(l.amount) || 0,
-    plan: l.plan || '',
-    partBrand: l.partBrand || '',
-    partFee: Number(l.partFee) || 0,
-    laborFee: Number(l.laborFee) || 0,
-    isFree: !!l.isFree,
-    detailText: quoteLineDetailText(l),
-    priceText: l.amountText || money(l.amount),
-    decision: l.decision,
-    state: isDraft ? '未发送' : hasConfirmed ? lineStateLabel(l.decision) : '待确认',
-    tone: isDraft ? 'gray' : hasConfirmed ? lineStateTone(l.decision) : 'orange',
-    decidedAt: fmtTime(l.decidedAt),
-  }))
   return {
     id: q.id,
     code: q.code,
+    issueId: q.issueId || '',
+    issueTitle: q.issueTitle || '',
     kind: q.kindLabel || q.kind,
     title: `${q.code} · ${q.kindLabel || QUOTE_KIND_LABEL[q.kind] || ''}`,
     status: q.displayLabel || q.displayStatus || q.status,
@@ -449,54 +335,106 @@ function quoteDetail(view, quoteId) {
     discovery: q.discovery || '',
     impact: q.impact || '',
     totalText: q.totalText || money(q.total),
-    pendingCount: isDraft ? 0 : lines.filter((l) => l.decision === 'pending').length,
-    lines,
-    lineGroups: groupByBusinessType(lines),
+    pendingCount: isDraft ? 0 : (q.lines || []).filter((l) => l.decision === 'pending').length,
+    lines: (q.lines || []).map((l) => {
+      const issue = imap[l.issueId]
+      return {
+        id: l.id,
+        name: l.name,
+        issueId: l.issueId || '',
+        originLineId: l.originLineId || '',
+        amount: Number(l.amount) || 0,
+        plan: l.plan || '',
+        partBrand: l.partBrand || '',
+        partFee: Number(l.partFee) || 0,
+        laborFee: Number(l.laborFee) || 0,
+        detailText: quoteLineDetailText(l),
+        issueTitle: issue ? issue.title : '',
+        priceText: l.amountText || money(l.amount),
+        decision: l.decision,
+        state: isDraft ? '未发送' : hasConfirmed ? lineStateLabel(l.decision) : '待确认',
+        tone: isDraft ? 'gray' : hasConfirmed ? lineStateTone(l.decision) : 'orange',
+        decidedAt: fmtTime(l.decidedAt),
+      }
+    }),
   }
 }
 
-/** 各分组当前车主可见报价：新版替换旧版，草稿不遮蔽已发出版本 */
+/** 各问题当前车主可见报价：新版替换旧版，草稿不遮蔽已发出版本；无问题的保养报价也纳入。 */
 function currentIssueQuotes(view) {
-  const latestByKey = {}
+  const latestByIssue = {}
+  // getRepairView 按 sortOrder 升序返回；同问题后出现的报价覆盖旧版。
   ;((view && view.quotes) || []).forEach((q) => {
     if (!['issued', 'confirmed'].includes(q.status)) return
-    latestByKey[q.issueId || ''] = q
+    latestByIssue[q.issueId || ''] = q
   })
-  return Object.keys(latestByKey).map((k) => latestByKey[k])
+  return Object.keys(latestByIssue).map((issueId) => latestByIssue[issueId])
 }
 
-function toQuotePage(view, activeQuoteId) {
-  const oq = orderQuotes(view)
-  // 版本从新到旧展示
-  const versions = quoteVersions(oq).reverse()
-  let active = ''
-  if (activeQuoteId && oq.some((q) => q.id === activeQuoteId)) {
-    active = activeQuoteId
-  } else {
-    const cur = currentOrderQuote(view)
-    active = cur ? cur.id : (oq.length ? oq[oq.length - 1].id : '')
+function toQuotePage(view, activeQuoteId, issueId) {
+  const quotes = view.quotes || []
+  const issues = (view.issues || []).map((i) => ({
+    id: i.id,
+    title: i.title,
+    label: `${i.title}（${i.sourceLabel || i.source}）`,
+  }))
+  // 顶部 tab 为维修问题，每个问题各自拥有 V1/V2/V3 报价版本
+  const issueTabs = issues.map((i) => {
+    const list = quotes.filter((q) => q.issueId === i.id)
+    return {
+      id: i.id,
+      title: i.title,
+      label: i.label,
+      count: list.length,
+      hasDraft: list.some((q) => q.status === 'draft'),
+    }
+  })
+  const quoteIssueId = (quotes.find((q) => q.id === activeQuoteId) || {}).issueId || ''
+  const preferred = [issueId, quoteIssueId].find(
+    (id) => id && issueTabs.some((t) => t.id === id),
+  )
+  const activeIssueId =
+    preferred ||
+    (issueTabs.find((t) => t.count) || issueTabs[0] || {}).id ||
+    ''
+  const scopedView = {
+    ...view,
+    quotes: quotes.filter((q) => (q.issueId || '') === activeIssueId),
   }
-  const detail = active ? quoteDetail(view, active) : null
-  const cur = currentOrderQuote(view)
-  const curLines = (cur && cur.lines) || []
-  const approvedValue =
-    cur && cur.status === 'confirmed'
-      ? curLines.filter((l) => l.decision === 'agree').reduce((s, l) => s + (Number(l.amount) || 0), 0)
+  const versions = quoteVersions(scopedView)
+  const fallback =
+    [...versions].reverse().find((v) => v.rawStatus !== 'cancelled') ||
+    versions[versions.length - 1]
+  const current = versions.some((v) => v.id === activeQuoteId)
+    ? activeQuoteId
+    : (fallback && fallback.id) || ''
+  const currentQuote =
+    [...scopedView.quotes]
+      .reverse()
+      .find((q) => ['issued', 'confirmed'].includes(q.status)) || null
+  const currentLines = (currentQuote && currentQuote.lines) || []
+  const approved =
+    currentQuote && currentQuote.status === 'confirmed'
+      ? currentLines
+          .filter((l) => l.decision === 'agree')
+          .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
       : 0
-  const pendingValue =
-    cur && cur.status === 'issued'
-      ? curLines.filter((l) => l.decision === 'pending').reduce((s, l) => s + (Number(l.amount) || 0), 0)
-      : 0
-  const hasDraft = oq.some((q) => q.status === 'draft')
+  const pending = currentLines
+    .filter((l) => currentQuote.status === 'issued' || l.decision === 'pending')
+    .reduce((sum, l) => sum + (Number(l.amount) || 0), 0)
   return {
-    approvedText: money(approvedValue),
-    pendingText: money(pendingValue),
-    approvedValue,
-    pendingValue,
+    approvedText: money(approved),
+    pendingText: money(pending),
+    approvedValue: approved,
+    pendingValue: pending,
+    issueTabs,
+    activeIssueId,
+    activeIssueLabel: (issues.find((i) => i.id === activeIssueId) || {}).label || '',
     versions,
-    activeQuoteId: active,
-    detail,
-    hasDraft,
+    activeQuoteId: current,
+    detail: quoteDetail(scopedView, current),
+    issues,
+    issueOptions: issues,
   }
 }
 
@@ -582,43 +520,67 @@ function toWorkPage(view) {
   }
 }
 
-/** 车主确认：按业务类型分组，待确认项用勾选框，勾中即同意 */
 function toOwner(view) {
-  const cur = currentOrderQuote(view)
-  const curLines = (cur && cur.lines) || []
-  const approvedValue =
-    cur && cur.status === 'confirmed'
-      ? curLines.filter((l) => l.decision === 'agree').reduce((s, l) => s + (Number(l.amount) || 0), 0)
-      : 0
-  const pendingValue =
-    cur && cur.status === 'issued'
-      ? curLines.filter((l) => l.decision === 'pending').reduce((s, l) => s + (Number(l.amount) || 0), 0)
-      : 0
-  const canDecide = !!cur && cur.status === 'issued'
-  const groups = groupByBusinessType(curLines).map((g) => ({
-    id: g.key,
-    title: g.label,
-    summary: `${g.count} 项 · ${g.totalText}`,
-    needCount: g.pendingCount,
-    rows: g.lines.map((l) => {
-      const decision = l.decision || 'pending'
-      const checked = decision === 'agree'
+  const latestQuotes = currentIssueQuotes(view)
+  const latestLineIds = new Set(
+    latestQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
+  )
+  const issuedQuotes = latestQuotes.filter((q) => q.status === 'issued')
+  const issuedLineIds = new Set(
+    issuedQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
+  )
+  const approvedValue = latestQuotes
+    .filter((q) => q.status === 'confirmed')
+    .flatMap((q) => q.lines || [])
+    .filter((line) => line.decision === 'agree')
+    .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
+  const pendingValue = latestQuotes
+    .flatMap((q) =>
+      (q.lines || []).filter((line) => q.status === 'issued' || line.decision === 'pending'),
+    )
+    .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
+  const groups = (view.issues || [])
+    .map((issue) => {
+      const rows = (issue.projects || [])
+        .filter((p) => p.quoteCode && latestLineIds.has(p.id))
+        .map((p) => {
+          const decision = p.decision
+          const oldDecision =
+            decision === 'agree'
+              ? 'agreed'
+              : decision === 'defer'
+                ? 'deferred'
+                : decision === 'reject'
+                  ? 'rejected'
+                  : 'pending'
+          return {
+            id: p.id,
+            name: p.name,
+            price: Number(p.amount) || 0,
+            priceText: p.amountText || money(p.amount),
+            detailText: quoteLineDetailText(p),
+            decision: oldDecision,
+            state: p.quoteStatus === 'confirmed' ? DECISION_LABEL[oldDecision] : '待确认',
+            tone: p.quoteStatus === 'confirmed' ? DECISION_TONE[oldDecision] : 'orange',
+            quoteCode: p.quoteCode,
+            quoteAt: '',
+            decidedAt: '',
+            pending: oldDecision === 'pending',
+            canDecide: issuedLineIds.has(p.id),
+          }
+        })
       return {
-        id: l.id,
-        name: l.name,
-        price: Number(l.amount) || 0,
-        priceText: l.amountText || money(l.amount),
-        detailText: quoteLineDetailText(l),
-        decision,
-        checked,
-        state: LINE_DECISION_LABEL[decision] || decision,
-        tone: lineStateTone(decision),
-        quoteCode: cur ? cur.code : '',
-        quoteAt: fmtTime(cur && cur.issuedAt),
-        canDecide: canDecide && (decision === 'pending' || decision === 'agree'),
+        id: issue.id,
+        title: issue.title,
+        summary: issue.diagnosis || issue.summary || issue.ownerRequest || '',
+        plan: issue.plan || '',
+        status: issueLabel(issue.status),
+        tone: issue.tone || toneOfStatus(issue.status),
+        rows,
+        needCount: rows.filter((r) => r.pending).length,
       }
-    }),
-  }))
+    })
+    .filter((g) => g.rows.length)
   return {
     album: albumOf(view),
     approvedText: money(approvedValue),
@@ -626,8 +588,8 @@ function toOwner(view) {
     pendingValue,
     approvedValue,
     groups,
-    confirmQuoteIds: canDecide ? [cur.id] : [],
-    hasIssued: canDecide,
+    confirmQuoteIds: issuedQuotes.map((q) => q.id),
+    hasIssued: issuedLineIds.size > 0,
     needTotal: groups.reduce((s, g) => s + g.needCount, 0),
   }
 }
@@ -679,7 +641,6 @@ function toDelivery(view) {
 module.exports = {
   fmtTime,
   money,
-  currentOrderQuote,
   toOverview,
   toIssueDetail,
   toQuotePage,

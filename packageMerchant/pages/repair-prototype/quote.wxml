@@ -3,62 +3,57 @@
   <view class="rp-band">
     <text class="rp-band__plate">报价</text>
     <view class="rp-band__row">
-      <text class="rp-band__pill">已同意 {{d.approvedText}}</text>
-      <text class="rp-band__note">待确认 {{d.pendingText}}</text>
+      <text class="rp-band__pill">已批准 {{d.approvedText}}</text>
+      <text class="rp-band__note">待批准 {{d.pendingText}}</text>
     </view>
   </view>
 
   <view class="rp-content">
+    <view class="rp-issue-context" wx:if="{{d.activeIssueLabel}}">
+      <text class="rp-issue-context__label">当前问题</text>
+      <text class="rp-issue-context__title">{{d.activeIssueLabel}}</text>
+    </view>
+
     <view class="rp-card">
       <view class="rp-head rp-head--center">
-        <text class="rp-text rp-strong">{{editor.open ? '报价录入' : '报价'}}</text>
+        <text class="rp-text rp-strong">{{editor.open ? '报价录入' : (d.activeIssueLabel || '报价录入')}}</text>
         <text class="rp-link" bindtap="onNewQuote" wx:if="{{!editor.open}}">{{d.versions.length ? '修改报价' : '+ 新建报价'}}</text>
       </view>
 
       <block wx:if="{{editor.open}}">
         <view class="rp-divider"></view>
         <text class="rp-tiny rp-muted" wx:if="{{editor.copyFromCode}}" style="display: block;">基于 {{editor.copyFromCode}} 修改，保存后生成新版本</text>
-        <text class="rp-tiny rp-muted" style="display: block;" wx:if="{{!editor.copyFromCode}}">勾选后由车主逐项确认；已同意的项目不可修改</text>
 
-        <view class="rp-editor {{index === 0 ? 'rp-editor--first' : ''}} {{item.locked ? 'rp-editor--locked' : ''}}" wx:for="{{editor.lines}}" wx:key="index">
+        <view class="rp-editor {{index === 0 ? 'rp-editor--first' : ''}}" wx:for="{{editor.lines}}" wx:key="index">
           <view class="rp-row">
-            <text class="rp-label">项目 {{index + 1}}</text>
-            <view class="rp-row__right">
-              <text class="rp-tag rp-tag--green" wx:if="{{item.locked}}">车主已同意</text>
-              <text class="rp-link" data-index="{{index}}" bindtap="onRemoveLine" wx:if="{{editor.lines.length > 1}}">删除</text>
-            </view>
+            <text class="rp-label">名称</text>
+            <text class="rp-link" data-index="{{index}}" bindtap="onRemoveLine" wx:if="{{editor.lines.length > 1}}">删除</text>
           </view>
-          <view class="rp-row">
-            <text class="rp-label">业务类型</text>
-            <picker range="{{businessTypeLabels}}" value="{{item.businessTypeIndex}}" data-index="{{index}}" bindchange="onLineBusinessType" disabled="{{saving || item.locked}}">
-              <view class="rp-picker">{{item.businessTypeLabel}}<text class="rp-picker__arrow">›</text></view>
-            </picker>
-          </view>
-          <input class="rp-input" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="onLineInput" placeholder="如：更换前刹车片" disabled="{{saving || item.locked}}" />
+          <input class="rp-input" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="onLineInput" placeholder="如：更换前刹车片" disabled="{{saving}}" />
           <view class="rp-g2">
             <view class="rp-cell">
               <text class="rp-label">维修方案</text>
-              <picker range="{{repairPlans}}" data-index="{{index}}" bindchange="onLinePlan" disabled="{{saving || item.locked}}">
+              <picker range="{{repairPlans}}" data-index="{{index}}" bindchange="onLinePlan" disabled="{{saving}}">
                 <view class="rp-picker">{{item.plan || '请选择'}}<text class="rp-picker__arrow">›</text></view>
               </picker>
             </view>
             <view class="rp-cell">
               <text class="rp-label">配件品牌</text>
-              <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving || item.locked}}" />
+              <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
             </view>
           </view>
           <view class="rp-row">
             <text class="rp-label">费用（元）</text>
-            <view class="rp-chip {{item.isFree ? 'is-on' : ''}}" data-index="{{index}}" bindtap="onToggleFree" wx:if="{{!item.locked}}">免费</view>
+            <view class="rp-chip {{item.isFree ? 'is-on' : ''}}" data-index="{{index}}" bindtap="onToggleFree">免费</view>
           </view>
           <view class="rp-g3">
             <view class="rp-cell">
               <text class="rp-label">配件</text>
-              <input class="rp-input" type="digit" value="{{item.partFee}}" data-index="{{index}}" data-field="partFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree || item.locked}}" />
+              <input class="rp-input" type="digit" value="{{item.partFee}}" data-index="{{index}}" data-field="partFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree}}" />
             </view>
             <view class="rp-cell">
               <text class="rp-label">工时</text>
-              <input class="rp-input" type="digit" value="{{item.laborFee}}" data-index="{{index}}" data-field="laborFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree || item.locked}}" />
+              <input class="rp-input" type="digit" value="{{item.laborFee}}" data-index="{{index}}" data-field="laborFee" bindinput="onLineInput" placeholder="0" disabled="{{saving || item.isFree}}" />
             </view>
             <view class="rp-cell">
               <text class="rp-label">合计</text>
@@ -81,7 +76,7 @@
 
       <block wx:if="{{!d.versions.length && !editor.open}}">
         <view class="rp-divider"></view>
-        <text class="rp-subtitle">还没有报价</text>
+        <text class="rp-subtitle">{{d.activeIssueId ? '该问题还没有报价' : '还没有报价'}}</text>
       </block>
     </view>
 
@@ -105,35 +100,33 @@
       </view>
 
       <view class="rp-divider"></view>
-      <block wx:for="{{d.detail.lineGroups}}" wx:for-item="grp" wx:key="key">
-        <view class="rp-bt-group">
-          <text class="rp-bt-group__label">{{grp.label}}</text>
-          <text class="rp-bt-group__total">{{grp.totalText}}</text>
+      <view class="rp-quote-line" wx:for="{{d.detail.lines}}" wx:key="id">
+        <view class="rp-row">
+          <text class="rp-quote-line__name">{{item.name}}</text>
+          <text class="rp-quote-line__price">{{item.priceText}}</text>
         </view>
-        <view class="rp-quote-line" wx:for="{{grp.lines}}" wx:for-item="line" wx:key="id">
-          <view class="rp-row">
-            <text class="rp-quote-line__name">{{line.name}}</text>
-            <text class="rp-quote-line__price">{{line.priceText}}</text>
-          </view>
-          <text class="rp-tiny rp-muted" wx:if="{{line.detailText}}">{{line.detailText}}</text>
-          <view class="rp-row" style="margin-top: 12rpx;" wx:if="{{d.detail.rawStatus === 'issued' || d.detail.rawStatus === 'confirmed'}}">
-            <text class="rp-tiny rp-muted">确认状态</text>
-            <text class="rp-tag rp-tag--{{line.tone}}">{{line.state}}</text>
-          </view>
+        <text class="rp-tiny rp-muted" wx:if="{{item.detailText}}">{{item.detailText}}</text>
+        <view class="rp-row" style="margin-top: 12rpx;" wx:if="{{d.detail.rawStatus === 'issued' || d.detail.rawStatus === 'confirmed'}}">
+          <text class="rp-tiny rp-muted">确认状态</text>
+          <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
         </view>
-      </block>
+      </view>
 
       <block wx:if="{{d.detail.rawStatus === 'draft'}}">
-        <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onAiCheckQuote">AI 检查</button>
-        <view class="rp-actions" style="margin-top: 8rpx;">
-          <button class="rp-btn rp-btn--ghost" bindtap="onEditDraft">编辑草稿</button>
-          <button class="rp-btn" bindtap="onSend">发送给车主</button>
-        </view>
-        <text class="rp-link" style="display: block; margin-top: 16rpx;" bindtap="onCancelDraft">作废草稿</text>
+        <block wx:if="{{d.detail.issueId}}">
+          <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onAiCheckQuote">AI 检查报价（命名 / 漏项 / 拆分）</button>
+          <view class="rp-actions" style="margin-top: 8rpx;">
+            <button class="rp-btn rp-btn--ghost" bindtap="onEditDraft">编辑草稿</button>
+            <button class="rp-btn" bindtap="onSend">发送给车主</button>
+          </view>
+          <text class="rp-link" style="display: block; margin-top: 16rpx;" bindtap="onCancelDraft">作废草稿</text>
+        </block>
+        <text wx:else class="rp-tiny rp-muted" style="display: block; margin-top: 16rpx;">历史跨问题报价仅保留查看</text>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'issued'}}">
         <button class="rp-btn rp-btn--block" style="margin-top: 24rpx;" bindtap="onOwner">代车主确认</button>
+        <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">报价已发出，AI 检查仅支持草稿版本</text>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'cancelled'}}">
@@ -142,6 +135,7 @@
 
       <block wx:else>
         <text class="rp-link" style="display: block; margin-top: 16rpx;" bindtap="onWork">进入项目施工 ›</text>
+        <text class="rp-tiny rp-muted" style="display: block; margin-top: 12rpx;">报价已确认，AI 检查仅支持草稿版本</text>
       </block>
     </view>
 

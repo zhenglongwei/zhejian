@@ -177,55 +177,38 @@
           <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
         </view>
 
-        <view class="rp-card" wx:if="{{d.issues.length}}">
-          <view class="rp-row" style="justify-content: space-between; align-items: center;">
-            <text class="rp-text rp-strong">检测记录</text>
-            <text class="rp-tiny rp-muted">{{d.issues.length}} 条</text>
-          </view>
-          <view class="rp-divider"></view>
-          <view class="rp-issue-row" wx:for="{{d.issues}}" wx:key="id" data-id="{{item.id}}" bindtap="onIssue">
-            <image class="rp-issue-row__thumb" src="{{item.thumb}}" mode="aspectFill" wx:if="{{item.thumb}}" />
-            <view class="rp-issue-row__thumb rp-issue-row__thumb--ph" wx:else>无图</view>
-            <view class="rp-issue-row__main">
-              <text class="rp-issue-row__title">{{item.title}}</text>
-              <text class="rp-tiny rp-muted">{{item.source}}{{item.photoCount ? ' · ' + item.photoCount + ' 张照片' : ''}}</text>
-            </view>
-            <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
-          </view>
+        <view class="rp-row" style="margin-bottom: 16rpx; justify-content: space-between; align-items: center;">
+          <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
+          <text class="rp-link" bindtap="onRecord">＋ 记录新发现</text>
         </view>
 
-        <view class="rp-card">
-          <view class="rp-row" style="justify-content: space-between; align-items: center;">
-            <text class="rp-text rp-strong">报价</text>
-            <text class="rp-link" bindtap="onQuotePage" wx:if="{{d.quoteExists}}">查看报价</text>
+        <view
+          wx:for="{{d.issues}}"
+          wx:key="id"
+          class="rp-card rp-card--tight"
+        >
+          <view class="rp-issue__head">
+            <view class="rp-row--start" style="display: flex; justify-content: space-between; gap: 16rpx;">
+              <view style="flex: 1; min-width: 0;">
+                <text class="rp-title">{{item.title}}</text>
+                <text class="rp-subtitle">来源：{{item.source}}{{item.sourceNote ? ' · ' + item.sourceNote : ''}}</text>
+              </view>
+              <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
+            </view>
           </view>
-
-          <block wx:if="{{d.quoteGroups.length}}">
-            <view class="rp-divider"></view>
-            <view class="rp-bt-group" wx:for="{{d.quoteGroups}}" wx:key="key">
-              <view style="display: flex; align-items: center; gap: 12rpx;">
-                <text class="rp-bt-group__label">{{item.label}}</text>
-                <text class="rp-tiny rp-muted">{{item.count}} 项</text>
-              </view>
-              <view style="display: flex; align-items: center; gap: 12rpx;">
-                <text class="rp-tag rp-tag--green" wx:if="{{item.agreedCount}}">已同意 {{item.agreedCount}}</text>
-                <text class="rp-tag" wx:if="{{item.pendingCount}}">待确认 {{item.pendingCount}}</text>
-                <text class="rp-bt-group__total">{{item.totalText}}</text>
-              </view>
+          <view class="rp-issue__body" wx:if="{{item.projects.length}}">
+            <view class="rp-project" wx:for="{{item.projects}}" wx:for-item="p" wx:key="id">
+              <view class="rp-dot rp-dot--{{p.tone}}"></view>
+              <text class="rp-project__name">{{p.name}}</text>
+              <text class="rp-project__price" wx:if="{{!p.isFree}}">{{p.priceText}}</text>
+              <text class="rp-tag rp-tag--green" wx:if="{{p.isFree}}">免费</text>
+              <text class="rp-tag rp-tag--{{p.tone}}">{{p.state}}</text>
             </view>
-            <view class="rp-divider"></view>
-            <view class="rp-row" style="justify-content: space-between; align-items: center;">
-              <text class="rp-text rp-strong">合计</text>
-              <text class="rp-quote-line__price">{{d.quoteTotalText}}</text>
-            </view>
-            <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" data-act="{{d.quoteAction.act}}" bindtap="onQuoteAction">{{d.quoteAction.label}}</button>
-          </block>
-
-          <block wx:else>
-            <view class="rp-divider"></view>
-            <text class="rp-subtitle">还没有报价</text>
-            <button class="rp-btn rp-btn--block" style="margin-top: 16rpx;" bindtap="onQuotePage">去报价</button>
-          </block>
+          </view>
+          <view class="rp-issue__foot">
+            <text class="rp-issue__summary">{{item.summary || '尚无项目'}}</text>
+            <view class="rp-act" data-id="{{item.id}}" data-act="{{item.actionKey}}" bindtap="onIssueAction">{{item.actionLabel}}</view>
+          </view>
         </view>
       </block>
 

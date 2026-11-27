@@ -1,11 +1,15 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
 
+const DECISION_MAP = {
+  agreed: 'agree',
+  deferred: 'defer',
+  rejected: 'reject',
+}
 const DECISION_LABEL = {
-  agree: '已同意',
-  pending: '已取消勾选',
-  defer: '已暂缓',
-  reject: '已拒绝',
+  agreed: '已同意',
+  deferred: '已暂缓',
+  rejected: '已拒绝',
 }
 
 Page({
@@ -46,12 +50,10 @@ Page({
     }
   },
 
-  /** 勾选 = 同意；取消勾选 = 回到待确认 */
-  onToggle(e) {
+  onDecide(e) {
     const id = e.currentTarget.dataset.id
-    const checked = e.currentTarget.dataset.checked
-    const isOn = checked === true || checked === 'true'
-    this.submitDecision(id, isOn ? 'pending' : 'agree')
+    const decision = e.currentTarget.dataset.decision
+    this.submitDecision(id, decision)
   },
 
   onConfirm() {
@@ -86,15 +88,20 @@ Page({
       wx.showToast({ title: '未找到所属报价', icon: 'none' })
       return
     }
+    const newDecision = DECISION_MAP[decision]
+    if (!newDecision) {
+      wx.showToast({ title: '无效决定', icon: 'none' })
+      return
+    }
     try {
       await api.decideRepairLines(
         this.data.albumId,
         quoteId,
-        [{ lineId: id, decision }],
+        [{ lineId: id, decision: newDecision }],
         'merchant',
       )
       this.refresh()
-      wx.showToast({ title: DECISION_LABEL[decision] || '已更新', icon: 'none' })
+      wx.showToast({ title: DECISION_LABEL[decision], icon: 'none' })
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '提交失败', icon: 'none' })
     }
