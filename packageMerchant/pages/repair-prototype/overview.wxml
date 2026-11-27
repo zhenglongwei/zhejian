@@ -178,8 +178,8 @@
         </view>
 
         <view class="rp-row" style="margin-bottom: 16rpx; justify-content: space-between; align-items: center;">
-          <text class="rp-text rp-strong">{{d.issueCount}} 个维修问题</text>
-          <text class="rp-link" bindtap="onRecord">＋ 记录新发现</text>
+          <text class="rp-text rp-strong">{{d.issueCount}} 个行项目</text>
+          <text class="rp-link" bindtap="onRecord">＋ 发现新问题</text>
         </view>
 
         <view

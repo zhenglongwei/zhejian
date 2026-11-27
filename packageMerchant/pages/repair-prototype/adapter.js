@@ -378,7 +378,7 @@ function toQuotePage(view, activeQuoteId, issueId) {
     title: i.title,
     label: `${i.title}（${i.sourceLabel || i.source}）`,
   }))
-  // 顶部 tab 为维修问题，每个问题各自拥有 V1/V2/V3 报价版本
+  // 顶部 tab 为行项目，每个行项目各自拥有 V1/V2/V3 报价版本
   const issueTabs = issues.map((i) => {
     const list = quotes.filter((q) => q.issueId === i.id)
     return {

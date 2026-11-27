@@ -89,7 +89,7 @@ Page({
 
   onNewQuote() {
     const d = this.data.d
-    // 无维修问题（常规保养）也允许直接开报价
+    // 无行项目（常规保养）也允许直接开报价
     const issueId = (d && d.activeIssueId) || ''
     const draft = (d.versions || []).find((v) => v.rawStatus === 'draft')
     if (draft) {
