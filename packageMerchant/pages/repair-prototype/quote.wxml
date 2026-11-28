@@ -1,7 +1,9 @@
 <view class="rp-page" wx:if="{{d}}">
+  <tool-immersive-nav title="{{navTitle}}" auto-back="{{false}}" bind:back="onBackNav" />
+
   <view class="rp-content">
 
-    <!-- 报价录入：从行项目进入且无报价时自动展开 -->
+    <!-- 报价录入：从行项目进入且无报价时自动展开；编辑态隐藏下方 V1 卡避免重复 -->
     <view class="rp-card q-card" wx:if="{{editor.open}}">
       <view class="q-card__head">
         <text class="q-card__title">报价录入</text>
@@ -10,7 +12,7 @@
       <view class="rp-editor {{index === 0 ? 'rp-editor--first' : ''}}" wx:for="{{editor.lines}}" wx:key="index">
         <view class="rp-row">
           <text class="rp-label">名称</text>
-          <text class="rp-link" data-index="{{index}}" bindtap="onRemoveLine" wx:if="{{editor.lines.length > 1}}">删除</text>
+          <text class="rp-link" data-index="{{index}}" catchtap="onRemoveLine" wx:if="{{editor.lines.length > 1}}">删除</text>
         </view>
         <input class="rp-input" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="onLineInput" placeholder="如：更换前刹车片" disabled="{{saving}}" />
         <view class="rp-g2">
@@ -25,9 +27,9 @@
             <input class="rp-input" value="{{item.partBrand}}" data-index="{{index}}" data-field="partBrand" bindinput="onLineInput" placeholder="如：博世" disabled="{{saving}}" />
           </view>
         </view>
-        <view class="rp-row">
+        <view class="rp-row rp-row--inline">
           <text class="rp-label">费用（元）</text>
-          <view class="rp-chip {{item.isFree ? 'is-on' : ''}}" data-index="{{index}}" bindtap="onToggleFree">免费</view>
+          <view class="rp-chip {{item.isFree ? 'is-on' : ''}}" data-index="{{index}}" catchtap="onToggleFree">免费</view>
         </view>
         <view class="rp-g3">
           <view class="rp-cell">
@@ -56,7 +58,7 @@
       <button class="rp-btn" style="margin-top: var(--space-md);" bindtap="onNewQuote">新增报价</button>
     </view>
 
-    <view class="rp-seg" wx:if="{{d.versions.length > 1}}">
+    <view class="rp-seg" wx:if="{{!editor.open && d.versions.length > 1}}">
       <view
         class="rp-seg__item {{item.id === d.activeQuoteId ? 'is-on' : ''}}"
         wx:for="{{d.versions}}"
@@ -66,14 +68,26 @@
       >{{item.code}}</view>
     </view>
 
-    <!-- 报价详情 -->
-    <view class="rp-card q-card" wx:if="{{d.detail}}">
+    <!-- 报价详情：点击卡片任意位置打开编辑；编辑态整卡隐藏 -->
+    <view class="rp-card q-card" wx:if="{{d.detail && !editor.open}}" bindtap="onCardTap">
       <view class="rp-head rp-head--center">
         <view style="flex: 1; min-width: 0;">
           <text class="rp-title">{{d.detail.code}}</text>
           <text class="rp-subtitle">{{d.detail.lines.length}} 个项目 · {{d.detail.totalText}}</text>
         </view>
-        <text class="rp-tag rp-tag--{{d.detail.tone}}">{{d.detail.status}}</text>
+        <!-- 草稿：右上角不显示文字状态，改用编辑 / 删除图标 -->
+        <view class="q-card__icons" wx:if="{{d.detail.rawStatus === 'draft'}}">
+          <view class="q-icon-btn" catchtap="onEditDraft" aria-label="编辑">
+            <image class="q-icon-btn__img" src="/assets/mch/pencil-blue.png" mode="aspectFit" />
+          </view>
+          <view class="q-icon-btn q-icon-btn--danger" catchtap="onCancelDraft" aria-label="删除">
+            <view class="q-trash">
+              <view class="q-trash__lid"></view>
+              <view class="q-trash__body"></view>
+            </view>
+          </view>
+        </view>
+        <text wx:else class="rp-tag rp-tag--{{d.detail.tone}}">{{d.detail.status}}</text>
       </view>
 
       <view class="rp-divider"></view>
@@ -90,19 +104,15 @@
       </view>
 
       <block wx:if="{{d.detail.rawStatus === 'draft'}}">
-        <view class="q-actions">
-          <button class="rp-btn rp-btn--ghost q-actions__btn" bindtap="onEditDraft">编辑草稿</button>
-          <button class="rp-btn q-actions__btn" bindtap="onOpenSendSheet" wx:if="{{d.unsentCount}}">发送给车主</button>
+        <view class="q-actions" wx:if="{{d.nextIssueToQuoteId || d.unsentCount}}">
+          <button class="rp-btn rp-btn--soft q-actions__btn" wx:if="{{d.nextIssueToQuoteId}}" catchtap="onNextQuote">继续报价</button>
+          <button class="rp-btn q-actions__btn" wx:if="{{d.unsentCount}}" catchtap="onOpenSendSheet">发给车主</button>
         </view>
-        <view class="q-actions" wx:if="{{d.nextIssueToQuoteId}}">
-          <button class="rp-btn rp-btn--soft q-actions__btn" bindtap="onNextQuote">继续下一项报价</button>
-        </view>
-        <text class="rp-link q-link" bindtap="onCancelDraft">作废草稿</text>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'issued'}}">
-        <button class="rp-btn rp-btn--block" style="margin-top: var(--space-md);" bindtap="onOwner">代车主确认</button>
-        <text class="rp-link q-link" bindtap="onNewQuote">修改报价</text>
+        <button class="rp-btn rp-btn--block" style="margin-top: var(--space-md);" catchtap="onOwner">代车主确认</button>
+        <text class="rp-link q-link" catchtap="onNewQuote">修改报价</text>
       </block>
 
       <block wx:elif="{{d.detail.rawStatus === 'cancelled'}}">
@@ -110,8 +120,8 @@
       </block>
 
       <block wx:else>
-        <text class="rp-link q-link" bindtap="onWork">进入项目施工 ›</text>
-        <text class="rp-link q-link" bindtap="onNewQuote">修改报价</text>
+        <text class="rp-link q-link" catchtap="onWork">进入项目施工 ›</text>
+        <text class="rp-link q-link" catchtap="onNewQuote">修改报价</text>
       </block>
     </view>
   </view>

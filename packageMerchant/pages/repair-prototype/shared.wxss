@@ -143,6 +143,11 @@ page {
   gap: var(--space-xs);
 }
 
+/* 标签与控件紧挨在左侧（如「费用」旁的「免费」），避免控件被推到最右被忽略 */
+.rp-row--inline {
+  justify-content: flex-start;
+}
+
 .rp-stack {
   display: flex;
   flex-direction: column;

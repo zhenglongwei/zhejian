@@ -23,6 +23,7 @@ function lineAmount(line) {
 Page({
   data: {
     d: null,
+    navTitle: '报价',
     activeQuoteId: '',
     albumId: '',
     prefillIssueId: '',
@@ -34,6 +35,7 @@ Page({
       issueLabel: '',
       copyFromCode: '',
       lines: [],
+      dirty: false,
     },
     saving: false,
     sending: false,
@@ -63,8 +65,7 @@ Page({
       const view = await api.fetchRepairView(this.data.albumId)
       this._view = view
       const d = adapter.toQuotePage(view, this.data.activeQuoteId, this.data.prefillIssueId)
-      this.setData({ activeQuoteId: d.activeQuoteId, d })
-      wx.setNavigationBarTitle({ title: d.activeIssueLabel || '报价' })
+      this.setData({ activeQuoteId: d.activeQuoteId, d, navTitle: d.activeIssueLabel || '报价' })
       this.maybeAutoOpen(d)
     } catch (e) {
       this.setData({ d: null })
@@ -126,6 +127,7 @@ Page({
         issueLabel: (d && d.activeIssueLabel) || '常规保养',
         copyFromCode: previous ? previous.code : '',
         lines,
+        dirty: false,
       },
     })
   },
@@ -174,14 +176,51 @@ Page({
         issueLabel: option ? option.label : detail.issueTitle,
         copyFromCode: '',
         lines: lines.length ? lines : [emptyLine(detail.issueId)],
+        dirty: false,
       },
     })
   },
 
   onCloseEditor() {
     this.setData({
-      editor: { open: false, quoteId: '', issueId: '', issueLabel: '', copyFromCode: '', lines: [] },
+      editor: { open: false, quoteId: '', issueId: '', issueLabel: '', copyFromCode: '', lines: [], dirty: false },
     })
+  },
+
+  /** 详情卡整卡点击：草稿→编辑；已发出/已确认→修改报价（生成新版本）；已作废→不响应 */
+  onCardTap() {
+    const detail = this.data.d && this.data.d.detail
+    if (!detail) return
+    const status = detail.rawStatus
+    if (status === 'draft') return this.onEditDraft()
+    if (status === 'issued' || status === 'confirmed') return this.onNewQuote()
+  },
+
+  /** 自定义导航栏返回：编辑中有未保存修改时先确认，避免丢内容 */
+  onBackNav() {
+    const editor = this.data.editor
+    if (editor && editor.open && editor.dirty) {
+      wx.showModal({
+        title: '有未保存的修改',
+        content: '离开后修改将丢失，确定离开吗？',
+        confirmText: '离开',
+        confirmColor: '#1269f2',
+        success: (res) => {
+          if (res.confirm) this.leavePage()
+        },
+      })
+      return
+    }
+    this.leavePage()
+  },
+
+  leavePage() {
+    const pages = getCurrentPages()
+    if (pages.length > 1) {
+      wx.navigateBack()
+    } else {
+      wx.reLaunch({ url: '/pages/mine/index' })
+    }
   },
 
   onRemoveLine(e) {
@@ -190,7 +229,7 @@ Page({
     if (lines.length <= 1) return
     if (Number.isNaN(index) || index < 0 || index >= lines.length) return
     lines.splice(index, 1)
-    this.setData({ 'editor.lines': lines })
+    this.setData({ 'editor.lines': lines, 'editor.dirty': true })
   },
 
   onLinePlan(e) {
@@ -199,7 +238,7 @@ Page({
     if (!plan) return
     const line = { ...this.data.editor.lines[index], plan }
     line.amount = lineAmount(line)
-    this.setData({ [`editor.lines[${index}]`]: line })
+    this.setData({ [`editor.lines[${index}]`]: line, 'editor.dirty': true })
   },
 
   onLineInput(e) {
@@ -208,7 +247,7 @@ Page({
     if (!field) return
     const line = { ...this.data.editor.lines[index], [field]: e.detail.value }
     if (field === 'laborFee' || field === 'partFee') line.amount = lineAmount(line)
-    this.setData({ [`editor.lines[${index}]`]: line })
+    this.setData({ [`editor.lines[${index}]`]: line, 'editor.dirty': true })
   },
 
   /** 免费项必须显式选择：勾选后价格清零并锁住输入 */
@@ -220,7 +259,7 @@ Page({
     const next = isFree
       ? { ...line, isFree: true, partFee: '0', laborFee: '0', amount: 0 }
       : { ...line, isFree: false }
-    this.setData({ [`editor.lines[${index}]`]: next })
+    this.setData({ [`editor.lines[${index}]`]: next, 'editor.dirty': true })
   },
 
   async onSaveDraft() {

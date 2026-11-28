@@ -131,3 +131,84 @@
   color: var(--color-text-primary);
   font-weight: 600;
 }
+
+/* 草稿卡右上角：编辑 / 删除图标按钮（替代文字状态标签） */
+.q-card__icons {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.q-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: var(--radius-sm);
+}
+
+.q-icon-btn__img {
+  width: 36rpx;
+  height: 36rpx;
+}
+
+/* CSS 垃圾桶图标：红色，与设计令牌一致，不依赖额外图片资源 */
+.q-trash {
+  position: relative;
+  width: 36rpx;
+  height: 36rpx;
+}
+
+.q-trash__lid {
+  position: absolute;
+  top: 6rpx;
+  left: 3rpx;
+  right: 3rpx;
+  height: 5rpx;
+  background: var(--color-danger);
+  border-radius: 3rpx;
+}
+
+.q-trash__lid::before {
+  content: '';
+  position: absolute;
+  top: -5rpx;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14rpx;
+  height: 5rpx;
+  background: var(--color-danger);
+  border-radius: 3rpx 3rpx 0 0;
+}
+
+.q-trash__body {
+  position: absolute;
+  top: 12rpx;
+  left: 7rpx;
+  right: 7rpx;
+  bottom: 2rpx;
+  border: 3rpx solid var(--color-danger);
+  border-top: 0;
+  border-radius: 0 0 5rpx 5rpx;
+}
+
+.q-trash__body::before,
+.q-trash__body::after {
+  content: '';
+  position: absolute;
+  top: 4rpx;
+  bottom: 4rpx;
+  width: 3rpx;
+  background: var(--color-danger);
+  border-radius: 2rpx;
+}
+
+.q-trash__body::before {
+  left: 5rpx;
+}
+
+.q-trash__body::after {
+  right: 5rpx;
+}

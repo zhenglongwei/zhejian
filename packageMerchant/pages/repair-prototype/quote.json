@@ -1,5 +1,8 @@
 {
+  "navigationStyle": "custom",
   "navigationBarTitleText": "报价",
-  "navigationBarBackgroundColor": "#ffffff",
-  "backgroundColor": "#f5f7fb"
+  "backgroundColor": "#f5f7fb",
+  "usingComponents": {
+    "tool-immersive-nav": "/components/tool-immersive-nav/index"
+  }
 }
