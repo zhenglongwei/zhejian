@@ -960,6 +960,52 @@ page {
   font-size: var(--font-body);
 }
 
+/* 录入表单：紧凑双列/三列与「免费」胶囊（报价页与编辑页共用） */
+.rp-g2,
+.rp-g3 {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.rp-cell {
+  flex: 1;
+  min-width: 0;
+}
+
+.rp-chip {
+  padding: 6rpx 20rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-card);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.rp-chip.is-on {
+  border-color: var(--color-mch-green);
+  background: var(--color-mch-green-soft);
+  color: var(--color-mch-green-deep);
+}
+
+.q-card__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-sm);
+}
+
+.q-card__title {
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.q-card__actions {
+  margin-top: var(--space-lg);
+}
+
 /* 检测清单 */
 .rp-check {
   padding: var(--space-sm) 0;
@@ -999,22 +1045,6 @@ page {
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
   color: var(--color-text-secondary);
-}
-
-/* 常用项目快捷选项 */
-.rp-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 16rpx;
-}
-
-.rp-chip {
-  padding: 8rpx 20rpx;
-  border-radius: 999rpx;
-  background: var(--color-primary-light);
-  color: var(--color-primary);
-  font-size: var(--font-caption);
 }
 
 /* AI 辅助输入（交互预览）：浅底区块，结果直接落到表单，不单独占一个面板 */.rp-ai {

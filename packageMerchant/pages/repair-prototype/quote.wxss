@@ -1,64 +1,6 @@
 @import "./shared.wxss";
 
-/* 胶囊：默认中性，选中态用颜色表达，不加说明文字 */
-.rp-chip {
-  padding: 6rpx 20rpx;
-  border: 1rpx solid var(--color-border);
-  border-radius: var(--radius-full);
-  background: var(--color-bg-card);
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.rp-chip.is-on {
-  border-color: var(--color-mch-green);
-  background: var(--color-mch-green-soft);
-  color: var(--color-mch-green-deep);
-}
-
-/* 两列 / 三列紧凑排布，避免每个字段独占一行 */
-.rp-g2,
-.rp-g3 {
-  display: flex;
-  gap: var(--space-sm);
-}
-
-.rp-cell {
-  flex: 1;
-  min-width: 0;
-}
-
-.rp-chips--labeled {
-  display: block;
-}
-
-.rp-chips__wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 8rpx;
-}
-
 /* ===== 报价页专属布局（全部走设计令牌，不写裸色值/px） ===== */
-
-.q-card__head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-md) var(--space-md) 0;
-}
-
-.q-card__title {
-  font-size: var(--font-h3);
-  line-height: var(--font-h3-lh);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.q-card__actions {
-  margin-top: var(--space-lg);
-}
 
 .q-empty {
   padding: var(--space-xl) var(--space-md);
