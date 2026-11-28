@@ -165,7 +165,28 @@ function issueAction(issue, projects) {
   return { actionKey: 'view', actionLabel: '继续处理' }
 }
 
-function issueCard(issue) {
+function issueTimeline(issue) {
+  const projects = issue.projects || []
+  const closed = ['done', 'rejected'].includes(issue.status)
+  const quoteDone = closed || (projects.length > 0 && projects.every((p) => p.quoteStatus === 'confirmed'))
+  const workDone =
+    closed ||
+    (projects.some((p) => p.workStatus) &&
+      projects.every((p) => !p.workStatus || ['done', 'deferred', 'rejected'].includes(p.workStatus)))
+  const states = [
+    'done',
+    quoteDone ? 'done' : 'current',
+    workDone ? 'done' : quoteDone ? 'current' : 'todo',
+    issue.status === 'done' ? 'done' : workDone ? 'current' : 'todo',
+  ]
+  return ['检测', '报价', '施工', '交车'].map((label, index) => ({
+    key: label,
+    label,
+    state: states[index],
+  }))
+}
+
+function issueCard(issue, view = {}) {
   const projects = (issue.projects || []).map(projectCard)
   const stage = issueStage(issue, issue.projects || [])
   const next = issueAction(issue, projects)
@@ -186,6 +207,8 @@ function issueCard(issue) {
     actionKey: next.actionKey,
     actionLabel: next.actionLabel,
     projects,
+    timeline: issueTimeline(issue),
+    events: (view.events || []).filter((event) => event.issueId === issue.id).map(eventRow),
   }
 }
 
@@ -244,7 +267,7 @@ function overviewEvents(view) {
 }
 
 function toOverview(view, activeTab) {
-  const issues = (view.issues || []).map(issueCard)
+  const issues = (view.issues || []).map((issue) => issueCard(issue, view))
   return {
     album: albumOf(view),
     todo: (view.overview && view.overview.todo) || { label: '当前无阻塞事项', desc: '' },

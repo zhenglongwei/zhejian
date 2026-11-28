@@ -1,64 +1,3 @@
-<template name="inspectionCard">
-  <view class="rp-inspection">
-    <view class="rp-row" style="justify-content: space-between; align-items: center;">
-      <text class="rp-text rp-strong">检测清单</text>
-      <text class="rp-tiny rp-link" wx:if="{{inspection}}" bindtap="onToggleInspection">
-        {{inspectionExpanded ? '收起' : inspection.items.length + ' 项建议'}}
-      </text>
-      <text class="rp-link" wx:else bindtap="onGenerateInspection">{{generatingInspection ? '生成中…' : '生成建议'}}</text>
-    </view>
-
-    <block wx:if="{{inspection && inspectionExpanded}}">
-      <view class="rp-divider"></view>
-
-      <view class="rp-check" wx:for="{{inspection.items}}" wx:key="key">
-        <view class="rp-check__row">
-          <view class="rp-check__main">
-            <text class="rp-check__label">{{item.label}}</text>
-            <text class="rp-tiny rp-muted" wx:if="{{item.hint}}">{{item.hint}}</text>
-          </view>
-          <text class="rp-tag rp-tag--{{item.tone}}" wx:if="{{item.result}}" data-index="{{index}}" bindtap="onInspectionEdit">{{item.resultLabel}}</text>
-          <text class="rp-link" wx:else data-index="{{index}}" bindtap="onInspectionEdit">记录</text>
-        </view>
-
-        <block wx:if="{{inspectionEditingIndex === index}}">
-          <view class="rp-choice">
-            <view class="rp-choice__item {{item.result === 'normal' ? 'is-on' : ''}}" data-index="{{index}}" data-result="normal" bindtap="onInspectionResult">正常</view>
-            <view class="rp-choice__item {{item.result === 'watch' ? 'is-on' : ''}}" data-index="{{index}}" data-result="watch" bindtap="onInspectionResult">建议关注</view>
-            <view class="rp-choice__item {{item.result === 'action' ? 'is-on' : ''}}" data-index="{{index}}" data-result="action" bindtap="onInspectionResult">需处理</view>
-          </view>
-
-          <block wx:if="{{item.result === 'watch' || item.result === 'action'}}">
-            <input class="rp-input" value="{{item.note}}" data-index="{{index}}" bindinput="onInspectionNote" placeholder="异常说明（可选）" />
-            <view class="rp-evidence rp-evidence--grid">
-              <view class="rp-evidence__item" wx:for="{{item.photos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="*this">
-                <image class="rp-evidence__img" src="{{photo}}" mode="aspectFill" />
-                <text class="rp-evidence__del" data-index="{{index}}" data-photo-index="{{photoIndex}}" bindtap="onRemoveInspectionPhoto">×</text>
-              </view>
-              <view class="rp-evidence__add" wx:if="{{item.photos.length < 3}}" data-index="{{index}}" bindtap="onPickInspectionPhoto">+ 照片</view>
-            </view>
-            <view class="rp-row" style="justify-content: space-between; margin-top: 8rpx;">
-              <text class="rp-link" data-index="{{index}}" bindtap="onInspectionToIssue">转检测发现</text>
-              <text class="rp-tiny rp-muted" data-index="{{index}}" bindtap="onInspectionClear">清除记录</text>
-            </view>
-          </block>
-
-          <view class="rp-row" style="justify-content: flex-end; margin-top: 8rpx;">
-            <text class="rp-tiny rp-muted" bindtap="onInspectionCloseEdit">收起</text>
-          </view>
-        </block>
-      </view>
-
-      <button class="rp-btn rp-btn--ghost rp-btn--block" style="margin-top: 16rpx;" bindtap="onSaveInspection" disabled="{{savingInspection || uploadingInspection}}">
-        {{savingInspection ? '保存中…' : (inspectionDirty ? '保存记录' : '已保存')}}
-      </button>
-      <view class="rp-row" style="justify-content: center; margin-top: 12rpx;">
-        <text class="rp-tiny rp-muted" bindtap="onRegenerateInspection">{{generatingInspection ? '生成中…' : '按诉求重新生成'}}</text>
-      </view>
-    </block>
-  </view>
-</template>
-
 <template name="intakeForm">
   <view class="mch-info-grid">
     <view class="mch-info-item">
@@ -116,7 +55,6 @@
   </view>
 </template>
 
-
 <view class="rp-page" wx:if="{{d}}">
   <view class="rp-content">
     <view class="rp-card rp-summary" wx:if="{{summary}}">
@@ -127,7 +65,6 @@
       <view class="mch-stage-head">
         <text class="mch-kicker">接车留证</text>
         <text class="mch-stage-head__title">先把进店信息留全</text>
-        <text class="mch-stage-head__desc">信息越完整，后续检测、报价、交车越顺</text>
       </view>
       <view class="mch-intake-hero">
         <view class="mch-ring" style="--p: {{intakePercent}};">
@@ -138,7 +75,6 @@
         </view>
         <view class="mch-intake-hero__text">
           <text class="mch-intake-hero__title">接车信息</text>
-          <text class="mch-intake-hero__desc">补全后可进入车辆检测</text>
         </view>
       </view>
     </block>
@@ -155,7 +91,57 @@
       </view>
     </view>
 
-    <block wx:if="{{stage === 'manage'}}">
+    <block wx:if="{{stage === 'issue' || detectionOpen}}">
+      <view class="rp-complaint" wx:if="{{orderForm.ownerRequest}}">车主主诉：<text>{{orderForm.ownerRequest}}</text></view>
+
+      <view class="rp-suggest-bar" bindtap="onInspectionEntry">
+        <text class="rp-suggest-bar__text">{{inspectionSummary || '检测建议'}}</text>
+        <text class="rp-suggest-bar__arrow">{{generatingInspection ? '生成中…' : (inspectionExpanded ? '收起' : '›')}}</text>
+      </view>
+      <view class="rp-card rp-suggest-list" wx:if="{{inspection && inspectionExpanded}}">
+        <view class="rp-suggest-item" wx:for="{{inspection.items}}" wx:key="key">
+          <view class="rp-suggest-item__main" data-index="{{index}}" bindtap="onInspectionToItem">
+            <text class="rp-suggest-item__name">{{item.label}}</text>
+            <text class="rp-tiny rp-muted" wx:if="{{item.hint}}">{{item.hint}}</text>
+          </view>
+          <text class="rp-link" data-index="{{index}}" bindtap="onInspectionToItem">添加</text>
+        </view>
+        <view class="rp-suggest-list__foot" bindtap="onRegenerateInspection">重新生成</view>
+      </view>
+
+      <view class="rp-detect-card" wx:for="{{detectionItems}}" wx:key="key">
+        <view class="rp-detect-media">
+          <view class="rp-evidence rp-evidence--grid rp-detect-media__grid">
+            <view class="rp-evidence__item" wx:for="{{item.evidence}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="*this">
+              <image class="rp-evidence__img" src="{{photo}}" mode="aspectFill" />
+              <text class="rp-evidence__del" data-index="{{index}}" data-photo-index="{{photoIndex}}" bindtap="onRemoveDetectionImage">×</text>
+            </view>
+            <view class="rp-evidence__add" wx:if="{{item.evidence.length < 9}}" data-index="{{index}}" bindtap="onPickDetectionImage">＋</view>
+          </view>
+          <view class="rp-detect-ai {{aiRecognizingIndex === index ? 'is-loading' : ''}}" data-index="{{index}}" bindtap="onAiDetect">
+            {{aiRecognizingIndex === index ? '识别中…' : '✨ AI'}}
+          </view>
+        </view>
+
+        <view class="rp-detect-title">
+          <input class="rp-detect-title__input" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onDetectionInput" placeholder="项目名" maxlength="80" disabled="{{detectionSaving || detectionUploading || aiRecognizingIndex >= 0}}" />
+          <text class="rp-detect-delete" data-index="{{index}}" bindtap="onDeleteDetection">删除</text>
+        </view>
+        <view class="mch-field">
+          <text class="mch-field__label">问题描述</text>
+          <textarea class="mch-field__control mch-textarea" value="{{item.diagnosis}}" data-index="{{index}}" data-field="diagnosis" bindinput="onDetectionInput" placeholder="磨损程度、异响位置…" maxlength="500" disabled="{{detectionSaving || detectionUploading || aiRecognizingIndex >= 0}}" />
+        </view>
+        <view class="mch-field">
+          <text class="mch-field__label">处理意见</text>
+          <textarea class="mch-field__control mch-textarea rp-detect-plan" value="{{item.plan}}" data-index="{{index}}" data-field="plan" bindinput="onDetectionInput" placeholder="更换、光盘、继续观察…" maxlength="500" disabled="{{detectionSaving || detectionUploading || aiRecognizingIndex >= 0}}" />
+        </view>
+      </view>
+
+      <view class="rp-detect-add" bindtap="onAddDetection">＋ 添加项目</view>
+      <view class="mch-action-spacer"></view>
+    </block>
+
+    <block wx:elif="{{stage === 'manage'}}">
       <view class="rp-money" wx:if="{{financeVisible}}">
         <view class="rp-money__box">
           <text class="rp-money__label">当前已批准</text>
@@ -173,49 +159,35 @@
       </view>
 
       <block wx:if="{{d.tab === 'project'}}">
-        <view class="rp-card" wx:if="{{inspection}}">
-          <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
-        </view>
-
-        <view class="rp-row" style="margin-bottom: 16rpx; justify-content: space-between; align-items: center;">
-          <text class="rp-text rp-strong">{{d.issueCount}} 个行项目</text>
-          <text class="rp-link" bindtap="onRecord">＋ 发现新问题</text>
-        </view>
-
-        <view
-          wx:for="{{d.issues}}"
-          wx:key="id"
-          class="rp-card rp-card--tight"
-        >
-          <view class="rp-issue__head">
-            <view class="rp-row--start" style="display: flex; justify-content: space-between; gap: 16rpx;">
-              <view style="flex: 1; min-width: 0;">
-                <text class="rp-title">{{item.title}}</text>
-                <text class="rp-subtitle">来源：{{item.source}}{{item.sourceNote ? ' · ' + item.sourceNote : ''}}</text>
-              </view>
-              <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
-            </view>
+        <view class="rp-mainline-card" wx:for="{{d.issues}}" wx:key="id">
+          <view class="rp-mainline-head" data-id="{{item.id}}" bindtap="onIssueAction">
+            <text class="rp-mainline-title">{{item.title}}</text>
+            <text class="rp-tag rp-tag--{{item.tone}}">{{item.status}}</text>
           </view>
-          <view class="rp-issue__body" wx:if="{{item.projects.length}}">
-            <view class="rp-project" wx:for="{{item.projects}}" wx:for-item="p" wx:key="id">
-              <view class="rp-dot rp-dot--{{p.tone}}"></view>
-              <text class="rp-project__name">{{p.name}}</text>
-              <text class="rp-project__price" wx:if="{{!p.isFree}}">{{p.priceText}}</text>
+          <view class="rp-mainline-body" wx:if="{{item.projects.length}}">
+            <view class="rp-mainline-sub" wx:for="{{item.projects}}" wx:for-item="p" wx:key="id">
+              <text class="rp-mainline-sub__name">{{p.name}}</text>
+              <text class="rp-mainline-sub__price" wx:if="{{!p.isFree}}">{{p.priceText}}</text>
               <text class="rp-tag rp-tag--green" wx:if="{{p.isFree}}">免费</text>
-              <text class="rp-tag rp-tag--{{p.tone}}">{{p.state}}</text>
+              <text class="rp-mainline-sub__state">{{p.state}}</text>
             </view>
           </view>
-          <view class="rp-issue__foot">
-            <text class="rp-issue__summary">{{item.summary || '尚无项目'}}</text>
-            <view class="rp-act" data-id="{{item.id}}" data-act="{{item.actionKey}}" bindtap="onIssueAction">{{item.actionLabel}}</view>
+          <view class="rp-mainline-timeline" data-id="{{item.id}}" catchtap="onToggleIssueTimeline">
+            <view class="rp-mainline-step rp-mainline-step--{{step.state}}" wx:for="{{item.timeline}}" wx:for-item="step" wx:key="key">{{step.label}}</view>
+          </view>
+          <view class="rp-mainline-events" wx:if="{{expandedIssueId === item.id}}">
+            <view class="rp-mainline-event" wx:for="{{item.events}}" wx:for-item="event" wx:key="id">
+              <text class="rp-mainline-event__title">{{event.title}}</text>
+              <text class="rp-mainline-event__text">{{event.text}}</text>
+              <text class="rp-mainline-event__meta">{{event.time}}{{event.meta ? ' · ' + event.meta : ''}}</text>
+            </view>
+            <view class="rp-mainline-event__empty" wx:if="{{!item.events.length}}">暂无动态</view>
           </view>
         </view>
       </block>
 
       <block wx:else>
         <view class="rp-card">
-          <text class="rp-text rp-strong">完整事件记录 · 只读追溯</text>
-          <view class="rp-divider"></view>
           <view class="rp-timeline">
             <view class="rp-timeline__item" wx:for="{{d.events}}" wx:key="id">
               <text class="rp-timeline__time">{{item.time}} · {{item.title}}</text>
@@ -225,45 +197,32 @@
           </view>
         </view>
       </block>
+      <view class="mch-action-spacer"></view>
     </block>
-
-    <block wx:elif="{{stage === 'issue'}}">
-      <view class="mch-stage-head mch-stage-head--split">
-        <view class="mch-stage-head__body">
-          <text class="mch-kicker">车辆检测</text>
-          <text class="mch-stage-head__title">把每一项异常变成可追踪的项目</text>
-        </view>
-        <view class="mch-stage-head__action {{inspection && inspectionExpanded ? 'is-on' : ''}}" bindtap="onInspectionEntry">{{generatingInspection ? '生成中…' : (inspection ? '检测建议 ' + inspection.items.length : '检测建议')}}</view>
-      </view>
-      <view class="mch-entry-grid">
-        <view class="mch-entry" bindtap="onBatchInspect">
-          <view class="mch-entry__icon">✦</view>
-          <text class="mch-entry__title">AI 批量识图</text>
-          <text class="mch-entry__desc">一次拍全，自动拆分</text>
-        </view>
-        <view class="mch-entry" bindtap="onRecord">
-          <view class="mch-entry__icon">＋</view>
-          <text class="mch-entry__title">手动添加</text>
-          <text class="mch-entry__desc">逐项填写，保存即生成</text>
-        </view>
-      </view>
-
-      <view class="mch-card" wx:if="{{inspection && inspectionExpanded}}">
-        <template is="inspectionCard" data="{{inspection: inspection, inspectionExpanded: inspectionExpanded, inspectionEditingIndex: inspectionEditingIndex, ownerRequest: orderForm.ownerRequest, inspectionDirty: inspectionDirty, generatingInspection: generatingInspection, savingInspection: savingInspection, uploadingInspection: uploadingInspection}}" />
-      </view>
-    </block>
-
-    <view class="mch-action-spacer" wx:if="{{stage === 'intake' || stage === 'issue'}}"></view>
   </view>
 
-  <view class="mch-action-bar" wx:if="{{stage === 'intake' || stage === 'issue'}}">
+  <view class="mch-action-bar" wx:if="{{stage === 'intake'}}">
     <button class="mch-btn mch-btn--secondary" bindtap="onOwner">预览记录</button>
     <button class="mch-btn mch-btn--primary" bindtap="onPrimaryTap">{{primaryLabel}}</button>
   </view>
 
-  <view class="rp-footbar rp-footbar--stack" wx:if="{{stage === 'manage' && (allDone || pendingConfirm)}}">
+  <view class="mch-action-bar" wx:if="{{stage === 'issue' || detectionOpen}}">
+    <button class="mch-btn mch-btn--secondary" bindtap="onSaveDetection" disabled="{{detectionSaving || detectionUploading || aiRecognizingIndex >= 0}}">{{detectionSaving ? '保存中…' : '保存'}}</button>
+    <button class="mch-btn mch-btn--primary" bindtap="onGoQuote" disabled="{{detectionSaving || detectionUploading || aiRecognizingIndex >= 0}}">{{quoteLabel}}</button>
+  </view>
+
+  <view class="mch-action-bar" wx:if="{{stage === 'manage' && !detectionOpen && !allDone && !pendingConfirm}}">
+    <button class="mch-btn mch-btn--secondary" bindtap="onContinueDetection">继续检测</button>
+    <button class="mch-btn mch-btn--primary" bindtap="onGoQuote">{{quoteLabel}}</button>
+  </view>
+
+  <view class="rp-footbar rp-footbar--stack" wx:if="{{stage === 'manage' && !detectionOpen && (allDone || pendingConfirm)}}">
     <button class="rp-btn rp-btn--block" wx:if="{{allDone}}" bindtap="onDelivery">交车报告</button>
     <button class="rp-btn rp-btn--ghost rp-btn--block" wx:if="{{pendingConfirm}}" bindtap="onOwner">代车主确认</button>
+    <view class="rp-footbar__row">
+      <button class="rp-btn rp-btn--ghost" bindtap="onContinueDetection">继续检测</button>
+      <button class="rp-btn" bindtap="onGoQuote">{{quoteLabel}}</button>
+    </view>
   </view>
 
   <view class="mch-sheet" wx:if="{{vehicleSheet}}">
@@ -310,14 +269,11 @@
         </view>
 
         <view class="mch-sheet__divider"></view>
-
         <template is="intakeForm" data="{{orderForm: orderForm, etaColumns: etaColumns, etaPickerValue: etaPickerValue, savingOrder: savingOrder, uploadingGroup: uploadingGroup, intakeLocked: intakeLocked}}" />
       </scroll-view>
 
       <view class="mch-sheet__foot" wx:if="{{!intakeLocked}}">
-        <button class="mch-btn mch-btn--primary mch-btn--block" bindtap="onSaveSheet" disabled="{{savingOrder || uploadingGroup}}">
-          {{savingOrder ? '保存中…' : '保存'}}
-        </button>
+        <button class="mch-btn mch-btn--primary mch-btn--block" bindtap="onSaveSheet" disabled="{{savingOrder || uploadingGroup}}">{{savingOrder ? '保存中…' : '保存'}}</button>
       </view>
       <view class="mch-sheet__foot" wx:else>
         <text class="mch-sheet__locked">报价已发出，接车信息已锁定</text>

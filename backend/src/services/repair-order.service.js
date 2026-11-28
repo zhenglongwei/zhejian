@@ -595,6 +595,32 @@ async function updateIssue(albumId, issueId, patch, opts = {}) {
   return prisma.repairIssue.update({ where: { id: issue.id }, data })
 }
 
+async function deleteIssue(albumId, issueId, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  const issue = await prisma.repairIssue.findFirst({
+    where: { id: issueId, orderId: order.id },
+  })
+  if (!issue) fail('检测项目不存在', 404)
+  const [quoteCount, workCount, reworkCount] = await Promise.all([
+    prisma.repairQuote.count({ where: { orderId: order.id, issueId: issue.id } }),
+    prisma.repairWork.count({ where: { orderId: order.id, issueId: issue.id } }),
+    prisma.repairRework.count({ where: { orderId: order.id, issueId: issue.id } }),
+  ])
+  if (quoteCount || workCount || reworkCount) fail('已有报价或施工记录，不能删除', 409)
+  return prisma.$transaction(async (tx) => {
+    await tx.repairIssue.delete({ where: { id: issue.id } })
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'issue_deleted',
+      title: '删除检测项目',
+      text: issue.title,
+      ...actorOf(opts),
+    })
+    return { id: issue.id }
+  })
+}
+
 /* ----------------------------- 写：报价 ----------------------------- */
 
 function nextQuoteCode(existingCodes, kind) {
@@ -1363,6 +1389,7 @@ module.exports = {
   updateOrder,
   createIssue,
   updateIssue,
+  deleteIssue,
   createQuote,
   updateQuoteDraft,
   sendQuote,

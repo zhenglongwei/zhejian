@@ -63,6 +63,19 @@ router.put(
   },
 )
 
+router.delete(
+  '/service-albums/:albumId/repair/issues/:issueId',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const result = await repair.deleteIssue(req.params.albumId, req.params.issueId, ctx(req))
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.post('/service-albums/:albumId/repair/quotes', requireAuth(['merchant']), async (req, res, next) => {
   try {
     const quote = await repair.createQuote(req.params.albumId, req.body || {}, ctx(req))
@@ -294,6 +307,19 @@ router.get(
         ...ctx(req),
         ownerRequest: req.query && req.query.ownerRequest,
       })
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/inspection/recognize',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const result = await repairInspection.recognizeInspection(req.params.albumId, req.body || {}, ctx(req))
       return ok(res, result)
     } catch (e) {
       next(e)

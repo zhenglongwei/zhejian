@@ -3,7 +3,7 @@
  * 后端：/api/v1/merchant/service-albums/:albumId/repair/*
  * 真源：backend/src/routes/merchant-repair.js
  */
-const { get, post, put, patch } = require('./request')
+const { get, post, put, patch, del } = require('./request')
 
 function base(albumId) {
   return `/merchant/service-albums/${albumId}/repair`
@@ -23,6 +23,10 @@ function createRepairIssue(albumId, input) {
 
 function updateRepairIssue(albumId, issueId, patch) {
   return put(`${base(albumId)}/issues/${issueId}`, patch || {})
+}
+
+function deleteRepairIssue(albumId, issueId) {
+  return del(`${base(albumId)}/issues/${issueId}`)
 }
 
 function createRepairQuote(albumId, input) {
@@ -105,6 +109,14 @@ function fetchRepairInspection(albumId, opts = {}) {
   })
 }
 
+function recognizeRepairInspection(albumId, input = {}) {
+  return post(`${base(albumId)}/inspection/recognize`, {
+    images: input.images || [],
+    ownerRequest: input.ownerRequest || '',
+    currentTitle: input.currentTitle || '',
+  }, { timeout: 120000 })
+}
+
 /* ----------------------------- AI 建议（P0） ----------------------------- */
 
 function generateRepairAi(albumId, stage, opts = {}) {
@@ -139,6 +151,7 @@ module.exports = {
   updateRepairOrder,
   createRepairIssue,
   updateRepairIssue,
+  deleteRepairIssue,
   createRepairQuote,
   updateRepairQuoteDraft,
   sendRepairQuote,
@@ -155,6 +168,7 @@ module.exports = {
   confirmRepairReport,
   createRepairFollowUp,
   fetchRepairInspection,
+  recognizeRepairInspection,
   generateRepairAi,
   listRepairAi,
   acceptRepairAi,

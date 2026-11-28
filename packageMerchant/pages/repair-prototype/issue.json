@@ -1,8 +1,5 @@
 {
   "navigationBarTitleText": "行项目详情",
   "navigationBarBackgroundColor": "#ffffff",
-  "backgroundColor": "#f5f7fb",
-  "usingComponents": {
-    "ai-fab": "/components/ai-fab/index"
-  }
+  "backgroundColor": "#f5f7fb"
 }

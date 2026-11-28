@@ -1,23 +1,16 @@
 const api = require('../../../services/merchant-repair')
 const adapter = require('./adapter')
-const aiMock = require('./ai-mock')
+const { reasonText } = require('./ai-helper')
 const { uploadImagesBatch } = require('../../../utils/media-upload')
 
 const MAX_EVIDENCE = 9
 
-let aiSeq = 0
-function nextKey() {
-  aiSeq += 1
-  return `ai_${Date.now()}_${aiSeq}`
-}
-
-/** 单问题当前最该做的一步：按真实数据推导，不画线性进度 */
+/** 行项目详情只承接查看与施工；报价统一从检测页底部进入。 */
 function computeIssueAction(detail) {
   const projects = detail.projects || []
   const works = detail.works || []
-  if (!projects.length) return { label: '去报价', action: 'quote' }
   const confirmed = projects.some((p) => p.quoteStatus === 'confirmed')
-  if (!confirmed) return { label: '去报价', action: 'quote' }
+  if (!confirmed) return null
   if (!works.length) return { label: '进入施工', action: 'work' }
   const activeWorks = works.filter((w) => ['pending', 'working', 'rework'].includes(w.status))
   if (activeWorks.length) return { label: '推进施工', action: 'work' }
@@ -33,14 +26,11 @@ Page({
     issueId: '',
     albumId: '',
     mode: 'view',
-    form: { title: '', diagnosis: '', evidence: [] },
+    form: { title: '', diagnosis: '', plan: '', evidence: [] },
     dirty: false,
     saving: false,
     uploading: false,
     aiRecognizing: false,
-    aiPhase: 'form',
-    aiItems: [],
-    aiCheckedCount: 0,
   },
 
   onLoad(options) {
@@ -62,6 +52,7 @@ Page({
       form: {
         title: mode === 'create' ? decoded(opts.title) : '',
         diagnosis: mode === 'create' ? decoded(opts.diagnosis) : '',
+        plan: mode === 'create' ? decoded(opts.plan) : '',
         evidence: [],
       },
       dirty: false,
@@ -90,6 +81,7 @@ Page({
           form: {
             title: detail.title,
             diagnosis: detail.diagnosis || '',
+            plan: detail.plan || '',
             evidence: (detail.evidence || []).map((e) => e.url).filter(Boolean),
           },
           dirty: false,
@@ -159,105 +151,35 @@ Page({
     this.setData({ 'form.evidence': list, dirty: true })
   },
 
-  /** 悬浮 AI 分析：用当前已传照片识别，1 项回填表单，多项展开结果列表 */
   async onAiAnalyze() {
     if (this.data.aiRecognizing || this.data.saving || this.data.uploading) return
     const evidence = this.data.form.evidence || []
     if (!evidence.length) {
-      wx.showToast({ title: '先上传现场照片，AI 才能识别', icon: 'none' })
+      wx.showToast({ title: '请先上传检测照片', icon: 'none' })
       return
     }
     this.setData({ aiRecognizing: true })
     try {
-      const guesses = await aiMock.visionBatch(evidence)
-      const items = (guesses || []).map((g) => ({
-        key: nextKey(),
-        photo: g.photo || '',
-        title: g.title || '',
-        diagnosis: g.diagnosis || '',
-        checked: true,
-      }))
-      if (!items.length) {
-        wx.showToast({ title: '未识别出异常，可手动填写', icon: 'none' })
+      const result = await api.recognizeRepairInspection(this.data.albumId, {
+        images: evidence,
+        currentTitle: this.data.issueId ? this.data.form.title : '',
+      })
+      const item = (result.items || [])[0]
+      if (!item) {
+        wx.showToast({ title: result.reason ? reasonText(result.reason) : '未识别出检测项目', icon: 'none' })
         return
       }
-      if (items.length === 1) {
-        this.setData({
-          'form.title': items[0].title,
-          'form.diagnosis': items[0].diagnosis,
-          dirty: true,
-        })
-        wx.showToast({ title: 'AI 已生成，可修改后保存', icon: 'none' })
-      } else {
-        this.setData({ aiPhase: 'result', aiItems: items, aiCheckedCount: items.length })
-      }
+      this.setData({
+        'form.title': item.title || '',
+        'form.diagnosis': item.diagnosis || '',
+        'form.plan': item.plan || '',
+        dirty: true,
+      })
+      wx.showToast({ title: '已填入，可修改', icon: 'none' })
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '识别失败，请重试', icon: 'none' })
     } finally {
       this.setData({ aiRecognizing: false })
-    }
-  },
-
-  onAiItemInput(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    const field = e.currentTarget.dataset.field
-    if (!field || !this.data.aiItems[index]) return
-    this.setData({ [`aiItems[${index}].${field}`]: e.detail.value })
-  },
-
-  onAiToggle(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    const item = this.data.aiItems[index]
-    if (!item) return
-    this.setData({ [`aiItems[${index}].checked`]: !item.checked })
-    this.refreshAiChecked()
-  },
-
-  onAiRemove(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    const items = (this.data.aiItems || []).slice()
-    if (Number.isNaN(index) || index < 0 || index >= items.length) return
-    items.splice(index, 1)
-    this.setData({ aiItems: items })
-    this.refreshAiChecked()
-    if (!items.length) this.setData({ aiPhase: 'form' })
-  },
-
-  refreshAiChecked() {
-    const n = (this.data.aiItems || []).filter((i) => i.checked).length
-    this.setData({ aiCheckedCount: n })
-  },
-
-  onAiBack() {
-    this.setData({ aiPhase: 'form' })
-  },
-
-  async onAiSave() {
-    if (this.data.saving) return
-    const rows = (this.data.aiItems || []).filter((i) => i.checked && (i.title || '').trim())
-    if (!rows.length) {
-      wx.showToast({ title: '至少保留一项有名称的发现', icon: 'none' })
-      return
-    }
-    this.setData({ saving: true })
-    let done = 0
-    try {
-      for (const row of rows) {
-        await api.createRepairIssue(this.data.albumId, {
-          title: row.title.trim(),
-          diagnosis: (row.diagnosis || '').trim(),
-          evidence: row.photo ? [{ url: row.photo }] : [],
-          source: 'detection',
-        })
-        done += 1
-      }
-      this.setData({ dirty: false })
-      wx.showToast({ title: `已生成 ${done} 项检测发现`, icon: 'none' })
-      setTimeout(() => wx.navigateBack(), 600)
-    } catch (e) {
-      this.setData({ saving: false })
-      const prefix = done ? `已保存 ${done} 项，其余失败：` : ''
-      wx.showToast({ title: prefix + ((e && e.message) || '保存失败'), icon: 'none' })
     }
   },
 
@@ -278,6 +200,7 @@ Page({
       const payload = {
         title,
         diagnosis: (form.diagnosis || '').trim(),
+        plan: (form.plan || '').trim(),
         evidence: (form.evidence || []).map((url) => ({ url })),
       }
       if (this.data.mode === 'create') {

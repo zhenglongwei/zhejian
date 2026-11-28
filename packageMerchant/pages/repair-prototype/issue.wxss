@@ -1,1 +1,28 @@
 @import "./shared.wxss";
+
+.rp-issue-media {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.rp-issue-media__grid {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.rp-issue-ai {
+  flex: none;
+  min-width: 104rpx;
+  height: 64rpx;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-full);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: 64rpx;
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+  box-sizing: border-box;
+}
