@@ -1202,6 +1202,9 @@ model RepairQuote {
   albumId      String    @map("album_id")
   issueId      String?   @map("issue_id") // 新报价必填；历史跨问题报价保留为空
   code         String                       // 每个问题独立 V1 / S1 / S2
+  versionNo    Int       @default(1) @map("version_no")
+  stage        String    @default("prequote") // prequote | disassembly | addon | delivery
+  baseVersionId String   @default("") @map("base_version_id")
   kind         String    @default("formal") // authorization | formal | addon
   status       String    @default("draft")  // draft | issued | confirmed | cancelled
   confirmCopy  String    @default("") @map("confirm_copy") @db.Text
@@ -1232,8 +1235,11 @@ model RepairQuoteLine {
   albumId      String    @map("album_id")
   quoteId      String    @map("quote_id")
   issueId      String?   @map("issue_id")
+  sourceIssueId String   @default("") @map("source_issue_id") // 快捷列表选用的检测发现；主项目仍取 issueId
   name         String
   note         String    @default("") @db.Text
+  lineType     String    @default("repair") @map("line_type") // repair | labor | part | material | fee
+  isDismantleFee Boolean @default(false) @map("is_dismantle_fee") // 确认维修后自动免收
   amount       Int       @default(0) // 总价：工时费+配件费（配件费默认 0）
   plan         String    @default("") @db.Text // 维修方案：换配件/修复
   partBrand    String    @default("") @map("part_brand")

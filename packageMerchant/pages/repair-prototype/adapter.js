@@ -71,6 +71,25 @@ function quoteLineDetailText(line) {
 /** 选择高亮与真实状态分离，正式确认前统一显示“待确认” */
 const DECISION_LABEL = { pending: '待确认', agreed: '已同意', deferred: '已暂缓', rejected: '已拒绝' }
 const DECISION_TONE = { pending: 'orange', agreed: 'green', deferred: 'gray', rejected: 'gray' }
+const QUOTE_CHANGE_LABEL = {
+  added: '新增',
+  changed: '调价',
+  removed: '已移除',
+  free: '已免',
+  same: '',
+}
+
+function quoteDiffText(comparison) {
+  if (!comparison) return ''
+  return [
+    comparison.added ? `新增 ${comparison.added}` : '',
+    comparison.changed ? `调价 ${comparison.changed}` : '',
+    comparison.removed ? `移除 ${comparison.removed}` : '',
+    comparison.free ? `已免 ${comparison.free}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 function albumOf(view) {
   const a = view.album || {}
@@ -579,6 +598,22 @@ function toOwner(view) {
   const issuedLineIds = new Set(
     issuedQuotes.flatMap((q) => (q.lines || []).map((line) => line.id)),
   )
+  const quoteByIssue = {}
+  latestQuotes.forEach((quote) => {
+    quoteByIssue[quote.issueId || ''] = quote
+  })
+  const combinedComparison = latestQuotes.reduce(
+    (total, quote) => {
+      const diff = quote.comparison
+      if (!diff) return total
+      total.added += diff.added || 0
+      total.changed += diff.changed || 0
+      total.removed += diff.removed || 0
+      total.free += diff.free || 0
+      return total
+    },
+    { added: 0, changed: 0, removed: 0, free: 0 },
+  )
   const approvedValue = latestQuotes
     .filter((q) => q.status === 'confirmed')
     .flatMap((q) => q.lines || [])
@@ -591,6 +626,8 @@ function toOwner(view) {
     .reduce((sum, line) => sum + (Number(line.amount) || 0), 0)
   const groups = (view.issues || [])
     .map((issue) => {
+      const quote = quoteByIssue[issue.id] || null
+      const comparison = (quote && quote.comparison) || null
       const rows = (issue.projects || [])
         .filter((p) => p.quoteCode && latestLineIds.has(p.id))
         .map((p) => {
@@ -603,11 +640,20 @@ function toOwner(view) {
                 : decision === 'reject'
                   ? 'rejected'
                   : 'pending'
+          const diffRow = comparison
+            ? (comparison.rows || []).find((row) => row.currentLineId === p.id)
+            : null
           return {
             id: p.id,
             name: p.name,
             price: Number(p.amount) || 0,
             priceText: p.amountText || money(p.amount),
+            change: (diffRow && diffRow.change) || '',
+            changeLabel: QUOTE_CHANGE_LABEL[(diffRow && diffRow.change) || ''] || '',
+            oldPriceText:
+              diffRow && ['changed', 'free'].includes(diffRow.change) ? diffRow.previousAmountText : '',
+            isDismantleFee: !!p.isDismantleFee,
+            isFree: !!p.isFree,
             detailText: quoteLineDetailText(p),
             decision: oldDecision,
             state: p.quoteStatus === 'confirmed' ? DECISION_LABEL[oldDecision] : '待确认',
@@ -619,6 +665,20 @@ function toOwner(view) {
             canDecide: issuedLineIds.has(p.id),
           }
         })
+      const comparisonView = comparison
+        ? {
+            ...comparison,
+            rows: (comparison.rows || []).map((row) => ({
+              ...row,
+              changeLabel: QUOTE_CHANGE_LABEL[row.change] || '',
+            })),
+            previousTotalText: money(comparison.previousTotal),
+            currentTotalText: money(comparison.currentTotal),
+          }
+        : null
+      const removedRows = comparisonView
+        ? comparisonView.rows.filter((row) => row.change === 'removed')
+        : []
       return {
         id: issue.id,
         title: issue.title,
@@ -627,6 +687,12 @@ function toOwner(view) {
         status: issueLabel(issue.status),
         tone: issue.tone || toneOfStatus(issue.status),
         rows,
+        removedRows,
+        quoteId: (quote && quote.id) || '',
+        quoteCode: (quote && quote.code) || '',
+        stageLabel: (quote && quote.stageLabel) || '',
+        comparison: comparisonView,
+        diffText: quoteDiffText(comparison),
         needCount: rows.filter((r) => r.pending).length,
       }
     })
@@ -638,6 +704,8 @@ function toOwner(view) {
     pendingValue,
     approvedValue,
     groups,
+    hasDiff: !!quoteDiffText(combinedComparison),
+    diffText: quoteDiffText(combinedComparison),
     confirmQuoteIds: issuedQuotes.map((q) => q.id),
     hasIssued: issuedLineIds.size > 0,
     needTotal: groups.reduce((s, g) => s + g.needCount, 0),

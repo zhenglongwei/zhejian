@@ -16,6 +16,7 @@ Page({
   data: {
     d: null,
     albumId: '',
+    compare: false,
   },
 
   onLoad(options) {
@@ -105,6 +106,10 @@ Page({
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '提交失败', icon: 'none' })
     }
+  },
+
+  onToggleCompare() {
+    this.setData({ compare: !this.data.compare })
   },
 
   onBack() {

@@ -18,6 +18,10 @@ const {
   REPAIR_ISSUE_SOURCE,
   REPAIR_QUOTE_STATUS,
   REPAIR_QUOTE_KIND,
+  REPAIR_QUOTE_STAGE,
+  QUOTE_STAGE_LABEL,
+  REPAIR_QUOTE_LINE_TYPE,
+  QUOTE_LINE_TYPE_LABEL,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
@@ -293,6 +297,10 @@ async function getRepairView(albumId, opts = {}) {
         laborFee: Number(l.laborFee) || 0,
         laborFeeText: money(l.laborFee),
         isFree: !!l.isFree,
+        isDismantleFee: !!l.isDismantleFee,
+        lineType: l.lineType || REPAIR_QUOTE_LINE_TYPE.REPAIR,
+        sourceIssueId: l.sourceIssueId || '',
+        originLineId: l.originLineId || '',
         decision: l.decision,
         decisionLabel: LINE_DECISION_LABEL[l.decision] || l.decision,
         workStatus: work ? work.status : '',
@@ -324,9 +332,32 @@ async function getRepairView(albumId, opts = {}) {
   const quotesView = quotes.map((q) => {
     const total = q.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
     const displayStatus = deriveQuoteDisplayStatus(q, q.lines)
+    const baseVersion = q.baseVersionId
+      ? quotes.find((item) => item.id === q.baseVersionId)
+      : [...quotes]
+          .reverse()
+          .find(
+            (item) =>
+              (item.issueId || '') === (q.issueId || '') &&
+              item.sortOrder < q.sortOrder &&
+              item.issuedAt,
+          )
+    const comparison = baseVersion
+      ? {
+          ...compareQuoteLines(baseVersion.lines, q.lines),
+          previousId: baseVersion.id,
+          previousCode: baseVersion.code,
+          previousVersionNo: baseVersion.versionNo || 0,
+        }
+      : null
     return {
       id: q.id,
       code: q.code,
+      versionNo: q.versionNo || Number((q.code || '').replace(/^[VS]/, '')) || 1,
+      stage: q.stage || REPAIR_QUOTE_STAGE.PREQUOTE,
+      stageLabel: QUOTE_STAGE_LABEL[q.stage] || QUOTE_STAGE_LABEL.prequote,
+      baseVersionId: q.baseVersionId || '',
+      comparison,
       issueId: q.issueId || '',
       issueTitle: (issues.find((issue) => issue.id === q.issueId) || {}).title || '',
       kind: q.kind,
@@ -348,6 +379,11 @@ async function getRepairView(albumId, opts = {}) {
       lines: q.lines.map((l) => ({
         id: l.id,
         issueId: l.issueId,
+        sourceIssueId: l.sourceIssueId || '',
+        originLineId: l.originLineId || '',
+        lineType: l.lineType || REPAIR_QUOTE_LINE_TYPE.REPAIR,
+        lineTypeLabel: QUOTE_LINE_TYPE_LABEL[l.lineType] || QUOTE_LINE_TYPE_LABEL.repair,
+        isDismantleFee: !!l.isDismantleFee,
         businessType: l.businessType || '',
         businessTypeLabel: BUSINESS_TYPE_LABEL[l.businessType] || BUSINESS_TYPE_LABEL.other,
         name: l.name,
@@ -639,26 +675,143 @@ function nextQuoteCode(existingCodes, kind) {
   return `V${max + 1}`
 }
 
+function normalizeQuoteStage(value, fallback = REPAIR_QUOTE_STAGE.PREQUOTE) {
+  const stage = String(value || '').trim()
+  return QUOTE_STAGE_LABEL[stage] ? stage : fallback
+}
+
+function normalizeQuoteLineType(value, fallback = REPAIR_QUOTE_LINE_TYPE.REPAIR) {
+  const type = String(value || '').trim()
+  return QUOTE_LINE_TYPE_LABEL[type] ? type : fallback
+}
+
+/** 至少同意一项真实维修，拆检费才转为维修抵扣；只同意拆检费不算维修。 */
+function shouldWaiveDismantleFee(lines) {
+  return ensureArray(lines).some(
+    (line) =>
+      line.decision === REPAIR_LINE_DECISION.AGREE &&
+      line.createsWork &&
+      !line.isDismantleFee,
+  )
+}
+
+/** 两版报价行 diff：优先按来源行关联，历史数据回退到同名行。 */
+function compareQuoteLines(previousLines, currentLines) {
+  const previous = ensureArray(previousLines)
+  const current = ensureArray(currentLines)
+  const previousById = new Map(previous.map((line) => [line.id, line]))
+  const usedPrevious = new Set()
+  const rows = current.map((line) => {
+    let origin = previousById.get(line.originLineId) || null
+    if (!origin) {
+      origin = previous.find((item) => !usedPrevious.has(item.id) && item.name === line.name) || null
+    }
+    if (origin) usedPrevious.add(origin.id)
+    const amount = Number(line.amount) || 0
+    const previousAmount = origin ? Number(origin.amount) || 0 : 0
+    let change = 'added'
+    if (origin) {
+      const changedText = ['name', 'plan', 'partBrand'].some(
+        (key) => String(line[key] || '') !== String(origin[key] || ''),
+      )
+      if (line.isFree && !origin.isFree) change = 'free'
+      else if (amount !== previousAmount || changedText) change = 'changed'
+      else change = 'same'
+    }
+    return {
+      key: line.id || `new_${line.name}`,
+      name: line.name,
+      change,
+      currentLineId: line.id || '',
+      previousLineId: origin ? origin.id : '',
+      currentAmount: amount,
+      previousAmount,
+      currentAmountText: money(amount),
+      previousAmountText: origin ? money(previousAmount) : '—',
+      isDismantleFee: !!line.isDismantleFee,
+    }
+  })
+  previous.forEach((line) => {
+    if (usedPrevious.has(line.id)) return
+    rows.push({
+      key: `removed_${line.id}`,
+      name: line.name,
+      change: 'removed',
+      currentLineId: '',
+      previousLineId: line.id || '',
+      currentAmount: 0,
+      previousAmount: Number(line.amount) || 0,
+      currentAmountText: '—',
+      previousAmountText: money(line.amount),
+      isDismantleFee: !!line.isDismantleFee,
+    })
+  })
+  const count = (type) => rows.filter((row) => row.change === type).length
+  return {
+    added: count('added'),
+    changed: count('changed'),
+    removed: count('removed'),
+    free: count('free'),
+    rows,
+    previousTotal: previous.reduce((sum, line) => sum + (Number(line.amount) || 0), 0),
+    currentTotal: current.reduce((sum, line) => sum + (Number(line.amount) || 0), 0),
+  }
+}
+
+async function assertQuoteSourceIssues(orderId, lines) {
+  const ids = [
+    ...new Set(ensureArray(lines).map((line) => String(line.sourceIssueId || '').trim()).filter(Boolean)),
+  ]
+  if (!ids.length) return
+  const sources = await prisma.repairIssue.findMany({
+    where: { id: { in: ids }, orderId },
+    select: { id: true },
+  })
+  if (sources.length !== ids.length) fail('检测发现来源不存在', 400)
+}
+
+function nextQuoteVersionNo(existing, kind) {
+  const codePrefix = kind === REPAIR_QUOTE_KIND.ADDON ? 'S' : 'V'
+  return ensureArray(existing).reduce((max, quote) => {
+    const matched = /^[VS](\d+)$/.exec(quote.code || '')
+    if (!matched || !String(quote.code || '').startsWith(codePrefix)) return max
+    return Math.max(max, quote.versionNo || 0, Number(matched[1]))
+  }, 0) + 1
+}
+
 function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
   const plan = String(line.plan || '').trim()
   const isFree = line.isFree === true
+  const isDismantleFee = line.isDismantleFee === true
   const laborFee = isFree ? 0 : Number(line.laborFee) || 0
   const partFee = isFree ? 0 : Number(line.partFee) || 0
   const pricedByPlan = plan === '换配件' || plan === '修复'
+  const hasSplitFees = line.partFee !== undefined || line.laborFee !== undefined
+  const defaultLineType = plan === '换配件'
+    ? REPAIR_QUOTE_LINE_TYPE.PART
+    : plan === '修复'
+      ? REPAIR_QUOTE_LINE_TYPE.LABOR
+      : REPAIR_QUOTE_LINE_TYPE.REPAIR
+  const lineType = isDismantleFee
+    ? REPAIR_QUOTE_LINE_TYPE.FEE
+    : normalizeQuoteLineType(line.lineType, defaultLineType)
   return {
     id: genId('rl'),
     orderId,
     albumId,
     issueId: issueId || null,
+    sourceIssueId: String(line.sourceIssueId || '').trim(),
     name: String(line.name || '').trim() || '未命名项目',
     note: line.note || '',
-    amount: isFree ? 0 : pricedByPlan ? laborFee + partFee : Number(line.amount) || 0,
+    amount: isFree ? 0 : pricedByPlan && hasSplitFees ? laborFee + partFee : Number(line.amount) || 0,
     plan,
     partBrand: String(line.partBrand || '').trim(),
     partFee,
     laborFee,
+    lineType,
+    isDismantleFee,
     isFree,
-    createsWork: line.createsWork !== false,
+    createsWork: !isDismantleFee && lineType !== REPAIR_QUOTE_LINE_TYPE.FEE && line.createsWork !== false,
     businessType: normalizeBusinessType(line.businessType),
     originLineId: String(line.originLineId || '').trim(),
     sortOrder: index + 1,
@@ -676,22 +829,32 @@ async function createQuote(albumId, input, opts = {}) {
   }
   const issueKey = issueId || null
   const lines = ensureArray(input.lines)
+  await assertQuoteSourceIssues(order.id, lines)
 
   // 重新报价：未改动的来源行继承原决定（已同意保持已同意），改动/新增行重置为待确认
   const originIds = [
     ...new Set(lines.map((l) => String(l.originLineId || '').trim()).filter(Boolean)),
   ]
   const originLines = originIds.length
-    ? await prisma.repairQuoteLine.findMany({ where: { id: { in: originIds } } })
+    ? await prisma.repairQuoteLine.findMany({ where: { id: { in: originIds }, orderId: order.id } })
     : []
   const originById = new Map(originLines.map((l) => [l.id, l]))
 
   const existing = await prisma.repairQuote.findMany({
     where: { orderId: order.id, issueId: issueKey },
-    select: { code: true, sortOrder: true },
+    select: { id: true, code: true, sortOrder: true, versionNo: true, status: true },
   })
   const code = input.code || nextQuoteCode(existing.map((q) => q.code), kind)
   const sortOrder = existing.reduce((m, q) => Math.max(m, q.sortOrder || 0), 0) + 1
+  const versionNo = nextQuoteVersionNo(existing, kind)
+  const baseVersionId = String(input.baseVersionId || '').trim()
+  if (baseVersionId && !existing.some((q) => q.id === baseVersionId)) {
+    fail('基础报价版本不存在', 400)
+  }
+  const stage = normalizeQuoteStage(
+    input.stage,
+    kind === REPAIR_QUOTE_KIND.ADDON ? REPAIR_QUOTE_STAGE.ADDON : REPAIR_QUOTE_STAGE.PREQUOTE,
+  )
 
   return prisma.$transaction(async (tx) => {
     const quote = await tx.repairQuote.create({
@@ -701,6 +864,9 @@ async function createQuote(albumId, input, opts = {}) {
         albumId,
         issueId: issueKey,
         code,
+        versionNo,
+        stage,
+        baseVersionId,
         kind,
         status: REPAIR_QUOTE_STATUS.DRAFT,
         scopeText: input.scopeText || '',
@@ -770,8 +936,10 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
   for (const k of ['scopeText', 'boundaryText', 'discovery', 'impact', 'confirmCopy']) {
     if (patch[k] !== undefined) data[k] = patch[k]
   }
+  if (patch.stage !== undefined) data.stage = normalizeQuoteStage(patch.stage, quote.stage)
   // 行整体替换（草稿态）
   if (Array.isArray(patch.lines)) {
+    await assertQuoteSourceIssues(order.id, patch.lines)
     return prisma.$transaction(async (tx) => {
       await tx.repairQuoteLine.deleteMany({ where: { quoteId: quote.id } })
       await tx.repairQuote.update({
@@ -993,6 +1161,21 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
   return prisma.$transaction(async (tx) => {
     if (Object.keys(decisionMap).length) {
       await applyLineDecisions(tx, quote, decisionMap, opts.channel, opts.actorName)
+    }
+    const decidedLines = await tx.repairQuoteLine.findMany({ where: { quoteId: quote.id } })
+    if (shouldWaiveDismantleFee(decidedLines)) {
+      await tx.repairQuoteLine.updateMany({
+        where: { quoteId: quote.id, isDismantleFee: true },
+        data: {
+          amount: 0,
+          partFee: 0,
+          laborFee: 0,
+          isFree: true,
+          decision: REPAIR_LINE_DECISION.AGREE,
+          decidedAt: now,
+          decidedBy,
+        },
+      })
     }
     const quoteUpdate = {
       status: REPAIR_QUOTE_STATUS.CONFIRMED,
@@ -1405,4 +1588,8 @@ module.exports = {
   deliverReport,
   confirmReport,
   createFollowUp,
+  compareQuoteLines,
+  shouldWaiveDismantleFee,
+  nextQuoteVersionNo,
+  buildQuoteLineData,
 }

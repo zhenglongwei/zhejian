@@ -40,6 +40,36 @@ const REPAIR_QUOTE_STATUS = {
   CANCELLED: 'cancelled',
 }
 
+const REPAIR_QUOTE_STAGE = {
+  PREQUOTE: 'prequote',
+  DISASSEMBLY: 'disassembly',
+  ADDON: 'addon',
+  DELIVERY: 'delivery',
+}
+
+const QUOTE_STAGE_LABEL = {
+  prequote: '预报价',
+  disassembly: '拆检后',
+  addon: '施工增项',
+  delivery: '交车调整',
+}
+
+const REPAIR_QUOTE_LINE_TYPE = {
+  REPAIR: 'repair',
+  LABOR: 'labor',
+  PART: 'part',
+  MATERIAL: 'material',
+  FEE: 'fee',
+}
+
+const QUOTE_LINE_TYPE_LABEL = {
+  repair: '维修',
+  labor: '工时',
+  part: '配件',
+  material: '辅料',
+  fee: '费用',
+}
+
 const REPAIR_LINE_DECISION = {
   PENDING: 'pending',
   AGREE: 'agree',
@@ -196,6 +226,10 @@ module.exports = {
   REPAIR_ISSUE_STATUS,
   REPAIR_QUOTE_KIND,
   REPAIR_QUOTE_STATUS,
+  REPAIR_QUOTE_STAGE,
+  QUOTE_STAGE_LABEL,
+  REPAIR_QUOTE_LINE_TYPE,
+  QUOTE_LINE_TYPE_LABEL,
   REPAIR_LINE_DECISION,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,

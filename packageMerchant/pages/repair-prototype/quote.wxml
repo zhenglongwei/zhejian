@@ -1,109 +1,132 @@
-<view class="rp-page" wx:if="{{d}}">
+<view class="rp-page" wx:if="{{ready}}">
   <view class="rp-content">
-
-    <!-- 空状态：未填报价时的入口 -->
-    <view class="rp-card q-empty" wx:if="{{!d.detail && !d.versions.length}}">
-      <text class="rp-tiny rp-muted">{{d.activeIssueId ? '该行项目还没有报价' : '还没有报价'}}</text>
-      <button class="rp-btn" style="margin-top: var(--space-md);" bindtap="onNewQuote">新增报价</button>
+    <view class="q-overview" wx:if="{{groups.length}}">
+      <view>
+        <text class="q-overview__plate">{{plate}}</text>
+        <text class="q-overview__meta" wx:if="{{model}}">{{model}}</text>
+      </view>
+      <text class="rp-tag rp-tag--orange" wx:if="{{pendingCount}}">待报价 {{pendingCount}} 项</text>
     </view>
 
-    <view class="rp-seg" wx:if="{{d.versions.length > 1}}">
-      <view
-        class="rp-seg__item {{item.id === d.activeQuoteId ? 'is-on' : ''}}"
-        wx:for="{{d.versions}}"
-        wx:key="id"
-        data-id="{{item.id}}"
-        bindtap="onSelectVersion"
-      >{{item.code}}</view>
-    </view>
+    <view class="rp-card q-project" wx:for="{{groups}}" wx:for-item="group" wx:for-index="g" wx:key="id">
+      <view class="rp-head">
+        <view class="q-project__heading">
+          <text class="rp-title">{{group.title}}</text>
+          <text class="rp-subtitle">{{group.code}} · {{group.stageLabel}}<text wx:if="{{group.versionCount > 1}}"> · 共 {{group.versionCount}} 版</text></text>
+        </view>
+        <text class="rp-tag rp-tag--{{group.statusTone}}">{{group.statusLabel}}</text>
+      </view>
+      <text class="rp-subtitle q-project__summary" wx:if="{{group.summary}}">{{group.summary}}</text>
 
-    <!-- 报价详情：点击卡片任意位置进入编辑页 -->
-    <view class="rp-card q-card" wx:if="{{d.detail}}" bindtap="onCardTap">
-      <view class="rp-head rp-head--center">
-        <view style="flex: 1; min-width: 0;">
-          <text class="rp-title">{{d.detail.code}}</text>
-          <text class="rp-subtitle">{{d.detail.lines.length}} 个项目 · {{d.detail.totalText}}</text>
-        </view>
-        <!-- 草稿：右上角不显示文字状态，改用编辑 / 删除图标 -->
-        <view class="q-card__icons" wx:if="{{d.detail.rawStatus === 'draft'}}">
-          <view class="q-icon-btn" catchtap="onEditDraft" aria-label="编辑">
-            <image class="q-icon-btn__img" src="/assets/mch/pencil-blue.png" mode="aspectFit" />
-          </view>
-          <view class="q-icon-btn q-icon-btn--danger" catchtap="onCancelDraft" aria-label="删除">
-            <view class="q-trash">
-              <view class="q-trash__lid"></view>
-              <view class="q-trash__body"></view>
-            </view>
-          </view>
-        </view>
-        <text wx:else class="rp-tag rp-tag--{{d.detail.tone}}">{{d.detail.status}}</text>
+      <view class="q-project__stage" wx:if="{{group.editing}}">
+        <text class="rp-tiny rp-muted">报价阶段</text>
+        <picker range="{{stageOptions}}" range-key="label" data-g="{{g}}" bindchange="onStageChange" disabled="{{saving}}">
+          <view class="q-stage-picker">{{group.stageLabel}}<text class="q-stage-picker__arrow">›</text></view>
+        </picker>
       </view>
 
       <view class="rp-divider"></view>
-      <view class="rp-quote-line" wx:for="{{d.detail.lines}}" wx:key="id">
-        <view class="rp-row">
-          <text class="rp-quote-line__name">{{item.name}}</text>
-          <text class="rp-quote-line__price">{{item.priceText}}</text>
+
+      <view class="q-line" wx:for="{{group.lines}}" wx:for-item="line" wx:for-index="i" wx:key="index">
+        <view class="q-line__name-row">
+          <input
+            class="q-line__name {{group.editing ? '' : 'q-line__name--readonly'}}"
+            value="{{line.name}}"
+            placeholder="输入或选择子项"
+            disabled="{{!group.editing || saving}}"
+            data-g="{{g}}"
+            data-i="{{i}}"
+            data-field="name"
+            bindinput="onLineInput"
+            bindfocus="onNameFocus"
+            bindblur="onNameBlur"
+          />
+          <view class="q-line__delete" wx:if="{{group.editing}}" data-g="{{g}}" data-i="{{i}}" catchtap="onRemoveLine">×</view>
         </view>
-        <text class="rp-tiny rp-muted" wx:if="{{item.detailText}}">{{item.detailText}}</text>
-        <view class="rp-row" style="margin-top: 12rpx;" wx:if="{{d.detail.rawStatus === 'issued' || d.detail.rawStatus === 'confirmed'}}">
-          <text class="rp-tiny rp-muted">确认状态</text>
-          <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
+
+        <view class="q-quick" wx:if="{{activeQuick && activeQuick.g === g && activeQuick.i === i && activeQuick.groups.length}}">
+          <scroll-view scroll-y class="q-quick__scroll">
+            <view wx:for="{{activeQuick.groups}}" wx:for-item="quickGroup" wx:key="title">
+              <view class="q-quick__group">{{quickGroup.title}}</view>
+              <view
+                class="q-quick__item {{candidate.disabled ? 'q-quick__item--disabled' : ''}}"
+                wx:for="{{quickGroup.items}}"
+                wx:for-item="candidate"
+                wx:key="key"
+                data-g="{{g}}"
+                data-i="{{i}}"
+                data-item="{{candidate}}"
+                catchtap="onQuickSelect"
+              >
+                <text class="q-quick__name">{{candidate.name}}</text>
+                <text class="q-quick__meta">{{candidate.meta}}</text>
+              </view>
+            </view>
+          </scroll-view>
+        </view>
+
+        <view class="q-line__fields">
+          <picker class="q-line__type" range="{{lineTypeOptions}}" range-key="label" data-g="{{g}}" data-i="{{i}}" bindchange="onLineTypeChange" disabled="{{!group.editing || saving}}">
+            <view class="q-line__type-value">{{line.lineTypeLabel}}<text wx:if="{{group.editing}}"> ›</text></view>
+          </picker>
+          <input
+            class="q-line__brand"
+            value="{{line.partBrand}}"
+            placeholder="配件类型 / 品牌"
+            disabled="{{!group.editing || saving}}"
+            data-g="{{g}}"
+            data-i="{{i}}"
+            data-field="partBrand"
+            bindinput="onLineInput"
+            bindfocus="onOtherFocus"
+          />
+        </view>
+
+        <view class="q-line__price-row">
+          <view class="q-line__flags">
+            <text class="rp-tag rp-tag--orange" wx:if="{{line.isDismantleFee && !line.isFree}}">维修后可免</text>
+            <text class="rp-tag rp-tag--green" wx:if="{{line.isDismantleFee && line.isFree}}">维修抵扣</text>
+            <text class="rp-tag rp-tag--green" wx:if="{{!line.isDismantleFee && line.isFree}}">免费</text>
+          </view>
+          <view class="q-line__price">
+            <text class="q-line__currency">¥</text>
+            <input
+              class="q-line__amount"
+              type="digit"
+              value="{{line.amount}}"
+              placeholder="填价"
+              disabled="{{!group.editing || saving || line.isFree}}"
+              data-g="{{g}}"
+              data-i="{{i}}"
+              data-field="amount"
+              bindinput="onLineInput"
+              bindfocus="onOtherFocus"
+            />
+          </view>
+          <view class="rp-chip {{line.isFree ? 'is-on' : ''}}" wx:if="{{group.editing}}" data-g="{{g}}" data-i="{{i}}" catchtap="onToggleFree">免费</view>
         </view>
       </view>
 
-      <block wx:if="{{d.detail.rawStatus === 'draft'}}">
-        <view class="q-actions" wx:if="{{d.nextIssueToQuoteId || d.unsentCount}}">
-          <button class="rp-btn rp-btn--soft q-actions__btn" wx:if="{{d.nextIssueToQuoteId}}" catchtap="onNextQuote">继续报价</button>
-          <button class="rp-btn q-actions__btn" wx:if="{{d.unsentCount}}" catchtap="onOpenSendSheet">发给车主</button>
+      <view class="q-project__empty" wx:if="{{!group.lines.length}}">暂无子项</view>
+      <view class="q-project__add" wx:if="{{group.editing}}" data-g="{{g}}" bindtap="onAddLine">＋ 添加子项</view>
+
+      <view class="q-project__foot">
+        <view>
+          <text class="rp-tiny rp-muted">合计</text>
+          <text class="q-project__total">{{group.totalText}}</text>
         </view>
-      </block>
+        <text class="rp-link" wx:if="{{!group.editing && (group.statusLabel === '已确认' || group.statusLabel === '待车主确认')}}" data-g="{{g}}" bindtap="onEditGroup">修改报价</text>
+        <text class="q-project__cancel" wx:if="{{group.canCancel}}" data-g="{{g}}" catchtap="onCancelDraft">作废</text>
+      </view>
+    </view>
 
-      <block wx:elif="{{d.detail.rawStatus === 'issued'}}">
-        <button class="rp-btn rp-btn--block" style="margin-top: var(--space-md);" catchtap="onOwner">代车主确认</button>
-        <text class="rp-link q-link" catchtap="onNewQuote">修改报价</text>
-      </block>
-
-      <block wx:elif="{{d.detail.rawStatus === 'cancelled'}}">
-        <text class="rp-tiny rp-muted q-link">已作废</text>
-      </block>
-
-      <block wx:else>
-        <text class="rp-link q-link" catchtap="onWork">进入项目施工 ›</text>
-        <text class="rp-link q-link" catchtap="onNewQuote">修改报价</text>
-      </block>
+    <view class="rp-card q-empty" wx:if="{{!groups.length}}">
+      <text class="rp-empty__title">还没有检测项目</text>
+      <button class="rp-btn" bindtap="onInspection">去检测</button>
     </view>
   </view>
 
-  <!-- 发送给车主：已报价未通知清单，默认全选，可取消 -->
-  <view class="mch-sheet" wx:if="{{sendSheet.open}}">
-    <view class="mch-sheet__mask" bindtap="onCloseSendSheet"></view>
-    <view class="mch-sheet__panel">
-      <view class="mch-sheet__head">
-        <view class="mch-sheet__head-copy">
-          <text class="mch-sheet__kicker">发送给车主</text>
-          <text class="mch-sheet__title">已报价 {{sendSheet.items.length}} 项，默认全选</text>
-        </view>
-        <view class="mch-sheet__close" bindtap="onCloseSendSheet">×</view>
-      </view>
-      <view class="mch-sheet__body">
-        <checkbox-group bindchange="onSendSheetChange">
-          <label class="q-send-row" wx:for="{{sendSheet.items}}" wx:key="id">
-            <checkbox class="q-send-row__check" value="{{item.id}}" checked="{{sendSheet.checked[item.id]}}" color="#1269f2" />
-            <view class="q-send-row__main">
-              <text class="q-send-row__title">{{item.issueTitle}}</text>
-              <text class="q-send-row__meta">{{item.code}} · {{item.lineCount}} 项</text>
-            </view>
-            <text class="q-send-row__amount">¥{{item.amount}}</text>
-          </label>
-        </checkbox-group>
-      </view>
-      <view class="mch-sheet__foot">
-        <view class="rp-actions">
-          <button class="rp-btn rp-btn--ghost" bindtap="onCloseSendSheet" disabled="{{sending}}">取消</button>
-          <button class="rp-btn" bindtap="onConfirmSendSheet" disabled="{{sending || !sendSheet.checkedCount}}">{{sending ? '发送中…' : '确认发送'}}</button>
-        </view>
-      </view>
-    </view>
+  <view class="rp-footbar" wx:if="{{pendingCount}}">
+    <button class="rp-btn rp-btn--block" bindtap="onSend" disabled="{{saving}}">{{saving ? '发送中…' : '保存并发送车主'}}</button>
   </view>
 </view>
