@@ -1,5 +1,109 @@
 @import "./shared.wxss";
 
+.rp-node-nav {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-md);
+  padding: var(--space-md) var(--space-sm);
+  background: var(--color-bg-card);
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-sizing: border-box;
+}
+
+.rp-node-nav__item {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.rp-node-nav__number {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44rpx;
+  height: 44rpx;
+  border: 1rpx solid var(--color-border-strong);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-muted);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  box-sizing: border-box;
+}
+
+.rp-node-nav__label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  white-space: nowrap;
+}
+
+.rp-node-nav__item.is-active .rp-node-nav__number {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-node-nav__item.is-active .rp-node-nav__label {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-node-nav__line {
+  flex: 1;
+  height: 1rpx;
+  margin: 0 var(--space-xs);
+  background: var(--color-border);
+}
+
+.rp-intake-form {
+  padding: var(--space-lg);
+}
+
+.rp-quote-card__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.rp-quote-card__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1rpx solid var(--color-border);
+}
+
+.rp-quote-card__amount {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.rp-quote-card__total-label {
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.rp-quote-card__action {
+  flex: none;
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.rp-quote-card__total {
+  color: var(--color-text-primary);
+  font-size: var(--font-price-sm);
+  line-height: var(--font-price-sm-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
 .rp-complaint {
   margin-bottom: var(--space-sm);
   padding: var(--space-sm) var(--space-md);

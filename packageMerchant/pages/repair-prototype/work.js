@@ -11,6 +11,7 @@ Page({
     albumId: '',
     workImages: {},
     uploadingId: '',
+    failedImages: {},
     aiLoading: false,
     aiSuggestions: [],
     aiReason: '',
@@ -48,13 +49,28 @@ Page({
       }
       collect(page.work)
       collect(page.blocked)
-      this.setData({ d: page, workImages })
+      this.setData({ d: page, workImages, failedImages: {} })
     } catch (e) {
       this.setData({ d: null })
       wx.showToast({ title: (e && e.message) || '加载失败', icon: 'none' })
     } finally {
       wx.hideLoading()
     }
+  },
+
+  onImageError(e) {
+    const src = e.currentTarget.dataset.src
+    if (!src) return
+    this.setData({ failedImages: { ...this.data.failedImages, [src]: true } })
+  },
+
+  onPreviewWorkImage(e) {
+    const { id, src } = e.currentTarget.dataset
+    if (!src || this.data.failedImages[src]) return
+    const images = (this.data.workImages && this.data.workImages[id]) || []
+    const urls = images.filter((url) => url && !this.data.failedImages[url])
+    if (!urls.length) return
+    wx.previewImage({ current: src, urls })
   },
 
   async onStart(e) {

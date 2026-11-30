@@ -13,6 +13,12 @@ const {
   money,
   toneOf,
 } = require('../../../constants/repair-order')
+const { resolveImageSrc } = require('../../../utils/desensitize-url')
+
+function displayImageUrl(raw) {
+  const url = typeof raw === 'string' ? raw : String((raw && (raw.url || raw.rawUrl || raw.src)) || '')
+  return resolveImageSrc(url)
+}
 
 function fmtTime(value) {
   if (!value) return ''
@@ -285,6 +291,33 @@ function overviewEvents(view) {
   })
 }
 
+/** 施工节点只承接已确认或已开工的项目，报价待确认留在报价节点 */
+function workIssueCards(view) {
+  return (view.issues || [])
+    .map((issue) => {
+      const projects = (issue.projects || []).filter(
+        (project) => project.quoteStatus === 'confirmed' || project.workStatus || project.decision === 'agree',
+      )
+      if (!projects.length) return null
+      return issueCard({ ...issue, projects }, view)
+    })
+    .filter(Boolean)
+}
+
+function workSummaryOf(view) {
+  const projects = (view.issues || [])
+    .reduce((list, issue) => list.concat(issue.projects || []), [])
+    .filter((project) => project.quoteStatus === 'confirmed' || project.workStatus || project.decision === 'agree')
+  const waiting = projects.filter((project) => !project.workStatus).length
+  const working = projects.filter((project) => ['pending', 'working', 'rework'].includes(project.workStatus)).length
+  const done = projects.filter((project) => project.workStatus === 'done').length
+  const parts = []
+  if (waiting) parts.push(`${waiting} 项待施工`)
+  if (working) parts.push(`${working} 项施工中`)
+  if (done) parts.push(`${done} 项已完工`)
+  return parts.join(' · ')
+}
+
 function toOverview(view, activeTab) {
   const issues = (view.issues || []).map((issue) => issueCard(issue, view))
   return {
@@ -296,6 +329,9 @@ function toOverview(view, activeTab) {
     pendingValue: (view.overview && view.overview.pending) || 0,
     tab: activeTab || 'project',
     issues,
+    workIssues: workIssueCards(view),
+    workSummary: workSummaryOf(view),
+    quotes: quoteVersions(view).filter((quote) => quote.rawStatus !== 'cancelled'),
     events: overviewEvents(view),
     issueCount: issues.length,
   }
@@ -316,8 +352,11 @@ function toIssueDetail(view, issueId) {
     diagnosis: issue.diagnosis || '',
     plan: issue.plan || '',
     evidence: (issue.evidence || [])
-      .map((e) => (typeof e === 'string' ? { url: e } : e))
-      .filter((e) => e && e.url),
+      .map((entry) => {
+        const url = displayImageUrl(entry)
+        return url ? { ...(typeof entry === 'object' ? entry : {}), url } : null
+      })
+      .filter(Boolean),
     projects: (issue.projects || []).map(projectCard),
     works: (view.work || [])
       .filter((w) => w.issueId === issue.id && !w.isVirtual)
@@ -327,7 +366,7 @@ function toIssueDetail(view, issueId) {
         status: w.status,
         statusLabel: workLabel(w.status),
         tone: toneOfStatus(w.status),
-        images: w.images || [],
+        images: (w.images || []).map(displayImageUrl).filter(Boolean),
       })),
     rework: (view.reworks || []).filter((r) => r.issueId === issue.id),
     events: (view.events || []).filter((e) => e.issueId === issue.id).map(eventRow),
@@ -522,7 +561,7 @@ function workCard(view, w) {
     tone: toneOfStatus(w.status),
     auth: w.authNote || '',
     evidence: w.evidenceNote || '',
-    images: w.images || [],
+    images: (w.images || []).map(displayImageUrl).filter(Boolean),
     reworks: (view.reworks || [])
       .filter((r) => r.workId === w.id)
       .map((r) => ({

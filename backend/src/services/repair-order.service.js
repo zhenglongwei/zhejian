@@ -12,6 +12,8 @@
  *   createFollowUp
  */
 const { prisma } = require('../lib/prisma')
+const { resolveClientReadableMediaDeep } = require('../lib/media-storage')
+const { stripMediaAccessQueryDeep } = require('../lib/media-signed-url')
 const { loadAlbum, assertMerchantAlbum } = require('./service-album.service')
 const {
   REPAIR_ORDER_STATUS,
@@ -490,7 +492,7 @@ async function getRepairView(albumId, opts = {}) {
     .filter(Boolean)
     .join(' ')
 
-  return {
+  return resolveClientReadableMediaDeep({
     order: {
       id: order.id,
       albumId: order.albumId,
@@ -547,7 +549,7 @@ async function getRepairView(albumId, opts = {}) {
       createdAt: e.createdAt,
     })),
     delivery,
-  }
+  })
 }
 
 /* ----------------------------- 写：维修单头 ----------------------------- */
@@ -558,7 +560,7 @@ async function updateOrder(albumId, patch, opts = {}) {
   if (patch.mileage !== undefined) data.mileageKm = patch.mileage
   if (patch.advisor !== undefined) data.advisorName = patch.advisor
   if (patch.eta !== undefined) data.etaText = patch.eta
-  if (patch.initialState !== undefined) data.initialStateJson = patch.initialState
+  if (patch.initialState !== undefined) data.initialStateJson = stripMediaAccessQueryDeep(patch.initialState)
   if (patch.status !== undefined) data.status = patch.status
   // 车辆信息可能来自 VIN 解析，也可能是店员手填，允许在接车页修正
   if (patch.vehicle && typeof patch.vehicle === 'object') {
@@ -600,7 +602,7 @@ async function createIssue(albumId, input, opts = {}) {
         ownerRequest: source === REPAIR_ISSUE_SOURCE.OWNER_REQUEST ? input.ownerRequest || '' : '',
         diagnosis: input.diagnosis || '',
         plan: input.plan || '',
-        evidenceJson: ensureArray(input.evidence),
+        evidenceJson: stripMediaAccessQueryDeep(ensureArray(input.evidence)),
         sortOrder: (maxOrder._max.sortOrder || 0) + 1,
       },
     })
@@ -627,7 +629,7 @@ async function updateIssue(albumId, issueId, patch, opts = {}) {
   for (const k of ['title', 'summary', 'diagnosis', 'plan', 'ownerRequest']) {
     if (patch[k] !== undefined) data[k] = patch[k]
   }
-  if (patch.evidence !== undefined) data.evidenceJson = ensureArray(patch.evidence)
+  if (patch.evidence !== undefined) data.evidenceJson = stripMediaAccessQueryDeep(ensureArray(patch.evidence))
   return prisma.repairIssue.update({ where: { id: issue.id }, data })
 }
 
@@ -1364,7 +1366,9 @@ async function completeWork(albumId, workId, opts = {}) {
       data: {
         status: REPAIR_WORK_STATUS.DONE,
         completedAt: nowDate(),
-        ...(Array.isArray(opts.images) ? { imagesJson: ensureArray(opts.images) } : {}),
+        ...(Array.isArray(opts.images)
+          ? { imagesJson: stripMediaAccessQueryDeep(ensureArray(opts.images)) }
+          : {}),
       },
     })
     await appendEvent(tx, {

@@ -1,14 +1,22 @@
 <view class="rp-page" wx:if="{{d || mode !== 'view'}}">
-  <view class="rp-band" wx:if="{{mode === 'view'}}">
-    <text class="rp-band__plate">{{d.title}}</text>
-    <text class="rp-band__meta">问题编号 {{d.id}} · 来源：{{d.source}}</text>
-    <view class="rp-band__row">
-      <text class="rp-band__pill">{{d.status}}</text>
-      <text class="rp-band__note">已批准 {{d.approvedText}} · 待批准 {{d.pendingText}}</text>
-    </view>
-  </view>
-
   <view class="rp-content">
+    <view class="rp-card issue-summary" wx:if="{{mode === 'view'}}">
+      <view class="issue-summary__head">
+        <text class="issue-summary__title">{{d.title}}</text>
+        <text class="rp-tag rp-tag--{{d.tone}}">{{d.status}}</text>
+      </view>
+      <text class="issue-summary__meta">来源：{{d.source}}</text>
+      <view class="issue-summary__money">
+        <view class="issue-summary__money-item">
+          <text class="issue-summary__money-label">已批准</text>
+          <text class="issue-summary__money-value">{{d.approvedText}}</text>
+        </view>
+        <view class="issue-summary__money-item">
+          <text class="issue-summary__money-label">待批准</text>
+          <text class="issue-summary__money-value issue-summary__money-value--pending">{{d.pendingText}}</text>
+        </view>
+      </view>
+    </view>
     <view class="mch-stage-head" wx:if="{{mode !== 'view'}}">
       <text class="mch-stage-head__title">{{mode === 'create' ? '记录检测发现' : '编辑项目'}}</text>
     </view>
@@ -17,77 +25,86 @@
       <view class="rp-issue-media">
         <view class="rp-evidence rp-evidence--grid rp-issue-media__grid">
           <view class="rp-evidence__item" wx:for="{{form.evidence}}" wx:key="*this">
-            <image class="rp-evidence__img" src="{{item}}" mode="aspectFill" />
+            <image wx:if="{{!failedImages[item]}}" class="rp-evidence__img" src="{{item}}" mode="aspectFill" lazy-load data-src="{{item}}" binderror="onImageError" bindtap="onPreviewEvidence" />
+            <view wx:else class="rp-image-failed">加载失败</view>
             <text class="rp-evidence__del" data-index="{{index}}" bindtap="onRemoveImage">×</text>
           </view>
           <view class="rp-evidence__add" bindtap="onPickImage" wx:if="{{form.evidence.length < 9}}">＋</view>
         </view>
         <view class="rp-issue-ai" bindtap="onAiAnalyze">{{aiRecognizing ? '识别中…' : '✨ AI'}}</view>
       </view>
+      <view class="rp-note rp-note--warning rp-ai-guidance" wx:if="{{aiGuidance.length}}">
+        <text class="rp-ai-guidance__title">补充检测建议</text>
+        <text class="rp-ai-guidance__line" wx:for="{{aiGuidance}}" wx:key="*this">{{item}}</text>
+      </view>
       <view class="mch-field">
         <text class="mch-field__label"><text class="req">*</text>项目名</text>
         <input class="mch-field__control" value="{{form.title}}" data-field="title" bindinput="onInput" placeholder="如：气门室盖垫渗油" disabled="{{saving || uploading || aiRecognizing}}" />
       </view>
       <view class="mch-field">
-        <text class="mch-field__label">问题描述</text>
-        <textarea class="mch-field__control mch-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="磨损程度、异响位置…" maxlength="500" disabled="{{saving || uploading || aiRecognizing}}" />
+        <view class="rp-edit-field__head">
+          <text class="mch-field__label">问题描述</text>
+          <text class="rp-link rp-edit-field__clear" wx:if="{{form.diagnosis && !saving && !uploading && !aiRecognizing}}" data-field="diagnosis" bindtap="onClearInput">清空</text>
+        </view>
+        <textarea class="mch-field__control mch-textarea" value="{{form.diagnosis}}" data-field="diagnosis" bindinput="onInput" placeholder="具体部件、位置和异常" maxlength="500" disabled="{{saving || uploading || aiRecognizing}}" />
       </view>
       <view class="mch-field">
-        <text class="mch-field__label">处理意见</text>
-        <textarea class="mch-field__control mch-textarea" value="{{form.plan}}" data-field="plan" bindinput="onInput" placeholder="更换、光盘、继续观察…" maxlength="500" disabled="{{saving || uploading || aiRecognizing}}" />
+        <view class="rp-edit-field__head">
+          <text class="mch-field__label">处理意见</text>
+          <text class="rp-link rp-edit-field__clear" wx:if="{{form.plan && !saving && !uploading && !aiRecognizing}}" data-field="plan" bindtap="onClearInput">清空</text>
+        </view>
+        <textarea class="mch-field__control mch-textarea" value="{{form.plan}}" data-field="plan" bindinput="onInput" placeholder="需处理 / 暂不处理 / 需补充检测，以及具体动作" maxlength="500" disabled="{{saving || uploading || aiRecognizing}}" />
       </view>
     </view>
 
-    <view class="rp-card" wx:if="{{mode === 'view'}}">
-      <view class="rp-head">
-        <text class="rp-text rp-strong">检测信息</text>
+    <view class="rp-card issue-section" wx:if="{{mode === 'view'}}">
+      <view class="rp-head rp-head--center">
+        <text class="issue-section__title">检测信息</text>
         <text class="rp-link" bindtap="onEdit">编辑</text>
       </view>
-      <view class="rp-divider"></view>
-      <view class="rp-evidence rp-evidence--grid" wx:if="{{d.evidence.length}}">
-        <view class="rp-evidence__item" wx:for="{{d.evidence}}" wx:key="url">
-          <image class="rp-evidence__img" src="{{item.url}}" mode="aspectFill" />
+      <view class="issue-evidence" wx:if="{{d.evidence.length}}">
+        <view class="issue-evidence__item" wx:for="{{d.evidence}}" wx:key="url">
+          <image wx:if="{{!failedImages[item.url]}}" class="issue-evidence__image" src="{{item.url}}" mode="aspectFill" lazy-load data-src="{{item.url}}" binderror="onImageError" bindtap="onPreviewEvidence" />
+          <view wx:else class="rp-image-failed">加载失败</view>
         </view>
       </view>
-      <text class="rp-label">项目名</text>
-      <text class="rp-text">{{d.title}}</text>
-      <block wx:if="{{d.diagnosis}}">
-        <text class="rp-label">问题描述</text>
-        <text class="rp-text">{{d.diagnosis}}</text>
-      </block>
-      <block wx:if="{{d.plan}}">
-        <text class="rp-label">处理意见</text>
-        <text class="rp-text">{{d.plan}}</text>
-      </block>
+      <view class="issue-field" wx:if="{{d.diagnosis}}">
+        <text class="issue-field__label">问题描述</text>
+        <text class="issue-field__value">{{d.diagnosis}}</text>
+      </view>
+      <view class="issue-field" wx:if="{{d.plan}}">
+        <text class="issue-field__label">处理意见</text>
+        <text class="issue-field__value">{{d.plan}}</text>
+      </view>
     </view>
 
-    <view class="rp-card" wx:if="{{mode === 'view'}}">
-      <view class="rp-head">
-        <text class="rp-text rp-strong">报价</text>
+    <view class="rp-card issue-section" wx:if="{{mode === 'view'}}">
+      <view class="rp-head rp-head--center">
+        <text class="issue-section__title">报价</text>
         <text class="rp-link" bindtap="onQuote" wx:if="{{d.projects.length}}">查看</text>
       </view>
-      <view class="rp-divider"></view>
-      <block wx:if="{{d.projects.length}}">
+      <view class="issue-section__list" wx:if="{{d.projects.length}}">
         <view class="rp-project" wx:for="{{d.projects}}" wx:key="id">
           <view class="rp-dot rp-dot--{{item.tone}}"></view>
           <text class="rp-project__name">{{item.name}}</text>
           <text class="rp-project__price">{{item.priceText}}</text>
           <text class="rp-tag rp-tag--{{item.tone}}">{{item.state}}</text>
         </view>
-      </block>
+      </view>
       <view wx:else class="rp-note">还没有报价</view>
     </view>
 
-    <view class="rp-card" wx:if="{{mode === 'view' && d.works.length}}">
-      <view class="rp-head">
-        <text class="rp-text rp-strong">施工</text>
+    <view class="rp-card issue-section" wx:if="{{mode === 'view' && d.works.length}}">
+      <view class="rp-head rp-head--center">
+        <text class="issue-section__title">施工</text>
         <text class="rp-link" bindtap="onWork">查看</text>
       </view>
-      <view class="rp-divider"></view>
-      <view class="rp-project" wx:for="{{d.works}}" wx:key="id">
-        <view class="rp-dot rp-dot--{{item.tone}}"></view>
-        <text class="rp-project__name">{{item.name}}</text>
-        <text class="rp-tag rp-tag--{{item.tone}}">{{item.statusLabel}}</text>
+      <view class="issue-section__list">
+        <view class="rp-project" wx:for="{{d.works}}" wx:key="id">
+          <view class="rp-dot rp-dot--{{item.tone}}"></view>
+          <text class="rp-project__name">{{item.name}}</text>
+          <text class="rp-tag rp-tag--{{item.tone}}">{{item.statusLabel}}</text>
+        </view>
       </view>
     </view>
 
@@ -98,8 +115,8 @@
     <button class="mch-btn mch-btn--primary mch-btn--block" bindtap="onSaveIssue" disabled="{{saving || uploading || aiRecognizing}}">{{saving ? '保存中…' : (uploading ? '图片上传中…' : '保存')}}</button>
   </view>
 
-  <view class="rp-footbar" wx:if="{{mode === 'view' && primaryAction}}">
-    <button class="rp-btn rp-btn--block" data-action="{{primaryAction.action}}" bindtap="onPrimaryAction">{{primaryAction.label}}</button>
+  <view class="mch-action-bar" wx:if="{{mode === 'view' && primaryAction}}">
+    <button class="mch-btn mch-btn--primary" data-action="{{primaryAction.action}}" bindtap="onPrimaryAction">{{primaryAction.label}}</button>
   </view>
 </view>
 <view class="rp-page" wx:else>

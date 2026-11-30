@@ -812,6 +812,37 @@ page {
   font-weight: var(--font-weight-semibold);
 }
 
+.rp-edit-field__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+}
+
+.rp-edit-field__head .mch-field__label {
+  margin-bottom: 0;
+}
+
+.rp-edit-field__clear {
+  flex: none;
+}
+
+.rp-ai-guidance {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.rp-ai-guidance__title {
+  font-weight: var(--font-weight-semibold);
+}
+
+.rp-ai-guidance__line {
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
 .rp-note {
   margin-top: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
@@ -886,6 +917,21 @@ page {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+.rp-image-failed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-xs);
+  box-sizing: border-box;
+  background: var(--color-bg-muted);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  text-align: center;
 }
 
 .rp-ai-item {

@@ -137,33 +137,40 @@ function computeManageFlags(view = {}) {
   return { pendingConfirm, allDone }
 }
 
-/** 维修单是多问题并行、可回退的，用问题状态汇总代替线性进度条 */
-function buildSummary(view = {}) {
-  const quotes = (view.quotes || []).filter((q) => q.status !== 'cancelled')
-  const works = (view.work || []).filter((w) => !w.isVirtual)
-  const pendingLines = quotes
-    .filter((q) => q.issued)
-    .reduce(
-      (total, q) => total + (q.lines || []).filter((l) => l.decision === 'pending').length,
-      0,
-    )
-  const working = works.filter((w) => ['pending', 'working', 'rework'].includes(w.status)).length
-  const done = works.filter((w) => w.status === 'done').length
-  const parts = []
-  if (pendingLines) parts.push(`${pendingLines} 项待确认`)
-  if (working) parts.push(`${working} 项施工中`)
-  if (done && !working) parts.push(`${done} 项已完工`)
-  return parts.join(' · ')
+/** 默认节点按业务进度选择：报价未确认留在报价，确认后才进施工 */
+function deriveDefaultNode(view = {}) {
+  const order = view.order || {}
+  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
+  if (initialState.intakeSaved !== true) return 'intake'
+  const issues = view.issues || []
+  if (!issues.length) return 'issue'
+  const projects = issues.reduce((list, issue) => list.concat(issue.projects || []), [])
+  const hasWork = (view.work || []).some((item) => !item.isVirtual) || projects.some((item) => item.workStatus)
+  const quotePending =
+    !projects.length ||
+    projects.some((item) => ['draft', 'issued'].includes(item.quoteStatus) && item.decision === 'pending') ||
+    projects.some((item) => !item.isFree && !(Number(item.amount) > 0))
+  if (quotePending) return 'quote'
+  if (hasWork || projects.every((item) => item.quoteStatus === 'confirmed')) return 'work'
+  if (issues.every((issue) => ['done', 'rejected'].includes(issue.status))) return 'work'
+  return 'quote'
 }
 
-function deriveStage(order = {}, issueCount = 0) {  const initialState = order.initialState && typeof order.initialState === 'object' ? order.initialState : {}
-  const hasCompleteIntake =
-    order.mileage !== null &&
-    order.mileage !== undefined &&
-    String(order.advisor || '').trim() &&
-    String(order.eta || '').trim()
-  if (!initialState.intakeSaved && !hasCompleteIntake && !issueCount) return 'intake'
-  return issueCount ? 'manage' : 'issue'
+/** 报价节点按最新报价状态决定下一步：草稿继续报价、待确认查看、已确认进入施工 */
+function deriveQuoteState(view = {}) {
+  const issues = (view.issues || []).filter((issue) => issue.status !== 'rejected')
+  if (!issues.length) return 'none'
+  const quotes = (view.quotes || []).filter((quote) => quote.status !== 'cancelled')
+  const currentQuotes = issues.map((issue) => {
+    const chain = quotes.filter((quote) => (quote.issueId || '') === issue.id)
+    return [...chain].reverse().find((quote) => quote.status !== 'cancelled') || null
+  })
+  if (currentQuotes.some((quote) => !quote || quote.status === 'draft')) return 'draft'
+  if (currentQuotes.some((quote) => quote.status === 'issued')) return 'pending'
+  if (currentQuotes.every((quote) => quote.status === 'confirmed')) {
+    return (view.work || []).some((item) => !item.isVirtual) ? 'working' : 'confirmed'
+  }
+  return 'draft'
 }
 
 Page({
@@ -171,8 +178,13 @@ Page({
     d: null,
     activeTab: 'project',
     albumId: '',
-    stage: 'intake',
-    summary: '',
+    activeNode: '',
+    nodes: [
+      { key: 'intake', label: '接车' },
+      { key: 'issue', label: '检测' },
+      { key: 'quote', label: '报价' },
+      { key: 'work', label: '施工' },
+    ],
     initialized: false,
     orderDirty: false,
     orderForm: normalizeOrderForm(),
@@ -189,8 +201,8 @@ Page({
     generatingInspection: false,
     savingInspection: false,
     uploadingInspection: false,
-    detectionOpen: false,
     detectionItems: [emptyDetectionItem()],
+    detectionGuidance: [],
     detectionDirty: false,
     detectionSaving: false,
     detectionUploading: false,
@@ -198,12 +210,15 @@ Page({
     aiRecognizingIndex: -1,
     inspectionSummary: '',
     quoteLabel: '去报价',
-    expandedIssueId: '',
+    quoteState: '',
+    quotePrimaryLabel: '去报价',
     avatarText: '',
     intakePercent: 0,
     primaryLabel: '',
     vehicleMeta: '',
     vehicleForm: emptyVehicleForm(),
+    vehicleDirty: false,
+    savingVehicle: false,
     vehicleSheet: false,
     etaColumns: [[], []],
     etaDateValues: [],
@@ -213,7 +228,7 @@ Page({
 
   onLoad(options) {
     const albumId = (options && options.albumId) || ''
-    this.setData({ albumId, detectionOpen: !!(options && options.detect === '1') })
+    this.setData({ albumId, activeNode: options && options.detect === '1' ? 'issue' : '' })
     this.initEtaOptions()
     if (!albumId) wx.showToast({ title: '缺少相册信息', icon: 'none' })
   },
@@ -231,34 +246,40 @@ Page({
     try {
       const view = await api.fetchRepairView(this.data.albumId)
       const d = adapter.toOverview(view, this.data.activeTab)
-      const stage = deriveStage(view.order || {}, d.issueCount)
+      const activeNode = options.node || this.data.activeNode || deriveDefaultNode(view)
       const canSyncOrder =
         options.forceOrder ||
         (!this.data.orderDirty && !this.data.savingOrder && !this.data.uploadingGroup)
+      const canSyncVehicle =
+        options.forceVehicle || (!this.data.vehicleDirty && !this.data.savingVehicle)
       const quoteCount = pendingQuoteCount(view)
+      const quoteState = deriveQuoteState(view)
+      const quotePrimaryLabel =
+        quoteState === 'confirmed' || quoteState === 'working'
+          ? '去施工'
+          : quoteState === 'pending'
+            ? '查看报价'
+            : '去报价'
       const patch = {
         d,
-        stage,
-        summary: buildSummary(view),
+        activeNode,
         initialized: true,
         quoteLabel: quoteCount ? `去报价 · ${quoteCount} 项待报价` : '去报价',
+        quoteState,
+        quotePrimaryLabel,
       }
       const intakeLocked =
         (view.quotes || []).some((q) => q.status === 'issued' || q.status === 'confirmed') ||
         !!(view.delivery && view.delivery.generated)
       patch.intakeLocked = intakeLocked
-      // 接车阶段进页即打开车辆与接车信息弹窗
-      if (stage === 'intake' && !intakeLocked && !this._intakeSheetOpened) {
-        this._intakeSheetOpened = true
-        patch.vehicleSheet = true
-      }
       const flags = computeManageFlags(view)
       patch.pendingConfirm = flags.pendingConfirm
       patch.allDone = flags.allDone
       patch.financeVisible = (d.approvedValue || 0) > 0 || (d.pendingValue || 0) > 0
       if (canSyncOrder) {
-        const orderForm = normalizeOrderForm(view.order || {})
-        patch.orderForm = orderForm
+        patch.orderForm = normalizeOrderForm(view.order || {})
+      }
+      if (canSyncVehicle) {
         const album = d.album || {}
         patch.vehicleForm = {
           plate: album.plate || '',
@@ -283,7 +304,7 @@ Page({
       const nextItems = patch.detectionItems || this.data.detectionItems
       patch.inspectionSummary = inspectionSummaryOf(nextInspection, nextItems)
       this.setData(patch)
-      wx.setNavigationBarTitle({ title: stage === 'issue' || this.data.detectionOpen ? '检测' : '主线' })
+      wx.setNavigationBarTitle({ title: activeNode === 'issue' ? '检测' : '主线' })
       this.syncIntakeMeta()
     } catch (e) {
       this.setData({ d: null })
@@ -300,6 +321,13 @@ Page({
     this.refresh()
   },
 
+  onNode(e) {
+    const node = e.currentTarget.dataset.node
+    if (!this.data.nodes.some((item) => item.key === node) || node === this.data.activeNode) return
+    this.setData({ activeNode: node })
+    wx.setNavigationBarTitle({ title: node === 'issue' ? '检测' : '主线' })
+  },
+
   onWork() {
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/work?albumId=${this.data.albumId}` })
   },
@@ -310,14 +338,6 @@ Page({
 
   onDelivery() {
     wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/delivery?albumId=${this.data.albumId}` })
-  },
-
-  onContinueDetection() {
-    this.setData({
-      detectionOpen: true,
-      detectionItems: this.data.detectionItems.length ? this.data.detectionItems : [emptyDetectionItem()],
-    })
-    wx.setNavigationBarTitle({ title: '检测' })
   },
 
   onAddDetection() {
@@ -340,23 +360,9 @@ Page({
     })
   },
 
-  /** 底部主按钮：接车→保存并推进；检测→进入项目管理 */
+  /** 接车主按钮只保存接车，不处理车辆档案 */
   onPrimaryTap() {
-    const stage = this.data.stage
-    if (stage === 'intake') {
-      this.onSaveOrder()
-      return
-    }
-    if (stage === 'issue') {
-      // 保存只在车辆弹窗内完成，这里只拦未保存改动
-      if (this.data.orderDirty) {
-        wx.showToast({ title: '请先保存接车信息', icon: 'none' })
-        this.setData({ vehicleSheet: true })
-        return
-      }
-      this.setData({ stage: 'manage' })
-      this.syncIntakeMeta()
-    }
+    if (this.data.activeNode === 'intake') this.onSaveOrder()
   },
 
   onIssueAction(e) {
@@ -365,11 +371,6 @@ Page({
     wx.navigateTo({
       url: `/packageMerchant/pages/repair-prototype/issue?albumId=${this.data.albumId}&id=${id}`,
     })
-  },
-
-  onToggleIssueTimeline(e) {
-    const id = e.currentTarget.dataset.id || ''
-    this.setData({ expandedIssueId: this.data.expandedIssueId === id ? '' : id })
   },
 
   onDetectionInput(e) {
@@ -383,6 +384,14 @@ Page({
       detectionDirty: true,
       inspectionSummary: inspectionSummaryOf(this.data.inspection, items),
     })
+  },
+
+  onClearDetectionField(e) {
+    if (this.data.detectionSaving || this.data.detectionUploading || this.data.aiRecognizingIndex >= 0) return
+    const index = Number(e.currentTarget.dataset.index)
+    const field = e.currentTarget.dataset.field
+    if (!['diagnosis', 'plan'].includes(field) || !this.data.detectionItems[index]) return
+    this.setData({ [`detectionItems[${index}].${field}`]: '', detectionDirty: true })
   },
 
   onPickDetectionImage(e) {
@@ -511,8 +520,17 @@ Page({
         evidence: (row.evidence || []).map((entry) => (typeof entry === 'string' ? entry : entry && entry.url)).filter(Boolean),
         ai: true,
       }))
+      const guidance = Array.isArray(result.guidance) ? result.guidance : []
+      this.setData({ detectionGuidance: guidance })
       if (!rows.length) {
-        wx.showToast({ title: result.reason ? reasonText(result.reason) : '未识别出检测项目', icon: 'none' })
+        wx.showToast({
+          title: guidance.length
+            ? '已给出补充检测建议'
+            : result.reason
+              ? reasonText(result.reason)
+              : '未得到明确结论，请补充检测照片或手动填写',
+          icon: 'none',
+        })
         return
       }
       const items = this.data.detectionItems.slice()
@@ -529,7 +547,14 @@ Page({
         detectionDirty: true,
         inspectionSummary: inspectionSummaryOf(this.data.inspection, items),
       })
-      wx.showToast({ title: rows.length > 1 ? `已拆成 ${rows.length} 个项目` : '已填入，可修改', icon: 'none' })
+      wx.showToast({
+        title: guidance.length
+          ? '已填入，另有补充检测建议'
+          : rows.length > 1
+            ? `已拆成 ${rows.length} 个项目`
+            : '已填入，可修改',
+        icon: 'none',
+      })
     } catch (error) {
       wx.showToast({ title: (error && error.message) || '识别失败，请重试', icon: 'none' })
     } finally {
@@ -584,10 +609,7 @@ Page({
   },
 
   async onSaveDetection() {
-    const saved = await this.saveDetection()
-    if (!saved) return
-    this.setData({ detectionOpen: false })
-    wx.setNavigationBarTitle({ title: '主线' })
+    await this.saveDetection()
   },
 
   async onGoQuote() {
@@ -598,7 +620,35 @@ Page({
       wx.showToast({ title: '请先填写并保存项目', icon: 'none' })
       return
     }
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
+    this.onOpenQuote()
+  },
+
+  onOpenQuote(e) {
+    const quoteId = (e && e.currentTarget.dataset.id) || ''
+    const quote = quoteId ? (this.data.d.quotes || []).find((item) => item.id === quoteId) : null
+    if (quote && quote.rawStatus === 'confirmed') {
+      this.setData({ activeNode: 'work' })
+      wx.setNavigationBarTitle({ title: '主线' })
+      return
+    }
+    const editable = !quote || quote.rawStatus === 'draft'
+    this.setData({ activeNode: 'quote' })
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}${editable && quoteId ? `&quoteId=${quoteId}` : ''}`,
+    })
+  },
+
+  onQuotePrimary() {
+    if (this.data.quoteState === 'confirmed' || this.data.quoteState === 'working') {
+      this.setData({ activeNode: 'work' })
+      wx.setNavigationBarTitle({ title: '主线' })
+      return
+    }
+    if (this.data.quoteState === 'pending') {
+      wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/quote?albumId=${this.data.albumId}` })
+      return
+    }
+    this.onOpenQuote()
   },
 
   /** 车辆档案字段（车牌 / 车辆名称 / 车架号 / 发动机 / 底盘 / 排量 / 变速箱） */
@@ -606,8 +656,7 @@ Page({
     if (this.data.intakeLocked) return
     const field = e.currentTarget.dataset.field
     if (!field) return
-    this.setData({ [`vehicleForm.${field}`]: e.detail.value, orderDirty: true })
-    this.syncIntakeMeta()
+    this.setData({ [`vehicleForm.${field}`]: e.detail.value, vehicleDirty: true })
   },
 
   onOrderInput(e) {
@@ -737,20 +786,30 @@ Page({
     this.syncIntakeMeta()
   },
 
-  /** 点车辆条打开弹窗，车辆档案与接车信息在弹窗内统一编辑保存 */
+  /** 车辆标题区只编辑车辆档案 */
   onOpenVehicle() {
     this.setData({ vehicleSheet: true })
   },
 
   onCloseVehicleSheet() {
-    if (this.data.savingOrder) return
+    if (this.data.savingVehicle) return
     this.setData({ vehicleSheet: false })
   },
 
-  /** 弹窗内保存：成功后再关闭，避免误以为已保存 */
-  async onSaveSheet() {
-    const ok = await this.onSaveOrder()
-    if (ok) this.setData({ vehicleSheet: false })
+  async onSaveVehicle() {
+    if (this.data.savingVehicle || this.data.intakeLocked) return
+    this.setData({ savingVehicle: true })
+    try {
+      await api.updateRepairOrder(this.data.albumId, { vehicle: this.data.vehicleForm || {} })
+      this.setData({ vehicleDirty: false })
+      await this.refresh({ forceVehicle: true })
+      this.setData({ vehicleSheet: false })
+      wx.showToast({ title: '已保存车辆信息', icon: 'none' })
+    } catch (e) {
+      wx.showToast({ title: (e && e.message) || '保存失败', icon: 'none' })
+    } finally {
+      this.setData({ savingVehicle: false })
+    }
   },
 
   noop() {},
@@ -774,14 +833,8 @@ Page({
     const model = String(album.model || '').trim()
     const plate = String(album.plate || '').trim()
     const avatarText = model ? model.slice(0, 2) : plate ? plate.slice(0, 1) : ''
-    const vehicleMeta = [model, album.mileage].filter(Boolean).join(' · ')
-    const stage = this.data.stage
-    let primaryLabel = ''
-    if (stage === 'intake') {
-      primaryLabel = this.data.savingOrder ? '保存中…' : '保存，下一步'
-    } else if (stage === 'issue') {
-      primaryLabel = '完成检测，进入项目管理'
-    }
+    const vehicleMeta = model
+    const primaryLabel = this.data.savingOrder ? '保存中…' : '保存并确认接车'
     this.setData({ intakePercent, avatarText, primaryLabel, vehicleMeta })
     this.syncEtaPickerIndex()
   },
@@ -864,7 +917,7 @@ Page({
   },
 
   async onSaveOrder() {
-    if (this.data.savingOrder) return false
+    if (this.data.savingOrder || this.data.intakeLocked) return false
     if (this.data.uploadingGroup) {
       wx.showToast({ title: '请等待图片上传完成', icon: 'none' })
       return false
@@ -883,7 +936,6 @@ Page({
         mileage: form.mileage === '' ? null : mileage,
         advisor: (form.advisor || '').trim(),
         eta: (form.eta || '').trim(),
-        vehicle: this.data.vehicleForm || {},
         initialState: {
           ...initialState,
           intakeSaved: true,
@@ -898,7 +950,7 @@ Page({
         },
       })
       this.setData({ orderDirty: false })
-      await this.refresh({ forceOrder: true })
+      await this.refresh({ forceOrder: true, node: 'issue' })
       wx.showToast({ title: '已保存接车信息', icon: 'none' })
       return true
     } catch (e) {

@@ -70,6 +70,104 @@ async function generateInspection(albumId, opts = {}) {
   return rules.buildInspection({ text, generatedAt })
 }
 
+const RECOGNITION_DECISION = {
+  repair: '需处理',
+  monitor: '暂不处理',
+  inspect: '需补充检测',
+}
+const RECOGNITION_DECISION_ALIAS = {
+  repair: 'repair',
+  需处理: 'repair',
+  需要处理: 'repair',
+  monitor: 'monitor',
+  暂不处理: 'monitor',
+  无需处理: 'monitor',
+  inspect: 'inspect',
+  需补充检测: 'inspect',
+  需补检: 'inspect',
+}
+const VAGUE_DIAGNOSIS_PATTERNS = [
+  /根据.*(判断|确认)/,
+  /(检查|查看|观察|对比|拆卸|拆下).*(状态|情况|程度|是否)/,
+  /是否需要(更换|维修)/,
+  /^建议?(定期|进一步)?(检查|观察|对比)/,
+]
+const VAGUE_PLAN_PATTERNS = [
+  /根据.*(判断|视情况)/,
+  /是否需要(更换|维修)/,
+  /^(定期|继续)?(更换|检查|保养|维修|观察)[。！]?$/,
+  /^(进一步|补充|到店|拆卸后)检查/,
+  /^(继续观察|视情况而定|必要时处理|定期检查|建议检查)[。！]?$/,
+  /^(确认|判断).*(情况|是否)/,
+]
+
+function cleanPlanBody(raw) {
+  return String(raw || '')
+    .replace(/^(?:需处理|需要处理|暂不处理|无需处理|需补充检测|需补检)\s*[:：]?\s*/, '')
+    .replace(/^建议\s*/, '')
+    .trim()
+    .slice(0, 500)
+}
+
+function explicitRecognitionDecision(row) {
+  const rawDecision = String((row && row.decision) || '').trim().toLowerCase()
+  const rawPlan = String((row && (row.plan || row.advice)) || '')
+  const prefix = Object.keys(RECOGNITION_DECISION_ALIAS)
+    .filter((key) => key.length > 1)
+    .find((key) => rawPlan.startsWith(key))
+  return RECOGNITION_DECISION_ALIAS[rawDecision] || RECOGNITION_DECISION_ALIAS[prefix] || ''
+}
+
+/** 模型漏填 decision 时，按处理动作推断，避免把明确结论整条丢掉 */
+function inferRecognitionDecision(planText) {
+  const text = String(planText || '')
+  if (/补拍|补检|补充检测|测量|拆检|进一步确认|再确认/.test(text)) return 'inspect'
+  if (/暂不|无需|不更换|继续观察|正常|下次|定期复查|复测|复查/.test(text)) return 'monitor'
+  if (/更换|维修|修复|清洗|调整|紧固|加注|补充|拆装|处理|校正|打磨/.test(text)) return 'repair'
+  return 'inspect'
+}
+
+function isVagueDiagnosis(text) {
+  const value = String(text || '').trim()
+  return !value || VAGUE_DIAGNOSIS_PATTERNS.some((pattern) => pattern.test(value))
+}
+
+function isVaguePlan(text) {
+  const value = String(text || '').trim()
+  return !value || VAGUE_PLAN_PATTERNS.some((pattern) => pattern.test(value))
+}
+
+function buildGuidanceText(title, diagnosis, planBody, diagnosisVague, planVague) {
+  const target = title || '该部位'
+  if (diagnosisVague && planVague) {
+    return `${target}：现有照片无法确认具体异常，请补拍清晰特写，或由店员描述实际现象。`
+  }
+  if (diagnosisVague) {
+    return `${target}：处理意见为「${planBody}」，但照片无法确认异常；请补拍清晰特写，或由店员描述实际现象后再处理。`
+  }
+  if (planVague) {
+    return `${target}：照片可见「${diagnosis}」，但处理方式不明确；请补拍清晰特写，或由店员确认处理方式。`
+  }
+  return ''
+}
+
+function parseUnclearPhotos(parsed, photos) {
+  const source = parsed && (parsed.unclearPhotos || parsed.unclear_photos)
+  if (!Array.isArray(source)) return []
+  const seen = new Set()
+  const notes = []
+  source.forEach((row) => {
+    const index = Number(row && (row.index != null ? row.index : row.photoIndex))
+    if (!Number.isInteger(index) || index < 1 || index > photos.length || seen.has(index)) return
+    seen.add(index)
+    notes.push({
+      index,
+      reason: String((row && (row.reason || row.note)) || '').trim().slice(0, 100),
+    })
+  })
+  return notes
+}
+
 function parseRecognitionOutput(text, photos = []) {
   const raw = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   let parsed = null
@@ -87,30 +185,53 @@ function parseRecognitionOutput(text, photos = []) {
     }
   }
   const rows = Array.isArray(parsed) ? parsed : (parsed && (parsed.items || parsed.projects)) || []
-  if (!Array.isArray(rows)) return []
-  return rows
-    .slice(0, 9)
-    .map((row) => {
-      const title = String((row && (row.title || row.name)) || '').trim().slice(0, 80)
-      if (!title) return null
-      const indexes = Array.isArray(row.photoIndexes)
-        ? row.photoIndexes
-        : Array.isArray(row.photo_indexes)
-          ? row.photo_indexes
-          : [1]
-      const evidence = indexes
-        .map((value) => Number(value) - 1)
-        .filter((index) => Number.isInteger(index) && index >= 0 && index < photos.length)
-        .filter((index, pos, list) => list.indexOf(index) === pos)
-        .map((index) => photos[index])
-      return {
-        title,
-        diagnosis: String(row.diagnosis || row.description || '').trim().slice(0, 500),
-        plan: String(row.plan || row.advice || '').trim().slice(0, 500),
-        evidence,
+  if (!Array.isArray(rows)) return { items: [], guidance: [] }
+  const items = []
+  const guidance = []
+  rows.slice(0, 9).forEach((row) => {
+    if (!row || typeof row !== 'object') return
+    const title = String(row.title || row.name || '').trim().slice(0, 80)
+    const diagnosis = String(row.diagnosis || row.description || '').trim().slice(0, 500)
+    const planBody = cleanPlanBody(row.plan || row.advice)
+    const diagnosisVague = isVagueDiagnosis(diagnosis)
+    const planVague = isVaguePlan(planBody)
+    if (!title) {
+      if (diagnosis || planBody) {
+        guidance.push('有照片发现但无法归入具体项目，请店员手动填写项目名和现象。')
       }
+      return
+    }
+    if (diagnosisVague || planVague) {
+      guidance.push(buildGuidanceText(title, diagnosis, planBody, diagnosisVague, planVague))
+      return
+    }
+    const decision = explicitRecognitionDecision(row) || inferRecognitionDecision(planBody)
+    const indexes = Array.isArray(row.photoIndexes)
+      ? row.photoIndexes
+      : Array.isArray(row.photo_indexes)
+        ? row.photo_indexes
+        : [1]
+    const evidence = indexes
+      .map((value) => Number(value) - 1)
+      .filter((index) => Number.isInteger(index) && index >= 0 && index < photos.length)
+      .filter((index, pos, list) => list.indexOf(index) === pos)
+      .map((index) => photos[index])
+    items.push({
+      title,
+      diagnosis,
+      plan: `${RECOGNITION_DECISION[decision]}：${planBody}`,
+      evidence,
     })
-    .filter(Boolean)
+  })
+  const unclearPhotos = parseUnclearPhotos(parsed, photos)
+  if (unclearPhotos.length) {
+    const labels = unclearPhotos.map((note) => `图 ${note.index}`).join('、')
+    const reasons = unclearPhotos.map((note) => note.reason).filter(Boolean).join('；')
+    guidance.push(
+      `${labels} 未得出明确结论${reasons ? `：${reasons}` : ''}；请补拍对应部位清晰特写，或由店员描述实际现象。`,
+    )
+  }
+  return { items, guidance: [...new Set(guidance.filter(Boolean))] }
 }
 
 async function resolveRecognitionCapability(merchantId) {
@@ -161,10 +282,18 @@ async function recognizeInspection(albumId, body = {}, opts = {}) {
       text: [
         `车主主诉：${ownerRequest || '未填写'}`,
         `车辆：${(view.album && view.album.modelLine) || '未知'}；里程：${(view.order && view.order.mileage) || '未知'}`,
-        currentTitle ? `只识别与「${currentTitle}」属于同一主项目的内容。` : '把不同维修主项目拆成不同项目，同一主项目的多个发现合并。',
+        currentTitle
+          ? `只识别与「${currentTitle}」属于同一主项目的内容。`
+          : '逐图逐一判断，不同图片指向不同部件或不同异常时必须分别建项；同一主项目的多个发现合并。',
         '请逐图观察，只输出能从照片或主诉支持的检测项目；无法判断时不要编造。',
-        '返回 JSON：{"items":[{"title":"项目名","diagnosis":"问题描述","plan":"处理意见","photoIndexes":[1]}]}。',
-        'photoIndexes 使用从 1 开始的图片序号。不要输出价格、配件品牌、配件类型或施工工时。',
+        '每个项目必须同时给出具体问题结论和处理决策，不得输出“检查状态”“根据实际情况判断”“建议定期更换”等泛化表述。',
+        'diagnosis 写具体部件、位置和可见异常，不要写拆卸、检查、对比等操作步骤。',
+        'decision 只能是 repair（需处理）、monitor（暂不处理）、inspect（需补充检测），不得省略。',
+        'repair 的 plan 写具体处理动作；monitor 的 plan 写不处理依据和复查条件。',
+        '图片不足以确认时，不要把检查动作写进 items；改为在 unclearPhotos 中说明该图看不清什么、需要补拍什么。',
+        '无法识别具体部件或问题时返回空 items，不要凑数；每张未得出明确结论的图片都必须列入 unclearPhotos。',
+        '返回 JSON：{"items":[{"title":"项目名","diagnosis":"具体异常","decision":"repair|monitor|inspect","plan":"具体处理或补检动作","photoIndexes":[1]}],"unclearPhotos":[{"index":3,"reason":"画面过暗，无法确认漏油位置"}]}。',
+        'photoIndexes 和 unclearPhotos.index 使用从 1 开始的图片序号。不要输出价格、配件品牌、配件类型或施工工时。',
       ].join('\n'),
     },
   ]
@@ -181,7 +310,7 @@ async function recognizeInspection(albumId, body = {}, opts = {}) {
       messages: [
         {
           role: 'system',
-          content: '你是汽车维修检测记录助手。你只整理检测项目结构，不做定价，不替店员决定配件。',
+          content: '你是汽车维修检测记录助手。你必须区分需处理、暂不处理和需补充检测；证据不足时不猜测，不做定价，不替店员决定配件。',
         },
         { role: 'user', content },
       ],
@@ -190,7 +319,13 @@ async function recognizeInspection(albumId, body = {}, opts = {}) {
       responseFormat: { type: 'json_object' },
       enableThinking: false,
     })
-    return { items: parseRecognitionOutput(result && result.text, photos), generatedAt: new Date().toISOString() }
+    const parsed = parseRecognitionOutput(result && result.text, photos)
+    return {
+      items: parsed.items,
+      guidance: parsed.guidance,
+      ...(parsed.items.length || parsed.guidance.length ? {} : { reason: 'no_clear_conclusion' }),
+      generatedAt: new Date().toISOString(),
+    }
   } catch (error) {
     console.warn('[repair-inspection] vision recognize failed', {
       albumId,

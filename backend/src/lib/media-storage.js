@@ -72,6 +72,24 @@ function resolveClientReadableMediaUrls(urls) {
   return (urls || []).map(resolveClientReadableMediaUrl).filter(Boolean)
 }
 
+/** 嵌套视图读侧统一重签；只处理普通 JSON 对象，保留 Date 等非媒体对象 */
+function resolveClientReadableMediaDeep(value, depth = 0) {
+  if (depth > 24 || value == null) return value
+  if (typeof value === 'string') {
+    if (!/\/media\/files\/uploads\//i.test(value)) return value
+    return resolveClientReadableMediaUrl(value) || value
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => resolveClientReadableMediaDeep(item, depth + 1))
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) return value
+  const out = {}
+  Object.keys(value).forEach((key) => {
+    out[key] = resolveClientReadableMediaDeep(value[key], depth + 1)
+  })
+  return out
+}
+
 function resolveUploadFilePath(year, month, filename) {
   if (!/^\d{4}$/.test(year) || !/^\d{2}$/.test(month)) return null
   if (!/^[a-f0-9]{32}(?:_thumb)?\.(jpe?g|png|webp)$/i.test(filename)) return null
@@ -230,6 +248,7 @@ module.exports = {
   rewriteMediaUrlForCurrentBase,
   resolveClientReadableMediaUrl,
   resolveClientReadableMediaUrls,
+  resolveClientReadableMediaDeep,
   createStoredFilename,
   assertPersistentImageUrl,
   resolveUploadFilePath,

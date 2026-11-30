@@ -31,6 +31,8 @@ Page({
     saving: false,
     uploading: false,
     aiRecognizing: false,
+    aiGuidance: [],
+    failedImages: {},
   },
 
   onLoad(options) {
@@ -78,6 +80,7 @@ Page({
         this.setData({
           d: detail,
           primaryAction: computeIssueAction(detail),
+          failedImages: {},
           form: {
             title: detail.title,
             diagnosis: detail.diagnosis || '',
@@ -94,10 +97,35 @@ Page({
     }
   },
 
+  onImageError(e) {
+    const src = e.currentTarget.dataset.src
+    if (!src) return
+    this.setData({ failedImages: { ...this.data.failedImages, [src]: true } })
+  },
+
+  onPreviewEvidence(e) {
+    const src = e.currentTarget.dataset.src
+    if (!src || this.data.failedImages[src]) return
+    const images =
+      this.data.mode === 'view'
+        ? ((this.data.d && this.data.d.evidence) || []).map((item) => item.url)
+        : this.data.form.evidence || []
+    const urls = images.filter((url) => url && !this.data.failedImages[url])
+    if (!urls.length) return
+    wx.previewImage({ current: src, urls })
+  },
+
   onInput(e) {
     const field = e.currentTarget.dataset.field
     if (!field) return
     this.setData({ [`form.${field}`]: e.detail.value, dirty: true })
+  },
+
+  onClearInput(e) {
+    if (this.data.saving || this.data.uploading || this.data.aiRecognizing) return
+    const field = e.currentTarget.dataset.field
+    if (!['diagnosis', 'plan'].includes(field)) return
+    this.setData({ [`form.${field}`]: '', dirty: true })
   },
 
   async onPickImage() {
@@ -165,8 +193,17 @@ Page({
         currentTitle: this.data.issueId ? this.data.form.title : '',
       })
       const item = (result.items || [])[0]
+      const guidance = Array.isArray(result.guidance) ? result.guidance : []
+      this.setData({ aiGuidance: guidance })
       if (!item) {
-        wx.showToast({ title: result.reason ? reasonText(result.reason) : '未识别出检测项目', icon: 'none' })
+        wx.showToast({
+          title: guidance.length
+            ? '已给出补充检测建议'
+            : result.reason
+              ? reasonText(result.reason)
+              : '未得到明确结论，请补充检测照片或手动填写',
+          icon: 'none',
+        })
         return
       }
       this.setData({
@@ -175,7 +212,10 @@ Page({
         'form.plan': item.plan || '',
         dirty: true,
       })
-      wx.showToast({ title: '已填入，可修改', icon: 'none' })
+      wx.showToast({
+        title: guidance.length ? '已填入，另有补充检测建议' : '已填入，可修改',
+        icon: 'none',
+      })
     } catch (e) {
       wx.showToast({ title: (e && e.message) || '识别失败，请重试', icon: 'none' })
     } finally {

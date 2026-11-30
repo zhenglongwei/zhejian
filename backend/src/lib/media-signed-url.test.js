@@ -16,7 +16,11 @@ const {
   verifyMediaSignature,
   buildMediaSignature,
 } = require('./media-signed-url')
-const { buildPublicMediaUrl, parseObjectKeyFromPublicUrl } = require('./media-storage')
+const {
+  buildPublicMediaUrl,
+  parseObjectKeyFromPublicUrl,
+  resolveClientReadableMediaDeep,
+} = require('./media-storage')
 
 const objectKey = 'uploads/2026/07/abcdef0123456789abcdef0123456789.jpg'
 
@@ -35,5 +39,22 @@ assert.match(signedUrl, /[?&]sig=[a-f0-9]+/)
 
 const parsed = parseObjectKeyFromPublicUrl(signedUrl)
 assert.strictEqual(parsed, objectKey)
+
+const staleUrl = `https://old.example/api/v1/media/files/${objectKey}?exp=1&sig=dead`
+const openedAt = new Date('2026-11-29T13:18:15.000Z')
+const repairedView = resolveClientReadableMediaDeep({
+  openedAt,
+  issues: [{ title: '底盘悬挂系统维修', evidence: [{ url: staleUrl }] }],
+  work: [{ images: [staleUrl] }],
+  initialState: { photos: { exterior: [staleUrl] } },
+})
+const resigned = new URL(repairedView.issues[0].evidence[0].url)
+assert.strictEqual(resigned.pathname, `/api/v1/media/files/${objectKey}`)
+assert.ok(Number(resigned.searchParams.get('exp')) > Math.floor(Date.now() / 1000))
+assert.notStrictEqual(resigned.searchParams.get('sig'), 'dead')
+assert.strictEqual(repairedView.work[0].images[0], repairedView.issues[0].evidence[0].url)
+assert.strictEqual(repairedView.initialState.photos.exterior[0], repairedView.issues[0].evidence[0].url)
+assert.strictEqual(repairedView.openedAt, openedAt)
+assert.strictEqual(repairedView.issues[0].title, '底盘悬挂系统维修')
 
 console.log('media-signed-url.test.js OK')

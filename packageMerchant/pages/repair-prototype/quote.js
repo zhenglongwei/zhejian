@@ -27,10 +27,25 @@ function versionNoOf(quote) {
   return Number(quote.versionNo) || (matched ? Number(matched[1]) : 0)
 }
 
+/** 处理意见是动作句，报价子项名只保留被更换/维修的对象 */
+function lineNameFromIssue(issue) {
+  const advice = String((issue && issue.plan) || '').trim()
+  const source = /补拍|补检|补充检测/.test(advice)
+    ? (issue && issue.title) || ''
+    : advice || (issue && issue.title) || ''
+  const cleaned = String(source)
+    .replace(/^建议\s*/, '')
+    .replace(/^(?:需处理|需要处理|暂不处理|无需处理|需补充检测|需补检)\s*[:：]?\s*/, '')
+    .replace(/^(?:更换|维修|修复|拆装|拆卸|清洗|调整|紧固|加注|补充|处理|校正|打磨)/, '')
+    .replace(/[。；;，,\s]+$/, '')
+    .trim()
+  return cleaned || String(source).trim()
+}
+
 function emptyLine(issue, useIssue) {
   const advice = (issue && issue.plan) || ''
-  const name = useIssue ? advice || issue.title || '' : ''
-  const isPart = /更换|配件/.test(name)
+  const name = useIssue ? lineNameFromIssue(issue) : ''
+  const isPart = /更换|配件/.test(advice || name)
   return {
     id: '',
     originLineId: '',
@@ -108,6 +123,7 @@ Page({
 
   onLoad(options) {
     const opts = options || {}
+    wx.setNavigationBarTitle({ title: '报价' })
     this.setData({
       albumId: opts.albumId || '',
       prefillIssueId: opts.issueId || '',
@@ -140,6 +156,8 @@ Page({
         ? (current.lines || []).map((line) => toFormLine(line, copying))
         : [emptyLine(issue, true)]
       const stage = copying ? nextStage(current) : (current && current.stage) || 'prequote'
+      const code = copying || !current ? `V${nextVersion}` : current.code
+      const stageLabel = QUOTE_STAGE_LABEL[stage]
       return {
         id: issue.id,
         issueId: issue.id,
@@ -154,10 +172,11 @@ Page({
         totalText: money(totalOf(lines)),
         versionNo: copying || !current ? nextVersion : versionNoOf(current),
         nextVersionNo: nextVersion,
-        code: copying || !current ? `V${nextVersion}` : current.code,
+        code,
+        metaLine: editing ? code : `${code} · ${stageLabel}`,
         versionCount: chain.length,
         stage,
-        stageLabel: QUOTE_STAGE_LABEL[stage],
+        stageLabel,
         statusLabel: status.label,
         statusTone: status.tone,
         canCancel: mode === 'draft',
@@ -244,6 +263,7 @@ Page({
         totalText: money(totalOf(lines)),
         versionNo,
         code: `V${versionNo}`,
+        metaLine: `V${versionNo}`,
         stage,
         stageLabel: QUOTE_STAGE_LABEL[stage],
         statusLabel: '草稿',

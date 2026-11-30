@@ -15,6 +15,7 @@ const REASON_TEXT = {
   need_plan: '当前套餐不含 AI 能力',
   model_failed: '模型暂时不可用',
   no_result: '暂无可执行建议',
+  no_clear_conclusion: '未得到明确结论，请补充检测照片或手动填写',
   unavailable: 'AI 暂不可用',
 }
 
