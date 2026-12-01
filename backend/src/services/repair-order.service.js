@@ -222,9 +222,12 @@ async function getRepairView(albumId, opts = {}) {
     latestQuoteIdByIssue[q.issueId || ''] = q.id
   })
   // 同一分组只以最新车主可见版本参与当前业务视图，历史报价仍完整保留在 quotes 中。
-  const currentLines = allLines.filter(
-    (l) => latestQuoteIdByIssue[l.issueId || ''] === l.quoteId,
-  )
+  // 整单报价的 quote.issueId 为空，但报价行会回退携带来源检测项，必须按所属报价分组。
+  const currentLines = allLines.filter((l) => {
+    const quote = quoteByLineId[l.quoteId]
+    const groupKey = quote ? quote.issueId || '' : l.issueId || ''
+    return latestQuoteIdByIssue[groupKey] === l.quoteId
+  })
 
   // 确认前选择不影响真实状态：已发出金额全部待确认；确认后仅 agree 计入批准。
   const approved = currentLines
