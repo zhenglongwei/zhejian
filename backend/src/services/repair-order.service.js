@@ -680,6 +680,8 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
   delivery.deliveredAt = deliveryState.deliveredAt || ''
   delivery.acceptance = stateObject(deliveryState.acceptance)
   delivery.warrantyCard = stateObject(deliveryState.warranty)
+  delivery.ownerSignature = deliveryState.ownerSignature || ''
+  delivery.ownerSignedAt = deliveryState.ownerSignedAt || ''
   delivery.oldPartsDelivered = !!deliveryState.oldPartsDelivered
   delivery.unperformedSigned = !!deliveryState.unperformedSigned
   delivery.followUp = stateObject(deliveryState.followUp)
