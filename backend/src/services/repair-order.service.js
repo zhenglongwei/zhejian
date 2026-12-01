@@ -700,6 +700,9 @@ function protectLegacyInitialState(currentState, incomingState) {
     next.intakeSavedAt = current.intakeSavedAt
   }
   if (stateObject(current.interview).completedAt) next.interview = current.interview
+  if (stateObject(current.diagnosisAuthorization).status) {
+    next.diagnosisAuthorization = current.diagnosisAuthorization
+  }
   return next
 }
 

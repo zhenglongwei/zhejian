@@ -4,6 +4,7 @@ const {
   buildAuthorizationRecord,
   normalizeInspectionItems,
   assertDismantleAllowed,
+  protectLegacyInitialState,
 } = require('./repair-order.service')
 
 const NOW = '2026-12-02T02:00:00.000Z'
@@ -105,6 +106,17 @@ test('inspection rejects missing title, temporary photo and oversize lists', () 
     () => normalizeInspectionItems([{ title: '项', measured: [{ label: '值', value: '' }] }]),
     /实测值/,
   )
+})
+
+test('legacy whole-state update cannot wipe the authorization record', () => {
+  const current = {
+    interview: { completedAt: NOW, route: 'diagnosis' },
+    diagnosisAuthorization: { status: 'authorized', feeAmount: 120, authorizedAt: NOW },
+  }
+  const next = protectLegacyInitialState(current, {})
+  assert.equal(next.interview.route, 'diagnosis')
+  assert.equal(next.diagnosisAuthorization.status, 'authorized')
+  assert.equal(next.diagnosisAuthorization.feeAmount, 120)
 })
 
 test('dismantle gate blocks diagnosis before authorization and passes once authorized', () => {
