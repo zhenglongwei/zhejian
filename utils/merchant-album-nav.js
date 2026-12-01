@@ -1,4 +1,4 @@
-const MERCHANT_ALBUM_FLOW_PAGE = '/packageMerchant/pages/repair-prototype/overview'
+const MERCHANT_ALBUM_FLOW_PAGE = '/packageMerchant/pages/repair-flow/index'
 const MERCHANT_ALBUM_INVITE_PAGE = '/packageMerchant/pages/album/invite/index'
 
 function resolveAlbumHasOwner(album = {}) {

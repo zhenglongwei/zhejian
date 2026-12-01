@@ -34,7 +34,7 @@
   width: 40rpx;
   height: 40rpx;
   border-radius: var(--radius-full);
-  background-color: rgba(0, 0, 0, 0.45);
+  background-color: var(--color-overlay);
   padding: 10rpx;
   box-sizing: border-box;
 }

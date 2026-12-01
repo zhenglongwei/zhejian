@@ -61,7 +61,7 @@
 .merchant-review-detail__divider {
   height: 2rpx;
   margin: var(--space-md) 0 var(--space-xs);
-  background: #eef1f6;
+  background: var(--color-border-soft);
 }
 
 .merchant-review-detail__rate {

@@ -225,7 +225,7 @@ Page({
     const albumId = this.data.albumId
     if (!albumId) return
     wx.redirectTo({
-      url: `/packageMerchant/pages/repair-prototype/overview?albumId=${albumId}`,
+      url: `/packageMerchant/pages/repair-flow/index?albumId=${albumId}`,
     })
   },
 

@@ -110,7 +110,7 @@ Page({
   openCard(card) {
     const albumId = encodeURIComponent(card.albumId)
     wx.navigateTo({
-      url: `/packageMerchant/pages/repair-prototype/overview?albumId=${albumId}`,
+      url: `/packageMerchant/pages/repair-flow/index?albumId=${albumId}`,
     })
   },
 

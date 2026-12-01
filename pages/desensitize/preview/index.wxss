@@ -12,7 +12,7 @@
   padding: var(--space-3);
   border-radius: var(--radius-md);
   background: var(--color-bg-subtle);
-  color: var(--color-warning, #b45309);
+  color: var(--color-warning);
   line-height: 1.5;
 }
 
@@ -20,7 +20,7 @@
   margin-bottom: var(--space-md);
   padding: var(--space-md);
   border-radius: var(--radius-md);
-  background: var(--color-bg-elevated, #fff);
+  background: var(--color-bg-elevated);
   border: 1rpx solid var(--color-border);
 }
 

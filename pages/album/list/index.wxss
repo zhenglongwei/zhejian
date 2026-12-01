@@ -14,7 +14,7 @@ page {
   padding: 12rpx 28rpx;
   border-radius: var(--radius-full);
   background: transparent;
-  color: #626e80;
+  color: var(--color-text-secondary);
   font-size: var(--font-body);
   font-weight: var(--font-weight-medium);
   line-height: 1.5;
@@ -23,9 +23,9 @@ page {
 }
 
 .album-list__chip.is-on {
-  background: #0c3f83;
-  border-color: #0c3f83;
-  color: #ffffff;
+  background: var(--color-brand-deep);
+  border-color: var(--color-brand-deep);
+  color: var(--color-text-inverse);
   font-weight: var(--font-weight-semibold);
 }
 

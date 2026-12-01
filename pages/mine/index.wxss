@@ -11,7 +11,7 @@
   box-sizing: border-box;
   margin: calc(-1 * var(--space-sm)) calc(-1 * var(--page-padding-x)) 0;
   padding: 24rpx calc(var(--page-padding-x) + 8rpx) 132rpx;
-  background: linear-gradient(163deg, #0c3f83 0%, #12579f 58%, #0e4a90 100%);
+  background: var(--gradient-brand-hero);
 }
 
 .mine__hero-ring {
@@ -20,7 +20,7 @@
   right: -140rpx;
   width: 500rpx;
   height: 500rpx;
-  border: 56rpx solid rgba(255, 255, 255, 0.05);
+  border: 56rpx solid var(--color-on-primary-faint);
   border-radius: 50%;
 }
 
@@ -28,7 +28,7 @@
   position: relative;
   display: block;
   margin-top: 24rpx;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--color-on-primary-muted);
   font-size: var(--font-h3);
   line-height: 1.5;
 }
@@ -62,7 +62,7 @@
 }
 
 .mine__odo-unit {
-  color: rgba(255, 255, 255, 0.7);
+  color: var(--color-on-primary-muted);
   font-size: var(--font-body);
   line-height: 1.4;
 }
@@ -111,7 +111,7 @@
   padding: 0 42rpx;
   border-radius: 36rpx;
   background: var(--color-bg-card);
-  box-shadow: 0 4rpx 20rpx rgba(20, 27, 45, 0.06);
+  box-shadow: var(--shadow-card);
 }
 
 .mine__link {

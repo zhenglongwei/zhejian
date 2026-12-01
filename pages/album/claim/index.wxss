@@ -58,7 +58,7 @@
 .album-claim__modal-mask {
   position: absolute;
   inset: 0;
-  background: var(--color-overlay, rgba(0, 0, 0, 0.45));
+  background: var(--color-overlay);
 }
 
 .album-claim__modal-panel {
@@ -67,7 +67,7 @@
   max-height: 78vh;
   padding: var(--space-lg) var(--space-md) var(--space-md);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--color-bg-elevated, #fff);
+  background: var(--color-bg-elevated);
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);

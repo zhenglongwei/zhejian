@@ -23,6 +23,12 @@ page {
   /* 选中/悬停浅底、描边型次按钮 */
   --color-primary-soft: #f5f8ff;
   --color-primary-border: #c9daff;
+  /* 消费者端品牌深蓝头图（我的、相册列表筛选） */
+  --color-brand-deep: #0c3f83;
+  --gradient-brand-hero: linear-gradient(163deg, #0c3f83 0%, #12579f 58%, #0e4a90 100%);
+  --gradient-card-hero: linear-gradient(180deg, #ffffff 0%, #f4f8fe 100%);
+  --color-on-primary-muted: rgba(255, 255, 255, 0.75);
+  --color-on-primary-faint: rgba(255, 255, 255, 0.05);
   /* 头图渐变：主色 / 成功（交车、竣工）/ 危险（复原、异常） */
   --color-grad-primary-start: #2f6bff;
   --color-grad-primary-end: #5b8bff;
@@ -51,6 +57,8 @@ page {
 
   --color-bg-page: #eef2f8;
   --color-bg-card: #ffffff;
+  --color-bg-elevated: #ffffff;
+  --color-overlay: rgba(0, 0, 0, 0.45);
   --color-bg-muted: #f7f9fd;
   --color-bg-active: #f8faff;
   --color-bg-disabled: #eef2f8;

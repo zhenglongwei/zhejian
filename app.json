@@ -103,13 +103,7 @@
         "pages/repair-flow/feasibility/index",
         "pages/repair-flow/work/index",
         "pages/repair-flow/final/index",
-        "pages/repair-flow/delivery/index",
-        "pages/repair-prototype/overview",
-        "pages/repair-prototype/issue",
-        "pages/repair-prototype/quote",
-        "pages/repair-prototype/work",
-        "pages/repair-prototype/owner-progress",
-        "pages/repair-prototype/delivery"
+        "pages/repair-flow/delivery/index"
       ]
     }
   ],
