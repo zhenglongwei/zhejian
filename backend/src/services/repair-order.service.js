@@ -107,9 +107,13 @@ function normalizeBusinessType(value) {
 }
 
 /** 鉴权 + 取维修单（不存在则自动创建） */
-async function loadRepairContext(albumId, { storeId = '', merchantId = '' } = {}) {
+async function loadRepairContext(
+  albumId,
+  { storeId = '', merchantId = '', skipMerchantAccess = false } = {},
+) {
   const album = await loadAlbum(albumId)
-  assertMerchantAlbum(album, storeId, merchantId)
+  // 车主确认报价等内部调用已单独校验车主身份，不再走商家档案鉴权
+  if (!skipMerchantAccess) assertMerchantAlbum(album, storeId, merchantId)
   const order = await ensureOrder(albumId, {
     storeId: album.storeId || storeId,
     storeName: album.storeName || '',
@@ -2138,6 +2142,7 @@ async function confirmOwnerQuote(albumId, input = {}, opts = {}) {
   }
   await confirmQuote(albumId, quote.id, {
     ...opts,
+    skipMerchantAccess: true,
     channel: 'owner',
     channelNote: '车主远程确认',
     entrustConfirmed: true,
