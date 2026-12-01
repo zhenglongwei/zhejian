@@ -212,6 +212,18 @@ async function confirmRepairQuote(albumId, payload = {}) {
   )
 }
 
+async function fetchRepairProgress(albumId) {
+  if (ENV.mode === 'mock') return null
+  return get(`/user/service-albums/${encodeURIComponent(albumId)}/repair-progress`)
+}
+
+async function signRepairDelivery(albumId, payload = {}) {
+  return post(
+    `/user/service-albums/${encodeURIComponent(albumId)}/repair-delivery-sign`,
+    payload,
+  )
+}
+
 module.exports = {
   fetchUserServiceAlbums,
   fetchServiceAlbum,
@@ -235,4 +247,6 @@ module.exports = {
   confirmRepairAuthorization,
   fetchRepairQuote,
   confirmRepairQuote,
+  fetchRepairProgress,
+  signRepairDelivery,
 }

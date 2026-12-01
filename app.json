@@ -26,6 +26,7 @@
     "pages/album/authorize/index",
     "pages/album/diagnosis-authorize/index",
     "pages/album/quote-confirm/index",
+    "pages/album/repair-progress/index",
     "pages/album/feedback/index",
     "pages/album/feedback/result/index",
     "pages/album/engage/index",

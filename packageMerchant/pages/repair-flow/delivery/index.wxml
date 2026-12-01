@@ -185,7 +185,12 @@
           <text class="repair-flow__form-title">车主签字</text>
           <button wx:if="{{signatureDirty}}" class="repair-flow__signature-clear" bindtap="onClearSignature">清除</button>
         </view>
+        <block wx:if="{{signatureUrl}}">
+          <image class="repair-flow__signature-image" src="{{signatureUrl}}" mode="aspectFit" />
+          <view class="repair-flow__hint">车主已在手机端签字</view>
+        </block>
         <canvas
+          wx:else
           id="delivery-signature"
           type="2d"
           class="repair-flow__signature-canvas"

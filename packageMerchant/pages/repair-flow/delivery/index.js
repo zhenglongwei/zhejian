@@ -78,6 +78,7 @@ Page({
       const unperformed = restoreBranch
         ? (view.restoration || {}).unperformed || []
         : (settlement && settlement.unperformed) || []
+      const signatureUrl = imageUrl(delivery.ownerSignature)
       this.setData({
         loading: false,
         plate: (view.album && view.album.plate) || '',
@@ -92,7 +93,7 @@ Page({
         deliveredAt: delivery.deliveredAt || view.order.deliveredAt || '',
         delivery,
         unperformed,
-        signatureUrl: imageUrl(delivery.ownerSignature),
+        signatureUrl,
         warranty: delivery.warrantyCard && delivery.warrantyCard.km
           ? {
               km: String(delivery.warrantyCard.km),
@@ -101,7 +102,7 @@ Page({
           : this.data.warranty,
         followUpResult: (delivery.followUp && delivery.followUp.result) || '',
       })
-      if (!delivered) this.setupSignature()
+      if (!delivered && !signatureUrl) this.setupSignature()
     } catch (error) {
       this.setData({ loading: false, error: (error && error.message) || '加载失败' })
     } finally {
@@ -270,16 +271,19 @@ Page({
       wx.showToast({ title: '请确认未施工清单已签字', icon: 'none' })
       return
     }
-    if (!this.data.signatureDirty) {
+    if (!this.data.signatureUrl && !this.data.signatureDirty) {
       wx.showToast({ title: '请完成车主签字', icon: 'none' })
       return
     }
     this.setData({ saving: true, uploadingSignature: true })
     try {
-      const signaturePath = await this.exportSignature()
-      const uploaded = await uploadImagesBatch([signaturePath], { skipCompress: true })
-      const signature = uploaded && uploaded[0] && uploaded[0].url
-      if (!signature) throw new Error('签名上传失败')
+      let signature = ''
+      if (!this.data.signatureUrl) {
+        const signaturePath = await this.exportSignature()
+        const uploaded = await uploadImagesBatch([signaturePath], { skipCompress: true })
+        signature = uploaded && uploaded[0] && uploaded[0].url
+        if (!signature) throw new Error('签名上传失败')
+      }
       await api.saveRepairDelivery(this.data.albumId, {
         acceptance: { ...acceptance },
         oldPartsDelivered: true,
@@ -288,7 +292,7 @@ Page({
           km: Number(this.data.warranty.km),
           days: Number(this.data.warranty.days),
         },
-        ownerSignature: signature,
+        ownerSignature: signature || undefined,
       })
       this.signaturePad = null
       await this.load()

@@ -93,6 +93,32 @@ router.post(
   },
 )
 
+router.get(
+  '/service-albums/:albumId/repair-progress',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.getOwnerRepairView(req.params.albumId, req.auth.userId)
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair-delivery-sign',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.signOwnerDelivery(req.params.albumId, req.auth.userId, req.body || {})
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.get('/service-albums', requireAuth(['user']), async (req, res, next) => {
   try {
     const list = await listUserServiceAlbums(req.auth.userId, req.query)

@@ -2536,9 +2536,161 @@ async function ownerVisibleQuoteOf(orderId) {
   })
 }
 
-/** 车主端读取当前待确认/已确认的正式报价（整单一张）。 */
-async function getOwnerQuote(albumId, userId) {
+async function getOwnerRepairView(albumId, userId) {
   const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, userId)
+  const view = await getRepairView(albumId, { skipMerchantAccess: true })
+  const state = stateObject(view.order.initialState)
+  const auth = authorizationOfState(state)
+  const route = (state.interview || {}).route || auth.route || ''
+  const works = ensureArray(view.work).filter((work) => !work.isVirtual)
+  const doneWorks = works.filter((work) => work.status === REPAIR_WORK_STATUS.DONE)
+  const delivery = view.delivery || {}
+  const settlement = view.settlement || {}
+  const restoreBranch = (view.feasibility || {}).decision === REPAIR_FEASIBILITY_DECISION.RESTORE
+  const delivered = view.order.status === REPAIR_ORDER_STATUS.DELIVERED || !!view.order.deliveredAt
+  const pendingQuote = await ownerVisibleQuoteOf(view.order.id)
+  const quotePending =
+    pendingQuote &&
+    pendingQuote.status === REPAIR_QUOTE_STATUS.ISSUED &&
+    pendingQuote.kind !== REPAIR_QUOTE_KIND.AUTHORIZATION
+  const progress = [
+    { key: 'intake', label: '接车', done: !!stateObject(state.intake).completedAt },
+    {
+      key: 'diagnosis',
+      label: '诊断授权',
+      done: route !== REPAIR_INTERVIEW_ROUTE.DIAGNOSIS || auth.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED,
+    },
+    {
+      key: 'quote',
+      label: '报价确认',
+      done: ensureArray(view.quotes).some(
+        (quote) => quote.kind === REPAIR_QUOTE_KIND.FORMAL && quote.status === 'confirmed',
+      ),
+    },
+    {
+      key: 'work',
+      label: restoreBranch ? '复原' : '施工',
+      done: restoreBranch
+        ? !!view.restoration.completedAt
+        : !!works.length && doneWorks.length === works.length,
+    },
+    {
+      key: 'completion',
+      label: '竣工检验',
+      done: restoreBranch ? !!view.restoration.completedAt : !!view.certificate,
+    },
+    {
+      key: 'settlement',
+      label: '结算',
+      done: restoreBranch ? !!view.restoration.completedAt : !!settlement.paidAt,
+    },
+    { key: 'delivery', label: '交车', done: delivered },
+  ]
+  return {
+    status: 'ok',
+    album: {
+      albumId,
+      plate: (view.album && view.album.plate) || '',
+      modelLine: (view.album && view.album.modelLine) || '',
+      storeName: (view.album && view.album.storeName) || '',
+      owner: (view.album && view.album.owner) || '',
+    },
+    order: {
+      status: view.order.status,
+      deliveredAt: view.order.deliveredAt,
+    },
+    progress,
+    quotePending: quotePending
+      ? {
+          code: pendingQuote.code,
+          kind: pendingQuote.kind,
+          kindLabel: pendingQuote.kind === REPAIR_QUOTE_KIND.ADDON ? '增项报价' : '维修报价',
+        }
+      : null,
+    work: {
+      total: works.length,
+      done: doneWorks.length,
+      items: doneWorks.map((work) => ({
+        name: work.name,
+        amountText: work.amountText || money(work.amount),
+        partType: work.partType || '',
+      })),
+    },
+    certificate: view.certificate
+      ? {
+          no: view.certificate.no,
+          issuedAt: view.certificate.issuedAt,
+          issuedBy: view.certificate.issuedBy,
+          items: ensureArray(view.certificate.items),
+          roadTest: stateObject(view.certificate.roadTest),
+          roadTestDistance: view.certificate.roadTestDistance || 0,
+        }
+      : null,
+    settlement: {
+      amounts: settlement.amounts || {},
+      completedLines: ensureArray(settlement.completedLines),
+      unperformed: ensureArray(settlement.unperformed),
+      paidAt: settlement.paidAt || '',
+      invoiceNo: settlement.invoiceNo || '',
+      restoreBranch,
+    },
+    delivery: {
+      delivered,
+      signedAt: delivery.signedAt || '',
+      deliveredAt: delivery.deliveredAt || view.order.deliveredAt || '',
+      warrantyCard: stateObject(delivery.warrantyCard),
+      followUp: stateObject(delivery.followUp),
+      ownerSignedAt: delivery.ownerSignedAt || '',
+      ownerSignature: delivery.ownerSignature || '',
+      acceptance: stateObject(delivery.acceptance),
+    },
+  }
+}
+
+async function signOwnerDelivery(albumId, userId, input = {}, opts = {}) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, userId)
+  const view = await getRepairView(albumId, { skipMerchantAccess: true })
+  if (view.order.status === REPAIR_ORDER_STATUS.DELIVERED || view.order.deliveredAt) {
+    fail('已完成交车', 409)
+  }
+  const restoreBranch = (view.feasibility || {}).decision === REPAIR_FEASIBILITY_DECISION.RESTORE
+  if (restoreBranch) {
+    if (!view.restoration.completedAt) fail('复原完成后才能签字验收', 409)
+  } else {
+    if (!view.certificate) fail('门店尚未签发竣工出厂合格证', 409)
+    if (!view.settlement.paidAt) fail('门店尚未确认收款', 409)
+  }
+  const signature = String(input.signature || '').trim()
+  if (!signature) fail('请完成签字', 400)
+  if (signature.length > 500) fail('签字地址过长', 400)
+  const now = completionTime(opts)
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.repairOrder.findUnique({ where: { id: view.order.id } })
+    const state = stateObject(row && row.initialStateJson)
+    const delivery = stateObject(state.delivery)
+    const nextDelivery = { ...delivery, ownerSignature: signature, ownerSignedAt: now }
+    const updated = await tx.repairOrder.updateMany({
+      where: { id: view.order.id, updatedAt: row.updatedAt },
+      data: {
+        initialStateJson: stripMediaAccessQueryDeep({ ...state, delivery: nextDelivery }),
+      },
+    })
+    if (!updated.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: view.order.id,
+      albumId,
+      kind: 'delivery-sign',
+      title: '车主签字验收',
+      ...actorOf({ actorRole: 'owner', actorName: '车主', ...opts }),
+    })
+    return { ownerSignedAt: now, ownerSignature: signature }
+  })
+}
+
+/** 车主端读取当前待确认/已确认的正式报价（整单一张）。 */
+async function getOwnerQuote(albumId, userId) {  const album = await loadAlbum(albumId)
   await assertAlbumOwner(album, userId)
   const order = await prisma.repairOrder.findUnique({ where: { albumId } })
   if (!order) fail('维修单还没有建立', 404)
@@ -3258,13 +3410,16 @@ async function saveDelivery(albumId, input = {}, opts = {}) {
   if (!Number.isInteger(warrantyDays) || warrantyDays < 10 || warrantyDays > 3650) {
     fail('质保天数需在 10–3,650 天之间')
   }
-  const ownerSignature = String(input.ownerSignature || '').trim()
-  if (!ownerSignature) fail('请完成车主签字', 400)
+  const ownerSignatureInput = String(input.ownerSignature || '').trim()
   const now = completionTime(opts)
   return prisma.$transaction(async (tx) => {
     const row = await tx.repairOrder.findUnique({ where: { id: order.id } })
     const state = stateObject(row && row.initialStateJson)
-    if (stateObject(state.delivery).deliveredAt) fail('已完成交车', 409)
+    const existingDelivery = stateObject(state.delivery)
+    if (existingDelivery.deliveredAt) fail('已完成交车', 409)
+    const ownerSignature =
+      ownerSignatureInput || String(existingDelivery.ownerSignature || '').trim()
+    if (!ownerSignature) fail('请完成车主签字', 400)
     const nextDelivery = {
       acceptance: {
         exterior: true,
@@ -3276,6 +3431,7 @@ async function saveDelivery(albumId, input = {}, opts = {}) {
       unperformedSigned: input.unperformedSigned === true,
       warranty: { km: warrantyKm, days: warrantyDays },
       ownerSignature,
+      ownerSignedAt: existingDelivery.ownerSignedAt || now,
       signedAt: now,
       deliveredAt: now,
       followUp: {
@@ -3508,6 +3664,8 @@ module.exports = {
   getOwnerAuthorization,
   decideAuthorization,
   getOwnerQuote,
+  getOwnerRepairView,
+  signOwnerDelivery,
   confirmOwnerQuote,
   normalizeProcessingFee,
   saveInspection,

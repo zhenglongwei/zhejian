@@ -299,6 +299,18 @@
     <text class="album-detail__repair-auth-action">去确认</text>
   </view>
 
+  <view
+    wx:if="{{repairProgress}}"
+    class="album-detail__repair-auth"
+    bindtap="onGoRepairProgress"
+  >
+    <view class="album-detail__repair-auth-text">
+      <text class="album-detail__repair-auth-title">维修进度与报告</text>
+      <text class="album-detail__repair-auth-meta">{{repairProgress.quotePending ? repairProgress.quotePending.kindLabel + '待确认' : repairProgress.delivery.delivered ? '已交车' : '查看施工、检验与结算'}}</text>
+    </view>
+    <text class="album-detail__repair-auth-action">查看</text>
+  </view>
+
   <ui-bottom-sheet
     visible="{{withdrawSheetVisible}}"
     title="撤回授权"
