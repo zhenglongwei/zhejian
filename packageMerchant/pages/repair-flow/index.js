@@ -161,6 +161,23 @@ function inspectionLockedOf(view) {
   ) || (view.work || []).some((work) => !work.isVirtual)
 }
 
+function quoteSummaryOf(view) {
+  const formal = (view.quotes || []).filter(
+    (quote) => quote.kind === 'formal' && quote.status !== 'cancelled',
+  )
+  const quote = formal.length ? formal[formal.length - 1] : null
+  if (!quote) return null
+  return {
+    id: quote.id,
+    code: quote.code,
+    status: quote.status,
+    displayLabel: quote.displayLabel || '待报价',
+    totalText: quote.totalText || '',
+    lineCount: (quote.lines || []).length,
+    entrustConfirmed: !!quote.entrustConfirmed,
+  }
+}
+
 function authorizationLockedOf(view) {
   const auth = (((view.order || {}).initialState || {}).diagnosisAuthorization) || {}
   if (auth.status === 'authorized') return true
@@ -227,6 +244,7 @@ Page({
     authorizationDirty: false,
     savingAuthorization: false,
     authEditable: true,
+    quoteSummary: null,
     inspectionForm: { items: [] },
     inspectionEditing: true,
     inspectionDirty: false,
@@ -275,6 +293,7 @@ Page({
         interviewLocked: interviewLockedOf(view),
         authorizationLocked: authorizationLockedOf(view),
         inspectionLocked: inspectionLockedOf(view),
+        quoteSummary: quoteSummaryOf(view),
       }
       if (!this.data.savingAuthorization && !this.data.authorizationDirty) {
         patch.authorizationForm = normalizeAuthorizationForm(view)
@@ -418,6 +437,13 @@ Page({
 
   onNode(event) {
     this.activateNode(event.currentTarget.dataset.key)
+  },
+
+  onGoQuote() {
+    if (!this.data.albumId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/quote/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
   },
 
   onCurrentNode() {

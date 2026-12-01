@@ -64,6 +64,35 @@ router.post(
   },
 )
 
+router.get(
+  '/service-albums/:albumId/repair-quote',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.getOwnerQuote(req.params.albumId, req.auth.userId)
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair-quote/confirm',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.confirmOwnerQuote(req.params.albumId, req.body || {}, {
+        userId: req.auth.userId,
+        actorName: '车主',
+      })
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.get('/service-albums', requireAuth(['user']), async (req, res, next) => {
   try {
     const list = await listUserServiceAlbums(req.auth.userId, req.query)

@@ -33,6 +33,8 @@ const {
   REPAIR_QUOTE_LINE_TYPE,
   QUOTE_LINE_TYPE_LABEL,
   REPAIR_LINE_DECISION,
+  REPAIR_QUOTE_PART_TYPE_OPTIONS,
+  REPAIR_ENTRUST_COPY,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,
@@ -381,6 +383,10 @@ async function getRepairView(albumId, opts = {}) {
       confirmedAt: q.confirmedAt,
       confirmedBy: q.confirmedBy,
       channelNote: q.channelNote,
+      processingFee: Number(q.processingFee) || 0,
+      processingFeeText: money(q.processingFee),
+      entrustConfirmed: !!q.entrustConfirmed,
+      entrustConfirmedAt: q.entrustConfirmedAt,
       scopeText: q.scopeText,
       boundaryText: q.boundaryText,
       discovery: q.discovery,
@@ -403,6 +409,7 @@ async function getRepairView(albumId, opts = {}) {
         amountText: money(l.amount),
         plan: l.plan || '',
         partBrand: l.partBrand || '',
+        partType: l.partType || '',
         partFee: Number(l.partFee) || 0,
         partFeeText: money(l.partFee),
         laborFee: Number(l.laborFee) || 0,
@@ -1313,6 +1320,16 @@ function normalizeQuoteLineType(value, fallback = REPAIR_QUOTE_LINE_TYPE.REPAIR)
   return QUOTE_LINE_TYPE_LABEL[type] ? type : fallback
 }
 
+/** 报价单级加工费：非负整数，上限 1 亿元。 */
+function normalizeProcessingFee(value, fallback = 0) {
+  if (value === undefined || value === null || value === '') return fallback
+  const amount = Number(value)
+  if (!Number.isFinite(amount) || amount < 0 || amount > 100000000) {
+    fail('加工费超出范围', 400)
+  }
+  return Math.round(amount)
+}
+
 /** 至少同意一项真实维修，拆检费才转为维修抵扣；只同意拆检费不算维修。 */
 function shouldWaiveDismantleFee(lines) {
   return ensureArray(lines).some(
@@ -1423,17 +1440,23 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
   const lineType = isDismantleFee
     ? REPAIR_QUOTE_LINE_TYPE.FEE
     : normalizeQuoteLineType(line.lineType, defaultLineType)
+  const sourceIssueId = String(line.sourceIssueId || '').trim()
+  const partType = REPAIR_QUOTE_PART_TYPE_OPTIONS.includes(String(line.partType || '').trim())
+    ? String(line.partType).trim()
+    : ''
   return {
     id: genId('rl'),
     orderId,
     albumId,
-    issueId: issueId || null,
-    sourceIssueId: String(line.sourceIssueId || '').trim(),
+    // 整单报价（issueId 为空）时，行归属回退到来源检测项，保证确认后施工项仍带问题归属
+    issueId: issueId || sourceIssueId || null,
+    sourceIssueId,
     name: String(line.name || '').trim() || '未命名项目',
     note: line.note || '',
     amount: isFree ? 0 : pricedByPlan && hasSplitFees ? laborFee + partFee : Number(line.amount) || 0,
     plan,
     partBrand: String(line.partBrand || '').trim(),
+    partType,
     partFee,
     laborFee,
     lineType,
@@ -1497,6 +1520,7 @@ async function createQuote(albumId, input, opts = {}) {
         baseVersionId,
         kind,
         status: REPAIR_QUOTE_STATUS.DRAFT,
+        processingFee: normalizeProcessingFee(input.processingFee),
         scopeText: input.scopeText || '',
         boundaryText: input.boundaryText || '',
         discovery: input.discovery || '',
@@ -1565,6 +1589,9 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
     if (patch[k] !== undefined) data[k] = patch[k]
   }
   if (patch.stage !== undefined) data.stage = normalizeQuoteStage(patch.stage, quote.stage)
+  if (patch.processingFee !== undefined) {
+    data.processingFee = normalizeProcessingFee(patch.processingFee, quote.processingFee || 0)
+  }
   // 行整体替换（草稿态）
   if (Array.isArray(patch.lines)) {
     await assertQuoteSourceIssues(order.id, patch.lines)
@@ -1807,6 +1834,9 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
   await assertQuoteCurrent(prisma, order.id, quote)
   if (![REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(quote.status))
     fail('仅当前已发出报价可确认', 400)
+  if (opts.channel === 'owner' && opts.entrustConfirmed !== true) {
+    fail('请先勾选维修委托书', 400)
+  }
 
   const decisionMap = decisionsToMap(opts.decisions)
   const now = nowDate()
@@ -1841,6 +1871,10 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
     if (!alreadyConfirmed) {
       quoteUpdate.confirmedAt = now
       quoteUpdate.confirmedBy = decidedBy
+    }
+    if (opts.entrustConfirmed) {
+      quoteUpdate.entrustConfirmed = true
+      if (!quote.entrustConfirmed) quoteUpdate.entrustConfirmedAt = now
     }
     const refreshed = await tx.repairQuote.update({
       where: { id: quote.id },
@@ -1960,6 +1994,161 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
     })
     return refreshed
   })
+}
+
+/* ----------------------------- 车主：报价确认 ----------------------------- */
+
+function quoteTotalsOf(quote, authorization) {
+  const subtotal = ensureArray(quote.lines).reduce(
+    (sum, line) => sum + (line.isFree ? 0 : Number(line.amount) || 0),
+    0,
+  )
+  const processingFee = Number(quote.processingFee) || 0
+  const diagnosisFee =
+    authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED
+      ? Number(authorization.feeAmount) || 0
+      : 0
+  const diagnosisDeduct =
+    authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED &&
+    authorization.feeState !== REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE
+      ? diagnosisFee
+      : 0
+  return {
+    subtotal,
+    processingFee,
+    diagnosisFee,
+    diagnosisDeduct,
+    total: subtotal + processingFee - diagnosisDeduct,
+  }
+}
+
+/** 车主端读取当前待确认/已确认的正式报价（整单一张）。 */
+async function getOwnerQuote(albumId, userId) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, userId)
+  const order = await prisma.repairOrder.findUnique({ where: { albumId } })
+  if (!order) fail('维修单还没有建立', 404)
+  const quote = await prisma.repairQuote.findFirst({
+    where: {
+      orderId: order.id,
+      kind: REPAIR_QUOTE_KIND.FORMAL,
+      status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
+    },
+    orderBy: { sortOrder: 'desc' },
+    include: { lines: { orderBy: { sortOrder: 'asc' } } },
+  })
+  if (!quote) return { status: 'empty' }
+  const issues = await prisma.repairIssue.findMany({
+    where: { orderId: order.id, status: { not: REPAIR_ISSUE_STATUS.REJECTED } },
+    orderBy: { sortOrder: 'asc' },
+  })
+  const state = stateObject(order.initialStateJson)
+  const authorization = authorizationOfState(state)
+  const totals = quoteTotalsOf(quote, authorization)
+  const lineIssueIds = new Set(
+    quote.lines.map((line) => line.sourceIssueId || line.issueId).filter(Boolean),
+  )
+  const vehicle = album.vehicleJson && typeof album.vehicleJson === 'object' ? album.vehicleJson : {}
+  return resolveClientReadableMediaDeep({
+    status: quote.status,
+    albumId,
+    plate: String(vehicle.plateDisplay || vehicle.plate || ''),
+    vehicleName: [vehicle.brand, vehicle.series, vehicle.modelYear].filter(Boolean).join(' '),
+    storeName: album.storeName || '',
+    quote: {
+      id: quote.id,
+      code: quote.code,
+      stage: quote.stage,
+      stageLabel: QUOTE_STAGE_LABEL[quote.stage] || QUOTE_STAGE_LABEL.prequote,
+      issuedAt: quote.issuedAt,
+      confirmedAt: quote.confirmedAt,
+      confirmedBy: quote.confirmedBy || '',
+      entrustConfirmed: !!quote.entrustConfirmed,
+      entrustConfirmedAt: quote.entrustConfirmedAt,
+      subtotal: totals.subtotal,
+      subtotalText: money(totals.subtotal),
+      processingFee: totals.processingFee,
+      processingFeeText: money(totals.processingFee),
+      diagnosisFee: totals.diagnosisFee,
+      diagnosisFeeText: money(totals.diagnosisFee),
+      diagnosisDeduct: totals.diagnosisDeduct,
+      diagnosisDeductText: money(totals.diagnosisDeduct),
+      total: totals.total,
+      totalText: money(totals.total),
+      lines: quote.lines.map((line) => ({
+        id: line.id,
+        name: line.name,
+        amount: Number(line.amount) || 0,
+        amountText: money(line.amount),
+        partType: line.partType || '',
+        partBrand: line.partBrand || '',
+        partFee: Number(line.partFee) || 0,
+        partFeeText: money(line.partFee),
+        laborFee: Number(line.laborFee) || 0,
+        laborFeeText: money(line.laborFee),
+        isFree: !!line.isFree,
+        decision: line.decision,
+        decisionLabel: LINE_DECISION_LABEL[line.decision] || line.decision,
+      })),
+    },
+    issues: issues
+      .filter(
+        (issue) =>
+          lineIssueIds.has(issue.id) || issue.source === REPAIR_ISSUE_SOURCE.DETECTION,
+      )
+      .map((issue) => ({
+        id: issue.id,
+        title: issue.title,
+        diagnosis: issue.diagnosis || '',
+        measured: ensureArray(issue.measuredJson),
+        evidence: ensureArray(issue.evidenceJson),
+      })),
+    entrustCopy: REPAIR_ENTRUST_COPY,
+  })
+}
+
+/** 车主远程确认整单报价：默认同意，逐项剔除，必须勾选维修委托书。 */
+async function confirmOwnerQuote(albumId, input = {}, opts = {}) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, opts.userId)
+  const order = await prisma.repairOrder.findUnique({ where: { albumId } })
+  if (!order) fail('维修单不存在', 404)
+  const quote = await prisma.repairQuote.findFirst({
+    where: {
+      orderId: order.id,
+      kind: REPAIR_QUOTE_KIND.FORMAL,
+      status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
+    },
+    orderBy: { sortOrder: 'desc' },
+  })
+  if (!quote) fail('没有待确认的报价', 404)
+  if (quote.status === REPAIR_QUOTE_STATUS.CONFIRMED) {
+    return { status: quote.status, confirmedAt: quote.confirmedAt }
+  }
+  if (input.entrustConfirmed !== true) fail('请先勾选维修委托书', 400)
+  const decisions = ensureArray(input.decisions)
+    .map((item) => ({
+      lineId: String((item && item.lineId) || '').trim(),
+      decision: item && item.decision,
+      note: (item && item.note) || '',
+    }))
+    .filter((item) => item.lineId)
+  if (!decisions.some((item) => item.decision === REPAIR_LINE_DECISION.AGREE)) {
+    fail('请至少保留一项施工', 400)
+  }
+  await confirmQuote(albumId, quote.id, {
+    ...opts,
+    channel: 'owner',
+    channelNote: '车主远程确认',
+    entrustConfirmed: true,
+    decisions,
+  })
+  const updated = await prisma.repairQuote.findUnique({ where: { id: quote.id } })
+  return {
+    status: updated.status,
+    confirmedAt: updated.confirmedAt,
+    entrustConfirmed: !!updated.entrustConfirmed,
+  }
 }
 
 /* ----------------------------- 写：施工 ----------------------------- */
@@ -2262,6 +2451,9 @@ module.exports = {
   cancelAuthorization,
   getOwnerAuthorization,
   decideAuthorization,
+  getOwnerQuote,
+  confirmOwnerQuote,
+  normalizeProcessingFee,
   saveInspection,
   buildAuthorizationRecord,
   normalizeInspectionItems,

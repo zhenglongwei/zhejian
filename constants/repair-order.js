@@ -200,6 +200,18 @@ const LINE_DECISION_LABEL = {
   reject: '已拒绝',
 }
 
+/** 报价行配件属性；P3 只开放三档 */
+const REPAIR_QUOTE_PART_TYPE = {
+  OEM: '原厂件',
+  AFTERMARKET: '副厂件',
+  REPAIRED: '修复件',
+}
+
+const REPAIR_QUOTE_PART_TYPE_OPTIONS = ['原厂件', '副厂件', '修复件']
+
+/** 车主确认报价前的维修委托书勾选文案 */
+const REPAIR_ENTRUST_COPY = '我已阅读并同意《维修委托书》与报价条款'
+
 const WORK_STATUS_LABEL = {
   pending_auth: '待确认',
   pending: '待施工',
@@ -279,6 +291,9 @@ module.exports = {
   REPAIR_QUOTE_LINE_TYPE,
   QUOTE_LINE_TYPE_LABEL,
   REPAIR_LINE_DECISION,
+  REPAIR_QUOTE_PART_TYPE,
+  REPAIR_QUOTE_PART_TYPE_OPTIONS,
+  REPAIR_ENTRUST_COPY,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,

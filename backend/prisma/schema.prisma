@@ -1218,6 +1218,9 @@ model RepairQuote {
   confirmedAt  DateTime? @map("confirmed_at")
   confirmedBy  String    @default("") @map("confirmed_by") // owner | merchant_proxy
   channelNote  String    @default("") @map("channel_note")
+  processingFee Int      @default(0) @map("processing_fee") // 报价单级加工费
+  entrustConfirmed Boolean @default(false) @map("entrust_confirmed") // 车主勾选维修委托书
+  entrustConfirmedAt DateTime? @map("entrust_confirmed_at")
   sortOrder    Int       @default(0) @map("sort_order")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -1245,6 +1248,7 @@ model RepairQuoteLine {
   amount       Int       @default(0) // 总价：工时费+配件费（配件费默认 0）
   plan         String    @default("") @db.Text // 维修方案：换配件/修复
   partBrand    String    @default("") @map("part_brand")
+  partType     String    @default("") @map("part_type") // 原厂件/副厂件/修复件
   partFee      Int       @default(0) @map("part_fee")
   laborFee     Int       @default(0) @map("labor_fee")
   isFree       Boolean   @default(false) @map("is_free") // 免费项目：金额固定为 0，区别于未定价

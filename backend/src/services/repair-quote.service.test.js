@@ -5,6 +5,7 @@ const {
   compareQuoteLines,
   shouldWaiveDismantleFee,
   nextQuoteVersionNo,
+  normalizeProcessingFee,
 } = require('./repair-order.service')
 
 test('quote versions increment within their own V or S chain', () => {
@@ -83,4 +84,38 @@ test('quote overview accepts a single total without splitting labor and parts', 
   assert.equal(line.amount, 480)
   assert.equal(line.partFee, 0)
   assert.equal(line.laborFee, 0)
+})
+
+test('whole-order quote keeps line ownership on the source issue', () => {
+  const line = buildQuoteLineData(
+    { name: '左前下摆臂更换', amount: 650, partFee: 500, laborFee: 150, sourceIssueId: 'issue_1' },
+    { orderId: 'ro_1', albumId: 'a_1', issueId: null },
+    0,
+  )
+  assert.equal(line.issueId, 'issue_1')
+  assert.equal(line.sourceIssueId, 'issue_1')
+  assert.equal(line.amount, 650)
+})
+
+test('part type only accepts the three supported labels', () => {
+  const kept = buildQuoteLineData(
+    { name: '刹车片', amount: 300, partType: '原厂件' },
+    { orderId: 'ro_1', albumId: 'a_1', issueId: 'i_1' },
+    0,
+  )
+  const dropped = buildQuoteLineData(
+    { name: '刹车片', amount: 300, partType: '未知件' },
+    { orderId: 'ro_1', albumId: 'a_1', issueId: 'i_1' },
+    0,
+  )
+  assert.equal(kept.partType, '原厂件')
+  assert.equal(dropped.partType, '')
+})
+
+test('processing fee is a non-negative integer within range', () => {
+  assert.equal(normalizeProcessingFee(undefined), 0)
+  assert.equal(normalizeProcessingFee(''), 0)
+  assert.equal(normalizeProcessingFee('120.4'), 120)
+  assert.throws(() => normalizeProcessingFee(-1))
+  assert.throws(() => normalizeProcessingFee(100000001))
 })

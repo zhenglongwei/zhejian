@@ -1,0 +1,174 @@
+<view class="repair-quote">
+  <view wx:if="{{loading}}" class="card repair-quote__state">加载中…</view>
+  <ui-empty
+    wx:elif="{{error}}"
+    title="报价加载失败"
+    description="{{error}}"
+    actionText="重新加载"
+    bind:action="onRetry"
+  />
+
+  <block wx:else>
+    <view class="card repair-quote__head">
+      <view class="repair-quote__head-row">
+        <text class="repair-quote__code">{{editing ? code : current.code}}</text>
+        <text class="tag {{!editing && current.status === 'confirmed' ? 'tag--success' : 'tag--order'}}">{{editing ? '草稿' : current.displayLabel}}</text>
+      </view>
+      <text class="repair-quote__meta">{{editing ? (mode === 'copy' ? '重新报价' : '新增报价') : current.stageLabel}}</text>
+    </view>
+
+    <block wx:if="{{!editing}}">
+      <view class="card">
+        <view class="repair-quote__item" wx:for="{{current.lines}}" wx:key="id">
+          <view class="repair-quote__item-top">
+            <text class="repair-quote__item-name">{{item.name}}</text>
+            <text class="repair-quote__item-amount">{{item.amountText}}</text>
+          </view>
+          <view class="repair-quote__item-meta">
+            <text wx:if="{{item.partType}}" class="tag tag--history">{{item.partType}}</text>
+            <text wx:if="{{item.partBrand}}" class="repair-quote__brand">{{item.partBrand}}</text>
+            <text wx:if="{{item.decisionLabel}}" class="repair-quote__decision">{{item.decisionLabel}}</text>
+          </view>
+        </view>
+
+        <view class="repair-quote__row">
+          <text class="repair-quote__row-name">加工费</text>
+          <text class="repair-quote__row-value">{{current.processingFeeText}}</text>
+        </view>
+        <view wx:if="{{diagnosisDeduct}}" class="repair-quote__row">
+          <text class="repair-quote__row-name">诊断费抵扣</text>
+          <text class="repair-quote__row-value repair-quote__row-value--deduct">−{{diagnosisDeductText}}</text>
+        </view>
+        <view class="repair-quote__row repair-quote__row--total">
+          <text class="repair-quote__row-name">整单金额</text>
+          <text class="repair-quote__row-value">{{current.totalText}}</text>
+        </view>
+
+        <view class="repair-quote__evidence">
+          <text class="repair-quote__evidence-row">车主确认：{{current.confirmedAt ? '已完成' : '待确认'}}</text>
+          <text class="repair-quote__evidence-row">维修委托书：{{current.entrustConfirmed ? '已勾选' : '未勾选'}}</text>
+        </view>
+      </view>
+    </block>
+
+    <block wx:else>
+      <view wx:if="{{pendingIssues.length}}" class="card">
+        <view class="repair-quote__section-head">
+          <text class="repair-quote__section-title">待报价</text>
+          <text class="repair-quote__section-meta">{{pendingIssues.length}} 项</text>
+        </view>
+        <view class="repair-quote__issue" wx:for="{{pendingIssues}}" wx:key="id">
+          <view class="repair-quote__issue-text">
+            <text class="repair-quote__issue-name">{{item.title}}</text>
+            <text wx:if="{{item.diagnosis}}" class="repair-quote__issue-meta">{{item.diagnosis}}</text>
+          </view>
+          <button class="repair-quote__issue-add" data-id="{{item.id}}" bindtap="onAddIssue">加入</button>
+        </view>
+      </view>
+
+      <view class="card repair-quote__line" wx:for="{{lines}}" wx:key="key">
+        <view class="repair-quote__line-head">
+          <text class="repair-quote__line-index">项目 {{index + 1}}</text>
+          <button
+            wx:if="{{lines.length > 1}}"
+            class="repair-quote__line-remove"
+            data-index="{{index}}"
+            bindtap="onRemoveLine"
+          >删除</button>
+        </view>
+        <input
+          class="repair-quote__input repair-quote__input--name"
+          value="{{item.name}}"
+          data-index="{{index}}"
+          data-field="name"
+          bindinput="onLineInput"
+          placeholder="项目名称"
+          maxlength="60"
+        />
+        <view class="repair-quote__field-row">
+          <picker
+            class="repair-quote__picker"
+            range="{{partTypeOptions}}"
+            value="{{item.partTypeIndex}}"
+            data-index="{{index}}"
+            bindchange="onPartType"
+          >
+            <view class="repair-quote__picker-value">{{item.partType || '配件属性'}}</view>
+          </picker>
+          <input
+            class="repair-quote__input repair-quote__input--brand"
+            value="{{item.partBrand}}"
+            data-index="{{index}}"
+            data-field="partBrand"
+            bindinput="onLineInput"
+            placeholder="品牌"
+            maxlength="40"
+          />
+        </view>
+        <view class="repair-quote__field-row">
+          <input
+            class="repair-quote__input"
+            type="digit"
+            value="{{item.partFee}}"
+            data-index="{{index}}"
+            data-field="partFee"
+            bindinput="onLineInput"
+            placeholder="材料费"
+          />
+          <input
+            class="repair-quote__input"
+            type="digit"
+            value="{{item.laborFee}}"
+            data-index="{{index}}"
+            data-field="laborFee"
+            bindinput="onLineInput"
+            placeholder="工时费"
+          />
+        </view>
+        <view class="repair-quote__line-foot">
+          <button
+            class="repair-quote__free {{item.isFree ? 'is-free' : ''}}"
+            data-index="{{index}}"
+            bindtap="onToggleFree"
+          >{{item.isFree ? '免费' : '收费'}}</button>
+          <text class="repair-quote__line-amount">{{item.amountText}}</text>
+        </view>
+      </view>
+
+      <view class="card">
+        <view class="repair-quote__row">
+          <text class="repair-quote__row-name">项目小计</text>
+          <text class="repair-quote__row-value">{{totals.subtotalText}}</text>
+        </view>
+        <view class="repair-quote__row">
+          <text class="repair-quote__row-name">加工费</text>
+          <input
+            class="repair-quote__input repair-quote__input--fee"
+            type="digit"
+            value="{{processingFee}}"
+            bindinput="onProcessingFee"
+            placeholder="0"
+          />
+        </view>
+        <view wx:if="{{totals.diagnosisDeduct}}" class="repair-quote__row">
+          <text class="repair-quote__row-name">诊断费抵扣</text>
+          <text class="repair-quote__row-value repair-quote__row-value--deduct">−{{totals.diagnosisDeductText}}</text>
+        </view>
+        <view class="repair-quote__row repair-quote__row--total">
+          <text class="repair-quote__row-name">整单金额</text>
+          <text class="repair-quote__row-value">{{totals.totalText}}</text>
+        </view>
+      </view>
+
+      <button class="repair-quote__add" bindtap="onAddLine">+ 新增项目</button>
+    </block>
+
+    <fixed-bottom-bar
+      wx:if="{{bottomLeftActions.length || bottomRightActions.length}}"
+      leftActions="{{bottomLeftActions}}"
+      rightActions="{{bottomRightActions}}"
+      bind:leftaction="onLeftAction"
+      bind:rightaction="onRightAction"
+    />
+  </block>
+</view>

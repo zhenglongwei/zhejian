@@ -116,11 +116,17 @@ function quoteDoneOf(issues, quotes, realWorks, hasDeliveryReport) {
   if (realWorks.length || hasDeliveryReport) return true
   const activeIssues = issues.filter((issue) => issue.status !== 'rejected')
   if (!activeIssues.length) return quotes.some(isConfirmedQuote)
-  const latestByIssue = {}
-  quotes.forEach((quote) => {
-    latestByIssue[quote.issueId || ''] = quote
+  const confirmed = quotes.filter(isConfirmedQuote)
+  if (!confirmed.length) return false
+  // 整单报价（issueId 为空）与旧的分组报价统一按报价行覆盖的检测项判断
+  const covered = new Set()
+  confirmed.forEach((quote) => {
+    ;(quote.lines || []).forEach((line) => {
+      if (line.sourceIssueId) covered.add(line.sourceIssueId)
+      if (line.issueId) covered.add(line.issueId)
+    })
   })
-  return activeIssues.every((issue) => isConfirmedQuote(latestByIssue[issue.id]))
+  return activeIssues.every((issue) => covered.has(issue.id))
 }
 
 function deriveCurrentKey(flags, route, decision) {
@@ -178,7 +184,7 @@ function evidencePhotoCount(initialState, issues, realWorks, restoration) {
   return intakeCount + issueCount + workCount + restorationCount
 }
 
-function evidenceStatesOf(key, order, issues) {
+function evidenceStatesOf(key, order, issues, quotes) {
   const initialState = objectOf(order.initialState)
   if (key === 'intake') {
     const intake = objectOf(initialState.intake)
@@ -219,6 +225,20 @@ function evidenceStatesOf(key, order, issues) {
       detection.length > 0,
       detection.some((issue) => Array.isArray(issue.measured) && issue.measured.length > 0),
       detection.some((issue) => Array.isArray(issue.evidence) && issue.evidence.length > 0),
+    ]
+  }
+  if (key === 'quote') {
+    const formal = (Array.isArray(quotes) ? quotes : []).filter(
+      (quote) => quote.kind === 'formal' && quote.status !== 'cancelled',
+    )
+    const quote = formal.length ? formal[formal.length - 1] : null
+    const lines = quote && Array.isArray(quote.lines) ? quote.lines : []
+    const partLines = lines.filter((line) => line.partType || Number(line.partFee) > 0)
+    return [
+      !!quote,
+      partLines.length > 0 && partLines.every((line) => !!line.partType),
+      !!quote && quote.status === 'confirmed',
+      !!quote && quote.entrustConfirmed === true,
     ]
   }
   return null
@@ -312,7 +332,7 @@ function buildFlow(view = {}) {
       (!decision && definition.key === 'restoration' && definition.key !== currentKey)
     if (skipped) state = 'skipped'
     else if (conditional && !flags[definition.key]) state = 'conditional'
-    const evidenceStates = evidenceStatesOf(definition.key, order, issues)
+    const evidenceStates = evidenceStatesOf(definition.key, order, issues, quotes)
     return {
       ...definition,
       evidence: definition.evidence.map((label, index) => {

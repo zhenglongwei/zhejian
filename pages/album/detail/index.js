@@ -10,6 +10,7 @@ const {
   confirmOwnerFlowDocument,
   rejectOwnerFlowDocument,
   fetchRepairAuthorization,
+  fetchRepairQuote,
 } = require('../../../services/service-album')
 const {
   enrichServiceAlbumListItem,
@@ -264,6 +265,7 @@ Page({
     phoneMismatch: false,
     detail: null,
     repairAuthorization: null,
+    repairQuote: null,
     showAuthSection: false,
     showShareEntry: false,
     showShareButton: false,
@@ -407,6 +409,7 @@ Page({
   onShow() {
     this.scheduleViewerLayout()
     this.loadRepairAuthorization()
+    this.loadRepairQuote()
   },
 
   async loadRepairAuthorization() {
@@ -425,6 +428,23 @@ Page({
     if (!this.data.repairAuthorization) return
     wx.navigateTo({
       url: `/pages/album/diagnosis-authorize/index?albumId=${encodeURIComponent(this.albumId)}`,
+    })
+  },
+
+  async loadRepairQuote() {
+    if (!this.albumId) return
+    try {
+      const data = await fetchRepairQuote(this.albumId)
+      this.setData({ repairQuote: data && data.status === 'issued' ? data : null })
+    } catch (error) {
+      this.setData({ repairQuote: null })
+    }
+  },
+
+  onGoQuoteConfirm() {
+    if (!this.data.repairQuote) return
+    wx.navigateTo({
+      url: `/pages/album/quote-confirm/index?albumId=${encodeURIComponent(this.albumId)}`,
     })
   },
 

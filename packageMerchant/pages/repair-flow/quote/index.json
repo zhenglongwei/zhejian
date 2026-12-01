@@ -1,0 +1,10 @@
+{
+  "navigationBarTitleText": "报价单",
+  "navigationBarBackgroundColor": "#ffffff",
+  "backgroundColor": "#eef2f8",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark",
+  "usingComponents": {
+    "fixed-bottom-bar": "/components/fixed-bottom-bar/index"
+  }
+}

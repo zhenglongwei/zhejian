@@ -1,0 +1,113 @@
+<view class="quote-confirm">
+  <view wx:if="{{status === 'loading'}}" class="quote-confirm__state">加载中…</view>
+
+  <ui-empty
+    wx:elif="{{status === 'error'}}"
+    title="加载失败"
+    description="{{errorMessage}}"
+    actionText="重试"
+    bind:action="onRetry"
+  />
+
+  <ui-empty wx:elif="{{status === 'empty'}}" title="没有待确认的报价" />
+
+  <block wx:else>
+    <view class="card quote-confirm__head">
+      <text class="quote-confirm__plate">{{detail.plate || '车辆'}}</text>
+      <text wx:if="{{detail.vehicleName}}" class="quote-confirm__vehicle">{{detail.vehicleName}}</text>
+      <text wx:if="{{detail.storeName}}" class="quote-confirm__store">{{detail.storeName}}</text>
+    </view>
+
+    <view wx:if="{{issues.length}}" class="card quote-confirm__issues">
+      <view class="quote-confirm__section-head">
+        <text class="quote-confirm__section-title">检测依据</text>
+      </view>
+      <view class="quote-confirm__issue" wx:for="{{issues}}" wx:key="id">
+        <text class="quote-confirm__issue-title">{{item.title}}</text>
+        <text wx:if="{{item.diagnosis}}" class="quote-confirm__issue-diagnosis">{{item.diagnosis}}</text>
+        <view wx:if="{{item.measured.length}}" class="quote-confirm__measured">
+          <view class="quote-confirm__measured-row" wx:for="{{item.measured}}" wx:for-item="row" wx:key="label">
+            <text class="quote-confirm__measured-label">{{row.label}}</text>
+            <text class="quote-confirm__measured-value">{{row.value}}{{row.unit}}</text>
+          </view>
+        </view>
+        <view wx:if="{{item.photos.length}}" class="quote-confirm__photos">
+          <image
+            wx:for="{{item.photos}}"
+            wx:for-item="photo"
+            wx:for-index="photoIndex"
+            wx:key="*this"
+            class="quote-confirm__photo"
+            src="{{photo}}"
+            mode="aspectFill"
+            data-issue="{{index}}"
+            data-src="{{photo}}"
+            bindtap="onPreviewPhoto"
+          />
+        </view>
+      </view>
+    </view>
+
+    <view class="card quote-confirm__sheet">
+      <view class="quote-confirm__section-head">
+        <text class="quote-confirm__section-title">{{detail.quote.code}}</text>
+        <text class="tag {{status === 'confirmed' ? 'tag--success' : 'tag--warning'}}">{{status === 'confirmed' ? '已确认' : '待您确认'}}</text>
+      </view>
+
+      <view class="quote-confirm__line" wx:for="{{lines}}" wx:key="id">
+        <view class="quote-confirm__line-top">
+          <text class="quote-confirm__line-name">{{item.name}}</text>
+          <text class="quote-confirm__line-amount">{{item.amountText}}</text>
+        </view>
+        <view class="quote-confirm__line-meta">
+          <text wx:if="{{item.partType}}" class="tag tag--history">{{item.partType}}</text>
+          <text wx:if="{{item.partBrand}}" class="quote-confirm__brand">{{item.partBrand}}</text>
+        </view>
+        <view wx:if="{{status === 'issued'}}" class="quote-confirm__choice">
+          <button
+            class="quote-confirm__choice-button {{item.selected ? 'is-on' : ''}}"
+            data-index="{{index}}"
+            data-value="true"
+            bindtap="onSetLine"
+          >做</button>
+          <button
+            class="quote-confirm__choice-button {{!item.selected ? 'is-off' : ''}}"
+            data-index="{{index}}"
+            data-value="false"
+            bindtap="onSetLine"
+          >不做</button>
+        </view>
+        <text wx:elif="{{item.decisionLabel}}" class="quote-confirm__decision">{{item.decisionLabel}}</text>
+      </view>
+
+      <view class="quote-confirm__row">
+        <text class="quote-confirm__row-name">项目小计</text>
+        <text class="quote-confirm__row-value">{{subtotalText}}</text>
+      </view>
+      <view class="quote-confirm__row">
+        <text class="quote-confirm__row-name">加工费</text>
+        <text class="quote-confirm__row-value">{{processingFeeText}}</text>
+      </view>
+      <view wx:if="{{diagnosisDeduct}}" class="quote-confirm__row">
+        <text class="quote-confirm__row-name">诊断费抵扣</text>
+        <text class="quote-confirm__row-value quote-confirm__row-value--deduct">−{{diagnosisDeductText}}</text>
+      </view>
+      <view class="quote-confirm__row quote-confirm__row--total">
+        <text class="quote-confirm__row-name">整单金额</text>
+        <text class="quote-confirm__row-value">{{totalText}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{status === 'issued'}}" class="quote-confirm__entrust" bindtap="onToggleEntrust">
+      <text class="quote-confirm__check {{entrustChecked ? 'is-on' : ''}}">{{entrustChecked ? '✓' : ''}}</text>
+      <text class="quote-confirm__entrust-label">{{detail.entrustCopy}}</text>
+    </view>
+    <text wx:if="{{status === 'issued'}}" class="quote-confirm__note">剔除的项目不计入结算。</text>
+
+    <fixed-bottom-bar
+      wx:if="{{status === 'issued'}}"
+      rightActions="{{[{ key: 'confirm', text: '确认并签署', disabled: submitting, loading: submitting }]}}"
+      bind:rightaction="onConfirm"
+    />
+  </block>
+</view>

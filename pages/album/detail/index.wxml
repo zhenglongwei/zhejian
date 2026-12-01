@@ -287,6 +287,18 @@
     <text class="album-detail__repair-auth-action">去确认</text>
   </view>
 
+  <view
+    wx:if="{{repairQuote}}"
+    class="album-detail__repair-auth"
+    bindtap="onGoQuoteConfirm"
+  >
+    <view class="album-detail__repair-auth-text">
+      <text class="album-detail__repair-auth-title">报价待确认</text>
+      <text class="album-detail__repair-auth-meta">{{repairQuote.quote.code}} · {{repairQuote.quote.totalText}}</text>
+    </view>
+    <text class="album-detail__repair-auth-action">去确认</text>
+  </view>
+
   <ui-bottom-sheet
     visible="{{withdrawSheetVisible}}"
     title="撤回授权"

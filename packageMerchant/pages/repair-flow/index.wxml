@@ -357,6 +357,28 @@
       <view wx:if="{{!inspectionForm.items.length && !inspEditable}}" class="repair-flow__hint">还没有拆检记录</view>
     </view>
 
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'quote'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">报价单</text>
+        <text class="tag {{quoteSummary && quoteSummary.status === 'confirmed' ? 'tag--success' : quoteSummary && quoteSummary.status === 'issued' ? 'tag--warning' : 'tag--order'}}">{{quoteSummary ? quoteSummary.displayLabel : '待报价'}}</text>
+      </view>
+      <block wx:if="{{quoteSummary}}">
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">{{quoteSummary.code}}</text>
+          <text class="repair-flow__section-meta">{{quoteSummary.totalText}}</text>
+        </view>
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">项目</text>
+          <text class="repair-flow__section-meta">{{quoteSummary.lineCount}} 项</text>
+        </view>
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">维修委托书</text>
+          <text class="repair-flow__section-meta">{{quoteSummary.entrustConfirmed ? '已勾选' : '未勾选'}}</text>
+        </view>
+      </block>
+      <button class="repair-flow__action" bindtap="onGoQuote">{{quoteSummary ? '查看 / 重新报价' : '新建报价'}}</button>
+    </view>
+
     <view class="card repair-flow__evidence">
       <view class="repair-flow__evidence-head">
         <text class="repair-flow__evidence-title">节点证据</text>
