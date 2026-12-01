@@ -2262,19 +2262,28 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       ? await tx.repairQuoteLine.findMany({ where: { id: { in: originIds } } })
       : []
     const originById = new Map(originLines.map((line) => [line.id, line]))
-    const issueIds = [
-      ...new Set(
-        [...refreshed.lines.map((l) => l.issueId), ...originLines.map((l) => l.issueId)].filter(
-          Boolean,
-        ),
-      ),
-    ]
-    // 工单级报价（issueId 为空）重新报价时，也要承接 issueId 为空的历史施工项
-    const workWhere = { orderId: order.id }
-    if (issueIds.length) workWhere.issueId = { in: issueIds }
-    const existingWorks = await tx.repairWork.findMany({ where: workWhere })
+    // 重新报价只处理同一单据链路的施工项：基础报价不碰增项施工项，增项互不影响。
+    const scopeLineIds = new Set([...refreshed.lines.map((l) => l.id), ...originIds])
+    if (quote.kind === REPAIR_QUOTE_KIND.FORMAL) {
+      const formalQuotes = await tx.repairQuote.findMany({
+        where: { orderId: order.id, kind: REPAIR_QUOTE_KIND.FORMAL },
+        select: { id: true },
+      })
+      const formalLines = await tx.repairQuoteLine.findMany({
+        where: { quoteId: { in: formalQuotes.map((item) => item.id) } },
+        select: { id: true },
+      })
+      formalLines.forEach((line) => scopeLineIds.add(line.id))
+    }
+    const existingWorks = await tx.repairWork.findMany({
+      where: { orderId: order.id, quoteLineId: { in: [...scopeLineIds] } },
+    })
     const workById = new Map(existingWorks.map((w) => [w.id, w]))
-    const maxSort = existingWorks.reduce((m, w) => Math.max(m, w.sortOrder || 0), 0)
+    const allWorks = await tx.repairWork.findMany({
+      where: { orderId: order.id },
+      select: { sortOrder: true },
+    })
+    const maxSort = allWorks.reduce((m, w) => Math.max(m, w.sortOrder || 0), 0)
     let sortCursor = maxSort
     const createdWorks = []
     const addedChildren = []
