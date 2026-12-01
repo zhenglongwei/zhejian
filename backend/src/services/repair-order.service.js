@@ -1932,6 +1932,7 @@ async function assertQuoteCurrent(db, orderId, quote) {
     where: {
       orderId,
       issueId: quote.issueId,
+      kind: quote.kind,
       sortOrder: { gt: quote.sortOrder },
       status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
     },
@@ -1984,14 +1985,19 @@ async function updateQuoteDraft(albumId, quoteId, patch, opts = {}) {
 /** 单张报价发出的事务内逻辑：断言当前有效、作废旧版本、置为已发出并写事件。单条与批量共用。 */
 async function issueOneQuote(tx, order, albumId, quote, opts = {}) {
   await assertQuoteCurrent(tx, order.id, quote)
-  const previousQuotes = await tx.repairQuote.findMany({
-    where: {
-      orderId: order.id,
-      issueId: quote.issueId,
-      sortOrder: { lt: quote.sortOrder },
-      status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
-    },
-  })
+  // 增项是独立增量单据，不替换历史增项；只有基础报价/授权报价才作废旧版本。
+  const previousQuotes =
+    quote.kind === REPAIR_QUOTE_KIND.ADDON
+      ? []
+      : await tx.repairQuote.findMany({
+          where: {
+            orderId: order.id,
+            issueId: quote.issueId,
+            kind: quote.kind,
+            sortOrder: { lt: quote.sortOrder },
+            status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
+          },
+        })
   if (previousQuotes.length) {
     await tx.repairQuote.updateMany({
       where: { id: { in: previousQuotes.map((item) => item.id) } },
