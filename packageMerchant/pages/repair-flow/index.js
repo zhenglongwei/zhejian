@@ -1,6 +1,10 @@
 const api = require('../../../services/merchant-repair')
 const { uploadImagesBatch } = require('../../../utils/media-upload')
 const { buildFlow } = require('./flow-machine')
+const {
+  REPAIR_DIAGNOSIS_TRIGGER_LABEL,
+  REPAIR_DIAGNOSIS_CONFIRM_COPY,
+} = require('../../../constants/repair-order')
 
 const PHOTO_RULES = {
   exterior: { min: 4, max: 9, label: '外观照片' },
@@ -87,6 +91,84 @@ function intakeLockedOf(view) {
   )
 }
 
+function emptyAuthorizationForm() {
+  return {
+    trigger: '',
+    feeYuan: '',
+    scope: '',
+    riskNote: '',
+    estimateMinutes: '',
+    status: '',
+    triggerLabel: '',
+    quoteCode: '',
+    requestedAt: '',
+    requestedBy: '',
+    authorizedAt: '',
+    declinedAt: '',
+    declineReason: '',
+    feeState: '',
+  }
+}
+
+function normalizeAuthorizationForm(view) {
+  const auth = (((view.order || {}).initialState || {}).diagnosisAuthorization) || {}
+  const fee = Number(auth.feeAmount)
+  return {
+    trigger: auth.trigger || '',
+    feeYuan: Number.isFinite(fee) && auth.feeAmount !== undefined && auth.feeAmount !== null
+      ? String(fee)
+      : '',
+    scope: auth.scope || '',
+    riskNote: auth.riskNote || '',
+    estimateMinutes: auth.estimateMinutes ? String(auth.estimateMinutes) : '',
+    status: auth.status || '',
+    triggerLabel: REPAIR_DIAGNOSIS_TRIGGER_LABEL[auth.trigger] || '',
+    quoteCode: auth.quoteCode || '',
+    requestedAt: auth.requestedAt || '',
+    requestedBy: auth.requestedBy || '',
+    authorizedAt: auth.authorizedAt || '',
+    declinedAt: auth.declinedAt || '',
+    declineReason: auth.declineReason || '',
+    feeState: auth.feeState || '',
+  }
+}
+
+function normalizeInspectionForm(view) {
+  const issues = (view.issues || []).filter(
+    (issue) => issue.source === 'detection' && issue.status !== 'rejected',
+  )
+  return {
+    items: issues.map((issue) => ({
+      key: issue.id,
+      id: issue.id,
+      title: issue.title || '',
+      summary: issue.summary || '',
+      diagnosis: issue.diagnosis || '',
+      measured: (issue.measured || []).map((row, index) => ({
+        key: `${issue.id}-m${index}`,
+        label: row.label || '',
+        value: row.value || '',
+        unit: row.unit || '',
+      })),
+      photos: (issue.evidence || []).map(imageUrl).filter(Boolean),
+    })),
+  }
+}
+
+function inspectionLockedOf(view) {
+  return (view.quotes || []).some(
+    (quote) => quote.kind === 'formal' && quote.status !== 'cancelled',
+  ) || (view.work || []).some((work) => !work.isVirtual)
+}
+
+function authorizationLockedOf(view) {
+  const auth = (((view.order || {}).initialState || {}).diagnosisAuthorization) || {}
+  if (auth.status === 'authorized') return true
+  return (view.quotes || []).some(
+    (quote) => quote.kind === 'formal' && ['issued', 'confirmed'].includes(quote.status),
+  ) || (view.work || []).some((work) => !work.isVirtual)
+}
+
 function interviewLockedOf(view) {
   const initial = (view.order && view.order.initialState) || {}
   const authorization = initial.diagnosisAuthorization || {}
@@ -140,6 +222,19 @@ Page({
     interviewDirty: false,
     interviewLocked: false,
     savingInterview: false,
+    authorizationForm: emptyAuthorizationForm(),
+    authorizationLocked: false,
+    authorizationDirty: false,
+    savingAuthorization: false,
+    authEditable: true,
+    inspectionForm: { items: [] },
+    inspectionEditing: true,
+    inspectionDirty: false,
+    inspectionLocked: false,
+    inspEditable: false,
+    savingInspection: false,
+    uploadingInspectionItem: -1,
+    diagnosisConfirmCopy: REPAIR_DIAGNOSIS_CONFIRM_COPY,
     bottomLeftActions: [],
     bottomRightActions: [],
   },
@@ -178,6 +273,20 @@ Page({
         vehicle: vehicleOf(view, flow),
         intakeLocked: intakeLockedOf(view),
         interviewLocked: interviewLockedOf(view),
+        authorizationLocked: authorizationLockedOf(view),
+        inspectionLocked: inspectionLockedOf(view),
+      }
+      if (!this.data.savingAuthorization && !this.data.authorizationDirty) {
+        patch.authorizationForm = normalizeAuthorizationForm(view)
+      }
+      if (
+        !this.data.savingInspection &&
+        !this.data.inspectionDirty &&
+        this.data.uploadingInspectionItem < 0
+      ) {
+        const inspectionForm = normalizeInspectionForm(view)
+        patch.inspectionForm = inspectionForm
+        patch.inspectionEditing = !patch.inspectionLocked
       }
       if (options.forceIntake || (!this.data.intakeDirty && !this.data.savingIntake && !this.data.uploadingGroup)) {
         const intakeForm = normalizeIntakeForm(view)
@@ -255,8 +364,39 @@ Page({
       } else if (this.data.interviewForm.completedAt && !this.data.interviewLocked) {
         right = [{ key: 'editInterview', text: '修改问诊' }]
       }
+    } else if (this.data.activeKey === 'authorization') {
+      if (this.data.authorizationForm.status === 'pending') {
+        right = [{
+          key: 'cancelAuthorization',
+          text: '撤回授权',
+          type: 'ghost',
+          disabled: this.data.savingAuthorization,
+          loading: this.data.savingAuthorization,
+        }]
+      } else if (this.canEditAuthorization()) {
+        right = [{
+          key: 'saveAuthorization',
+          text: '发送授权给车主',
+          disabled: this.data.savingAuthorization,
+          loading: this.data.savingAuthorization,
+        }]
+      }
+    } else if (this.data.activeKey === 'inspection') {
+      if (this.data.inspectionEditing && !this.data.inspectionLocked) {
+        right = [{
+          key: 'saveInspection',
+          text: '保存拆检记录',
+          disabled: this.data.savingInspection || this.data.uploadingInspectionItem >= 0,
+          loading: this.data.savingInspection,
+        }]
+      }
     }
-    this.setData({ bottomLeftActions: left, bottomRightActions: right })
+    this.setData({
+      bottomLeftActions: left,
+      bottomRightActions: right,
+      authEditable: this.canEditAuthorization(),
+      inspEditable: this.canEditInspection(),
+    })
   },
 
   intakeEditable() {
@@ -269,6 +409,11 @@ Page({
 
   interviewEditable() {
     return this.data.interviewEditing && !this.data.interviewLocked
+  },
+
+  canEditAuthorization() {
+    const status = this.data.authorizationForm.status
+    return !this.data.authorizationLocked && (!status || ['declined', 'cancelled'].includes(status))
   },
 
   onNode(event) {
@@ -289,6 +434,9 @@ Page({
     if (key === 'editIntake') this.onEditIntake()
     if (key === 'saveInterview') this.onSaveInterview()
     if (key === 'editInterview') this.onEditInterview()
+    if (key === 'saveAuthorization') this.onRequestAuthorization()
+    if (key === 'cancelAuthorization') this.onCancelAuthorization()
+    if (key === 'saveInspection') this.onSaveInspection()
   },
 
   onRetry() {
@@ -646,6 +794,281 @@ Page({
       wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
     } finally {
       this.setData({ savingInterview: false })
+      this.syncActions()
+    }
+  },
+
+  /* ----------------------------- 诊断授权 ----------------------------- */
+
+  onAuthorizationTrigger(event) {
+    if (!this.canEditAuthorization() || this.data.savingAuthorization) return
+    const trigger = event.currentTarget.dataset.trigger
+    if (!REPAIR_DIAGNOSIS_TRIGGER_LABEL[trigger]) return
+    this.setData({ 'authorizationForm.trigger': trigger, authorizationDirty: true }, () =>
+      this.syncActions(),
+    )
+  },
+
+  onAuthorizationInput(event) {
+    if (!this.canEditAuthorization() || this.data.savingAuthorization) return
+    const field = event.currentTarget.dataset.field
+    if (!['feeYuan', 'scope', 'riskNote', 'estimateMinutes'].includes(field)) return
+    this.setData({ [`authorizationForm.${field}`]: event.detail.value, authorizationDirty: true })
+  },
+
+  async onRequestAuthorization() {
+    if (!this.canEditAuthorization() || this.data.savingAuthorization) return
+    const form = this.data.authorizationForm
+    if (!REPAIR_DIAGNOSIS_TRIGGER_LABEL[form.trigger]) {
+      wx.showToast({ title: '请选择触发场景', icon: 'none' })
+      return
+    }
+    const feeYuan = Number(form.feeYuan)
+    if (form.feeYuan === '' || !Number.isFinite(feeYuan) || feeYuan < 0) {
+      wx.showToast({ title: '请填写诊断费', icon: 'none' })
+      return
+    }
+    if (feeYuan > 1000000) {
+      wx.showToast({ title: '诊断费超出范围', icon: 'none' })
+      return
+    }
+    if (!String(form.scope || '').trim()) {
+      wx.showToast({ title: '请填写拆检范围', icon: 'none' })
+      return
+    }
+    const minutes = form.estimateMinutes === '' ? 0 : Number(form.estimateMinutes)
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) {
+      wx.showToast({ title: '预计用时需为 0–1440 分钟', icon: 'none' })
+      return
+    }
+    this.setData({ savingAuthorization: true })
+    this.syncActions()
+    try {
+      await api.requestRepairAuthorization(this.data.albumId, {
+        trigger: form.trigger,
+        feeAmount: feeYuan,
+        scope: form.scope,
+        riskNote: form.riskNote,
+        estimateMinutes: minutes,
+      })
+      this.setData({ authorizationDirty: false })
+      const refreshed = await this.refresh({ activeKey: 'authorization' })
+      wx.showToast({ title: refreshed ? '授权已发送给车主' : '已发送，请下拉刷新', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '发送失败', icon: 'none' })
+    } finally {
+      this.setData({ savingAuthorization: false })
+      this.syncActions()
+    }
+  },
+
+  onCancelAuthorization() {
+    if (this.data.authorizationForm.status !== 'pending' || this.data.savingAuthorization) return
+    wx.showModal({
+      title: '撤回诊断授权',
+      content: '撤回后需重新发送。',
+      success: async (result) => {
+        if (!result.confirm) return
+        this.setData({ savingAuthorization: true })
+        this.syncActions()
+        try {
+          await api.cancelRepairAuthorization(this.data.albumId)
+          this.setData({ authorizationDirty: false })
+          const refreshed = await this.refresh({ activeKey: 'authorization' })
+          wx.showToast({ title: refreshed ? '已撤回' : '已撤回，请下拉刷新', icon: 'none' })
+        } catch (error) {
+          wx.showToast({ title: (error && error.message) || '撤回失败', icon: 'none' })
+        } finally {
+          this.setData({ savingAuthorization: false })
+          this.syncActions()
+        }
+      },
+    })
+  },
+
+  /* ----------------------------- 拆检记录 ----------------------------- */
+
+  canEditInspection() {
+    return !!(
+      this.data.inspectionEditing &&
+      !this.data.inspectionLocked &&
+      this.data.authorizationForm.authorizedAt
+    )
+  },
+
+  markInspectionChanged(patch) {
+    this.setData({ ...patch, inspectionDirty: true })
+  },
+
+  onInspectionInput(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const field = event.currentTarget.dataset.field
+    if (!['title', 'summary', 'diagnosis'].includes(field)) return
+    if (!this.data.inspectionForm.items[index]) return
+    this.markInspectionChanged({ [`inspectionForm.items[${index}].${field}`]: event.detail.value })
+  },
+
+  onMeasuredInput(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const rowIndex = Number(event.currentTarget.dataset.row)
+    const field = event.currentTarget.dataset.field
+    if (!['label', 'value', 'unit'].includes(field)) return
+    const item = this.data.inspectionForm.items[index]
+    if (!item || !item.measured[rowIndex]) return
+    this.markInspectionChanged({
+      [`inspectionForm.items[${index}].measured[${rowIndex}].${field}`]: event.detail.value,
+    })
+  },
+
+  onAddInspectionItem() {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const items = this.data.inspectionForm.items.slice()
+    if (items.length >= 50) return
+    items.push({ key: `draft-${Date.now()}`, id: '', title: '', summary: '', diagnosis: '', measured: [], photos: [] })
+    this.markInspectionChanged({ 'inspectionForm.items': items })
+  },
+
+  onRemoveInspectionItem(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const items = this.data.inspectionForm.items.slice()
+    if (index < 0 || index >= items.length) return
+    items.splice(index, 1)
+    this.markInspectionChanged({ 'inspectionForm.items': items })
+  },
+
+  onAddMeasured(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const item = this.data.inspectionForm.items[index]
+    if (!item || item.measured.length >= 20) return
+    const measured = item.measured.concat([
+      { key: `m-${Date.now()}-${item.measured.length}`, label: '', value: '', unit: '' },
+    ])
+    this.markInspectionChanged({ [`inspectionForm.items[${index}].measured`]: measured })
+  },
+
+  onRemoveMeasured(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const rowIndex = Number(event.currentTarget.dataset.row)
+    const item = this.data.inspectionForm.items[index]
+    if (!item || rowIndex < 0 || rowIndex >= item.measured.length) return
+    const measured = item.measured.slice()
+    measured.splice(rowIndex, 1)
+    this.markInspectionChanged({ [`inspectionForm.items[${index}].measured`]: measured })
+  },
+
+  onPickInspectionPhoto(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const item = this.data.inspectionForm.items[index]
+    if (!item) return
+    const remain = 9 - item.photos.length
+    if (remain <= 0) return
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
+        if (!paths.length) return
+        this.setData({ uploadingInspectionItem: index })
+        this.syncActions()
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const urls = uploaded.map((row) => row.url).filter(Boolean)
+          if (!urls.length) throw new Error('上传失败')
+          const latest = this.data.inspectionForm.items[index]
+          if (!latest) return
+          this.markInspectionChanged({
+            [`inspectionForm.items[${index}].photos`]: latest.photos.concat(urls).slice(0, 9),
+          })
+          if (urls.length < paths.length) {
+            wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
+          }
+        } catch (error) {
+          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ uploadingInspectionItem: -1 })
+          this.syncActions()
+        }
+      },
+    })
+  },
+
+  onRemoveInspectionPhoto(event) {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const index = Number(event.currentTarget.dataset.index)
+    const photoIndex = Number(event.currentTarget.dataset.photo)
+    const item = this.data.inspectionForm.items[index]
+    if (!item || photoIndex < 0 || photoIndex >= item.photos.length) return
+    const photos = item.photos.slice()
+    photos.splice(photoIndex, 1)
+    this.markInspectionChanged({ [`inspectionForm.items[${index}].photos`]: photos })
+  },
+
+  onPreviewInspectionPhoto(event) {
+    const index = Number(event.currentTarget.dataset.index)
+    const photoIndex = Number(event.currentTarget.dataset.photo)
+    const item = this.data.inspectionForm.items[index]
+    if (!item || !item.photos.length) return
+    wx.previewImage({ current: item.photos[photoIndex], urls: item.photos })
+  },
+
+  collectInspectionItems() {
+    const rows = this.data.inspectionForm.items
+      .map((item) => ({
+        id: item.id,
+        title: String(item.title || '').trim(),
+        summary: String(item.summary || '').trim(),
+        diagnosis: String(item.diagnosis || '').trim(),
+        measured: (item.measured || [])
+          .filter((row) => String(row.label || '').trim() || String(row.value || '').trim())
+          .map((row) => ({
+            label: String(row.label || '').trim(),
+            value: String(row.value || '').trim(),
+            unit: String(row.unit || '').trim(),
+          })),
+        photos: item.photos || [],
+      }))
+      .filter((item) => item.title || item.measured.length || item.photos.length)
+    if (!rows.length) {
+      wx.showToast({ title: '请填写拆检项', icon: 'none' })
+      return null
+    }
+    for (let index = 0; index < rows.length; index += 1) {
+      const item = rows[index]
+      if (!item.title) {
+        wx.showToast({ title: `第 ${index + 1} 项缺少名称`, icon: 'none' })
+        return null
+      }
+      if (item.measured.some((row) => !row.label || !row.value)) {
+        wx.showToast({ title: `第 ${index + 1} 项实测值未填完整`, icon: 'none' })
+        return null
+      }
+    }
+    return rows
+  },
+
+  async onSaveInspection() {
+    if (!this.canEditInspection() || this.data.savingInspection) return
+    const items = this.collectInspectionItems()
+    if (!items) return
+    this.setData({ savingInspection: true })
+    this.syncActions()
+    try {
+      await api.saveRepairInspection(this.data.albumId, { items })
+      this.setData({ inspectionDirty: false })
+      const refreshed = await this.refresh({ activeKey: 'inspection' })
+      wx.showToast({ title: refreshed ? '拆检记录已保存' : '已保存，请下拉刷新', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
+    } finally {
+      this.setData({ savingInspection: false })
       this.syncActions()
     }
   },

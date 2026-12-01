@@ -9,6 +9,7 @@ const {
   interpretOwnerAlbumVision,
   confirmOwnerFlowDocument,
   rejectOwnerFlowDocument,
+  fetchRepairAuthorization,
 } = require('../../../services/service-album')
 const {
   enrichServiceAlbumListItem,
@@ -262,6 +263,7 @@ Page({
     errorMessage: '',
     phoneMismatch: false,
     detail: null,
+    repairAuthorization: null,
     showAuthSection: false,
     showShareEntry: false,
     showShareButton: false,
@@ -404,6 +406,26 @@ Page({
 
   onShow() {
     this.scheduleViewerLayout()
+    this.loadRepairAuthorization()
+  },
+
+  async loadRepairAuthorization() {
+    if (!this.albumId) return
+    try {
+      const data = await fetchRepairAuthorization(this.albumId)
+      this.setData({
+        repairAuthorization: data && data.status === 'pending' ? data : null,
+      })
+    } catch (error) {
+      this.setData({ repairAuthorization: null })
+    }
+  },
+
+  onGoDiagnosisAuthorize() {
+    if (!this.data.repairAuthorization) return
+    wx.navigateTo({
+      url: `/pages/album/diagnosis-authorize/index?albumId=${encodeURIComponent(this.albumId)}`,
+    })
   },
 
   scheduleViewerLayout() {

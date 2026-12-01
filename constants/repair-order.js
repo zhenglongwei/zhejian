@@ -43,6 +43,37 @@ const REPAIR_QUOTE_KIND = {
   ADDON: 'addon',
 }
 
+/** 诊断授权的三种触发场景；常规保养换件不走诊断授权。 */
+const REPAIR_DIAGNOSIS_TRIGGER = {
+  UNCERTAIN_FAULT: 'uncertain_fault',
+  INSURANCE_CLAIM: 'insurance_claim',
+  OWNER_PREPRICE: 'owner_preprice',
+}
+
+const REPAIR_DIAGNOSIS_TRIGGER_LABEL = {
+  uncertain_fault: '故障不确定，需付费诊断',
+  insurance_claim: '事故车保险定损',
+  owner_preprice: '车主要求先估价',
+}
+
+const REPAIR_AUTHORIZATION_STATUS = {
+  PENDING: 'pending',
+  AUTHORIZED: 'authorized',
+  DECLINED: 'declined',
+  CANCELLED: 'cancelled',
+}
+
+/** 诊断费去向：修则抵工时，不修则按约定收取。 */
+const REPAIR_DIAGNOSIS_FEE_STATE = {
+  PENDING: 'pending',
+  WAIVED: 'waived',
+  CHARGEABLE: 'chargeable',
+}
+
+/** 车主授权拆检的固定协议文案，门店不可改写。 */
+const REPAIR_DIAGNOSIS_CONFIRM_COPY =
+  '本人同意门店对上述部位进行拆检。确诊并维修时，诊断费全额抵扣工时费；只诊断不维修时，按上述金额收取。不同意拆检则按现状交车，不收取诊断费，不拆动任何部件。'
+
 const REPAIR_QUOTE_STATUS = {
   DRAFT: 'draft',
   ISSUED: 'issued',
@@ -238,6 +269,11 @@ module.exports = {
   REPAIR_ISSUE_STATUS,
   REPAIR_QUOTE_KIND,
   REPAIR_QUOTE_STATUS,
+  REPAIR_DIAGNOSIS_TRIGGER,
+  REPAIR_DIAGNOSIS_TRIGGER_LABEL,
+  REPAIR_AUTHORIZATION_STATUS,
+  REPAIR_DIAGNOSIS_FEE_STATE,
+  REPAIR_DIAGNOSIS_CONFIRM_COPY,
   REPAIR_QUOTE_STAGE,
   QUOTE_STAGE_LABEL,
   REPAIR_QUOTE_LINE_TYPE,

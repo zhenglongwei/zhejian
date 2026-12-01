@@ -188,6 +188,18 @@ async function rejectOwnerFlowDocument(albumId, nodeId, payload = {}) {
   )
 }
 
+async function fetchRepairAuthorization(albumId) {
+  if (ENV.mode === 'mock') return null
+  return get(`/user/service-albums/${encodeURIComponent(albumId)}/repair-authorization`)
+}
+
+async function confirmRepairAuthorization(albumId, payload = {}) {
+  return post(
+    `/user/service-albums/${encodeURIComponent(albumId)}/repair-authorization/confirm`,
+    payload,
+  )
+}
+
 module.exports = {
   fetchUserServiceAlbums,
   fetchServiceAlbum,
@@ -207,4 +219,6 @@ module.exports = {
   fetchAlbumSocialCards,
   fetchAlbumSocialCopy,
   interpretOwnerAlbumVision,
+  fetchRepairAuthorization,
+  confirmRepairAuthorization,
 }

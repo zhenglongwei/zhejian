@@ -805,3 +805,50 @@
   box-sizing: border-box;
 }
 
+.album-detail__repair-auth {
+  position: fixed;
+  left: var(--page-padding-x);
+  right: var(--page-padding-x);
+  bottom: calc(var(--space-md) + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-bg-card);
+  box-shadow: var(--shadow-popup);
+}
+
+.album-detail__repair-auth-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.album-detail__repair-auth-title {
+  color: var(--color-text-primary);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.album-detail__repair-auth-meta {
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-detail__repair-auth-action {
+  flex: none;
+  color: var(--color-primary);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: var(--font-weight-semibold);
+}
+

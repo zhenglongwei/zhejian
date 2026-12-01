@@ -24,6 +24,7 @@
     "pages/album/article-copy/index",
     "pages/album/confirm/index",
     "pages/album/authorize/index",
+    "pages/album/diagnosis-authorize/index",
     "pages/album/feedback/index",
     "pages/album/feedback/result/index",
     "pages/album/engage/index",

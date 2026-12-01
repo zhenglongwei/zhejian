@@ -20,8 +20,14 @@ const {
   REPAIR_INTERVIEW_ROUTE,
   REPAIR_INTERVIEW_ROUTE_LABEL,
   REPAIR_ISSUE_SOURCE,
+  REPAIR_ISSUE_STATUS,
   REPAIR_QUOTE_STATUS,
   REPAIR_QUOTE_KIND,
+  REPAIR_DIAGNOSIS_TRIGGER,
+  REPAIR_DIAGNOSIS_TRIGGER_LABEL,
+  REPAIR_AUTHORIZATION_STATUS,
+  REPAIR_DIAGNOSIS_FEE_STATE,
+  REPAIR_DIAGNOSIS_CONFIRM_COPY,
   REPAIR_QUOTE_STAGE,
   QUOTE_STAGE_LABEL,
   REPAIR_QUOTE_LINE_TYPE,
@@ -327,6 +333,7 @@ async function getRepairView(albumId, opts = {}) {
       diagnosis: issue.diagnosis,
       plan: issue.plan || '',
       evidence: ensureArray(issue.evidenceJson),
+      measured: ensureArray(issue.measuredJson),
       status,
       tone: toneOf(status),
       projects,
@@ -762,6 +769,405 @@ async function updateInterview(albumId, input, opts = {}) {
   })
 }
 
+/* --------------------------- 写：诊断授权与拆检 --------------------------- */
+
+const DIAGNOSIS_FEE_LINE_NAME = '检测诊断费'
+
+function routeOfState(state) {
+  return String(stateObject(stateObject(state).interview).route || '').trim()
+}
+
+function authorizationOfState(state) {
+  return stateObject(stateObject(state).diagnosisAuthorization)
+}
+
+/** 三方校验：只有已获授权的诊断分流才允许拆检。 */
+function assertDismantleAllowed(state) {
+  if (routeOfState(state) !== REPAIR_INTERVIEW_ROUTE.DIAGNOSIS) return
+  const authorization = authorizationOfState(state)
+  if (authorization.status !== REPAIR_AUTHORIZATION_STATUS.AUTHORIZED) {
+    fail('未获车主授权，不能拆检', 409, 40903)
+  }
+}
+
+function buildAuthorizationRecord(input, opts = {}) {
+  const trigger = String((input && input.trigger) || '').trim()
+  if (!Object.values(REPAIR_DIAGNOSIS_TRIGGER).includes(trigger)) fail('请选择诊断授权的触发场景')
+  const feeAmount = Number(input && input.feeAmount)
+  if (!Number.isFinite(feeAmount) || feeAmount < 0 || feeAmount > 1000000) {
+    fail('诊断费需为不小于 0 的金额')
+  }
+  const scope = requiredText(input && input.scope, '拆检范围', 200)
+  const riskNote = optionalText(input && input.riskNote, '风险告知', 300)
+  const rawMinutes = input && input.estimateMinutes
+  const estimateMinutes = rawMinutes === '' || rawMinutes === null || rawMinutes === undefined ? 0 : Number(rawMinutes)
+  if (!Number.isInteger(estimateMinutes) || estimateMinutes < 0 || estimateMinutes > 1440) {
+    fail('预计用时需为 0–1440 的整数分钟')
+  }
+  return {
+    status: REPAIR_AUTHORIZATION_STATUS.PENDING,
+    trigger,
+    feeAmount,
+    scope,
+    riskNote,
+    estimateMinutes,
+    quoteId: '',
+    quoteCode: '',
+    requestedAt: completionTime(opts),
+    requestedBy: String((opts && opts.actorName) || '').trim(),
+    feeState: '',
+  }
+}
+
+function normalizeInspectionItems(items) {
+  const rows = ensureArray(items)
+  if (!rows.length) fail('请填写拆检项')
+  if (rows.length > 50) fail('拆检项最多 50 条')
+  return rows.map((item, index) => {
+    const measured = ensureArray(item && item.measured)
+      .filter((row) => row && (String(row.label || '').trim() || String(row.value || '').trim()))
+      .map((row) => ({
+        label: requiredText(row.label, `第 ${index + 1} 项实测名称`, 30),
+        value: requiredText(row.value, `第 ${index + 1} 项实测值`, 30),
+        unit: optionalText(row.unit, `第 ${index + 1} 项单位`, 10),
+      }))
+    if (measured.length > 20) fail(`第 ${index + 1} 项实测值最多 20 条`)
+    const photos = ensureArray(item && item.photos).map((photo) =>
+      persistedImageUrl(photo, `第 ${index + 1} 项故障件照片`),
+    )
+    if (photos.length > 9) fail(`第 ${index + 1} 项照片最多 9 张`)
+    return {
+      id: String((item && item.id) || '').trim(),
+      title: requiredText(item && item.title, `第 ${index + 1} 项检测项`, 100),
+      summary: optionalText(item && item.summary, `第 ${index + 1} 项结论`, 500),
+      diagnosis: optionalText(item && item.diagnosis, `第 ${index + 1} 项诊断说明`, 2000),
+      measured,
+      photos,
+    }
+  })
+}
+
+/**
+ * 发起诊断授权：写授权记录 + 发一张仅含诊断费的 authorization 报价。
+ * 授权费在正式报价确认时结算去向（抵扣 / 收取）。
+ */
+async function requestAuthorization(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    if (routeOfState(state) !== REPAIR_INTERVIEW_ROUTE.DIAGNOSIS) {
+      fail('只有诊断分流可以发起授权', 400)
+    }
+    const existing = authorizationOfState(state)
+    if (existing.status === REPAIR_AUTHORIZATION_STATUS.PENDING) fail('授权已发出，等待车主确认', 409)
+    if (existing.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED) fail('车主已授权，无需重复发起', 409)
+    const issueCount = await tx.repairIssue.count({ where: { orderId: current.id } })
+    if (issueCount) fail('已开始拆检，不能再发起授权', 409)
+
+    const record = buildAuthorizationRecord(input, opts)
+    const sameIssueQuotes = await tx.repairQuote.findMany({
+      where: { orderId: current.id, issueId: null },
+      select: { id: true, code: true, sortOrder: true, versionNo: true, status: true },
+    })
+    const quoteId = genId('rq')
+    const code = nextQuoteCode(sameIssueQuotes.map((q) => q.code), REPAIR_QUOTE_KIND.AUTHORIZATION)
+    const sortOrder = sameIssueQuotes.reduce((max, q) => Math.max(max, q.sortOrder || 0), 0) + 1
+    const versionNo = nextQuoteVersionNo(sameIssueQuotes, REPAIR_QUOTE_KIND.AUTHORIZATION)
+    const now = completionTime(opts)
+    await tx.repairQuote.create({
+      data: {
+        id: quoteId,
+        orderId: current.id,
+        albumId,
+        issueId: null,
+        code,
+        versionNo,
+        stage: REPAIR_QUOTE_STAGE.PREQUOTE,
+        kind: REPAIR_QUOTE_KIND.AUTHORIZATION,
+        status: REPAIR_QUOTE_STATUS.ISSUED,
+        issuedAt: new Date(now),
+        scopeText: record.scope,
+        boundaryText: record.riskNote,
+        confirmCopy: REPAIR_DIAGNOSIS_CONFIRM_COPY,
+        sortOrder,
+        lines: {
+          create: [
+            buildQuoteLineData(
+              {
+                name: DIAGNOSIS_FEE_LINE_NAME,
+                note: record.scope,
+                amount: record.feeAmount,
+                lineType: REPAIR_QUOTE_LINE_TYPE.FEE,
+                isDismantleFee: true,
+                createsWork: false,
+              },
+              { orderId: current.id, albumId, issueId: null },
+              0,
+            ),
+          ],
+        },
+      },
+    })
+
+    const nextAuthorization = { ...record, quoteId, quoteCode: code }
+    const initialState = { ...state, diagnosisAuthorization: nextAuthorization }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep(initialState) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'authorization_requested',
+      title: '发起诊断授权',
+      text: `${REPAIR_DIAGNOSIS_TRIGGER_LABEL[record.trigger]} · ${money(record.feeAmount)}`,
+      ...actorOf(opts),
+    })
+    return tx.repairOrder.findUnique({ where: { id: current.id } })
+  })
+}
+
+async function cancelAuthorization(albumId, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    const authorization = authorizationOfState(state)
+    if (authorization.status !== REPAIR_AUTHORIZATION_STATUS.PENDING) {
+      fail('只有待确认的授权可以撤回', 409)
+    }
+    const now = completionTime(opts)
+    if (authorization.quoteId) {
+      await tx.repairQuote.updateMany({
+        where: { id: authorization.quoteId, orderId: current.id, status: REPAIR_QUOTE_STATUS.ISSUED },
+        data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
+      })
+    }
+    const nextAuthorization = {
+      ...authorization,
+      status: REPAIR_AUTHORIZATION_STATUS.CANCELLED,
+      cancelledAt: now,
+    }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: {
+        initialStateJson: stripMediaAccessQueryDeep({ ...state, diagnosisAuthorization: nextAuthorization }),
+      },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'authorization_cancelled',
+      title: '撤回诊断授权',
+      text: '等待车主确认期间撤回',
+      ...actorOf(opts),
+    })
+    return tx.repairOrder.findUnique({ where: { id: current.id } })
+  })
+}
+
+async function assertAlbumOwner(album, userId) {
+  if (!album || !userId) fail('相册不存在或已被删除', 404)
+  if (album.userId === userId) return
+  const user = await prisma.user.findUnique({ where: { id: userId } })
+  if (user && user.phone && album.userPhone === user.phone) return
+  fail('手机号与门店登记不一致，请联系门店核对', 403)
+}
+
+/** 车主端读取待确认的授权（含展示文案）。 */
+async function getOwnerAuthorization(albumId, userId) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, userId)
+  const order = await prisma.repairOrder.findUnique({ where: { albumId } })
+  if (!order) fail('维修单还没有建立', 404)
+  const authorization = authorizationOfState(order.initialStateJson)
+  if (!authorization.status) fail('门店还没有发起诊断授权', 404)
+  const vehicle = album.vehicleJson && typeof album.vehicleJson === 'object' ? album.vehicleJson : {}
+  return {
+    albumId,
+    plate: String(vehicle.plateDisplay || vehicle.plate || ''),
+    vehicleName: [vehicle.brand, vehicle.series, vehicle.modelYear].filter(Boolean).join(' '),
+    storeName: album.storeName || '',
+    status: authorization.status,
+    trigger: authorization.trigger || '',
+    triggerLabel: REPAIR_DIAGNOSIS_TRIGGER_LABEL[authorization.trigger] || '',
+    feeAmount: Number(authorization.feeAmount) || 0,
+    feeAmountText: money(Number(authorization.feeAmount) || 0),
+    scope: authorization.scope || '',
+    riskNote: authorization.riskNote || '',
+    estimateMinutes: Number(authorization.estimateMinutes) || 0,
+    requestedAt: authorization.requestedAt || '',
+    authorizedAt: authorization.authorizedAt || '',
+    declinedAt: authorization.declinedAt || '',
+    declineReason: authorization.declineReason || '',
+    confirmCopy: REPAIR_DIAGNOSIS_CONFIRM_COPY,
+  }
+}
+
+/** 车主远程同意 / 不同意拆检。同意即确认授权报价，解锁拆检。 */
+async function decideAuthorization(albumId, input = {}, opts = {}) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, opts.userId)
+  const decision = String(input.decision || '').trim()
+  if (!['agree', 'decline'].includes(decision)) fail('请选择是否授权', 400)
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.repairOrder.findUnique({ where: { albumId } })
+    if (!order) fail('维修单不存在', 404)
+    const state = stateObject(order.initialStateJson)
+    const authorization = authorizationOfState(state)
+    if (authorization.status !== REPAIR_AUTHORIZATION_STATUS.PENDING) fail('授权已处理，请刷新查看', 409)
+    const quote = authorization.quoteId
+      ? await tx.repairQuote.findFirst({ where: { id: authorization.quoteId, orderId: order.id } })
+      : null
+    if (!quote) fail('授权单不存在，请联系门店', 404)
+    if (quote.status === REPAIR_QUOTE_STATUS.CANCELLED) fail('授权单已被门店撤回', 409)
+
+    const now = completionTime(opts)
+    let nextAuthorization
+    if (decision === 'agree') {
+      if (quote.status === REPAIR_QUOTE_STATUS.ISSUED) {
+        await tx.repairQuoteLine.updateMany({
+          where: { quoteId: quote.id },
+          data: {
+            decision: REPAIR_LINE_DECISION.AGREE,
+            decidedAt: new Date(now),
+            decidedBy: 'owner',
+          },
+        })
+        await tx.repairQuote.update({
+          where: { id: quote.id },
+          data: {
+            status: REPAIR_QUOTE_STATUS.CONFIRMED,
+            confirmedAt: new Date(now),
+            confirmedBy: 'owner',
+            channelNote: '车主远程确认',
+          },
+        })
+      }
+      nextAuthorization = {
+        ...authorization,
+        status: REPAIR_AUTHORIZATION_STATUS.AUTHORIZED,
+        authorizedAt: now,
+        authorizedBy: 'owner',
+        channel: 'owner_remote',
+        feeState: REPAIR_DIAGNOSIS_FEE_STATE.PENDING,
+      }
+    } else {
+      if (quote.status === REPAIR_QUOTE_STATUS.ISSUED) {
+        await tx.repairQuote.update({
+          where: { id: quote.id },
+          data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
+        })
+      }
+      nextAuthorization = {
+        ...authorization,
+        status: REPAIR_AUTHORIZATION_STATUS.DECLINED,
+        declinedAt: now,
+        declineReason: optionalText(input.reason, '不同意原因', 200),
+        feeState: '',
+      }
+    }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: order.id, updatedAt: order.updatedAt },
+      data: {
+        initialStateJson: stripMediaAccessQueryDeep({ ...state, diagnosisAuthorization: nextAuthorization }),
+      },
+    })
+    if (!result.count) fail('工单已被门店更新，请刷新查看', 409)
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: decision === 'agree' ? 'authorization_authorized' : 'authorization_declined',
+      title: decision === 'agree' ? '车主授权拆检' : '车主暂不拆检',
+      text:
+        decision === 'agree'
+          ? `${money(Number(authorization.feeAmount) || 0)} 诊断费，维修达成后抵扣工时`
+          : nextAuthorization.declineReason || '按现状交车，不收取诊断费',
+      actorRole: 'owner',
+      actorName: '车主',
+    })
+    return {
+      status: nextAuthorization.status,
+      authorizedAt: nextAuthorization.authorizedAt || '',
+      declinedAt: nextAuthorization.declinedAt || '',
+      declineReason: nextAuthorization.declineReason || '',
+    }
+  })
+}
+
+/** 保存拆检项：只能覆盖检测来源的问题，保留车主诉求与实测值。 */
+async function saveInspection(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    if (routeOfState(state) !== REPAIR_INTERVIEW_ROUTE.DIAGNOSIS) {
+      fail('只有诊断分流需要拆检记录', 400)
+    }
+    assertDismantleAllowed(state)
+    const formalCount = await tx.repairQuote.count({
+      where: {
+        orderId: current.id,
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
+      },
+    })
+    if (formalCount) fail('报价已生成，拆检记录已锁定', 409, 40904)
+
+    const items = normalizeInspectionItems(input && input.items)
+    const existing = await tx.repairIssue.findMany({
+      where: { orderId: current.id, source: REPAIR_ISSUE_SOURCE.DETECTION },
+    })
+    const existingById = new Map(existing.map((row) => [row.id, row]))
+    const keepIds = new Set(items.map((item) => item.id).filter(Boolean))
+    const removeIds = existing.filter((row) => !keepIds.has(row.id)).map((row) => row.id)
+    if (removeIds.length) await tx.repairIssue.deleteMany({ where: { id: { in: removeIds } } })
+
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index]
+      const base = {
+        title: item.title,
+        summary: item.summary,
+        diagnosis: item.diagnosis,
+        measuredJson: stripMediaAccessQueryDeep(item.measured),
+        evidenceJson: stripMediaAccessQueryDeep(
+          item.photos.map((url) => ({ url, label: item.title })),
+        ),
+        sortOrder: index + 1,
+      }
+      if (item.id && existingById.has(item.id)) {
+        await tx.repairIssue.update({ where: { id: item.id }, data: base })
+      } else {
+        await tx.repairIssue.create({
+          data: {
+            id: genId('ri'),
+            orderId: current.id,
+            albumId,
+            source: REPAIR_ISSUE_SOURCE.DETECTION,
+            status: REPAIR_ISSUE_STATUS.OPEN,
+            ...base,
+          },
+        })
+      }
+    }
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'inspection',
+      title: '保存拆检记录',
+      text: `${items.length} 项检测结果`,
+      ...actorOf(opts),
+    })
+    return tx.repairIssue.findMany({
+      where: { orderId: current.id, source: REPAIR_ISSUE_SOURCE.DETECTION },
+      orderBy: { sortOrder: 'asc' },
+    })
+  })
+}
+
 async function updateOrder(albumId, patch, opts = {}) {
   const { album, order } = await loadRepairContext(albumId, opts)
   const currentState = stateObject(order.initialStateJson)
@@ -795,6 +1201,8 @@ async function updateOrder(albumId, patch, opts = {}) {
 async function createIssue(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const source = input.source || REPAIR_ISSUE_SOURCE.DETECTION
+  // 诊断分流的检测项必须先获车主授权，旧工单没有分流字段不受影响
+  if (source === REPAIR_ISSUE_SOURCE.DETECTION) assertDismantleAllowed(order.initialStateJson)
   if (source === REPAIR_ISSUE_SOURCE.OWNER_REQUEST) {
     const exists = await prisma.repairIssue.findFirst({
       where: { orderId: order.id, source: REPAIR_ISSUE_SOURCE.OWNER_REQUEST },
@@ -1359,6 +1767,33 @@ async function decideLines(albumId, quoteId, decisions, opts = {}) {
   })
 }
 
+/** 正式报价确认后结算诊断费去向：有可施工项则抵扣，全部不做则按约定收取。 */
+async function settleDiagnosisFee(tx, orderId, quote, decidedLines, now) {
+  const row = await tx.repairOrder.findUnique({ where: { id: orderId } })
+  const state = stateObject(row && row.initialStateJson)
+  const authorization = authorizationOfState(state)
+  if (authorization.status !== REPAIR_AUTHORIZATION_STATUS.AUTHORIZED) return
+  if (
+    [REPAIR_DIAGNOSIS_FEE_STATE.WAIVED, REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE].includes(
+      authorization.feeState,
+    )
+  ) {
+    return
+  }
+  const waived = shouldWaiveDismantleFee(decidedLines)
+  const next = {
+    ...authorization,
+    feeState: waived ? REPAIR_DIAGNOSIS_FEE_STATE.WAIVED : REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE,
+    feeSettledAt: new Date(now).toISOString(),
+    feeSettledByQuoteId: quote.id,
+    feeSettledByQuoteCode: quote.code,
+  }
+  await tx.repairOrder.update({
+    where: { id: orderId },
+    data: { initialStateJson: stripMediaAccessQueryDeep({ ...state, diagnosisAuthorization: next }) },
+  })
+}
+
 async function confirmQuote(albumId, quoteId, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const quote = await prisma.repairQuote.findFirst({
@@ -1409,6 +1844,10 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       data: quoteUpdate,
       include: { lines: true },
     })
+
+    if (quote.kind === REPAIR_QUOTE_KIND.FORMAL) {
+      await settleDiagnosisFee(tx, order.id, quote, decidedLines, now)
+    }
 
     // 重新报价按来源行处理：未修改行沿用原施工项；已修改行未开工则原地更新，
     // 已开工或已完工则在原施工项下追加子施工项，不依赖名称匹配。
@@ -1816,4 +2255,12 @@ module.exports = {
   buildIntakePatch,
   buildInterviewPatch,
   protectLegacyInitialState,
+  requestAuthorization,
+  cancelAuthorization,
+  getOwnerAuthorization,
+  decideAuthorization,
+  saveInspection,
+  buildAuthorizationRecord,
+  normalizeInspectionItems,
+  assertDismantleAllowed,
 }

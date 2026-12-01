@@ -222,6 +222,141 @@
       </view>
     </view>
 
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'authorization'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">诊断授权</text>
+        <text class="tag {{authorizationForm.status === 'authorized' ? 'tag--success' : authorizationForm.status === 'pending' ? 'tag--warning' : authorizationForm.status === 'declined' ? 'tag--order' : 'tag--history'}}">{{authorizationForm.status === 'pending' ? '待车主确认' : authorizationForm.status === 'authorized' ? '已授权' : authorizationForm.status === 'declined' ? '车主不同意' : authorizationForm.status === 'cancelled' ? '已撤回' : '待发起'}}</text>
+      </view>
+      <view wx:if="{{flow.route !== 'diagnosis'}}" class="notice notice--warning repair-flow__form-notice">问诊分流为可直接报价，无需诊断授权</view>
+      <view wx:elif="{{authorizationLocked && authorizationForm.status === 'authorized'}}" class="notice repair-flow__form-notice">车主已授权，可进入拆检</view>
+
+      <block wx:if="{{authorizationForm.status === 'pending' || authorizationForm.status === 'authorized'}}">
+        <view class="repair-flow__field-grid">
+          <view class="repair-flow__field">
+            <text class="repair-flow__field-label">诊断费</text>
+            <text class="repair-flow__field-value">¥{{authorizationForm.feeYuan}}</text>
+          </view>
+          <view class="repair-flow__field">
+            <text class="repair-flow__field-label">预计用时</text>
+            <text class="repair-flow__field-value">{{authorizationForm.estimateMinutes || 0}} 分钟</text>
+          </view>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">触发场景</text>
+          <text class="repair-flow__field-value">{{authorizationForm.triggerLabel}}</text>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">拆检范围</text>
+          <text class="repair-flow__field-value">{{authorizationForm.scope}}</text>
+        </view>
+        <view wx:if="{{authorizationForm.riskNote}}" class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">风险告知</text>
+          <text class="repair-flow__field-value">{{authorizationForm.riskNote}}</text>
+        </view>
+        <view wx:if="{{authorizationForm.status === 'pending'}}" class="notice repair-flow__form-notice">授权单 {{authorizationForm.quoteCode}} 已发送到车主相册，等待车主确认</view>
+        <view wx:if="{{authorizationForm.status === 'authorized'}}" class="notice repair-flow__form-notice">车主已于 {{authorizationForm.authorizedAt}} 授权拆检 · {{authorizationForm.feeState === 'waived' ? '诊断费已抵扣工时' : authorizationForm.feeState === 'chargeable' ? '未维修，诊断费按约定收取' : '诊断费待维修结果确认去向'}}</view>
+        <view wx:if="{{authorizationForm.status === 'declined' && authorizationForm.declineReason}}" class="notice notice--warning repair-flow__form-notice">车主不同意：{{authorizationForm.declineReason}}</view>
+      </block>
+
+      <block wx:else>
+        <view wx:if="{{authorizationForm.status === 'declined'}}" class="notice notice--warning repair-flow__form-notice">车主未同意拆检，按现状交车，不收取诊断费</view>
+        <view class="repair-flow__section">
+          <text class="repair-flow__section-title">触发场景</text>
+          <view class="repair-flow__routes repair-flow__routes--stack">
+            <button class="repair-flow__route {{authorizationForm.trigger === 'uncertain_fault' ? 'is-selected' : ''}}" data-trigger="uncertain_fault" bindtap="onAuthorizationTrigger" disabled="{{!authEditable || savingAuthorization}}">
+              <text class="repair-flow__route-title">故障不确定，需付费诊断</text>
+            </button>
+            <button class="repair-flow__route {{authorizationForm.trigger === 'insurance_claim' ? 'is-selected' : ''}}" data-trigger="insurance_claim" bindtap="onAuthorizationTrigger" disabled="{{!authEditable || savingAuthorization}}">
+              <text class="repair-flow__route-title">事故车保险定损</text>
+            </button>
+            <button class="repair-flow__route {{authorizationForm.trigger === 'owner_preprice' ? 'is-selected' : ''}}" data-trigger="owner_preprice" bindtap="onAuthorizationTrigger" disabled="{{!authEditable || savingAuthorization}}">
+              <text class="repair-flow__route-title">车主要求先估价</text>
+            </button>
+          </view>
+        </view>
+        <view class="repair-flow__field-grid">
+          <view class="repair-flow__field">
+            <text class="repair-flow__field-label">诊断费（元）</text>
+            <input class="repair-flow__input" type="digit" value="{{authorizationForm.feeYuan}}" data-field="feeYuan" bindinput="onAuthorizationInput" disabled="{{!authEditable || savingAuthorization}}" placeholder="如 120" />
+          </view>
+          <view class="repair-flow__field">
+            <text class="repair-flow__field-label">预计用时（分钟）</text>
+            <input class="repair-flow__input" type="number" value="{{authorizationForm.estimateMinutes}}" data-field="estimateMinutes" bindinput="onAuthorizationInput" disabled="{{!authEditable || savingAuthorization}}" placeholder="如 40" />
+          </view>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">拆检范围</text>
+          <textarea class="repair-flow__textarea" value="{{authorizationForm.scope}}" data-field="scope" bindinput="onAuthorizationInput" disabled="{{!authEditable || savingAuthorization}}" placeholder="需要拆开的部位与系统" maxlength="200" />
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">风险告知</text>
+          <textarea class="repair-flow__textarea" value="{{authorizationForm.riskNote}}" data-field="riskNote" bindinput="onAuthorizationInput" disabled="{{!authEditable || savingAuthorization}}" placeholder="拆检可能带来的连带风险；没有可留空" maxlength="300" />
+        </view>
+        <view class="repair-flow__notice-copy">{{diagnosisConfirmCopy}}</view>
+      </block>
+    </view>
+
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'inspection'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">拆检记录</text>
+        <text class="tag {{inspectionForm.items.length ? 'tag--success' : 'tag--warning'}}">{{inspectionForm.items.length ? inspectionForm.items.length + ' 项' : '待拆检'}}</text>
+      </view>
+      <view wx:if="{{!authorizationForm.authorizedAt}}" class="notice notice--warning repair-flow__form-notice">未获车主授权，不能拆检</view>
+      <view wx:elif="{{inspectionLocked}}" class="notice notice--warning repair-flow__form-notice">报价已生成，拆检记录已锁定</view>
+
+      <view class="repair-flow__inspection" wx:for="{{inspectionForm.items}}" wx:key="key" wx:for-item="item" wx:for-index="index">
+        <view class="repair-flow__inspection-head">
+          <text class="repair-flow__inspection-index">检测项 {{index + 1}}</text>
+          <button wx:if="{{inspEditable && !savingInspection}}" class="repair-flow__link-button" data-index="{{index}}" bindtap="onRemoveInspectionItem">删除</button>
+        </view>
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">检测项</text>
+          <input class="repair-flow__input" value="{{item.title}}" data-index="{{index}}" data-field="title" bindinput="onInspectionInput" disabled="{{!inspEditable || savingInspection}}" placeholder="如 左前下摆臂球头" maxlength="100" />
+        </view>
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">结论</text>
+          <input class="repair-flow__input" value="{{item.summary}}" data-index="{{index}}" data-field="summary" bindinput="onInspectionInput" disabled="{{!inspEditable || savingInspection}}" placeholder="如 旷量超标" maxlength="120" />
+        </view>
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">诊断说明</text>
+          <textarea class="repair-flow__textarea" value="{{item.diagnosis}}" data-index="{{index}}" data-field="diagnosis" bindinput="onInspectionInput" disabled="{{!inspEditable || savingInspection}}" placeholder="拆检所见与建议" maxlength="500" />
+        </view>
+
+        <view class="repair-flow__section">
+          <view class="repair-flow__section-head">
+            <text class="repair-flow__section-title">实测值</text>
+            <button wx:if="{{inspEditable && !savingInspection && item.measured.length < 20}}" class="repair-flow__link-button" data-index="{{index}}" bindtap="onAddMeasured">+ 实测值</button>
+          </view>
+          <view class="repair-flow__measured" wx:for="{{item.measured}}" wx:key="key" wx:for-item="row" wx:for-index="rowIndex">
+            <input class="repair-flow__input repair-flow__input--sm" value="{{row.label}}" data-index="{{index}}" data-row="{{rowIndex}}" data-field="label" bindinput="onMeasuredInput" disabled="{{!inspEditable || savingInspection}}" placeholder="项目" maxlength="30" />
+            <input class="repair-flow__input repair-flow__input--sm" value="{{row.value}}" data-index="{{index}}" data-row="{{rowIndex}}" data-field="value" bindinput="onMeasuredInput" disabled="{{!inspEditable || savingInspection}}" placeholder="实测" maxlength="30" />
+            <input class="repair-flow__input repair-flow__input--sm" value="{{row.unit}}" data-index="{{index}}" data-row="{{rowIndex}}" data-field="unit" bindinput="onMeasuredInput" disabled="{{!inspEditable || savingInspection}}" placeholder="单位" maxlength="10" />
+            <button wx:if="{{inspEditable && !savingInspection}}" class="repair-flow__link-button" data-index="{{index}}" data-row="{{rowIndex}}" bindtap="onRemoveMeasured">删</button>
+          </view>
+          <view wx:if="{{!item.measured.length}}" class="repair-flow__hint">如 球头间隙 / 2.3 / mm</view>
+        </view>
+
+        <view class="repair-flow__section">
+          <view class="repair-flow__section-head">
+            <text class="repair-flow__section-title">故障件照片</text>
+            <text class="repair-flow__section-meta">{{item.photos.length}}/9</text>
+          </view>
+          <view class="repair-flow__photo-grid">
+            <view class="repair-flow__photo" wx:for="{{item.photos}}" wx:key="*this" wx:for-item="photo" wx:for-index="photoIndex">
+              <image class="repair-flow__photo-image" src="{{photo}}" mode="aspectFill" data-index="{{index}}" data-photo="{{photoIndex}}" bindtap="onPreviewInspectionPhoto" />
+              <button wx:if="{{inspEditable && !savingInspection}}" class="repair-flow__photo-remove" data-index="{{index}}" data-photo="{{photoIndex}}" bindtap="onRemoveInspectionPhoto">×</button>
+            </view>
+            <button wx:if="{{inspEditable && !savingInspection && item.photos.length < 9}}" class="repair-flow__photo-add" data-index="{{index}}" bindtap="onPickInspectionPhoto">{{uploadingInspectionItem === index ? '上传中' : '+ 照片'}}</button>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{inspEditable && !savingInspection}}" class="repair-flow__add-block">
+        <button class="repair-flow__add-button" bindtap="onAddInspectionItem">+ 添加检测项</button>
+      </view>
+      <view wx:if="{{!inspectionForm.items.length && !inspEditable}}" class="repair-flow__hint">还没有拆检记录</view>
+    </view>
+
     <view class="card repair-flow__evidence">
       <view class="repair-flow__evidence-head">
         <text class="repair-flow__evidence-title">节点证据</text>

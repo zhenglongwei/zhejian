@@ -25,6 +25,18 @@ function updateRepairInterview(albumId, input) {
   return put(`${base(albumId)}/order/interview`, input || {})
 }
 
+function requestRepairAuthorization(albumId, input) {
+  return put(`${base(albumId)}/order/authorization`, input || {})
+}
+
+function cancelRepairAuthorization(albumId) {
+  return post(`${base(albumId)}/order/authorization/cancel`, {})
+}
+
+function saveRepairInspection(albumId, input) {
+  return put(`${base(albumId)}/order/inspection`, input || {})
+}
+
 function createRepairIssue(albumId, input) {
   return post(`${base(albumId)}/issues`, input || {})
 }
@@ -159,6 +171,9 @@ module.exports = {
   updateRepairOrder,
   updateRepairIntake,
   updateRepairInterview,
+  requestRepairAuthorization,
+  cancelRepairAuthorization,
+  saveRepairInspection,
   createRepairIssue,
   updateRepairIssue,
   deleteRepairIssue,

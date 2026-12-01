@@ -529,3 +529,103 @@
 .repair-flow__evidence-state.is-done {
   color: var(--color-success-deep);
 }
+
+/* 诊断授权 · 拆检 */
+
+.repair-flow__field-value {
+  display: block;
+  color: var(--color-text-primary);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  word-break: break-all;
+}
+
+.repair-flow__routes--stack {
+  flex-direction: column;
+}
+
+.repair-flow__routes--stack .repair-flow__route {
+  flex: none;
+}
+
+.repair-flow__notice-copy {
+  margin-top: var(--space-lg);
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.repair-flow__inspection {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1rpx solid var(--color-divider);
+}
+
+.repair-flow__inspection-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-sm);
+}
+
+.repair-flow__inspection-index {
+  color: var(--color-text-primary);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.repair-flow__link-button {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.repair-flow__link-button::after {
+  border: none;
+}
+
+.repair-flow__measured {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.repair-flow__input--sm {
+  flex: 1;
+  min-width: 0;
+}
+
+.repair-flow__hint {
+  margin-top: var(--space-sm);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.repair-flow__add-block {
+  margin-top: var(--space-lg);
+}
+
+.repair-flow__add-button {
+  width: 100%;
+  margin: 0;
+  border: 1rpx dashed var(--color-border-dashed);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-card);
+  color: var(--color-text-secondary);
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+}
+
+.repair-flow__add-button::after {
+  border: none;
+}

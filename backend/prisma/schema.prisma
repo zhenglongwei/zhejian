@@ -1181,6 +1181,8 @@ model RepairIssue {
   plan           String   @default("") @db.Text // 维修方案：修/换、配件等
   status         String   @default("open") // open | quoted | working | rework | done | deferred | rejected
   evidenceJson   Json     @default("[]") @map("evidence_json") // [{url,label}]
+  /// 拆检实测值：[{label,value,unit}]
+  measuredJson   Json     @default("[]") @map("measured_json")
   sortOrder      Int      @default(0) @map("sort_order")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")

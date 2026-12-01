@@ -54,6 +54,45 @@ router.put('/service-albums/:albumId/repair/order/interview', requireAuth(['merc
   }
 })
 
+router.put(
+  '/service-albums/:albumId/repair/order/authorization',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const order = await repair.requestAuthorization(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, order)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/order/authorization/cancel',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const order = await repair.cancelAuthorization(req.params.albumId, ctx(req))
+      return ok(res, order)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.put(
+  '/service-albums/:albumId/repair/order/inspection',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const issues = await repair.saveInspection(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, issues)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.post('/service-albums/:albumId/repair/issues', requireAuth(['merchant']), async (req, res, next) => {
   try {
     const issue = await repair.createIssue(req.params.albumId, req.body || {}, ctx(req))

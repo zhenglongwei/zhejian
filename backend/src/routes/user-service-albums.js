@@ -31,8 +31,38 @@ const {
   listSocialPlatforms,
 } = require('../services/album-social-copy.service')
 const { getOwnerSocialCards } = require('../services/album-social-card.service')
+const repair = require('../services/repair-order.service')
 
 const router = express.Router()
+
+router.get(
+  '/service-albums/:albumId/repair-authorization',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.getOwnerAuthorization(req.params.albumId, req.auth.userId)
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair-authorization/confirm',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.decideAuthorization(req.params.albumId, req.body || {}, {
+        userId: req.auth.userId,
+        actorName: '车主',
+      })
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
 
 router.get('/service-albums', requireAuth(['user']), async (req, res, next) => {
   try {

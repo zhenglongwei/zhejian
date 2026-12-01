@@ -178,7 +178,7 @@ function evidencePhotoCount(initialState, issues, realWorks, restoration) {
   return intakeCount + issueCount + workCount + restorationCount
 }
 
-function evidenceStatesOf(key, order) {
+function evidenceStatesOf(key, order, issues) {
   const initialState = objectOf(order.initialState)
   if (key === 'intake') {
     const intake = objectOf(initialState.intake)
@@ -206,6 +206,21 @@ function evidenceStatesOf(key, order) {
       !!(interview.completedAt && normalizeRoute(interview.route)),
     ]
   }
+  if (key === 'authorization') {
+    const authorization = objectOf(initialState.diagnosisAuthorization)
+    return [
+      !!(authorization.trigger && authorization.feeAmount !== undefined && authorization.feeAmount !== null),
+      !!authorization.authorizedAt || ['approved', 'authorized', 'confirmed'].includes(authorization.status),
+    ]
+  }
+  if (key === 'inspection') {
+    const detection = issues.filter((issue) => issue.source === 'detection' && issue.status !== 'rejected')
+    return [
+      detection.length > 0,
+      detection.some((issue) => Array.isArray(issue.measured) && issue.measured.length > 0),
+      detection.some((issue) => Array.isArray(issue.evidence) && issue.evidence.length > 0),
+    ]
+  }
   return null
 }
 
@@ -222,20 +237,35 @@ function buildFlow(view = {}) {
   const settlement = objectOf(initialState.settlement)
 
   const issues = Array.isArray(view.issues) ? view.issues : []
-  const quotes = (Array.isArray(view.quotes) ? view.quotes : []).filter((quote) => quote.status !== 'cancelled')
+  const allQuotes = (Array.isArray(view.quotes) ? view.quotes : []).filter((quote) => quote.status !== 'cancelled')
+  // 诊断授权单只用于授权节点，不参与报价进度与金额口径
+  const quotes = allQuotes.filter((quote) => quote.kind !== 'authorization')
   const realWorks = (Array.isArray(view.work) ? view.work : []).filter((work) => !work.isVirtual)
   const delivery = objectOf(view.delivery)
   const hasDeliveryReport = !!delivery.generated
   const deliveryDone = order.status === 'delivered' || !!order.deliveredAt || delivery.reportStatus === 'confirmed'
-  const hasDomainProgress = !!(issues.length || quotes.length || realWorks.length || hasDeliveryReport || deliveryDone)
+  const hasDomainProgress = !!(
+    issues.length ||
+    allQuotes.length ||
+    realWorks.length ||
+    hasDeliveryReport ||
+    deliveryDone
+  )
 
   const explicitRoute = normalizeRoute(interview.route || authorization.route)
   const route = explicitRoute ||
     (authorization.required === true ? 'diagnosis' : issues.length ? 'diagnosis' : quotes.length ? 'direct' : '')
   const interviewDone = !!(interview.completedAt || hasDomainProgress)
-  const inspectionDone = !!(issues.length || quotes.length || realWorks.length || hasDeliveryReport || deliveryDone)
+  const detectionIssues = issues.filter((issue) => issue.source === 'detection' && issue.status !== 'rejected')
+  const inspectionDone = !!(
+    detectionIssues.length ||
+    quotes.length ||
+    realWorks.length ||
+    hasDeliveryReport ||
+    deliveryDone
+  )
   const authorizationDone = ['approved', 'authorized', 'confirmed'].includes(authorization.status) ||
-    !!authorization.authorizedAt || inspectionDone
+    !!authorization.authorizedAt
 
   // 旧工单已有交车报告时只用于定位进度；新合格证仍以 completion 字段为准。
   const completionDone = !!(completion.certificateIssuedAt || completion.completedAt || hasDeliveryReport || deliveryDone)
@@ -282,7 +312,7 @@ function buildFlow(view = {}) {
       (!decision && definition.key === 'restoration' && definition.key !== currentKey)
     if (skipped) state = 'skipped'
     else if (conditional && !flags[definition.key]) state = 'conditional'
-    const evidenceStates = evidenceStatesOf(definition.key, order)
+    const evidenceStates = evidenceStatesOf(definition.key, order, issues)
     return {
       ...definition,
       evidence: definition.evidence.map((label, index) => {
