@@ -99,6 +99,7 @@
         "pages/review/detail/index",
         "pages/repair-flow/index",
         "pages/repair-flow/quote/index",
+        "pages/repair-flow/feasibility/index",
         "pages/repair-prototype/overview",
         "pages/repair-prototype/issue",
         "pages/repair-prototype/quote",

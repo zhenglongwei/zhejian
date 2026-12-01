@@ -35,6 +35,11 @@ const {
   REPAIR_LINE_DECISION,
   REPAIR_QUOTE_PART_TYPE_OPTIONS,
   REPAIR_ENTRUST_COPY,
+  REPAIR_FEASIBILITY_QUESTIONS,
+  REPAIR_FEASIBILITY_DECISION,
+  REPAIR_RESTORATION_RISK_COPY,
+  REPAIR_RESTORATION_PHOTO_MIN,
+  REPAIR_RESTORATION_PHOTO_MAX,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,
@@ -507,6 +512,56 @@ async function getRepairView(albumId, opts = {}) {
       : { period: '', notes: '', conclusion: '' },
   }
 
+  const state = stateObject(order.initialStateJson)
+  const feasibilityState = stateObject(state.feasibility)
+  const restorationState = stateObject(state.restoration)
+  const authorizationState = authorizationOfState(state)
+  const diagnosisFee =
+    authorizationState.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED
+      ? Number(authorizationState.feeAmount) || 0
+      : 0
+  const unperformedLines = currentLines.filter(
+    (line) => line.createsWork !== false && line.decision !== REPAIR_LINE_DECISION.AGREE,
+  )
+  const unperformedView = (lines) =>
+    lines.map((line) => ({
+      lineId: line.id,
+      name: line.name,
+      decision: line.decision,
+      decisionLabel: LINE_DECISION_LABEL[line.decision] || line.decision,
+      reason:
+        line.decision === REPAIR_LINE_DECISION.PENDING
+          ? '等待车主确认'
+          : line.decision === REPAIR_LINE_DECISION.DEFER
+            ? '车主暂缓，本次未施工'
+            : line.decision === REPAIR_LINE_DECISION.REJECT
+              ? '车主拒绝，本次未施工'
+              : '已确认但未施工',
+    }))
+  const feasibility = {
+    decision: feasibilityState.decision || '',
+    conclusion: feasibilityState.conclusion || '',
+    answers: ensureArray(feasibilityState.answers),
+    decidedAt: feasibilityState.decidedAt || '',
+    decidedBy: feasibilityState.decidedBy || '',
+    unperformed: unperformedView(unperformedLines),
+  }
+  const restoration = {
+    completedAt: restorationState.completedAt || '',
+    photos: ensureArray(restorationState.photos),
+    torque: ensureArray(restorationState.torque),
+    roadTest: stateObject(restorationState.roadTest),
+    riskNotice: stateObject(restorationState.riskNotice),
+    diagnosisFeeCollected: !!restorationState.diagnosisFeeCollected,
+    feeCollectedAt: restorationState.feeCollectedAt || '',
+    feeAmount: diagnosisFee,
+    feeText: money(diagnosisFee),
+    unperformed:
+      feasibilityState.decision === REPAIR_FEASIBILITY_DECISION.RESTORE
+        ? unperformedView(currentLines.filter((line) => line.createsWork !== false))
+        : unperformedView(unperformedLines),
+  }
+
   const vehicle = album.vehicleJson && typeof album.vehicleJson === 'object' ? album.vehicleJson : {}
   const modelLine = [vehicle.brand, vehicle.series, vehicle.modelYear]
     .filter(Boolean)
@@ -556,6 +611,8 @@ async function getRepairView(albumId, opts = {}) {
     issues: issuesView,
     quotes: quotesView,
     work: workView,
+    feasibility,
+    restoration,
     reworks: delivery.reworks,
     events: events.map((e) => ({
       id: e.id,
@@ -714,6 +771,8 @@ function protectLegacyInitialState(currentState, incomingState) {
   if (stateObject(current.diagnosisAuthorization).status) {
     next.diagnosisAuthorization = current.diagnosisAuthorization
   }
+  if (stateObject(current.feasibility).decidedAt) next.feasibility = current.feasibility
+  if (stateObject(current.restoration).completedAt) next.restoration = current.restoration
   return next
 }
 
@@ -1179,6 +1238,241 @@ async function saveInspection(albumId, input, opts = {}) {
       where: { orderId: current.id, source: REPAIR_ISSUE_SOURCE.DETECTION },
       orderBy: { sortOrder: 'asc' },
     })
+  })
+}
+
+/* --------------------------- 写：可行性判断与复原 --------------------------- */
+
+function feasibilityUnperformedOf(lines) {
+  return ensureArray(lines)
+    .filter((line) => line.createsWork !== false && line.decision !== REPAIR_LINE_DECISION.AGREE)
+    .map((line) => ({
+      lineId: line.id,
+      name: line.name,
+      decision: line.decision,
+      decisionLabel: LINE_DECISION_LABEL[line.decision] || line.decision,
+    }))
+}
+
+function normalizeFeasibilityAnswers(value) {
+  const rows = ensureArray(value)
+  if (rows.length !== REPAIR_FEASIBILITY_QUESTIONS.length) fail('请完成三问判断')
+  const byKey = new Map()
+  rows.forEach((row) => {
+    const key = String((row && row.key) || '').trim()
+    if (!REPAIR_FEASIBILITY_QUESTIONS.some((question) => question.key === key)) {
+      fail('判断项不合法')
+    }
+    if (byKey.has(key)) fail('判断项重复')
+    if (typeof (row && row.pass) !== 'boolean') fail('请选择每项判断结果')
+    byKey.set(key, {
+      key,
+      pass: row.pass,
+      note: optionalText(row.note, '判断说明', 200),
+    })
+  })
+  if (byKey.size !== REPAIR_FEASIBILITY_QUESTIONS.length) fail('请完成三问判断')
+  return REPAIR_FEASIBILITY_QUESTIONS.map((question) => ({
+    ...byKey.get(question.key),
+    label: question.label,
+  }))
+}
+
+/** 三问全过才能继续施工；任一不过必须复原。 */
+function deriveFeasibilityDecision(answers) {
+  const rows = ensureArray(answers)
+  const allPass =
+    rows.length === REPAIR_FEASIBILITY_QUESTIONS.length &&
+    rows.every((row) => row && row.pass === true)
+  return allPass ? REPAIR_FEASIBILITY_DECISION.WORK : REPAIR_FEASIBILITY_DECISION.RESTORE
+}
+
+function buildFeasibilityRecord(currentState, input, opts = {}) {
+  const answers = normalizeFeasibilityAnswers(input && input.answers)
+  const decision = deriveFeasibilityDecision(answers)
+  const fallback =
+    decision === REPAIR_FEASIBILITY_DECISION.WORK
+      ? '三问全部通过，可继续施工'
+      : '存在未通过项，车辆须复原后交付'
+  return {
+    answers,
+    decision,
+    conclusion: optionalText(input && input.conclusion, '判断依据', 500) || fallback,
+    unperformed: feasibilityUnperformedOf(opts.lines),
+    decidedAt: opts.decidedAt || '',
+    decidedBy: String(opts.actorName || '').trim(),
+  }
+}
+
+function normalizeRestorationTorque(value) {
+  const rows = ensureArray(value).map((row) => ({
+    label: requiredText(row && row.label, '扭矩部位', 40),
+    value: requiredText(row && row.value, '扭矩读数', 40),
+  }))
+  if (!rows.length) fail('请填写扭矩记录')
+  if (rows.length > 20) fail('扭矩记录最多 20 条')
+  return rows
+}
+
+function buildRestorationRecord(input, opts = {}) {
+  const photos = ensureArray(input && input.photos).map((url) =>
+    persistedImageUrl(url, '复原照片'),
+  )
+  if (
+    photos.length < REPAIR_RESTORATION_PHOTO_MIN ||
+    photos.length > REPAIR_RESTORATION_PHOTO_MAX
+  ) {
+    fail(`复原照片需 ${REPAIR_RESTORATION_PHOTO_MIN}–${REPAIR_RESTORATION_PHOTO_MAX} 张`)
+  }
+  const torque = normalizeRestorationTorque(input && input.torque)
+  const roadTest = stateObject(input && input.roadTest)
+  const distanceKm = Number(roadTest.distanceKm)
+  if (!Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 1000) {
+    fail('路试里程需为 0–1000 公里')
+  }
+  const roadResult = requiredText(roadTest.result, '路试结论', 300)
+  const riskNotice = stateObject(input && input.riskNotice)
+  const riskText = requiredText(riskNotice.text, '风险告知书内容', 1000)
+  const riskSignature = persistedImageUrl(riskNotice.signature, '车主签字')
+  const feeAmount = Number(opts.feeAmount) || 0
+  const feeCollected = !!(input && input.diagnosisFeeCollected === true)
+  if (feeAmount > 0 && !feeCollected) fail('请确认诊断费已收款')
+  return {
+    photos,
+    torque,
+    roadTest: { distanceKm, result: roadResult },
+    riskNotice: {
+      text: riskText,
+      signature: riskSignature,
+      acknowledgedAt: opts.acknowledgedAt || opts.completedAt || '',
+    },
+    feeAmount,
+    diagnosisFeeCollected: feeCollected,
+    feeCollectedAt: feeCollected ? opts.completedAt || '' : '',
+    completedAt: opts.completedAt || '',
+    recordedBy: String(opts.actorName || '').trim(),
+  }
+}
+
+async function saveFeasibility(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    const quote = await tx.repairQuote.findFirst({
+      where: {
+        orderId: current.id,
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        status: REPAIR_QUOTE_STATUS.CONFIRMED,
+      },
+      orderBy: { sortOrder: 'desc' },
+      include: { lines: true },
+    })
+    if (!quote) fail('请先完成报价确认', 409, 40905)
+    const works = await tx.repairWork.findMany({
+      where: { orderId: current.id, status: { not: REPAIR_WORK_STATUS.CANCELLED } },
+    })
+    if (works.some((work) => work.status !== REPAIR_WORK_STATUS.PENDING)) {
+      fail('已开始施工，不能修改可行性判断', 409, 40906)
+    }
+    const previousRestoration = stateObject(state.restoration)
+    if (previousRestoration.completedAt) fail('复原记录已完成', 409, 40907)
+    const previousFeasibility = stateObject(state.feasibility)
+    const now = completionTime(opts)
+    const record = buildFeasibilityRecord(state, input, {
+      lines: quote.lines,
+      decidedAt: now,
+      actorName: opts.actorName,
+    })
+    if (
+      previousFeasibility.decision === REPAIR_FEASIBILITY_DECISION.RESTORE &&
+      record.decision === REPAIR_FEASIBILITY_DECISION.WORK
+    ) {
+      fail('已按复原取消施工项，不能改回继续施工，请重新报价', 409, 40908)
+    }
+    const nextState = { ...state, feasibility: record }
+    if (record.decision === REPAIR_FEASIBILITY_DECISION.RESTORE) {
+      await tx.repairWork.updateMany({
+        where: { orderId: current.id, status: REPAIR_WORK_STATUS.PENDING },
+        data: { status: REPAIR_WORK_STATUS.CANCELLED },
+      })
+      const authorization = authorizationOfState(state)
+      if (authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED) {
+        nextState.diagnosisAuthorization = {
+          ...authorization,
+          feeState: REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE,
+          feeSettledAt: now,
+          feeSettledByQuoteId: quote.id,
+          feeSettledByQuoteCode: quote.code,
+        }
+      }
+    }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep(nextState) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'feasibility',
+      title: '保存可行性判断',
+      text:
+        record.decision === REPAIR_FEASIBILITY_DECISION.WORK
+          ? '三问通过，继续施工'
+          : '未通过，转复原交车',
+      ...actorOf(opts),
+    })
+    return tx.repairOrder.findUnique({ where: { id: current.id } })
+  })
+}
+
+async function saveRestoration(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    const feasibility = stateObject(state.feasibility)
+    if (feasibility.decision !== REPAIR_FEASIBILITY_DECISION.RESTORE) {
+      fail('可行性判断未转入复原', 409, 40909)
+    }
+    const authorization = authorizationOfState(state)
+    const feeAmount =
+      authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED
+        ? Number(authorization.feeAmount) || 0
+        : 0
+    const previous = stateObject(state.restoration)
+    const now = completionTime(opts)
+    const completedAt = previous.completedAt || now
+    const record = buildRestorationRecord(input, {
+      completedAt,
+      acknowledgedAt: stateObject(previous.riskNotice).acknowledgedAt || completedAt,
+      actorName: opts.actorName,
+      feeAmount,
+    })
+    const nextState = { ...state, restoration: record }
+    if (feeAmount > 0 && record.diagnosisFeeCollected) {
+      nextState.diagnosisAuthorization = {
+        ...authorization,
+        feeState: REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE,
+        feeCollectedAt: completedAt,
+        feeCollectedBy: String(opts.actorName || '').trim(),
+      }
+    }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep(nextState) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'restoration',
+      title: '保存复原记录',
+      text: `复原照片 ${record.photos.length} 张 · 诊断费 ${money(feeAmount)}`,
+      ...actorOf(opts),
+    })
+    return tx.repairOrder.findUnique({ where: { id: current.id } })
   })
 }
 
@@ -2463,4 +2757,10 @@ module.exports = {
   buildAuthorizationRecord,
   normalizeInspectionItems,
   assertDismantleAllowed,
+  saveFeasibility,
+  saveRestoration,
+  buildFeasibilityRecord,
+  buildRestorationRecord,
+  normalizeFeasibilityAnswers,
+  deriveFeasibilityDecision,
 }

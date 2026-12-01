@@ -212,6 +212,30 @@ const REPAIR_QUOTE_PART_TYPE_OPTIONS = ['原厂件', '副厂件', '修复件']
 /** 车主确认报价前的维修委托书勾选文案 */
 const REPAIR_ENTRUST_COPY = '我已阅读并同意《维修委托书》与报价条款'
 
+/** 报价确认后的可行性判断三问：任一不过必须复原，不得按可行驶状态交付 */
+const REPAIR_FEASIBILITY_QUESTIONS = [
+  { key: 'dependency', label: '已同意项是否彼此依赖' },
+  { key: 'safety', label: '被剔除项是否安全关键' },
+  { key: 'restore', label: '拆动部位能否恢复行驶' },
+]
+
+const REPAIR_FEASIBILITY_DECISION = {
+  WORK: 'work',
+  RESTORE: 'restore',
+}
+
+const REPAIR_FEASIBILITY_DECISION_LABEL = {
+  work: '可继续施工',
+  restore: '须复原交车',
+}
+
+/** 复原交车前固定风险告知书内容，门店不可删改关键承诺 */
+const REPAIR_RESTORATION_RISK_COPY =
+  '车辆带原故障交还，未完成维修项目见未施工清单。本人已知晓车辆现状、潜在故障风险与后续建议维修方案，同意按现状接车。'
+
+const REPAIR_RESTORATION_PHOTO_MIN = 3
+const REPAIR_RESTORATION_PHOTO_MAX = 9
+
 const WORK_STATUS_LABEL = {
   pending_auth: '待确认',
   pending: '待施工',
@@ -294,6 +318,12 @@ module.exports = {
   REPAIR_QUOTE_PART_TYPE,
   REPAIR_QUOTE_PART_TYPE_OPTIONS,
   REPAIR_ENTRUST_COPY,
+  REPAIR_FEASIBILITY_QUESTIONS,
+  REPAIR_FEASIBILITY_DECISION,
+  REPAIR_FEASIBILITY_DECISION_LABEL,
+  REPAIR_RESTORATION_RISK_COPY,
+  REPAIR_RESTORATION_PHOTO_MIN,
+  REPAIR_RESTORATION_PHOTO_MAX,
   REPAIR_WORK_STATUS,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,

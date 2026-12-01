@@ -246,6 +246,11 @@
   font-weight: var(--font-weight-medium);
 }
 
+.repair-flow__action[disabled] {
+  background-color: var(--color-bg-disabled);
+  color: var(--color-text-disabled);
+}
+
 .repair-flow__form-notice {
   margin-top: var(--space-sm);
 }

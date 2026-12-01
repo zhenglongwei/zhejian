@@ -379,6 +379,44 @@
       <button class="repair-flow__action" bindtap="onGoQuote">{{quoteSummary ? '查看 / 重新报价' : '新建报价'}}</button>
     </view>
 
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'feasibility'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">可行性判断</text>
+        <text class="tag {{feasibilitySummary.decision === 'work' ? 'tag--success' : feasibilitySummary.decision === 'restore' ? 'tag--warning' : 'tag--history'}}">{{feasibilitySummary.label}}</text>
+      </view>
+      <view wx:if="{{!feasibilitySummary.ready}}" class="notice notice--warning repair-flow__form-notice">报价确认后才能判断</view>
+      <block wx:else>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">判断结论</text>
+          <text class="repair-flow__field-value">{{feasibilitySummary.conclusion || '尚未判断'}}</text>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">未施工</text>
+          <text class="repair-flow__field-value">{{feasibilitySummary.unperformedCount}} 项</text>
+        </view>
+      </block>
+      <button class="repair-flow__action" bindtap="onGoFeasibility" disabled="{{!feasibilitySummary.ready}}">{{feasibilitySummary.decision ? '查看判断' : '进入判断'}}</button>
+    </view>
+
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'restoration'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">复原 · 风险告知</text>
+        <text class="tag {{restorationSummary.completed ? 'tag--success' : 'tag--warning'}}">{{restorationSummary.completed ? '已完成' : '待复原'}}</text>
+      </view>
+      <block wx:if="{{restorationSummary.completed}}">
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">复原照片</text>
+          <text class="repair-flow__field-value">{{restorationSummary.photoCount}} 张</text>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">诊断费</text>
+          <text class="repair-flow__field-value">{{restorationSummary.feeText}}</text>
+        </view>
+      </block>
+      <view wx:elif="{{feasibilitySummary.decision !== 'restore'}}" class="notice repair-flow__form-notice">三问通过，继续施工，无需复原</view>
+      <button class="repair-flow__action" bindtap="onGoRestoration" disabled="{{feasibilitySummary.decision !== 'restore'}}">{{restorationSummary.completed ? '查看复原记录' : '进入复原'}}</button>
+    </view>
+
     <view class="card repair-flow__evidence">
       <view class="repair-flow__evidence-head">
         <text class="repair-flow__evidence-title">节点证据</text>

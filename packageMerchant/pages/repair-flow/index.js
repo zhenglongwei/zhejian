@@ -186,6 +186,36 @@ function authorizationLockedOf(view) {
   ) || (view.work || []).some((work) => !work.isVirtual)
 }
 
+function feasibilitySummaryOf(view) {
+  const feasibility = view.feasibility || {}
+  const confirmed = (view.quotes || []).some(
+    (quote) => quote.kind === 'formal' && quote.status === 'confirmed',
+  )
+  return {
+    ready: confirmed,
+    decision: feasibility.decision || '',
+    label:
+      feasibility.decision === 'work'
+        ? '可继续施工'
+        : feasibility.decision === 'restore'
+          ? '须复原交车'
+          : '待判断',
+    conclusion: feasibility.conclusion || '',
+    unperformedCount: (feasibility.unperformed || []).length,
+    decidedAt: feasibility.decidedAt || '',
+  }
+}
+
+function restorationSummaryOf(view) {
+  const restoration = view.restoration || {}
+  return {
+    completed: !!restoration.completedAt,
+    completedAt: restoration.completedAt || '',
+    feeText: restoration.feeText || '',
+    photoCount: (restoration.photos || []).length,
+  }
+}
+
 function interviewLockedOf(view) {
   const initial = (view.order && view.order.initialState) || {}
   const authorization = initial.diagnosisAuthorization || {}
@@ -245,6 +275,8 @@ Page({
     savingAuthorization: false,
     authEditable: true,
     quoteSummary: null,
+    feasibilitySummary: null,
+    restorationSummary: null,
     inspectionForm: { items: [] },
     inspectionEditing: true,
     inspectionDirty: false,
@@ -294,6 +326,8 @@ Page({
         authorizationLocked: authorizationLockedOf(view),
         inspectionLocked: inspectionLockedOf(view),
         quoteSummary: quoteSummaryOf(view),
+        feasibilitySummary: feasibilitySummaryOf(view),
+        restorationSummary: restorationSummaryOf(view),
       }
       if (!this.data.savingAuthorization && !this.data.authorizationDirty) {
         patch.authorizationForm = normalizeAuthorizationForm(view)
@@ -409,6 +443,20 @@ Page({
           loading: this.data.savingInspection,
         }]
       }
+    } else if (this.data.activeKey === 'feasibility') {
+      right = [{
+        key: 'goFeasibility',
+        text: this.data.feasibilitySummary && this.data.feasibilitySummary.decision
+          ? '查看判断'
+          : '进入判断',
+      }]
+    } else if (this.data.activeKey === 'restoration') {
+      right = [{
+        key: 'goRestoration',
+        text: this.data.restorationSummary && this.data.restorationSummary.completed
+          ? '查看复原记录'
+          : '进入复原',
+      }]
     }
     this.setData({
       bottomLeftActions: left,
@@ -446,6 +494,21 @@ Page({
     })
   },
 
+  openFeasibility(focus) {
+    if (!this.data.albumId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/feasibility/index?albumId=${encodeURIComponent(this.data.albumId)}&focus=${focus || ''}`,
+    })
+  },
+
+  onGoFeasibility() {
+    this.openFeasibility('feasibility')
+  },
+
+  onGoRestoration() {
+    this.openFeasibility('restoration')
+  },
+
   onCurrentNode() {
     if (this.data.flow) this.activateNode(this.data.flow.currentKey)
   },
@@ -463,6 +526,8 @@ Page({
     if (key === 'saveAuthorization') this.onRequestAuthorization()
     if (key === 'cancelAuthorization') this.onCancelAuthorization()
     if (key === 'saveInspection') this.onSaveInspection()
+    if (key === 'goFeasibility') this.onGoFeasibility()
+    if (key === 'goRestoration') this.onGoRestoration()
   },
 
   onRetry() {

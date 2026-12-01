@@ -1,0 +1,9 @@
+.repair-flow__belonging .repair-flow__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.repair-flow__belonging .repair-flow__field-label {
+  margin-bottom: 0;
+  margin-top: var(--space-xs);
+}

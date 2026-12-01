@@ -180,7 +180,11 @@ function evidencePhotoCount(initialState, issues, realWorks, restoration) {
   const workCount = realWorks.reduce((total, work) => {
     return total + (Array.isArray(work.images) ? work.images.length : 0)
   }, 0)
-  const restorationCount = Array.isArray(restoration.images) ? restoration.images.length : 0
+  const restorationCount = Array.isArray(restoration.photos)
+    ? restoration.photos.length
+    : Array.isArray(restoration.images)
+      ? restoration.images.length
+      : 0
   return intakeCount + issueCount + workCount + restorationCount
 }
 
@@ -239,6 +243,36 @@ function evidenceStatesOf(key, order, issues, quotes) {
       partLines.length > 0 && partLines.every((line) => !!line.partType),
       !!quote && quote.status === 'confirmed',
       !!quote && quote.entrustConfirmed === true,
+    ]
+  }
+  if (key === 'feasibility') {
+    const feasibility = objectOf(initialState.feasibility)
+    const answers = Array.isArray(feasibility.answers) ? feasibility.answers : []
+    const confirmed = (Array.isArray(quotes) ? quotes : []).some(
+      (quote) => quote.kind === 'formal' && quote.status === 'confirmed',
+    )
+    return [
+      answers.length === 3 && !!feasibility.decision && !!String(feasibility.conclusion || '').trim(),
+      Array.isArray(feasibility.unperformed),
+      confirmed,
+    ]
+  }
+  if (key === 'restoration') {
+    const restoration = objectOf(initialState.restoration)
+    const photos = Array.isArray(restoration.photos) ? restoration.photos : []
+    const torque = Array.isArray(restoration.torque) ? restoration.torque : []
+    const roadTest = objectOf(restoration.roadTest)
+    const riskNotice = objectOf(restoration.riskNotice)
+    const authorization = objectOf(initialState.diagnosisAuthorization)
+    const feeAmount = Number(authorization.feeAmount) || 0
+    return [
+      photos.length >= 3,
+      torque.length > 0 &&
+        !!String(roadTest.result || '').trim() &&
+        roadTest.distanceKm !== undefined &&
+        roadTest.distanceKm !== null,
+      !!(riskNotice.signature && riskNotice.acknowledgedAt),
+      feeAmount === 0 || !!restoration.feeCollectedAt,
     ]
   }
   return null

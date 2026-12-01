@@ -37,6 +37,14 @@ function saveRepairInspection(albumId, input) {
   return put(`${base(albumId)}/order/inspection`, input || {})
 }
 
+function saveRepairFeasibility(albumId, input) {
+  return put(`${base(albumId)}/order/feasibility`, input || {})
+}
+
+function saveRepairRestoration(albumId, input) {
+  return put(`${base(albumId)}/order/restoration`, input || {})
+}
+
 function createRepairIssue(albumId, input) {
   return post(`${base(albumId)}/issues`, input || {})
 }
@@ -174,6 +182,8 @@ module.exports = {
   requestRepairAuthorization,
   cancelRepairAuthorization,
   saveRepairInspection,
+  saveRepairFeasibility,
+  saveRepairRestoration,
   createRepairIssue,
   updateRepairIssue,
   deleteRepairIssue,

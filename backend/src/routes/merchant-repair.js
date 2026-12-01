@@ -93,6 +93,32 @@ router.put(
   },
 )
 
+router.put(
+  '/service-albums/:albumId/repair/order/feasibility',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const order = await repair.saveFeasibility(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, order)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.put(
+  '/service-albums/:albumId/repair/order/restoration',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const order = await repair.saveRestoration(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, order)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.post('/service-albums/:albumId/repair/issues', requireAuth(['merchant']), async (req, res, next) => {
   try {
     const issue = await repair.createIssue(req.params.albumId, req.body || {}, ctx(req))
