@@ -1,0 +1,46 @@
+.work__item {
+  padding: var(--space-md) 0;
+  border-bottom: 1rpx solid var(--color-border-soft);
+}
+
+.work__item:last-child {
+  border-bottom: none;
+}
+
+.work__ops {
+  display: flex;
+  gap: var(--space-lg);
+  padding-top: var(--space-xs);
+}
+
+.work__addon-tag {
+  margin-left: var(--space-xs);
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-warning-light);
+  color: var(--color-warning);
+  font-size: var(--font-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.work__addon {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1rpx solid var(--color-border-soft);
+}
+
+.repair-flow__belonging .repair-flow__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.repair-flow__belonging .repair-flow__field-label {
+  margin-bottom: 0;
+  margin-top: var(--space-xs);
+}
+
+.repair-flow__action--ghost {
+  background-color: var(--color-bg-card);
+  color: var(--color-primary);
+  border: 1rpx solid var(--color-primary);
+}

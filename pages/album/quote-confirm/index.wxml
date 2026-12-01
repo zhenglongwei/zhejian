@@ -51,6 +51,7 @@
     <view class="card quote-confirm__sheet">
       <view class="quote-confirm__section-head">
         <text class="quote-confirm__section-title">{{detail.quote.code}}</text>
+        <text wx:if="{{detail.quote.kind === 'addon'}}" class="tag tag--warning">增项</text>
         <text class="tag {{status === 'confirmed' ? 'tag--success' : 'tag--warning'}}">{{status === 'confirmed' ? '已确认' : '待您确认'}}</text>
       </view>
 

@@ -41,6 +41,8 @@ const {
   REPAIR_RESTORATION_PHOTO_MIN,
   REPAIR_RESTORATION_PHOTO_MAX,
   REPAIR_WORK_STATUS,
+  REPAIR_WORK_EVIDENCE,
+  REPAIR_WORK_EVIDENCE_MAX,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,
   BUSINESS_TYPE_LABEL,
@@ -209,27 +211,38 @@ async function getRepairView(albumId, opts = {}) {
   )
   const quoteByLineId = {}
   const quoteById = {}
+  const quoteLineById = {}
   quotes.forEach((quote) => {
     quoteById[quote.id] = quote
     quote.lines.forEach((line) => {
       quoteByLineId[line.id] = quote
+      quoteLineById[line.id] = line
     })
   })
-  const allLines = issuedQuotes.flatMap((q) =>
+  const formalIssuedQuotes = issuedQuotes.filter((q) => q.kind === REPAIR_QUOTE_KIND.FORMAL)
+  const formalLines = formalIssuedQuotes.flatMap((q) =>
     q.lines.map((l) => ({ ...l, quoteCode: q.code, quoteStatus: q.status, quoteKind: q.kind })),
   )
+  // 增项是增量单据，不替换基础报价；只把已确认的增项行并入当前视图。
+  const addonLines = quotes
+    .filter((q) => q.kind === REPAIR_QUOTE_KIND.ADDON && q.status === REPAIR_QUOTE_STATUS.CONFIRMED)
+    .flatMap((q) =>
+      q.lines.map((l) => ({ ...l, quoteCode: q.code, quoteStatus: q.status, quoteKind: q.kind })),
+    )
+  const allLines = formalLines.concat(addonLines)
   // 以（问题 or 工单）为键取最新车主可见版本：工单级报价 issueId 为空，统一归到 '' 键。
   const latestQuoteIdByIssue = {}
-  issuedQuotes.forEach((q) => {
+  formalIssuedQuotes.forEach((q) => {
     latestQuoteIdByIssue[q.issueId || ''] = q.id
   })
-  // 同一分组只以最新车主可见版本参与当前业务视图，历史报价仍完整保留在 quotes 中。
+  // 同一分组只以最新基础报价版本参与当前业务视图，历史报价仍完整保留在 quotes 中。
   // 整单报价的 quote.issueId 为空，但报价行会回退携带来源检测项，必须按所属报价分组。
-  const currentLines = allLines.filter((l) => {
+  const currentFormalLines = formalLines.filter((l) => {
     const quote = quoteById[l.quoteId]
     const groupKey = quote ? quote.issueId || '' : l.issueId || ''
     return latestQuoteIdByIssue[groupKey] === l.quoteId
   })
+  const currentLines = currentFormalLines.concat(addonLines)
 
   // 确认前选择不影响真实状态：已发出金额全部待确认；确认后仅 agree 计入批准。
   const approved = currentLines
@@ -278,28 +291,59 @@ async function getRepairView(albumId, opts = {}) {
         issueId: l.issueId,
         quoteLineId: l.id,
         quoteCode: l.quoteCode,
+        quoteKind: l.quoteKind || '',
+        quoteKindLabel: QUOTE_KIND_LABEL[l.quoteKind] || '',
         name: l.name,
         amount: Number(l.amount) || 0,
+        partType: l.partType || '',
+        partFee: Number(l.partFee) || 0,
         status,
         isVirtual: true,
+        assignee: '',
+        assigneeGroup: '',
+        stall: '',
+        plannedHours: 0,
+        startedAt: null,
+        completedAt: null,
+        evidence: workEvidenceOf({}),
+        torque: [],
+        evidenceNote: '',
+        evidencePhotoCount: 0,
+        evidenceMissing: workEvidenceMissing({}),
       }
     })
 
   const workView = activeWorks
     .map((w) => {
       const quote = quoteByLineId[w.quoteLineId]
+      const line = w.quoteLineId ? quoteLineById[w.quoteLineId] : null
+      const evidence = workEvidenceOf(w.evidenceJson)
       return {
         id: w.id,
         issueId: w.issueId,
         quoteLineId: w.quoteLineId,
         quoteCode: quote ? quote.code : '',
+        quoteKind: quote ? quote.kind : '',
+        quoteKindLabel: quote ? QUOTE_KIND_LABEL[quote.kind] || '' : '',
         parentWorkId: w.parentWorkId || '',
         name: w.name,
         amount: Number(w.amount) || 0,
+        partType: line ? line.partType || '' : '',
+        partFee: line ? Number(line.partFee) || 0 : 0,
         status: w.status,
         authNote: w.authNote,
         evidenceNote: w.evidenceNote,
         images: ensureArray(w.imagesJson),
+        assignee: w.assignee || '',
+        assigneeGroup: w.assigneeGroup || '',
+        stall: w.stall || '',
+        plannedHours: Number(w.plannedHours) || 0,
+        startedAt: w.startedAt || null,
+        completedAt: w.completedAt || null,
+        evidence,
+        torque: ensureArray(w.torqueJson),
+        evidencePhotoCount: workEvidencePhotoCount(evidence),
+        evidenceMissing: workEvidenceMissing(evidence),
         isVirtual: false,
       }
     })
@@ -1776,6 +1820,22 @@ async function createQuote(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const kind = input.kind || REPAIR_QUOTE_KIND.FORMAL
   const issueId = String(input.issueId || '').trim()
+  if (kind === REPAIR_QUOTE_KIND.ADDON) {
+    const state = stateObject(order.initialStateJson)
+    if (stateObject(state.feasibility).decision === REPAIR_FEASIBILITY_DECISION.RESTORE) {
+      fail('车辆已转入复原，不能开增项', 409)
+    }
+    const base = await prisma.repairQuote.findFirst({
+      where: {
+        orderId: order.id,
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        status: REPAIR_QUOTE_STATUS.CONFIRMED,
+      },
+      select: { id: true },
+    })
+    if (!base) fail('请先完成基础报价确认', 409)
+    if (!ensureArray(input.lines).length) fail('请填写增项内容')
+  }
   // 允许无关联问题：常规保养没有检测异常时也可直接开报价
   if (issueId) {
     const issue = await prisma.repairIssue.findFirst({ where: { id: issueId, orderId: order.id } })
@@ -2307,11 +2367,13 @@ function quoteTotalsOf(quote, authorization) {
     0,
   )
   const processingFee = Number(quote.processingFee) || 0
+  const isAddon = quote.kind === REPAIR_QUOTE_KIND.ADDON
   const diagnosisFee =
-    authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED
+    !isAddon && authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED
       ? Number(authorization.feeAmount) || 0
       : 0
   const diagnosisDeduct =
+    !isAddon &&
     authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED &&
     authorization.feeState !== REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE
       ? diagnosisFee
@@ -2325,21 +2387,36 @@ function quoteTotalsOf(quote, authorization) {
   }
 }
 
-/** 车主端读取当前待确认/已确认的正式报价（整单一张）。 */
-async function getOwnerQuote(albumId, userId) {
-  const album = await loadAlbum(albumId)
-  await assertAlbumOwner(album, userId)
-  const order = await prisma.repairOrder.findUnique({ where: { albumId } })
-  if (!order) fail('维修单还没有建立', 404)
-  const quote = await prisma.repairQuote.findFirst({
+/** 车主端优先展示待确认的增项报价，否则展示正式报价（整单一张）。 */
+async function ownerVisibleQuoteOf(orderId) {
+  const addon = await prisma.repairQuote.findFirst({
     where: {
-      orderId: order.id,
+      orderId,
+      kind: REPAIR_QUOTE_KIND.ADDON,
+      status: REPAIR_QUOTE_STATUS.ISSUED,
+    },
+    orderBy: { sortOrder: 'desc' },
+    include: { lines: { orderBy: { sortOrder: 'asc' } } },
+  })
+  if (addon) return addon
+  return prisma.repairQuote.findFirst({
+    where: {
+      orderId,
       kind: REPAIR_QUOTE_KIND.FORMAL,
       status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
     },
     orderBy: { sortOrder: 'desc' },
     include: { lines: { orderBy: { sortOrder: 'asc' } } },
   })
+}
+
+/** 车主端读取当前待确认/已确认的正式报价（整单一张）。 */
+async function getOwnerQuote(albumId, userId) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, userId)
+  const order = await prisma.repairOrder.findUnique({ where: { albumId } })
+  if (!order) fail('维修单还没有建立', 404)
+  const quote = await ownerVisibleQuoteOf(order.id)
   if (!quote) return { status: 'empty' }
   const issues = await prisma.repairIssue.findMany({
     where: { orderId: order.id, status: { not: REPAIR_ISSUE_STATUS.REJECTED } },
@@ -2361,6 +2438,8 @@ async function getOwnerQuote(albumId, userId) {
     quote: {
       id: quote.id,
       code: quote.code,
+      kind: quote.kind,
+      kindLabel: QUOTE_KIND_LABEL[quote.kind] || '',
       stage: quote.stage,
       stageLabel: QUOTE_STAGE_LABEL[quote.stage] || QUOTE_STAGE_LABEL.prequote,
       issuedAt: quote.issuedAt,
@@ -2416,14 +2495,7 @@ async function confirmOwnerQuote(albumId, input = {}, opts = {}) {
   await assertAlbumOwner(album, opts.userId)
   const order = await prisma.repairOrder.findUnique({ where: { albumId } })
   if (!order) fail('维修单不存在', 404)
-  const quote = await prisma.repairQuote.findFirst({
-    where: {
-      orderId: order.id,
-      kind: REPAIR_QUOTE_KIND.FORMAL,
-      status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
-    },
-    orderBy: { sortOrder: 'desc' },
-  })
+  const quote = await ownerVisibleQuoteOf(order.id)
   if (!quote) fail('没有待确认的报价', 404)
   if (quote.status === REPAIR_QUOTE_STATUS.CONFIRMED) {
     return { status: quote.status, confirmedAt: quote.confirmedAt }
@@ -2436,7 +2508,10 @@ async function confirmOwnerQuote(albumId, input = {}, opts = {}) {
       note: (item && item.note) || '',
     }))
     .filter((item) => item.lineId)
-  if (!decisions.some((item) => item.decision === REPAIR_LINE_DECISION.AGREE)) {
+  if (
+    quote.kind !== REPAIR_QUOTE_KIND.ADDON &&
+    !decisions.some((item) => item.decision === REPAIR_LINE_DECISION.AGREE)
+  ) {
     fail('请至少保留一项施工', 400)
   }
   await confirmQuote(albumId, quote.id, {
@@ -2468,7 +2543,7 @@ async function assertWorkFromCurrentQuote(orderId, work) {
   const line = await prisma.repairQuoteLine.findUnique({ where: { id: work.quoteLineId } })
   if (!line) return
   const quote = await prisma.repairQuote.findUnique({ where: { id: line.quoteId } })
-  if (!quote) return
+  if (!quote || quote.kind !== REPAIR_QUOTE_KIND.FORMAL) return
   const newer = await prisma.repairQuote.findFirst({
     where: {
       orderId,
@@ -2491,7 +2566,10 @@ async function startWork(albumId, workId, opts = {}) {
   return prisma.$transaction(async (tx) => {
     const updated = await tx.repairWork.update({
       where: { id: work.id },
-      data: { status: REPAIR_WORK_STATUS.WORKING },
+      data: {
+        status: REPAIR_WORK_STATUS.WORKING,
+        startedAt: work.startedAt || nowDate(),
+      },
     })
     await appendEvent(tx, {
       orderId: order.id,
@@ -2595,6 +2673,207 @@ async function finishRework(albumId, reworkId, opts = {}) {
       issueId: rework.issueId,
       kind: 'rework',
       title: '返工完成',
+      ...actorOf(opts),
+    })
+    return updated
+  })
+}
+
+/* ----------------------------- 写：派工与六类留证 ----------------------------- */
+
+function workEvidenceOf(value) {
+  const source = stateObject(value)
+  const result = {}
+  REPAIR_WORK_EVIDENCE.forEach(({ key }) => {
+    result[key] = ensureArray(source[key])
+  })
+  return result
+}
+
+function workEvidenceMissing(value) {
+  const evidence = workEvidenceOf(value)
+  return REPAIR_WORK_EVIDENCE.filter(({ key }) => !evidence[key].length).map(({ label }) => label)
+}
+
+function workEvidencePhotoCount(value) {
+  const evidence = workEvidenceOf(value)
+  return REPAIR_WORK_EVIDENCE.reduce((total, { key }) => total + evidence[key].length, 0)
+}
+
+function normalizeWorkEvidence(value, current) {
+  const source = stateObject(value)
+  const next = workEvidenceOf(current)
+  Object.keys(source).forEach((key) => {
+    if (!REPAIR_WORK_EVIDENCE.some((item) => item.key === key)) fail('留证类别不合法')
+    const images = ensureArray(source[key]).map((url) => persistedImageUrl(url, '留证照片'))
+    if (images.length > REPAIR_WORK_EVIDENCE_MAX) {
+      fail(`每类留证最多 ${REPAIR_WORK_EVIDENCE_MAX} 张`)
+    }
+    next[key] = images
+  })
+  return next
+}
+
+function normalizeTorqueRows(value) {
+  const rows = ensureArray(value).map((row) => ({
+    label: requiredText(row && row.label, '扭矩部位', 40),
+    value: requiredText(row && row.value, '扭矩读数', 40),
+  }))
+  if (rows.length > 20) fail('扭矩记录最多 20 条')
+  return rows
+}
+
+function normalizePlannedHours(value) {
+  if (value === '' || value === null || value === undefined) return 0
+  const hours = Number(value)
+  if (!Number.isFinite(hours) || hours < 0 || hours > 99) fail('预计工时需为 0–99')
+  return Math.round(hours * 10) / 10
+}
+
+function normalizeDispatchInput(input = {}) {
+  return {
+    assignee: optionalText(input.assignee, '主修技师', 40),
+    assigneeGroup: optionalText(input.assigneeGroup, '班组', 40),
+    stall: optionalText(input.stall, '工位', 20),
+    plannedHours: normalizePlannedHours(input.plannedHours),
+  }
+}
+
+async function dispatchWorks(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  const dispatch = normalizeDispatchInput(input)
+  if (!dispatch.assignee) fail('请填写主修技师')
+  return prisma.$transaction(async (tx) => {
+    const works = await tx.repairWork.findMany({
+      where: {
+        orderId: order.id,
+        status: {
+          in: [
+            REPAIR_WORK_STATUS.PENDING_AUTH,
+            REPAIR_WORK_STATUS.PENDING,
+            REPAIR_WORK_STATUS.WORKING,
+            REPAIR_WORK_STATUS.REWORK,
+          ],
+        },
+      },
+      select: { id: true },
+    })
+    if (!works.length) fail('没有可派工的施工项', 409)
+    await tx.repairWork.updateMany({
+      where: { id: { in: works.map((work) => work.id) } },
+      data: dispatch,
+    })
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'work',
+      title: '派工',
+      text: `${dispatch.assignee}${dispatch.assigneeGroup ? ' · ' + dispatch.assigneeGroup : ''}${dispatch.stall ? ' · ' + dispatch.stall : ''} · ${dispatch.plannedHours} 工时`,
+      ...actorOf(opts),
+    })
+    return { ...dispatch, workCount: works.length }
+  })
+}
+
+async function saveWorkEvidence(albumId, workId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  const work = await getWorkForOrder(order.id, workId)
+  await assertWorkFromCurrentQuote(order.id, work)
+  if (
+    ![
+      REPAIR_WORK_STATUS.PENDING_AUTH,
+      REPAIR_WORK_STATUS.PENDING,
+      REPAIR_WORK_STATUS.WORKING,
+      REPAIR_WORK_STATUS.REWORK,
+    ].includes(work.status)
+  ) {
+    fail('当前状态不可留证')
+  }
+  const evidence = normalizeWorkEvidence(input && input.evidence, work.evidenceJson)
+  const torque =
+    input && input.torque !== undefined
+      ? normalizeTorqueRows(input.torque)
+      : ensureArray(work.torqueJson)
+  const evidenceNote =
+    input && input.evidenceNote !== undefined
+      ? optionalText(input.evidenceNote, '施工说明', 500)
+      : work.evidenceNote
+  const now = completionTime(opts)
+  const willStart = [REPAIR_WORK_STATUS.PENDING_AUTH, REPAIR_WORK_STATUS.PENDING].includes(
+    work.status,
+  )
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.repairWork.update({
+      where: { id: work.id },
+      data: {
+        evidenceJson: stripMediaAccessQueryDeep(evidence),
+        torqueJson: stripMediaAccessQueryDeep(torque),
+        evidenceNote,
+        ...(willStart
+          ? { status: REPAIR_WORK_STATUS.WORKING, startedAt: work.startedAt || now }
+          : {}),
+      },
+    })
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      issueId: work.issueId,
+      kind: 'work',
+      title: willStart ? '开始施工' : '保存施工留证',
+      text: `${work.name} · 留证 ${workEvidencePhotoCount(evidence)} 张`,
+      ...actorOf(opts),
+    })
+    return updated
+  })
+}
+
+async function finishWork(albumId, workId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  const work = await getWorkForOrder(order.id, workId)
+  if (![REPAIR_WORK_STATUS.WORKING, REPAIR_WORK_STATUS.REWORK].includes(work.status)) {
+    fail('仅施工中或返修中可完工', 400)
+  }
+  const evidence = normalizeWorkEvidence(input && input.evidence, work.evidenceJson)
+  const missing = workEvidenceMissing(evidence)
+  if (missing.length) fail(`还缺留证：${missing.join('、')}`, 400)
+  const torque =
+    input && input.torque !== undefined
+      ? normalizeTorqueRows(input.torque)
+      : ensureArray(work.torqueJson)
+  const line = work.quoteLineId
+    ? await prisma.repairQuoteLine.findUnique({ where: { id: work.quoteLineId } })
+    : null
+  const needsTorque = !!(line && (line.partType || Number(line.partFee) > 0))
+  if (needsTorque && !torque.length) fail('请填写扭矩记录')
+  const evidenceNote =
+    input && input.evidenceNote !== undefined
+      ? optionalText(input.evidenceNote, '施工说明', 500)
+      : work.evidenceNote
+  const now = nowDate()
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.repairWork.update({
+      where: { id: work.id },
+      data: {
+        status: REPAIR_WORK_STATUS.DONE,
+        completedAt: now,
+        evidenceJson: stripMediaAccessQueryDeep(evidence),
+        torqueJson: stripMediaAccessQueryDeep(torque),
+        evidenceNote,
+      },
+    })
+    if (work.status === REPAIR_WORK_STATUS.REWORK) {
+      await tx.repairRework.updateMany({
+        where: { orderId: order.id, workId: work.id, status: 'open' },
+        data: { status: 'done', doneAt: now },
+      })
+    }
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      issueId: work.issueId,
+      kind: 'work',
+      title: '施工完成',
+      text: `${work.name} · 六类留证齐全`,
       ...actorOf(opts),
     })
     return updated
@@ -2764,6 +3043,14 @@ module.exports = {
   assertDismantleAllowed,
   saveFeasibility,
   saveRestoration,
+  dispatchWorks,
+  saveWorkEvidence,
+  finishWork,
+  normalizeWorkEvidence,
+  workEvidenceMissing,
+  workEvidencePhotoCount,
+  normalizeTorqueRows,
+  normalizePlannedHours,
   buildFeasibilityRecord,
   buildRestorationRecord,
   normalizeFeasibilityAnswers,

@@ -216,6 +216,42 @@ function restorationSummaryOf(view) {
   }
 }
 
+function workSummaryOf(view) {
+  const works = (view.work || []).filter((work) => !work.isVirtual)
+  const done = works.filter((work) => work.status === 'done').length
+  const working = works.filter((work) => ['working', 'rework'].includes(work.status)).length
+  const evidenceCount = works.reduce((sum, work) => sum + (Number(work.evidencePhotoCount) || 0), 0)
+  const assignee = (works.find((work) => work.assignee) || {}).assignee || ''
+  const addonIssued = (view.quotes || []).find(
+    (quote) => quote.kind === 'addon' && quote.status === 'issued',
+  )
+  const addonConfirmed = (view.quotes || []).filter(
+    (quote) => quote.kind === 'addon' && quote.status === 'confirmed',
+  )
+  const addonTotal = (quote) =>
+    (quote.lines || []).reduce((sum, line) => sum + (Number(line.amount) || 0), 0) +
+    (Number(quote.processingFee) || 0)
+  const addonQuote = addonIssued || (addonConfirmed.length ? addonConfirmed[addonConfirmed.length - 1] : null)
+  return {
+    total: works.length,
+    done,
+    working,
+    assignee,
+    evidenceCount,
+    addonPending: !!addonIssued,
+    addonTotalText: addonQuote ? `¥${addonTotal(addonQuote).toLocaleString('zh-CN')}` : '',
+    label: addonIssued
+      ? '增项待确认'
+      : works.length && done === works.length
+        ? '施工已完成'
+        : working
+          ? '施工中'
+          : works.length
+            ? '待施工'
+            : '待派工',
+  }
+}
+
 function interviewLockedOf(view) {
   const initial = (view.order && view.order.initialState) || {}
   const authorization = initial.diagnosisAuthorization || {}
@@ -277,6 +313,7 @@ Page({
     quoteSummary: null,
     feasibilitySummary: null,
     restorationSummary: null,
+    workSummary: null,
     inspectionForm: { items: [] },
     inspectionEditing: true,
     inspectionDirty: false,
@@ -328,6 +365,7 @@ Page({
         quoteSummary: quoteSummaryOf(view),
         feasibilitySummary: feasibilitySummaryOf(view),
         restorationSummary: restorationSummaryOf(view),
+        workSummary: workSummaryOf(view),
       }
       if (!this.data.savingAuthorization && !this.data.authorizationDirty) {
         patch.authorizationForm = normalizeAuthorizationForm(view)
@@ -457,6 +495,13 @@ Page({
           ? '查看复原记录'
           : '进入复原',
       }]
+    } else if (this.data.activeKey === 'work') {
+      right = [{
+        key: 'goWork',
+        text: this.data.workSummary && this.data.workSummary.done === this.data.workSummary.total && this.data.workSummary.total
+          ? '查看施工'
+          : '进入施工',
+      }]
     }
     this.setData({
       bottomLeftActions: left,
@@ -509,6 +554,13 @@ Page({
     this.openFeasibility('restoration')
   },
 
+  onGoWork() {
+    if (!this.data.albumId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/work/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
+  },
+
   onCurrentNode() {
     if (this.data.flow) this.activateNode(this.data.flow.currentKey)
   },
@@ -528,6 +580,7 @@ Page({
     if (key === 'saveInspection') this.onSaveInspection()
     if (key === 'goFeasibility') this.onGoFeasibility()
     if (key === 'goRestoration') this.onGoRestoration()
+    if (key === 'goWork') this.onGoWork()
   },
 
   onRetry() {

@@ -129,6 +129,18 @@ const REPAIR_WORK_STATUS = {
   REJECTED: 'rejected',
 }
 
+/** 施工留证六类：每项每类至少 1 张，未集齐不得完工 */
+const REPAIR_WORK_EVIDENCE = [
+  { key: 'before', label: '拆卸前' },
+  { key: 'oldPart', label: '旧件' },
+  { key: 'newPart', label: '新件' },
+  { key: 'assembly', label: '装配中' },
+  { key: 'torque', label: '扭矩' },
+  { key: 'finish', label: '完工' },
+]
+
+const REPAIR_WORK_EVIDENCE_MAX = 9
+
 const REPAIR_REPORT_STATUS = {
   DRAFT: 'draft',
   GENERATED: 'generated',
@@ -325,6 +337,8 @@ module.exports = {
   REPAIR_RESTORATION_PHOTO_MIN,
   REPAIR_RESTORATION_PHOTO_MAX,
   REPAIR_WORK_STATUS,
+  REPAIR_WORK_EVIDENCE,
+  REPAIR_WORK_EVIDENCE_MAX,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,
   BUSINESS_TYPE_LABEL,

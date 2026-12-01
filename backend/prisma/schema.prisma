@@ -1283,6 +1283,13 @@ model RepairWork {
   status         String    @default("pending") // pending_auth | pending | working | recheck | rework | done | deferred | rejected
   evidenceNote   String    @default("") @map("evidence_note") @db.Text
   authNote       String    @default("") @map("auth_note") // 授权凭证展示，如“A-02 · 王师傅”
+  assignee       String    @default("") // 主修技师
+  assigneeGroup  String    @default("") @map("assignee_group")
+  stall          String    @default("")
+  plannedHours   Float     @default(0) @map("planned_hours")
+  startedAt      DateTime? @map("started_at")
+  torqueJson     Json      @default("[]") @map("torque_json")
+  evidenceJson   Json      @default("{}") @map("evidence_json")
   acceptance     String    @default("") // '' | pass | observe | rework
   acceptanceNote String    @default("") @map("acceptance_note") @db.Text
   imagesJson     Json      @default("[]") @map("images_json")

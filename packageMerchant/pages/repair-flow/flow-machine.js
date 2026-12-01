@@ -178,7 +178,12 @@ function evidencePhotoCount(initialState, issues, realWorks, restoration) {
     return total + (Array.isArray(issue.evidence) ? issue.evidence.length : 0)
   }, 0)
   const workCount = realWorks.reduce((total, work) => {
-    return total + (Array.isArray(work.images) ? work.images.length : 0)
+    const legacy = Array.isArray(work.images) ? work.images.length : 0
+    const evidence = objectOf(work.evidence)
+    const categorized = Object.keys(evidence).reduce((sum, key) => {
+      return sum + (Array.isArray(evidence[key]) ? evidence[key].length : 0)
+    }, 0)
+    return total + legacy + categorized
   }, 0)
   const restorationCount = Array.isArray(restoration.photos)
     ? restoration.photos.length
@@ -188,7 +193,7 @@ function evidencePhotoCount(initialState, issues, realWorks, restoration) {
   return intakeCount + issueCount + workCount + restorationCount
 }
 
-function evidenceStatesOf(key, order, issues, quotes) {
+function evidenceStatesOf(key, order, issues, quotes, works) {
   const initialState = objectOf(order.initialState)
   if (key === 'intake') {
     const intake = objectOf(initialState.intake)
@@ -273,6 +278,23 @@ function evidenceStatesOf(key, order, issues, quotes) {
         roadTest.distanceKm !== null,
       !!(riskNotice.signature && riskNotice.acknowledgedAt),
       feeAmount === 0 || !!restoration.feeCollectedAt,
+    ]
+  }
+  if (key === 'work') {
+    const workList = Array.isArray(works) ? works : []
+    const hasGroup = (group) =>
+      workList.length > 0 &&
+      workList.every((work) => {
+        const evidence = objectOf(work.evidence)
+        return group.every((name) => Array.isArray(evidence[name]) && evidence[name].length > 0)
+      })
+    const addonPending = (Array.isArray(quotes) ? quotes : []).some(
+      (quote) => quote.kind === 'addon' && quote.status === 'issued',
+    )
+    return [
+      hasGroup(['before', 'oldPart', 'newPart']),
+      hasGroup(['assembly', 'torque', 'finish']),
+      !addonPending,
     ]
   }
   return null
@@ -366,7 +388,7 @@ function buildFlow(view = {}) {
       (!decision && definition.key === 'restoration' && definition.key !== currentKey)
     if (skipped) state = 'skipped'
     else if (conditional && !flags[definition.key]) state = 'conditional'
-    const evidenceStates = evidenceStatesOf(definition.key, order, issues, quotes)
+    const evidenceStates = evidenceStatesOf(definition.key, order, issues, quotes, realWorks)
     return {
       ...definition,
       evidence: definition.evidence.map((label, index) => {

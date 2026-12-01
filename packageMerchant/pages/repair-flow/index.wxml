@@ -417,6 +417,30 @@
       <button class="repair-flow__action" bindtap="onGoRestoration" disabled="{{feasibilitySummary.decision !== 'restore'}}">{{restorationSummary.completed ? '查看复原记录' : '进入复原'}}</button>
     </view>
 
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'work'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">派工 · 施工</text>
+        <text class="tag {{workSummary.done === workSummary.total && workSummary.total ? 'tag--success' : 'tag--order'}}">{{workSummary.label}}</text>
+      </view>
+      <block wx:if="{{workSummary.total}}">
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">主修技师</text>
+          <text class="repair-flow__field-value">{{workSummary.assignee || '未派工'}}</text>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">施工进度</text>
+          <text class="repair-flow__field-value">{{workSummary.done}} / {{workSummary.total}} 项已完工</text>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">施工留证</text>
+          <text class="repair-flow__field-value">{{workSummary.evidenceCount}} 张</text>
+        </view>
+        <view wx:if="{{workSummary.addonPending}}" class="notice notice--warning repair-flow__form-notice">增项 {{workSummary.addonTotalText}} 待车主确认</view>
+      </block>
+      <view wx:else class="notice repair-flow__form-notice">报价确认后生成施工项</view>
+      <button class="repair-flow__action" bindtap="onGoWork" disabled="{{!workSummary.total}}">{{workSummary.total ? '进入施工' : '暂无施工项'}}</button>
+    </view>
+
     <view class="card repair-flow__evidence">
       <view class="repair-flow__evidence-head">
         <text class="repair-flow__evidence-title">节点证据</text>

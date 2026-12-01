@@ -95,6 +95,18 @@ function startRepairWork(albumId, workId) {
   return post(`${base(albumId)}/works/${workId}/start`, {})
 }
 
+function dispatchRepairWorks(albumId, input) {
+  return put(`${base(albumId)}/works/dispatch`, input || {})
+}
+
+function saveRepairWorkEvidence(albumId, workId, input) {
+  return put(`${base(albumId)}/works/${workId}/evidence`, input || {})
+}
+
+function finishRepairWork(albumId, workId, input) {
+  return post(`${base(albumId)}/works/${workId}/finish`, input || {})
+}
+
 function completeRepairWork(albumId, workId, images) {
   return post(`${base(albumId)}/works/${workId}/complete`, {
     images: Array.isArray(images) ? images : undefined,
@@ -195,6 +207,9 @@ module.exports = {
   decideRepairLines,
   confirmRepairQuote,
   startRepairWork,
+  dispatchRepairWorks,
+  saveRepairWorkEvidence,
+  finishRepairWork,
   completeRepairWork,
   createRepairRework,
   finishRepairRework,

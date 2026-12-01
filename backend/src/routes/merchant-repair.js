@@ -269,6 +269,55 @@ router.post(
   },
 )
 
+router.put(
+  '/service-albums/:albumId/repair/works/dispatch',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const result = await repair.dispatchWorks(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, result)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.put(
+  '/service-albums/:albumId/repair/works/:workId/evidence',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const work = await repair.saveWorkEvidence(
+        req.params.albumId,
+        req.params.workId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, work)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/works/:workId/finish',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const work = await repair.finishWork(
+        req.params.albumId,
+        req.params.workId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, work)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.post(
   '/service-albums/:albumId/repair/works/:workId/start',
   requireAuth(['merchant']),
