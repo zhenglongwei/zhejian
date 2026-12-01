@@ -10,6 +10,16 @@ const REPAIR_ORDER_STATUS = {
   CLOSED: 'closed',
 }
 
+const REPAIR_INTERVIEW_ROUTE = {
+  DIRECT: 'direct',
+  DIAGNOSIS: 'diagnosis',
+}
+
+const REPAIR_INTERVIEW_ROUTE_LABEL = {
+  direct: '可直接报价',
+  diagnosis: '需要拆检确认',
+}
+
 const REPAIR_ISSUE_SOURCE = {
   OWNER_REQUEST: 'owner_request',
   DETECTION: 'detection',
@@ -222,6 +232,8 @@ const QUOTE_DISPLAY_LABEL = {
 
 module.exports = {
   REPAIR_ORDER_STATUS,
+  REPAIR_INTERVIEW_ROUTE,
+  REPAIR_INTERVIEW_ROUTE_LABEL,
   REPAIR_ISSUE_SOURCE,
   REPAIR_ISSUE_STATUS,
   REPAIR_QUOTE_KIND,

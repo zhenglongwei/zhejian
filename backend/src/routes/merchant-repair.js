@@ -36,6 +36,24 @@ router.put('/service-albums/:albumId/repair/order', requireAuth(['merchant']), a
   }
 })
 
+router.put('/service-albums/:albumId/repair/order/intake', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const order = await repair.updateIntake(req.params.albumId, req.body || {}, ctx(req))
+    return ok(res, order)
+  } catch (e) {
+    next(e)
+  }
+})
+
+router.put('/service-albums/:albumId/repair/order/interview', requireAuth(['merchant']), async (req, res, next) => {
+  try {
+    const order = await repair.updateInterview(req.params.albumId, req.body || {}, ctx(req))
+    return ok(res, order)
+  } catch (e) {
+    next(e)
+  }
+})
+
 router.post('/service-albums/:albumId/repair/issues', requireAuth(['merchant']), async (req, res, next) => {
   try {
     const issue = await repair.createIssue(req.params.albumId, req.body || {}, ctx(req))

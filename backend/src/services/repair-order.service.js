@@ -17,6 +17,8 @@ const { stripMediaAccessQueryDeep } = require('../lib/media-signed-url')
 const { loadAlbum, assertMerchantAlbum } = require('./service-album.service')
 const {
   REPAIR_ORDER_STATUS,
+  REPAIR_INTERVIEW_ROUTE,
+  REPAIR_INTERVIEW_ROUTE_LABEL,
   REPAIR_ISSUE_SOURCE,
   REPAIR_QUOTE_STATUS,
   REPAIR_QUOTE_KIND,
@@ -554,13 +556,226 @@ async function getRepairView(albumId, opts = {}) {
 
 /* ----------------------------- 写：维修单头 ----------------------------- */
 
+const INTAKE_PHOTO_RULES = {
+  exterior: { min: 4, max: 9, label: '外观照片' },
+  odometer: { min: 1, max: 1, label: '里程表照片' },
+  fuelGauge: { min: 1, max: 1, label: '油量表照片' },
+}
+
+function stateObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+}
+
+function requiredText(value, label, maxLength) {
+  const text = String(value || '').trim()
+  if (!text) fail(`请填写${label}`)
+  if (text.length > maxLength) fail(`${label}最多 ${maxLength} 字`)
+  return text
+}
+
+function optionalText(value, label, maxLength) {
+  const text = String(value || '').trim()
+  if (text.length > maxLength) fail(`${label}最多 ${maxLength} 字`)
+  return text
+}
+
+function persistedImageUrl(value, label) {
+  const raw = typeof value === 'string' ? value : value && value.url
+  const url = String(raw || '').trim()
+  if (!url) fail(`请上传${label}`)
+  if (/^(wxfile|blob):|:\/\/tmp\/|\/__tmp__\//.test(url)) fail(`${label}尚未上传完成`)
+  return url
+}
+
+function normalizeIntakePhotos(photos) {
+  const source = stateObject(photos)
+  const result = {}
+  Object.keys(INTAKE_PHOTO_RULES).forEach((group) => {
+    const rule = INTAKE_PHOTO_RULES[group]
+    const list = ensureArray(source[group]).map((item) => persistedImageUrl(item, rule.label))
+    if (list.length < rule.min || list.length > rule.max) {
+      const requirement = rule.min === rule.max ? `${rule.min} 张` : `${rule.min}–${rule.max} 张`
+      fail(`${rule.label}需 ${requirement}`)
+    }
+    result[group] = list
+  })
+  return result
+}
+
+function normalizeBelongings(value) {
+  const rows = ensureArray(value).map((item, index) => ({
+    key: String((item && item.key) || `item_${index + 1}`).trim().slice(0, 40),
+    label: requiredText(item && item.label, '随车物品名称', 30),
+    present: item && item.present,
+  }))
+  if (!rows.length) fail('请清点随车物品')
+  if (rows.some((item) => typeof item.present !== 'boolean')) fail('请逐项确认随车物品有无')
+  return rows
+}
+
+function completionTime(opts) {
+  const value = opts.now ? new Date(opts.now) : nowDate()
+  return value.toISOString()
+}
+
+/** 新接车接口的唯一组包入口；每次修改都必须重新提交双方签名。 */
+function buildIntakePatch(currentState, input, opts = {}) {
+  const current = stateObject(currentState)
+  const mileage = Number(input.mileage)
+  if (input.mileage === '' || input.mileage === null || input.mileage === undefined || !Number.isInteger(mileage) || mileage < 0) {
+    fail('进店里程需为非负整数')
+  }
+  const advisor = requiredText(input.advisor, '服务顾问', 40)
+  const completedAt = completionTime(opts)
+  const intake = {
+    ...stateObject(current.intake),
+    fuelLevel: requiredText(input.fuelLevel, '油量读数', 30),
+    exteriorNote: optionalText(input.exteriorNote, '外观记录', 500),
+    valuables: requiredText(input.valuables, '车内贵重物品', 200),
+    ownerName: requiredText(input.ownerName, '车主姓名', 30),
+    belongings: normalizeBelongings(input.belongings),
+    signatures: {
+      merchant: {
+        url: persistedImageUrl(input.merchantSignature, '门店签名'),
+        signedAt: completedAt,
+        signedBy: String(opts.actorName || '').trim(),
+      },
+      owner: {
+        url: persistedImageUrl(input.ownerSignature, '车主签名'),
+        signedAt: completedAt,
+        signedBy: requiredText(input.ownerName, '车主姓名', 30),
+      },
+    },
+    completedAt,
+  }
+  const initialState = {
+    ...current,
+    photos: normalizeIntakePhotos(input.photos),
+    intake,
+    intakeSaved: true,
+    intakeSavedAt: completedAt,
+  }
+  return {
+    data: {
+      mileageKm: mileage,
+      advisorName: advisor,
+      initialStateJson: stripMediaAccessQueryDeep(initialState),
+    },
+  }
+}
+
+/** 问诊必须有已签交接单；路由只允许直达报价或诊断授权。 */
+function buildInterviewPatch(currentState, input, opts = {}) {
+  const current = stateObject(currentState)
+  if (!stateObject(current.intake).completedAt) fail('请先完成接车交接单', 409)
+  const route = String(input.route || '').trim()
+  if (!Object.values(REPAIR_INTERVIEW_ROUTE).includes(route)) fail('请选择问诊分流')
+  const interview = {
+    ...stateObject(current.interview),
+    description: requiredText(input.description, '问诊记录', 1000),
+    preliminary: requiredText(input.preliminary, '初判意见', 1000),
+    route,
+    completedAt: completionTime(opts),
+  }
+  const initialState = { ...current, interview }
+  if (route === REPAIR_INTERVIEW_ROUTE.DIRECT) delete initialState.diagnosisAuthorization
+  return { data: { initialStateJson: stripMediaAccessQueryDeep(initialState) } }
+}
+
+/** 旧接口仍可维护检测清单等字段，但不能覆盖已签交接单与问诊。 */
+function protectLegacyInitialState(currentState, incomingState) {
+  const current = stateObject(currentState)
+  const next = stripMediaAccessQueryDeep(stateObject(incomingState))
+  if (stateObject(current.intake).completedAt) {
+    next.intake = current.intake
+    next.photos = current.photos
+    next.intakeSaved = current.intakeSaved
+    next.intakeSavedAt = current.intakeSavedAt
+  }
+  if (stateObject(current.interview).completedAt) next.interview = current.interview
+  return next
+}
+
+async function assertIntakeNotLocked(db, orderId) {
+  const formalQuote = await db.repairQuote.findFirst({
+    where: {
+      orderId,
+      kind: REPAIR_QUOTE_KIND.FORMAL,
+      status: { in: [REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED] },
+    },
+    select: { id: true },
+  })
+  if (formalQuote) fail('报价已发出，接车信息已锁定', 409, 40901)
+}
+
+async function updateIntake(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    await assertIntakeNotLocked(tx, current.id)
+    const patch = buildIntakePatch(current.initialStateJson, input, opts)
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: patch.data,
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'intake',
+      title: '确认进厂交接单',
+      text: '环车检查与随车物品已记录，双方签字',
+      ...actorOf(opts),
+    })
+    return tx.repairOrder.findUnique({ where: { id: current.id } })
+  })
+}
+
+async function updateInterview(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const [issueCount, quoteCount, workCount] = await Promise.all([
+      tx.repairIssue.count({ where: { orderId: current.id } }),
+      tx.repairQuote.count({ where: { orderId: current.id, status: { not: REPAIR_QUOTE_STATUS.CANCELLED } } }),
+      tx.repairWork.count({ where: { orderId: current.id, status: { not: REPAIR_WORK_STATUS.CANCELLED } } }),
+    ])
+    const authorization = stateObject(stateObject(current.initialStateJson).diagnosisAuthorization)
+    if (issueCount || quoteCount || workCount || authorization.requestedAt || authorization.authorizedAt) {
+      fail('已有下游记录，问诊信息已锁定', 409, 40902)
+    }
+    const patch = buildInterviewPatch(current.initialStateJson, input, opts)
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: patch.data,
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'interview',
+      title: '保存问诊与初判',
+      text: REPAIR_INTERVIEW_ROUTE_LABEL[patch.data.initialStateJson.interview.route],
+      ...actorOf(opts),
+    })
+    return tx.repairOrder.findUnique({ where: { id: current.id } })
+  })
+}
+
 async function updateOrder(albumId, patch, opts = {}) {
   const { album, order } = await loadRepairContext(albumId, opts)
+  const currentState = stateObject(order.initialStateJson)
+  const hasSignedIntake = !!stateObject(currentState.intake).completedAt
+  const touchesIntake = ['mileage', 'advisor', 'eta', 'initialState', 'vehicle'].some((key) => patch[key] !== undefined)
+  if (touchesIntake) await assertIntakeNotLocked(prisma, order.id)
+  if (hasSignedIntake && (patch.mileage !== undefined || patch.advisor !== undefined)) {
+    fail('交接单已签字，请通过新流程修改并重新签字', 409, 40902)
+  }
   const data = {}
   if (patch.mileage !== undefined) data.mileageKm = patch.mileage
   if (patch.advisor !== undefined) data.advisorName = patch.advisor
   if (patch.eta !== undefined) data.etaText = patch.eta
-  if (patch.initialState !== undefined) data.initialStateJson = stripMediaAccessQueryDeep(patch.initialState)
+  if (patch.initialState !== undefined) data.initialStateJson = protectLegacyInitialState(currentState, patch.initialState)
   if (patch.status !== undefined) data.status = patch.status
   // 车辆信息可能来自 VIN 解析，也可能是店员手填，允许在接车页修正
   if (patch.vehicle && typeof patch.vehicle === 'object') {
@@ -1574,6 +1789,8 @@ module.exports = {
   ensureOrder,
   getRepairView,
   updateOrder,
+  updateIntake,
+  updateInterview,
   createIssue,
   updateIssue,
   deleteIssue,
@@ -1596,4 +1813,7 @@ module.exports = {
   shouldWaiveDismantleFee,
   nextQuoteVersionNo,
   buildQuoteLineData,
+  buildIntakePatch,
+  buildInterviewPatch,
+  protectLegacyInitialState,
 }

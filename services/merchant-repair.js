@@ -17,6 +17,14 @@ function updateRepairOrder(albumId, patch) {
   return put(`${base(albumId)}/order`, patch || {})
 }
 
+function updateRepairIntake(albumId, input) {
+  return put(`${base(albumId)}/order/intake`, input || {})
+}
+
+function updateRepairInterview(albumId, input) {
+  return put(`${base(albumId)}/order/interview`, input || {})
+}
+
 function createRepairIssue(albumId, input) {
   return post(`${base(albumId)}/issues`, input || {})
 }
@@ -149,6 +157,8 @@ function ignoreRepairAi(albumId, suggestionId) {
 module.exports = {
   fetchRepairView,
   updateRepairOrder,
+  updateRepairIntake,
+  updateRepairInterview,
   createRepairIssue,
   updateRepairIssue,
   deleteRepairIssue,

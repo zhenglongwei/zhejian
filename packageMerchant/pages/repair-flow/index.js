@@ -1,0 +1,652 @@
+const api = require('../../../services/merchant-repair')
+const { uploadImagesBatch } = require('../../../utils/media-upload')
+const { buildFlow } = require('./flow-machine')
+
+const PHOTO_RULES = {
+  exterior: { min: 4, max: 9, label: '外观照片' },
+  odometer: { min: 1, max: 1, label: '里程表' },
+  fuelGauge: { min: 1, max: 1, label: '油量表' },
+}
+const BELONGING_TEMPLATE = [
+  { key: 'spareTire', label: '备胎' },
+  { key: 'extinguisher', label: '灭火器' },
+  { key: 'mats', label: '脚垫' },
+  { key: 'etc', label: 'ETC' },
+  { key: 'recorder', label: '记录仪' },
+]
+const INTAKE_TEXT_FIELDS = ['mileage', 'advisor', 'fuelLevel', 'exteriorNote', 'valuables', 'ownerName']
+
+function imageUrl(value) {
+  return typeof value === 'string' ? value : String((value && value.url) || '')
+}
+
+function emptyIntakeForm() {
+  return {
+    mileage: '',
+    advisor: '',
+    fuelLevel: '',
+    exteriorNote: '',
+    valuables: '',
+    ownerName: '',
+    belongings: BELONGING_TEMPLATE.map((item) => ({ ...item, present: null })),
+    photos: { exterior: [], odometer: [], fuelGauge: [] },
+    signatures: { merchant: '', owner: '' },
+    completedAt: '',
+  }
+}
+
+function normalizeIntakeForm(view) {
+  const order = view.order || {}
+  const initial = order.initialState || {}
+  const intake = initial.intake || {}
+  const savedPhotos = initial.photos || {}
+  const savedBelongings = Array.isArray(intake.belongings) ? intake.belongings : []
+  const belongings = BELONGING_TEMPLATE.map((item) => {
+    const saved = savedBelongings.find((row) => row.key === item.key)
+    return { ...item, present: saved && typeof saved.present === 'boolean' ? saved.present : null }
+  })
+  savedBelongings.forEach((row) => {
+    if (!BELONGING_TEMPLATE.some((item) => item.key === row.key)) belongings.push({ ...row })
+  })
+  const photos = {}
+  Object.keys(PHOTO_RULES).forEach((group) => {
+    photos[group] = (Array.isArray(savedPhotos[group]) ? savedPhotos[group] : []).map(imageUrl).filter(Boolean)
+  })
+  const signatures = intake.signatures || {}
+  return {
+    mileage: order.mileage === null || order.mileage === undefined ? '' : String(order.mileage),
+    advisor: order.advisor || '',
+    fuelLevel: intake.fuelLevel || '',
+    exteriorNote: intake.exteriorNote || '',
+    valuables: intake.valuables || '',
+    ownerName: intake.ownerName || '',
+    belongings,
+    photos,
+    signatures: {
+      merchant: imageUrl(signatures.merchant),
+      owner: imageUrl(signatures.owner),
+    },
+    completedAt: intake.completedAt || '',
+  }
+}
+
+function normalizeInterviewForm(view) {
+  const initial = (view.order && view.order.initialState) || {}
+  const interview = initial.interview || {}
+  return {
+    description: interview.description || initial.ownerRequest || '',
+    preliminary: interview.preliminary || '',
+    route: interview.route || '',
+    completedAt: interview.completedAt || '',
+  }
+}
+
+function intakeLockedOf(view) {
+  return (view.quotes || []).some(
+    (quote) => quote.kind === 'formal' && ['issued', 'confirmed'].includes(quote.status),
+  )
+}
+
+function interviewLockedOf(view) {
+  const initial = (view.order && view.order.initialState) || {}
+  const authorization = initial.diagnosisAuthorization || {}
+  return !!(
+    (view.issues || []).length ||
+    (view.quotes || []).some((quote) => quote.status !== 'cancelled') ||
+    (view.work || []).some((work) => !work.isVirtual) ||
+    (view.delivery && view.delivery.generated) ||
+    authorization.requestedAt ||
+    authorization.authorizedAt
+  )
+}
+
+function vehicleOf(view, flow) {
+  const album = view.album || {}
+  const order = view.order || {}
+  const delivered = flow.nodes.some((node) => node.key === 'delivery' && node.state === 'done')
+  return {
+    plate: album.plate || '未登记车牌',
+    meta: [
+      album.modelLine || album.modelName || '',
+      order.mileage !== null && order.mileage !== undefined ? `${order.mileage} km` : '',
+      order.advisor ? `服务顾问 ${order.advisor}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    status: delivered ? '已交车' : '服务中',
+    delivered,
+  }
+}
+
+Page({
+  data: {
+    albumId: '',
+    loading: false,
+    error: '',
+    flow: null,
+    vehicle: null,
+    activeKey: '',
+    activeNode: null,
+    activeStepAnchor: '',
+    intakeForm: emptyIntakeForm(),
+    intakeEditing: true,
+    intakeDirty: false,
+    intakeLocked: false,
+    savingIntake: false,
+    uploadingGroup: '',
+    signatureState: { merchant: false, owner: false },
+    interviewForm: { description: '', preliminary: '', route: '', completedAt: '' },
+    interviewEditing: true,
+    interviewDirty: false,
+    interviewLocked: false,
+    savingInterview: false,
+    bottomLeftActions: [],
+    bottomRightActions: [],
+  },
+
+  onLoad(options) {
+    const albumId = String((options && options.albumId) || '').trim()
+    this.signaturePads = {}
+    this.setData({ albumId, error: albumId ? '' : '缺少工单信息' })
+  },
+
+  onReady() {
+    this.ensureSignaturePads()
+  },
+
+  onShow() {
+    if (this.data.albumId) this.refresh()
+  },
+
+  async onPullDownRefresh() {
+    try {
+      await this.refresh()
+    } finally {
+      wx.stopPullDownRefresh()
+    }
+  },
+
+  async refresh(options = {}) {
+    const albumId = this.data.albumId
+    if (!albumId || this.data.loading) return false
+    this.setData({ loading: true, error: '' })
+    try {
+      const view = await api.fetchRepairView(albumId)
+      const flow = buildFlow(view)
+      const patch = {
+        flow,
+        vehicle: vehicleOf(view, flow),
+        intakeLocked: intakeLockedOf(view),
+        interviewLocked: interviewLockedOf(view),
+      }
+      if (options.forceIntake || (!this.data.intakeDirty && !this.data.savingIntake && !this.data.uploadingGroup)) {
+        const intakeForm = normalizeIntakeForm(view)
+        patch.intakeForm = intakeForm
+        patch.intakeEditing = !intakeForm.completedAt
+        patch.signatureState = {
+          merchant: !!intakeForm.signatures.merchant,
+          owner: !!intakeForm.signatures.owner,
+        }
+      }
+      if (options.forceInterview || (!this.data.interviewDirty && !this.data.savingInterview)) {
+        const interviewForm = normalizeInterviewForm(view)
+        patch.interviewForm = interviewForm
+        patch.interviewEditing = !interviewForm.completedAt
+      }
+      const activeKey = options.activeKey || this.data.activeKey || flow.currentKey
+      this.setData(patch, () => {
+        this.activateNode(activeKey, flow)
+        this.ensureSignaturePads()
+      })
+      return true
+    } catch (error) {
+      const message = (error && error.message) || '加载失败'
+      if (this.data.flow) wx.showToast({ title: message, icon: 'none' })
+      else this.setData({ error: message })
+      return false
+    } finally {
+      this.setData({ loading: false })
+    }
+  },
+
+  activateNode(key, flow) {
+    const source = flow || this.data.flow
+    if (!source) return
+    const node = source.nodes.find((item) => item.key === key) || source.currentNode
+    this.setData(
+      {
+        activeKey: node.key,
+        activeNode: node,
+        activeStepAnchor: `repair-flow-step-${node.key}`,
+      },
+      () => {
+        this.syncActions()
+        this.ensureSignaturePads()
+      },
+    )
+  },
+
+  syncActions() {
+    const flow = this.data.flow
+    if (!flow) return
+    const left = this.data.activeKey !== flow.currentKey
+      ? [{ key: 'current', text: '返回当前', type: 'ghost' }]
+      : []
+    let right = []
+    if (this.data.activeKey === 'intake') {
+      if (this.intakeEditable()) {
+        right = [{
+          key: 'saveIntake',
+          text: '保存交接单',
+          disabled: this.intakeBusy(),
+          loading: this.data.savingIntake,
+        }]
+      } else if (this.data.intakeForm.completedAt && !this.data.intakeLocked) {
+        right = [{ key: 'editIntake', text: '修改交接单' }]
+      }
+    } else if (this.data.activeKey === 'interview') {
+      if (this.interviewEditable()) {
+        right = [{
+          key: 'saveInterview',
+          text: this.data.interviewForm.route === 'diagnosis' ? '保存并进入诊断授权' : '保存并进入报价',
+          disabled: this.data.savingInterview,
+          loading: this.data.savingInterview,
+        }]
+      } else if (this.data.interviewForm.completedAt && !this.data.interviewLocked) {
+        right = [{ key: 'editInterview', text: '修改问诊' }]
+      }
+    }
+    this.setData({ bottomLeftActions: left, bottomRightActions: right })
+  },
+
+  intakeEditable() {
+    return this.data.intakeEditing && !this.data.intakeLocked
+  },
+
+  intakeBusy() {
+    return this.data.savingIntake || !!this.data.uploadingGroup
+  },
+
+  interviewEditable() {
+    return this.data.interviewEditing && !this.data.interviewLocked
+  },
+
+  onNode(event) {
+    this.activateNode(event.currentTarget.dataset.key)
+  },
+
+  onCurrentNode() {
+    if (this.data.flow) this.activateNode(this.data.flow.currentKey)
+  },
+
+  onLeftAction(event) {
+    if (event.detail.key === 'current') this.onCurrentNode()
+  },
+
+  onRightAction(event) {
+    const key = event.detail.key
+    if (key === 'saveIntake') this.onSaveIntake()
+    if (key === 'editIntake') this.onEditIntake()
+    if (key === 'saveInterview') this.onSaveInterview()
+    if (key === 'editInterview') this.onEditInterview()
+  },
+
+  onRetry() {
+    this.refresh()
+  },
+
+  /* ----------------------------- 接车交接单 ----------------------------- */
+
+  markIntakeContentChanged(patch) {
+    this.invalidateIntakeSignatures()
+    this.setData({ ...patch, intakeDirty: true })
+  },
+
+  onIntakeInput(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const field = event.currentTarget.dataset.field
+    if (!INTAKE_TEXT_FIELDS.includes(field)) return
+    this.markIntakeContentChanged({ [`intakeForm.${field}`]: event.detail.value })
+  },
+
+  onBelonging(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const index = Number(event.currentTarget.dataset.index)
+    const item = this.data.intakeForm.belongings[index]
+    if (!item) return
+    const present = event.currentTarget.dataset.value === 'true'
+    this.markIntakeContentChanged({ [`intakeForm.belongings[${index}].present`]: present })
+  },
+
+  onEditIntake() {
+    if (this.data.intakeLocked || this.intakeBusy()) return
+    this.invalidateIntakeSignatures()
+    this.setData(
+      {
+        intakeEditing: true,
+        intakeDirty: true,
+        'intakeForm.completedAt': '',
+      },
+      () => {
+        this.syncActions()
+        this.ensureSignaturePads()
+      },
+    )
+  },
+
+  onPickIntakeImage(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const group = event.currentTarget.dataset.group
+    const rule = PHOTO_RULES[group]
+    if (!rule) return
+    const current = this.data.intakeForm.photos[group] || []
+    const remain = rule.max - current.length
+    if (remain <= 0) return
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
+        if (!paths.length) return
+        this.setData({ uploadingGroup: group })
+        this.syncActions()
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const urls = uploaded.map((item) => item.url).filter(Boolean)
+          if (!urls.length) throw new Error('上传失败')
+          const latest = this.data.intakeForm.photos[group] || []
+          this.markIntakeContentChanged({
+            [`intakeForm.photos.${group}`]: latest.concat(urls).slice(0, rule.max),
+          })
+          if (urls.length < paths.length) wx.showToast({ title: `已上传 ${urls.length}/${paths.length} 张`, icon: 'none' })
+        } catch (error) {
+          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ uploadingGroup: '' })
+          this.syncActions()
+        }
+      },
+    })
+  },
+
+  onRemoveIntakeImage(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const group = event.currentTarget.dataset.group
+    const index = Number(event.currentTarget.dataset.index)
+    const list = (this.data.intakeForm.photos[group] || []).slice()
+    if (!PHOTO_RULES[group] || index < 0 || index >= list.length) return
+    list.splice(index, 1)
+    this.markIntakeContentChanged({ [`intakeForm.photos.${group}`]: list })
+  },
+
+  onPreviewIntakeImage(event) {
+    const group = event.currentTarget.dataset.group
+    const index = Number(event.currentTarget.dataset.index)
+    const urls = this.data.intakeForm.photos[group] || []
+    if (urls[index]) wx.previewImage({ current: urls[index], urls })
+  },
+
+  validateIntake() {
+    const form = this.data.intakeForm
+    const required = [
+      ['mileage', '请填写进店里程'],
+      ['advisor', '请填写服务顾问'],
+      ['fuelLevel', '请填写油量读数'],
+      ['valuables', '请填写车内贵重物品'],
+      ['ownerName', '请填写车主姓名'],
+    ]
+    for (const [field, message] of required) {
+      if (!String(form[field] || '').trim()) {
+        wx.showToast({ title: message, icon: 'none' })
+        return false
+      }
+    }
+    const mileage = Number(form.mileage)
+    if (!Number.isInteger(mileage) || mileage < 0) {
+      wx.showToast({ title: '进店里程需为非负整数', icon: 'none' })
+      return false
+    }
+    if (form.belongings.some((item) => typeof item.present !== 'boolean')) {
+      wx.showToast({ title: '请逐项确认随车物品有无', icon: 'none' })
+      return false
+    }
+    for (const group of Object.keys(PHOTO_RULES)) {
+      const rule = PHOTO_RULES[group]
+      const count = (form.photos[group] || []).length
+      if (count < rule.min || count > rule.max) {
+        wx.showToast({ title: `${rule.label}需 ${rule.min === rule.max ? rule.min : `${rule.min}–${rule.max}`} 张`, icon: 'none' })
+        return false
+      }
+    }
+    if (!this.data.signatureState.merchant || !this.data.signatureState.owner) {
+      wx.showToast({ title: '请完成双方签字', icon: 'none' })
+      return false
+    }
+    return true
+  },
+
+  async onSaveIntake() {
+    if (!this.intakeEditable() || this.intakeBusy() || !this.validateIntake()) return
+    this.setData({ savingIntake: true })
+    this.syncActions()
+    wx.showLoading({ title: '上传签名中', mask: true })
+    try {
+      const signaturePaths = await Promise.all([this.exportSignature('merchant'), this.exportSignature('owner')])
+      const uploaded = await uploadImagesBatch(signaturePaths, { skipCompress: true })
+      if (uploaded.length !== 2 || uploaded.some((item) => !item.url)) throw new Error('签名上传失败')
+      wx.showLoading({ title: '保存中', mask: true })
+      const form = this.data.intakeForm
+      const savedOrder = await api.updateRepairIntake(this.data.albumId, {
+        mileage: form.mileage,
+        advisor: form.advisor,
+        fuelLevel: form.fuelLevel,
+        exteriorNote: form.exteriorNote,
+        valuables: form.valuables,
+        ownerName: form.ownerName,
+        belongings: form.belongings,
+        photos: form.photos,
+        merchantSignature: uploaded[0].url,
+        ownerSignature: uploaded[1].url,
+      })
+      const savedIntake = (savedOrder.initialStateJson || {}).intake || {}
+      const savedSignatures = savedIntake.signatures || {}
+      this.setData({
+        intakeDirty: false,
+        intakeEditing: false,
+        'intakeForm.completedAt': savedIntake.completedAt || '',
+        'intakeForm.signatures.merchant': (savedSignatures.merchant || {}).url || '',
+        'intakeForm.signatures.owner': (savedSignatures.owner || {}).url || '',
+      })
+      this.signaturePads = {}
+      this.syncActions()
+      const refreshed = await this.refresh({ forceIntake: true, forceInterview: true, activeKey: 'interview' })
+      wx.showToast({ title: refreshed ? '交接单已保存' : '已保存，请下拉刷新', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
+    } finally {
+      wx.hideLoading()
+      this.setData({ savingIntake: false })
+      this.syncActions()
+    }
+  },
+
+  onPreviewSignature(event) {
+    const role = event.currentTarget.dataset.role
+    const url = this.data.intakeForm.signatures[role]
+    if (url) wx.previewImage({ current: url, urls: [url] })
+  },
+
+  /* ----------------------------- 双方手写签名 ----------------------------- */
+
+  ensureSignaturePads() {
+    if (!this.intakeEditable()) {
+      this.signaturePads = {}
+      return
+    }
+    if (!this.data.flow || this.data.activeKey !== 'intake') return
+    ;['merchant', 'owner'].forEach((role) => {
+      if (this.signaturePads[role]) return
+      wx.createSelectorQuery()
+        .select(`#intake-signature-${role}`)
+        .fields({ node: true, size: true })
+        .exec((result) => {
+          const info = result && result[0]
+          if (!info || !info.node) return
+          const canvas = info.node
+          const context = canvas.getContext('2d')
+          const windowInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+          const ratio = windowInfo.pixelRatio || 1
+          canvas.width = info.width * ratio
+          canvas.height = info.height * ratio
+          context.scale(ratio, ratio)
+          this.signaturePads[role] = {
+            canvas,
+            context,
+            width: info.width,
+            height: info.height,
+            drawing: false,
+          }
+          this.resetSignatureCanvas(role)
+        })
+    })
+  },
+
+  resetSignatureCanvas(role) {
+    const pad = this.signaturePads[role]
+    if (!pad) return
+    pad.context.clearRect(0, 0, pad.width, pad.height)
+    pad.context.fillStyle = '#ffffff'
+    pad.context.fillRect(0, 0, pad.width, pad.height)
+    pad.context.strokeStyle = '#1b2433'
+    pad.context.lineWidth = 2
+    pad.context.lineCap = 'round'
+    pad.context.lineJoin = 'round'
+  },
+
+  invalidateIntakeSignatures() {
+    ;['merchant', 'owner'].forEach((role) => {
+      this.resetSignatureCanvas(role)
+      this.setData({
+        [`intakeForm.signatures.${role}`]: '',
+        [`signatureState.${role}`]: false,
+      })
+    })
+  },
+
+  onClearSignature(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const role = event.currentTarget.dataset.role
+    if (!['merchant', 'owner'].includes(role)) return
+    this.resetSignatureCanvas(role)
+    this.setData({
+      [`intakeForm.signatures.${role}`]: '',
+      [`signatureState.${role}`]: false,
+      intakeDirty: true,
+    })
+  },
+
+  onSignatureStart(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const role = event.currentTarget.dataset.role
+    const pad = this.signaturePads[role]
+    const touch = event.touches && event.touches[0]
+    if (!pad || !touch) return
+    pad.drawing = true
+    pad.context.beginPath()
+    pad.context.moveTo(touch.x, touch.y)
+  },
+
+  onSignatureMove(event) {
+    if (!this.intakeEditable() || this.intakeBusy()) return
+    const role = event.currentTarget.dataset.role
+    const pad = this.signaturePads[role]
+    const touch = event.touches && event.touches[0]
+    if (!pad || !pad.drawing || !touch) return
+    pad.context.lineTo(touch.x, touch.y)
+    pad.context.stroke()
+    pad.context.beginPath()
+    pad.context.moveTo(touch.x, touch.y)
+    if (!this.data.signatureState[role]) this.setData({ [`signatureState.${role}`]: true })
+  },
+
+  onSignatureEnd(event) {
+    const role = event.currentTarget.dataset.role
+    const pad = this.signaturePads[role]
+    if (pad) pad.drawing = false
+  },
+
+  exportSignature(role) {
+    const pad = this.signaturePads[role]
+    if (!pad || !this.data.signatureState[role]) return Promise.reject(new Error('请完成双方签字'))
+    return new Promise((resolve, reject) => {
+      wx.canvasToTempFilePath({
+        canvas: pad.canvas,
+        success: (result) => resolve(result.tempFilePath),
+        fail: () => reject(new Error('签名读取失败')),
+      })
+    })
+  },
+
+  /* ----------------------------- 问诊与初判 ----------------------------- */
+
+  onEditInterview() {
+    if (this.data.interviewLocked || this.data.savingInterview) return
+    this.setData(
+      { interviewEditing: true, interviewDirty: true, 'interviewForm.completedAt': '' },
+      () => this.syncActions(),
+    )
+  },
+
+  onInterviewInput(event) {
+    if (!this.interviewEditable() || this.data.savingInterview) return
+    const field = event.currentTarget.dataset.field
+    if (!['description', 'preliminary'].includes(field)) return
+    this.setData({ [`interviewForm.${field}`]: event.detail.value, interviewDirty: true })
+  },
+
+  onInterviewRoute(event) {
+    if (!this.interviewEditable() || this.data.savingInterview) return
+    const route = event.currentTarget.dataset.route
+    if (!['direct', 'diagnosis'].includes(route)) return
+    this.setData({ 'interviewForm.route': route, interviewDirty: true }, () => this.syncActions())
+  },
+
+  async onSaveInterview() {
+    if (!this.interviewEditable() || this.data.savingInterview) return
+    const form = this.data.interviewForm
+    if (!String(form.description || '').trim()) {
+      wx.showToast({ title: '请填写问诊记录', icon: 'none' })
+      return
+    }
+    if (!String(form.preliminary || '').trim()) {
+      wx.showToast({ title: '请填写初判意见', icon: 'none' })
+      return
+    }
+    if (!['direct', 'diagnosis'].includes(form.route)) {
+      wx.showToast({ title: '请选择问诊分流', icon: 'none' })
+      return
+    }
+    this.setData({ savingInterview: true })
+    this.syncActions()
+    try {
+      const savedOrder = await api.updateRepairInterview(this.data.albumId, form)
+      const savedInterview = (savedOrder.initialStateJson || {}).interview || {}
+      this.setData({
+        interviewDirty: false,
+        interviewEditing: false,
+        'interviewForm.completedAt': savedInterview.completedAt || '',
+      })
+      this.syncActions()
+      const activeKey = form.route === 'diagnosis' ? 'authorization' : 'quote'
+      const refreshed = await this.refresh({ forceInterview: true, forceIntake: true, activeKey })
+      wx.showToast({ title: refreshed ? '问诊已保存' : '已保存，请下拉刷新', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
+    } finally {
+      this.setData({ savingInterview: false })
+      this.syncActions()
+    }
+  },
+})

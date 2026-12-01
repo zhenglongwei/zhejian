@@ -13,30 +13,47 @@
 
 page {
   /**
-   * 品牌色
+   * 品牌色（维修主线 v3 视觉 · 2026-12-01）
    * 用于主按钮、链接、选中态、关键入口。
+   * 真源：.trae/prototypes/repair-flow-v3.html
    */
-  --color-primary: #1269f2;
-  --color-primary-light: #eaf2ff;
-  --color-primary-dark: #074bb8;
+  --color-primary: #2f6bff;
+  --color-primary-light: #e8f0ff;
+  --color-primary-dark: #1d4ed8;
+  /* 选中/悬停浅底、描边型次按钮 */
+  --color-primary-soft: #f5f8ff;
+  --color-primary-border: #c9daff;
+  /* 头图渐变：主色 / 成功（交车、竣工）/ 危险（复原、异常） */
+  --color-grad-primary-start: #2f6bff;
+  --color-grad-primary-end: #5b8bff;
+  --color-grad-success-start: #0f9f6e;
+  --color-grad-success-end: #37c48c;
+  --color-grad-danger-start: #c0362c;
+  --color-grad-danger-end: #e06055;
 
   /**
    * 中性色
    * 用于文字、边框、背景、弱提示。
    */
-  --color-text-primary: #1f2329;
-  --color-text-secondary: #718096;
-  --color-text-tertiary: #8f959e;
-  --color-text-disabled: #c9cdd4;
+  --color-text-primary: #1b2433;
+  --color-text-secondary: #7c8798;
+  --color-text-tertiary: #98a2b3;
+  --color-text-disabled: #94a3b8;
   --color-text-inverse: #ffffff;
 
-  --color-border: #e7ebf2;
+  --color-border: #e7ecf4;
   --color-border-strong: #d1d5db;
+  /* 卡片软描边、行内分隔线（v3 卡片无阴影，靠软描边分层） */
+  --color-border-soft: #eef2f8;
+  --color-divider: #f3f5f9;
+  /* 取证条虚线描边 */
+  --color-border-dashed: #dbe3ef;
 
-  --color-bg-page: #f5f7fb;
+  --color-bg-page: #eef2f8;
   --color-bg-card: #ffffff;
-  --color-bg-muted: #f7f8fa;
-  --color-bg-active: #f2f3f5;
+  --color-bg-muted: #f7f9fd;
+  --color-bg-active: #f8faff;
+  --color-bg-disabled: #eef2f8;
   --color-skeleton-shimmer: #eef0f3;
 
   /**
@@ -45,11 +62,11 @@ page {
    */
   --color-bg-album: #f8fafc;
   --color-bg-band: #f0f4fa;
-  --color-album-active: #1269f2;
-  --color-album-active-light: #eaf2ff;
+  --color-album-active: #2f6bff;
+  --color-album-active-light: #e8f0ff;
   --color-album-frame: #eef2f8;
   --color-album-frame-line: #e5eaf0;
-  --color-album-frame-corner: #1269f2;
+  --color-album-frame-corner: #2f6bff;
   --color-album-frame-inner: #ffffff;
   --color-nav-icon-well: #f2f3f5;
   --color-album-toolbar-bg: rgba(248, 250, 252, 0.92);
@@ -66,15 +83,15 @@ page {
   --color-mch-muted: var(--color-text-secondary);
   --color-mch-line: var(--color-border);
   --color-mch-bg: var(--color-bg-page);
-  --color-mch-green: #14a879;
-  --color-mch-green-deep: #0b6c59;
-  --color-mch-green-soft: #e7f8f1;
-  --color-mch-amber: #b66b00;
-  --color-mch-amber-deep: #9a5b00;
-  --color-mch-amber-soft: #fff3d9;
-  --color-mch-hero-start: #0b55ca;
-  --color-mch-hero-mid: #087ced;
-  --color-mch-hero-end: #12a2f3;
+  --color-mch-green: #12b76a;
+  --color-mch-green-deep: #0d8f55;
+  --color-mch-green-soft: #e7f8f0;
+  --color-mch-amber: #f79009;
+  --color-mch-amber-deep: #b25e00;
+  --color-mch-amber-soft: #fff4e5;
+  --color-mch-hero-start: #2f6bff;
+  --color-mch-hero-mid: #457dfd;
+  --color-mch-hero-end: #5b8bff;
   --color-mch-card-start: #0e458c;
   --color-mch-card-end: #165eae;
   /* 相册列表留证块：完成/待确认统一中性灰，进行中用蓝。不要用门店卡的蓝。 */
@@ -82,8 +99,8 @@ page {
   --color-mch-thumb-badge: rgba(22, 24, 28, 0.42);
   --color-mch-glass: rgba(255, 255, 255, 0.16);
   --color-mch-on-card: #d7e6f8;
-  /* 蓝底卡片上的次级字，比白字沉一档 */
-  --color-mch-hero-sub: #758cb8;
+  /* 蓝底卡片上的次级字：v3 用 92% 白，保证渐变底上可读 */
+  --color-mch-hero-sub: rgba(255, 255, 255, 0.92);
   /* 时间线说明、单据状态，比正文灰更浅 */
   --color-mch-caption: #a1aab9;
   --color-mch-meta: #8290a3;
@@ -103,8 +120,8 @@ page {
   --color-mch-dot-ink: #8995a7;
   --color-mch-on-card-green: #c8f6e2;
   --color-mch-on-card-amber: #ffe3ad;
-  --radius-mch-card: 40rpx;
-  --radius-mch-hero: 48rpx;
+  --radius-mch-card: 26rpx;
+  --radius-mch-hero: 28rpx;
   --shadow-mch-card: 0 16rpx 48rpx rgba(35, 61, 99, 0.06);
   --shadow-mch-hero: 0 28rpx 70rpx rgba(7, 93, 208, 0.25);
 
@@ -124,17 +141,25 @@ page {
   --color-album-nav-back-pressed: rgba(0, 0, 0, 0.42);
 
   /**
-   * 功能色
+   * 功能色（维修主线 v3 · 2026-12-01）
    * 全站功能主语义控制在 success / warning / danger / info 四类。
+   * main：图标、主按钮、状态点；light：标签/提示条浅底；
+   * deep：浅底上的文字（不用 main 当文字，对比度不够）；border：提示条/描边按钮。
    */
-  --color-success: #00b42a;
-  --color-success-light: #e8ffea;
+  --color-success: #12b76a;
+  --color-success-light: #e7f8f0;
+  --color-success-deep: #0d8f55;
+  --color-success-border: #c8eedb;
 
-  --color-warning: #ff7d00;
-  --color-warning-light: #fff7e8;
+  --color-warning: #f79009;
+  --color-warning-light: #fff4e5;
+  --color-warning-deep: #b25e00;
+  --color-warning-border: #ffe7c7;
 
-  --color-danger: #f53f3f;
-  --color-danger-light: #fff1f0;
+  --color-danger: #f04438;
+  --color-danger-light: #feeceb;
+  --color-danger-deep: #c0362c;
+  --color-danger-border: #f6c9c5;
 
   --color-info: #14c9c9;
   --color-info-light: #e8fffb;
@@ -143,23 +168,23 @@ page {
    * 标签业务色
    * 用于案例来源、脱敏、审核、到店检测、复杂度等业务标签。
    */
-  --tag-order-fg: #074bb8;
-  --tag-order-bg: #eaf2ff;
+  --tag-order-fg: #1d4ed8;
+  --tag-order-bg: #e8f0ff;
 
-  --tag-history-fg: #718096;
-  --tag-history-bg: #f2f3f5;
+  --tag-history-fg: #667085;
+  --tag-history-bg: #f2f4f7;
 
   --tag-desensitized-fg: #0e7b8b;
   --tag-desensitized-bg: #e8fffb;
 
-  --tag-audited-fg: #00b42a;
-  --tag-audited-bg: #e8ffea;
+  --tag-audited-fg: #0d8f55;
+  --tag-audited-bg: #e7f8f0;
 
-  --tag-onsite-fg: #ff7d00;
-  --tag-onsite-bg: #fff7e8;
+  --tag-onsite-fg: #b25e00;
+  --tag-onsite-bg: #fff4e5;
 
-  --tag-reference-fg: #ff7d00;
-  --tag-reference-bg: #fff7e8;
+  --tag-reference-fg: #b25e00;
+  --tag-reference-bg: #fff4e5;
 
   --tag-complex-fg: #722ed1;
   --tag-complex-bg: #f9f0ff;
@@ -243,16 +268,18 @@ page {
   --space-xl: 48rpx;
 
   /**
-   * 页面安全边距
+   * 页面安全边距（v3 内容区约 24rpx，较旧版 32rpx 更紧凑）
    */
-  --page-padding-x: 32rpx;
+  --page-padding-x: 24rpx;
 
   /**
-   * 圆角
+   * 圆角（v3：标签 10 / 输入与提示条 18 / 按钮与选择卡 22 / 卡片 26 / 头图 28）
    */
-  --radius-sm: 8rpx;
-  --radius-md: 16rpx;
-  --radius-lg: 24rpx;
+  --radius-sm: 10rpx;
+  --radius-md: 18rpx;
+  --radius-lg: 22rpx;
+  --radius-xl: 26rpx;
+  --radius-band: 28rpx;
   --radius-full: 999rpx;
 
   /**
@@ -274,7 +301,7 @@ page {
   --shadow-album-nav-text: 0 2rpx 8rpx rgba(0, 0, 0, 0.35);
   --shadow-album-progress-fill: 0 0 8rpx rgba(255, 255, 255, 0.35);
   --shadow-album-compare-handle: 0 0 8rpx rgba(0, 0, 0, 0.35);
-  --shadow-album-segment-active: 0 0 12rpx rgba(18, 105, 242, 0.45);
+  --shadow-album-segment-active: 0 0 12rpx rgba(47, 107, 255, 0.45);
 
   /**
    * 层级
@@ -308,7 +335,7 @@ page {
     var(--button-height) + var(--space-sm) * 2 + env(safe-area-inset-bottom)
   );
 
-  --tag-height: 40rpx;
+  --tag-height: 36rpx;
 
   --tool-band-height: 88rpx;
   --size-nav-icon-well: 64rpx;
@@ -491,20 +518,22 @@ page {
 
 .card {
   background-color: var(--color-bg-card);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-xl);
   padding: var(--space-md);
+  border: 1rpx solid var(--color-border-soft);
 }
 
 .card--bordered {
   border: 1rpx solid var(--color-border);
 }
 
+/* 仅悬浮、弹层卡片使用阴影；常规卡片靠软描边分层（v3） */
 .card--shadow {
   box-shadow: var(--shadow-card);
 }
 
 /**
- * 信息条
+ * 信息条（v3 note：浅底 + 同色描边 + deep 文字）
  */
 
 .notice {
@@ -513,6 +542,7 @@ page {
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius-md);
+  border: 1rpx solid var(--color-border-soft);
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
   color: var(--color-text-secondary);
@@ -521,22 +551,26 @@ page {
 
 .notice--primary {
   color: var(--color-primary-dark);
-  background-color: var(--color-primary-light);
+  background-color: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
 }
 
 .notice--success {
-  color: var(--color-success);
+  color: var(--color-success-deep);
   background-color: var(--color-success-light);
+  border-color: var(--color-success-border);
 }
 
 .notice--warning {
-  color: var(--color-warning);
+  color: var(--color-warning-deep);
   background-color: var(--color-warning-light);
+  border-color: var(--color-warning-border);
 }
 
 .notice--danger {
-  color: var(--color-danger);
+  color: var(--color-danger-deep);
   background-color: var(--color-danger-light);
+  border-color: var(--color-danger-border);
 }
 
 .notice--info {
@@ -602,17 +636,17 @@ page {
 }
 
 .tag--success {
-  color: var(--color-success);
+  color: var(--color-success-deep);
   background-color: var(--color-success-light);
 }
 
 .tag--warning {
-  color: var(--color-warning);
+  color: var(--color-warning-deep);
   background-color: var(--color-warning-light);
 }
 
 .tag--danger {
-  color: var(--color-danger);
+  color: var(--color-danger-deep);
   background-color: var(--color-danger-light);
 }
 
@@ -622,9 +656,13 @@ page {
 }
 
 /**
- * 按钮基础样式
+ * 按钮基础样式（维修主线 v3 · 2026-12-01）
  * 页面不应直接复制按钮样式，优先使用 Button 组件。
  * 这里保留基础类，供 Button 组件内部复用。
+ *
+ * primary：主色实心；secondary：主色浅底；ghost：白底 + 主色描边（最常用次按钮）；
+ * success：交车/竣工等完成动作，绿色渐变；danger：白底 + 危险色描边，不做大面积红；
+ * disabled：灰底灰字，不用透明度（v3）。
  */
 
 .btn {
@@ -633,16 +671,17 @@ page {
   justify-content: center;
   height: var(--button-height);
   padding: 0 var(--space-lg);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   font-size: var(--font-body);
   line-height: var(--font-body-lh);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-semibold);
   box-sizing: border-box;
 }
 
 .btn--sm {
   height: var(--button-height-sm);
   padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
 }
@@ -653,23 +692,38 @@ page {
 }
 
 .btn--secondary {
-  color: var(--color-primary);
+  color: var(--color-primary-dark);
   background-color: var(--color-primary-light);
 }
 
 .btn--ghost {
-  color: var(--color-text-primary);
-  background-color: transparent;
+  color: var(--color-primary);
+  background-color: var(--color-bg-card);
+  border: 1rpx solid var(--color-primary-border);
+}
+
+.btn--success {
+  color: var(--color-text-inverse);
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-success-start),
+    var(--color-grad-success-end)
+  );
 }
 
 .btn--danger {
-  color: var(--color-text-inverse);
-  background-color: var(--color-danger);
+  color: var(--color-danger-deep);
+  background-color: var(--color-bg-card);
+  border: 1rpx solid var(--color-danger-border);
 }
 
+.btn--grey,
 .btn--disabled,
 .is-disabled {
-  opacity: var(--opacity-disabled);
+  color: var(--color-text-disabled);
+  background-color: var(--color-bg-disabled);
+  border: none;
+  opacity: 1;
   pointer-events: none;
 }
 
@@ -909,6 +963,83 @@ page {
 /**
  * 辙见业务专用块
  */
+
+/**
+ * 维修主线 v3 · 渐变头图 band
+ * 用于车辆状态、交车报告、复原记录等页头；不在 band 上叠大段说明。
+ */
+.band {
+  padding: var(--space-md);
+  border-radius: var(--radius-band);
+  color: var(--color-text-inverse);
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-primary-start),
+    var(--color-grad-primary-end)
+  );
+}
+
+.band--success {
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-success-start),
+    var(--color-grad-success-end)
+  );
+}
+
+.band--danger {
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-danger-start),
+    var(--color-grad-danger-end)
+  );
+}
+
+.band__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.band__plate {
+  font-size: var(--font-h1);
+  line-height: var(--font-h1-lh);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 2rpx;
+}
+
+.band__meta {
+  margin-top: var(--space-xs);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-mch-hero-sub);
+}
+
+/** band 右上角状态胶囊 */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: var(--tag-height);
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-full);
+  background-color: rgba(255, 255, 255, 0.2);
+  color: var(--color-text-inverse);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  white-space: nowrap;
+}
+
+/** 取证条：每个节点产出的可验证证据（v3 evi） */
+.evidence-strip {
+  padding: var(--space-xs) var(--space-sm);
+  border: 1rpx dashed var(--color-border-dashed);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
 
 .bg-album {
   background-color: var(--color-bg-album);

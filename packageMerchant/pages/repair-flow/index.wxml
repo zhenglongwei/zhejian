@@ -1,0 +1,251 @@
+<view class="repair-flow">
+  <view wx:if="{{loading && !flow}}" class="card repair-flow__state">加载中…</view>
+  <ui-empty
+    wx:elif="{{error && !flow}}"
+    title="工单加载失败"
+    description="{{error}}"
+    actionText="{{albumId ? '重新加载' : ''}}"
+    bind:action="onRetry"
+  />
+
+  <block wx:else>
+    <view class="band repair-flow__band {{vehicle.delivered ? 'band--success' : ''}}">
+      <view class="band__row">
+        <text class="band__plate">{{vehicle.plate}}</text>
+        <text class="pill">{{vehicle.status}}</text>
+      </view>
+      <view wx:if="{{vehicle.meta}}" class="band__meta">{{vehicle.meta}}</view>
+    </view>
+
+    <scroll-view
+      class="repair-flow__steps"
+      scroll-x
+      enhanced
+      show-scrollbar="{{false}}"
+      scroll-with-animation
+      scroll-into-view="{{activeStepAnchor}}"
+    >
+      <view class="repair-flow__steps-inner">
+        <view
+          wx:for="{{flow.nodes}}"
+          wx:key="key"
+          id="repair-flow-step-{{item.key}}"
+          class="repair-flow__step repair-flow__step--{{item.state}} {{activeKey === item.key ? 'is-active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onNode"
+        >
+          <text class="repair-flow__step-number">{{item.no}}</text>
+          <text class="repair-flow__step-label">{{item.shortLabel}}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="card repair-flow__node">
+      <view class="repair-flow__node-head">
+        <view class="repair-flow__node-heading">
+          <text class="repair-flow__node-kicker">第 {{activeNode.no}} 节点</text>
+          <text class="repair-flow__node-title">{{activeNode.label}}</text>
+        </view>
+        <text class="tag {{activeNode.state === 'done' ? 'tag--success' : activeNode.state === 'current' ? 'tag--order' : activeNode.state === 'conditional' ? 'tag--warning' : 'tag--history'}}">{{activeNode.stateLabel}}</text>
+      </view>
+
+      <view class="repair-flow__metrics">
+        <view class="repair-flow__metric">
+          <text class="repair-flow__metric-value">{{flow.summary.issueCount}}</text>
+          <text class="repair-flow__metric-label">检测项</text>
+        </view>
+        <view class="repair-flow__metric">
+          <text class="repair-flow__metric-value">{{flow.summary.quoteCount}}</text>
+          <text class="repair-flow__metric-label">报价单</text>
+        </view>
+        <view class="repair-flow__metric">
+          <text class="repair-flow__metric-value">{{flow.summary.workCount}}</text>
+          <text class="repair-flow__metric-label">施工项</text>
+        </view>
+        <view class="repair-flow__metric">
+          <text class="repair-flow__metric-value">{{flow.summary.evidencePhotoCount}}</text>
+          <text class="repair-flow__metric-label">留证照片</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'intake'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">进厂交接单</text>
+        <text class="tag {{intakeForm.completedAt ? 'tag--success' : 'tag--warning'}}">{{intakeForm.completedAt ? '双方已签' : '待交接'}}</text>
+      </view>
+      <view wx:if="{{intakeLocked}}" class="notice notice--warning repair-flow__form-notice">报价已发出，接车信息已锁定</view>
+
+      <view class="repair-flow__field-grid">
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">进店里程（km）</text>
+          <input class="repair-flow__input" type="number" value="{{intakeForm.mileage}}" data-field="mileage" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 21036" />
+        </view>
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">服务顾问</text>
+          <input class="repair-flow__input" value="{{intakeForm.advisor}}" data-field="advisor" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="姓名" maxlength="40" />
+        </view>
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">油量读数</text>
+          <input class="repair-flow__input" value="{{intakeForm.fuelLevel}}" data-field="fuelLevel" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 1/2 格" maxlength="30" />
+        </view>
+        <view class="repair-flow__field">
+          <text class="repair-flow__field-label">车主姓名</text>
+          <input class="repair-flow__input" value="{{intakeForm.ownerName}}" data-field="ownerName" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="签字人姓名" maxlength="30" />
+        </view>
+      </view>
+
+      <view class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">外观记录</text>
+        <textarea class="repair-flow__textarea" value="{{intakeForm.exteriorNote}}" data-field="exteriorNote" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="旧伤、划痕位置；无异常可留空" maxlength="500" />
+      </view>
+      <view class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">车内贵重物品</text>
+        <input class="repair-flow__input" value="{{intakeForm.valuables}}" data-field="valuables" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="无，或具体物品" maxlength="200" />
+      </view>
+
+      <view class="repair-flow__section">
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">随车物品</text>
+          <text class="tag tag--history">{{intakeForm.belongings.length}} 项</text>
+        </view>
+        <view class="repair-flow__belonging" wx:for="{{intakeForm.belongings}}" wx:key="key">
+          <text class="repair-flow__belonging-label">{{item.label}}</text>
+          <view class="repair-flow__choice-group">
+            <button class="repair-flow__choice-button {{item.present === true ? 'is-selected' : ''}}" data-index="{{index}}" data-value="true" bindtap="onBelonging" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}">有</button>
+            <button class="repair-flow__choice-button {{item.present === false ? 'is-selected' : ''}}" data-index="{{index}}" data-value="false" bindtap="onBelonging" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}">无</button>
+          </view>
+        </view>
+      </view>
+
+      <view class="repair-flow__section">
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">外观照片</text>
+          <text class="repair-flow__section-meta">{{intakeForm.photos.exterior.length}}/9 · 至少 4 张</text>
+        </view>
+        <view class="repair-flow__photo-grid">
+          <view class="repair-flow__photo" wx:for="{{intakeForm.photos.exterior}}" wx:key="*this">
+            <image class="repair-flow__photo-image" src="{{item}}" mode="aspectFill" data-group="exterior" data-index="{{index}}" bindtap="onPreviewIntakeImage" />
+            <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup}}" class="repair-flow__photo-remove" data-group="exterior" data-index="{{index}}" bindtap="onRemoveIntakeImage">×</button>
+          </view>
+          <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup && intakeForm.photos.exterior.length < 9}}" class="repair-flow__photo-add" data-group="exterior" bindtap="onPickIntakeImage">+ 外观照片</button>
+        </view>
+      </view>
+
+      <view class="repair-flow__section">
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">里程表</text>
+          <text class="repair-flow__section-meta">{{intakeForm.photos.odometer.length}}/1</text>
+        </view>
+        <view class="repair-flow__photo-grid">
+          <view class="repair-flow__photo" wx:for="{{intakeForm.photos.odometer}}" wx:key="*this">
+            <image class="repair-flow__photo-image" src="{{item}}" mode="aspectFill" data-group="odometer" data-index="{{index}}" bindtap="onPreviewIntakeImage" />
+            <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup}}" class="repair-flow__photo-remove" data-group="odometer" data-index="{{index}}" bindtap="onRemoveIntakeImage">×</button>
+          </view>
+          <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup && !intakeForm.photos.odometer.length}}" class="repair-flow__photo-add" data-group="odometer" bindtap="onPickIntakeImage">+ 里程表</button>
+        </view>
+      </view>
+
+      <view class="repair-flow__section">
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">油量表</text>
+          <text class="repair-flow__section-meta">{{intakeForm.photos.fuelGauge.length}}/1</text>
+        </view>
+        <view class="repair-flow__photo-grid">
+          <view class="repair-flow__photo" wx:for="{{intakeForm.photos.fuelGauge}}" wx:key="*this">
+            <image class="repair-flow__photo-image" src="{{item}}" mode="aspectFill" data-group="fuelGauge" data-index="{{index}}" bindtap="onPreviewIntakeImage" />
+            <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup}}" class="repair-flow__photo-remove" data-group="fuelGauge" data-index="{{index}}" bindtap="onRemoveIntakeImage">×</button>
+          </view>
+          <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup && !intakeForm.photos.fuelGauge.length}}" class="repair-flow__photo-add" data-group="fuelGauge" bindtap="onPickIntakeImage">+ 油量表</button>
+        </view>
+      </view>
+
+      <view class="repair-flow__section">
+        <view class="repair-flow__section-head">
+          <text class="repair-flow__section-title">双方签字</text>
+          <text wx:if="{{intakeEditing && !intakeLocked}}" class="repair-flow__section-meta">修改内容后重新签字</text>
+        </view>
+        <view wx:if="{{intakeEditing && !intakeLocked}}" class="repair-flow__signatures">
+          <view class="repair-flow__signature" wx:for="{{['merchant', 'owner']}}" wx:key="*this">
+            <view class="repair-flow__signature-head">
+              <text class="repair-flow__signature-title">{{item === 'merchant' ? '门店签字' : '车主签字'}}</text>
+              <button wx:if="{{signatureState[item] && !savingIntake && !uploadingGroup}}" class="repair-flow__signature-clear" data-role="{{item}}" bindtap="onClearSignature">清除</button>
+            </view>
+            <canvas
+              type="2d"
+              id="intake-signature-{{item}}"
+              class="repair-flow__signature-canvas {{savingIntake || uploadingGroup ? 'is-disabled' : ''}}"
+              disable-scroll
+              data-role="{{item}}"
+              bindtouchstart="onSignatureStart"
+              catchtouchmove="onSignatureMove"
+              bindtouchend="onSignatureEnd"
+              bindtouchcancel="onSignatureEnd"
+            />
+          </view>
+        </view>
+        <view wx:else class="repair-flow__signatures">
+          <view class="repair-flow__signature" wx:for="{{['merchant', 'owner']}}" wx:key="*this">
+            <text class="repair-flow__signature-title">{{item === 'merchant' ? '门店签字' : '车主签字'}}</text>
+            <image class="repair-flow__signature-image" src="{{intakeForm.signatures[item]}}" mode="aspectFit" data-role="{{item}}" bindtap="onPreviewSignature" />
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'interview'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">问诊记录</text>
+        <text class="tag {{interviewForm.completedAt ? 'tag--success' : 'tag--warning'}}">{{interviewForm.completedAt ? '已保存' : '待问诊'}}</text>
+      </view>
+      <view wx:if="{{interviewLocked}}" class="notice notice--warning repair-flow__form-notice">已有下游记录，问诊信息已锁定</view>
+      <view class="repair-flow__field repair-flow__field--stack repair-flow__field--first">
+        <text class="repair-flow__field-label">故障描述与车主诉求</text>
+        <textarea class="repair-flow__textarea repair-flow__textarea--large" value="{{interviewForm.description}}" data-field="description" bindinput="onInterviewInput" disabled="{{!interviewEditing || interviewLocked || savingInterview}}" placeholder="异常现象、出现时间、近期维修与车主诉求" maxlength="1000" />
+      </view>
+      <view class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">初判意见</text>
+        <textarea class="repair-flow__textarea repair-flow__textarea--large" value="{{interviewForm.preliminary}}" data-field="preliminary" bindinput="onInterviewInput" disabled="{{!interviewEditing || interviewLocked || savingInterview}}" placeholder="疑似原因与需要确认的项目" maxlength="1000" />
+      </view>
+      <view class="repair-flow__section">
+        <text class="repair-flow__section-title">分流</text>
+        <view class="repair-flow__routes">
+          <button class="repair-flow__route {{interviewForm.route === 'diagnosis' ? 'is-selected' : ''}}" data-route="diagnosis" bindtap="onInterviewRoute" disabled="{{!interviewEditing || interviewLocked || savingInterview}}">
+            <text class="repair-flow__route-title">需要拆检确认</text>
+            <text class="repair-flow__route-meta">先诊断授权</text>
+          </button>
+          <button class="repair-flow__route {{interviewForm.route === 'direct' ? 'is-selected' : ''}}" data-route="direct" bindtap="onInterviewRoute" disabled="{{!interviewEditing || interviewLocked || savingInterview}}">
+            <text class="repair-flow__route-title">可直接报价</text>
+            <text class="repair-flow__route-meta">跳过诊断</text>
+          </button>
+        </view>
+      </view>
+    </view>
+
+    <view class="card repair-flow__evidence">
+      <view class="repair-flow__evidence-head">
+        <text class="repair-flow__evidence-title">节点证据</text>
+        <text class="tag tag--history">{{activeNode.evidence.length}} 项</text>
+      </view>
+      <view class="repair-flow__evidence-grid">
+        <view
+          wx:for="{{activeNode.evidence}}"
+          wx:key="key"
+          class="evidence-strip repair-flow__evidence-item"
+        >
+          <text class="repair-flow__evidence-index">{{index + 1}}</text>
+          <text class="repair-flow__evidence-label">{{item.label}}</text>
+          <text wx:if="{{item.stateLabel}}" class="repair-flow__evidence-state {{item.done ? 'is-done' : ''}}">{{item.stateLabel}}</text>
+        </view>
+      </view>
+    </view>
+
+    <fixed-bottom-bar
+      wx:if="{{bottomLeftActions.length || bottomRightActions.length}}"
+      leftActions="{{bottomLeftActions}}"
+      rightActions="{{bottomRightActions}}"
+      bind:leftaction="onLeftAction"
+      bind:rightaction="onRightAction"
+    />
+  </block>
+</view>
