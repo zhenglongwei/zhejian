@@ -1,0 +1,5 @@
+.repair-flow__action--ghost {
+  background-color: var(--color-bg-card);
+  color: var(--color-primary);
+  border: 1rpx solid var(--color-primary);
+}

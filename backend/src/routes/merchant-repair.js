@@ -270,6 +270,40 @@ router.post(
 )
 
 router.put(
+  '/service-albums/:albumId/repair/order/final-inspection',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const record = await repair.saveFinalInspection(
+        req.params.albumId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, record)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/order/certificate',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const certificate = await repair.issueCertificate(
+        req.params.albumId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, certificate)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.put(
   '/service-albums/:albumId/repair/works/dispatch',
   requireAuth(['merchant']),
   async (req, res, next) => {

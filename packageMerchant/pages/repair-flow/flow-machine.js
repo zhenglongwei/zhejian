@@ -297,6 +297,26 @@ function evidenceStatesOf(key, order, issues, quotes, works) {
       !addonPending,
     ]
   }
+  if (key === 'completion') {
+    const inspection = Object.keys(objectOf(initialState.completion)).length
+      ? objectOf(initialState.completion)
+      : objectOf(initialState.finalInspection)
+    const items = Array.isArray(inspection.items) ? inspection.items : []
+    const workList = Array.isArray(works) ? works : []
+    const allPass =
+      workList.length > 0 &&
+      items.length === workList.length &&
+      items.every((item) => item.result === 'pass') &&
+      workList.every((work) => items.some((item) => item.workId === work.id))
+    const roadTest = objectOf(inspection.roadTest)
+    return [
+      allPass,
+      !!String(roadTest.result || '').trim() &&
+        roadTest.distanceKm !== undefined &&
+        roadTest.distanceKm !== null,
+      !!inspection.certificateIssuedAt,
+    ]
+  }
   return null
 }
 

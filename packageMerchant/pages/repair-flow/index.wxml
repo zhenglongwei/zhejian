@@ -441,6 +441,27 @@
       <button class="repair-flow__action" bindtap="onGoWork" disabled="{{!workSummary.total}}">{{workSummary.total ? '进入施工' : '暂无施工项'}}</button>
     </view>
 
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'completion'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">竣工检验</text>
+        <text class="tag {{inspectionSummary.certificateNo ? 'tag--success' : inspectionSummary.allPass ? 'tag--blue' : 'tag--order'}}">{{inspectionSummary.label}}</text>
+      </view>
+      <view wx:if="{{inspectionSummary.itemsCount}}" class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">检验结果</text>
+        <text class="repair-flow__field-value">{{inspectionSummary.passCount}} / {{inspectionSummary.itemsCount}} 项合格</text>
+      </view>
+      <view wx:if="{{inspectionSummary.roadText}}" class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">路试</text>
+        <text class="repair-flow__field-value">{{inspectionSummary.roadText}}</text>
+      </view>
+      <view wx:if="{{inspectionSummary.certificateNo}}" class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">合格证</text>
+        <text class="repair-flow__field-value">{{inspectionSummary.certificateNo}} · {{inspectionSummary.issuedBy}}</text>
+      </view>
+      <view wx:if="{{!inspectionSummary.worksDone}}" class="notice repair-flow__form-notice">全部施工项完工后才能检验</view>
+      <button class="repair-flow__action" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.certificateNo ? '查看合格证' : '进入竣工检验'}}</button>
+    </view>
+
     <view class="card repair-flow__evidence">
       <view class="repair-flow__evidence-head">
         <text class="repair-flow__evidence-title">节点证据</text>

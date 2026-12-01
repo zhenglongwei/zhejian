@@ -252,6 +252,39 @@ function workSummaryOf(view) {
   }
 }
 
+function inspectionSummaryOf(view) {
+  const works = (view.work || []).filter((work) => !work.isVirtual)
+  const done = works.filter((work) => work.status === 'done').length
+  const inspection = view.finalInspection || {}
+  const certificate = view.certificate || null
+  const items = inspection.items || []
+  const passCount = items.filter((item) => item.result === 'pass').length
+  const roadTest = inspection.roadTest || {}
+  return {
+    worksDone: !!works.length && done === works.length,
+    itemsCount: items.length,
+    passCount,
+    allPass: !!inspection.allPass,
+    inspectedAt: inspection.inspectedAt || '',
+    roadText:
+      roadTest.distanceKm !== undefined && roadTest.result
+        ? `${roadTest.distanceKm}km · ${roadTest.result}`
+        : '',
+    certificateNo: (certificate && certificate.no) || inspection.certificateNo || '',
+    issuedAt: (certificate && certificate.issuedAt) || inspection.certificateIssuedAt || '',
+    issuedBy: (certificate && certificate.issuedBy) || inspection.inspector || '',
+    label: (certificate && certificate.no)
+      ? '合格证已签发'
+      : inspection.inspectedAt
+        ? inspection.allPass
+          ? '检验合格'
+          : '存在不合格'
+        : works.length && done === works.length
+          ? '待检验'
+          : '待完工',
+  }
+}
+
 function interviewLockedOf(view) {
   const initial = (view.order && view.order.initialState) || {}
   const authorization = initial.diagnosisAuthorization || {}
@@ -314,6 +347,7 @@ Page({
     feasibilitySummary: null,
     restorationSummary: null,
     workSummary: null,
+    inspectionSummary: null,
     inspectionForm: { items: [] },
     inspectionEditing: true,
     inspectionDirty: false,
@@ -366,6 +400,7 @@ Page({
         feasibilitySummary: feasibilitySummaryOf(view),
         restorationSummary: restorationSummaryOf(view),
         workSummary: workSummaryOf(view),
+        inspectionSummary: inspectionSummaryOf(view),
       }
       if (!this.data.savingAuthorization && !this.data.authorizationDirty) {
         patch.authorizationForm = normalizeAuthorizationForm(view)
@@ -502,6 +537,13 @@ Page({
           ? '查看施工'
           : '进入施工',
       }]
+    } else if (this.data.activeKey === 'completion') {
+      right = [{
+        key: 'goCompletion',
+        text: this.data.inspectionSummary && this.data.inspectionSummary.certificateNo
+          ? '查看合格证'
+          : '进入竣工检验',
+      }]
     }
     this.setData({
       bottomLeftActions: left,
@@ -561,6 +603,13 @@ Page({
     })
   },
 
+  onGoCompletion() {
+    if (!this.data.albumId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/final/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
+  },
+
   onCurrentNode() {
     if (this.data.flow) this.activateNode(this.data.flow.currentKey)
   },
@@ -581,6 +630,7 @@ Page({
     if (key === 'goFeasibility') this.onGoFeasibility()
     if (key === 'goRestoration') this.onGoRestoration()
     if (key === 'goWork') this.onGoWork()
+    if (key === 'goCompletion') this.onGoCompletion()
   },
 
   onRetry() {

@@ -610,6 +610,18 @@ async function getRepairView(albumId, opts = {}) {
         ? unperformedView(currentLines.filter((line) => line.createsWork !== false))
         : unperformedView(unperformedLines),
   }
+  const inspectionState = stateObject(state.finalInspection)
+  const certificateState = stateObject(state.certificate)
+  const finalInspection = {
+    items: ensureArray(inspectionState.items),
+    roadTest: stateObject(inspectionState.roadTest),
+    inspector: inspectionState.inspector || '',
+    inspectedAt: inspectionState.inspectedAt || '',
+    allPass: !!inspectionState.allPass,
+    certificateIssuedAt: inspectionState.certificateIssuedAt || '',
+    certificateNo: inspectionState.certificateNo || '',
+  }
+  const certificate = certificateState.no ? certificateState : null
 
   const vehicle = album.vehicleJson && typeof album.vehicleJson === 'object' ? album.vehicleJson : {}
   const modelLine = [vehicle.brand, vehicle.series, vehicle.modelYear]
@@ -662,6 +674,8 @@ async function getRepairView(albumId, opts = {}) {
     work: workView,
     feasibility,
     restoration,
+    finalInspection,
+    certificate,
     reworks: delivery.reworks,
     events: events.map((e) => ({
       id: e.id,
@@ -2895,6 +2909,150 @@ async function finishWork(albumId, workId, input, opts = {}) {
   })
 }
 
+/* ----------------------------- 写：竣工检验与合格证 ----------------------------- */
+
+function normalizeFinalInspectionItems(value, works) {
+  const rows = ensureArray(value)
+  const byWorkId = new Map()
+  rows.forEach((row) => {
+    const workId = String((row && row.workId) || '').trim()
+    if (!workId) fail('检验项缺少施工项')
+    if (byWorkId.has(workId)) fail('检验项重复')
+    const result = String((row && row.result) || '').trim()
+    if (!['pass', 'fail'].includes(result)) fail('请选择每项检验结果')
+    byWorkId.set(workId, {
+      workId,
+      name: String((row && row.name) || '').trim() || '施工项',
+      result,
+      note: optionalText(row && row.note, '检验数据', 200),
+    })
+  })
+  if (byWorkId.size !== ensureArray(works).length) fail('请完成全部施工项检验')
+  return ensureArray(works).map((work) => {
+    const row = byWorkId.get(work.id)
+    if (!row) fail('请完成全部施工项检验')
+    return { ...row, name: work.name }
+  })
+}
+
+function buildFinalInspectionRecord(works, input, opts = {}) {
+  const items = normalizeFinalInspectionItems(input && input.items, works)
+  const roadTest = stateObject(input && input.roadTest)
+  const distanceKm = Number(roadTest.distanceKm)
+  if (!Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 1000) {
+    fail('路试里程需为 0–1000 公里')
+  }
+  const roadResult = requiredText(roadTest.result, '路试结论', 300)
+  return {
+    items,
+    roadTest: { distanceKm, result: roadResult },
+    inspector: requiredText(input && input.inspector, '质检员', 40),
+    inspectedAt: opts.inspectedAt || '',
+    allPass: items.every((item) => item.result === 'pass'),
+  }
+}
+
+function certificateNoOf(order, date) {
+  const compact = String(date || nowDate().toISOString()).slice(0, 10).replace(/-/g, '')
+  return `HG-${compact}-${String(order.id || '').slice(-4).toUpperCase()}`
+}
+
+async function saveFinalInspection(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    const previous = stateObject(state.finalInspection)
+    if (previous.certificateIssuedAt) fail('合格证已签发，不能修改检验记录', 409)
+    const works = await tx.repairWork.findMany({
+      where: { orderId: current.id, status: { not: REPAIR_WORK_STATUS.CANCELLED } },
+      orderBy: { sortOrder: 'asc' },
+    })
+    if (!works.length) fail('没有可检验的施工项', 409)
+    if (works.some((work) => work.status !== REPAIR_WORK_STATUS.DONE)) {
+      fail('全部施工项完工后才能检验', 409)
+    }
+    const incomplete = works.filter((work) => workEvidenceMissing(work.evidenceJson).length)
+    if (incomplete.length) fail('施工留证未齐全，不能检验', 409)
+    const now = completionTime(opts)
+    const record = buildFinalInspectionRecord(works, input, {
+      inspectedAt: previous.inspectedAt || now,
+    })
+    const nextState = { ...state, finalInspection: record }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep(nextState) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'completion',
+      title: '保存竣工检验',
+      text: `检验 ${record.items.length} 项 · ${record.allPass ? '全部合格' : '存在不合格'} · 路试 ${record.roadTest.distanceKm}km`,
+      ...actorOf(opts),
+    })
+    return record
+  })
+}
+
+async function issueCertificate(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current.initialStateJson)
+    const inspection = stateObject(state.finalInspection)
+    if (inspection.certificateIssuedAt) {
+      return stateObject(state.certificate)
+    }
+    if (!inspection.inspectedAt) fail('请先保存竣工检验', 409)
+    const works = await tx.repairWork.findMany({
+      where: { orderId: current.id, status: { not: REPAIR_WORK_STATUS.CANCELLED } },
+      orderBy: { sortOrder: 'asc' },
+    })
+    if (!works.length || works.some((work) => work.status !== REPAIR_WORK_STATUS.DONE)) {
+      fail('全部施工项完工后才能签发合格证', 409)
+    }
+    if (works.some((work) => workEvidenceMissing(work.evidenceJson).length)) {
+      fail('施工留证未齐全，不能签发合格证', 409)
+    }
+    const items = ensureArray(inspection.items)
+    if (items.length !== works.length) fail('检验项未覆盖全部施工项', 409)
+    if (items.some((item) => item.result !== 'pass')) {
+      fail('存在不合格项，不能签发合格证', 409)
+    }
+    const now = completionTime(opts)
+    const certificate = {
+      no: certificateNoOf(current, now),
+      issuedAt: now,
+      issuedBy: inspection.inspector || String(opts.actorName || '').trim(),
+      workCount: works.length,
+      roadTestDistance: Number(stateObject(inspection.roadTest).distanceKm) || 0,
+      items: items.map((item) => ({ name: item.name, result: item.result, note: item.note || '' })),
+    }
+    const nextInspection = {
+      ...inspection,
+      certificateIssuedAt: now,
+      certificateNo: certificate.no,
+    }
+    const nextState = { ...state, finalInspection: nextInspection, certificate }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: current.id, updatedAt: current.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep(nextState) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: current.id,
+      albumId,
+      kind: 'certificate',
+      title: '签发竣工出厂合格证',
+      text: `${certificate.no} · ${certificate.issuedBy}`,
+      ...actorOf(opts),
+    })
+    return certificate
+  })
+}
+
 /* ----------------------------- 写：报告 ----------------------------- */
 
 async function upsertReport(tx, orderId, albumId) {
@@ -3061,6 +3219,9 @@ module.exports = {
   dispatchWorks,
   saveWorkEvidence,
   finishWork,
+  saveFinalInspection,
+  issueCertificate,
+  normalizeFinalInspectionItems,
   normalizeWorkEvidence,
   workEvidenceMissing,
   workEvidencePhotoCount,
