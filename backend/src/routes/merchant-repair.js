@@ -303,6 +303,49 @@ router.post(
   },
 )
 
+router.post(
+  '/service-albums/:albumId/repair/order/settlement/paid',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const record = await repair.confirmSettlementPaid(
+        req.params.albumId,
+        req.body || {},
+        ctx(req),
+      )
+      return ok(res, record)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.put(
+  '/service-albums/:albumId/repair/order/delivery',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const record = await repair.saveDelivery(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, record)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
+router.post(
+  '/service-albums/:albumId/repair/order/follow-up',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const record = await repair.recordFollowUp(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, record)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.put(
   '/service-albums/:albumId/repair/works/dispatch',
   requireAuth(['merchant']),

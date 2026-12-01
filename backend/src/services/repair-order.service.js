@@ -180,8 +180,88 @@ function computeIssueStatus(activeLines, works) {
   return 'open'
 }
 
-async function getRepairView(albumId, opts = {}) {
-  const { album, order } = await loadRepairContext(albumId, opts)
+function buildSettlementView(currentLines, doneWorks, quotes, authorization = {}) {
+  const quoteById = {}
+  ensureArray(quotes).forEach((quote) => {
+    quoteById[quote.id] = quote
+  })
+  const doneLineIds = new Set(
+    ensureArray(doneWorks)
+      .map((work) => work.quoteLineId)
+      .filter(Boolean),
+  )
+  const completedLines = ensureArray(currentLines).filter((line) => doneLineIds.has(line.id))
+  const completedLineIds = new Set(completedLines.map((line) => line.id))
+  let materialFee = 0
+  let laborFee = 0
+  const quoteIds = new Set()
+  completedLines.forEach((line) => {
+    const partFee = Number(line.partFee) || 0
+    const labor = Number(line.laborFee) || 0
+    const amount = Number(line.amount) || 0
+    materialFee += partFee
+    laborFee += labor
+    if (!partFee && !labor && amount > 0) {
+      if (line.lineType === REPAIR_QUOTE_LINE_TYPE.PART) materialFee += amount
+      else laborFee += amount
+    }
+    if (line.quoteId) quoteIds.add(line.quoteId)
+  })
+  let processingFee = 0
+  quoteIds.forEach((quoteId) => {
+    processingFee += Number((quoteById[quoteId] || {}).processingFee) || 0
+  })
+  const authorized = authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED
+  const diagnosisFee = authorized ? Number(authorization.feeAmount) || 0 : 0
+  const diagnosisDeduct =
+    authorized && authorization.feeState !== REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE
+      ? diagnosisFee
+      : 0
+  const total = materialFee + laborFee + processingFee + diagnosisFee - diagnosisDeduct
+  const unperformed = ensureArray(currentLines)
+    .filter((line) => line.createsWork !== false && !line.isDismantleFee && !completedLineIds.has(line.id))
+    .map((line) => ({
+      lineId: line.id,
+      name: line.name,
+      amount: Number(line.amount) || 0,
+      amountText: money(line.amount),
+      decisionLabel: LINE_DECISION_LABEL[line.decision] || line.decision || '未施工',
+      reason:
+        line.decision === REPAIR_LINE_DECISION.DEFER
+          ? '车主暂缓，本次未施工'
+          : line.decision === REPAIR_LINE_DECISION.REJECT
+            ? '车主拒绝，本次未施工'
+            : line.decision === REPAIR_LINE_DECISION.PENDING
+              ? '等待车主确认'
+              : '已确认但未施工',
+    }))
+  return {
+    amounts: {
+      materialFee,
+      materialFeeText: money(materialFee),
+      laborFee,
+      laborFeeText: money(laborFee),
+      processingFee,
+      processingFeeText: money(processingFee),
+      diagnosisFee,
+      diagnosisFeeText: money(diagnosisFee),
+      diagnosisDeduct,
+      diagnosisDeductText: money(diagnosisDeduct),
+      total,
+      totalText: money(total),
+    },
+    completedLines: completedLines.map((line) => ({
+      lineId: line.id,
+      name: line.name,
+      amount: Number(line.amount) || 0,
+      amountText: money(line.amount),
+      partType: line.partType || '',
+    })),
+    unperformed,
+  }
+}
+
+async function getRepairView(albumId, opts = {}) {  const { album, order } = await loadRepairContext(albumId, opts)
 
   const full = await prisma.repairOrder.findUnique({
     where: { id: order.id },
@@ -587,6 +667,22 @@ async function getRepairView(albumId, opts = {}) {
               ? '车主拒绝，本次未施工'
               : '已确认但未施工',
     }))
+  const settlementLive = buildSettlementView(currentLines, doneWorks, quotes, authorizationState)
+  const settlementState = stateObject(state.settlement)
+  const settlement = {
+    ...settlementLive,
+    paidAt: settlementState.paidAt || '',
+    invoiceNo: settlementState.invoiceNo || '',
+    invoiceNote: settlementState.invoiceNote || '',
+  }
+  const deliveryState = stateObject(state.delivery)
+  delivery.signedAt = deliveryState.signedAt || ''
+  delivery.deliveredAt = deliveryState.deliveredAt || ''
+  delivery.acceptance = stateObject(deliveryState.acceptance)
+  delivery.warrantyCard = stateObject(deliveryState.warranty)
+  delivery.oldPartsDelivered = !!deliveryState.oldPartsDelivered
+  delivery.unperformedSigned = !!deliveryState.unperformedSigned
+  delivery.followUp = stateObject(deliveryState.followUp)
   const feasibility = {
     decision: feasibilityState.decision || '',
     conclusion: feasibilityState.conclusion || '',
@@ -676,6 +772,7 @@ async function getRepairView(albumId, opts = {}) {
     restoration,
     finalInspection,
     certificate,
+    settlement,
     reworks: delivery.reworks,
     events: events.map((e) => ({
       id: e.id,
@@ -2770,6 +2867,7 @@ function normalizeDispatchInput(input = {}) {
 
 async function dispatchWorks(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
+  assertNotDelivered(order)
   const dispatch = normalizeDispatchInput(input)
   if (!dispatch.assignee) fail('请填写主修技师')
   return prisma.$transaction(async (tx) => {
@@ -2806,6 +2904,7 @@ async function dispatchWorks(albumId, input, opts = {}) {
 
 async function saveWorkEvidence(albumId, workId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
+  assertNotDelivered(order)
   const work = await getWorkForOrder(order.id, workId)
   await assertWorkFromCurrentQuote(order.id, work)
   if (
@@ -2858,6 +2957,7 @@ async function saveWorkEvidence(albumId, workId, input, opts = {}) {
 
 async function finishWork(albumId, workId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
+  assertNotDelivered(order)
   const work = await getWorkForOrder(order.id, workId)
   if (![REPAIR_WORK_STATUS.WORKING, REPAIR_WORK_STATUS.REWORK].includes(work.status)) {
     fail('仅施工中或返修中可完工', 400)
@@ -3053,6 +3153,202 @@ async function issueCertificate(albumId, input, opts = {}) {
   })
 }
 
+/* ----------------------------- 写：结算与交车 ----------------------------- */
+
+function assertNotDelivered(order) {
+  if (
+    order.status === REPAIR_ORDER_STATUS.DELIVERED ||
+    order.deliveredAt
+  ) {
+    fail('已交车，不能再修改施工记录', 409)
+  }
+}
+
+function requireCompletionForSettlement(view) {
+  const works = ensureArray(view.work).filter((work) => !work.isVirtual)
+  if (!works.length || works.some((work) => work.status !== REPAIR_WORK_STATUS.DONE)) {
+    fail('全部施工项完工后才能结算', 409)
+  }
+  if (!view.certificate) fail('请先签发竣工出厂合格证', 409)
+}
+
+async function confirmSettlementPaid(albumId, input = {}, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  assertNotDelivered(order)
+  const view = await getRepairView(albumId, opts)
+  if (view.feasibility.decision === REPAIR_FEASIBILITY_DECISION.RESTORE) {
+    fail('复原分支不生成维修结算', 400)
+  }
+  requireCompletionForSettlement(view)
+  const settlement = view.settlement
+  if (!settlement.completedLines.length) fail('没有可结算的完工项目', 400)
+  const invoiceNo = String(input.invoiceNo || '').trim()
+  if (invoiceNo.length > 60) fail('发票号最多 60 字')
+  const invoiceNote = String(input.invoiceNote || '').trim()
+  if (invoiceNote.length > 200) fail('发票备注最多 200 字')
+  const now = completionTime(opts)
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(row && row.initialStateJson)
+    const existing = stateObject(state.settlement)
+    if (existing.paidAt) return existing
+    const nextSettlement = {
+      amounts: settlement.amounts,
+      completedLines: settlement.completedLines,
+      unperformed: settlement.unperformed,
+      paidAt: now,
+      invoiceNo,
+      invoiceNote,
+      confirmedBy: String(opts.actorName || '').trim(),
+    }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: order.id, updatedAt: row.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep({ ...state, settlement: nextSettlement }) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'settlement',
+      title: '门店确认已收款',
+      text: `${settlement.amounts.totalText}${invoiceNo ? ` · 发票 ${invoiceNo}` : ''}`,
+      ...actorOf(opts),
+    })
+    return nextSettlement
+  })
+}
+
+function dateOnlyAfter(iso, days) {
+  const date = new Date(iso)
+  date.setDate(date.getDate() + days)
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+async function saveDelivery(albumId, input = {}, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  if (order.status === REPAIR_ORDER_STATUS.DELIVERED || order.deliveredAt) {
+    fail('已完成交车', 409)
+  }
+  const view = await getRepairView(albumId, opts)
+  const restoreBranch = view.feasibility.decision === REPAIR_FEASIBILITY_DECISION.RESTORE
+  if (restoreBranch) {
+    if (!view.restoration.completedAt) fail('复原完成后才能交车', 409)
+  } else {
+    requireCompletionForSettlement(view)
+    if (!view.settlement.paidAt) fail('请先确认门店已收款', 409)
+  }
+  const acceptance = stateObject(input.acceptance)
+  const acceptanceKeys = ['exterior', 'belongings', 'oldParts', 'settlement']
+  if (acceptanceKeys.some((key) => acceptance[key] !== true)) {
+    fail('请逐项完成验收核对', 400)
+  }
+  if (input.oldPartsDelivered !== true) fail('请确认旧件已交付', 400)
+  const unperformed =
+    restoreBranch ? view.restoration.unperformed : view.settlement.unperformed
+  if (ensureArray(unperformed).length && input.unperformedSigned !== true) {
+    fail('请确认未施工清单已签字', 400)
+  }
+  const warranty = stateObject(input.warranty)
+  const warrantyKm = Number(warranty.km)
+  const warrantyDays = Number(warranty.days)
+  if (!Number.isInteger(warrantyKm) || warrantyKm < 2000 || warrantyKm > 200000) {
+    fail('质保里程需在 2,000–200,000 公里之间')
+  }
+  if (!Number.isInteger(warrantyDays) || warrantyDays < 10 || warrantyDays > 3650) {
+    fail('质保天数需在 10–3,650 天之间')
+  }
+  const ownerSignature = String(input.ownerSignature || '').trim()
+  if (!ownerSignature) fail('请完成车主签字', 400)
+  const now = completionTime(opts)
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(row && row.initialStateJson)
+    if (stateObject(state.delivery).deliveredAt) fail('已完成交车', 409)
+    const nextDelivery = {
+      acceptance: {
+        exterior: true,
+        belongings: true,
+        oldParts: true,
+        settlement: true,
+      },
+      oldPartsDelivered: true,
+      unperformedSigned: input.unperformedSigned === true,
+      warranty: { km: warrantyKm, days: warrantyDays },
+      ownerSignature,
+      signedAt: now,
+      deliveredAt: now,
+      followUp: {
+        plannedAt: dateOnlyAfter(now, 3),
+        method: '电话',
+        status: 'scheduled',
+      },
+    }
+    const nextState = { ...state, delivery: nextDelivery }
+    const result = await tx.repairOrder.updateMany({
+      where: { id: order.id, updatedAt: row.updatedAt },
+      data: {
+        initialStateJson: stripMediaAccessQueryDeep(nextState),
+        status: REPAIR_ORDER_STATUS.DELIVERED,
+        deliveredAt: new Date(now),
+      },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await tx.album.update({
+      where: { id: albumId },
+      data: { status: 'completed', completedAt: new Date(now) },
+    })
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'delivery',
+      title: '完成交车',
+      text: `质保 ${warrantyKm} 公里或 ${warrantyDays} 日 · 回访 ${nextDelivery.followUp.plannedAt}`,
+      ...actorOf(opts),
+    })
+    return nextDelivery
+  })
+}
+
+async function recordFollowUp(albumId, input = {}, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  if (order.status !== REPAIR_ORDER_STATUS.DELIVERED && !order.deliveredAt) {
+    fail('交车后才能记录回访', 409)
+  }
+  const resultText = requiredText(input.result, '回访结果', 500)
+  const now = completionTime(opts)
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(row && row.initialStateJson)
+    const delivery = stateObject(state.delivery)
+    const followUp = {
+      ...stateObject(delivery.followUp),
+      status: 'done',
+      completedAt: now,
+      result: resultText,
+    }
+    const updated = await tx.repairOrder.updateMany({
+      where: { id: order.id, updatedAt: row.updatedAt },
+      data: {
+        initialStateJson: stripMediaAccessQueryDeep({
+          ...state,
+          delivery: { ...delivery, followUp },
+        }),
+      },
+    })
+    if (!updated.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'follow-up',
+      title: '完成交车回访',
+      text: resultText,
+      ...actorOf(opts),
+    })
+    return followUp
+  })
+}
+
 /* ----------------------------- 写：报告 ----------------------------- */
 
 async function upsertReport(tx, orderId, albumId) {
@@ -3195,6 +3491,10 @@ module.exports = {
   generateReport,
   deliverReport,
   confirmReport,
+  confirmSettlementPaid,
+  saveDelivery,
+  recordFollowUp,
+  buildSettlementView,
   createFollowUp,
   compareQuoteLines,
   shouldWaiveDismantleFee,

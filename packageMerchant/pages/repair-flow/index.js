@@ -285,6 +285,35 @@ function inspectionSummaryOf(view) {
   }
 }
 
+function settlementSummaryOf(view) {
+  const settlement = view.settlement || {}
+  const amounts = settlement.amounts || {}
+  return {
+    restore: (view.feasibility || {}).decision === 'restore',
+    paid: !!settlement.paidAt,
+    paidAt: settlement.paidAt || '',
+    totalText: amounts.totalText || '¥0',
+    completedCount: (settlement.completedLines || []).length,
+    unperformedCount: (settlement.unperformed || []).length,
+    invoiceNo: settlement.invoiceNo || '',
+  }
+}
+
+function deliverySummaryOf(view) {
+  const delivery = view.delivery || {}
+  const delivered = view.order.status === 'delivered' || !!view.order.deliveredAt
+  const warranty = delivery.warrantyCard || {}
+  const followUp = delivery.followUp || {}
+  return {
+    delivered,
+    deliveredAt: delivery.deliveredAt || view.order.deliveredAt || '',
+    certificateNo: (view.certificate && view.certificate.no) || '',
+    warrantyText: warranty.km ? `${warranty.km} 公里或 ${warranty.days} 日` : '',
+    followUpPlannedAt: followUp.plannedAt || '',
+    followUpDone: followUp.status === 'done',
+  }
+}
+
 function interviewLockedOf(view) {
   const initial = (view.order && view.order.initialState) || {}
   const authorization = initial.diagnosisAuthorization || {}
@@ -348,6 +377,8 @@ Page({
     restorationSummary: null,
     workSummary: null,
     inspectionSummary: null,
+    settlementSummary: null,
+    deliverySummary: null,
     inspectionForm: { items: [] },
     inspectionEditing: true,
     inspectionDirty: false,
@@ -401,6 +432,8 @@ Page({
         restorationSummary: restorationSummaryOf(view),
         workSummary: workSummaryOf(view),
         inspectionSummary: inspectionSummaryOf(view),
+        settlementSummary: settlementSummaryOf(view),
+        deliverySummary: deliverySummaryOf(view),
       }
       if (!this.data.savingAuthorization && !this.data.authorizationDirty) {
         patch.authorizationForm = normalizeAuthorizationForm(view)
@@ -607,6 +640,20 @@ Page({
     if (!this.data.albumId) return
     wx.navigateTo({
       url: `/packageMerchant/pages/repair-flow/final/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
+  },
+
+  onGoSettlement() {
+    if (!this.data.albumId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/delivery/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
+  },
+
+  onGoDelivery() {
+    if (!this.data.albumId) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/delivery/index?albumId=${encodeURIComponent(this.data.albumId)}`,
     })
   },
 

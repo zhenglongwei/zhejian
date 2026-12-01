@@ -115,6 +115,18 @@ function issueRepairCertificate(albumId, input) {
   return post(`${base(albumId)}/order/certificate`, input || {})
 }
 
+function confirmRepairSettlementPaid(albumId, input) {
+  return post(`${base(albumId)}/order/settlement/paid`, input || {})
+}
+
+function saveRepairDelivery(albumId, input) {
+  return put(`${base(albumId)}/order/delivery`, input || {})
+}
+
+function recordRepairFollowUp(albumId, input) {
+  return post(`${base(albumId)}/order/follow-up`, input || {})
+}
+
 function completeRepairWork(albumId, workId, images) {
   return post(`${base(albumId)}/works/${workId}/complete`, {
     images: Array.isArray(images) ? images : undefined,
@@ -220,6 +232,9 @@ module.exports = {
   finishRepairWork,
   saveRepairFinalInspection,
   issueRepairCertificate,
+  confirmRepairSettlementPaid,
+  saveRepairDelivery,
+  recordRepairFollowUp,
   completeRepairWork,
   createRepairRework,
   finishRepairRework,

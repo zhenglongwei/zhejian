@@ -462,6 +462,48 @@
       <button class="repair-flow__action" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.certificateNo ? '查看合格证' : '进入竣工检验'}}</button>
     </view>
 
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'settlement'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">结算清单</text>
+        <text class="tag {{settlementSummary.paid ? 'tag--success' : 'tag--order'}}">{{settlementSummary.restore ? '复原交车' : settlementSummary.paid ? '门店已收款' : '待结算'}}</text>
+      </view>
+      <block wx:if="{{settlementSummary.restore}}">
+        <view class="notice repair-flow__form-notice">复原交车不结算维修项目</view>
+      </block>
+      <block wx:else>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">应收合计</text>
+          <text class="repair-flow__field-value">{{settlementSummary.totalText}}</text>
+        </view>
+        <view class="repair-flow__field repair-flow__field--stack">
+          <text class="repair-flow__field-label">已完工项目</text>
+          <text class="repair-flow__field-value">{{settlementSummary.completedCount}} 项</text>
+        </view>
+        <view wx:if="{{settlementSummary.unperformedCount}}" class="notice repair-flow__form-notice">未施工 {{settlementSummary.unperformedCount}} 项不计入结算</view>
+      </block>
+      <button class="repair-flow__action" bindtap="onGoSettlement">{{settlementSummary.paid ? '查看结算' : '进入结算'}}</button>
+    </view>
+
+    <view class="card repair-flow__form" hidden="{{activeKey !== 'delivery'}}">
+      <view class="repair-flow__form-head">
+        <text class="repair-flow__form-title">交车 · 回访</text>
+        <text class="tag {{deliverySummary.delivered ? 'tag--success' : 'tag--order'}}">{{deliverySummary.delivered ? '已交车' : '待交车'}}</text>
+      </view>
+      <view wx:if="{{deliverySummary.delivered}}" class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">交车时间</text>
+        <text class="repair-flow__field-value">{{deliverySummary.deliveredAt}}</text>
+      </view>
+      <view wx:if="{{deliverySummary.warrantyText}}" class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">质保</text>
+        <text class="repair-flow__field-value">{{deliverySummary.warrantyText}}</text>
+      </view>
+      <view wx:if="{{deliverySummary.followUpPlannedAt}}" class="repair-flow__field repair-flow__field--stack">
+        <text class="repair-flow__field-label">3 日回访</text>
+        <text class="repair-flow__field-value">{{deliverySummary.followUpDone ? '已回访' : deliverySummary.followUpPlannedAt + ' 计划'}}</text>
+      </view>
+      <button class="repair-flow__action" bindtap="onGoDelivery">{{deliverySummary.delivered ? '查看交车记录' : '进入交车'}}</button>
+    </view>
+
     <view class="card repair-flow__evidence">
       <view class="repair-flow__evidence-head">
         <text class="repair-flow__evidence-title">节点证据</text>
