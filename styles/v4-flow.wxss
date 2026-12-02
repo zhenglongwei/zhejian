@@ -705,3 +705,80 @@
   color: var(--color-text-disabled);
   opacity: 1;
 }
+
+/* S7 交车验收 */
+.band__title {
+  color: var(--color-text-primary);
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+  margin: var(--space-sm) 0 0;
+  padding: 20rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: 20rpx;
+  background-color: var(--color-bg-card);
+  color: var(--color-text-primary);
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.check::after {
+  border: none;
+}
+
+.check--on {
+  border-color: var(--color-primary-border);
+  background-color: var(--color-bg-active);
+}
+
+.check[disabled] {
+  color: var(--color-text-primary);
+  opacity: var(--opacity-muted);
+}
+
+.check__box {
+  display: flex;
+  flex: 0 0 36rpx;
+  align-items: center;
+  justify-content: center;
+  width: 36rpx;
+  height: 36rpx;
+  border: 1rpx solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-inverse);
+  font-size: var(--font-mch-nano);
+  line-height: 36rpx;
+  box-sizing: border-box;
+}
+
+.check--on .check__box {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+}
+
+.check__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.check__t {
+  display: block;
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.check__d {
+  display: block;
+  margin-top: 4rpx;
+  color: var(--color-text-secondary);
+  font-size: var(--font-mch-nano);
+  line-height: 30rpx;
+}

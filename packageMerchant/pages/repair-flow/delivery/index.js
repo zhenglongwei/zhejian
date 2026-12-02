@@ -151,26 +151,30 @@ Page({
   },
 
   onToggleAcceptance(event) {
+    if (this.data.saving || this.data.uploadingSignature || this.data.delivered) return
     const key = event.currentTarget.dataset.key
     if (!ACCEPTANCE_ITEMS.some((item) => item.key === key)) return
-    this.setData({ [`acceptance.${key}`]: !this.data.acceptance[key] })
-  },
-
-  onToggleOldParts() {
-    this.setData({ oldPartsDelivered: !this.data.oldPartsDelivered })
+    const checked = !this.data.acceptance[key]
+    this.setData({
+      [`acceptance.${key}`]: checked,
+      ...(key === 'oldParts' ? { oldPartsDelivered: checked } : {}),
+    })
   },
 
   onToggleUnperformed() {
+    if (this.data.saving || this.data.uploadingSignature || this.data.delivered) return
     this.setData({ unperformedSigned: !this.data.unperformedSigned })
   },
 
   onWarrantyInput(event) {
+    if (this.data.saving || this.data.uploadingSignature || this.data.delivered) return
     const field = event.currentTarget.dataset.field
     if (!['km', 'days'].includes(field)) return
     this.setData({ [`warranty.${field}`]: event.detail.value })
   },
 
   onFollowUpInput(event) {
+    if (this.data.saving) return
     this.setData({ followUpResult: event.detail.value })
   },
 
@@ -215,6 +219,7 @@ Page({
   },
 
   onSignatureStart(event) {
+    if (this.data.saving || this.data.uploadingSignature || this.data.delivered) return
     const pad = this.signaturePad
     const touch = event.touches && event.touches[0]
     if (!pad || !touch) return
@@ -224,6 +229,7 @@ Page({
   },
 
   onSignatureMove(event) {
+    if (this.data.saving || this.data.uploadingSignature || this.data.delivered) return
     const pad = this.signaturePad
     const touch = event.touches && event.touches[0]
     if (!pad || !pad.drawing || !touch) return
@@ -239,6 +245,7 @@ Page({
   },
 
   onClearSignature() {
+    if (this.data.saving || this.data.uploadingSignature || this.data.delivered) return
     this.resetSignature()
     this.setData({ signatureDirty: false })
   },

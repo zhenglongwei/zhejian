@@ -489,31 +489,26 @@
       </view>
     </view>
 
-    <view class="card repair-flow__form" hidden="{{activeKey !== 'delivery'}}">
-      <view class="card__head">
-        <text class="card__title">交车 · 回访</text>
-        <text class="tag {{deliverySummary.delivered ? 'tag--green' : 'tag--orange'}}">{{deliverySummary.delivered ? '已交车' : '待交车'}}</text>
+    <view wx:if="{{activeKey === 'delivery'}}" class="repair-v4__screen">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">交车 · 回访</text>
+          <text class="tag {{deliverySummary.delivered ? 'tag--green' : 'tag--orange'}}">{{deliverySummary.delivered ? '已交车' : '待交车'}}</text>
+        </view>
+        <view wx:if="{{deliverySummary.delivered}}" class="kv"><text class="kv__k">交车时间</text><text class="kv__v">{{deliverySummary.deliveredAt}}</text></view>
+        <view wx:if="{{deliverySummary.warrantyText}}" class="kv"><text class="kv__k">质保</text><text class="kv__v">{{deliverySummary.warrantyText}}</text></view>
+        <view wx:if="{{deliverySummary.followUpPlannedAt}}" class="kv"><text class="kv__k">3 日回访</text><text class="kv__v">{{deliverySummary.followUpDone ? '已完成' : deliverySummary.followUpPlannedAt}}</text></view>
+        <view wx:if="{{deliverySummary.delivered}}" class="note note--ok">验收交接单、质保卡、未施工清单、旧件交付均已留档。</view>
       </view>
-      <view wx:if="{{deliverySummary.delivered}}" class="row">
-        <text class="row__name">交车时间<span class="row__sub">{{deliverySummary.deliveredAt}}</span></text>
-        <text class="tag tag--green">已交付</text>
+      <view class="repair-v4__actions">
+        <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
+        <button class="btn" bindtap="onGoDelivery">{{deliverySummary.delivered ? '查看交车记录' : '进入交车'}}</button>
       </view>
-      <view wx:if="{{deliverySummary.warrantyText}}" class="row">
-        <text class="row__name">质保告知<span class="row__sub">{{deliverySummary.warrantyText}}</span></text>
-        <text class="tag tag--law">必告知</text>
-      </view>
-      <view wx:if="{{deliverySummary.followUpPlannedAt}}" class="row">
-        <text class="row__name">3 日回访<span class="row__sub">{{deliverySummary.followUpDone ? '已完成电话回访' : deliverySummary.followUpPlannedAt + ' 计划'}}</span></text>
-        <text class="tag {{deliverySummary.followUpDone ? 'tag--green' : 'tag--blue'}}">{{deliverySummary.followUpDone ? '已回访' : '已排期'}}</text>
-      </view>
-      <view wx:if="{{deliverySummary.delivered}}" class="note note--ok">验收交接单、质保卡、未施工清单、旧件交付均已留档。</view>
-      <button class="repair-flow__action" bindtap="onGoDelivery">{{deliverySummary.delivered ? '查看交车记录' : '进入交车'}}</button>
-      <view class="evi">取证：验收交接单签字 · 质保卡 · 未施工清单签字 · 旧件交付记录</view>
     </view>
 
 
     <fixed-bottom-bar
-      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && activeKey !== 'completion' && activeKey !== 'settlement' && (bottomLeftActions.length || bottomRightActions.length)}}"
+      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && activeKey !== 'completion' && activeKey !== 'settlement' && activeKey !== 'delivery' && (bottomLeftActions.length || bottomRightActions.length)}}"
       leftActions="{{bottomLeftActions}}"
       rightActions="{{bottomRightActions}}"
       bind:leftaction="onLeftAction"

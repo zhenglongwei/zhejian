@@ -20,24 +20,22 @@
     </view>
 
     <view wx:if="{{restoreBranch}}" class="card">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">复原交车</text>
-        <text class="tag {{restorationCompleted ? 'tag--success' : 'tag--history'}}">{{restorationCompleted ? '复原完成' : '待复原'}}</text>
+      <view class="card__head">
+        <text class="card__title">复原交车</text>
+        <text class="tag {{restorationCompleted ? 'tag--green' : 'tag--gray'}}">{{restorationCompleted ? '复原完成' : '待复原'}}</text>
       </view>
-      <view class="repair-flow__belonging">
-        <text class="repair-flow__belonging-label">检测诊断费</text>
-        <text class="repair-flow__field-value">{{restorationFeeText}} · 门店已收</text>
+      <view class="kv">
+        <text class="kv__k">检测诊断费</text>
+        <text class="kv__v">{{restorationFeeText}} · 门店已收</text>
       </view>
-      <view wx:if="{{unperformed.length}}" class="repair-flow__section">
-        <view class="repair-flow__section-head">
-          <text class="repair-flow__section-title">未施工清单</text>
-          <text class="tag tag--history">{{unperformed.length}} 项</text>
+      <view wx:if="{{unperformed.length}}" class="delivery-page__section">
+        <view class="card__head">
+          <text class="section-label">未施工清单</text>
+          <text class="tag tag--gray">{{unperformed.length}} 项</text>
         </view>
-        <view class="repair-flow__belonging" wx:for="{{unperformed}}" wx:key="lineId">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-value">{{item.name}}</text>
-            <text class="repair-flow__field-label">{{item.reason}}</text>
-          </view>
+        <view class="pl" wx:for="{{unperformed}}" wx:key="lineId">
+          <view class="pl__top"><text class="pl__n">{{item.name}}</text></view>
+          <view class="pl__d">{{item.reason}}</view>
         </view>
       </view>
     </view>
@@ -113,140 +111,109 @@
       </view>
     </block>
 
-    <block wx:if="{{(restoreBranch ? restorationCompleted : paid) && !delivered}}">
+    <view wx:if="{{(restoreBranch ? restorationCompleted : paid) && !delivered}}" class="repair-v4__screen">
       <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">验收核对</text>
-          <text class="tag tag--order">逐项确认</text>
+        <view class="card__head">
+          <text class="card__title">验收核对</text>
+          <text class="tag tag--gray">逐项确认</text>
         </view>
-        <view
-          class="repair-flow__belonging"
+        <button
           wx:for="{{acceptanceItems}}"
           wx:key="key"
+          class="check {{acceptance[item.key] ? 'check--on' : ''}}"
           data-key="{{item.key}}"
           bindtap="onToggleAcceptance"
+          disabled="{{saving || uploadingSignature}}"
         >
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-value">{{item.label}}</text>
-            <text class="repair-flow__field-label">{{item.hint}}</text>
+          <text class="check__box">{{acceptance[item.key] ? '✓' : ''}}</text>
+          <view class="check__body">
+            <text class="check__t">{{item.label}}</text>
+            <text class="check__d">{{item.hint}}</text>
           </view>
-          <text class="tag {{acceptance[item.key] ? 'tag--success' : 'tag--history'}}">{{acceptance[item.key] ? '已核' : '待核'}}</text>
-        </view>
-        <view class="repair-flow__belonging" bindtap="onToggleOldParts">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-value">旧件装袋交还</text>
-            <text class="repair-flow__field-label">本次更换的旧件全部交还车主</text>
-          </view>
-          <text class="tag {{oldPartsDelivered ? 'tag--success' : 'tag--history'}}">{{oldPartsDelivered ? '已交' : '待交'}}</text>
-        </view>
+        </button>
       </view>
 
       <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">质保告知</text>
+        <view class="card__head">
+          <text class="card__title">质保告知</text>
           <text class="tag tag--law">必告知</text>
         </view>
-        <view class="repair-flow__field-grid">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">质保里程（公里）</text>
-            <input class="repair-flow__input" type="number" value="{{warranty.km}}" data-field="km" bindinput="onWarrantyInput" />
-          </view>
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">质保天数</text>
-            <input class="repair-flow__input" type="number" value="{{warranty.days}}" data-field="days" bindinput="onWarrantyInput" />
-          </view>
+        <view class="docfield">
+          <text class="docfield__k">质保里程（公里）</text>
+          <input class="docfield__input" type="number" value="{{warranty.km}}" data-field="km" bindinput="onWarrantyInput" disabled="{{saving || uploadingSignature}}" />
         </view>
-        <view class="repair-flow__hint">法定不低于 2,000 公里或 10 日，以先到者为准</view>
+        <view class="docfield">
+          <text class="docfield__k">质保天数</text>
+          <input class="docfield__input" type="number" value="{{warranty.days}}" data-field="days" bindinput="onWarrantyInput" disabled="{{saving || uploadingSignature}}" />
+        </view>
+        <view class="note">法定不低于 2,000 公里或 10 日，以先到者为准</view>
       </view>
 
       <view wx:if="{{unperformed.length}}" class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">未施工清单</text>
-          <text class="tag tag--history">{{unperformed.length}} 项</text>
+        <view class="card__head">
+          <text class="card__title">未施工清单</text>
+          <text class="tag tag--gray">{{unperformed.length}} 项</text>
         </view>
-        <view class="repair-flow__belonging" wx:for="{{unperformed}}" wx:key="lineId">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-value">{{item.name}}</text>
-            <text class="repair-flow__field-label">{{item.reason}}</text>
-          </view>
+        <view class="pl" wx:for="{{unperformed}}" wx:key="lineId">
+          <view class="pl__top"><text class="pl__n">{{item.name}}</text></view>
+          <view class="pl__d">{{item.reason}}</view>
         </view>
-        <view class="repair-flow__belonging" bindtap="onToggleUnperformed">
-          <text class="repair-flow__field-value">车主已确认未施工清单</text>
-          <text class="tag {{unperformedSigned ? 'tag--success' : 'tag--history'}}">{{unperformedSigned ? '已签' : '待签'}}</text>
-        </view>
+        <button class="check {{unperformedSigned ? 'check--on' : ''}}" bindtap="onToggleUnperformed" disabled="{{saving || uploadingSignature}}">
+          <text class="check__box">{{unperformedSigned ? '✓' : ''}}</text>
+          <view class="check__body"><text class="check__t">车主已确认未施工清单</text></view>
+        </button>
       </view>
 
       <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">车主签字</text>
-          <button wx:if="{{signatureDirty}}" class="repair-flow__signature-clear" bindtap="onClearSignature">清除</button>
+        <view class="card__head">
+          <text class="card__title">车主签字</text>
+          <button wx:if="{{signatureDirty && !saving && !uploadingSignature}}" class="repair-flow__signature-clear" bindtap="onClearSignature">清除</button>
         </view>
-        <block wx:if="{{signatureUrl}}">
-          <image class="repair-flow__signature-image" src="{{signatureUrl}}" mode="aspectFit" />
-          <view class="repair-flow__hint">车主已在手机端签字</view>
-        </block>
+        <image wx:if="{{signatureUrl}}" class="repair-flow__signature-image" src="{{signatureUrl}}" mode="aspectFit" />
         <canvas
           wx:else
           id="delivery-signature"
           type="2d"
-          class="repair-flow__signature-canvas"
+          class="repair-flow__signature-canvas {{saving || uploadingSignature ? 'is-disabled' : ''}}"
+          disable-scroll
           bindtouchstart="onSignatureStart"
-          bindtouchmove="onSignatureMove"
+          catchtouchmove="onSignatureMove"
           bindtouchend="onSignatureEnd"
+          bindtouchcancel="onSignatureEnd"
         ></canvas>
-        <button class="repair-flow__action" bindtap="onCompleteDelivery" disabled="{{saving}}">完成交车</button>
       </view>
-    </block>
+      <button class="btn" bindtap="onCompleteDelivery" loading="{{saving || uploadingSignature}}" disabled="{{saving || uploadingSignature}}">完成交车</button>
+    </view>
 
-    <block wx:if="{{delivered}}">
+    <view wx:if="{{delivered}}" class="repair-v4__screen">
       <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">交车记录</text>
-          <text class="tag tag--success">已交车</text>
+        <view class="card__head">
+          <text class="card__title">交车记录</text>
+          <text class="tag tag--green">已交车</text>
         </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">交车时间</text>
-          <text class="repair-flow__field-value">{{deliveredAt}}</text>
-        </view>
-        <view wx:if="{{certificateNo}}" class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">合格证</text>
-          <text class="repair-flow__field-value">{{certificateNo}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">质保</text>
-          <text class="repair-flow__field-value">{{warranty.km}} 公里或 {{warranty.days}} 日</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">旧件</text>
-          <text class="repair-flow__field-value">已装袋交还</text>
-        </view>
-        <view wx:if="{{unperformed.length}}" class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">未施工清单</text>
-          <text class="repair-flow__field-value">{{unperformed.length}} 项已签</text>
-        </view>
+        <view class="kv"><text class="kv__k">交车时间</text><text class="kv__v">{{deliveredAt}}</text></view>
+        <view wx:if="{{certificateNo}}" class="kv"><text class="kv__k">合格证</text><text class="kv__v">{{certificateNo}}</text></view>
+        <view class="kv"><text class="kv__k">质保</text><text class="kv__v">{{warranty.km}} 公里或 {{warranty.days}} 日</text></view>
+        <view class="kv"><text class="kv__k">旧件</text><text class="kv__v">已装袋交还</text></view>
+        <view wx:if="{{unperformed.length}}" class="kv"><text class="kv__k">未施工清单</text><text class="kv__v">{{unperformed.length}} 项已签</text></view>
         <image wx:if="{{signatureUrl}}" class="repair-flow__signature-image" src="{{signatureUrl}}" mode="aspectFit" />
       </view>
 
       <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">3 日回访</text>
-          <text class="tag {{delivery.followUp.status === 'done' ? 'tag--success' : 'tag--order'}}">{{delivery.followUp.status === 'done' ? '已回访' : '已排期'}}</text>
+        <view class="card__head">
+          <text class="card__title">3 日回访</text>
+          <text class="tag {{delivery.followUp.status === 'done' ? 'tag--green' : 'tag--orange'}}">{{delivery.followUp.status === 'done' ? '已回访' : '已排期'}}</text>
         </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">计划</text>
-          <text class="repair-flow__field-value">{{delivery.followUp.plannedAt}} · {{delivery.followUp.method || '电话'}}</text>
-        </view>
-        <view wx:if="{{delivery.followUp.status === 'done'}}" class="repair-flow__hint">
-          {{delivery.followUp.completedAt}} · {{delivery.followUp.result}}
-        </view>
+        <view class="kv"><text class="kv__k">计划</text><text class="kv__v">{{delivery.followUp.plannedAt}} · {{delivery.followUp.method || '电话'}}</text></view>
+        <view wx:if="{{delivery.followUp.status === 'done'}}" class="note note--ok">{{delivery.followUp.completedAt}} · {{delivery.followUp.result}}</view>
         <block wx:else>
-          <view class="repair-flow__field repair-flow__field--stack">
-            <text class="repair-flow__field-label">回访结果</text>
-            <textarea class="repair-flow__textarea" value="{{followUpResult}}" bindinput="onFollowUpInput" maxlength="500" placeholder="车辆使用情况、是否满意、是否需要复查" />
+          <view class="repair-v4__field">
+            <text class="section-label">回访结果</text>
+            <textarea class="ta" value="{{followUpResult}}" bindinput="onFollowUpInput" maxlength="500" placeholder="车辆使用情况、是否满意、是否需要复查" disabled="{{saving}}" />
           </view>
-          <button class="repair-flow__action" bindtap="onRecordFollowUp" disabled="{{saving}}">记录回访</button>
+          <button class="btn delivery-page__action" bindtap="onRecordFollowUp" loading="{{saving}}" disabled="{{saving}}">记录回访</button>
         </block>
       </view>
-    </block>
+    </view>
   </block>
 </view>
