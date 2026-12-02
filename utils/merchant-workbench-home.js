@@ -150,24 +150,70 @@ function normalizeSteps(steps) {
 
 function toCard(item = {}) {
   const hub = item.hubCard || fallbackHub(item)
-  const modelLine = String(hub.modelLine || item.serviceName || '').trim()
+  const vehicle = item.vehicle || {}
+  const vehicleModel = [vehicle.brand, vehicle.series, vehicle.modelYear]
+    .map((part) => String(part || '').trim())
+    .filter(Boolean)
+    .join(' · ')
+  const modelLine = String(hub.modelLine || vehicleModel || item.serviceName || '').trim()
+  const steps = normalizeSteps(hub.steps)
+  const repairDone = Boolean(hub.repairDone)
+  const quotePending = Boolean(hub.quotePending)
+  const deliveryPending = Boolean(hub.deliveryPending)
+  const current = steps.find((step) => step.state === 'current')
+  let listStatus = hub.pill || '进行中'
+  let listTone = hub.pillTone || 'blue'
+  if (repairDone) {
+    listStatus = '已交车'
+    listTone = 'green'
+  } else if (quotePending) {
+    listStatus = '等车主确认'
+    listTone = 'orange'
+  } else if (deliveryPending) {
+    listStatus = '等车主验收'
+    listTone = 'orange'
+  } else if (current && current.label === '接车') {
+    listStatus = '等你接车'
+    listTone = 'orange'
+  } else if (current && current.label === '检测') {
+    listStatus = '等你问诊'
+    listTone = 'orange'
+  } else if (current && current.label === '报价') {
+    listStatus = '等你报价'
+    listTone = 'orange'
+  } else if (current && current.label === '施工') {
+    listStatus = '施工中'
+    listTone = 'blue'
+  } else if (current && current.label === '完工') {
+    listStatus = '等你交车'
+    listTone = 'orange'
+  }
+  const mileage = Number(item.vehicle && item.vehicle.mileage)
+  const mileageText = Number.isFinite(mileage) && mileage >= 0
+    ? `${mileage.toLocaleString('zh-CN')} km`
+    : ''
+  const listMeta = [modelLine, mileageText].filter(Boolean).join(' · ')
   let subLine = modelLine
-  if (hub.quotePending && !hub.repairDone) {
+  if (quotePending && !repairDone) {
     subLine = modelLine ? `${modelLine} · 等待确认报价` : '等待确认报价'
   }
   return {
     albumId: item.albumId,
     plate: privatePlate(item.vehicle, hub.plate),
     modelLine,
+    listMeta,
+    listStatus,
+    listTone,
     subLine,
     pill: hub.pill || '进行中',
     pillTone: hub.pillTone || 'blue',
     progress: Number(hub.progress) || 0,
-    steps: normalizeSteps(hub.steps),
-    quotePending: Boolean(hub.quotePending),
-    deliveryPending: Boolean(hub.deliveryPending),
-    repairDone: Boolean(hub.repairDone),
+    steps,
+    quotePending,
+    deliveryPending,
+    repairDone,
     publicOnSite: Boolean(hub.publicOnSite),
+    createdAt: hub.createdAt || item.createdAt || '',
     completedAt: hub.completedAt || item.completedAt || '',
     updatedAt: hub.updatedAt || item.updatedAt || '',
   }
@@ -192,10 +238,12 @@ function buildWorkbenchHome(list, now = new Date()) {
   rest.filter((card) => card.quotePending).forEach(push)
   rest.filter((card) => card.repairDone).forEach(push)
   rest.forEach(push)
+  const vehicles = active.slice().sort((a, b) => timeOf(a.createdAt) - timeOf(b.createdAt))
   return {
     monthCountText: countText(monthDone.length),
     monthPublicCountText: countText(monthPublic),
     heroCount: active.length,
+    vehicles,
     featured,
     compact,
     hasAlbums: cards.length > 0,

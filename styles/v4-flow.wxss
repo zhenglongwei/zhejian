@@ -1,0 +1,177 @@
+/* 维修主线 v4：门店端与车主端共用的原型视图类。 */
+
+.repair-v4 {
+  color: var(--color-text-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.repair-v4 .card__head {
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.repair-v4 .card__title {
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+}
+
+.repair-v4 .card__sub {
+  margin-top: 6rpx;
+  font-size: var(--font-mch-nano);
+  line-height: 1.6;
+}
+
+.repair-v4 .tag {
+  height: auto;
+  min-height: 28rpx;
+  padding: 2rpx 12rpx;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-mch-nano);
+  line-height: 24rpx;
+  box-sizing: border-box;
+}
+
+.repair-v4 .band {
+  padding: 26rpx;
+}
+
+.repair-v4 .band__plate {
+  font-size: var(--font-price);
+  line-height: var(--font-price-lh);
+}
+
+.repair-v4 .band__meta {
+  margin-top: 6rpx;
+  font-size: var(--font-mch-nano);
+  line-height: 30rpx;
+}
+
+.repair-v4 .pill {
+  height: auto;
+  min-height: 32rpx;
+  padding: 4rpx 16rpx;
+  font-size: var(--font-mch-nano);
+  line-height: 24rpx;
+  box-sizing: border-box;
+}
+
+.repair-v4 .btn {
+  display: flex;
+  width: 100%;
+  height: var(--button-height);
+  margin: 0;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+  box-sizing: border-box;
+}
+
+.repair-v4 .btn::after {
+  border: none;
+}
+
+.repair-v4 .btn--sm {
+  height: 68rpx;
+  border-radius: var(--radius-md);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.repair-v4 .btnrow {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.repair-v4 .btnrow .btn {
+  flex: 1;
+  min-width: 0;
+}
+
+.repair-v4 .note {
+  font-size: var(--font-mch-nano);
+  line-height: 1.65;
+}
+
+.repair-v4 .note--info,
+.repair-v4 .note--warn,
+.repair-v4 .note--ok {
+  padding: var(--space-sm) 20rpx;
+  border-radius: var(--radius-md);
+  font-size: var(--font-mch-nano);
+  line-height: 1.65;
+}
+
+/* S0 在修车辆 */
+.vrow {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-bottom: var(--space-sm);
+  padding: 20rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-bg-card);
+  box-sizing: border-box;
+}
+
+.vrow--me {
+  border-color: var(--color-primary-border);
+  background-color: var(--color-bg-active);
+}
+
+.vrow__l {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6rpx;
+  min-width: 0;
+}
+
+.vrow__p {
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 1rpx;
+  font-variant-numeric: tabular-nums;
+}
+
+.vrow__m {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-mch-nano);
+  line-height: 30rpx;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vrow__r {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6rpx;
+}
+
+.vrow__amt {
+  color: var(--color-text-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.vrow__tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28rpx;
+  padding: 2rpx 10rpx;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-mch-nano);
+  line-height: 24rpx;
+  white-space: nowrap;
+  box-sizing: border-box;
+}

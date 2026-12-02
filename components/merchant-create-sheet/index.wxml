@@ -1,44 +1,42 @@
-<view wx:if="{{show}}" class="mch-create">
-  <view class="mch-create__mask" bindtap="onClose" catchtouchmove="noop" />
-  <view class="mch-create__sheet" catchtap="noop">
-    <view class="mch-create__head">
-      <view class="mch-create__head-copy">
-        <text class="mch-create__title">新建服务相册</text>
-      </view>
-      <view class="mch-create__close" bindtap="onClose">
-        <image class="mch-create__close-ico" src="/assets/mch/close-gray.png" mode="aspectFit" />
+<view wx:if="{{show}}" class="repair-create">
+  <view class="repair-create__mask" bindtap="onClose" catchtouchmove="noop" />
+  <view class="repair-create__sheet" catchtap="noop">
+    <view class="repair-create__head">
+      <text class="repair-create__title">接入新车</text>
+      <view class="repair-create__close" bindtap="onClose">
+        <image class="repair-create__close-ico" src="/assets/mch/close-gray.png" mode="aspectFit" />
       </view>
     </view>
 
-    <scroll-view class="mch-create__body" scroll-y>
-      <view class="mch-create__field">
-        <text class="mch-create__label">车牌号</text>
-        <view class="mch-create__vin">
-          <view class="mch-create__box mch-create__box--grow">
+    <scroll-view class="repair-create__body" scroll-y>
+      <view class="repair-create__field">
+        <text class="repair-create__label">车牌号</text>
+        <view class="repair-create__input-row">
+          <view class="repair-create__box repair-create__box--grow">
             <input
-              class="mch-create__input"
-              placeholder-class="mch-create__ph"
-              placeholder="粤B·"
+              class="repair-create__input"
+              placeholder-class="repair-create__ph"
+              placeholder="浙A·12345"
               value="{{form.plate}}"
               maxlength="12"
               data-field="plate"
               bindinput="onInput"
             />
           </view>
-          <view class="mch-create__scan" bindtap="onScanPlate">
-            <image class="mch-create__scan-ico" src="/assets/mch/scan-blue.png" mode="aspectFit" />
+          <view class="repair-create__scan" bindtap="onScanPlate">
+            <image class="repair-create__scan-ico" src="/assets/mch/scan-blue.png" mode="aspectFit" />
             <text>扫描</text>
           </view>
         </view>
       </view>
 
-      <view class="mch-create__field">
-        <text class="mch-create__label">车架号 VIN</text>
-        <view class="mch-create__vin">
-          <view class="mch-create__box mch-create__box--grow">
+      <view class="repair-create__field">
+        <text class="repair-create__label">车架号 VIN</text>
+        <view class="repair-create__input-row">
+          <view class="repair-create__box repair-create__box--grow">
             <input
-              class="mch-create__input"
-              placeholder-class="mch-create__ph"
+              class="repair-create__input"
+              placeholder-class="repair-create__ph"
               placeholder="输入或扫描 17 位车架号"
               value="{{vinValue}}"
               maxlength="17"
@@ -47,94 +45,58 @@
               bindblur="onVinBlur"
             />
           </view>
-          <view class="mch-create__scan" bindtap="onScanVin">
-            <image class="mch-create__scan-ico" src="/assets/mch/scan-blue.png" mode="aspectFit" />
+          <view class="repair-create__scan" bindtap="onScanVin">
+            <image class="repair-create__scan-ico" src="/assets/mch/scan-blue.png" mode="aspectFit" />
             <text>扫描</text>
           </view>
         </view>
-        <text wx:if="{{vehicleHint}}" class="mch-create__hint">{{vehicleHint}}</text>
+        <text wx:if="{{vehicleHint}}" class="repair-create__hint">{{vehicleHint}}</text>
         <view
           wx:if="{{decodedVehicle.modelName || decodedVehicle.chassisCode || decodedVehicle.engineModel || decodedVehicle.displacement || decodedVehicle.gearbox}}"
-          class="mch-create__decoded"
+          class="repair-create__decoded"
         >
-          <text wx:if="{{decodedVehicle.modelName}}" class="mch-create__decoded-row">车型 {{decodedVehicle.modelName}}</text>
-          <text wx:if="{{decodedVehicle.chassisCode}}" class="mch-create__decoded-row">底盘 {{decodedVehicle.chassisCode}}</text>
-          <text wx:if="{{decodedVehicle.engineModel}}" class="mch-create__decoded-row">发动机 {{decodedVehicle.engineModel}}</text>
-          <text wx:if="{{decodedVehicle.displacement}}" class="mch-create__decoded-row">排量 {{decodedVehicle.displacement}}</text>
-          <text wx:if="{{decodedVehicle.gearbox}}" class="mch-create__decoded-row">变速箱 {{decodedVehicle.gearbox}}</text>
+          <text wx:if="{{decodedVehicle.modelName}}" class="repair-create__decoded-row">车型 {{decodedVehicle.modelName}}</text>
+          <text wx:if="{{decodedVehicle.chassisCode}}" class="repair-create__decoded-row">底盘 {{decodedVehicle.chassisCode}}</text>
+          <text wx:if="{{decodedVehicle.engineModel}}" class="repair-create__decoded-row">发动机 {{decodedVehicle.engineModel}}</text>
+          <text wx:if="{{decodedVehicle.displacement}}" class="repair-create__decoded-row">排量 {{decodedVehicle.displacement}}</text>
+          <text wx:if="{{decodedVehicle.gearbox}}" class="repair-create__decoded-row">变速箱 {{decodedVehicle.gearbox}}</text>
         </view>
       </view>
 
-      <view class="mch-create__field">
-        <text class="mch-create__label">品牌 / 车系 / 年款</text>
-        <view class="mch-create__trio">
-          <view class="mch-create__box">
-            <input
-              class="mch-create__input mch-create__input--center"
-              placeholder-class="mch-create__ph"
-              placeholder="品牌"
-              value="{{form.vehicleBrand}}"
-              maxlength="20"
-              data-field="vehicleBrand"
-              bindinput="onInput"
-            />
+      <view class="repair-create__field">
+        <text class="repair-create__label">品牌 / 车系 / 年款</text>
+        <view class="repair-create__trio">
+          <view class="repair-create__box">
+            <input class="repair-create__input repair-create__input--center" placeholder-class="repair-create__ph" placeholder="品牌" value="{{form.vehicleBrand}}" maxlength="20" data-field="vehicleBrand" bindinput="onInput" />
           </view>
-          <view class="mch-create__box">
-            <input
-              class="mch-create__input mch-create__input--center"
-              placeholder-class="mch-create__ph"
-              placeholder="车系"
-              value="{{form.vehicleSeries}}"
-              maxlength="24"
-              data-field="vehicleSeries"
-              bindinput="onInput"
-            />
+          <view class="repair-create__box">
+            <input class="repair-create__input repair-create__input--center" placeholder-class="repair-create__ph" placeholder="车系" value="{{form.vehicleSeries}}" maxlength="24" data-field="vehicleSeries" bindinput="onInput" />
           </view>
-          <view class="mch-create__box">
-            <input
-              class="mch-create__input mch-create__input--center"
-              placeholder-class="mch-create__ph"
-              placeholder="年款"
-              value="{{form.vehicleYear}}"
-              maxlength="8"
-              data-field="vehicleYear"
-              bindinput="onInput"
-            />
+          <view class="repair-create__box">
+            <input class="repair-create__input repair-create__input--center" placeholder-class="repair-create__ph" placeholder="年款" value="{{form.vehicleYear}}" maxlength="8" data-field="vehicleYear" bindinput="onInput" />
           </view>
         </view>
       </view>
 
-      <view class="mch-create__field">
-        <text class="mch-create__label">车主手机号</text>
-        <view class="mch-create__box">
-          <input
-            class="mch-create__input"
-            placeholder-class="mch-create__ph"
-            type="number"
-            maxlength="11"
-            placeholder="用于发送确认单与交车报告"
-            value="{{form.userPhone}}"
-            data-field="userPhone"
-            bindinput="onInput"
-          />
+      <view class="repair-create__field">
+        <text class="repair-create__label">车主手机号</text>
+        <view class="repair-create__box">
+          <input class="repair-create__input" placeholder-class="repair-create__ph" type="number" maxlength="11" placeholder="用于发送确认单与交车报告" value="{{form.userPhone}}" data-field="userPhone" bindinput="onInput" />
         </view>
       </view>
 
-      <view class="mch-create__privacy">
-        <image class="mch-create__privacy-ico" src="/assets/mch/check-green.png" mode="aspectFit" />
-        <text>车主隐私信息仅用于本次服务，公开案例将自动脱敏</text>
-      </view>
+      <view class="note note--ok repair-create__privacy">车主隐私信息仅用于本次服务，公开案例将自动脱敏</view>
     </scroll-view>
 
-    <view class="mch-create__foot">
+    <view class="repair-create__foot">
       <ui-button
-        ext-class="mch-create__submit"
+        ext-class="repair-create__submit"
         type="primary"
         block
         loading="{{submitting}}"
         disabled="{{submitting}}"
         bind:btntap="onSubmit"
-      >创建相册</ui-button>
+      >接入新车</ui-button>
     </view>
   </view>
 </view>
