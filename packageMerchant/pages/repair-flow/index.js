@@ -19,6 +19,43 @@ const BELONGING_TEMPLATE = [
   { key: 'recorder', label: '记录仪' },
 ]
 const INTAKE_TEXT_FIELDS = ['mileage', 'advisor', 'fuelLevel', 'exteriorNote', 'valuables', 'ownerName']
+const INTERVIEW_SYMPTOMS = ['转向异响', '刹车跑偏', '怠速抖动', '漏油', '故障灯', '空调不凉']
+const INTAKE_SHOT_SLOTS = [
+  { key: 'exterior-0', label: '左前', group: 'exterior', index: 0 },
+  { key: 'exterior-1', label: '右前', group: 'exterior', index: 1 },
+  { key: 'exterior-2', label: '左后', group: 'exterior', index: 2 },
+  { key: 'exterior-3', label: '右后', group: 'exterior', index: 3 },
+  { key: 'odometer-0', label: '里程表', group: 'odometer', index: 0 },
+  { key: 'fuelGauge-0', label: '油量表', group: 'fuelGauge', index: 0 },
+]
+
+function intakeShotsOf(form) {
+  const photos = form.photos || {}
+  const slots = INTAKE_SHOT_SLOTS.map((slot) => ({
+    ...slot,
+    url: (photos[slot.group] || [])[slot.index] || '',
+  }))
+  ;(photos.exterior || []).slice(4).forEach((url, offset) => {
+    const index = offset + 4
+    slots.push({ key: `exterior-${index}`, label: `外观 ${index + 1}`, group: 'exterior', index, url })
+  })
+  return slots
+}
+
+function belongingStatusOf(belongings) {
+  if (!belongings.length || belongings.some((item) => typeof item.present !== 'boolean')) {
+    return { label: '待确认', tagClass: 'tag--gray' }
+  }
+  if (belongings.some((item) => !item.present)) {
+    return { label: '有缺失', tagClass: 'tag--orange' }
+  }
+  return { label: '全在', tagClass: 'tag--green' }
+}
+
+function interviewSymptomsOf(description) {
+  const text = String(description || '')
+  return INTERVIEW_SYMPTOMS.map((label) => ({ label, selected: text.includes(label) }))
+}
 
 function imageUrl(value) {
   return typeof value === 'string' ? value : String((value && value.url) || '')
@@ -356,6 +393,9 @@ Page({
     activeNode: null,
     activeStepAnchor: '',
     intakeForm: emptyIntakeForm(),
+    intakeShots: intakeShotsOf(emptyIntakeForm()),
+    intakePhotoCount: 0,
+    belongingStatus: belongingStatusOf(emptyIntakeForm().belongings),
     intakeEditing: true,
     intakeDirty: false,
     intakeLocked: false,
@@ -363,6 +403,7 @@ Page({
     uploadingGroup: '',
     signatureState: { merchant: false, owner: false },
     interviewForm: { description: '', preliminary: '', route: '', completedAt: '' },
+    interviewSymptoms: interviewSymptomsOf(''),
     interviewEditing: true,
     interviewDirty: false,
     interviewLocked: false,
@@ -450,6 +491,9 @@ Page({
       if (options.forceIntake || (!this.data.intakeDirty && !this.data.savingIntake && !this.data.uploadingGroup)) {
         const intakeForm = normalizeIntakeForm(view)
         patch.intakeForm = intakeForm
+        patch.intakeShots = intakeShotsOf(intakeForm)
+        patch.intakePhotoCount = Object.values(intakeForm.photos).reduce((sum, list) => sum + list.length, 0)
+        patch.belongingStatus = belongingStatusOf(intakeForm.belongings)
         patch.intakeEditing = !intakeForm.completedAt
         patch.signatureState = {
           merchant: !!intakeForm.signatures.merchant,
@@ -459,6 +503,7 @@ Page({
       if (options.forceInterview || (!this.data.interviewDirty && !this.data.savingInterview)) {
         const interviewForm = normalizeInterviewForm(view)
         patch.interviewForm = interviewForm
+        patch.interviewSymptoms = interviewSymptomsOf(interviewForm.description)
         patch.interviewEditing = !interviewForm.completedAt
       }
       const activeKey = options.activeKey || this.data.activeKey || flow.currentKey
@@ -688,7 +733,14 @@ Page({
 
   markIntakeContentChanged(patch) {
     this.invalidateIntakeSignatures()
-    this.setData({ ...patch, intakeDirty: true })
+    this.setData({ ...patch, intakeDirty: true }, () => {
+      const form = this.data.intakeForm
+      this.setData({
+        intakeShots: intakeShotsOf(form),
+        intakePhotoCount: Object.values(form.photos).reduce((sum, list) => sum + list.length, 0),
+        belongingStatus: belongingStatusOf(form.belongings),
+      })
+    })
   },
 
   onIntakeInput(event) {
@@ -775,6 +827,11 @@ Page({
     const index = Number(event.currentTarget.dataset.index)
     const urls = this.data.intakeForm.photos[group] || []
     if (urls[index]) wx.previewImage({ current: urls[index], urls })
+  },
+
+  onIntakeShot(event) {
+    if (event.currentTarget.dataset.url) this.onPreviewIntakeImage(event)
+    else this.onPickIntakeImage(event)
   },
 
   validateIntake() {
@@ -992,7 +1049,23 @@ Page({
     if (!this.interviewEditable() || this.data.savingInterview) return
     const field = event.currentTarget.dataset.field
     if (!['description', 'preliminary'].includes(field)) return
-    this.setData({ [`interviewForm.${field}`]: event.detail.value, interviewDirty: true })
+    const patch = { [`interviewForm.${field}`]: event.detail.value, interviewDirty: true }
+    if (field === 'description') patch.interviewSymptoms = interviewSymptomsOf(event.detail.value)
+    this.setData(patch)
+  },
+
+  onInterviewSymptom(event) {
+    if (!this.interviewEditable() || this.data.savingInterview) return
+    const label = String(event.currentTarget.dataset.label || '')
+    if (!INTERVIEW_SYMPTOMS.includes(label)) return
+    const current = String(this.data.interviewForm.description || '')
+    if (current.includes(label)) return
+    const description = `${current.trim()}${current.trim() ? '；' : ''}${label}`.slice(0, 1000)
+    this.setData({
+      'interviewForm.description': description,
+      interviewSymptoms: interviewSymptomsOf(description),
+      interviewDirty: true,
+    })
   },
 
   onInterviewRoute(event) {
