@@ -49,30 +49,12 @@
         <text class="tag {{activeNode.state === 'done' ? 'tag--success' : activeNode.state === 'current' ? 'tag--order' : activeNode.state === 'conditional' ? 'tag--warning' : 'tag--history'}}">{{activeNode.stateLabel}}</text>
       </view>
 
-      <view class="repair-flow__metrics">
-        <view class="repair-flow__metric">
-          <text class="repair-flow__metric-value">{{flow.summary.issueCount}}</text>
-          <text class="repair-flow__metric-label">检测项</text>
-        </view>
-        <view class="repair-flow__metric">
-          <text class="repair-flow__metric-value">{{flow.summary.quoteCount}}</text>
-          <text class="repair-flow__metric-label">报价单</text>
-        </view>
-        <view class="repair-flow__metric">
-          <text class="repair-flow__metric-value">{{flow.summary.workCount}}</text>
-          <text class="repair-flow__metric-label">施工项</text>
-        </view>
-        <view class="repair-flow__metric">
-          <text class="repair-flow__metric-value">{{flow.summary.evidencePhotoCount}}</text>
-          <text class="repair-flow__metric-label">留证照片</text>
-        </view>
-      </view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'intake'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">进厂交接单</text>
-        <text class="tag {{intakeForm.completedAt ? 'tag--success' : 'tag--warning'}}">{{intakeForm.completedAt ? '双方已签' : '待交接'}}</text>
+      <view class="card__head">
+        <text class="card__title">进厂交接单</text>
+        <text class="tag {{intakeForm.completedAt ? 'tag--green' : 'tag--orange'}}">{{intakeForm.completedAt ? '双方已签' : '待交接'}}</text>
       </view>
       <view wx:if="{{intakeLocked}}" class="notice notice--warning repair-flow__form-notice">报价已发出，接车信息已锁定</view>
 
@@ -191,12 +173,13 @@
           </view>
         </view>
       </view>
+      <view class="evi">取证：环车检查照片 · 里程表 / 油量表照片 · 随车物品确认 · 双方签字</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'interview'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">问诊记录</text>
-        <text class="tag {{interviewForm.completedAt ? 'tag--success' : 'tag--warning'}}">{{interviewForm.completedAt ? '已保存' : '待问诊'}}</text>
+      <view class="card__head">
+        <text class="card__title">问诊记录</text>
+        <text class="tag {{interviewForm.completedAt ? 'tag--green' : 'tag--orange'}}">{{interviewForm.completedAt ? '已保存' : '待问诊'}}</text>
       </view>
       <view wx:if="{{interviewLocked}}" class="notice notice--warning repair-flow__form-notice">已有下游记录，问诊信息已锁定</view>
       <view class="repair-flow__field repair-flow__field--stack repair-flow__field--first">
@@ -220,12 +203,13 @@
           </button>
         </view>
       </view>
+      <view class="evi">取证：故障描述 · 初判意见 · 分流记录</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'authorization'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">诊断授权</text>
-        <text class="tag {{authorizationForm.status === 'authorized' ? 'tag--success' : authorizationForm.status === 'pending' ? 'tag--warning' : authorizationForm.status === 'declined' ? 'tag--order' : 'tag--history'}}">{{authorizationForm.status === 'pending' ? '待车主确认' : authorizationForm.status === 'authorized' ? '已授权' : authorizationForm.status === 'declined' ? '车主不同意' : authorizationForm.status === 'cancelled' ? '已撤回' : '待发起'}}</text>
+      <view class="card__head">
+        <text class="card__title">诊断授权</text>
+        <text class="tag {{authorizationForm.status === 'authorized' ? 'tag--green' : authorizationForm.status === 'pending' ? 'tag--orange' : authorizationForm.status === 'declined' ? 'tag--blue' : 'tag--history'}}">{{authorizationForm.status === 'pending' ? '待车主确认' : authorizationForm.status === 'authorized' ? '已授权' : authorizationForm.status === 'declined' ? '车主不同意' : authorizationForm.status === 'cancelled' ? '已撤回' : '待发起'}}</text>
       </view>
       <view wx:if="{{flow.route !== 'diagnosis'}}" class="notice notice--warning repair-flow__form-notice">问诊分流为可直接报价，无需诊断授权</view>
       <view wx:elif="{{authorizationLocked && authorizationForm.status === 'authorized'}}" class="notice repair-flow__form-notice">车主已授权，可进入拆检</view>
@@ -294,12 +278,13 @@
         </view>
         <view class="repair-flow__notice-copy">{{diagnosisConfirmCopy}}</view>
       </block>
+      <view class="evi">取证：授权单 · 诊断费 · 车主确认记录</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'inspection'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">拆检记录</text>
-        <text class="tag {{inspectionForm.items.length ? 'tag--success' : 'tag--warning'}}">{{inspectionForm.items.length ? inspectionForm.items.length + ' 项' : '待拆检'}}</text>
+      <view class="card__head">
+        <text class="card__title">拆检记录</text>
+        <text class="tag {{inspectionForm.items.length ? 'tag--green' : 'tag--orange'}}">{{inspectionForm.items.length ? inspectionForm.items.length + ' 项' : '待拆检'}}</text>
       </view>
       <view wx:if="{{!authorizationForm.authorizedAt}}" class="notice notice--warning repair-flow__form-notice">未获车主授权，不能拆检</view>
       <view wx:elif="{{inspectionLocked}}" class="notice notice--warning repair-flow__form-notice">报价已生成，拆检记录已锁定</view>
@@ -355,172 +340,169 @@
         <button class="repair-flow__add-button" bindtap="onAddInspectionItem">+ 添加检测项</button>
       </view>
       <view wx:if="{{!inspectionForm.items.length && !inspEditable}}" class="repair-flow__hint">还没有拆检记录</view>
+      <view class="evi">取证：检测项结论 · 实测值 · 故障件照片</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'quote'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">报价单</text>
-        <text class="tag {{quoteSummary && quoteSummary.status === 'confirmed' ? 'tag--success' : quoteSummary && quoteSummary.status === 'issued' ? 'tag--warning' : 'tag--order'}}">{{quoteSummary ? quoteSummary.displayLabel : '待报价'}}</text>
+      <view class="card__head">
+        <text class="card__title">{{quoteSummary ? quoteSummary.code : '报价单'}}</text>
+        <text class="tag {{quoteSummary && quoteSummary.status === 'confirmed' ? 'tag--green' : quoteSummary && quoteSummary.status === 'issued' ? 'tag--blue' : 'tag--orange'}}">{{quoteSummary ? quoteSummary.displayLabel : '待报价'}}</text>
       </view>
       <block wx:if="{{quoteSummary}}">
-        <view class="repair-flow__section-head">
-          <text class="repair-flow__section-title">{{quoteSummary.code}}</text>
-          <text class="repair-flow__section-meta">{{quoteSummary.totalText}}</text>
+        <view class="row">
+          <text class="row__name">报价项目<span class="row__sub">{{quoteSummary.lineCount}} 项 · 含维修委托书</span></text>
+          <text class="money">{{quoteSummary.totalText}}</text>
         </view>
-        <view class="repair-flow__section-head">
-          <text class="repair-flow__section-title">项目</text>
-          <text class="repair-flow__section-meta">{{quoteSummary.lineCount}} 项</text>
+        <view class="row">
+          <text class="row__name">维修委托书<span class="row__sub">车主确认报价时一并勾选</span></text>
+          <text class="tag {{quoteSummary.entrustConfirmed ? 'tag--green' : 'tag--gray'}}">{{quoteSummary.entrustConfirmed ? '已勾选' : '未勾选'}}</text>
         </view>
-        <view class="repair-flow__section-head">
-          <text class="repair-flow__section-title">维修委托书</text>
-          <text class="repair-flow__section-meta">{{quoteSummary.entrustConfirmed ? '已勾选' : '未勾选'}}</text>
+        <view class="row">
+          <text class="row__name">整单金额</text>
+          <text class="money money--primary">{{quoteSummary.totalText}}</text>
         </view>
       </block>
+      <view wx:else class="note">确认后生成施工项与结算依据。</view>
       <button class="repair-flow__action" bindtap="onGoQuote">{{quoteSummary ? '查看 / 重新报价' : '新建报价'}}</button>
+      <view class="evi">取证：报价单版本号 · 配件属性标注 · 车主确认记录 + 维修委托书</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'feasibility'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">可行性判断</text>
-        <text class="tag {{feasibilitySummary.decision === 'work' ? 'tag--success' : feasibilitySummary.decision === 'restore' ? 'tag--warning' : 'tag--history'}}">{{feasibilitySummary.label}}</text>
+      <view class="card__head">
+        <text class="card__title">可行性判断</text>
+        <text class="tag {{feasibilitySummary.decision === 'work' ? 'tag--green' : feasibilitySummary.decision === 'restore' ? 'tag--orange' : 'tag--gray'}}">{{feasibilitySummary.label}}</text>
       </view>
       <view wx:if="{{!feasibilitySummary.ready}}" class="notice notice--warning repair-flow__form-notice">报价确认后才能判断</view>
       <block wx:else>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">判断结论</text>
-          <text class="repair-flow__field-value">{{feasibilitySummary.conclusion || '尚未判断'}}</text>
+        <view class="row">
+          <text class="row__name">判断结论<span class="row__sub">{{feasibilitySummary.conclusion || '尚未判断'}}</span></text>
+          <text class="tag {{feasibilitySummary.decision === 'work' ? 'tag--green' : feasibilitySummary.decision === 'restore' ? 'tag--orange' : 'tag--gray'}}">{{feasibilitySummary.decision === 'work' ? '可施工' : feasibilitySummary.decision === 'restore' ? '复原' : '待判断'}}</text>
         </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">未施工</text>
-          <text class="repair-flow__field-value">{{feasibilitySummary.unperformedCount}} 项</text>
+        <view class="row">
+          <text class="row__name">未施工<span class="row__sub">交车时列入清单并由车主签字</span></text>
+          <text class="tag tag--gray">{{feasibilitySummary.unperformedCount}} 项</text>
         </view>
+        <view wx:if="{{feasibilitySummary.decision === 'work'}}" class="note note--ok">三问通过，可继续施工。</view>
+        <view wx:elif="{{feasibilitySummary.decision === 'restore'}}" class="note note--warn">任一问不通过，须复原并签风险告知书后再交付。</view>
       </block>
       <button class="repair-flow__action" bindtap="onGoFeasibility" disabled="{{!feasibilitySummary.ready}}">{{feasibilitySummary.decision ? '查看判断' : '进入判断'}}</button>
+      <view class="evi">取证：判断结论与依据 · 未施工清单 · 车主确认记录</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'restoration'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">复原 · 风险告知</text>
-        <text class="tag {{restorationSummary.completed ? 'tag--success' : 'tag--warning'}}">{{restorationSummary.completed ? '已完成' : '待复原'}}</text>
+      <view class="card__head">
+        <text class="card__title">复原 · 风险告知</text>
+        <text class="tag {{restorationSummary.completed ? 'tag--green' : 'tag--orange'}}">{{restorationSummary.completed ? '已完成' : '待复原'}}</text>
       </view>
       <block wx:if="{{restorationSummary.completed}}">
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">复原照片</text>
-          <text class="repair-flow__field-value">{{restorationSummary.photoCount}} 张</text>
+        <view class="row">
+          <text class="row__name">复原照片<span class="row__sub">装回原位 · 扭矩复紧 · 路试</span></text>
+          <text class="tag tag--green">{{restorationSummary.photoCount}} 张</text>
         </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">诊断费</text>
-          <text class="repair-flow__field-value">{{restorationSummary.feeText}}</text>
+        <view class="row">
+          <text class="row__name">诊断费<span class="row__sub">已拆检，按授权约定收取</span></text>
+          <text class="money">{{restorationSummary.feeText}}</text>
         </view>
+        <view class="note note--warn">车辆带原故障交还，须签《车辆现状交付与风险告知书》后方可放车。</view>
       </block>
       <view wx:elif="{{feasibilitySummary.decision !== 'restore'}}" class="notice repair-flow__form-notice">三问通过，继续施工，无需复原</view>
       <button class="repair-flow__action" bindtap="onGoRestoration" disabled="{{feasibilitySummary.decision !== 'restore'}}">{{restorationSummary.completed ? '查看复原记录' : '进入复原'}}</button>
+      <view class="evi">取证：复原照片 · 扭矩记录 · 路试记录 · 风险告知书签字 · 诊断费收款</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'work'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">派工 · 施工</text>
-        <text class="tag {{workSummary.done === workSummary.total && workSummary.total ? 'tag--success' : 'tag--order'}}">{{workSummary.label}}</text>
+      <view class="card__head">
+        <text class="card__title">派工 · 施工</text>
+        <text class="tag {{workSummary.done === workSummary.total && workSummary.total ? 'tag--green' : 'tag--blue'}}">{{workSummary.label}}</text>
       </view>
       <block wx:if="{{workSummary.total}}">
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">主修技师</text>
-          <text class="repair-flow__field-value">{{workSummary.assignee || '未派工'}}</text>
+        <view class="row">
+          <text class="row__name">主修技师<span class="row__sub">{{workSummary.assignee || '未派工'}}</span></text>
+          <text class="tag {{workSummary.assignee ? 'tag--green' : 'tag--gray'}}">{{workSummary.assignee ? '已派工' : '待派工'}}</text>
         </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">施工进度</text>
-          <text class="repair-flow__field-value">{{workSummary.done}} / {{workSummary.total}} 项已完工</text>
+        <view class="row">
+          <text class="row__name">施工进度<span class="row__sub">{{workSummary.done}} / {{workSummary.total}} 项已完工</span></text>
+          <text class="tag {{workSummary.done === workSummary.total ? 'tag--green' : 'tag--blue'}}">{{workSummary.done === workSummary.total ? '已完工' : '施工中'}}</text>
         </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">施工留证</text>
-          <text class="repair-flow__field-value">{{workSummary.evidenceCount}} 张</text>
+        <view class="row">
+          <text class="row__name">施工留证<span class="row__sub">每项 6 张：拆卸前 / 旧件 / 新件 / 装配中 / 扭矩 / 完工</span></text>
+          <text class="tag tag--gray">{{workSummary.evidenceCount}} 张</text>
         </view>
-        <view wx:if="{{workSummary.addonPending}}" class="notice notice--warning repair-flow__form-notice">增项 {{workSummary.addonTotalText}} 待车主确认</view>
+        <view wx:if="{{workSummary.addonPending}}" class="note note--warn">增项 {{workSummary.addonTotalText}} 待车主确认。</view>
       </block>
       <view wx:else class="notice repair-flow__form-notice">报价确认后生成施工项</view>
       <button class="repair-flow__action" bindtap="onGoWork" disabled="{{!workSummary.total}}">{{workSummary.total ? '进入施工' : '暂无施工项'}}</button>
+      <view class="evi">取证：留证照片 · 扭矩记录 · 增项单确认记录</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'completion'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">竣工检验</text>
-        <text class="tag {{inspectionSummary.certificateNo ? 'tag--success' : inspectionSummary.allPass ? 'tag--blue' : 'tag--order'}}">{{inspectionSummary.label}}</text>
+      <view class="card__head">
+        <text class="card__title">竣工检验</text>
+        <text class="tag {{inspectionSummary.certificateNo ? 'tag--law' : inspectionSummary.allPass ? 'tag--blue' : 'tag--orange'}}">{{inspectionSummary.label}}</text>
       </view>
-      <view wx:if="{{inspectionSummary.itemsCount}}" class="repair-flow__field repair-flow__field--stack">
-        <text class="repair-flow__field-label">检验结果</text>
-        <text class="repair-flow__field-value">{{inspectionSummary.passCount}} / {{inspectionSummary.itemsCount}} 项合格</text>
+      <view wx:if="{{inspectionSummary.itemsCount}}" class="row">
+        <text class="row__name">检验结果<span class="row__sub">{{inspectionSummary.passCount}} / {{inspectionSummary.itemsCount}} 项合格</span></text>
+        <text class="tag {{inspectionSummary.allPass ? 'tag--green' : 'tag--red'}}">{{inspectionSummary.allPass ? '全部合格' : '有待整改'}}</text>
       </view>
-      <view wx:if="{{inspectionSummary.roadText}}" class="repair-flow__field repair-flow__field--stack">
-        <text class="repair-flow__field-label">路试</text>
-        <text class="repair-flow__field-value">{{inspectionSummary.roadText}}</text>
+      <view wx:if="{{inspectionSummary.roadText}}" class="row">
+        <text class="row__name">路试<span class="row__sub">{{inspectionSummary.roadText}}</span></text>
+        <text class="tag {{inspectionSummary.allPass ? 'tag--green' : 'tag--gray'}}">{{inspectionSummary.allPass ? '合格' : '已记录'}}</text>
       </view>
-      <view wx:if="{{inspectionSummary.certificateNo}}" class="repair-flow__field repair-flow__field--stack">
-        <text class="repair-flow__field-label">合格证</text>
-        <text class="repair-flow__field-value">{{inspectionSummary.certificateNo}} · {{inspectionSummary.issuedBy}}</text>
+      <view wx:if="{{inspectionSummary.certificateNo}}" class="row">
+        <text class="row__name">竣工出厂合格证<span class="row__sub">{{inspectionSummary.certificateNo}} · {{inspectionSummary.issuedBy}}</span></text>
+        <text class="tag tag--green">已签发</text>
       </view>
+      <view wx:if="{{inspectionSummary.certificateNo}}" class="note note--warn">未签发竣工出厂合格证的车辆不得交付使用，车主可拒绝交费或接车。</view>
       <view wx:if="{{!inspectionSummary.worksDone}}" class="notice repair-flow__form-notice">全部施工项完工后才能检验</view>
       <button class="repair-flow__action" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.certificateNo ? '查看合格证' : '进入竣工检验'}}</button>
+      <view class="evi">取证：检验数据 · 路试记录 · 合格证照片</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'settlement'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">结算清单</text>
-        <text class="tag {{settlementSummary.paid ? 'tag--success' : 'tag--order'}}">{{settlementSummary.restore ? '复原交车' : settlementSummary.paid ? '门店已收款' : '待结算'}}</text>
+      <view class="card__head">
+        <text class="card__title">结算清单</text>
+        <text class="tag {{settlementSummary.paid ? 'tag--green' : 'tag--orange'}}">{{settlementSummary.restore ? '复原交车' : settlementSummary.paid ? '门店已收款' : '待结算'}}</text>
       </view>
       <block wx:if="{{settlementSummary.restore}}">
         <view class="notice repair-flow__form-notice">复原交车不结算维修项目</view>
       </block>
       <block wx:else>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">应收合计</text>
-          <text class="repair-flow__field-value">{{settlementSummary.totalText}}</text>
+        <view class="row">
+          <text class="row__name">应收合计<span class="row__sub">材料费 / 工时费 / 加工费 / 检测诊断费 四分项</span></text>
+          <text class="money money--primary">{{settlementSummary.totalText}}</text>
         </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">已完工项目</text>
-          <text class="repair-flow__field-value">{{settlementSummary.completedCount}} 项</text>
+        <view class="row">
+          <text class="row__name">已完工项目<span class="row__sub">计入结算</span></text>
+          <text class="tag tag--green">{{settlementSummary.completedCount}} 项</text>
         </view>
-        <view wx:if="{{settlementSummary.unperformedCount}}" class="notice repair-flow__form-notice">未施工 {{settlementSummary.unperformedCount}} 项不计入结算</view>
+        <view wx:if="{{settlementSummary.unperformedCount}}" class="note note--info">未施工 {{settlementSummary.unperformedCount}} 项不计入结算。</view>
       </block>
       <button class="repair-flow__action" bindtap="onGoSettlement">{{settlementSummary.paid ? '查看结算' : '进入结算'}}</button>
+      <view class="evi">取证：四分项清单 · 配件属性 · 门店收款确认 · 门店发票</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'delivery'}}">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">交车 · 回访</text>
-        <text class="tag {{deliverySummary.delivered ? 'tag--success' : 'tag--order'}}">{{deliverySummary.delivered ? '已交车' : '待交车'}}</text>
+      <view class="card__head">
+        <text class="card__title">交车 · 回访</text>
+        <text class="tag {{deliverySummary.delivered ? 'tag--green' : 'tag--orange'}}">{{deliverySummary.delivered ? '已交车' : '待交车'}}</text>
       </view>
-      <view wx:if="{{deliverySummary.delivered}}" class="repair-flow__field repair-flow__field--stack">
-        <text class="repair-flow__field-label">交车时间</text>
-        <text class="repair-flow__field-value">{{deliverySummary.deliveredAt}}</text>
+      <view wx:if="{{deliverySummary.delivered}}" class="row">
+        <text class="row__name">交车时间<span class="row__sub">{{deliverySummary.deliveredAt}}</span></text>
+        <text class="tag tag--green">已交付</text>
       </view>
-      <view wx:if="{{deliverySummary.warrantyText}}" class="repair-flow__field repair-flow__field--stack">
-        <text class="repair-flow__field-label">质保</text>
-        <text class="repair-flow__field-value">{{deliverySummary.warrantyText}}</text>
+      <view wx:if="{{deliverySummary.warrantyText}}" class="row">
+        <text class="row__name">质保告知<span class="row__sub">{{deliverySummary.warrantyText}}</span></text>
+        <text class="tag tag--law">必告知</text>
       </view>
-      <view wx:if="{{deliverySummary.followUpPlannedAt}}" class="repair-flow__field repair-flow__field--stack">
-        <text class="repair-flow__field-label">3 日回访</text>
-        <text class="repair-flow__field-value">{{deliverySummary.followUpDone ? '已回访' : deliverySummary.followUpPlannedAt + ' 计划'}}</text>
+      <view wx:if="{{deliverySummary.followUpPlannedAt}}" class="row">
+        <text class="row__name">3 日回访<span class="row__sub">{{deliverySummary.followUpDone ? '已完成电话回访' : deliverySummary.followUpPlannedAt + ' 计划'}}</span></text>
+        <text class="tag {{deliverySummary.followUpDone ? 'tag--green' : 'tag--blue'}}">{{deliverySummary.followUpDone ? '已回访' : '已排期'}}</text>
       </view>
+      <view wx:if="{{deliverySummary.delivered}}" class="note note--ok">验收交接单、质保卡、未施工清单、旧件交付均已留档。</view>
       <button class="repair-flow__action" bindtap="onGoDelivery">{{deliverySummary.delivered ? '查看交车记录' : '进入交车'}}</button>
+      <view class="evi">取证：验收交接单签字 · 质保卡 · 未施工清单签字 · 旧件交付记录</view>
     </view>
 
-    <view class="card repair-flow__evidence">
-      <view class="repair-flow__evidence-head">
-        <text class="repair-flow__evidence-title">节点证据</text>
-        <text class="tag tag--history">{{activeNode.evidence.length}} 项</text>
-      </view>
-      <view class="repair-flow__evidence-grid">
-        <view
-          wx:for="{{activeNode.evidence}}"
-          wx:key="key"
-          class="evidence-strip repair-flow__evidence-item"
-        >
-          <text class="repair-flow__evidence-index">{{index + 1}}</text>
-          <text class="repair-flow__evidence-label">{{item.label}}</text>
-          <text wx:if="{{item.stateLabel}}" class="repair-flow__evidence-state {{item.done ? 'is-done' : ''}}">{{item.stateLabel}}</text>
-        </view>
-      </view>
-    </view>
 
     <fixed-bottom-bar
       wx:if="{{bottomLeftActions.length || bottomRightActions.length}}"

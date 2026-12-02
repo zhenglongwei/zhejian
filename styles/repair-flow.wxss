@@ -646,3 +646,433 @@
 .repair-flow__add-button::after {
   border: none;
 }
+
+/* =====================================================================
+ * 维修主线 v3 · 原型展示类
+ * 真源：.trae/prototypes/repair-flow-v3.html
+ * 商家端 / 车主端共用，故上提到全局（已在 app.wxss @import）。
+ * 颜色、间距、字号、圆角只取设计令牌，不写裸色值。
+ * ===================================================================== */
+
+/* 卡片头：标题 + 右侧状态标签 */
+.card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.card__title {
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.card__sub {
+  margin-top: var(--space-xs);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-secondary);
+}
+
+/* 行：左侧名称 + 副文案，右侧值 / 标签 */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: 1rpx solid var(--color-divider);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  color: var(--color-text-primary);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.row__sub {
+  font-size: var(--font-mch-nano);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.money {
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.money--deduct {
+  color: var(--color-success-deep);
+}
+
+.money--primary {
+  color: var(--color-primary);
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+}
+
+/* 原型语义标签（在 tokens.wxss 的 .tag 基础上补齐） */
+.tag--blue {
+  color: var(--color-primary-dark);
+  background-color: var(--color-primary-light);
+}
+
+.tag--green {
+  color: var(--color-success-deep);
+  background-color: var(--color-success-light);
+}
+
+.tag--orange {
+  color: var(--color-warning-deep);
+  background-color: var(--color-warning-light);
+}
+
+.tag--red {
+  color: var(--color-danger-deep);
+  background-color: var(--color-danger-light);
+}
+
+.tag--gray {
+  color: var(--color-text-tertiary);
+  background-color: var(--color-bg-disabled);
+}
+
+.tag--law {
+  color: var(--color-success-deep);
+  background-color: var(--color-success-light);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* 头图 / 按钮变体：teal 复用成功渐变，red 复用危险渐变 */
+.band--teal {
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-success-start),
+    var(--color-grad-success-end)
+  );
+}
+
+.band--red {
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-danger-start),
+    var(--color-grad-danger-end)
+  );
+}
+
+.btn--teal {
+  color: var(--color-text-inverse);
+  background: linear-gradient(
+    135deg,
+    var(--color-grad-success-start),
+    var(--color-grad-success-end)
+  );
+}
+
+/* 原型提示条 note：带底色 + 同色描边（区别于 tokens 里的 .notice） */
+.note {
+  font-size: var(--font-caption);
+  line-height: 1.65;
+  color: var(--color-text-secondary);
+}
+
+.note--info {
+  padding: var(--space-xs) var(--space-sm);
+  border: 1rpx solid var(--color-primary-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+  font-size: var(--font-caption);
+  line-height: 1.65;
+}
+
+.note--warn {
+  padding: var(--space-xs) var(--space-sm);
+  border: 1rpx solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-warning-light);
+  color: var(--color-warning-deep);
+  font-size: var(--font-caption);
+  line-height: 1.65;
+}
+
+.note--ok {
+  padding: var(--space-xs) var(--space-sm);
+  border: 1rpx solid var(--color-success-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-success-light);
+  color: var(--color-success-deep);
+  font-size: var(--font-caption);
+  line-height: 1.65;
+}
+
+/* 取证条：每节点底部一条（原型 evi） */
+.evi {
+  margin-top: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1rpx dashed var(--color-border-dashed);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: var(--font-mch-nano);
+  line-height: 1.6;
+}
+
+/* 照片网格：3 列等比方块 */
+.photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+}
+
+.photo {
+  aspect-ratio: 1 / 1;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-muted);
+  border: 1rpx dashed var(--color-border-dashed);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-mch-nano);
+  text-align: center;
+  line-height: 1.35;
+  box-sizing: border-box;
+}
+
+.photo--real {
+  background-color: var(--color-bg-muted);
+}
+
+.photo--add {
+  background-color: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
+  color: var(--color-primary-dark);
+}
+
+/* 报价行 */
+.item {
+  padding: var(--space-sm) 0;
+  border-bottom: 1rpx solid var(--color-divider);
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.item__t {
+  font-size: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.item__d {
+  margin-top: var(--space-xs);
+  font-size: var(--font-mch-nano);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+/* 金额大字 */
+.amount-big {
+  font-size: 48rpx;
+  font-weight: var(--font-weight-semibold);
+  text-align: center;
+  padding: var(--space-xs) 0 2rpx;
+  color: var(--color-text-primary);
+}
+
+.amount-cap {
+  font-size: var(--font-mch-nano);
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+/* 收款方行 */
+.payer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 0;
+  border-bottom: 1rpx solid var(--color-divider);
+}
+
+.payer:last-child {
+  border-bottom: none;
+}
+
+.payer__l {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  min-width: 0;
+  flex: 1;
+}
+
+.payer__t {
+  font-size: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.payer__d {
+  font-size: var(--font-mch-nano);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+/* 选择卡 */
+.choice {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+  padding: var(--space-md);
+  border: 1rpx solid var(--color-border-soft);
+  border-radius: var(--radius-lg);
+  background-color: var(--color-bg-card);
+  box-sizing: border-box;
+}
+
+.choice__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--font-body);
+  flex: 0 0 60rpx;
+}
+
+.choice__t {
+  font-size: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.choice__d {
+  margin-top: 2rpx;
+  font-size: var(--font-mch-nano);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+/* 时间线 */
+.tl {
+  display: flex;
+  flex-direction: column;
+}
+
+.tl__row {
+  display: flex;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  font-size: var(--font-caption);
+  color: var(--color-text-primary);
+}
+
+.tl__dot {
+  width: 14rpx;
+  height: 14rpx;
+  margin-top: 10rpx;
+  border-radius: var(--radius-full);
+  background-color: var(--color-border);
+  flex: 0 0 14rpx;
+}
+
+.tl__dot--on {
+  background-color: var(--color-success);
+}
+
+.tl__dot--now {
+  background-color: var(--color-primary);
+}
+
+.tl__t {
+  margin-left: auto;
+  font-size: var(--font-mch-nano);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* 状态行 / 区块小标题 / 勾选 / 居中提示 */
+.statusline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-warning-deep);
+}
+
+.statusline .dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: var(--radius-full);
+  background-color: var(--color-warning);
+}
+
+.section-label {
+  padding: 0 2rpx;
+  font-size: var(--font-mch-nano);
+  letter-spacing: 1rpx;
+  color: var(--color-text-secondary);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) 0;
+  font-size: var(--font-caption);
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.check .dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30rpx;
+  height: 30rpx;
+  border-radius: var(--radius-sm);
+  border: 1rpx solid var(--color-border-strong);
+  font-size: var(--font-mch-nano);
+  color: var(--color-text-inverse);
+  flex: 0 0 30rpx;
+}
+
+.check--on .dot {
+  background-color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.hint {
+  font-size: var(--font-caption);
+  line-height: 1.6;
+  text-align: center;
+  color: var(--color-text-tertiary);
+}
