@@ -1,4 +1,4 @@
-<view class="repair-flow">
+<view class="repair-flow repair-v4 delivery-page">
   <view wx:if="{{loading}}" class="card repair-flow__state">加载中…</view>
   <ui-empty
     wx:elif="{{error}}"
@@ -9,12 +9,14 @@
   />
 
   <block wx:else>
-    <view class="band">
+    <view wx:if="{{paid || (restoreBranch && restorationCompleted)}}" class="band">
       <view class="band__row">
-        <text class="band__plate">{{plate || '未登记车牌'}}</text>
-        <text class="pill">{{delivered ? '已交车' : paid || (restoreBranch && restorationCompleted) ? '待交车' : '待结算'}}</text>
+        <view>
+          <view class="band__title">交车确认 · 一次签字</view>
+          <view class="band__meta">{{plate || '未登记车牌'}}{{deliveredAt ? ' · ' + deliveredAt : ''}}</view>
+        </view>
+        <text class="pill">{{delivered ? '已交车' : '待签字'}}</text>
       </view>
-      <view wx:if="{{modelLine}}" class="band__meta">{{modelLine}}</view>
     </view>
 
     <view wx:if="{{restoreBranch}}" class="card">
@@ -41,78 +43,72 @@
     </view>
 
     <block wx:else>
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">结算</text>
-          <text class="tag {{paid ? 'tag--success' : 'tag--order'}}">{{paid ? '门店已收款' : '按已完工计价'}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">材料费</text>
-          <text class="repair-flow__field-value">{{settlement.amounts.materialFeeText}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">工时费</text>
-          <text class="repair-flow__field-value">{{settlement.amounts.laborFeeText}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">加工费</text>
-          <text class="repair-flow__field-value">{{settlement.amounts.processingFeeText}}</text>
-        </view>
-        <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">检测诊断费抵扣</text>
-          <text class="repair-flow__field-value">-{{settlement.amounts.diagnosisDeductText}}</text>
-        </view>
-        <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">检测诊断费</text>
-          <text class="repair-flow__field-value">{{settlement.amounts.diagnosisFeeText}}</text>
-        </view>
-        <view class="repair-flow__belonging repair-flow__belonging--total">
-          <text class="repair-flow__belonging-label">应收合计</text>
-          <text class="repair-flow__field-value">{{settlement.amounts.totalText}}</text>
-        </view>
-
-        <view class="repair-flow__section" wx:if="{{settlement.completedLines.length}}">
-          <view class="repair-flow__section-head">
-            <text class="repair-flow__section-title">已完工项目</text>
-            <text class="tag tag--success">{{settlement.completedLines.length}} 项</text>
+      <view class="repair-v4__screen">
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">结算清单</text>
+            <text class="tag tag--gray">自动汇总</text>
           </view>
-          <view class="repair-flow__belonging" wx:for="{{settlement.completedLines}}" wx:key="lineId">
-            <view class="repair-flow__field">
-              <text class="repair-flow__field-value">{{item.name}}</text>
-              <text wx:if="{{item.partType}}" class="repair-flow__field-label">{{item.partType}}</text>
+          <view class="kv"><text class="kv__k">材料费</text><text class="kv__v">{{settlement.amounts.materialFeeText}}</text></view>
+          <view class="kv"><text class="kv__k">工时费</text><text class="kv__v">{{settlement.amounts.laborFeeText}}</text></view>
+          <view class="kv"><text class="kv__k">加工费</text><text class="kv__v">{{settlement.amounts.processingFeeText}}</text></view>
+          <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="kv"><text class="kv__k">检测诊断费抵扣</text><text class="kv__v kv__v--green">−{{settlement.amounts.diagnosisDeductText}}</text></view>
+          <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="kv"><text class="kv__k">检测诊断费</text><text class="kv__v">{{settlement.amounts.diagnosisFeeText}}</text></view>
+          <view class="kv"><text class="kv__k">应收</text><text class="kv__v kv__v--primary">{{settlement.amounts.totalText}}</text></view>
+
+          <view wx:if="{{settlement.completedLines.length}}" class="delivery-page__section">
+            <view class="card__head">
+              <text class="section-label">已完工项目</text>
+              <text class="tag tag--green">{{settlement.completedLines.length}} 项</text>
             </view>
-            <text class="repair-flow__field-value">{{item.amountText}}</text>
-          </view>
-        </view>
-
-        <view class="repair-flow__section" wx:if="{{unperformed.length}}">
-          <view class="repair-flow__section-head">
-            <text class="repair-flow__section-title">未施工清单</text>
-            <text class="tag tag--history">{{unperformed.length}} 项</text>
-          </view>
-          <view class="repair-flow__belonging" wx:for="{{unperformed}}" wx:key="lineId">
-            <view class="repair-flow__field">
-              <text class="repair-flow__field-value">{{item.name}}</text>
-              <text class="repair-flow__field-label">{{item.reason}}</text>
+            <view class="pl" wx:for="{{settlement.completedLines}}" wx:key="lineId">
+              <view class="pl__top">
+                <text class="pl__n">{{item.name}}</text>
+                <text class="pl__amt">{{item.amountText}}</text>
+              </view>
+              <view wx:if="{{item.partType}}" class="pl__d">{{item.partType}}</view>
             </view>
-            <text class="repair-flow__field-label">{{item.amountText}}</text>
+          </view>
+
+          <view wx:if="{{unperformed.length}}" class="delivery-page__section">
+            <view class="card__head">
+              <text class="section-label">未施工清单</text>
+              <text class="tag tag--gray">{{unperformed.length}} 项</text>
+            </view>
+            <view class="pl" wx:for="{{unperformed}}" wx:key="lineId">
+              <view class="pl__top">
+                <text class="pl__n">{{item.name}}</text>
+                <text class="section-label">{{item.amountText}}</text>
+              </view>
+              <view class="pl__d">{{item.reason}}</view>
+            </view>
           </view>
         </view>
 
-        <block wx:if="{{!paid}}">
-          <view class="repair-flow__field repair-flow__field--stack">
-            <text class="repair-flow__field-label">发票号（可选）</text>
-            <input class="repair-flow__input" value="{{invoiceNo}}" data-field="invoiceNo" bindinput="onInvoiceInput" maxlength="60" />
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">收款</text>
+            <text class="tag {{paid ? 'tag--green' : 'tag--orange'}}">{{paid ? '已收款' : '待收款'}}</text>
           </view>
-          <view class="repair-flow__field repair-flow__field--stack">
-            <text class="repair-flow__field-label">发票备注（可选）</text>
-            <input class="repair-flow__input" value="{{invoiceNote}}" data-field="invoiceNote" bindinput="onInvoiceInput" maxlength="200" />
-          </view>
-          <button class="repair-flow__action" bindtap="onConfirmPaid" disabled="{{saving}}">确认已收款</button>
-          <view class="notice repair-flow__form-notice">平台不代收代付，维修款由门店前台直接收取</view>
-        </block>
-        <view wx:else class="repair-flow__hint">
-          已收款 {{settlement.paidAt}}<text wx:if="{{settlement.invoiceNo}}"> · 发票 {{settlement.invoiceNo}}</text>
+          <view class="kv"><text class="kv__k">收款方</text><text class="kv__v">门店直收</text></view>
+          <view class="kv"><text class="kv__k">方式</text><text class="kv__v">线下</text></view>
+          <view class="kv"><text class="kv__k">发票</text><text class="kv__v">门店开</text></view>
+          <view class="note delivery-page__notice">平台不代收代付，钱不进平台账户。</view>
+          <block wx:if="{{!paid}}">
+            <view class="docfield">
+              <text class="docfield__k">发票号（可选）</text>
+              <input class="docfield__input" value="{{invoiceNo}}" data-field="invoiceNo" bindinput="onInvoiceInput" maxlength="60" disabled="{{saving}}" />
+            </view>
+            <view class="docfield">
+              <text class="docfield__k">发票备注（可选）</text>
+              <input class="docfield__input" value="{{invoiceNote}}" data-field="invoiceNote" bindinput="onInvoiceInput" maxlength="200" disabled="{{saving}}" />
+            </view>
+            <button class="btn delivery-page__action" bindtap="onConfirmPaid" loading="{{saving}}" disabled="{{saving}}">确认已收款（{{settlement.amounts.totalText}}）</button>
+          </block>
+          <block wx:else>
+            <view class="docfield"><text class="docfield__k">收款时间</text><text class="docfield__v">{{settlement.paidAt}}</text></view>
+            <view wx:if="{{settlement.invoiceNo}}" class="docfield"><text class="docfield__k">发票号</text><text class="docfield__v">{{settlement.invoiceNo}}</text></view>
+          </block>
         </view>
       </view>
     </block>

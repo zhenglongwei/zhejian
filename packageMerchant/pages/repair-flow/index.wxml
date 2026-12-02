@@ -470,27 +470,23 @@
       </view>
     </view>
 
-    <view class="card repair-flow__form" hidden="{{activeKey !== 'settlement'}}">
-      <view class="card__head">
-        <text class="card__title">结算清单</text>
-        <text class="tag {{settlementSummary.paid ? 'tag--green' : 'tag--orange'}}">{{settlementSummary.restore ? '复原交车' : settlementSummary.paid ? '门店已收款' : '待结算'}}</text>
+    <view wx:if="{{activeKey === 'settlement'}}" class="repair-v4__screen">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">结算清单</text>
+          <text class="tag {{settlementSummary.paid ? 'tag--green' : 'tag--orange'}}">{{settlementSummary.restore ? '复原交车' : settlementSummary.paid ? '门店已收款' : '待结算'}}</text>
+        </view>
+        <view wx:if="{{settlementSummary.restore}}" class="note">复原交车不结算维修项目</view>
+        <block wx:else>
+          <view class="kv"><text class="kv__k">已完工项目</text><text class="kv__v">{{settlementSummary.completedCount}} 项</text></view>
+          <view class="kv"><text class="kv__k">应收</text><text class="kv__v kv__v--primary">{{settlementSummary.totalText}}</text></view>
+          <view wx:if="{{settlementSummary.unperformedCount}}" class="note note--info">未施工 {{settlementSummary.unperformedCount}} 项不计入结算。</view>
+        </block>
       </view>
-      <block wx:if="{{settlementSummary.restore}}">
-        <view class="notice repair-flow__form-notice">复原交车不结算维修项目</view>
-      </block>
-      <block wx:else>
-        <view class="row">
-          <text class="row__name">应收合计<span class="row__sub">材料费 / 工时费 / 加工费 / 检测诊断费 四分项</span></text>
-          <text class="money money--primary">{{settlementSummary.totalText}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">已完工项目<span class="row__sub">计入结算</span></text>
-          <text class="tag tag--green">{{settlementSummary.completedCount}} 项</text>
-        </view>
-        <view wx:if="{{settlementSummary.unperformedCount}}" class="note note--info">未施工 {{settlementSummary.unperformedCount}} 项不计入结算。</view>
-      </block>
-      <button class="repair-flow__action" bindtap="onGoSettlement">{{settlementSummary.paid ? '查看结算' : '进入结算'}}</button>
-      <view class="evi">取证：四分项清单 · 配件属性 · 门店收款确认 · 门店发票</view>
+      <view class="repair-v4__actions">
+        <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
+        <button class="btn" bindtap="onGoSettlement">{{settlementSummary.paid ? '查看结算' : '进入结算'}}</button>
+      </view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'delivery'}}">
@@ -517,7 +513,7 @@
 
 
     <fixed-bottom-bar
-      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && activeKey !== 'completion' && (bottomLeftActions.length || bottomRightActions.length)}}"
+      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && activeKey !== 'completion' && activeKey !== 'settlement' && (bottomLeftActions.length || bottomRightActions.length)}}"
       leftActions="{{bottomLeftActions}}"
       rightActions="{{bottomRightActions}}"
       bind:leftaction="onLeftAction"
