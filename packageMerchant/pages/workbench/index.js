@@ -519,16 +519,6 @@ Page({
     wx.redirectTo({ url: '/packageMerchant/pages/album/list/index' })
   },
 
-  onRepairPrototype() {
-    const featured = this.data.home && this.data.home.featured
-    const albumId = featured && featured.albumId
-    if (!albumId) {
-      wx.navigateTo({ url: '/packageMerchant/pages/album/list/index' })
-      return
-    }
-    wx.navigateTo({ url: `/packageMerchant/pages/repair-prototype/overview?albumId=${albumId}` })
-  },
-
   onRetryAlbums() {
     this.loadProfile()
   },

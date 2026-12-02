@@ -3,9 +3,7 @@
   <view class="mch-create__sheet" catchtap="noop">
     <view class="mch-create__head">
       <view class="mch-create__head-copy">
-        <text class="mch-create__kicker">NEW ALBUM</text>
         <text class="mch-create__title">新建服务相册</text>
-        <text class="mch-create__sub">录入基础信息，后续过程由系统持续记录</text>
       </view>
       <view class="mch-create__close" bindtap="onClose">
         <image class="mch-create__close-ico" src="/assets/mch/close-gray.png" mode="aspectFit" />
@@ -42,10 +40,11 @@
               class="mch-create__input"
               placeholder-class="mch-create__ph"
               placeholder="输入或扫描 17 位车架号"
-              value="{{form.vin}}"
+              value="{{vinValue}}"
               maxlength="17"
               data-field="vin"
               bindinput="onInput"
+              bindblur="onVinBlur"
             />
           </view>
           <view class="mch-create__scan" bindtap="onScanVin">

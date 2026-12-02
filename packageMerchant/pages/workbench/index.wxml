@@ -69,15 +69,16 @@
         <view class="mch-bell" bindtap="onOpenMessage">消息</view>
       </view>
 
-      <view class="mch-hero">
-        <view class="mch-hero__copy">
-          <block wx:if="{{home.heroCount}}">
-            <view class="mch-hero__title">今天，有 <text class="mch-hero__em">{{home.heroCount}}</text> 台车</view>
-            <view class="mch-hero__title">等待继续服务</view>
-          </block>
-          <view wx:else class="mch-hero__title">今天没有车在服务</view>
-          <view class="mch-hero__desc">记录过程，沉淀信任，让每一次维修都成为门店的数字口碑。</view>
-          <view class="mch-hero__btn" bindtap="onCreateAlbum"><text class="mch-hero__btn-plus"></text>新建服务相册</view>
+      <view class="band wb-band">
+        <view class="band__row wb-band__row">
+          <view class="wb-band__main">
+            <block wx:if="{{home.heroCount}}">
+              <view class="wb-band__title">今天，有 <text class="wb-band__em">{{home.heroCount}}</text> 台车</view>
+              <view class="band__meta">等待继续服务</view>
+            </block>
+            <view wx:else class="wb-band__title">今天没有车在服务</view>
+          </view>
+          <view class="wb-band__cta" bindtap="onCreateAlbum">新建相册</view>
         </view>
       </view>
 
@@ -101,14 +102,6 @@
         </view>
       </view>
 
-      <view class="mch-proto-entry" bindtap="onRepairPrototype">
-        <view class="mch-proto-entry__main">
-          <text class="mch-proto-entry__title">维修主线</text>
-          <text class="mch-proto-entry__sub">项目视图 · 逐项授权 · 施工返工 · 交车报告</text>
-        </view>
-        <text class="mch-proto-entry__go">查看</text>
-      </view>
-
       <view class="mch-section-head">
         <view>
           <view class="mch-section-title">正在服务</view>
@@ -117,27 +110,23 @@
       </view>
 
       <block wx:if="{{home.featured}}">
-        <view class="mch-order" hover-class="mch-order--press" hover-stay-time="80" data-id="{{home.featured.albumId}}" bindtap="onHomeAlbumTap">
-          <view class="mch-order__top">
-            <view class="mch-order__avatar">
-              <image class="mch-mark__img" src="/assets/mch/car-blue.png" mode="aspectFit" />
-            </view>
-            <view class="mch-order__main">
-              <text class="mch-order__plate">{{home.featured.plate}}</text>
-              <text class="mch-order__model">{{home.featured.modelLine}}</text>
-            </view>
-            <text class="mch-pill mch-pill--{{home.featured.pillTone}}">{{home.featured.pill}}</text>
+        <view class="card wb-order" hover-class="wb-order--press" hover-stay-time="80" data-id="{{home.featured.albumId}}" bindtap="onHomeAlbumTap">
+          <view class="card__head">
+            <text class="card__title wb-order__plate">{{home.featured.plate}}</text>
+            <text class="tag tag--{{home.featured.pillTone === 'amber' ? 'orange' : home.featured.pillTone}}">{{home.featured.pill}}</text>
           </view>
-          <view class="mch-track"><view class="mch-track__bar" style="width: {{home.featured.progress}}%;" /></view>
-          <view class="mch-steps">
+          <view wx:if="{{home.featured.modelLine}}" class="card__sub">{{home.featured.modelLine}}</view>
+          <view class="wb-steps">
             <view
               wx:for="{{home.featured.steps}}"
-              wx:key="key"
-              class="mch-step {{item.state === 'done' ? 'is-done' : item.state === 'current' ? 'is-current' : ''}}"
+              wx:key="label"
+              class="wb-step {{item.state === 'done' ? 'is-done' : item.state === 'current' ? 'is-now' : ''}}"
             >
-              <view wx:if="{{item.state === 'done'}}" class="mch-step__check" />
-              <text wx:else class="mch-step__dot" />
-              <text>{{item.label}}</text>
+              <view class="wb-step__ico">
+                <text wx:if="{{item.state === 'done'}}">✓</text>
+                <text wx:else>{{index + 1}}</text>
+              </view>
+              <text class="wb-step__label">{{item.label}}</text>
             </view>
           </view>
         </view>
@@ -151,20 +140,17 @@
       <view
         wx:for="{{home.compact}}"
         wx:key="albumId"
-        class="mch-compact"
-        hover-class="mch-compact--press"
+        class="card wb-compact"
+        hover-class="wb-compact--press"
         hover-stay-time="80"
         data-id="{{item.albumId}}"
         bindtap="onHomeAlbumTap"
       >
-        <view class="mch-compact__mark">
-          <image class="mch-mark__img mch-mark__img--sm" src="/assets/mch/car-blue.png" mode="aspectFit" />
+        <view class="wb-compact__main">
+          <text class="wb-compact__plate">{{item.plate}}</text>
+          <text class="wb-compact__sub">{{item.subLine}}</text>
         </view>
-        <view class="mch-compact__main">
-          <text class="mch-compact__plate">{{item.plate}}</text>
-          <text class="mch-compact__sub">{{item.subLine}}</text>
-        </view>
-        <text class="mch-pill mch-pill--{{item.pillTone}}">{{item.pill}}</text>
+        <text class="tag tag--{{item.pillTone === 'amber' ? 'orange' : item.pillTone}}">{{item.pill}}</text>
       </view>
     </block>
 </view>
