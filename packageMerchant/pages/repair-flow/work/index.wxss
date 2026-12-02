@@ -1,46 +1,33 @@
-.work__item {
-  padding: var(--space-md) 0;
-  border-bottom: 1rpx solid var(--color-border-soft);
+.work-page {
+  padding-bottom: var(--space-md);
 }
 
-.work__item:last-child {
-  border-bottom: none;
+.work-page .repair-v4__screen {
+  margin-top: 0;
 }
 
-.work__ops {
-  display: flex;
-  gap: var(--space-lg);
-  padding-top: var(--space-xs);
+.work-page__action {
+  margin-top: var(--space-sm);
 }
 
-.work__addon-tag {
-  margin-left: var(--space-xs);
-  padding: 0 var(--space-xs);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-warning-light);
-  color: var(--color-warning);
-  font-size: var(--font-caption);
-  font-weight: var(--font-weight-medium);
+.work-page__item-actions {
+  margin-top: 12rpx;
 }
 
-.work__addon {
-  margin-top: var(--space-md);
-  padding-top: var(--space-md);
-  border-top: 1rpx solid var(--color-border-soft);
+.work-page__item-actions:empty {
+  display: none;
 }
 
-.repair-flow__belonging .repair-flow__field {
-  flex: 1;
-  min-width: 0;
+.work-page__evidence .photos {
+  margin-top: 12rpx;
 }
 
-.repair-flow__belonging .repair-flow__field-label {
-  margin-bottom: 0;
-  margin-top: var(--space-xs);
+.work-page__notice {
+  margin-top: var(--space-sm);
 }
 
-.repair-flow__action--ghost {
-  background-color: var(--color-bg-card);
-  color: var(--color-primary);
-  border: 1rpx solid var(--color-primary);
+.work-page__addon {
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1rpx solid var(--color-divider);
 }

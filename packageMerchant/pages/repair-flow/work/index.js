@@ -60,6 +60,7 @@ Page({
     plate: '',
     modelLine: '',
     works: [],
+    allWorksDone: false,
     evidenceCategories: REPAIR_WORK_EVIDENCE,
     partTypeOptions: REPAIR_QUOTE_PART_TYPE_OPTIONS,
     dispatch: { assignee: '', assigneeGroup: '', stall: '', plannedHours: '' },
@@ -143,6 +144,7 @@ Page({
         plate: (view.album && view.album.plate) || '',
         modelLine: (view.album && view.album.modelLine) || '',
         works,
+        allWorksDone: works.length > 0 && works.every((work) => work.status === 'done'),
         addonQuote: addonQuote
           ? {
               id: addonQuote.id,
@@ -194,6 +196,13 @@ Page({
 
   onRetry() {
     this.load()
+  },
+
+  onGoCompletion() {
+    if (!this.data.allWorksDone || (this.data.addonQuote && this.data.addonQuote.status === 'issued')) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/final/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
   },
 
   onDispatchInput(event) {

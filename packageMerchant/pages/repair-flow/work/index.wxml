@@ -1,4 +1,4 @@
-<view class="repair-flow">
+<view class="repair-flow repair-v4 work-page">
   <view wx:if="{{loading}}" class="card repair-flow__state">加载中…</view>
   <ui-empty
     wx:elif="{{error}}"
@@ -9,226 +9,216 @@
   />
 
   <block wx:else>
-    <view class="band">
-      <view class="band__row">
-        <text class="band__plate">{{plate || '未登记车牌'}}</text>
-        <text class="pill">派工 · 施工</text>
-      </view>
-      <view wx:if="{{modelLine}}" class="band__meta">{{modelLine}}</view>
-    </view>
-
-    <view wx:if="{{!works.length}}" class="card">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">施工项</text>
-        <text class="tag tag--history">暂无</text>
-      </view>
-      <view class="notice repair-flow__form-notice">报价确认后生成施工项</view>
-    </view>
-
-    <block wx:else>
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">派工</text>
-          <text class="tag tag--order">主修技师</text>
+    <view class="repair-v4__screen">
+      <view wx:if="{{!works.length}}" class="card">
+        <view class="card__head">
+          <text class="card__title">施工项</text>
+          <text class="tag tag--gray">暂无</text>
         </view>
-        <view class="repair-flow__field-grid">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">姓名</text>
-            <input class="repair-flow__input" value="{{dispatch.assignee}}" data-field="assignee" bindinput="onDispatchInput" placeholder="主修技师" maxlength="40" />
-          </view>
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">班组</text>
-            <input class="repair-flow__input" value="{{dispatch.assigneeGroup}}" data-field="assigneeGroup" bindinput="onDispatchInput" placeholder="如 机电 B 组" maxlength="40" />
-          </view>
-        </view>
-        <view class="repair-flow__field-grid">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">工位</text>
-            <input class="repair-flow__input" value="{{dispatch.stall}}" data-field="stall" bindinput="onDispatchInput" placeholder="如 B2" maxlength="20" />
-          </view>
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">预计工时</text>
-            <input class="repair-flow__input" type="digit" value="{{dispatch.plannedHours}}" data-field="plannedHours" bindinput="onDispatchInput" placeholder="如 3.1" />
-          </view>
-        </view>
-        <button class="repair-flow__action" bindtap="onSaveDispatch" disabled="{{savingDispatch}}">保存派工</button>
+        <view class="note">报价确认后生成施工项</view>
       </view>
 
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">施工项</text>
-          <text class="tag tag--history">{{works.length}} 项</text>
+      <block wx:else>
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">派工单</text>
+            <text class="tag {{dispatch.assignee ? 'tag--green' : 'tag--orange'}}">{{dispatch.assignee ? '已派工' : '待派工'}}</text>
+          </view>
+          <view class="docfield">
+            <text class="docfield__k">主修技师</text>
+            <input class="docfield__input" value="{{dispatch.assignee}}" data-field="assignee" bindinput="onDispatchInput" placeholder="姓名" maxlength="40" disabled="{{savingDispatch}}" />
+          </view>
+          <view class="docfield">
+            <text class="docfield__k">班组</text>
+            <input class="docfield__input" value="{{dispatch.assigneeGroup}}" data-field="assigneeGroup" bindinput="onDispatchInput" placeholder="如 机电 B 组" maxlength="40" disabled="{{savingDispatch}}" />
+          </view>
+          <view class="docfield">
+            <text class="docfield__k">工位</text>
+            <input class="docfield__input" value="{{dispatch.stall}}" data-field="stall" bindinput="onDispatchInput" placeholder="如 B2" maxlength="20" disabled="{{savingDispatch}}" />
+          </view>
+          <view class="docfield">
+            <text class="docfield__k">预计工时</text>
+            <input class="docfield__input" type="digit" value="{{dispatch.plannedHours}}" data-field="plannedHours" bindinput="onDispatchInput" placeholder="如 3.1" disabled="{{savingDispatch}}" />
+          </view>
+          <button class="btn btn--sm work-page__action" bindtap="onSaveDispatch" loading="{{savingDispatch}}" disabled="{{savingDispatch}}">保存派工</button>
         </view>
-        <view class="work__item" wx:for="{{works}}" wx:key="id">
-          <view class="repair-flow__belonging">
-            <view class="repair-flow__field">
-              <text class="repair-flow__field-value">{{item.name}}<text wx:if="{{item.quoteKind === 'addon'}}" class="work__addon-tag">增项</text></text>
-              <text class="repair-flow__field-label">{{item.statusLabel}}{{item.assignee ? ' · ' + item.assignee : ''}} · 留证 {{item.evidenceCount}} 张</text>
+
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">施工留证</text>
+            <text class="tag tag--gray">{{works.length}} 项 · 技师拍</text>
+          </view>
+          <view class="pl" wx:for="{{works}}" wx:key="id">
+            <view class="pl__top">
+              <text class="pl__n">{{item.name}}<text wx:if="{{item.quoteKind === 'addon'}}" class="pl__st st-range">增项</text></text>
+              <text class="tag {{item.statusTag}}">{{item.statusLabel}}</text>
             </view>
-            <text class="tag {{item.statusTag}}">{{item.statusLabel}}</text>
-          </view>
-          <view class="work__ops">
-            <button wx:if="{{item.canEdit}}" class="repair-flow__link-button" data-id="{{item.id}}" bindtap="onOpenEvidence">{{item.canFinish ? '留证 / 完工' : '开工 / 留证'}}</button>
-            <button wx:if="{{item.status === 'done'}}" class="repair-flow__link-button" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="onOpenRework">返修</button>
+            <view class="pl__d">{{item.assignee ? item.assignee + ' · ' : ''}}留证 {{item.evidenceCount}} 张</view>
+            <view class="btnrow work-page__item-actions">
+              <button wx:if="{{item.canEdit}}" class="btn btn--sm btn--ghost" data-id="{{item.id}}" bindtap="onOpenEvidence">{{item.canFinish ? '留证 / 完工' : '开工 / 留证'}}</button>
+              <button wx:if="{{item.status === 'done'}}" class="btn btn--sm btn--ghost" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="onOpenRework">返修</button>
+            </view>
           </view>
         </view>
-      </view>
 
-      <view wx:if="{{selectedId}}" class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">{{selectedName}}</text>
-          <button class="repair-flow__link-button" bindtap="onCloseEvidence">收起</button>
-        </view>
-
-        <view class="repair-flow__section" wx:for="{{evidenceCategories}}" wx:key="key" wx:for-item="category">
-          <view class="repair-flow__section-head">
-            <text class="repair-flow__section-title">{{category.label}}</text>
-            <text class="repair-flow__section-meta">{{selectedEvidence[category.key].length}} / 9</text>
+        <view wx:if="{{selectedId}}" class="card">
+          <view class="card__head">
+            <text class="card__title">{{selectedName}}</text>
+            <button class="repair-flow__link-button" bindtap="onCloseEvidence" disabled="{{savingEvidence || uploadingCategory}}">收起</button>
           </view>
-          <view class="repair-flow__photo-grid">
-            <view class="repair-flow__photo" wx:for="{{selectedEvidence[category.key]}}" wx:key="*this" wx:for-item="photo" wx:for-index="photoIndex">
-              <image
-                class="repair-flow__photo-image"
-                src="{{photo}}"
-                mode="aspectFill"
-                data-category="{{category.key}}"
-                data-index="{{photoIndex}}"
-                bindtap="onPreviewEvidence"
-              />
+          <view class="card__sub">{{selectedStatusLabel}}</view>
+
+          <view class="pl work-page__evidence" wx:for="{{evidenceCategories}}" wx:key="key" wx:for-item="category">
+            <view class="pl__top">
+              <text class="pl__n">{{category.label}}</text>
+              <text class="section-label">{{selectedEvidence[category.key].length}} / 9</text>
+            </view>
+            <view class="photos">
+              <view class="photo" wx:for="{{selectedEvidence[category.key]}}" wx:key="*this" wx:for-item="photo" wx:for-index="photoIndex">
+                <image
+                  class="photo__image"
+                  src="{{photo}}"
+                  mode="aspectFill"
+                  data-category="{{category.key}}"
+                  data-index="{{photoIndex}}"
+                  bindtap="onPreviewEvidence"
+                />
+                <button
+                  wx:if="{{!savingEvidence && !uploadingCategory}}"
+                  class="photo__remove"
+                  data-category="{{category.key}}"
+                  data-index="{{photoIndex}}"
+                  catchtap="onRemoveEvidence"
+                >×</button>
+              </view>
               <button
-                wx:if="{{!savingEvidence}}"
-                class="repair-flow__photo-remove"
+                wx:if="{{selectedEvidence[category.key].length < 9}}"
+                class="photo photo--add"
                 data-category="{{category.key}}"
-                data-index="{{photoIndex}}"
-                bindtap="onRemoveEvidence"
-              >×</button>
+                bindtap="onPickEvidence"
+                disabled="{{!!uploadingCategory || savingEvidence}}"
+              >{{uploadingCategory === category.key ? '上传中' : '+ ' + category.label}}</button>
             </view>
           </view>
-          <button
-            wx:if="{{selectedEvidence[category.key].length < 9}}"
-            class="repair-flow__photo-add"
-            data-category="{{category.key}}"
-            bindtap="onPickEvidence"
-            disabled="{{!!uploadingCategory || savingEvidence}}"
-          >{{uploadingCategory === category.key ? '上传中' : '+ ' + category.label}}</button>
-        </view>
 
-        <view class="repair-flow__section">
-          <view class="repair-flow__section-head">
-            <text class="repair-flow__section-title">扭矩记录</text>
-            <button wx:if="{{!savingEvidence}}" class="repair-flow__link-button" bindtap="onAddTorque">+ 扭矩</button>
+          <view class="pl">
+            <view class="pl__top">
+              <text class="pl__n">扭矩记录</text>
+              <button class="repair-flow__link-button" bindtap="onAddTorque" disabled="{{savingEvidence || uploadingCategory}}">+ 扭矩</button>
+            </view>
+            <view class="repair-flow__measured" wx:for="{{selectedTorque}}" wx:key="key" wx:for-item="row" wx:for-index="rowIndex">
+              <input
+                class="repair-flow__input repair-flow__input--sm"
+                value="{{row.label}}"
+                data-index="{{rowIndex}}"
+                data-field="label"
+                bindinput="onTorqueInput"
+                placeholder="部位"
+                maxlength="40"
+                disabled="{{savingEvidence || uploadingCategory}}"
+              />
+              <input
+                class="repair-flow__input repair-flow__input--sm"
+                value="{{row.value}}"
+                data-index="{{rowIndex}}"
+                data-field="value"
+                bindinput="onTorqueInput"
+                placeholder="如 65 N·m"
+                maxlength="40"
+                disabled="{{savingEvidence || uploadingCategory}}"
+              />
+              <button class="repair-flow__link-button" data-index="{{rowIndex}}" bindtap="onRemoveTorque" disabled="{{savingEvidence || uploadingCategory}}">删</button>
+            </view>
           </view>
-          <view class="repair-flow__measured" wx:for="{{selectedTorque}}" wx:key="key" wx:for-item="row" wx:for-index="rowIndex">
-            <input
-              class="repair-flow__input repair-flow__input--sm"
-              value="{{row.label}}"
-              data-index="{{rowIndex}}"
-              data-field="label"
-              bindinput="onTorqueInput"
-              placeholder="部位"
-              maxlength="40"
+
+          <view class="repair-v4__field">
+            <text class="section-label">施工说明</text>
+            <textarea
+              class="ta repair-v4__textarea--compact"
+              value="{{selectedNote}}"
+              bindinput="onEvidenceNote"
+              placeholder="如 旧件已交车主，装配扭矩已复检"
+              maxlength="500"
+              disabled="{{savingEvidence || uploadingCategory}}"
             />
-            <input
-              class="repair-flow__input repair-flow__input--sm"
-              value="{{row.value}}"
-              data-index="{{rowIndex}}"
-              data-field="value"
-              bindinput="onTorqueInput"
-              placeholder="如 65 N·m"
-              maxlength="40"
-            />
-            <button wx:if="{{!savingEvidence}}" class="repair-flow__link-button" data-index="{{rowIndex}}" bindtap="onRemoveTorque">删</button>
+          </view>
+          <view class="note note--info work-page__notice">六类留证齐全才能完工</view>
+          <view class="btnrow work-page__action">
+            <button class="btn btn--ghost" bindtap="onSaveEvidence" loading="{{savingEvidence}}" disabled="{{savingEvidence || !!uploadingCategory}}">保存留证</button>
+            <button wx:if="{{selectedCanFinish}}" class="btn" bindtap="onFinishWork" loading="{{finishing}}" disabled="{{finishing || savingEvidence || !!uploadingCategory}}">完工</button>
           </view>
         </view>
 
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">施工说明</text>
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">施工中发现 · 增项单</text>
+            <text wx:if="{{addonQuote}}" class="tag {{addonQuote.statusTag}}">{{addonQuote.statusLabel}}</text>
+            <text wx:else class="tag tag--gray">无增项</text>
+          </view>
+
+          <block wx:if="{{addonQuote}}">
+            <view class="pl" wx:for="{{addonQuote.lines}}" wx:key="id">
+              <view class="pl__top">
+                <text class="pl__n">{{item.name}}</text>
+                <text class="pl__amt">{{item.amountText}}</text>
+              </view>
+              <view class="pl__d">材料 {{item.partFeeText}} · 工时 {{item.laborFeeText}}{{item.partType ? ' · ' + item.partType : ''}}</view>
+            </view>
+            <view class="kv"><text class="kv__k">增项合计</text><text class="kv__v kv__v--primary">{{addonQuote.totalText}}</text></view>
+            <view wx:if="{{addonQuote.status === 'issued'}}" class="note note--warn work-page__notice">等待车主确认，确认后生成施工项</view>
+          </block>
+
+          <button wx:if="{{!addonOpen && (!addonQuote || addonQuote.status !== 'issued')}}" class="btn btn--sm work-page__action" bindtap="onToggleAddon">开增项单</button>
+
+          <view wx:if="{{addonOpen}}" class="work-page__addon">
+            <view class="docfield">
+              <text class="docfield__k">增项名称</text>
+              <input class="docfield__input" value="{{addon.name}}" data-field="name" bindinput="onAddonInput" placeholder="如 更换右前轮轴承" maxlength="60" disabled="{{addonSubmitting}}" />
+            </view>
+            <view class="docfield">
+              <text class="docfield__k">材料费</text>
+              <input class="docfield__input" type="digit" value="{{addon.partFee}}" data-field="partFee" bindinput="onAddonInput" placeholder="¥" disabled="{{addonSubmitting}}" />
+            </view>
+            <view class="docfield">
+              <text class="docfield__k">工时费</text>
+              <input class="docfield__input" type="digit" value="{{addon.laborFee}}" data-field="laborFee" bindinput="onAddonInput" placeholder="¥" disabled="{{addonSubmitting}}" />
+            </view>
+            <view class="docfield">
+              <text class="docfield__k">配件属性</text>
+              <picker range="{{partTypeOptions}}" value="{{addonPartTypeIndex}}" bindchange="onAddonPartType" disabled="{{addonSubmitting}}">
+                <view class="docfield__v">{{addon.partType}}</view>
+              </picker>
+            </view>
+            <view class="repair-v4__field">
+              <text class="section-label">说明</text>
+              <textarea class="ta repair-v4__textarea--compact" value="{{addon.note}}" data-field="note" bindinput="onAddonInput" maxlength="300" disabled="{{addonSubmitting}}" />
+            </view>
+            <view class="btnrow work-page__action">
+              <button class="btn btn--ghost" bindtap="onToggleAddon" disabled="{{addonSubmitting}}">取消</button>
+              <button class="btn" bindtap="onSubmitAddon" loading="{{addonSubmitting}}" disabled="{{addonSubmitting}}">推送车主确认</button>
+            </view>
+          </view>
+        </view>
+
+        <view wx:if="{{reworkOpen}}" class="card">
+          <view class="card__head">
+            <text class="card__title">返修 · {{reworkWorkName}}</text>
+            <button class="repair-flow__link-button" bindtap="onCloseRework" disabled="{{reworkSubmitting}}">收起</button>
+          </view>
           <textarea
-            class="repair-flow__textarea"
-            value="{{selectedNote}}"
-            bindinput="onEvidenceNote"
-            placeholder="如 旧件已交车主，装配扭矩已复检"
-            maxlength="500"
-          />
-        </view>
-
-        <view class="notice repair-flow__form-notice">六类留证齐全才能完工</view>
-        <button class="repair-flow__action" bindtap="onSaveEvidence" disabled="{{savingEvidence || !!uploadingCategory}}">保存留证</button>
-        <button wx:if="{{selectedCanFinish}}" class="repair-flow__action" bindtap="onFinishWork" disabled="{{finishing || savingEvidence || !!uploadingCategory}}">完工</button>
-      </view>
-
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">施工新发现</text>
-          <text wx:if="{{addonQuote}}" class="tag {{addonQuote.statusTag}}">{{addonQuote.statusLabel}}</text>
-          <text wx:else class="tag tag--history">无增项</text>
-        </view>
-
-        <block wx:if="{{addonQuote}}">
-          <view class="repair-flow__belonging" wx:for="{{addonQuote.lines}}" wx:key="id">
-            <view class="repair-flow__field">
-              <text class="repair-flow__field-value">{{item.name}}</text>
-              <text class="repair-flow__field-label">材料 {{item.partFeeText}} · 工时 {{item.laborFeeText}}{{item.partType ? ' · ' + item.partType : ''}}</text>
-            </view>
-            <text class="repair-flow__field-value">{{item.amountText}}</text>
-          </view>
-          <view class="repair-flow__belonging">
-            <text class="repair-flow__belonging-label">增项合计</text>
-            <text class="repair-flow__field-value">{{addonQuote.totalText}}</text>
-          </view>
-          <view wx:if="{{addonQuote.status === 'issued'}}" class="notice notice--warning repair-flow__form-notice">等待车主确认，确认后生成施工项</view>
-        </block>
-
-        <button wx:if="{{!addonOpen && (!addonQuote || addonQuote.status !== 'issued')}}" class="repair-flow__action" bindtap="onToggleAddon">开增项单</button>
-
-        <view wx:if="{{addonOpen}}" class="work__addon">
-          <view class="repair-flow__field repair-flow__field--stack">
-            <text class="repair-flow__field-label">增项名称</text>
-            <input class="repair-flow__input" value="{{addon.name}}" data-field="name" bindinput="onAddonInput" placeholder="如 更换右前轮轴承" maxlength="60" />
-          </view>
-          <view class="repair-flow__field-grid">
-            <view class="repair-flow__field">
-              <text class="repair-flow__field-label">材料费</text>
-              <input class="repair-flow__input" type="digit" value="{{addon.partFee}}" data-field="partFee" bindinput="onAddonInput" placeholder="¥" />
-            </view>
-            <view class="repair-flow__field">
-              <text class="repair-flow__field-label">工时费</text>
-              <input class="repair-flow__input" type="digit" value="{{addon.laborFee}}" data-field="laborFee" bindinput="onAddonInput" placeholder="¥" />
-            </view>
-          </view>
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">配件属性</text>
-            <picker range="{{partTypeOptions}}" value="{{addonPartTypeIndex}}" bindchange="onAddonPartType">
-              <view class="repair-flow__input">{{addon.partType}}</view>
-            </picker>
-          </view>
-          <view class="repair-flow__field repair-flow__field--stack">
-            <text class="repair-flow__field-label">说明</text>
-            <textarea class="repair-flow__textarea" value="{{addon.note}}" data-field="note" bindinput="onAddonInput" maxlength="300" />
-          </view>
-          <button class="repair-flow__action" bindtap="onSubmitAddon" disabled="{{addonSubmitting}}">推送车主确认</button>
-          <button class="repair-flow__action repair-flow__action--ghost" bindtap="onToggleAddon" disabled="{{addonSubmitting}}">取消</button>
-        </view>
-      </view>
-
-      <view wx:if="{{reworkOpen}}" class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">返修 · {{reworkWorkName}}</text>
-          <button class="repair-flow__link-button" bindtap="onCloseRework">收起</button>
-        </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">返修原因</text>
-          <textarea
-            class="repair-flow__textarea"
+            class="ta"
             value="{{reworkReason}}"
             bindinput="onReworkReason"
             placeholder="如 异响未消除"
             maxlength="300"
+            disabled="{{reworkSubmitting}}"
           />
+          <view class="note note--info work-page__notice">沿用原报价，不另收费</view>
+          <button class="btn work-page__action" bindtap="onSubmitRework" loading="{{reworkSubmitting}}" disabled="{{reworkSubmitting}}">登记返修</button>
         </view>
-        <view class="notice repair-flow__form-notice">沿用原报价，不另收费</view>
-        <button class="repair-flow__action" bindtap="onSubmitRework" disabled="{{reworkSubmitting}}">登记返修</button>
-      </view>
-    </block>
+
+        <button class="btn" bindtap="onGoCompletion" disabled="{{!allWorksDone || (addonQuote && addonQuote.status === 'issued')}}">施工完成 · 转检验</button>
+      </block>
+    </view>
   </block>
 </view>

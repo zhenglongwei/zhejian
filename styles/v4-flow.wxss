@@ -641,3 +641,67 @@
   margin: var(--space-sm) 0;
   background-color: var(--color-divider);
 }
+
+/* S4 施工留证 */
+.photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12rpx;
+}
+
+.photo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 180rpx;
+  overflow: hidden;
+  border: 1rpx solid var(--color-border-dashed);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-muted);
+  color: var(--color-mch-meta);
+  font-size: var(--font-mch-nano);
+  line-height: 30rpx;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.photo__image {
+  width: 100%;
+  height: 100%;
+}
+
+.photo__remove {
+  position: absolute;
+  top: 6rpx;
+  right: 6rpx;
+  width: 40rpx;
+  height: 40rpx;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-full);
+  background-color: var(--color-overlay);
+  color: var(--color-text-inverse);
+  font-size: var(--font-caption);
+  line-height: 38rpx;
+}
+
+.photo__remove::after,
+.photo--add::after {
+  border: none;
+}
+
+.photo--add {
+  margin: 0;
+  padding: var(--space-xs);
+  border-style: dashed;
+  border-color: var(--color-primary-border);
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+.photo--add[disabled] {
+  background-color: var(--color-bg-disabled);
+  color: var(--color-text-disabled);
+  opacity: 1;
+}

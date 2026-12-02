@@ -433,29 +433,24 @@
       <view class="evi">取证：复原照片 · 扭矩记录 · 路试记录 · 风险告知书签字 · 诊断费收款</view>
     </view>
 
-    <view class="card repair-flow__form" hidden="{{activeKey !== 'work'}}">
-      <view class="card__head">
-        <text class="card__title">派工 · 施工</text>
-        <text class="tag {{workSummary.done === workSummary.total && workSummary.total ? 'tag--green' : 'tag--blue'}}">{{workSummary.label}}</text>
+    <view wx:if="{{activeKey === 'work'}}" class="repair-v4__screen">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">派工 · 施工</text>
+          <text class="tag {{workSummary.done === workSummary.total && workSummary.total ? 'tag--green' : 'tag--blue'}}">{{workSummary.label}}</text>
+        </view>
+        <block wx:if="{{workSummary.total}}">
+          <view class="kv"><text class="kv__k">主修技师</text><text class="kv__v">{{workSummary.assignee || '未派工'}}</text></view>
+          <view class="kv"><text class="kv__k">施工进度</text><text class="kv__v">{{workSummary.done}} / {{workSummary.total}} 项</text></view>
+          <view class="kv"><text class="kv__k">施工留证</text><text class="kv__v">{{workSummary.evidenceCount}} 张</text></view>
+          <view wx:if="{{workSummary.addonPending}}" class="note note--warn">增项 {{workSummary.addonTotalText}} 待车主确认。</view>
+        </block>
+        <view wx:else class="note">报价确认后生成施工项</view>
       </view>
-      <block wx:if="{{workSummary.total}}">
-        <view class="row">
-          <text class="row__name">主修技师<span class="row__sub">{{workSummary.assignee || '未派工'}}</span></text>
-          <text class="tag {{workSummary.assignee ? 'tag--green' : 'tag--gray'}}">{{workSummary.assignee ? '已派工' : '待派工'}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">施工进度<span class="row__sub">{{workSummary.done}} / {{workSummary.total}} 项已完工</span></text>
-          <text class="tag {{workSummary.done === workSummary.total ? 'tag--green' : 'tag--blue'}}">{{workSummary.done === workSummary.total ? '已完工' : '施工中'}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">施工留证<span class="row__sub">每项 6 张：拆卸前 / 旧件 / 新件 / 装配中 / 扭矩 / 完工</span></text>
-          <text class="tag tag--gray">{{workSummary.evidenceCount}} 张</text>
-        </view>
-        <view wx:if="{{workSummary.addonPending}}" class="note note--warn">增项 {{workSummary.addonTotalText}} 待车主确认。</view>
-      </block>
-      <view wx:else class="notice repair-flow__form-notice">报价确认后生成施工项</view>
-      <button class="repair-flow__action" bindtap="onGoWork" disabled="{{!workSummary.total}}">{{workSummary.total ? '进入施工' : '暂无施工项'}}</button>
-      <view class="evi">取证：留证照片 · 扭矩记录 · 增项单确认记录</view>
+      <view class="repair-v4__actions">
+        <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
+        <button class="btn" bindtap="onGoWork" disabled="{{!workSummary.total}}">{{workSummary.total ? '进入施工' : '暂无施工项'}}</button>
+      </view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'completion'}}">
@@ -528,7 +523,7 @@
 
 
     <fixed-bottom-bar
-      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && (bottomLeftActions.length || bottomRightActions.length)}}"
+      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && (bottomLeftActions.length || bottomRightActions.length)}}"
       leftActions="{{bottomLeftActions}}"
       rightActions="{{bottomRightActions}}"
       bind:leftaction="onLeftAction"
