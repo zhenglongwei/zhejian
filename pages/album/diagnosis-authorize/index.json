@@ -2,7 +2,6 @@
   "navigationBarTitleText": "诊断授权",
   "usingComponents": {
     "ui-empty": "/components/empty/index",
-    "ui-skeleton": "/components/skeleton/index",
-    "ui-fixed-bottom-bar": "/components/fixed-bottom-bar/index"
+    "ui-skeleton": "/components/skeleton/index"
   }
 }

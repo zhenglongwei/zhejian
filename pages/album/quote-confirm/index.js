@@ -52,6 +52,12 @@ Page({
       const quote = detail.quote || {}
       const lines = (quote.lines || []).map((line) => ({
         ...line,
+        detailText: [
+          line.partType,
+          line.partBrand,
+          Number(line.partFee) ? `材料 ${line.partFeeText}` : '',
+          Number(line.laborFee) ? `工时 ${line.laborFeeText}` : '',
+        ].filter(Boolean).join(' · '),
         selected: detail.status === 'issued' ? true : line.decision !== 'reject',
       }))
       const issues = (detail.issues || []).map((issue) => ({
@@ -127,7 +133,8 @@ Page({
 
   async onConfirm() {
     if (this.data.submitting) return
-    if (!this.data.lines.some((line) => line.selected)) {
+    const quote = (this.data.detail && this.data.detail.quote) || {}
+    if (quote.kind !== 'addon' && !this.data.lines.some((line) => line.selected)) {
       wx.showToast({ title: '请至少保留一项施工', icon: 'none' })
       return
     }

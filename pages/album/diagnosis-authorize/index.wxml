@@ -1,4 +1,4 @@
-<view class="diagnosis-authorize">
+<view class="repair-flow repair-v4 diagnosis-authorize">
   <view wx:if="{{status === 'loading'}}" class="diagnosis-authorize__state">
     <ui-skeleton theme="album" variant="album-card" wx:for="{{[1]}}" wx:key="*this" />
   </view>
@@ -18,54 +18,44 @@
   </view>
 
   <block wx:else>
-    <view class="card diagnosis-authorize__head">
-      <text class="diagnosis-authorize__plate">{{detail.plate || '车辆'}}</text>
-      <text wx:if="{{detail.vehicleName}}" class="diagnosis-authorize__vehicle">{{detail.vehicleName}}</text>
-      <text wx:if="{{detail.storeName}}" class="diagnosis-authorize__store">{{detail.storeName}}</text>
+    <view class="band">
+      <view class="band__row">
+        <view>
+          <view class="band__plate">{{detail.plate || '车辆'}}</view>
+          <view class="band__meta">{{detail.vehicleName}}{{detail.storeName ? ' · ' + detail.storeName : ''}}</view>
+        </view>
+        <text class="pill">{{status === 'pending' ? '待确认' : status === 'authorized' ? '已授权' : status === 'declined' ? '暂不拆检' : '已撤回'}}</text>
+      </view>
     </view>
 
-    <view class="card diagnosis-authorize__body">
-      <view class="diagnosis-authorize__fee">
-        <text class="diagnosis-authorize__fee-label">检测诊断费</text>
-        <text class="diagnosis-authorize__fee-value">{{detail.feeAmountText}}</text>
+    <view class="card">
+      <view class="card__head">
+        <text class="card__title">诊断授权</text>
+        <text class="tag {{status === 'authorized' ? 'tag--green' : status === 'pending' ? 'tag--orange' : 'tag--gray'}}">{{detail.triggerLabel}}</text>
       </view>
-      <view class="diagnosis-authorize__row">
-        <text class="diagnosis-authorize__row-label">触发场景</text>
-        <text class="diagnosis-authorize__row-value">{{detail.triggerLabel}}</text>
+      <view class="kv"><text class="kv__k">检测诊断费</text><text class="kv__v kv__v--primary">{{detail.feeAmountText}}</text></view>
+      <view class="docfield diagnosis-authorize__field">
+        <text class="docfield__k">拆检范围</text>
+        <text class="docfield__v">{{detail.scope}}</text>
       </view>
-      <view class="diagnosis-authorize__row">
-        <text class="diagnosis-authorize__row-label">拆检范围</text>
-        <text class="diagnosis-authorize__row-value">{{detail.scope}}</text>
+      <view wx:if="{{detail.riskNote}}" class="docfield diagnosis-authorize__field">
+        <text class="docfield__k">风险告知</text>
+        <text class="docfield__v">{{detail.riskNote}}</text>
       </view>
-      <view wx:if="{{detail.riskNote}}" class="diagnosis-authorize__row">
-        <text class="diagnosis-authorize__row-label">风险告知</text>
-        <text class="diagnosis-authorize__row-value">{{detail.riskNote}}</text>
+      <view wx:if="{{detail.estimateMinutes}}" class="docfield">
+        <text class="docfield__k">预计用时</text>
+        <text class="docfield__v">{{detail.estimateMinutes}} 分钟</text>
       </view>
-      <view wx:if="{{detail.estimateMinutes}}" class="diagnosis-authorize__row">
-        <text class="diagnosis-authorize__row-label">预计用时</text>
-        <text class="diagnosis-authorize__row-value">{{detail.estimateMinutes}} 分钟</text>
-      </view>
-      <view class="diagnosis-authorize__copy">{{detail.confirmCopy}}</view>
+      <view class="note diagnosis-authorize__copy">{{detail.confirmCopy}}</view>
     </view>
 
-    <view wx:if="{{status === 'authorized'}}" class="card diagnosis-authorize__result diagnosis-authorize__result--success">
-      <text class="diagnosis-authorize__result-title">已授权拆检</text>
-      <text class="diagnosis-authorize__result-meta">{{detail.authorizedAt}}</text>
-    </view>
-    <view wx:elif="{{status === 'declined'}}" class="card diagnosis-authorize__result">
-      <text class="diagnosis-authorize__result-title">已回复暂不拆检</text>
-      <text wx:if="{{detail.declineReason}}" class="diagnosis-authorize__result-meta">{{detail.declineReason}}</text>
-    </view>
-    <view wx:elif="{{status === 'cancelled'}}" class="card diagnosis-authorize__result">
-      <text class="diagnosis-authorize__result-title">门店已撤回本次授权</text>
+    <view wx:if="{{status === 'authorized'}}" class="note note--ok">已授权拆检 · {{detail.authorizedAt}}</view>
+    <view wx:elif="{{status === 'declined'}}" class="note">已回复暂不拆检{{detail.declineReason ? ' · ' + detail.declineReason : ''}}</view>
+    <view wx:elif="{{status === 'cancelled'}}" class="note">门店已撤回本次授权</view>
+
+    <view wx:if="{{status === 'pending'}}" class="repair-v4__actions diagnosis-authorize__actions">
+      <button class="btn" bindtap="onAgree" loading="{{submitting}}" disabled="{{submitting}}">同意拆检</button>
+      <button class="btn btn--ghost" bindtap="onDecline" disabled="{{submitting}}">暂不拆检</button>
     </view>
   </block>
-
-  <ui-fixed-bottom-bar
-    wx:if="{{status === 'pending'}}"
-    leftActions="{{[{ key: 'decline', text: '暂不拆检', type: 'ghost' }]}}"
-    rightActions="{{[{ key: 'agree', text: '同意拆检', disabled: submitting, loading: submitting }]}}"
-    bind:leftaction="onDecline"
-    bind:rightaction="onAgree"
-  />
 </view>

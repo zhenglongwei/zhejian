@@ -3,7 +3,5 @@
   "navigationBarBackgroundColor": "#ffffff",
   "backgroundColor": "#eef2f8",
   "backgroundTextStyle": "dark",
-  "usingComponents": {
-    "fixed-bottom-bar": "/components/fixed-bottom-bar/index"
-  }
+  "usingComponents": {}
 }

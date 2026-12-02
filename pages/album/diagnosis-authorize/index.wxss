@@ -1,112 +1,24 @@
 .diagnosis-authorize {
-  min-height: 100vh;
-  padding: var(--space-md) var(--page-padding-x) var(--space-xl);
-  box-sizing: border-box;
-  background-color: var(--color-bg-page);
+  padding-bottom: var(--space-xl);
 }
 
 .diagnosis-authorize__state {
   padding-top: var(--space-xl);
 }
 
-.diagnosis-authorize__head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
+.diagnosis-authorize__field {
+  align-items: flex-start;
 }
 
-.diagnosis-authorize__plate {
-  color: var(--color-text-primary);
-  font-size: var(--font-h2);
-  line-height: var(--font-h2-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.diagnosis-authorize__vehicle,
-.diagnosis-authorize__store {
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.diagnosis-authorize__body {
-  margin-top: var(--space-md);
-}
-
-.diagnosis-authorize__fee {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-bottom: var(--space-md);
-  border-bottom: 1rpx solid var(--color-divider);
-}
-
-.diagnosis-authorize__fee-label {
-  color: var(--color-text-secondary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-}
-
-.diagnosis-authorize__fee-value {
-  color: var(--color-text-primary);
-  font-size: var(--font-price);
-  line-height: var(--font-price-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.diagnosis-authorize__row {
-  display: flex;
-  gap: var(--space-md);
-  margin-top: var(--space-md);
-}
-
-.diagnosis-authorize__row-label {
-  flex: none;
-  width: 144rpx;
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-body-lh);
-}
-
-.diagnosis-authorize__row-value {
+.diagnosis-authorize__field .docfield__v {
   flex: 1;
   min-width: 0;
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
+  font-weight: var(--font-weight-regular);
+  text-align: right;
   word-break: break-all;
 }
 
-.diagnosis-authorize__copy {
-  margin-top: var(--space-lg);
-  padding: var(--space-md);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.diagnosis-authorize__result {
+.diagnosis-authorize__copy,
+.diagnosis-authorize__actions {
   margin-top: var(--space-md);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.diagnosis-authorize__result-title {
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.diagnosis-authorize__result--success .diagnosis-authorize__result-title {
-  color: var(--color-success-deep);
-}
-
-.diagnosis-authorize__result-meta {
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
 }

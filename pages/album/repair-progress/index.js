@@ -16,6 +16,9 @@ Page({
     settlement: null,
     delivery: null,
     canSign: false,
+    stageLabel: '服务中',
+    hasSettlement: false,
+    showDeliveryReport: false,
     signatureDirty: false,
     signing: false,
   },
@@ -57,6 +60,36 @@ Page({
         !delivery.ownerSignedAt &&
         !!(restoreBranch || (info.certificate && paid)) &&
         ready
+      const certificate = info.certificate
+        ? {
+            ...info.certificate,
+            items: (info.certificate.items || []).map((item) => ({
+              ...item,
+              resultText: item.result === 'pass' ? '合格' : '不合格',
+            })),
+          }
+        : null
+      const settlement = info.settlement || null
+      const hasSettlement = !!settlement && !restoreBranch && !!(
+        paid ||
+        (settlement.amounts && settlement.amounts.totalText) ||
+        (settlement.completedLines || []).length ||
+        (settlement.unperformed || []).length
+      )
+      const stageLabel = delivery.delivered
+        ? '已交车'
+        : delivery.ownerSignedAt
+          ? '已签字'
+          : canSign
+            ? '待验收'
+            : certificate
+              ? '已完工'
+              : info.quotePending
+                ? '待确认报价'
+                : (info.work && info.work.total)
+                  ? '施工中'
+                  : '服务中'
+      if (!canSign) this.signaturePad = null
       this.setData({
         loading: false,
         info,
@@ -64,15 +97,19 @@ Page({
           ...step,
           state: step.done ? 'done' : 'pending',
         })),
-        certificate: info.certificate || null,
-        settlement: info.settlement || null,
+        certificate,
+        settlement,
         delivery: {
           ...delivery,
           ownerSignature: imageUrl(delivery.ownerSignature),
         },
         canSign,
+        stageLabel,
+        hasSettlement,
+        showDeliveryReport: canSign || !!delivery.ownerSignedAt || !!delivery.delivered,
+      }, () => {
+        if (canSign) this.setupSignature()
       })
-      if (canSign) this.setupSignature()
     } catch (error) {
       this.setData({ loading: false, error: (error && error.message) || '加载失败' })
     } finally {
@@ -135,6 +172,7 @@ Page({
   },
 
   onSignatureStart(event) {
+    if (this.data.signing || !this.data.canSign) return
     const pad = this.signaturePad
     const touch = event.touches && event.touches[0]
     if (!pad || !touch) return
@@ -144,6 +182,7 @@ Page({
   },
 
   onSignatureMove(event) {
+    if (this.data.signing || !this.data.canSign) return
     const pad = this.signaturePad
     const touch = event.touches && event.touches[0]
     if (!pad || !pad.drawing || !touch) return
@@ -159,6 +198,7 @@ Page({
   },
 
   onClearSignature() {
+    if (this.data.signing || !this.data.canSign) return
     this.resetSignature()
     this.setData({ signatureDirty: false })
   },
