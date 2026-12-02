@@ -530,3 +530,114 @@
   flex-direction: column;
   gap: var(--space-sm);
 }
+
+/* S3 报价单 */
+.pl {
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid var(--color-divider);
+}
+
+.pl:last-child {
+  border-bottom: none;
+}
+
+.pl__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.pl__n {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+  font-weight: var(--font-weight-semibold);
+}
+
+.pl__amt {
+  flex: none;
+  color: var(--color-text-primary);
+  font-size: var(--font-sub);
+  line-height: var(--font-sub-lh);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  text-align: right;
+}
+
+.pl__d {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+  font-size: var(--font-mch-nano);
+  line-height: 32rpx;
+}
+
+.pl__st {
+  display: inline-flex;
+  margin-left: 10rpx;
+  padding: 2rpx 10rpx;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-mch-nano);
+  line-height: 26rpx;
+  font-weight: var(--font-weight-regular);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.st-fixed {
+  background-color: var(--color-success-light);
+  color: var(--color-success-deep);
+}
+
+.st-range {
+  background-color: var(--color-warning-light);
+  color: var(--color-warning-deep);
+}
+
+.st-tbd {
+  background-color: var(--tag-history-bg);
+  color: var(--tag-history-fg);
+}
+
+.kv {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 12rpx 0;
+  border-bottom: 1rpx dashed var(--color-divider);
+  font-size: var(--font-caption);
+  line-height: var(--font-caption-lh);
+}
+
+.kv:last-child {
+  border-bottom: none;
+}
+
+.kv__k {
+  color: var(--tag-history-fg);
+}
+
+.kv__v {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+  text-align: right;
+}
+
+.kv__v--green {
+  color: var(--color-success-deep);
+}
+
+.kv__v--primary {
+  color: var(--color-primary);
+  font-size: var(--font-h3);
+  line-height: var(--font-h3-lh);
+}
+
+.repair-v4__divider {
+  height: 1rpx;
+  margin: var(--space-sm) 0;
+  background-color: var(--color-divider);
+}

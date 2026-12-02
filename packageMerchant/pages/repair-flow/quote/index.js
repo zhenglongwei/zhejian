@@ -180,14 +180,19 @@ Page({
       entrustConfirmed: !!quote.entrustConfirmed,
       confirmedAt: quote.confirmedAt || '',
       lineCount: (quote.lines || []).length,
-      lines: (quote.lines || []).map((line) => ({
-        id: line.id,
-        name: line.name,
-        amountText: line.amountText || money(line.amount),
-        partType: line.partType || '',
-        partBrand: line.partBrand || '',
-        decisionLabel: line.decisionLabel || '',
-      })),
+      lines: (quote.lines || []).map((line) => {
+        const details = []
+        if (Number(line.partFee) > 0) details.push(`材料 ${money(line.partFee)}`)
+        if (Number(line.laborFee) > 0) details.push(`工时 ${money(line.laborFee)}`)
+        if (line.partType) details.push([line.partType, line.partBrand].filter(Boolean).join(' · '))
+        if (line.decisionLabel) details.push(line.decisionLabel)
+        return {
+          id: line.id,
+          name: line.name,
+          amountText: line.amountText || money(line.amount),
+          detailText: details.join(' · '),
+        }
+      }),
     }
   },
 
@@ -328,9 +333,13 @@ Page({
     })
   },
 
+  onBack() {
+    wx.navigateBack()
+  },
+
   onLeftAction(event) {
     const key = event.detail.key
-    if (key === 'back') wx.navigateBack()
+    if (key === 'back') this.onBack()
     if (key === 'cancel') this.onCancelDraft()
   },
 

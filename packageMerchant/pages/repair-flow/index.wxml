@@ -371,28 +371,23 @@
       <view class="evi">取证：检测项结论 · 实测值 · 故障件照片</view>
     </view>
 
-    <view class="card repair-flow__form" hidden="{{activeKey !== 'quote'}}">
-      <view class="card__head">
-        <text class="card__title">{{quoteSummary ? quoteSummary.code : '报价单'}}</text>
-        <text class="tag {{quoteSummary && quoteSummary.status === 'confirmed' ? 'tag--green' : quoteSummary && quoteSummary.status === 'issued' ? 'tag--blue' : 'tag--orange'}}">{{quoteSummary ? quoteSummary.displayLabel : '待报价'}}</text>
+    <view wx:if="{{activeKey === 'quote'}}" class="repair-v4__screen">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">报价单{{quoteSummary ? ' ' + quoteSummary.code : ''}}</text>
+          <text class="tag {{quoteSummary && quoteSummary.status === 'confirmed' ? 'tag--green' : quoteSummary && quoteSummary.status === 'issued' ? 'tag--blue' : 'tag--orange'}}">{{quoteSummary ? quoteSummary.displayLabel : '待报价'}}</text>
+        </view>
+        <block wx:if="{{quoteSummary}}">
+          <view class="kv"><text class="kv__k">报价项目</text><text class="kv__v">{{quoteSummary.lineCount}} 项</text></view>
+          <view class="kv"><text class="kv__k">维修委托书</text><text class="tag {{quoteSummary.entrustConfirmed ? 'tag--green' : 'tag--gray'}}">{{quoteSummary.entrustConfirmed ? '已勾选' : '未勾选'}}</text></view>
+          <view class="kv"><text class="kv__k">整单金额</text><text class="kv__v kv__v--primary">{{quoteSummary.totalText}}</text></view>
+        </block>
+        <view wx:else class="note">确认后生成施工项与结算依据。</view>
       </view>
-      <block wx:if="{{quoteSummary}}">
-        <view class="row">
-          <text class="row__name">报价项目<span class="row__sub">{{quoteSummary.lineCount}} 项 · 含维修委托书</span></text>
-          <text class="money">{{quoteSummary.totalText}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">维修委托书<span class="row__sub">车主确认报价时一并勾选</span></text>
-          <text class="tag {{quoteSummary.entrustConfirmed ? 'tag--green' : 'tag--gray'}}">{{quoteSummary.entrustConfirmed ? '已勾选' : '未勾选'}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">整单金额</text>
-          <text class="money money--primary">{{quoteSummary.totalText}}</text>
-        </view>
-      </block>
-      <view wx:else class="note">确认后生成施工项与结算依据。</view>
-      <button class="repair-flow__action" bindtap="onGoQuote">{{quoteSummary ? '查看 / 重新报价' : '新建报价'}}</button>
-      <view class="evi">取证：报价单版本号 · 配件属性标注 · 车主确认记录 + 维修委托书</view>
+      <view class="repair-v4__actions">
+        <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
+        <button class="btn" bindtap="onGoQuote">{{quoteSummary ? '查看 / 重新报价' : '新建报价'}}</button>
+      </view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'feasibility'}}">
@@ -533,7 +528,7 @@
 
 
     <fixed-bottom-bar
-      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && (bottomLeftActions.length || bottomRightActions.length)}}"
+      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && (bottomLeftActions.length || bottomRightActions.length)}}"
       leftActions="{{bottomLeftActions}}"
       rightActions="{{bottomRightActions}}"
       bind:leftaction="onLeftAction"
