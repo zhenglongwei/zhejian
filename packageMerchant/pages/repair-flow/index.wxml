@@ -453,27 +453,21 @@
       </view>
     </view>
 
-    <view class="card repair-flow__form" hidden="{{activeKey !== 'completion'}}">
-      <view class="card__head">
-        <text class="card__title">竣工检验</text>
-        <text class="tag {{inspectionSummary.certificateNo ? 'tag--law' : inspectionSummary.allPass ? 'tag--blue' : 'tag--orange'}}">{{inspectionSummary.label}}</text>
+    <view wx:if="{{activeKey === 'completion'}}" class="repair-v4__screen">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">竣工检验</text>
+          <text class="tag {{inspectionSummary.certificateNo ? 'tag--green' : inspectionSummary.allPass ? 'tag--blue' : 'tag--orange'}}">{{inspectionSummary.label}}</text>
+        </view>
+        <view wx:if="{{inspectionSummary.itemsCount}}" class="kv"><text class="kv__k">检验结果</text><text class="kv__v">{{inspectionSummary.passCount}} / {{inspectionSummary.itemsCount}} 项合格</text></view>
+        <view wx:if="{{inspectionSummary.roadText}}" class="kv"><text class="kv__k">路试</text><text class="kv__v">{{inspectionSummary.roadText}}</text></view>
+        <view wx:if="{{inspectionSummary.certificateNo}}" class="docfield"><text class="docfield__k">竣工出厂合格证</text><text class="docfield__v">{{inspectionSummary.certificateNo}} · {{inspectionSummary.issuedBy}}</text></view>
+        <view wx:if="{{!inspectionSummary.worksDone}}" class="note note--warn">全部施工项完工后才能检验</view>
       </view>
-      <view wx:if="{{inspectionSummary.itemsCount}}" class="row">
-        <text class="row__name">检验结果<span class="row__sub">{{inspectionSummary.passCount}} / {{inspectionSummary.itemsCount}} 项合格</span></text>
-        <text class="tag {{inspectionSummary.allPass ? 'tag--green' : 'tag--red'}}">{{inspectionSummary.allPass ? '全部合格' : '有待整改'}}</text>
+      <view class="repair-v4__actions">
+        <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
+        <button class="btn" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.certificateNo ? '查看合格证' : '进入竣工检验'}}</button>
       </view>
-      <view wx:if="{{inspectionSummary.roadText}}" class="row">
-        <text class="row__name">路试<span class="row__sub">{{inspectionSummary.roadText}}</span></text>
-        <text class="tag {{inspectionSummary.allPass ? 'tag--green' : 'tag--gray'}}">{{inspectionSummary.allPass ? '合格' : '已记录'}}</text>
-      </view>
-      <view wx:if="{{inspectionSummary.certificateNo}}" class="row">
-        <text class="row__name">竣工出厂合格证<span class="row__sub">{{inspectionSummary.certificateNo}} · {{inspectionSummary.issuedBy}}</span></text>
-        <text class="tag tag--green">已签发</text>
-      </view>
-      <view wx:if="{{inspectionSummary.certificateNo}}" class="note note--warn">未签发竣工出厂合格证的车辆不得交付使用，车主可拒绝交费或接车。</view>
-      <view wx:if="{{!inspectionSummary.worksDone}}" class="notice repair-flow__form-notice">全部施工项完工后才能检验</view>
-      <button class="repair-flow__action" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.certificateNo ? '查看合格证' : '进入竣工检验'}}</button>
-      <view class="evi">取证：检验数据 · 路试记录 · 合格证照片</view>
     </view>
 
     <view class="card repair-flow__form" hidden="{{activeKey !== 'settlement'}}">
@@ -523,7 +517,7 @@
 
 
     <fixed-bottom-bar
-      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && (bottomLeftActions.length || bottomRightActions.length)}}"
+      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && activeKey !== 'completion' && (bottomLeftActions.length || bottomRightActions.length)}}"
       leftActions="{{bottomLeftActions}}"
       rightActions="{{bottomRightActions}}"
       bind:leftaction="onLeftAction"

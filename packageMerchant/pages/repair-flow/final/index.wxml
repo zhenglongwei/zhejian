@@ -1,4 +1,4 @@
-<view class="repair-flow">
+<view class="repair-flow repair-v4 final-page">
   <view wx:if="{{loading}}" class="card repair-flow__state">加载中…</view>
   <ui-empty
     wx:elif="{{error}}"
@@ -9,138 +9,95 @@
   />
 
   <block wx:else>
-    <view class="band">
-      <view class="band__row">
-        <text class="band__plate">{{plate || '未登记车牌'}}</text>
-        <text class="pill">{{certificateNo ? '合格证已签发' : allPass ? '检验合格' : '竣工检验'}}</text>
-      </view>
-      <view wx:if="{{modelLine}}" class="band__meta">{{modelLine}}</view>
-    </view>
-
-    <view wx:if="{{!worksDone}}" class="card">
-      <view class="repair-flow__form-head">
-        <text class="repair-flow__form-title">施工项</text>
-        <text class="tag tag--history">待完工</text>
-      </view>
-      <view class="repair-flow__belonging" wx:for="{{works}}" wx:key="id">
-        <view class="repair-flow__field">
-          <text class="repair-flow__field-value">{{item.name}}</text>
-          <text class="repair-flow__field-label">{{item.statusLabel}}</text>
+    <view class="repair-v4__screen">
+      <view wx:if="{{!worksDone}}" class="card">
+        <view class="card__head">
+          <text class="card__title">完工自检</text>
+          <text class="tag tag--orange">待完工</text>
         </view>
-        <text class="tag tag--history">{{item.statusLabel}}</text>
-      </view>
-      <view class="notice repair-flow__form-notice">全部施工项完工后才能检验</view>
-    </view>
-
-    <block wx:elif="{{certificateNo}}">
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">竣工出厂合格证</text>
-          <text class="tag tag--success">已签发</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">证号</text>
-          <text class="repair-flow__field-value">{{certificateNo}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">签发质检员</text>
-          <text class="repair-flow__field-value">{{certificate.issuedBy || inspector}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">签发时间</text>
-          <text class="repair-flow__field-value">{{certificate.issuedAt || inspectedAt}}</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">检验项</text>
-          <text class="repair-flow__field-value">{{items.length}} 项合格</text>
-        </view>
-        <view class="repair-flow__belonging">
-          <text class="repair-flow__belonging-label">路试</text>
-          <text class="repair-flow__field-value">{{roadDistance}}km · {{roadResult}}</text>
-        </view>
-        <view class="notice notice--warning repair-flow__form-notice">未签发竣工出厂合格证的车辆不得交付</view>
-      </view>
-    </block>
-
-    <block wx:else>
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">检验项</text>
-          <text class="tag tag--order">{{items.length}} 项</text>
-        </view>
-        <view class="repair-flow__section" wx:for="{{items}}" wx:key="workId" wx:for-item="item" wx:for-index="index">
-          <view class="repair-flow__section-head">
-            <text class="repair-flow__section-title">{{item.name}}</text>
-            <text class="tag {{item.result === 'pass' ? 'tag--success' : item.result === 'fail' ? 'tag--warning' : 'tag--history'}}">{{item.result === 'pass' ? '合格' : item.result === 'fail' ? '不合格' : '待检'}}</text>
+        <view class="pl" wx:for="{{works}}" wx:key="id">
+          <view class="pl__top">
+            <text class="pl__n">{{item.name}}</text>
+            <text class="tag tag--gray">{{item.statusLabel}}</text>
           </view>
-          <view class="repair-flow__choice-group" style="margin-top: var(--space-sm)">
-            <button
-              class="repair-flow__choice-button {{item.result === 'pass' ? 'is-selected' : ''}}"
+        </view>
+        <view class="note note--warn final-page__notice">全部施工项完工后才能检验</view>
+      </view>
+
+      <block wx:elif="{{certificateNo}}">
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">竣工出厂合格证</text>
+            <text class="tag tag--green">已签发</text>
+          </view>
+          <view class="docfield"><text class="docfield__k">证号</text><text class="docfield__v">{{certificateNo}}</text></view>
+          <view class="docfield"><text class="docfield__k">签发质检员</text><text class="docfield__v">{{(certificate && certificate.issuedBy) || inspector}}</text></view>
+          <view class="docfield"><text class="docfield__k">签发时间</text><text class="docfield__v">{{(certificate && certificate.issuedAt) || inspectedAt}}</text></view>
+          <view class="docfield"><text class="docfield__k">检验项</text><text class="docfield__v">{{items.length}} 项合格</text></view>
+          <view class="docfield"><text class="docfield__k">路试</text><text class="docfield__v">{{roadDistance}}km · {{roadResult}}</text></view>
+        </view>
+        <button class="btn" bindtap="onGoSettlement">检验通过 · 去结算</button>
+      </block>
+
+      <block wx:else>
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">完工自检</text>
+            <text class="tag tag--gray">{{items.length}} 项</text>
+          </view>
+          <view class="pl" wx:for="{{items}}" wx:key="workId" wx:for-item="item" wx:for-index="index">
+            <view class="pl__top">
+              <text class="pl__n">{{item.name}}</text>
+              <text class="tag {{item.result === 'pass' ? 'tag--green' : item.result === 'fail' ? 'tag--red' : 'tag--gray'}}">{{item.result === 'pass' ? '合格' : item.result === 'fail' ? '不合格' : '待检'}}</text>
+            </view>
+            <view class="tagpick">
+              <button class="chip {{item.result === 'pass' ? 'chip--on' : ''}}" data-index="{{index}}" data-value="pass" bindtap="onItemResult" disabled="{{saving || issuing}}">合格</button>
+              <button class="chip {{item.result === 'fail' ? 'chip--off' : ''}}" data-index="{{index}}" data-value="fail" bindtap="onItemResult" disabled="{{saving || issuing}}">不合格</button>
+            </view>
+            <input
+              class="repair-flow__input final-page__note"
+              value="{{item.note}}"
               data-index="{{index}}"
-              data-value="pass"
-              bindtap="onItemResult"
-            >合格</button>
-            <button
-              class="repair-flow__choice-button {{item.result === 'fail' ? 'is-selected' : ''}}"
-              data-index="{{index}}"
-              data-value="fail"
-              bindtap="onItemResult"
-            >不合格</button>
+              bindinput="onItemNote"
+              placeholder="检验数据，如 65 N·m"
+              maxlength="200"
+              disabled="{{saving || issuing}}"
+            />
           </view>
-          <input
-            class="repair-flow__input"
-            style="margin-top: var(--space-xs)"
-            value="{{item.note}}"
-            data-index="{{index}}"
-            bindinput="onItemNote"
-            placeholder="检验数据，如 65 N·m"
-            maxlength="200"
-          />
-        </view>
-      </view>
 
-      <view class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">路试</text>
-        </view>
-        <view class="repair-flow__field-grid">
-          <view class="repair-flow__field">
-            <text class="repair-flow__field-label">里程（km）</text>
-            <input class="repair-flow__input" type="digit" value="{{roadDistance}}" data-field="roadDistance" bindinput="onRoadInput" placeholder="如 3.2" />
+          <view class="repair-v4__field">
+            <text class="section-label">路试</text>
+            <view class="docfield">
+              <text class="docfield__k">里程（km）</text>
+              <input class="docfield__input" type="digit" value="{{roadDistance}}" data-field="roadDistance" bindinput="onRoadInput" placeholder="如 3.2" disabled="{{saving || issuing}}" />
+            </view>
+            <textarea
+              class="ta repair-v4__textarea--compact"
+              value="{{roadResult}}"
+              data-field="roadResult"
+              bindinput="onRoadInput"
+              placeholder="如 无异响、不跑偏、制动正常"
+              maxlength="300"
+              disabled="{{saving || issuing}}"
+            />
           </view>
+          <view class="docfield">
+            <text class="docfield__k">质检员</text>
+            <input class="docfield__input" value="{{inspector}}" bindinput="onInspectorInput" placeholder="签发人姓名" maxlength="40" disabled="{{saving || issuing}}" />
+          </view>
+          <button class="btn final-page__action" bindtap="onSaveInspection" loading="{{saving}}" disabled="{{saving || issuing}}">保存检验</button>
+          <view wx:if="{{inspectedAt}}" class="note final-page__notice">已保存 {{inspectedAt}}</view>
         </view>
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">结论</text>
-          <textarea
-            class="repair-flow__textarea"
-            value="{{roadResult}}"
-            data-field="roadResult"
-            bindinput="onRoadInput"
-            placeholder="如 无异响、不跑偏、制动正常"
-            maxlength="300"
-          />
-        </view>
-      </view>
 
-      <view class="card">
-        <view class="repair-flow__field repair-flow__field--stack">
-          <text class="repair-flow__field-label">质检员</text>
-          <input class="repair-flow__input" value="{{inspector}}" bindinput="onInspectorInput" placeholder="签发人姓名" maxlength="40" />
+        <view wx:if="{{inspectedAt}}" class="card">
+          <view class="card__head">
+            <text class="card__title">竣工出厂合格证</text>
+            <text class="tag {{allPass ? 'tag--blue' : 'tag--orange'}}">{{allPass ? '待签发' : '存在不合格'}}</text>
+          </view>
+          <button wx:if="{{allPass}}" class="btn" bindtap="onIssueCertificate" loading="{{issuing}}" disabled="{{issuing || saving}}">签发合格证</button>
+          <view wx:else class="note note--warn">存在不合格项，修正后重新检验</view>
         </view>
-        <button class="repair-flow__action" bindtap="onSaveInspection" disabled="{{saving}}">保存检验</button>
-        <view wx:if="{{inspectedAt}}" class="repair-flow__hint">已保存 {{inspectedAt}}</view>
-      </view>
-
-      <view wx:if="{{inspectedAt}}" class="card">
-        <view class="repair-flow__form-head">
-          <text class="repair-flow__form-title">检验结果</text>
-          <text class="tag {{allPass ? 'tag--success' : 'tag--warning'}}">{{allPass ? '全部合格' : '存在不合格'}}</text>
-        </view>
-        <view wx:if="{{allPass}}">
-          <button class="repair-flow__action" bindtap="onIssueCertificate" disabled="{{issuing}}">签发合格证</button>
-        </view>
-        <view wx:else class="notice notice--warning repair-flow__form-notice">存在不合格项，修正后重新检验</view>
-      </view>
-    </block>
+      </block>
+    </view>
   </block>
 </view>

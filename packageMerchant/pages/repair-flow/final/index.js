@@ -92,6 +92,13 @@ Page({
     this.load()
   },
 
+  onGoSettlement() {
+    if (!this.data.certificateNo) return
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/delivery/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
+  },
+
   onItemResult(event) {
     const index = Number(event.currentTarget.dataset.index)
     const item = this.data.items[index]

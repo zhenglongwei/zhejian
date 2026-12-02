@@ -1,5 +1,16 @@
-.repair-flow__action--ghost {
-  background-color: var(--color-bg-card);
-  color: var(--color-primary);
-  border: 1rpx solid var(--color-primary);
+.final-page {
+  padding-bottom: var(--space-md);
+}
+
+.final-page .repair-v4__screen {
+  margin-top: 0;
+}
+
+.final-page__note {
+  margin-top: 12rpx;
+}
+
+.final-page__action,
+.final-page__notice {
+  margin-top: var(--space-sm);
 }
