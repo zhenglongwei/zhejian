@@ -140,3 +140,18 @@
 .repair-quote__add {
   margin-top: var(--space-sm);
 }
+
+.repair-quote__auth-actions {
+  margin-top: var(--space-sm);
+}
+
+.repair-quote__paper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+.repair-quote__auth-note {
+  margin-top: var(--space-sm);
+}

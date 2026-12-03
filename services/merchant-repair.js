@@ -88,6 +88,7 @@ function confirmRepairQuote(albumId, quoteId, opts = {}) {
     channelNote: opts.channelNote || '',
     decisions: opts.decisions || [],
     authNote: opts.authNote || '',
+    paperUrl: opts.paperUrl || '',
   })
 }
 

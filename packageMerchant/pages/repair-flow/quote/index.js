@@ -1,4 +1,5 @@
 const api = require('../../../../services/merchant-repair')
+const { uploadImagesBatch } = require('../../../../utils/media-upload')
 const {
   money,
   QUOTE_STAGE_LABEL,
@@ -70,6 +71,32 @@ function withAmount(line) {
   }
 }
 
+function emptyAuthorization() {
+  return {
+    status: 'none',
+    label: '未授权',
+    tone: 'gray',
+    quoteId: '',
+    quoteCode: '',
+    amountText: '¥0',
+    upperText: '¥0',
+    paperUrl: '',
+    authorizedAt: '',
+    authorizedBy: '',
+  }
+}
+
+function authNoteOf(authorization) {
+  if (!authorization) return '还没拿到授权 → 报价推不出去。'
+  if (authorization.status === 'owner') return '车主已逐项确认，带操作留痕。本单可以推。'
+  if (authorization.status === 'proxy') {
+    const who = authorization.authorizedBy ? ` · 操作人 ${authorization.authorizedBy}` : ''
+    return `店员代确认${who} · 已上传纸质件。本单可以推。`
+  }
+  if (authorization.status === 'pending') return '已发到车主手机，等他逐项勾。'
+  return '还没拿到授权 → 报价推不出去。'
+}
+
 Page({
   data: {
     albumId: '',
@@ -91,6 +118,12 @@ Page({
     current: null,
     diagnosisDeduct: 0,
     diagnosisDeductText: '¥0',
+    quoteAuth: emptyAuthorization(),
+    authNoteText: authNoteOf(null),
+    authPanel: false,
+    paperUrl: '',
+    paperUploading: false,
+    proxySaving: false,
     partTypeOptions: REPAIR_QUOTE_PART_TYPE_OPTIONS,
     priceModeOptions: REPAIR_QUOTE_PRICE_MODE_OPTIONS,
     priceModeLabels: REPAIR_QUOTE_PRICE_MODE_LABEL,
@@ -286,12 +319,17 @@ Page({
           ? Number(authorization.feeAmount)
           : 0
 
+      const quoteAuth = view.quoteAuthorization || emptyAuthorization()
       const patch = {
         loading: false,
         current,
         pendingIssues: pending,
         diagnosisDeduct,
         diagnosisDeductText: money(diagnosisDeduct),
+        quoteAuth,
+        authNoteText: authNoteOf(quoteAuth),
+        paperUrl: quoteAuth.paperUrl || '',
+        paperUploading: false,
       }
 
       if (!this.dirty) {
@@ -643,6 +681,107 @@ Page({
         }
       },
     })
+  },
+
+  async onSendAuth() {
+    if (this.data.saving || this.data.sending || this.data.proxySaving) return
+    if (['owner', 'proxy'].includes(this.data.quoteAuth.status)) {
+      wx.showToast({ title: '本单已授权', icon: 'none' })
+      return
+    }
+    if (this.data.editing) {
+      await this.onSend()
+      return
+    }
+    if (this.data.quoteAuth.status === 'pending') {
+      wx.showToast({ title: '已发到车主手机', icon: 'none' })
+      return
+    }
+    wx.showToast({ title: '请先推送报价单', icon: 'none' })
+  },
+
+  async onToggleAuthPanel() {
+    if (this.data.saving || this.data.sending || this.data.proxySaving) return
+    if (this.data.authPanel) {
+      this.setData({ authPanel: false })
+      return
+    }
+    if (this.data.editing && !this.data.draftId) {
+      const quote = await this.saveDraft()
+      if (!quote) return
+    }
+    this.setData({ authPanel: true })
+  },
+
+  onPickPaper() {
+    if (this.data.paperUploading || this.data.proxySaving) return
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
+        if (!paths.length) return
+        this.setData({ paperUploading: true })
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const url = uploaded[0] && uploaded[0].url
+          if (!url) throw new Error('上传失败')
+          this.setData({ paperUrl: url })
+        } catch (error) {
+          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ paperUploading: false })
+        }
+      },
+    })
+  },
+
+  onRemovePaper() {
+    if (this.data.proxySaving) return
+    this.setData({ paperUrl: '' })
+  },
+
+  onPreviewPaper() {
+    if (this.data.paperUrl) {
+      wx.previewImage({ current: this.data.paperUrl, urls: [this.data.paperUrl] })
+    }
+  },
+
+  async onProxyConfirm() {
+    if (this.data.proxySaving) return
+    if (!this.data.paperUrl) {
+      wx.showToast({ title: '请先拍下纸质委托书', icon: 'none' })
+      return
+    }
+    let quoteId = this.data.editing ? '' : (this.data.current && this.data.current.id) || ''
+    this.setData({ proxySaving: true })
+    try {
+      if (this.data.editing) {
+        const quote = await this.saveDraft()
+        if (!quote) return
+        quoteId = quote.id
+      }
+      if (!quoteId) {
+        wx.showToast({ title: '请先保存报价', icon: 'none' })
+        return
+      }
+      await api.confirmRepairQuote(this.data.albumId, quoteId, {
+        channel: 'merchant_proxy',
+        channelNote: '店员代确认 · 已上传纸质委托书',
+        paperUrl: this.data.paperUrl,
+        authNote: this.data.paperUrl,
+      })
+      this.dirty = false
+      this.setData({ authPanel: false, paperUrl: '' })
+      wx.showToast({ title: '已代确认授权', icon: 'none' })
+      await this.load()
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '代确认失败', icon: 'none' })
+    } finally {
+      this.setData({ proxySaving: false })
+    }
   },
 
   onRetry() {

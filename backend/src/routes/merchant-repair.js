@@ -261,6 +261,7 @@ router.post(
         channelNote: body.channelNote || '',
         decisions: body.decisions || [],
         authNote: body.authNote || '',
+        paperUrl: body.paperUrl || '',
       })
       return ok(res, quote)
     } catch (e) {

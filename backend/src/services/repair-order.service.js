@@ -101,9 +101,11 @@ function isSameQuoteLine(line, origin) {
     sameText(line.name, origin.name) &&
     sameText(line.plan, origin.plan) &&
     sameText(line.partBrand, origin.partBrand) &&
+    sameText(line.priceMode, origin.priceMode) &&
     (Number(line.partFee) || 0) === (Number(origin.partFee) || 0) &&
     (Number(line.laborFee) || 0) === (Number(origin.laborFee) || 0) &&
-    (Number(line.amount) || 0) === (Number(origin.amount) || 0)
+    (Number(line.amount) || 0) === (Number(origin.amount) || 0) &&
+    (Number(line.amountMax) || 0) === (Number(origin.amountMax) || 0)
   )
 }
 
@@ -646,6 +648,81 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
   }
 
   const state = stateObject(order.initialStateJson)
+  // S3 授权委托书：只看当前整单报价，旧版本报价的授权自动失效（一单只授权本单金额）。
+  const latestFormalQuote =
+    [...quotes].reverse().find(
+      (q) => q.kind === REPAIR_QUOTE_KIND.FORMAL && q.status !== REPAIR_QUOTE_STATUS.CANCELLED,
+    ) || null
+  const quoteAuthRecord = stateObject(state.quoteAuthorization)
+  const authorizationStateForQuote = authorizationOfState(state)
+  const quoteDiagnosisDeduct =
+    authorizationStateForQuote.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED &&
+    authorizationStateForQuote.feeState !== REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE
+      ? Number(authorizationStateForQuote.feeAmount) || 0
+      : 0
+  const quoteAmountOf = (line) =>
+    line.isFree || line.priceMode === 'tbd' ? 0 : Number(line.amount) || 0
+  const quoteUpperOf = (line) =>
+    line.isFree || line.priceMode === 'tbd'
+      ? 0
+      : Math.max(Number(line.amount) || 0, Number(line.amountMax) || 0)
+  const quoteLinesForAuth = ensureArray(latestFormalQuote && latestFormalQuote.lines)
+  const quoteProcessingFee = Number(latestFormalQuote && latestFormalQuote.processingFee) || 0
+  const quoteAuthAmount = Math.max(
+    0,
+    quoteLinesForAuth.reduce((s, l) => s + quoteAmountOf(l), 0) +
+      quoteProcessingFee -
+      quoteDiagnosisDeduct,
+  )
+  const quoteAuthUpper = Math.max(
+    0,
+    quoteLinesForAuth.reduce((s, l) => s + quoteUpperOf(l), 0) +
+      quoteProcessingFee -
+      quoteDiagnosisDeduct,
+  )
+  const quoteAuthorization = (() => {
+    const base = {
+      status: 'none',
+      label: '未授权',
+      tone: 'gray',
+      quoteId: '',
+      quoteCode: '',
+      amount: quoteAuthAmount,
+      amountText: money(quoteAuthAmount),
+      upper: quoteAuthUpper,
+      upperText: money(quoteAuthUpper),
+      paperUrl: '',
+      authorizedAt: '',
+      authorizedBy: '',
+    }
+    if (!latestFormalQuote) return base
+    const recordForQuote =
+      quoteAuthRecord.quoteId === latestFormalQuote.id ? quoteAuthRecord : {}
+    const shared = {
+      ...base,
+      quoteId: latestFormalQuote.id,
+      quoteCode: latestFormalQuote.code,
+      paperUrl: recordForQuote.paperUrl || '',
+      authorizedAt: recordForQuote.authorizedAt || latestFormalQuote.confirmedAt || '',
+      authorizedBy: recordForQuote.authorizedBy || '',
+    }
+    if (latestFormalQuote.status === REPAIR_QUOTE_STATUS.CONFIRMED) {
+      if (
+        latestFormalQuote.confirmedBy === 'merchant_proxy' ||
+        recordForQuote.channel === 'merchant_proxy'
+      ) {
+        return { ...shared, status: 'proxy', label: '店员代确认', tone: 'orange' }
+      }
+      if (latestFormalQuote.confirmedBy === 'owner') {
+        return { ...shared, status: 'owner', label: '车主已逐项确认', tone: 'green' }
+      }
+      return { ...shared, status: 'owner', label: '已确认', tone: 'green' }
+    }
+    if (latestFormalQuote.status === REPAIR_QUOTE_STATUS.ISSUED) {
+      return { ...shared, status: 'pending', label: '待车主确认', tone: 'orange' }
+    }
+    return shared
+  })()
   const feasibilityState = stateObject(state.feasibility)
   const restorationState = stateObject(state.restoration)
   const authorizationState = authorizationOfState(state)
@@ -778,6 +855,7 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
     },
     issues: issuesView,
     quotes: quotesView,
+    quoteAuthorization,
     work: workView,
     feasibility,
     restoration,
@@ -2349,13 +2427,29 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
   })
   if (!quote) fail('报价不存在', 404)
   await assertQuoteCurrent(prisma, order.id, quote)
-  if (![REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(quote.status))
+  const isProxy = opts.channel === 'merchant_proxy'
+  if (!isProxy && ![REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(quote.status))
     fail('仅当前已发出报价可确认', 400)
+  if (
+    isProxy &&
+    ![REPAIR_QUOTE_STATUS.DRAFT, REPAIR_QUOTE_STATUS.ISSUED, REPAIR_QUOTE_STATUS.CONFIRMED].includes(
+      quote.status,
+    )
+  )
+    fail('仅当前有效报价可代确认', 400)
   if (opts.channel === 'owner' && opts.entrustConfirmed !== true) {
     fail('请先勾选维修委托书', 400)
   }
+  // 店员代确认属于线下授权：必须上传纸质委托书存证。
+  const proxyPaperUrl = isProxy ? persistedImageUrl(opts.paperUrl, '纸质委托书照片') : ''
 
   const decisionMap = decisionsToMap(opts.decisions)
+  // 代确认即代表车主确认本单全部项目；未显式传逐项决定时默认全部同意。
+  if (isProxy && !Object.keys(decisionMap).length) {
+    quote.lines.forEach((line) => {
+      decisionMap[line.id] = { decision: REPAIR_LINE_DECISION.AGREE }
+    })
+  }
   const now = nowDate()
   const decidedBy = opts.channel === 'owner' ? 'owner' : 'merchant_proxy'
   const alreadyConfirmed = quote.status === REPAIR_QUOTE_STATUS.CONFIRMED
@@ -2379,6 +2473,19 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
         },
       })
     }
+    // 代确认直接确认草稿时，按「发出新版本」的规则作废旧版本，避免两张报价同时有效。
+    if (isProxy && quote.status === REPAIR_QUOTE_STATUS.DRAFT) {
+      await tx.repairQuote.updateMany({
+        where: {
+          orderId: order.id,
+          issueId: quote.issueId,
+          kind: quote.kind,
+          sortOrder: { lt: quote.sortOrder },
+          status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
+        },
+        data: { status: REPAIR_QUOTE_STATUS.CANCELLED },
+      })
+    }
     const quoteUpdate = {
       status: REPAIR_QUOTE_STATUS.CONFIRMED,
       channelNote: opts.channelNote || quote.channelNote || '',
@@ -2398,6 +2505,40 @@ async function confirmQuote(albumId, quoteId, opts = {}) {
       data: quoteUpdate,
       include: { lines: true },
     })
+
+    // 店员代确认：把纸质委托书与本单授权金额记在工单状态里，供 S3 授权卡回显。
+    if (isProxy) {
+      const orderRow = await tx.repairOrder.findUnique({ where: { id: order.id } })
+      const state = stateObject(orderRow && orderRow.initialStateJson)
+      const authorization = authorizationOfState(state)
+      const diagnosisDeduct =
+        authorization.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED &&
+        authorization.feeState !== REPAIR_DIAGNOSIS_FEE_STATE.CHARGEABLE
+          ? Number(authorization.feeAmount) || 0
+          : 0
+      const processingFee = Number(refreshed.processingFee) || 0
+      const amountOf = (line) =>
+        line.isFree || line.priceMode === 'tbd' ? 0 : Number(line.amount) || 0
+      const upperOf = (line) =>
+        line.isFree || line.priceMode === 'tbd'
+          ? 0
+          : Math.max(Number(line.amount) || 0, Number(line.amountMax) || 0)
+      const next = {
+        quoteId: quote.id,
+        quoteCode: quote.code,
+        channel: 'merchant_proxy',
+        paperUrl: proxyPaperUrl,
+        authorizedAt: now,
+        authorizedBy: String(opts.actorName || '').trim(),
+        amount: Math.max(0, refreshed.lines.reduce((s, l) => s + amountOf(l), 0) + processingFee - diagnosisDeduct),
+        upper: Math.max(0, refreshed.lines.reduce((s, l) => s + upperOf(l), 0) + processingFee - diagnosisDeduct),
+      }
+      const result = await tx.repairOrder.updateMany({
+        where: { id: order.id, updatedAt: orderRow.updatedAt },
+        data: { initialStateJson: stripMediaAccessQueryDeep({ ...state, quoteAuthorization: next }) },
+      })
+      if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    }
 
     if (quote.kind === REPAIR_QUOTE_KIND.FORMAL) {
       await settleDiagnosisFee(tx, order.id, quote, decidedLines, now)
