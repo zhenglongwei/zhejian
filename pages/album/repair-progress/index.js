@@ -38,6 +38,19 @@ function formatDateDash(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
+/** 授权金额随勾选实时重算：确认额取 amount，上限取 amountMax。 */
+function sumAuthAmounts(lines, authorizedIds) {
+  let total = 0
+  let upper = 0
+  ensureArray(lines).forEach((line) => {
+    if (!authorizedIds[line.id]) return
+    total += Number(line.amount) || 0
+    upper += Number(line.amountMax) || Number(line.amount) || 0
+  })
+  const yuan = (n) => `¥${Math.round(n).toLocaleString('zh-CN')}`
+  return { authAmountText: yuan(total), authUpperText: yuan(upper) }
+}
+
 function ensureArray(v) {
   return Array.isArray(v) ? v : []
 }
@@ -238,6 +251,8 @@ Page({
     hasSignature: false,
     submitting: false,
     authorizedLineIds: {},
+    authAmountText: '',
+    authUpperText: '',
     authSubmitting: false,
     ownerPaidAck: false,
     addonSubmitting: false,
@@ -279,6 +294,8 @@ Page({
           authorizedLineIds[line.id] = saved[line.id] !== false
         })
       }
+      const lines = (info.pendingQuote && info.pendingQuote.lines) || []
+      const authAmounts = sumAuthAmounts(lines, authorizedLineIds)
       this.setData({
         info,
         screen,
@@ -286,6 +303,8 @@ Page({
         loading: false,
         error: '',
         authorizedLineIds,
+        authAmountText: authAmounts.authAmountText,
+        authUpperText: authAmounts.authUpperText,
         ownerPaidAck: this.data.ownerPaidAck,
       })
     } catch (err) {
@@ -314,7 +333,13 @@ Page({
     const id = e.currentTarget.dataset.id
     const next = { ...this.data.authorizedLineIds }
     next[id] = !next[id]
-    this.setData({ authorizedLineIds: next })
+    const lines = (this.data.info && this.data.info.pendingQuote && this.data.info.pendingQuote.lines) || []
+    const authAmounts = sumAuthAmounts(lines, next)
+    this.setData({
+      authorizedLineIds: next,
+      authAmountText: authAmounts.authAmountText,
+      authUpperText: authAmounts.authUpperText,
+    })
   },
 
   goQuoteConfirm() {

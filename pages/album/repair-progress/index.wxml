@@ -50,7 +50,7 @@
           </view>
         </view>
 
-        <view class="kv"><text class="kv__k">授权金额</text><text class="kv__v">{{info.pendingQuote.confirmTotalText}}，最多 {{info.pendingQuote.upperTotalText}}</text></view>
+        <view class="kv"><text class="kv__k">授权金额</text><text class="kv__v">{{authAmountText}}，最多 {{authUpperText}}</text></view>
         <view wx:if="{{info.pendingQuote.authValidRange}}" class="kv"><text class="kv__k">授权有效期</text><text class="kv__v">{{info.pendingQuote.authValidRange}}</text></view>
         <view class="note note--ok">超出本单金额或新增项目，需另行授权。不在本单范围内的项目，门店不得施工。点掉的项目视为不授权。</view>
         <view class="btnrow">

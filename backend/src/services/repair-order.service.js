@@ -3005,7 +3005,7 @@ async function getOwnerRepairView(albumId, userId) {
               lineId: line.id,
               authorized: scopeAuthConfirmed
                 ? scopeAuthLines[line.id] !== false
-                : true,
+                : line.priceMode !== 'tbd', // 待拆检默认不授权（原型“拆开才知道，先不授权”）
             })),
           },
         }
