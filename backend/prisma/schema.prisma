@@ -1151,6 +1151,8 @@ model RepairOrder {
   mileageKm       Int?      @map("mileage_km")
   advisorName     String    @default("") @map("advisor_name")
   etaText         String    @default("") @map("eta_text")
+  /// 精确报价后的改价次数（含变更单），车主端展示「第 N 次改价」
+  priceChangeCount Int      @default(0) @map("price_change_count")
   initialStateJson Json     @default("{}") @map("initial_state_json") // 接车初始状态：外观/内饰/油量/随车物品/照片
   openedAt        DateTime  @default(now()) @map("opened_at")
   deliveredAt     DateTime? @map("delivered_at")
@@ -1246,6 +1248,10 @@ model RepairQuoteLine {
   lineType     String    @default("repair") @map("line_type") // repair | labor | part | material | fee
   isDismantleFee Boolean @default(false) @map("is_dismantle_fee") // 确认维修后自动免收
   amount       Int       @default(0) // 总价：工时费+配件费（配件费默认 0）
+  /// v4 三档价格：fixed 定值 / range 区间（amount 为下限、amountMax 为上限）/ tbd 待拆检
+  priceMode    String    @default("fixed") @map("price_mode")
+  amountMax    Int       @default(0) @map("amount_max")
+  priceNote    String    @default("") @map("price_note")
   plan         String    @default("") @db.Text // 维修方案：换配件/修复
   partBrand    String    @default("") @map("part_brand")
   partType     String    @default("") @map("part_type") // 原厂件/副厂件/修复件

@@ -12,6 +12,33 @@
     <view class="repair-v4__screen">
       <view class="card">
         <view class="card__head">
+          <text class="card__title">这台车，最多报两次价</text>
+          <text class="tag tag--gray">本店规矩</text>
+        </view>
+        <view class="row">
+          <text class="row__name">① 进店初报</text>
+          <text class="tag tag--green">第 1 次</text>
+        </view>
+        <view class="note">看得见的写死价，拿不准的写区间，别漏。</view>
+        <view class="row">
+          <text class="row__name">② 要深挖 → 拆检授权</text>
+          <text class="tag tag--blue">先签后拆</text>
+        </view>
+        <view class="note">只授权拆检费（维修后抵扣），不动扳手。</view>
+        <view class="row">
+          <text class="row__name">③ 拆检完 → 精确报价</text>
+          <text class="tag tag--blue">只一次</text>
+        </view>
+        <view class="note">最后一次。这时候报不准，锅在店里不在车主。</view>
+        <view class="row">
+          <text class="row__name">④ 精确报价后再加项</text>
+          <text class="tag tag--orange">例外</text>
+        </view>
+        <view class="note">开变更单，必须写原因，车主会看到「第 N 次」。</view>
+      </view>
+
+      <view class="card">
+        <view class="card__head">
           <text class="card__title">报价单 {{editing ? code : current.code}}</text>
           <text class="tag {{editing ? 'tag--orange' : current.status === 'confirmed' ? 'tag--green' : current.status === 'issued' ? 'tag--blue' : 'tag--gray'}}">{{editing ? '草稿' : current.displayLabel}}</text>
         </view>
@@ -20,7 +47,7 @@
         <block wx:if="{{!editing}}">
           <view class="pl" wx:for="{{current.lines}}" wx:key="id">
             <view class="pl__top">
-              <text class="pl__n">{{item.name}}<text class="pl__st st-fixed">定值</text></text>
+              <text class="pl__n">{{item.name}}<text class="pl__st {{item.priceModeClass}}">{{item.priceLabel}}</text></text>
               <text class="pl__amt">{{item.amountText}}</text>
             </view>
             <view wx:if="{{item.detailText}}" class="pl__d">{{item.detailText}}</view>
@@ -66,6 +93,17 @@
             <view class="repair-quote__field-row">
               <picker
                 class="repair-quote__picker"
+                range="{{priceModeOptions}}"
+                value="{{item.priceModeIndex}}"
+                data-index="{{index}}"
+                bindchange="onPriceMode"
+                disabled="{{saving || sending}}"
+              >
+                <view class="repair-quote__picker-value">{{priceModeLabels[item.priceMode]}}</view>
+              </picker>
+              <picker
+                wx:if="{{item.priceMode !== 'tbd'}}"
+                class="repair-quote__picker"
                 range="{{partTypeOptions}}"
                 value="{{item.partTypeIndex}}"
                 data-index="{{index}}"
@@ -74,6 +112,8 @@
               >
                 <view class="repair-quote__picker-value {{item.partType ? '' : 'is-placeholder'}} {{saving || sending ? 'is-disabled' : ''}}">{{item.partType || '配件属性'}}</view>
               </picker>
+            </view>
+            <view wx:if="{{item.priceMode !== 'tbd'}}" class="repair-quote__field-row">
               <input
                 class="repair-quote__input"
                 value="{{item.partBrand}}"
@@ -85,30 +125,46 @@
                 disabled="{{saving || sending}}"
               />
             </view>
-            <view class="repair-quote__field-row">
-              <input
-                class="repair-quote__input"
-                type="digit"
-                value="{{item.partFee}}"
-                data-index="{{index}}"
-                data-field="partFee"
-                bindinput="onLineInput"
-                placeholder="材料费"
-                disabled="{{saving || sending}}"
-              />
-              <input
-                class="repair-quote__input"
-                type="digit"
-                value="{{item.laborFee}}"
-                data-index="{{index}}"
-                data-field="laborFee"
-                bindinput="onLineInput"
-                placeholder="工时费"
-                disabled="{{saving || sending}}"
-              />
-            </view>
+            <block wx:if="{{item.priceMode !== 'tbd'}}">
+              <view class="repair-quote__field-row">
+                <input
+                  class="repair-quote__input"
+                  type="digit"
+                  value="{{item.partFee}}"
+                  data-index="{{index}}"
+                  data-field="partFee"
+                  bindinput="onLineInput"
+                  placeholder="材料费"
+                  disabled="{{saving || sending}}"
+                />
+                <input
+                  class="repair-quote__input"
+                  type="digit"
+                  value="{{item.laborFee}}"
+                  data-index="{{index}}"
+                  data-field="laborFee"
+                  bindinput="onLineInput"
+                  placeholder="工时费"
+                  disabled="{{saving || sending}}"
+                />
+              </view>
+              <view wx:if="{{item.priceMode === 'range'}}" class="repair-quote__field-row">
+                <input
+                  class="repair-quote__input"
+                  type="digit"
+                  value="{{item.amountMax}}"
+                  data-index="{{index}}"
+                  data-field="amountMax"
+                  bindinput="onLineInput"
+                  placeholder="区间上限"
+                  disabled="{{saving || sending}}"
+                />
+              </view>
+            </block>
+            <view wx:else class="note">待拆检：拆开后再报价，当前不计入金额。</view>
             <view class="repair-quote__line-foot">
               <button
+                wx:if="{{item.priceMode !== 'tbd'}}"
                 class="chip {{item.isFree ? 'chip--on' : ''}}"
                 data-index="{{index}}"
                 bindtap="onToggleFree"
@@ -145,6 +201,10 @@
         <view class="kv">
           <text class="kv__k">整单金额</text>
           <text class="kv__v kv__v--primary">{{editing ? totals.totalText : current.totalText}}</text>
+        </view>
+        <view wx:if="{{editing}}" class="kv">
+          <text class="kv__k">区间上限</text>
+          <text class="kv__v">{{totals.upperText}}</text>
         </view>
 
         <block wx:if="{{!editing}}">

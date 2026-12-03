@@ -545,6 +545,10 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
         note: l.note,
         amount: Number(l.amount) || 0,
         amountText: money(l.amount),
+        priceMode: l.priceMode || 'fixed',
+        amountMax: Number(l.amountMax) || 0,
+        amountMaxText: Number(l.amountMax) > 0 ? money(l.amountMax) : '',
+        priceNote: l.priceNote || '',
         plan: l.plan || '',
         partBrand: l.partBrand || '',
         partType: l.partType || '',
@@ -1908,6 +1912,13 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
   const partType = REPAIR_QUOTE_PART_TYPE_OPTIONS.includes(String(line.partType || '').trim())
     ? String(line.partType).trim()
     : ''
+  // v4 三档价格：fixed 定值 / range 区间 / tbd 待拆检
+  const priceMode = ['fixed', 'range', 'tbd'].includes(String(line.priceMode || '').trim())
+    ? String(line.priceMode).trim()
+    : 'fixed'
+  const rawAmount = isFree ? 0 : pricedByPlan && hasSplitFees ? laborFee + partFee : Number(line.amount) || 0
+  const amount = priceMode === 'tbd' ? 0 : rawAmount
+  const amountMax = priceMode === 'range' ? Math.max(amount, Number(line.amountMax) || 0) : 0
   return {
     id: genId('rl'),
     orderId,
@@ -1917,7 +1928,10 @@ function buildQuoteLineData(line, { orderId, albumId, issueId }, index) {
     sourceIssueId,
     name: String(line.name || '').trim() || '未命名项目',
     note: line.note || '',
-    amount: isFree ? 0 : pricedByPlan && hasSplitFees ? laborFee + partFee : Number(line.amount) || 0,
+    amount,
+    priceMode,
+    amountMax,
+    priceNote: optionalText(line.priceNote, '价格说明', 200),
     plan,
     partBrand: String(line.partBrand || '').trim(),
     partType,
@@ -1959,6 +1973,18 @@ async function createQuote(albumId, input, opts = {}) {
     if (!issue) fail('关联问题不存在', 404)
   }
   const issueKey = issueId || null
+  // v4：一台车整单报价最多两次（进店初报 + 拆检后精确报价），之后只能开变更单。
+  if (kind === REPAIR_QUOTE_KIND.FORMAL && !issueKey) {
+    const roundCount = await prisma.repairQuote.count({
+      where: {
+        orderId: order.id,
+        issueId: null,
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        status: { not: REPAIR_QUOTE_STATUS.CANCELLED },
+      },
+    })
+    if (roundCount >= 2) fail('一台车最多两次报价，之后请开变更单', 409, 40908)
+  }
   const lines = ensureArray(input.lines)
   await assertQuoteSourceIssues(order.id, lines)
 

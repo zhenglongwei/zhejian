@@ -3,6 +3,8 @@ const {
   money,
   QUOTE_STAGE_LABEL,
   REPAIR_QUOTE_PART_TYPE_OPTIONS,
+  REPAIR_QUOTE_PRICE_MODE_OPTIONS,
+  REPAIR_QUOTE_PRICE_MODE_LABEL,
 } = require('../../../../constants/repair-order')
 
 function lineNameOf(issue) {
@@ -21,18 +23,36 @@ function lineNameOf(issue) {
 }
 
 function amountOf(line) {
-  if (line.isFree) return 0
+  if (line.isFree || line.priceMode === 'tbd') return 0
   return (Number(line.partFee) || 0) + (Number(line.laborFee) || 0)
+}
+
+function amountMaxOf(line) {
+  if (line.priceMode !== 'range') return amountOf(line)
+  return Math.max(amountOf(line), Number(line.amountMax) || 0)
+}
+
+function priceTextOf(line) {
+  if (line.isFree) return '免费'
+  if (line.priceMode === 'tbd') return '待定价'
+  if (line.priceMode === 'range') {
+    return `${money(amountOf(line))}–${money(amountMaxOf(line))}`
+  }
+  return money(amountOf(line))
 }
 
 function buildTotals(lines, processingFee, diagnosisDeduct) {
   const subtotal = (lines || []).reduce((sum, line) => sum + amountOf(line), 0)
+  const upperSubtotal = (lines || []).reduce((sum, line) => sum + amountMaxOf(line), 0)
   const processing = Number(processingFee) || 0
   const deduct = Number(diagnosisDeduct) || 0
   const total = subtotal + processing - deduct
+  const upper = upperSubtotal + processing - deduct
   return {
     subtotal,
     subtotalText: money(subtotal),
+    upper,
+    upperText: money(upper),
     processing,
     processingFeeText: money(processing),
     diagnosisDeduct: deduct,
@@ -43,8 +63,11 @@ function buildTotals(lines, processingFee, diagnosisDeduct) {
 }
 
 function withAmount(line) {
-  const amount = amountOf(line)
-  return { ...line, amount, amountText: money(amount) }
+  return {
+    ...line,
+    amount: amountOf(line),
+    amountText: priceTextOf(line),
+  }
 }
 
 Page({
@@ -69,6 +92,8 @@ Page({
     diagnosisDeduct: 0,
     diagnosisDeductText: '¥0',
     partTypeOptions: REPAIR_QUOTE_PART_TYPE_OPTIONS,
+    priceModeOptions: REPAIR_QUOTE_PRICE_MODE_OPTIONS,
+    priceModeLabels: REPAIR_QUOTE_PRICE_MODE_LABEL,
     bottomLeftActions: [],
     bottomRightActions: [],
   },
@@ -105,6 +130,10 @@ Page({
       name: '',
       plan: '修复',
       lineType: 'labor',
+      priceMode: 'fixed',
+      priceModeIndex: 0,
+      priceNote: '',
+      amountMax: '',
       partType: '',
       partTypeIndex: -1,
       partBrand: '',
@@ -127,6 +156,10 @@ Page({
       name,
       plan: isPart ? '换配件' : '修复',
       lineType: isPart ? 'part' : 'labor',
+      priceMode: 'fixed',
+      priceModeIndex: 0,
+      priceNote: '',
+      amountMax: '',
       partType: isPart ? REPAIR_QUOTE_PART_TYPE_OPTIONS[0] : '',
       partTypeIndex: isPart ? 0 : -1,
       partBrand: '',
@@ -143,6 +176,7 @@ Page({
     const amount = Number(line.amount) || 0
     const laborFee = partFee + savedLabor === 0 && amount > 0 ? amount : savedLabor
     const partType = line.partType || ''
+    const priceMode = ['fixed', 'range', 'tbd'].includes(line.priceMode) ? line.priceMode : 'fixed'
     return withAmount({
       key: `${copy ? 'copy' : 'draft'}_${line.id || this.lineSeq}`,
       id: '',
@@ -152,6 +186,10 @@ Page({
       name: line.name || '',
       plan: line.plan || (line.lineType === 'part' ? '换配件' : '修复'),
       lineType: line.lineType || 'labor',
+      priceMode,
+      priceModeIndex: REPAIR_QUOTE_PRICE_MODE_OPTIONS.indexOf(REPAIR_QUOTE_PRICE_MODE_LABEL[priceMode]),
+      priceNote: line.priceNote || '',
+      amountMax: Number(line.amountMax) > 0 ? String(line.amountMax) : '',
       partType,
       partTypeIndex: REPAIR_QUOTE_PART_TYPE_OPTIONS.indexOf(partType),
       partBrand: line.partBrand || '',
@@ -185,11 +223,21 @@ Page({
         if (Number(line.partFee) > 0) details.push(`材料 ${money(line.partFee)}`)
         if (Number(line.laborFee) > 0) details.push(`工时 ${money(line.laborFee)}`)
         if (line.partType) details.push([line.partType, line.partBrand].filter(Boolean).join(' · '))
+        if (line.priceNote) details.push(line.priceNote)
         if (line.decisionLabel) details.push(line.decisionLabel)
+        const mode = ['fixed', 'range', 'tbd'].includes(line.priceMode) ? line.priceMode : 'fixed'
+        const amountText =
+          mode === 'tbd'
+            ? '待定价'
+            : mode === 'range'
+              ? `${money(line.amount)}–${money(line.amountMax)}`
+              : line.amountText || money(line.amount)
         return {
           id: line.id,
           name: line.name,
-          amountText: line.amountText || money(line.amount),
+          amountText,
+          priceLabel: REPAIR_QUOTE_PRICE_MODE_LABEL[mode],
+          priceModeClass: `st-${mode}`,
           detailText: details.join(' · '),
         }
       }),
@@ -408,11 +456,22 @@ Page({
   onLineInput(event) {
     const index = Number(event.currentTarget.dataset.index)
     const field = event.currentTarget.dataset.field
-    if (!['name', 'partBrand', 'partFee', 'laborFee'].includes(field)) return
+    if (!['name', 'partBrand', 'partFee', 'laborFee', 'amountMax', 'priceNote'].includes(field)) return
     const line = this.data.lines[index]
     if (!line) return
     const lines = this.data.lines.slice()
     lines[index] = withAmount({ ...line, [field]: event.detail.value })
+    this.applyLines(lines)
+  },
+
+  onPriceMode(event) {
+    const index = Number(event.currentTarget.dataset.index)
+    const line = this.data.lines[index]
+    if (!line) return
+    const priceModeIndex = Number(event.detail.value)
+    const priceMode = ['fixed', 'range', 'tbd'][priceModeIndex] || 'fixed'
+    const lines = this.data.lines.slice()
+    lines[index] = withAmount({ ...line, priceMode, priceModeIndex })
     this.applyLines(lines)
   },
 
@@ -462,11 +521,15 @@ Page({
         wx.showToast({ title: '请填写项目名称', icon: 'none' })
         return false
       }
-      if (!line.isFree && amountOf(line) <= 0) {
-        wx.showToast({ title: '请填写金额，或标记为免费', icon: 'none' })
+      if (line.priceMode !== 'tbd' && !line.isFree && amountOf(line) <= 0) {
+        wx.showToast({ title: '请填写金额，或标记为免费 / 待拆检', icon: 'none' })
         return false
       }
-      if (!line.isFree && Number(line.partFee) > 0 && !line.partType) {
+      if (line.priceMode === 'range' && amountMaxOf(line) < amountOf(line)) {
+        wx.showToast({ title: '区间上限不能低于下限', icon: 'none' })
+        return false
+      }
+      if (!line.isFree && line.priceMode !== 'tbd' && Number(line.partFee) > 0 && !line.partType) {
         wx.showToast({ title: '请选择配件属性', icon: 'none' })
         return false
       }
@@ -484,9 +547,12 @@ Page({
       const amount = amountOf(line)
       return {
         name: String(line.name || '').trim(),
-        amount: line.isFree ? 0 : amount,
-        partFee: line.isFree ? 0 : Number(line.partFee) || 0,
-        laborFee: line.isFree ? 0 : Number(line.laborFee) || 0,
+        amount: line.isFree || line.priceMode === 'tbd' ? 0 : amount,
+        priceMode: line.priceMode || 'fixed',
+        amountMax: line.priceMode === 'range' ? amountMaxOf(line) : 0,
+        priceNote: String(line.priceNote || '').trim(),
+        partFee: line.isFree || line.priceMode === 'tbd' ? 0 : Number(line.partFee) || 0,
+        laborFee: line.isFree || line.priceMode === 'tbd' ? 0 : Number(line.laborFee) || 0,
         plan: line.plan || '',
         partType: line.partType || '',
         partBrand: String(line.partBrand || '').trim(),

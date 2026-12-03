@@ -103,6 +103,19 @@ const REPAIR_QUOTE_LINE_TYPE = {
   FEE: 'fee',
 }
 
+/** v4 三档价格：定值 / 区间 / 待拆检。 */
+const REPAIR_QUOTE_PRICE_MODE = {
+  FIXED: 'fixed',
+  RANGE: 'range',
+  TBD: 'tbd',
+}
+const REPAIR_QUOTE_PRICE_MODE_LABEL = {
+  fixed: '定值',
+  range: '区间',
+  tbd: '待拆检',
+}
+const REPAIR_QUOTE_PRICE_MODE_OPTIONS = ['定值', '区间', '待拆检']
+
 const QUOTE_LINE_TYPE_LABEL = {
   repair: '维修',
   labor: '工时',
@@ -326,6 +339,9 @@ module.exports = {
   QUOTE_STAGE_LABEL,
   REPAIR_QUOTE_LINE_TYPE,
   QUOTE_LINE_TYPE_LABEL,
+  REPAIR_QUOTE_PRICE_MODE,
+  REPAIR_QUOTE_PRICE_MODE_LABEL,
+  REPAIR_QUOTE_PRICE_MODE_OPTIONS,
   REPAIR_LINE_DECISION,
   REPAIR_QUOTE_PART_TYPE,
   REPAIR_QUOTE_PART_TYPE_OPTIONS,
