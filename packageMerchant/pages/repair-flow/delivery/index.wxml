@@ -47,12 +47,12 @@
             <text class="card__title">结算清单</text>
             <text class="tag tag--gray">自动汇总</text>
           </view>
-          <view class="kv"><text class="kv__k">材料费</text><text class="kv__v">{{settlement.amounts.materialFeeText}}</text></view>
-          <view class="kv"><text class="kv__k">工时费</text><text class="kv__v">{{settlement.amounts.laborFeeText}}</text></view>
-          <view class="kv"><text class="kv__k">加工费</text><text class="kv__v">{{settlement.amounts.processingFeeText}}</text></view>
-          <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="kv"><text class="kv__k">检测诊断费抵扣</text><text class="kv__v kv__v--green">−{{settlement.amounts.diagnosisDeductText}}</text></view>
-          <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="kv"><text class="kv__k">检测诊断费</text><text class="kv__v">{{settlement.amounts.diagnosisFeeText}}</text></view>
-          <view class="kv"><text class="kv__k">应收</text><text class="kv__v kv__v--primary">{{settlement.amounts.totalText}}</text></view>
+          <view class="row"><text class="row__name">材料费</text><text class="money">{{settlement.amounts.materialFeeText}}</text></view>
+          <view class="row"><text class="row__name">工时费</text><text class="money">{{settlement.amounts.laborFeeText}}</text></view>
+          <view class="row"><text class="row__name">加工费</text><text class="money">{{settlement.amounts.processingFeeText}}</text></view>
+          <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="row"><text class="row__name">检测诊断费抵扣</text><text class="money money--deduct">−{{settlement.amounts.diagnosisDeductText}}</text></view>
+          <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="row"><text class="row__name">检测诊断费</text><text class="money">{{settlement.amounts.diagnosisFeeText}}</text></view>
+          <view class="row"><text class="row__name">应收</text><text class="money money--primary">{{settlement.amounts.totalText}}</text></view>
 
           <view wx:if="{{settlement.completedLines.length}}" class="delivery-page__section">
             <view class="card__head">
@@ -88,9 +88,9 @@
             <text class="card__title">收款</text>
             <text class="tag {{paid ? 'tag--green' : 'tag--orange'}}">{{paid ? '已收款' : '待收款'}}</text>
           </view>
-          <view class="kv"><text class="kv__k">收款方</text><text class="kv__v">门店直收</text></view>
-          <view class="kv"><text class="kv__k">方式</text><text class="kv__v">线下</text></view>
-          <view class="kv"><text class="kv__k">发票</text><text class="kv__v">门店开</text></view>
+          <view class="row"><text class="row__name">收款方</text><text class="money">门店直收</text></view>
+          <view class="row"><text class="row__name">方式</text><text class="money">线下</text></view>
+          <view class="row"><text class="row__name">发票</text><text class="money">门店开</text></view>
           <view class="note delivery-page__notice">平台不代收代付，钱不进平台账户。</view>
           <block wx:if="{{!paid}}">
             <view class="docfield">
@@ -191,11 +191,11 @@
           <text class="card__title">交车记录</text>
           <text class="tag tag--green">已交车</text>
         </view>
-        <view class="kv"><text class="kv__k">交车时间</text><text class="kv__v">{{deliveredAt}}</text></view>
-        <view wx:if="{{certificateNo}}" class="kv"><text class="kv__k">合格证</text><text class="kv__v">{{certificateNo}}</text></view>
-        <view class="kv"><text class="kv__k">质保</text><text class="kv__v">{{warranty.km}} 公里或 {{warranty.days}} 日</text></view>
-        <view class="kv"><text class="kv__k">旧件</text><text class="kv__v">已装袋交还</text></view>
-        <view wx:if="{{unperformed.length}}" class="kv"><text class="kv__k">未施工清单</text><text class="kv__v">{{unperformed.length}} 项已签</text></view>
+        <view class="row"><text class="row__name">交车时间</text><text class="money">{{deliveredAt}}</text></view>
+        <view wx:if="{{certificateNo}}" class="row"><text class="row__name">合格证</text><text class="money">{{certificateNo}}</text></view>
+        <view class="row"><text class="row__name">质保</text><text class="money">{{warranty.km}} 公里或 {{warranty.days}} 日</text></view>
+        <view class="row"><text class="row__name">旧件</text><text class="money">已装袋交还</text></view>
+        <view wx:if="{{unperformed.length}}" class="row"><text class="row__name">未施工清单</text><text class="money">{{unperformed.length}} 项已签</text></view>
         <image wx:if="{{signatureUrl}}" class="repair-flow__signature-image" src="{{signatureUrl}}" mode="aspectFit" />
       </view>
 

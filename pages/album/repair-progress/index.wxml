@@ -45,11 +45,8 @@
         <text class="tag {{info.work.done === info.work.total ? 'tag--green' : 'tag--orange'}}">{{info.work.done}} / {{info.work.total}} 项</text>
       </view>
       <view wx:if="{{!info.work.done}}" class="note">暂无已完工项目</view>
-      <view class="kv" wx:for="{{info.work.items}}" wx:key="name">
-        <view>
-          <view class="kv__v owner-progress__work-name">{{item.name}}</view>
-          <view wx:if="{{item.partType}}" class="section-label">{{item.partType}}</view>
-        </view>
+      <view class="row" wx:for="{{info.work.items}}" wx:key="name">
+        <text class="row__name">{{item.name}}<text wx:if="{{item.partType}}" class="row__sub">{{item.partType}}</text></text>
         <text class="tag tag--green">完成</text>
       </view>
     </view>
@@ -87,12 +84,12 @@
           <text class="card__title">结算清单</text>
           <text class="tag {{settlement.paidAt ? 'tag--green' : 'tag--orange'}}">{{settlement.paidAt ? '已付款' : '待付款'}}</text>
         </view>
-        <view class="kv"><text class="kv__k">材料费</text><text class="kv__v">{{settlement.amounts.materialFeeText}}</text></view>
-        <view class="kv"><text class="kv__k">工时费</text><text class="kv__v">{{settlement.amounts.laborFeeText}}</text></view>
-        <view class="kv"><text class="kv__k">加工费</text><text class="kv__v">{{settlement.amounts.processingFeeText}}</text></view>
-        <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="kv"><text class="kv__k">检测诊断费抵扣</text><text class="kv__v kv__v--green">−{{settlement.amounts.diagnosisDeductText}}</text></view>
-        <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="kv"><text class="kv__k">检测诊断费</text><text class="kv__v">{{settlement.amounts.diagnosisFeeText}}</text></view>
-        <view class="kv"><text class="kv__k">应收</text><text class="kv__v kv__v--primary">{{settlement.amounts.totalText}}</text></view>
+        <view class="row"><text class="row__name">材料费</text><text class="money">{{settlement.amounts.materialFeeText}}</text></view>
+        <view class="row"><text class="row__name">工时费</text><text class="money">{{settlement.amounts.laborFeeText}}</text></view>
+        <view class="row"><text class="row__name">加工费</text><text class="money">{{settlement.amounts.processingFeeText}}</text></view>
+        <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="row"><text class="row__name">检测诊断费抵扣</text><text class="money money--deduct">−{{settlement.amounts.diagnosisDeductText}}</text></view>
+        <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="row"><text class="row__name">检测诊断费</text><text class="money">{{settlement.amounts.diagnosisFeeText}}</text></view>
+        <view class="row"><text class="row__name">应收</text><text class="money money--primary">{{settlement.amounts.totalText}}</text></view>
         <view wx:if="{{settlement.paidAt}}" class="note note--ok">门店已收款 · {{settlement.paidAt}}</view>
       </view>
 
@@ -101,7 +98,7 @@
           <text class="card__title">付给谁</text>
           <text class="tag tag--green">门店直收</text>
         </view>
-        <view class="kv"><text class="kv__k">收款门店</text><text class="kv__v">{{info.album.storeName}}</text></view>
+        <view class="row"><text class="row__name">收款门店</text><text class="money">{{info.album.storeName}}</text></view>
         <view class="note">钱直接付门店，不经过平台。发票由门店开，退款也找门店。</view>
       </view>
     </block>
@@ -114,7 +111,7 @@
         </view>
         <view wx:if="{{settlement.amounts.totalText}}" class="owner-progress__amount">{{settlement.amounts.totalText}}</view>
         <view class="owner-progress__amount-caption">{{settlement.restoreBranch ? '复原交付' : '最终结算 · 门店收款'}}</view>
-        <view wx:if="{{delivery.deliveredAt}}" class="kv"><text class="kv__k">交车时间</text><text class="kv__v">{{delivery.deliveredAt}}</text></view>
+        <view wx:if="{{delivery.deliveredAt}}" class="row"><text class="row__name">交车时间</text><text class="money">{{delivery.deliveredAt}}</text></view>
       </view>
 
       <view wx:if="{{settlement.completedLines.length}}" class="card">
@@ -164,7 +161,7 @@
 
       <view wx:if="{{delivery.delivered && delivery.followUp.plannedAt}}" class="card">
         <view class="card__head"><text class="card__title">3 日回访</text><text class="tag {{delivery.followUp.status === 'done' ? 'tag--green' : 'tag--gray'}}">{{delivery.followUp.status === 'done' ? '已回访' : '已排期'}}</text></view>
-        <view class="kv"><text class="kv__k">计划</text><text class="kv__v">{{delivery.followUp.plannedAt}}</text></view>
+        <view class="row"><text class="row__name">计划</text><text class="money">{{delivery.followUp.plannedAt}}</text></view>
         <view wx:if="{{delivery.followUp.status === 'done'}}" class="note note--ok">{{delivery.followUp.result}}</view>
       </view>
     </block>
