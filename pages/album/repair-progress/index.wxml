@@ -54,7 +54,7 @@
         <view wx:if="{{info.pendingQuote.authValidRange}}" class="kv"><text class="kv__k">授权有效期</text><text class="kv__v">{{info.pendingQuote.authValidRange}}</text></view>
         <view class="note note--ok">超出本单金额或新增项目，需另行授权。不在本单范围内的项目，门店不得施工。点掉的项目视为不授权。</view>
         <view class="btnrow">
-          <button class="btn btn--primary" bindtap="onConfirmAuth">确认授权 · 去看报价</button>
+          <button class="btn btn--primary" bindtap="onConfirmAuth" loading="{{authSubmitting}}" disabled="{{authSubmitting}}">确认授权 · 去看报价</button>
         </view>
       </view>
 
@@ -227,7 +227,7 @@
         <view class="card__head"><text class="card__title">做了什么</text><text class="tag tag--green">{{info.settlement.completedLines.length}} 项</text></view>
         <view class="pl">
           <view wx:for="{{info.settlement.completedLines}}" wx:key="name" class="pl__row">
-            <text class="pl__name">{{item.name}}</text>
+            <text class="pl__name">{{item.isAddon ? '增项：' : ''}}{{item.name}}</text>
             <text class="pl__meta">{{item.amountText}}</text>
           </view>
         </view>

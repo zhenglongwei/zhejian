@@ -2,6 +2,7 @@ const {
   fetchRepairProgress,
   signRepairDelivery,
   confirmRepairQuote,
+  confirmRepairScopeAuthorization,
 } = require('../../../services/service-album')
 const { uploadImagesBatch } = require('../../../utils/media-upload')
 
@@ -148,10 +149,12 @@ function normalizeInfo(raw) {
         : '',
     }
   }
-  if (info.pendingQuote && info.pendingQuote.issuedAt) {
-    const from = new Date(info.pendingQuote.issuedAt)
+  // 授权有效期由后端给（原型 7 天窗口），无则按 issuedAt + 7 天兜底。
+  if (info.pendingQuote) {
+    const auth = info.pendingQuote.authorization || {}
+    const from = new Date(auth.validFrom || info.pendingQuote.issuedAt || '')
     if (!Number.isNaN(from.getTime())) {
-      const to = new Date(from.getTime() + 30 * 24 * 60 * 60 * 1000)
+      const to = new Date(auth.validTo || from.getTime() + 7 * 24 * 60 * 60 * 1000)
       info.pendingQuote = {
         ...info.pendingQuote,
         authValidRange: `${formatDateDash(from)} 至 ${pad(to.getMonth() + 1)}-${pad(to.getDate())}`,
@@ -214,6 +217,10 @@ function guessScreen(info) {
   if (delivery.delivered || delivery.ownerSignedAt) return 'o5'
   if (paid) return 'o4'
   if (inspectionDeclared) return 'o3'
+  const quote = info.pendingQuote || {}
+  const auth = quote.authorization || {}
+  // 正式报价已发但还没做维修范围授权 → 先停在 O0
+  if (quote.lines && quote.lines.length && auth.confirmed === false) return 'o0'
   if (info.quotePending) return 'o1'
   if ((work.items || []).length > 0) return 'o2'
   return 'o0'
@@ -231,6 +238,7 @@ Page({
     hasSignature: false,
     submitting: false,
     authorizedLineIds: {},
+    authSubmitting: false,
     ownerPaidAck: false,
     addonSubmitting: false,
   },
@@ -262,8 +270,13 @@ Page({
       const band = computeBand(screen, info)
       const authorizedLineIds = {}
       if (info.pendingQuote && info.pendingQuote.lines) {
+        const auth = info.pendingQuote.authorization || {}
+        const saved = {}
+        ;(auth.lines || []).forEach((row) => {
+          if (row && row.lineId) saved[row.lineId] = row.authorized !== false
+        })
         info.pendingQuote.lines.forEach((line) => {
-          authorizedLineIds[line.id] = true
+          authorizedLineIds[line.id] = saved[line.id] !== false
         })
       }
       this.setData({
@@ -323,15 +336,26 @@ Page({
     wx.navigateTo({ url })
   },
 
-  onConfirmAuth() {
-    const selected = Object.keys(this.data.authorizedLineIds).filter(
-      (id) => this.data.authorizedLineIds[id],
-    )
-    if (!selected.length) {
+  async onConfirmAuth() {
+    if (this.data.authSubmitting) return
+    const ids = this.data.authorizedLineIds || {}
+    const lines = Object.keys(ids).map((lineId) => ({ lineId, authorized: !!ids[lineId] }))
+    if (!lines.some((line) => line.authorized)) {
       wx.showToast({ title: '至少授权一项', icon: 'none' })
       return
     }
-    this.goQuoteConfirm()
+    this.setData({ authSubmitting: true })
+    try {
+      await confirmRepairScopeAuthorization(this.data.albumId, { lines })
+      // 把授权勾选带给 O1 报价确认页，点掉的项目在 O1 保持不选
+      const selected = lines.filter((line) => line.authorized).map((line) => line.lineId)
+      wx.setStorageSync(`repairAuthSelection_${this.data.albumId}`, selected)
+      await this.load()
+    } catch (err) {
+      wx.showToast({ title: (err && err.message) || '授权失败', icon: 'none' })
+    } finally {
+      this.setData({ authSubmitting: false })
+    }
   },
 
   // ---- O2 增项确认 ----

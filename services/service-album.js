@@ -200,6 +200,13 @@ async function confirmRepairAuthorization(albumId, payload = {}) {
   )
 }
 
+async function confirmRepairScopeAuthorization(albumId, payload = {}) {
+  return post(
+    `/user/service-albums/${encodeURIComponent(albumId)}/repair-scope-authorization/confirm`,
+    payload,
+  )
+}
+
 async function fetchRepairQuote(albumId) {
   if (ENV.mode === 'mock') return null
   return get(`/user/service-albums/${encodeURIComponent(albumId)}/repair-quote`)
@@ -247,6 +254,7 @@ module.exports = {
   confirmRepairAuthorization,
   fetchRepairQuote,
   confirmRepairQuote,
+  confirmRepairScopeAuthorization,
   fetchRepairProgress,
   signRepairDelivery,
 }

@@ -64,6 +64,23 @@ router.post(
   },
 )
 
+router.post(
+  '/service-albums/:albumId/repair-scope-authorization/confirm',
+  requireAuth(['user']),
+  async (req, res, next) => {
+    try {
+      const data = await repair.confirmOwnerScopeAuthorization(
+        req.params.albumId,
+        req.body || {},
+        { userId: req.auth.userId, actorName: '车主' },
+      )
+      return ok(res, data)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.get(
   '/service-albums/:albumId/repair-quote',
   requireAuth(['user']),

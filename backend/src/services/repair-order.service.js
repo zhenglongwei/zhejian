@@ -58,6 +58,9 @@ const {
   WORK_STATUS_LABEL,
 } = require('../../../constants/repair-order')
 
+/** 车主“维修范围授权”有效期天数（原型 O0：12-01 至 12-08，7 天窗口）。 */
+const OWNER_SCOPE_AUTH_DAYS = 7
+
 /** 接车页允许店员修正的车辆字段（写入 album.vehicleJson） */
 const VEHICLE_EDITABLE_FIELDS = [
   'plate',
@@ -260,6 +263,8 @@ function buildSettlementView(currentLines, doneWorks, quotes, authorization = {}
       amount: Number(line.amount) || 0,
       amountText: money(line.amount),
       partType: line.partType || '',
+      // 增项单独成单：所属报价是 addon 时，O5 里标「增项：」
+      isAddon: (quoteById[line.quoteId] || {}).kind === REPAIR_QUOTE_KIND.ADDON,
     })),
     unperformed,
   }
@@ -2962,6 +2967,16 @@ async function getOwnerRepairView(albumId, userId) {
         completedAt: intakeState.completedAt || '',
       }
     : null
+  const scopeAuth = stateObject(state.ownerRepairAuthorization)
+  const scopeAuthConfirmed = !!scopeAuth.confirmedAt
+  const scopeAuthLines = stateObject(scopeAuth.lines)
+  const scopeAuthValidTo =
+    scopeAuth.validTo ||
+    (pendingQuote && pendingQuote.issuedAt
+      ? new Date(
+          new Date(pendingQuote.issuedAt).getTime() + OWNER_SCOPE_AUTH_DAYS * 24 * 60 * 60 * 1000,
+        ).toISOString()
+      : '')
   const pendingQuoteDetail = quotePending
     ? (() => {
         const totals = ownerQuoteTotals(pendingQuote, auth)
@@ -2979,6 +2994,20 @@ async function getOwnerRepairView(albumId, userId) {
           confirmTotalText: totals.confirmTotalText,
           upperTotalText: totals.upperTotalText,
           lines: pendingQuote.lines.map(ownerQuoteLineOf),
+          // 维修范围授权（原型 O0）：确认前停在 O0，确认后才进 O1。
+          authorization: {
+            confirmed: scopeAuthConfirmed,
+            confirmedAt: scopeAuth.confirmedAt || '',
+            validFrom: scopeAuth.validFrom || pendingQuote.issuedAt || '',
+            validTo: scopeAuthValidTo,
+            days: OWNER_SCOPE_AUTH_DAYS,
+            lines: pendingQuote.lines.map((line) => ({
+              lineId: line.id,
+              authorized: scopeAuthConfirmed
+                ? scopeAuthLines[line.id] !== false
+                : true,
+            })),
+          },
         }
       })()
     : null
@@ -2998,11 +3027,14 @@ async function getOwnerRepairView(albumId, userId) {
       quote.kind === REPAIR_QUOTE_KIND.FORMAL &&
       quote.status === REPAIR_QUOTE_STATUS.CONFIRMED,
   )
-  // 屏序严格按 v4：交车 O5 → 已收款 O4 → 竣工检验 O3 → 待确认报价 O1 → 施工 O2 → 接车 O0。
+  // 正式报价已发出但车主还没做“维修范围授权”时，停在 O0 授权卡（原型 O0 → O1 两步）。
+  const scopeAuthPending = formalPending && !scopeAuthConfirmed
+  // 屏序严格按 v4：交车 O5 → 已收款 O4 → 竣工检验 O3 → 待范围授权 O0 → 待确认报价 O1 → 施工 O2 → 接车 O0。
   let screen = 'o0'
   if (delivered || delivery.ownerSignedAt) screen = 'o5'
   else if (paid) screen = 'o4'
   else if (inspectionDeclared) screen = 'o3'
+  else if (scopeAuthPending) screen = 'o0'
   else if (formalPending) screen = 'o1'
   else if (hasActiveWork || hasConfirmedQuote) screen = 'o2'
   else screen = 'o0'
@@ -3265,6 +3297,84 @@ async function confirmOwnerQuote(albumId, input = {}, opts = {}) {
     confirmedAt: updated.confirmedAt,
     entrustConfirmed: !!updated.entrustConfirmed,
   }
+}
+
+/**
+ * 车主确认“维修范围授权”（原型 O0）：逐项确认做/不做，落库留痕后才进入报价确认。
+ * payload.lines: [{ lineId, authorized }]，未传的行默认授权。
+ */
+async function confirmOwnerScopeAuthorization(albumId, input = {}, opts = {}) {
+  const album = await loadAlbum(albumId)
+  await assertAlbumOwner(album, opts.userId)
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.repairOrder.findUnique({ where: { albumId } })
+    if (!order) fail('维修单不存在', 404)
+    const quote = await tx.repairQuote.findFirst({
+      where: {
+        orderId: order.id,
+        kind: REPAIR_QUOTE_KIND.FORMAL,
+        status: REPAIR_QUOTE_STATUS.ISSUED,
+      },
+      orderBy: { sortOrder: 'desc' },
+      include: { lines: { orderBy: { sortOrder: 'asc' } } },
+    })
+    if (!quote) fail('没有待授权的报价', 404)
+
+    const decided = {}
+    ensureArray(input.lines).forEach((row) => {
+      const lineId = String((row && row.lineId) || '').trim()
+      if (lineId) decided[lineId] = row.authorized !== false
+    })
+    const lines = {}
+    let total = 0
+    let upper = 0
+    quote.lines.forEach((line) => {
+      const authorized = decided[line.id] !== false
+      lines[line.id] = authorized
+      if (!authorized) return
+      total += Number(line.amount) || 0
+      upper += Number(line.amountMax) || Number(line.amount) || 0
+    })
+    if (!Object.keys(lines).some((id) => lines[id])) fail('请至少授权一项', 400)
+
+    const now = completionTime(opts)
+    const start = quote.issuedAt ? new Date(quote.issuedAt) : new Date(now)
+    const end = new Date(start.getTime() + OWNER_SCOPE_AUTH_DAYS * 24 * 60 * 60 * 1000)
+    const state = stateObject(order.initialStateJson)
+    const nextState = {
+      ...state,
+      ownerRepairAuthorization: {
+        quoteId: quote.id,
+        confirmedAt: now,
+        confirmedBy: 'owner',
+        lines,
+        total,
+        upper,
+        validFrom: start.toISOString(),
+        validTo: end.toISOString(),
+      },
+    }
+    await tx.repairOrder.update({
+      where: { id: order.id },
+      data: { initialStateJson: stripMediaAccessQueryDeep(nextState) },
+    })
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'authorization',
+      title: '车主确认维修授权',
+      text: `授权 ${Object.keys(lines).filter((id) => lines[id]).length} 项，金额 ${money(total)}`,
+      ...actorOf(opts),
+    })
+    return {
+      confirmedAt: now,
+      total,
+      upper,
+      validFrom: start.toISOString(),
+      validTo: end.toISOString(),
+      lines,
+    }
+  })
 }
 
 /* ----------------------------- 写：施工 ----------------------------- */
@@ -4099,6 +4209,7 @@ module.exports = {
   getOwnerRepairView,
   signOwnerDelivery,
   confirmOwnerQuote,
+  confirmOwnerScopeAuthorization,
   normalizeProcessingFee,
   saveInspection,
   buildAuthorizationRecord,
