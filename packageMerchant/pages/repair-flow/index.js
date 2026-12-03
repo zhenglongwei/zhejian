@@ -116,7 +116,7 @@ function normalizeInterviewForm(view) {
   return {
     description: interview.description || initial.ownerRequest || '',
     preliminary: interview.preliminary || '',
-    route: interview.route || '',
+    route: interview.route || 'direct',
     completedAt: interview.completedAt || '',
   }
 }
@@ -398,7 +398,7 @@ Page({
     intakeLocked: false,
     savingIntake: false,
     uploadingGroup: '',
-    interviewForm: { description: '', preliminary: '', route: '', completedAt: '' },
+    interviewForm: { description: '', preliminary: '', route: 'direct', completedAt: '' },
     interviewSymptoms: interviewSymptomsOf(''),
     interviewEditing: true,
     interviewDirty: false,
@@ -546,53 +546,13 @@ Page({
       if (this.interviewEditable()) {
         right = [{
           key: 'saveInterview',
-          text: this.data.interviewForm.route === 'diagnosis' ? '保存并进入诊断授权' : '保存并进入报价',
+          text: '去报价',
           disabled: this.data.savingInterview,
           loading: this.data.savingInterview,
         }]
       } else if (this.data.interviewForm.completedAt && !this.data.interviewLocked) {
         right = [{ key: 'editInterview', text: '修改问诊' }]
       }
-    } else if (this.data.activeKey === 'authorization') {
-      if (this.data.authorizationForm.status === 'pending') {
-        right = [{
-          key: 'cancelAuthorization',
-          text: '撤回授权',
-          type: 'ghost',
-          disabled: this.data.savingAuthorization,
-          loading: this.data.savingAuthorization,
-        }]
-      } else if (this.canEditAuthorization()) {
-        right = [{
-          key: 'saveAuthorization',
-          text: '发送授权给车主',
-          disabled: this.data.savingAuthorization,
-          loading: this.data.savingAuthorization,
-        }]
-      }
-    } else if (this.data.activeKey === 'inspection') {
-      if (this.data.inspectionEditing && !this.data.inspectionLocked) {
-        right = [{
-          key: 'saveInspection',
-          text: '保存拆检记录',
-          disabled: this.data.savingInspection || this.data.uploadingInspectionItem >= 0,
-          loading: this.data.savingInspection,
-        }]
-      }
-    } else if (this.data.activeKey === 'feasibility') {
-      right = [{
-        key: 'goFeasibility',
-        text: this.data.feasibilitySummary && this.data.feasibilitySummary.decision
-          ? '查看判断'
-          : '进入判断',
-      }]
-    } else if (this.data.activeKey === 'restoration') {
-      right = [{
-        key: 'goRestoration',
-        text: this.data.restorationSummary && this.data.restorationSummary.completed
-          ? '查看复原记录'
-          : '进入复原',
-      }]
     } else if (this.data.activeKey === 'work') {
       right = [{
         key: 'goWork',
@@ -718,11 +678,6 @@ Page({
     if (key === 'editIntake') this.onEditIntake()
     if (key === 'saveInterview') this.onSaveInterview()
     if (key === 'editInterview') this.onEditInterview()
-    if (key === 'saveAuthorization') this.onRequestAuthorization()
-    if (key === 'cancelAuthorization') this.onCancelAuthorization()
-    if (key === 'saveInspection') this.onSaveInspection()
-    if (key === 'goFeasibility') this.onGoFeasibility()
-    if (key === 'goRestoration') this.onGoRestoration()
     if (key === 'goWork') this.onGoWork()
     if (key === 'goCompletion') this.onGoCompletion()
   },
@@ -1023,13 +978,6 @@ Page({
     })
   },
 
-  onInterviewRoute(event) {
-    if (!this.interviewEditable() || this.data.savingInterview) return
-    const route = event.currentTarget.dataset.route
-    if (!['direct', 'diagnosis'].includes(route)) return
-    this.setData({ 'interviewForm.route': route, interviewDirty: true }, () => this.syncActions())
-  },
-
   async onSaveInterview() {
     if (!this.interviewEditable() || this.data.savingInterview) return
     const form = this.data.interviewForm
@@ -1041,23 +989,23 @@ Page({
       wx.showToast({ title: '请填写初判意见', icon: 'none' })
       return
     }
-    if (!['direct', 'diagnosis'].includes(form.route)) {
-      wx.showToast({ title: '请选择问诊分流', icon: 'none' })
-      return
-    }
     this.setData({ savingInterview: true })
     this.syncActions()
     try {
-      const savedOrder = await api.updateRepairInterview(this.data.albumId, form)
+      const savedOrder = await api.updateRepairInterview(this.data.albumId, {
+        description: form.description,
+        preliminary: form.preliminary,
+        route: 'direct',
+      })
       const savedInterview = (savedOrder.initialStateJson || {}).interview || {}
       this.setData({
         interviewDirty: false,
         interviewEditing: false,
+        'interviewForm.route': 'direct',
         'interviewForm.completedAt': savedInterview.completedAt || '',
       })
       this.syncActions()
-      const activeKey = form.route === 'diagnosis' ? 'authorization' : 'quote'
-      const refreshed = await this.refresh({ forceInterview: true, forceIntake: true, activeKey })
+      const refreshed = await this.refresh({ forceInterview: true, forceIntake: true, activeKey: 'quote' })
       wx.showToast({ title: refreshed ? '问诊已保存' : '已保存，请下拉刷新', icon: 'none' })
     } catch (error) {
       wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })

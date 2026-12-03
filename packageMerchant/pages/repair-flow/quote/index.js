@@ -603,7 +603,7 @@ Page({
         sourceIssueId: line.sourceIssueId || '',
         originLineId: line.originLineId || '',
         isFree: !!line.isFree,
-        createsWork: true,
+        createsWork: line.priceMode !== 'tbd',
       }
     })
     return {

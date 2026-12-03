@@ -206,6 +206,14 @@
 
       <view class="card">
         <view class="card__head">
+          <text class="card__title">车主大概率问的三句</text>
+          <text class="tag tag--ai">交车前自检</text>
+        </view>
+        <view class="card__sub">价格为什么这样、旧件在哪、以后会不会再响。答不上来说明前面漏了一步。</view>
+      </view>
+
+      <view class="card">
+        <view class="card__head">
           <text class="card__title">3 日回访</text>
           <text class="tag {{delivery.followUp.status === 'done' ? 'tag--green' : 'tag--orange'}}">{{delivery.followUp.status === 'done' ? '已回访' : '已排期'}}</text>
         </view>

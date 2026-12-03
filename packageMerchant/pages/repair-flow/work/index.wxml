@@ -61,6 +61,14 @@
           </view>
         </view>
 
+        <view class="card">
+          <view class="card__head">
+            <text class="card__title">这两张图，够不够证明你换了？</text>
+            <text class="tag tag--ai">本车相册</text>
+          </view>
+          <view class="card__sub">返修时车主只认三样：旧件、扭矩、件号。缺角度、缺数字它就指出来。</view>
+        </view>
+
         <view wx:if="{{selectedId}}" class="card">
           <view class="card__head">
             <text class="card__title">{{selectedName}}</text>

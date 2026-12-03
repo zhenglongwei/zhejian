@@ -219,6 +219,22 @@
         </block>
       </view>
 
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">逐项定性 · 车主会拿去问豆包</text>
+          <text class="tag tag--ai">随出单自检</text>
+        </view>
+        <view class="card__sub">每项给安全必做 / 建议做 / 可暂缓，并列市场参考价与车主会问的那句话。</view>
+      </view>
+
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">出手前自检</text>
+          <text class="tag tag--ai">本车相册</text>
+        </view>
+        <view class="card__sub">只指出容易漏、容易被车主挑刺的地方，对的采纳，不对的忽略。</view>
+      </view>
+
       <view class="card repair-quote__auth">
         <view class="card__head">
           <text class="card__title">授权委托书</text>
