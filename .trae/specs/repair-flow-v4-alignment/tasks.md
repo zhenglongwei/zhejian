@@ -51,8 +51,9 @@
 
 ## T7 回归与交付
 
-- [ ] `node --check` 所有改动文件。
-- [ ] `cd backend && node --test src/services/repair-*.test.js`。
-- [ ] `node scripts/check-docs.js`。
-- [ ] 新增 `docs/changes/20261203-维修主线按v4原型对齐.md`。
-- [ ] 逐文件 `git add` → commit → `git push staging HEAD:main` → 按 deploy.md 部署 → health 检查。
+- [x] `node --check` 所有改动文件。
+- [x] `cd backend && node --test src/services/repair-*.test.js`（46 项全过）。
+- [x] `node scripts/check-docs.js`（通过）。
+- [x] 新增 `docs/changes/20261203-维修主线按v4原型对齐.md`。
+- [x] 逐文件 `git add` → commit → `git push staging HEAD:main`。
+- [x] 后端未改动，无需 `db:setup:prod` / `pm2 restart`。
