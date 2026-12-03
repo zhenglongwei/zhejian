@@ -26,8 +26,13 @@
       </view>
       <view class="kv">
         <text class="kv__k">检测诊断费</text>
-        <text class="kv__v">{{restorationFeeText}} · 门店已收</text>
+        <text class="kv__v">{{restorationFeeText}}</text>
       </view>
+      <block wx:if="{{restorationLevel === 1}}">
+        <view class="kv"><text class="kv__k">已装件材料</text><text class="kv__v">{{restorationPartsText}}</text></view>
+        <view class="kv"><text class="kv__k">拆装工时 50%</text><text class="kv__v">{{restorationLaborText}}</text></view>
+        <view class="kv"><text class="kv__k">应收</text><text class="kv__v kv__v--primary">{{restorationPayableText}}</text></view>
+      </block>
       <view wx:if="{{unperformed.length}}" class="delivery-page__section">
         <view class="card__head">
           <text class="section-label">未施工清单</text>

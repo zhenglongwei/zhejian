@@ -92,6 +92,10 @@ function confirmRepairQuote(albumId, quoteId, opts = {}) {
   })
 }
 
+function saveRepairOvernight(albumId, input) {
+  return put(`${base(albumId)}/order/overnight`, input || {})
+}
+
 function startRepairWork(albumId, workId) {
   return post(`${base(albumId)}/works/${workId}/start`, {})
 }
@@ -213,6 +217,7 @@ module.exports = {
   saveRepairInspection,
   saveRepairFeasibility,
   saveRepairRestoration,
+  saveRepairOvernight,
   createRepairIssue,
   updateRepairIssue,
   deleteRepairIssue,

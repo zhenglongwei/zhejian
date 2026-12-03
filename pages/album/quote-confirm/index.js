@@ -131,6 +131,13 @@ Page({
     wx.previewImage({ current: src, urls: issue.photos })
   },
 
+  onPreviewChangeEvidence(event) {
+    const src = event.currentTarget.dataset.src
+    const quote = (this.data.detail && this.data.detail.quote) || {}
+    const urls = quote.changeEvidence || []
+    if (src) wx.previewImage({ current: src, urls })
+  },
+
   async onConfirm() {
     if (this.data.submitting) return
     const quote = (this.data.detail && this.data.detail.quote) || {}

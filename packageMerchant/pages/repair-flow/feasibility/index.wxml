@@ -103,6 +103,29 @@
 
         <view class="card">
           <view class="repair-flow__form-head">
+            <text class="repair-flow__form-title">复原级别</text>
+            <text class="tag tag--order">{{restoreLevel === 0 ? '只拆检' : '已装件'}}</text>
+          </view>
+          <view class="btnrow">
+            <button
+              class="repair-flow__choice-button {{restoreLevel === 0 ? 'is-selected' : ''}}"
+              data-level="0"
+              bindtap="onPickRestoreLevel"
+              disabled="{{savingFeasibility}}"
+            >只拆检未换件</button>
+            <button
+              class="repair-flow__choice-button {{restoreLevel === 1 ? 'is-selected' : ''}}"
+              data-level="1"
+              bindtap="onPickRestoreLevel"
+              disabled="{{savingFeasibility}}"
+            >已换部分件</button>
+          </view>
+          <view class="repair-flow__section-meta">{{restoreLevel === 0 ? '收诊断费，复原工时免' : '已装件材料照收 + 诊断费，拆装工时 50%'}}</view>
+          <button class="repair-flow__action" bindtap="onSaveRestoreLevel" loading="{{savingFeasibility}}" disabled="{{savingFeasibility}}">保存级别</button>
+        </view>
+
+        <view class="card">
+          <view class="repair-flow__form-head">
             <text class="repair-flow__form-title">未施工清单</text>
             <text class="tag tag--history">{{unperformed.length}} 项</text>
           </view>
@@ -212,17 +235,19 @@
             <text class="repair-flow__belonging-label">检测诊断费</text>
             <text class="repair-flow__field-value">{{feeText}}</text>
           </view>
-          <view class="repair-flow__belonging">
-            <text class="repair-flow__belonging-label">复原工时</text>
-            <text class="repair-flow__field-value">¥0</text>
-          </view>
-          <view class="repair-flow__belonging">
-            <text class="repair-flow__belonging-label">维修费用</text>
-            <text class="repair-flow__field-value">¥0</text>
-          </view>
+          <block wx:if="{{restoreLevel === 1}}">
+            <view class="repair-flow__belonging">
+              <text class="repair-flow__belonging-label">已装件材料</text>
+              <text class="repair-flow__field-value">{{restorePartsText}}</text>
+            </view>
+            <view class="repair-flow__belonging">
+              <text class="repair-flow__belonging-label">拆装工时 50%</text>
+              <text class="repair-flow__field-value">{{restoreLaborText}}</text>
+            </view>
+          </block>
           <view class="repair-flow__belonging">
             <text class="repair-flow__belonging-label">应收</text>
-            <text class="repair-flow__field-value">{{feeText}}</text>
+            <text class="repair-flow__field-value">{{restorePayableText}}</text>
           </view>
           <view wx:if="{{feeAmount > 0}}" class="repair-flow__section">
             <view class="repair-flow__section-head">

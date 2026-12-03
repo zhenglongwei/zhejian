@@ -119,6 +119,19 @@ router.put(
   },
 )
 
+router.put(
+  '/service-albums/:albumId/repair/order/overnight',
+  requireAuth(['merchant']),
+  async (req, res, next) => {
+    try {
+      const record = await repair.saveOvernight(req.params.albumId, req.body || {}, ctx(req))
+      return ok(res, record)
+    } catch (e) {
+      next(e)
+    }
+  },
+)
+
 router.post('/service-albums/:albumId/repair/issues', requireAuth(['merchant']), async (req, res, next) => {
   try {
     const issue = await repair.createIssue(req.params.albumId, req.body || {}, ctx(req))

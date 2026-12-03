@@ -31,3 +31,12 @@
   padding-top: var(--space-sm);
   border-top: 1rpx solid var(--color-divider);
 }
+
+.work-page__exits {
+  margin-top: var(--space-sm);
+}
+
+.work-page__addon-evidence {
+  margin-top: 12rpx;
+  grid-template-columns: repeat(3, 1fr);
+}

@@ -55,6 +55,22 @@
         <text class="tag {{status === 'confirmed' ? 'tag--green' : 'tag--orange'}}">{{detail.quote.kindLabel || '维修报价'}} · {{status === 'confirmed' ? '已确认' : '待你确认'}}</text>
       </view>
 
+      <view wx:if="{{detail.quote.changeNo}}" class="note note--warn">
+        本单第 {{detail.quote.changeNo}} 次改价 · {{detail.quote.changeReason}}
+      </view>
+      <view wx:if="{{detail.quote.changeEvidence.length}}" class="photos quote-confirm__change-evidence">
+        <image
+          wx:for="{{detail.quote.changeEvidence}}"
+          wx:for-item="photo"
+          wx:key="*this"
+          class="photo__image"
+          src="{{photo}}"
+          mode="aspectFill"
+          data-src="{{photo}}"
+          bindtap="onPreviewChangeEvidence"
+        />
+      </view>
+
       <view class="pl" wx:for="{{lines}}" wx:key="id">
         <view class="pl__top">
           <text class="pl__n">{{item.name}}</text>

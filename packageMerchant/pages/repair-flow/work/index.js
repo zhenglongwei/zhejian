@@ -4,6 +4,8 @@ const {
   money,
   REPAIR_WORK_EVIDENCE,
   REPAIR_WORK_EVIDENCE_MAX,
+  REPAIR_CHANGE_REASONS,
+  REPAIR_OVERNIGHT_REASONS,
   WORK_STATUS_LABEL,
   REPAIR_QUOTE_PART_TYPE_OPTIONS,
 } = require('../../../../constants/repair-order')
@@ -79,12 +81,23 @@ Page({
     addonOpen: false,
     addon: { name: '', partType: REPAIR_QUOTE_PART_TYPE_OPTIONS[0], note: '' },
     addonPartTypeIndex: 0,
+    addonReasons: REPAIR_CHANGE_REASONS,
+    addonReason: '',
+    addonReasonIndex: -1,
+    addonEvidence: [],
+    addonUploading: false,
+    addonChangeNo: 0,
     addonSubmitting: false,
     reworkOpen: false,
     reworkWorkId: '',
     reworkWorkName: '',
     reworkReason: '',
     reworkSubmitting: false,
+    overnight: null,
+    pauseOpen: false,
+    pauseReasons: REPAIR_OVERNIGHT_REASONS,
+    pause: { reason: '', keyLocation: '', parkingSpot: '', firstTask: '' },
+    savingPause: false,
   },
 
   onLoad(options = {}) {
@@ -145,6 +158,8 @@ Page({
         modelLine: (view.album && view.album.modelLine) || '',
         works,
         allWorksDone: works.length > 0 && works.every((work) => work.status === 'done'),
+        addonChangeNo:
+          (view.quotes || []).filter((quote) => quote.status !== 'cancelled').length + 1,
         addonQuote: addonQuote
           ? {
               id: addonQuote.id,
@@ -152,6 +167,9 @@ Page({
               status: addonQuote.status,
               statusLabel: addonQuote.status === 'issued' ? '待车主确认' : '已确认',
               statusTag: addonQuote.status === 'issued' ? 'tag--warning' : 'tag--success',
+              changeNo: addonQuote.changeNo || 0,
+              changeReason: addonQuote.changeReason || '',
+              changeEvidence: addonQuote.changeEvidence || [],
               totalText: money(
                 (addonQuote.lines || []).reduce(
                   (sum, line) => sum + (Number(line.amount) || 0),
@@ -168,6 +186,16 @@ Page({
               })),
             }
           : null,
+        overnight: view.overnight && view.overnight.savedAt ? view.overnight : null,
+        pause:
+          view.overnight && view.overnight.savedAt
+            ? {
+                reason: view.overnight.reason || '',
+                keyLocation: view.overnight.keyLocation || '',
+                parkingSpot: view.overnight.parkingSpot || '',
+                firstTask: view.overnight.firstTask || '',
+              }
+            : this.data.pause,
         dispatch: assigned
           ? {
               assignee: assigned.assignee || '',
@@ -418,6 +446,62 @@ Page({
     })
   },
 
+  onAddonReason(event) {
+    const index = Number(event.detail.value)
+    this.setData({
+      addonReasonIndex: index,
+      addonReason: REPAIR_CHANGE_REASONS[index] || '',
+    })
+  },
+
+  onPickAddonEvidence() {
+    if (this.data.addonUploading || this.data.addonSubmitting) return
+    const remain = 9 - this.data.addonEvidence.length
+    if (remain <= 0) return
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: async (res) => {
+        const paths = (res.tempFiles || []).map((file) => file.tempFilePath).filter(Boolean)
+        if (!paths.length) return
+        this.setData({ addonUploading: true })
+        wx.showLoading({ title: '上传中', mask: true })
+        try {
+          const uploaded = await uploadImagesBatch(paths)
+          const urls = uploaded.map((item) => item.url).filter(Boolean)
+          if (!urls.length) throw new Error('上传失败')
+          this.setData({ addonEvidence: this.data.addonEvidence.concat(urls).slice(0, 9) })
+        } catch (error) {
+          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
+        } finally {
+          wx.hideLoading()
+          this.setData({ addonUploading: false })
+        }
+      },
+    })
+  },
+
+  onRemoveAddonEvidence(event) {
+    if (this.data.addonUploading) return
+    const index = Number(event.currentTarget.dataset.index)
+    const list = this.data.addonEvidence.slice()
+    if (index < 0 || index >= list.length) return
+    list.splice(index, 1)
+    this.setData({ addonEvidence: list })
+  },
+
+  onPreviewAddonEvidence(event) {
+    const index = Number(event.currentTarget.dataset.index)
+    const urls = this.data.addonEvidence
+    if (urls[index]) wx.previewImage({ current: urls[index], urls })
+  },
+
+  onPreviewAddonQuoteEvidence(event) {
+    const src = event.currentTarget.dataset.src
+    const urls = (this.data.addonQuote && this.data.addonQuote.changeEvidence) || []
+    if (src) wx.previewImage({ current: src, urls })
+  },
+
   async onSubmitAddon() {
     if (this.data.addonSubmitting) return
     const addon = this.data.addon
@@ -431,12 +515,22 @@ Page({
       wx.showToast({ title: '请填写增项金额', icon: 'none' })
       return
     }
+    if (!this.data.addonReason) {
+      wx.showToast({ title: '请选择变更原因', icon: 'none' })
+      return
+    }
+    if (!this.data.addonEvidence.length) {
+      wx.showToast({ title: '请附变更证据照片', icon: 'none' })
+      return
+    }
     this.setData({ addonSubmitting: true })
     try {
       const quote = await api.createRepairQuote(this.data.albumId, {
         kind: 'addon',
         stage: 'addon',
         discovery: addon.note || '',
+        changeReason: this.data.addonReason,
+        changeEvidence: this.data.addonEvidence.slice(),
         lines: [
           {
             name: addon.name,
@@ -455,6 +549,9 @@ Page({
         addonOpen: false,
         addon: { name: '', partType: REPAIR_QUOTE_PART_TYPE_OPTIONS[0], note: '' },
         addonPartTypeIndex: 0,
+        addonReason: '',
+        addonReasonIndex: -1,
+        addonEvidence: [],
       })
       await this.load()
       wx.showToast({ title: '增项单已推送车主确认', icon: 'none' })
@@ -504,6 +601,58 @@ Page({
       wx.showToast({ title: (error && error.message) || '返修登记失败', icon: 'none' })
     } finally {
       this.setData({ reworkSubmitting: false })
+    }
+  },
+
+  onGoRestore() {
+    wx.navigateTo({
+      url: `/packageMerchant/pages/repair-flow/feasibility/index?albumId=${encodeURIComponent(this.data.albumId)}`,
+    })
+  },
+
+  onTogglePause() {
+    this.setData({ pauseOpen: !this.data.pauseOpen })
+  },
+
+  onPauseReasonPick(event) {
+    this.setData({ 'pause.reason': event.currentTarget.dataset.value || '' })
+  },
+
+  onPauseInput(event) {
+    const field = event.currentTarget.dataset.field
+    if (!['keyLocation', 'parkingSpot', 'firstTask'].includes(field)) return
+    this.setData({ [`pause.${field}`]: event.detail.value })
+  },
+
+  async onSavePause() {
+    if (this.data.savingPause) return
+    const pause = this.data.pause
+    if (!pause.reason) {
+      wx.showToast({ title: '请选择挂起原因', icon: 'none' })
+      return
+    }
+    if (!String(pause.keyLocation || '').trim()) {
+      wx.showToast({ title: '请填写钥匙位置', icon: 'none' })
+      return
+    }
+    if (!String(pause.parkingSpot || '').trim()) {
+      wx.showToast({ title: '请填写停车位', icon: 'none' })
+      return
+    }
+    if (!String(pause.firstTask || '').trim()) {
+      wx.showToast({ title: '请填写明天第一件事', icon: 'none' })
+      return
+    }
+    this.setData({ savingPause: true })
+    try {
+      await api.saveRepairOvernight(this.data.albumId, pause)
+      this.setData({ pauseOpen: false })
+      await this.load()
+      wx.showToast({ title: '已挂起过夜', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '挂起失败', icon: 'none' })
+    } finally {
+      this.setData({ savingPause: false })
     }
   },
 })

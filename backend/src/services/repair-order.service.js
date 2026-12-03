@@ -43,6 +43,8 @@ const {
   REPAIR_WORK_STATUS,
   REPAIR_WORK_EVIDENCE,
   REPAIR_WORK_EVIDENCE_MAX,
+  REPAIR_CHANGE_REASONS,
+  REPAIR_OVERNIGHT_REASONS,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,
   BUSINESS_TYPE_LABEL,
@@ -482,6 +484,7 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
     }
   })
 
+  const changeOrdersState = stateObject(stateObject(full.initialStateJson).changeOrders)
   const quotesView = quotes.map((q) => {
     const total = q.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0)
     const displayStatus = deriveQuoteDisplayStatus(q, q.lines)
@@ -523,6 +526,9 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
       confirmedAt: q.confirmedAt,
       confirmedBy: q.confirmedBy,
       channelNote: q.channelNote,
+      changeNo: Number(stateObject(changeOrdersState[q.id]).changeNo) || 0,
+      changeReason: stateObject(changeOrdersState[q.id]).reason || '',
+      changeEvidence: ensureArray(stateObject(changeOrdersState[q.id]).photos),
       processingFee: Number(q.processingFee) || 0,
       processingFeeText: money(q.processingFee),
       entrustConfirmed: !!q.entrustConfirmed,
@@ -774,7 +780,49 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
     decidedBy: feasibilityState.decidedBy || '',
     unperformed: unperformedView(unperformedLines),
   }
+  // 复原两级计费：只拆检收诊断费；已装件材料照收 + 拆装工时 50%。
+  const restorationLevel =
+    feasibilityState.decision === REPAIR_FEASIBILITY_DECISION.RESTORE &&
+    Number(feasibilityState.level) === 1
+      ? 1
+      : 0
+  const installedWorkIds = new Set(
+    works
+      .filter((work) =>
+        [
+          REPAIR_WORK_STATUS.WORKING,
+          REPAIR_WORK_STATUS.RECHECK,
+          REPAIR_WORK_STATUS.REWORK,
+          REPAIR_WORK_STATUS.DONE,
+        ].includes(work.status),
+      )
+      .map((work) => work.id),
+  )
+  let restorationParts = 0
+  let restorationLabor = 0
+  currentLines.forEach((line) => {
+    if (!line.workId || !installedWorkIds.has(line.workId)) return
+    const partFee = Number(line.partFee) || 0
+    const laborFee = Number(line.laborFee) || 0
+    if (!partFee && !laborFee && Number(line.amount) > 0) {
+      if (line.lineType === REPAIR_QUOTE_LINE_TYPE.PART) restorationParts += Number(line.amount)
+      else restorationLabor += Number(line.amount)
+    } else {
+      restorationParts += partFee
+      restorationLabor += laborFee
+    }
+  })
+  const restorationLaborHalf = Math.round(restorationLabor * 0.5)
+  const restorationPayable =
+    diagnosisFee + (restorationLevel === 1 ? restorationParts + restorationLaborHalf : 0)
   const restoration = {
+    level: restorationLevel,
+    partsFee: restorationParts,
+    partsFeeText: money(restorationParts),
+    laborFee: restorationLaborHalf,
+    laborFeeText: money(restorationLaborHalf),
+    payable: restorationPayable,
+    payableText: money(restorationPayable),
     completedAt: restorationState.completedAt || '',
     photos: ensureArray(restorationState.photos),
     torque: ensureArray(restorationState.torque),
@@ -861,6 +909,7 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
     restoration,
     finalInspection,
     certificate,
+    overnight: stateObject(state.overnight),
     settlement,
     reworks: delivery.reworks,
     events: events.map((e) => ({
@@ -1550,6 +1599,7 @@ function buildFeasibilityRecord(currentState, input, opts = {}) {
   return {
     answers,
     decision,
+    level: decision === REPAIR_FEASIBILITY_DECISION.RESTORE && Number(input && input.level) === 1 ? 1 : 0,
     conclusion: optionalText(input && input.conclusion, '判断依据', 500) || fallback,
     unperformed: feasibilityUnperformedOf(opts.lines),
     decidedAt: opts.decidedAt || '',
@@ -1625,9 +1675,7 @@ async function saveFeasibility(albumId, input, opts = {}) {
     const works = await tx.repairWork.findMany({
       where: { orderId: current.id, status: { not: REPAIR_WORK_STATUS.CANCELLED } },
     })
-    if (works.some((work) => work.status !== REPAIR_WORK_STATUS.PENDING)) {
-      fail('已开始施工，不能修改可行性判断', 409, 40906)
-    }
+    const started = works.some((work) => work.status !== REPAIR_WORK_STATUS.PENDING)
     const previousRestoration = stateObject(state.restoration)
     if (previousRestoration.completedAt) fail('复原记录已完成', 409, 40907)
     const previousFeasibility = stateObject(state.feasibility)
@@ -1637,6 +1685,10 @@ async function saveFeasibility(albumId, input, opts = {}) {
       decidedAt: now,
       actorName: opts.actorName,
     })
+    // 施工中允许转复原（已装件按对应级别计费）；但已开工后不能改回继续施工。
+    if (record.decision === REPAIR_FEASIBILITY_DECISION.WORK && started) {
+      fail('已开始施工，不能改回继续施工', 409, 40906)
+    }
     if (
       previousFeasibility.decision === REPAIR_FEASIBILITY_DECISION.RESTORE &&
       record.decision === REPAIR_FEASIBILITY_DECISION.WORK
@@ -1646,7 +1698,10 @@ async function saveFeasibility(albumId, input, opts = {}) {
     const nextState = { ...state, feasibility: record }
     if (record.decision === REPAIR_FEASIBILITY_DECISION.RESTORE) {
       await tx.repairWork.updateMany({
-        where: { orderId: current.id, status: REPAIR_WORK_STATUS.PENDING },
+        where: {
+          orderId: current.id,
+          status: { in: [REPAIR_WORK_STATUS.PENDING, REPAIR_WORK_STATUS.PENDING_AUTH] },
+        },
         data: { status: REPAIR_WORK_STATUS.CANCELLED },
       })
       const authorization = authorizationOfState(state)
@@ -1726,6 +1781,40 @@ async function saveRestoration(albumId, input, opts = {}) {
       ...actorOf(opts),
     })
     return tx.repairOrder.findUnique({ where: { id: current.id } })
+  })
+}
+
+/** S4 过夜挂起：记清原因、钥匙、停车位和明天第一件事。 */
+async function saveOvernight(albumId, input, opts = {}) {
+  const { order } = await loadRepairContext(albumId, opts)
+  assertNotDelivered(order)
+  const reason = String(input.reason || '').trim()
+  if (!REPAIR_OVERNIGHT_REASONS.includes(reason)) fail('请选择挂起原因')
+  const record = {
+    reason,
+    keyLocation: requiredText(input.keyLocation, '钥匙位置', 80),
+    parkingSpot: requiredText(input.parkingSpot, '停车位', 80),
+    firstTask: requiredText(input.firstTask, '明天第一件事', 160),
+    savedAt: completionTime(opts),
+    savedBy: String(opts.actorName || '').trim(),
+  }
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.repairOrder.findUnique({ where: { id: order.id } })
+    const state = stateObject(current && current.initialStateJson)
+    const result = await tx.repairOrder.updateMany({
+      where: { id: order.id, updatedAt: current.updatedAt },
+      data: { initialStateJson: stripMediaAccessQueryDeep({ ...state, overnight: record }) },
+    })
+    if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    await appendEvent(tx, {
+      orderId: order.id,
+      albumId,
+      kind: 'overnight',
+      title: '挂起过夜',
+      text: `${record.reason} · 钥匙 ${record.keyLocation} · ${record.parkingSpot}`,
+      ...actorOf(opts),
+    })
+    return record
   })
 }
 
@@ -2034,6 +2123,8 @@ async function createQuote(albumId, input, opts = {}) {
   const { order } = await loadRepairContext(albumId, opts)
   const kind = input.kind || REPAIR_QUOTE_KIND.FORMAL
   const issueId = String(input.issueId || '').trim()
+  let changeReason = ''
+  let changeEvidence = []
   if (kind === REPAIR_QUOTE_KIND.ADDON) {
     const state = stateObject(order.initialStateJson)
     if (stateObject(state.feasibility).decision === REPAIR_FEASIBILITY_DECISION.RESTORE) {
@@ -2049,6 +2140,13 @@ async function createQuote(albumId, input, opts = {}) {
     })
     if (!base) fail('请先完成基础报价确认', 409)
     if (!ensureArray(input.lines).length) fail('请填写增项内容')
+    // v4 变更单：必须选原因并附证据，车主会看到「第 N 次改价」。
+    changeReason = String(input.changeReason || '').trim()
+    if (!REPAIR_CHANGE_REASONS.includes(changeReason)) fail('请选择变更原因')
+    changeEvidence = ensureArray(input.changeEvidence).map((url) =>
+      persistedImageUrl(url, '变更证据照片'),
+    )
+    if (!changeEvidence.length) fail('请附变更证据照片')
   }
   // 允许无关联问题：常规保养没有检测异常时也可直接开报价
   if (issueId) {
@@ -2137,6 +2235,32 @@ async function createQuote(albumId, input, opts = {}) {
       },
       include: { lines: true },
     })
+    if (kind === REPAIR_QUOTE_KIND.ADDON) {
+      const row = await tx.repairOrder.findUnique({ where: { id: order.id } })
+      const state = stateObject(row && row.initialStateJson)
+      const changeOrders = stateObject(state.changeOrders)
+      const changeNo = await tx.repairQuote.count({
+        where: { orderId: order.id, status: { not: REPAIR_QUOTE_STATUS.CANCELLED } },
+      })
+      const nextState = {
+        ...state,
+        changeOrders: {
+          ...changeOrders,
+          [quote.id]: {
+            reason: changeReason,
+            photos: changeEvidence,
+            changeNo,
+            createdAt: new Date().toISOString(),
+          },
+        },
+        priceChangeCount: Math.max(Number(state.priceChangeCount) || 0, changeNo),
+      }
+      const result = await tx.repairOrder.updateMany({
+        where: { id: order.id, updatedAt: row.updatedAt },
+        data: { initialStateJson: stripMediaAccessQueryDeep(nextState) },
+      })
+      if (!result.count) fail('工单已被他人更新，请刷新后重试', 409)
+    }
     await appendEvent(tx, {
       orderId: order.id,
       albumId,
@@ -2916,6 +3040,9 @@ async function getOwnerQuote(albumId, userId) {  const album = await loadAlbum(a
       confirmedBy: quote.confirmedBy || '',
       entrustConfirmed: !!quote.entrustConfirmed,
       entrustConfirmedAt: quote.entrustConfirmedAt,
+      changeNo: Number(stateObject(stateObject(state.changeOrders)[quote.id]).changeNo) || 0,
+      changeReason: stateObject(stateObject(state.changeOrders)[quote.id]).reason || '',
+      changeEvidence: ensureArray(stateObject(stateObject(state.changeOrders)[quote.id]).photos),
       subtotal: totals.subtotal,
       subtotalText: money(totals.subtotal),
       processingFee: totals.processingFee,
@@ -3838,6 +3965,7 @@ module.exports = {
   assertDismantleAllowed,
   saveFeasibility,
   saveRestoration,
+  saveOvernight,
   dispatchWorks,
   saveWorkEvidence,
   finishWork,

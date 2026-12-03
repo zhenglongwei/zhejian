@@ -12,34 +12,30 @@ const url = (name) => `https://cdn.example.com/${name}.jpg`
 
 function fullEvidence() {
   return {
-    before: [url('before')],
     oldPart: [url('old')],
-    newPart: [url('new')],
-    assembly: [url('assembly')],
-    torque: [url('torque')],
     finish: [url('finish')],
   }
 }
 
-test('work evidence keeps six categories and merges partial updates', () => {
+test('work evidence keeps two v4 categories and merges partial updates', () => {
   const existing = normalizeWorkEvidence(fullEvidence())
   assert.equal(workEvidenceMissing(existing).length, 0)
-  assert.equal(workEvidencePhotoCount(existing), 6)
+  assert.equal(workEvidencePhotoCount(existing), 2)
 
   const merged = normalizeWorkEvidence({ finish: [url('finish-2'), url('finish-3')] }, existing)
   assert.equal(merged.finish.length, 2)
-  assert.equal(merged.before.length, 1)
-  assert.equal(workEvidencePhotoCount(merged), 7)
+  assert.equal(merged.oldPart.length, 1)
+  assert.equal(workEvidencePhotoCount(merged), 3)
 
   assert.throws(() => normalizeWorkEvidence({ other: [url('x')] }, existing))
   assert.throws(() =>
-    normalizeWorkEvidence({ before: Array.from({ length: 10 }, (_, i) => url(`b${i}`)) }, existing),
+    normalizeWorkEvidence({ oldPart: Array.from({ length: 10 }, (_, i) => url(`b${i}`)) }, existing),
   )
 })
 
-test('work evidence reports missing categories in display order', () => {
-  const missing = workEvidenceMissing({ before: [url('before')], assembly: [url('a')] })
-  assert.deepEqual(missing, ['旧件', '新件', '扭矩', '完工'])
+test('work evidence reports missing v4 categories in display order', () => {
+  const missing = workEvidenceMissing({ oldPart: [url('old')] })
+  assert.deepEqual(missing, ['完工扭矩'])
 })
 
 test('torque rows require label and value and stay within limit', () => {

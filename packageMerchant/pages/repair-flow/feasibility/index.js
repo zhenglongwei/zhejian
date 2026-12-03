@@ -95,6 +95,13 @@ Page({
     unperformed: [],
     feeAmount: 0,
     feeText: '¥0',
+    restoreLevel: 0,
+    restoreBaseFee: 0,
+    restorePartsValue: 0,
+    restoreLaborValue: 0,
+    restorePartsText: '¥0',
+    restoreLaborText: '¥0',
+    restorePayableText: '¥0',
     restore: emptyRestoration(),
     restoredAt: '',
     savingFeasibility: false,
@@ -163,6 +170,15 @@ Page({
         unperformed: restoration.unperformed || feasibility.unperformed || [],
         feeAmount: Number(restoration.feeAmount) || 0,
         feeText: restoration.feeText || money(restoration.feeAmount || 0),
+        restoreLevel: Number(feasibility.level) === 1 ? 1 : 0,
+        restoreBaseFee: Number(restoration.feeAmount) || 0,
+        restorePartsValue: Number(restoration.partsFee) || 0,
+        restoreLaborValue: Number(restoration.laborFee) || 0,
+        restorePartsText: restoration.partsFeeText || money(restoration.partsFee || 0),
+        restoreLaborText: restoration.laborFeeText || money(restoration.laborFee || 0),
+        restorePayableText:
+          restoration.payableText ||
+          money(Number(restoration.payable) || Number(restoration.feeAmount) || 0),
         restore: restorationFormOf(restoration),
         restoredAt: restoration.completedAt || '',
       }
@@ -226,6 +242,7 @@ Page({
       await api.saveRepairFeasibility(this.data.albumId, {
         answers: this.data.answers,
         conclusion: this.data.conclusion,
+        level: this.data.restoreLevel,
       })
       await this.load()
       wx.showToast({
@@ -243,6 +260,33 @@ Page({
   },
 
   /* ----------------------------- 复原记录 ----------------------------- */
+
+  onPickRestoreLevel(event) {
+    if (this.data.savingFeasibility) return
+    const level = Number(event.currentTarget.dataset.level) === 1 ? 1 : 0
+    const payable =
+      this.data.restoreBaseFee +
+      (level === 1 ? this.data.restorePartsValue + this.data.restoreLaborValue : 0)
+    this.setData({ restoreLevel: level, restorePayableText: money(payable) })
+  },
+
+  async onSaveRestoreLevel() {
+    if (this.data.savingFeasibility) return
+    this.setData({ savingFeasibility: true })
+    try {
+      await api.saveRepairFeasibility(this.data.albumId, {
+        answers: this.data.answers,
+        conclusion: this.data.conclusion,
+        level: this.data.restoreLevel,
+      })
+      await this.load()
+      wx.showToast({ title: '级别已保存', icon: 'none' })
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
+    } finally {
+      this.setData({ savingFeasibility: false })
+    }
+  },
 
   onTorqueInput(event) {
     const index = Number(event.currentTarget.dataset.index)

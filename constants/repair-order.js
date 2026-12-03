@@ -142,17 +142,20 @@ const REPAIR_WORK_STATUS = {
   REJECTED: 'rejected',
 }
 
-/** 施工留证六类：每项每类至少 1 张，未集齐不得完工 */
+/** 施工留证：每项每类至少 1 张，未集齐不得完工
+ *  v4：每个施工项只留两张证——旧件对比 + 完工（装好并做扭矩标记）。 */
 const REPAIR_WORK_EVIDENCE = [
-  { key: 'before', label: '拆卸前' },
-  { key: 'oldPart', label: '旧件' },
-  { key: 'newPart', label: '新件' },
-  { key: 'assembly', label: '装配中' },
-  { key: 'torque', label: '扭矩' },
-  { key: 'finish', label: '完工' },
+  { key: 'oldPart', label: '旧件对比' },
+  { key: 'finish', label: '完工扭矩' },
 ]
 
 const REPAIR_WORK_EVIDENCE_MAX = 9
+
+/** 施工中发现新增项时必须选的原因（原型 S4 变更单）。 */
+const REPAIR_CHANGE_REASONS = ['拆检没看出来', '原判断有误', '车主自己要求加']
+
+/** 过夜挂起原因（原型 S4 过夜卡）。 */
+const REPAIR_OVERNIGHT_REASONS = ['等车主确认', '等配件到货', '车主延后取车']
 
 const REPAIR_REPORT_STATUS = {
   DRAFT: 'draft',
@@ -355,6 +358,8 @@ module.exports = {
   REPAIR_WORK_STATUS,
   REPAIR_WORK_EVIDENCE,
   REPAIR_WORK_EVIDENCE_MAX,
+  REPAIR_CHANGE_REASONS,
+  REPAIR_OVERNIGHT_REASONS,
   REPAIR_REPORT_STATUS,
   REPAIR_BUSINESS_TYPE,
   BUSINESS_TYPE_LABEL,
