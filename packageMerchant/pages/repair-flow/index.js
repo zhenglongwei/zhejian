@@ -292,32 +292,30 @@ function inspectionSummaryOf(view) {
   const works = (view.work || []).filter((work) => !work.isVirtual)
   const done = works.filter((work) => work.status === 'done').length
   const inspection = view.finalInspection || {}
-  const certificate = view.certificate || null
-  const items = inspection.items || []
-  const passCount = items.filter((item) => item.result === 'pass').length
+  const checks = inspection.checks || {}
+  const checkCount = ['torque', 'roadTest', 'cleaning'].filter((key) => checks[key] === true).length
   const roadTest = inspection.roadTest || {}
+  const declared = !!inspection.declared
   return {
     worksDone: !!works.length && done === works.length,
-    itemsCount: items.length,
-    passCount,
-    allPass: !!inspection.allPass,
+    checkCount,
+    declared,
     inspectedAt: inspection.inspectedAt || '',
     roadText:
       roadTest.distanceKm !== undefined && roadTest.result
         ? `${roadTest.distanceKm}km · ${roadTest.result}`
         : '',
-    certificateNo: (certificate && certificate.no) || inspection.certificateNo || '',
-    issuedAt: (certificate && certificate.issuedAt) || inspection.certificateIssuedAt || '',
-    issuedBy: (certificate && certificate.issuedBy) || inspection.inspector || '',
-    label: (certificate && certificate.no)
-      ? '合格证已签发'
-      : inspection.inspectedAt
-        ? inspection.allPass
-          ? '检验合格'
-          : '存在不合格'
-        : works.length && done === works.length
-          ? '待检验'
-          : '待完工',
+    certificateIssued: !!inspection.certificateIssued,
+    certificateNo: inspection.certificateNo || '',
+    issuedAt: inspection.certificateIssuedAt || '',
+    issuedBy: inspection.inspector || '',
+    label: declared
+      ? inspection.certificateIssued
+        ? '合格证已签发'
+        : '合格证未签发（已声明）'
+      : works.length && done === works.length
+        ? '待检验'
+        : '待完工',
   }
 }
 
@@ -605,8 +603,8 @@ Page({
     } else if (this.data.activeKey === 'completion') {
       right = [{
         key: 'goCompletion',
-        text: this.data.inspectionSummary && this.data.inspectionSummary.certificateNo
-          ? '查看合格证'
+        text: this.data.inspectionSummary && this.data.inspectionSummary.declared
+          ? '查看竣工记录'
           : '进入竣工检验',
       }]
     }

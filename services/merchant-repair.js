@@ -111,10 +111,6 @@ function saveRepairFinalInspection(albumId, input) {
   return put(`${base(albumId)}/order/final-inspection`, input || {})
 }
 
-function issueRepairCertificate(albumId, input) {
-  return post(`${base(albumId)}/order/certificate`, input || {})
-}
-
 function confirmRepairSettlementPaid(albumId, input) {
   return post(`${base(albumId)}/order/settlement/paid`, input || {})
 }
@@ -231,7 +227,6 @@ module.exports = {
   saveRepairWorkEvidence,
   finishRepairWork,
   saveRepairFinalInspection,
-  issueRepairCertificate,
   confirmRepairSettlementPaid,
   saveRepairDelivery,
   recordRepairFollowUp,

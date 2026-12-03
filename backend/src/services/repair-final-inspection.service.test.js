@@ -1,45 +1,63 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { normalizeFinalInspectionItems } = require('./repair-order.service')
+const { buildFinalInspectionRecord } = require('./repair-order.service')
 
-const works = [
-  { id: 'work_1', name: '更换下摆臂' },
-  { id: 'work_2', name: '更换刹车片' },
-]
+const checks = { torque: true, roadTest: true, cleaning: true }
+const roadTest = { distanceKm: 3.2, result: '无异响、不跑偏' }
 
-test('final inspection covers every work exactly once', () => {
-  const items = normalizeFinalInspectionItems(
-    [
-      { workId: 'work_1', result: 'pass', note: '65 N·m' },
-      { workId: 'work_2', result: 'fail', note: '间隙超标' },
-    ],
-    works,
-  )
-  assert.equal(items.length, 2)
-  assert.equal(items[0].name, '更换下摆臂')
-  assert.equal(items[1].result, 'fail')
+test('final inspection requires the three checks and a road test', () => {
+  const record = buildFinalInspectionRecord({
+    checks,
+    roadTest,
+    inspector: '张伟',
+    certificate: { issued: false },
+  })
+  assert.equal(record.checks.torque, true)
+  assert.equal(record.roadTest.distanceKm, 3.2)
+  assert.equal(record.certificateIssued, false)
+  assert.equal(record.certificateNote, '')
 })
 
-test('final inspection rejects missing, duplicate or invalid results', () => {
+test('issued certificate keeps inspector and photo', () => {
+  const record = buildFinalInspectionRecord({
+    checks,
+    roadTest,
+    inspector: '张伟',
+    certificate: { issued: true, photo: 'https://cdn.example.com/cert.jpg' },
+  })
+  assert.equal(record.certificateIssued, true)
+  assert.equal(record.inspector, '张伟')
+  assert.equal(record.certificatePhoto, 'https://cdn.example.com/cert.jpg')
+})
+
+test('final inspection rejects missing checks, road result or declaration', () => {
   assert.throws(() =>
-    normalizeFinalInspectionItems([{ workId: 'work_1', result: 'pass' }], works),
+    buildFinalInspectionRecord({
+      checks: { torque: true, roadTest: true },
+      roadTest,
+      certificate: { issued: false },
+    }),
   )
   assert.throws(() =>
-    normalizeFinalInspectionItems(
-      [
-        { workId: 'work_1', result: 'pass' },
-        { workId: 'work_1', result: 'pass' },
-      ],
-      works,
-    ),
+    buildFinalInspectionRecord({
+      checks,
+      roadTest: { distanceKm: 3.2 },
+      certificate: { issued: false },
+    }),
   )
   assert.throws(() =>
-    normalizeFinalInspectionItems(
-      [
-        { workId: 'work_1', result: 'ok' },
-        { workId: 'work_2', result: 'pass' },
-      ],
-      works,
-    ),
+    buildFinalInspectionRecord({
+      checks,
+      roadTest,
+      certificate: {},
+    }),
+  )
+  assert.throws(() =>
+    buildFinalInspectionRecord({
+      checks,
+      roadTest,
+      inspector: '',
+      certificate: { issued: true },
+    }),
   )
 })

@@ -51,30 +51,37 @@
       </view>
     </view>
 
-    <block wx:if="{{certificate}}">
+    <block wx:if="{{finalInspection}}">
       <view class="card">
         <view class="card__head">
           <text class="card__title">自检记录</text>
-          <text class="tag tag--green">{{certificate.items.length}} 项通过</text>
+          <text class="tag tag--green">{{finalInspection.checkCount}} 项通过</text>
         </view>
-        <view class="row" wx:for="{{certificate.items}}" wx:key="workId">
-          <text class="row__name">{{item.name}}</text>
-          <text class="money">{{item.note || '合格'}}</text>
+        <view class="row">
+          <text class="row__name">扭矩复紧</text>
+          <text class="money">{{finalInspection.checks.torque ? '已复紧并标记' : '—'}}</text>
         </view>
         <view class="row">
           <text class="row__name">路试</text>
-          <text class="money">{{certificate.roadTest.distanceKm}}km · {{certificate.roadTest.result}}</text>
+          <text class="money">{{finalInspection.roadText || '—'}}</text>
+        </view>
+        <view class="row">
+          <text class="row__name">车内清洁</text>
+          <text class="money">{{finalInspection.checks.cleaning ? '已清洁' : '—'}}</text>
         </view>
       </view>
 
       <view class="card">
         <view class="card__head">
           <text class="card__title">竣工出厂合格证</text>
-          <text class="tag tag--green">已签发</text>
+          <text class="tag {{finalInspection.certificateIssued ? 'tag--green' : 'tag--gray'}}">{{finalInspection.certificateIssued ? '已签发' : '未签发'}}</text>
         </view>
-        <view class="row"><text class="row__name">证号</text><text class="money">{{certificate.no}}</text></view>
-        <view class="row"><text class="row__name">质检员</text><text class="money">{{certificate.issuedBy}}</text></view>
-        <view class="row"><text class="row__name">签发时间</text><text class="money">{{certificate.issuedAt}}</text></view>
+        <block wx:if="{{finalInspection.certificateIssued}}">
+          <view class="row"><text class="row__name">证号</text><text class="money">{{certificate.no}}</text></view>
+          <view class="row"><text class="row__name">质检员</text><text class="money">{{certificate.issuedBy}}</text></view>
+          <view class="row"><text class="row__name">签发时间</text><text class="money">{{certificate.issuedAt}}</text></view>
+        </block>
+        <view wx:else class="note">本店未签发（无二类以上资质），你可以拒接。</view>
       </view>
     </block>
 

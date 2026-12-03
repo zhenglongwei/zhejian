@@ -192,7 +192,7 @@
           <text class="tag tag--green">已交车</text>
         </view>
         <view class="row"><text class="row__name">交车时间</text><text class="money">{{deliveredAt}}</text></view>
-        <view wx:if="{{certificateNo}}" class="row"><text class="row__name">合格证</text><text class="money">{{certificateNo}}</text></view>
+        <view wx:if="{{finalInspection.declared}}" class="row"><text class="row__name">合格证</text><text class="money">{{certificateNo || '本店未签发（已声明）'}}</text></view>
         <view class="row"><text class="row__name">质保</text><text class="money">{{warranty.km}} 公里或 {{warranty.days}} 日</text></view>
         <view class="row"><text class="row__name">旧件</text><text class="money">已装袋交还</text></view>
         <view wx:if="{{unperformed.length}}" class="row"><text class="row__name">未施工清单</text><text class="money">{{unperformed.length}} 项已签</text></view>

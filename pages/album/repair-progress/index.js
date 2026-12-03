@@ -25,6 +25,7 @@ Page({
     info: null,
     steps: [],
     certificate: null,
+    finalInspection: null,
     settlement: null,
     delivery: null,
     canSign: false,
@@ -63,6 +64,21 @@ Page({
     try {
       const info = await fetchRepairProgress(this.data.albumId)
       const delivery = (info && info.delivery) || {}
+      const rawInspection = (info && info.finalInspection) || {}
+      const inspectionChecks = rawInspection.checks || {}
+      const inspectionRoad = rawInspection.roadTest || {}
+      const finalInspection = rawInspection.declared
+        ? {
+            ...rawInspection,
+            checkCount: ['torque', 'roadTest', 'cleaning'].filter(
+              (key) => inspectionChecks[key] === true,
+            ).length,
+            roadText:
+              inspectionRoad.distanceKm !== undefined && inspectionRoad.result
+                ? `${inspectionRoad.distanceKm}km · ${inspectionRoad.result}`
+                : '',
+          }
+        : null
       const restoreBranch = !!(info.settlement && info.settlement.restoreBranch)
       const paid = !!(info.settlement && info.settlement.paidAt)
       const ready = restoreBranch ? info.progress.find((step) => step.key === 'work').done : paid
@@ -70,16 +86,12 @@ Page({
         !!info &&
         !delivery.delivered &&
         !delivery.ownerSignedAt &&
-        !!(restoreBranch || (info.certificate && paid)) &&
+        !!(restoreBranch || (finalInspection && paid)) &&
         ready
       const certificate = info.certificate
         ? {
             ...info.certificate,
             issuedAt: formatDateTime(info.certificate.issuedAt),
-            items: (info.certificate.items || []).map((item) => ({
-              ...item,
-              resultText: item.result === 'pass' ? '合格' : '不合格',
-            })),
           }
         : null
       const settlement = info.settlement
@@ -97,7 +109,7 @@ Page({
           ? '已签字'
           : canSign
             ? '待验收'
-            : certificate
+            : finalInspection
               ? '已完工'
               : info.quotePending
                 ? '待确认报价'
@@ -113,6 +125,7 @@ Page({
           state: step.done ? 'done' : 'pending',
         })),
         certificate,
+        finalInspection,
         settlement,
         delivery: {
           ...delivery,

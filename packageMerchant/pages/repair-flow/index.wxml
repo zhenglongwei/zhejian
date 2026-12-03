@@ -433,16 +433,19 @@
       <view class="card">
         <view class="card__head">
           <text class="card__title">竣工检验</text>
-          <text class="tag {{inspectionSummary.certificateNo ? 'tag--green' : inspectionSummary.allPass ? 'tag--blue' : 'tag--orange'}}">{{inspectionSummary.label}}</text>
+          <text class="tag {{inspectionSummary.declared ? (inspectionSummary.certificateIssued ? 'tag--green' : 'tag--gray') : inspectionSummary.worksDone ? 'tag--blue' : 'tag--orange'}}">{{inspectionSummary.label}}</text>
         </view>
-        <view wx:if="{{inspectionSummary.itemsCount}}" class="kv"><text class="kv__k">检验结果</text><text class="kv__v">{{inspectionSummary.passCount}} / {{inspectionSummary.itemsCount}} 项合格</text></view>
+        <view wx:if="{{inspectionSummary.declared}}" class="kv"><text class="kv__k">完工自检</text><text class="kv__v">{{inspectionSummary.checkCount}} / 3 项通过</text></view>
         <view wx:if="{{inspectionSummary.roadText}}" class="kv"><text class="kv__k">路试</text><text class="kv__v">{{inspectionSummary.roadText}}</text></view>
-        <view wx:if="{{inspectionSummary.certificateNo}}" class="docfield"><text class="docfield__k">竣工出厂合格证</text><text class="docfield__v">{{inspectionSummary.certificateNo}} · {{inspectionSummary.issuedBy}}</text></view>
+        <view wx:if="{{inspectionSummary.declared}}" class="docfield">
+          <text class="docfield__k">竣工出厂合格证</text>
+          <text class="docfield__v">{{inspectionSummary.certificateIssued ? inspectionSummary.certificateNo + ' · ' + inspectionSummary.issuedBy : '本店未签发（已声明）'}}</text>
+        </view>
         <view wx:if="{{!inspectionSummary.worksDone}}" class="note note--warn">全部施工项完工后才能检验</view>
       </view>
       <view class="repair-v4__actions">
         <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
-        <button class="btn" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.certificateNo ? '查看合格证' : '进入竣工检验'}}</button>
+        <button class="btn" bindtap="onGoCompletion" disabled="{{!inspectionSummary.worksDone}}">{{inspectionSummary.declared ? '查看竣工记录' : '进入竣工检验'}}</button>
       </view>
     </view>
 

@@ -66,7 +66,7 @@ const NODE_DEFINITIONS = [
     no: '8',
     label: '竣工检验',
     shortLabel: '竣工',
-    evidence: ['竣工检验数据', '路试记录', '出厂合格证'],
+    evidence: ['3 项完工自检', '路试记录', '合格证有 / 无声明'],
   },
   {
     key: 'settlement',
@@ -300,20 +300,14 @@ function evidenceStatesOf(key, order, issues, quotes, works) {
     const inspection = Object.keys(objectOf(initialState.completion)).length
       ? objectOf(initialState.completion)
       : objectOf(initialState.finalInspection)
-    const items = Array.isArray(inspection.items) ? inspection.items : []
-    const workList = Array.isArray(works) ? works : []
-    const allPass =
-      workList.length > 0 &&
-      items.length === workList.length &&
-      items.every((item) => item.result === 'pass') &&
-      workList.every((work) => items.some((item) => item.workId === work.id))
+    const checks = objectOf(inspection.checks)
     const roadTest = objectOf(inspection.roadTest)
     return [
-      allPass,
+      ['torque', 'roadTest', 'cleaning'].every((check) => checks[check] === true),
       !!String(roadTest.result || '').trim() &&
         roadTest.distanceKm !== undefined &&
         roadTest.distanceKm !== null,
-      !!inspection.certificateIssuedAt,
+      inspection.certificateIssued === true || inspection.certificateIssued === false,
     ]
   }
   return null
@@ -363,7 +357,7 @@ function buildFlow(view = {}) {
     !!authorization.authorizedAt
 
   // 旧工单已有交车报告时只用于定位进度；新合格证仍以 completion 字段为准。
-  const completionDone = !!(completion.certificateIssuedAt || completion.completedAt || hasDeliveryReport || deliveryDone)
+  const completionDone = !!(completion.inspectedAt || completion.declaredAt || hasDeliveryReport || deliveryDone)
   const explicitDecision = normalizeDecision(feasibility.decision || feasibility.outcome || feasibility.result)
   const decision = explicitDecision ||
     (restoration.required === true || restoration.completedAt

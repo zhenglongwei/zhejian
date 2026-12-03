@@ -14,3 +14,15 @@
 .final-page__notice {
   margin-top: var(--space-sm);
 }
+
+.final-page__road {
+  padding: 0 0 16rpx 52rpx;
+}
+
+.final-page__field {
+  margin-top: var(--space-sm);
+}
+
+.final-page__photos {
+  margin-top: var(--space-sm);
+}
