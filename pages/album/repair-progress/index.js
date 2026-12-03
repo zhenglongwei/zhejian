@@ -71,7 +71,10 @@ function buildInspectionResults(finalInspection) {
     {
       label: '路试',
       pass: !!checks.roadTest,
-      value: checks.roadTest ? `${roadTest.distanceKm || 0}km ${roadTest.result || '正常'}` : '未通过',
+      // 结论若已自带里程（如“路试 12km…”）就不再重复拼前缀
+      value: checks.roadTest
+        ? (roadTest.result || `${roadTest.distanceKm || 0}km`)
+        : '未通过',
     },
     { label: '车内清洁', pass: !!checks.cleaning, value: checks.cleaning ? '已做' : '未做' },
   ]
