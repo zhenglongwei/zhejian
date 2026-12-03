@@ -2984,11 +2984,10 @@ async function getOwnerRepairView(albumId, userId) {
     : null
   const inspectionDeclared = !!(view.finalInspection && view.finalInspection.declared)
   const paid = !!settlement.paidAt
+  // settlement.amounts 始终被构造（未结算时为全 ¥0），不能作为“已结算”依据；
+  // 以“已收款或有完工项”为准，避免把报价阶段误判成结算屏。
   const hasSettlement =
-    !!settlement.amounts ||
-    ensureArray(settlement.completedLines).length > 0 ||
-    ensureArray(settlement.unperformed).length > 0 ||
-    paid
+    paid || ensureArray(settlement.completedLines).length > 0
   const canSign =
     !delivered &&
     !delivery.ownerSignedAt &&
@@ -2999,9 +2998,10 @@ async function getOwnerRepairView(albumId, userId) {
       quote.kind === REPAIR_QUOTE_KIND.FORMAL &&
       quote.status === REPAIR_QUOTE_STATUS.CONFIRMED,
   )
+  // 屏序严格按 v4：交车 O5 → 已收款 O4 → 竣工检验 O3 → 待确认报价 O1 → 施工 O2 → 接车 O0。
   let screen = 'o0'
-  if (delivered || delivery.ownerSignedAt || canSign) screen = 'o5'
-  else if (hasSettlement) screen = 'o4'
+  if (delivered || delivery.ownerSignedAt) screen = 'o5'
+  else if (paid) screen = 'o4'
   else if (inspectionDeclared) screen = 'o3'
   else if (formalPending) screen = 'o1'
   else if (hasActiveWork || hasConfirmedQuote) screen = 'o2'

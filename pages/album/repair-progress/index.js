@@ -203,16 +203,10 @@ function guessScreen(info) {
   const settlement = info.settlement || {}
   const finalInspection = info.finalInspection || {}
   const work = info.work || {}
-  const hasSettlement =
-    !!settlement.amounts ||
-    (settlement.completedLines || []).length > 0 ||
-    (settlement.unperformed || []).length > 0 ||
-    !!settlement.paidAt
-  const inspectionDeclared = !!finalInspection.declared
   const paid = !!settlement.paidAt
-  const canSign = !delivery.delivered && !delivery.ownerSignedAt && !!info.certificate && paid
-  if (delivery.delivered || delivery.ownerSignedAt || canSign) return 'o5'
-  if (hasSettlement) return 'o4'
+  const inspectionDeclared = !!finalInspection.declared
+  if (delivery.delivered || delivery.ownerSignedAt) return 'o5'
+  if (paid) return 'o4'
   if (inspectionDeclared) return 'o3'
   if (info.quotePending) return 'o1'
   if ((work.items || []).length > 0) return 'o2'
