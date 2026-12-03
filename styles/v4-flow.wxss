@@ -1,6 +1,18 @@
 /* 维修主线 v4：门店端与车主端共用的原型视图类。 */
 
 .repair-v4 {
+  /* 维修主线专属字号：比全局令牌放大一档，保证手机上的可读性 */
+  --font-mch-nano: 24rpx;
+  --font-mch-badge: 26rpx;
+  --font-caption: 28rpx;
+  --font-caption-lh: 40rpx;
+  --font-sub: 30rpx;
+  --font-sub-lh: 42rpx;
+  --font-price: 44rpx;
+  --font-price-lh: 54rpx;
+  --font-price-sm: 32rpx;
+  --font-price-sm-lh: 42rpx;
+
   color: var(--color-text-primary);
   font-size: var(--font-caption);
   line-height: var(--font-caption-lh);
@@ -70,11 +82,11 @@
 
 .repair-v4 .tag {
   height: auto;
-  min-height: 28rpx;
-  padding: 2rpx 12rpx;
+  min-height: 36rpx;
+  padding: 4rpx 12rpx;
   border-radius: var(--radius-sm);
   font-size: var(--font-mch-nano);
-  line-height: 24rpx;
+  line-height: 30rpx;
   box-sizing: border-box;
 }
 
@@ -95,10 +107,10 @@
 
 .repair-v4 .pill {
   height: auto;
-  min-height: 32rpx;
+  min-height: 38rpx;
   padding: 4rpx 16rpx;
   font-size: var(--font-mch-nano);
-  line-height: 24rpx;
+  line-height: 30rpx;
   box-sizing: border-box;
 }
 
