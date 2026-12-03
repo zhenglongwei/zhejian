@@ -119,8 +119,11 @@ function normalizeInfo(raw) {
       passCount: results.filter((r) => r.pass).length,
     }
   }
-  if (info.certificate && !info.certificate.inspector) {
-    info.certificate = { ...info.certificate, inspector: info.certificate.issuedBy || '' }
+  if (info.certificate) {
+    const cert = { ...info.certificate }
+    if (!cert.inspector) cert.inspector = cert.issuedBy || ''
+    cert.issuedAtText = formatDateTime(cert.issuedAt)
+    info.certificate = cert
   }
   if (info.settlement) {
     info.settlement = { ...info.settlement, ...buildSettlementSubs(info.settlement) }

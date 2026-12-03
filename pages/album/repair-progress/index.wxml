@@ -142,7 +142,7 @@
         <block wx:if="{{info.certificate && info.certificate.no}}">
           <view class="kv"><text class="kv__k">证号</text><text class="kv__v">{{info.certificate.no}}</text></view>
           <view class="kv"><text class="kv__k">质检员</text><text class="kv__v">{{info.certificate.inspector}}</text></view>
-          <view class="kv"><text class="kv__k">签发时间</text><text class="kv__v">{{info.certificate.issuedAt}}</text></view>
+          <view class="kv"><text class="kv__k">签发时间</text><text class="kv__v">{{info.certificate.issuedAtText || info.certificate.issuedAt}}</text></view>
         </block>
         <view class="note note--warn">没有合格证的车按规定不能交，你也可以拒接。</view>
       </view>
@@ -254,9 +254,9 @@
         <image class="owner-progress__sign-img" src="{{info.delivery.ownerSignature}}" mode="widthFix" data-urls="{{[info.delivery.ownerSignature]}}" bindtap="onPreviewSign" />
       </view>
 
-      <view wx:if="{{info.delivery.followUp}}" class="note note--ok">{{info.delivery.followUp.text}}{{info.delivery.followUp.date}}</view>
+      <view wx:if="{{info.delivery.followUp && info.delivery.followUp.text}}" class="note note--ok">{{info.delivery.followUp.text}}{{info.delivery.followUp.date}}</view>
 
-      <view wx:if="{{!info.delivery.ownerSignedAt}}" class="btnrow">
+      <view wx:if="{{info.canSign}}" class="btnrow">
         <button class="btn btn--primary" bindtap="onSign">签字验收</button>
       </view>
     </block>

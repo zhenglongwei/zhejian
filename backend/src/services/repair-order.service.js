@@ -2955,7 +2955,7 @@ async function getOwnerRepairView(albumId, userId) {
             persistedImageUrl(item, '仪表盘照片'),
           ),
         },
-        mileageKm: view.order.mileageKm || 0,
+        mileageKm: view.order.mileage || 0,
         fuelLevel: intakeState.fuelLevel || '',
         exteriorNote: intakeState.exteriorNote || '',
         belongings: ensureArray(intakeState.belongings),
