@@ -373,7 +373,6 @@ function vehicleOf(view, flow) {
     meta: [
       album.modelLine || album.modelName || '',
       order.mileage !== null && order.mileage !== undefined ? `${order.mileage} km` : '',
-      order.advisor ? `服务顾问 ${order.advisor}` : '',
     ]
       .filter(Boolean)
       .join(' · '),
@@ -390,6 +389,7 @@ Page({
     flow: null,
     vehicle: null,
     activeKey: '',
+    nodePickerOpen: false,
     activeNode: null,
     activeStepAnchor: '',
     intakeForm: emptyIntakeForm(),
@@ -651,6 +651,23 @@ Page({
   onNode(event) {
     this.activateNode(event.currentTarget.dataset.key)
   },
+
+  onOpenNodePicker() {
+    if (!this.data.flow) return
+    this.setData({ nodePickerOpen: true })
+  },
+
+  onCloseNodePicker() {
+    this.setData({ nodePickerOpen: false })
+  },
+
+  onPickNode(event) {
+    const key = event.currentTarget.dataset.key
+    this.setData({ nodePickerOpen: false })
+    if (key && key !== this.data.activeKey) this.activateNode(key)
+  },
+
+  noop() {},
 
   onGoQuote() {
     if (!this.data.albumId) return
