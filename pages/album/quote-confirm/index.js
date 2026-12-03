@@ -25,6 +25,9 @@ Page({
     entrustChecked: false,
     submitting: false,
     subtotalText: '¥0',
+    confirmSubtotalText: '¥0',
+    confirmTotalText: '¥0',
+    upperTotalText: '¥0',
     processingFeeText: '¥0',
     diagnosisDeductText: '¥0',
     diagnosisDeduct: 0,
@@ -60,6 +63,18 @@ Page({
         ].filter(Boolean).join(' · '),
         selected: detail.status === 'issued' ? true : line.decision !== 'reject',
       }))
+      try {
+        const authSel = wx.getStorageSync(`repairAuthSelection_${this.data.albumId}`)
+        if (Array.isArray(authSel) && authSel.length) {
+          const keep = new Set(authSel)
+          lines.forEach((line) => {
+            if (!keep.has(line.id)) line.selected = false
+          })
+          wx.removeStorageSync(`repairAuthSelection_${this.data.albumId}`)
+        }
+      } catch (e) {
+        // ignore：读不到 O0 授权选择时回退默认全选
+      }
       const issues = (detail.issues || []).map((issue) => ({
         id: issue.id,
         title: issue.title,
@@ -92,19 +107,31 @@ Page({
   recalc() {
     const quote = (this.data.detail && this.data.detail.quote) || {}
     const selected = this.data.lines.filter((line) => line.selected)
-    const subtotal = selected.reduce(
-      (sum, line) => sum + (line.isFree ? 0 : Number(line.amount) || 0),
-      0,
-    )
+    const confirmSubtotal = selected.reduce((sum, line) => {
+      if (line.isFree || line.priceMode === 'tbd') return sum
+      return sum + (Number(line.amount) || 0)
+    }, 0)
+    const upperSubtotal = selected.reduce((sum, line) => {
+      if (line.isFree || line.priceMode === 'tbd') return sum
+      if (line.priceMode === 'range') {
+        return sum + Math.max(Number(line.amount) || 0, Number(line.amountMax) || 0)
+      }
+      return sum + (Number(line.amount) || 0)
+    }, 0)
     const processingFee = selected.length ? Number(quote.processingFee) || 0 : 0
     const diagnosisDeduct = selected.length ? Number(quote.diagnosisDeduct) || 0 : 0
-    const total = subtotal + processingFee - diagnosisDeduct
+    const confirmTotal = confirmSubtotal + processingFee - diagnosisDeduct
+    const upperTotal = upperSubtotal + processingFee - diagnosisDeduct
     this.setData({
-      subtotalText: money(subtotal),
+      subtotalText: money(confirmSubtotal),
+      confirmSubtotalText: money(confirmSubtotal),
+      upperSubtotalText: money(upperSubtotal),
       processingFeeText: money(processingFee),
       diagnosisDeduct,
       diagnosisDeductText: money(diagnosisDeduct),
-      totalText: money(total),
+      totalText: money(confirmTotal),
+      confirmTotalText: money(confirmTotal),
+      upperTotalText: money(upperTotal),
     })
   },
 

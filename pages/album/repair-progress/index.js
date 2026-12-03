@@ -1,278 +1,297 @@
-const { fetchRepairProgress, signRepairDelivery } = require('../../../services/service-album')
-const { uploadImagesBatch } = require('../../../utils/media-upload')
+const { fetchRepairProgress } = require('../../../services/service-album')
+const { confirmDelivery, rejectRepairQuote } = require('../../../services/service-quote')
 
-function imageUrl(value) {
-  return typeof value === 'string' ? value : String((value && value.url) || '')
+function pad(n) {
+  return n < 10 ? `0${n}` : `${n}`
 }
 
-function formatDateTime(value) {
-  if (!value) return ''
-  const text = String(value)
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return text
-  const date = new Date(text)
-  if (Number.isNaN(date.getTime())) return text
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
-    date.getHours()
-  )}:${pad(date.getMinutes())}`
+function formatDateTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function formatDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getMonth() + 1}月${d.getDate()}日`
+}
+
+function formatTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function computeBand(screen, info) {
+  const delivery = (info && info.delivery) || {}
+  const settlement = (info && info.settlement) || {}
+  const work = (info && info.work) || {}
+  const finalInspection = (info && info.finalInspection) || {}
+  switch (screen) {
+    case 'o0':
+      return { text: '已进场 · 正在做车辆交接', meta: '', pill: '待签' }
+    case 'o2':
+      return {
+        text: '施工中',
+        meta: work.total ? `${work.done || 0}/${work.total} 项 · 进行中` : '门店正在施工',
+        pill: '实时',
+      }
+    case 'o3':
+      return {
+        text: '车已完工',
+        meta: finalInspection.declaredAt ? `自检通过 · ${formatTime(finalInspection.declaredAt)}` : '自检通过',
+        pill: '可验收',
+      }
+    case 'o4':
+      return { text: '结算已出', meta: '', pill: settlement.paidAt ? '已付' : '待付' }
+    case 'o5':
+      return {
+        text: '交车报告',
+        meta: delivery.ownerSignedAt ? formatDate(delivery.ownerSignedAt) : formatDate(delivery.deliveredAt),
+        pill: delivery.ownerSignedAt ? '已验收' : '待验收',
+      }
+    default:
+      return { text: '维修进度', meta: '', pill: '' }
+  }
+}
+
+/** 后端未返回 screen 时的兜底推断。 */
+function guessScreen(info) {
+  const delivery = info.delivery || {}
+  const settlement = info.settlement || {}
+  const finalInspection = info.finalInspection || {}
+  const work = info.work || {}
+  const hasSettlement =
+    !!settlement.amounts ||
+    (settlement.completedLines || []).length > 0 ||
+    (settlement.unperformed || []).length > 0 ||
+    !!settlement.paidAt
+  const inspectionDeclared = !!finalInspection.declared
+  const paid = !!settlement.paidAt
+  const canSign = !delivery.delivered && !delivery.ownerSignedAt && !!info.certificate && paid
+  if (delivery.delivered || delivery.ownerSignedAt || canSign) return 'o5'
+  if (hasSettlement) return 'o4'
+  if (inspectionDeclared) return 'o3'
+  if (info.quotePending) return 'o1'
+  if ((work.items || []).length > 0) return 'o2'
+  return 'o0'
 }
 
 Page({
   data: {
     albumId: '',
+    info: null,
+    screen: '',
+    band: { text: '', meta: '', pill: '' },
     loading: true,
     error: '',
-    info: null,
-    steps: [],
-    certificate: null,
-    finalInspection: null,
-    settlement: null,
-    delivery: null,
-    canSign: false,
-    stageLabel: '服务中',
-    hasSettlement: false,
-    showDeliveryReport: false,
-    signatureDirty: false,
     signing: false,
+    hasSignature: false,
+    submitting: false,
+    authorizedLineIds: {},
+    ownerPaidAck: false,
+    addonSubmitting: false,
   },
 
-  onLoad(options = {}) {
-    const albumId = String(options.albumId || '').trim()
-    this.setData({
-      albumId,
-      loading: !!albumId,
-      error: albumId ? '' : '相册信息缺失',
-    })
-  },
-
-  onShow() {
-    if (this.data.albumId) this.load()
-  },
-
-  async onPullDownRefresh() {
-    try {
-      await this.load()
-    } finally {
-      wx.stopPullDownRefresh()
+  onLoad(options) {
+    this.setData({ albumId: options.albumId || '' })
+    if (!this.data.albumId) {
+      this.setData({ loading: false, error: '缺少档案参数' })
+      return
     }
-  },
-
-  async load() {
-    if (!this.data.albumId || this._busy) return
-    this._busy = true
-    this.setData({ loading: true, error: '' })
-    try {
-      const info = await fetchRepairProgress(this.data.albumId)
-      const delivery = (info && info.delivery) || {}
-      const rawInspection = (info && info.finalInspection) || {}
-      const inspectionChecks = rawInspection.checks || {}
-      const inspectionRoad = rawInspection.roadTest || {}
-      const finalInspection = rawInspection.declared
-        ? {
-            ...rawInspection,
-            checkCount: ['torque', 'roadTest', 'cleaning'].filter(
-              (key) => inspectionChecks[key] === true,
-            ).length,
-            roadText:
-              inspectionRoad.distanceKm !== undefined && inspectionRoad.result
-                ? `${inspectionRoad.distanceKm}km · ${inspectionRoad.result}`
-                : '',
-          }
-        : null
-      const restoreBranch = !!(info.settlement && info.settlement.restoreBranch)
-      const paid = !!(info.settlement && info.settlement.paidAt)
-      const ready = restoreBranch ? info.progress.find((step) => step.key === 'work').done : paid
-      const canSign =
-        !!info &&
-        !delivery.delivered &&
-        !delivery.ownerSignedAt &&
-        !!(restoreBranch || (finalInspection && paid)) &&
-        ready
-      const certificate = info.certificate
-        ? {
-            ...info.certificate,
-            issuedAt: formatDateTime(info.certificate.issuedAt),
-          }
-        : null
-      const settlement = info.settlement
-        ? { ...info.settlement, paidAt: formatDateTime(info.settlement.paidAt) }
-        : null
-      const hasSettlement = !!settlement && !restoreBranch && !!(
-        paid ||
-        (settlement.amounts && settlement.amounts.totalText) ||
-        (settlement.completedLines || []).length ||
-        (settlement.unperformed || []).length
-      )
-      const stageLabel = delivery.delivered
-        ? '已交车'
-        : delivery.ownerSignedAt
-          ? '已签字'
-          : canSign
-            ? '待验收'
-            : finalInspection
-              ? '已完工'
-              : info.quotePending
-                ? '待确认报价'
-                : (info.work && info.work.total)
-                  ? '施工中'
-                  : '服务中'
-      if (!canSign) this.signaturePad = null
-      this.setData({
-        loading: false,
-        info,
-        steps: (info.progress || []).map((step) => ({
-          ...step,
-          state: step.done ? 'done' : 'pending',
-        })),
-        certificate,
-        finalInspection,
-        settlement,
-        delivery: {
-          ...delivery,
-          deliveredAt: formatDateTime(delivery.deliveredAt),
-          ownerSignedAt: formatDateTime(delivery.ownerSignedAt),
-          followUp: delivery.followUp
-            ? {
-                ...delivery.followUp,
-                plannedAt: formatDateTime(delivery.followUp.plannedAt),
-                completedAt: formatDateTime(delivery.followUp.completedAt),
-              }
-            : delivery.followUp,
-          ownerSignature: imageUrl(delivery.ownerSignature),
-        },
-        canSign,
-        stageLabel,
-        hasSettlement,
-        showDeliveryReport: canSign || !!delivery.ownerSignedAt || !!delivery.delivered,
-      }, () => {
-        if (canSign) this.setupSignature()
-      })
-    } catch (error) {
-      this.setData({ loading: false, error: (error && error.message) || '加载失败' })
-    } finally {
-      this._busy = false
-    }
-  },
-
-  onRetry() {
     this.load()
   },
 
-  onGoQuote() {
-    if (!this.data.albumId) return
-    wx.navigateTo({
-      url: `/pages/album/quote-confirm/index?albumId=${encodeURIComponent(this.data.albumId)}`,
-    })
+  onShow() {
+    if (this.data.albumId && !this.data.loading) this.load()
   },
 
-  onPreviewSignature() {
-    const src = this.data.delivery && this.data.delivery.ownerSignature
-    if (src) wx.previewImage({ current: src, urls: [src] })
-  },
-
-  setupSignature() {
-    if (this.signaturePad) return
-    wx.createSelectorQuery()
-      .select('#owner-delivery-signature')
-      .fields({ node: true, size: true })
-      .exec((result) => {
-        const info = result && result[0]
-        if (!info || !info.node) return
-        const canvas = info.node
-        const context = canvas.getContext('2d')
-        const windowInfo = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
-        const ratio = windowInfo.pixelRatio || 1
-        canvas.width = info.width * ratio
-        canvas.height = info.height * ratio
-        context.scale(ratio, ratio)
-        this.signaturePad = {
-          canvas,
-          context,
-          width: info.width,
-          height: info.height,
-          drawing: false,
-        }
-        this.resetSignature()
+  async load() {
+    this.setData({ loading: true, error: '' })
+    try {
+      const info = await fetchRepairProgress(this.data.albumId)
+      const screen = info.screen || guessScreen(info)
+      const band = computeBand(screen, info)
+      const authorizedLineIds = {}
+      if (info.pendingQuote && info.pendingQuote.lines) {
+        info.pendingQuote.lines.forEach((line) => {
+          authorizedLineIds[line.id] = true
+        })
+      }
+      this.setData({
+        info,
+        screen,
+        band,
+        loading: false,
+        error: '',
+        authorizedLineIds,
+        ownerPaidAck: this.data.ownerPaidAck,
       })
-  },
-
-  resetSignature() {
-    const pad = this.signaturePad
-    if (!pad) return
-    pad.context.clearRect(0, 0, pad.width, pad.height)
-    pad.context.fillStyle = '#ffffff'
-    pad.context.fillRect(0, 0, pad.width, pad.height)
-    pad.context.strokeStyle = '#1b2433'
-    pad.context.lineWidth = 2
-    pad.context.lineCap = 'round'
-    pad.context.lineJoin = 'round'
-  },
-
-  onSignatureStart(event) {
-    if (this.data.signing || !this.data.canSign) return
-    const pad = this.signaturePad
-    const touch = event.touches && event.touches[0]
-    if (!pad || !touch) return
-    pad.drawing = true
-    pad.context.beginPath()
-    pad.context.moveTo(touch.x, touch.y)
-  },
-
-  onSignatureMove(event) {
-    if (this.data.signing || !this.data.canSign) return
-    const pad = this.signaturePad
-    const touch = event.touches && event.touches[0]
-    if (!pad || !pad.drawing || !touch) return
-    pad.context.lineTo(touch.x, touch.y)
-    pad.context.stroke()
-    pad.context.beginPath()
-    pad.context.moveTo(touch.x, touch.y)
-    if (!this.data.signatureDirty) this.setData({ signatureDirty: true })
-  },
-
-  onSignatureEnd() {
-    if (this.signaturePad) this.signaturePad.drawing = false
-  },
-
-  onClearSignature() {
-    if (this.data.signing || !this.data.canSign) return
-    this.resetSignature()
-    this.setData({ signatureDirty: false })
-  },
-
-  exportSignature() {
-    if (!this.signaturePad || !this.data.signatureDirty) {
-      return Promise.reject(new Error('请完成签字'))
+    } catch (err) {
+      this.setData({
+        loading: false,
+        error: (err && err.message) || '加载失败，请稍后重试',
+      })
     }
-    return new Promise((resolve, reject) => {
-      wx.canvasToTempFilePath({
-        canvas: this.signaturePad.canvas,
-        success: (result) => resolve(result.tempFilePath),
-        fail: () => reject(new Error('签字读取失败')),
-      })
-    })
   },
 
-  async onSign() {
-    if (this.data.signing || !this.data.canSign) return
-    if (!this.data.signatureDirty) {
-      wx.showToast({ title: '请完成签字', icon: 'none' })
+  onPreviewImage(e) {
+    const urls = e.currentTarget.dataset.urls || []
+    const current = e.currentTarget.dataset.current
+    if (!urls.length) return
+    wx.previewImage({ urls, current })
+  },
+
+  onPreviewSign() {
+    const url = this.data.info && this.data.info.delivery && this.data.info.delivery.ownerSignature
+    if (!url) return
+    wx.previewImage({ urls: [url] })
+  },
+
+  // ---- O0 接车确认 ----
+  onToggleAuthLine(e) {
+    const id = e.currentTarget.dataset.id
+    const next = { ...this.data.authorizedLineIds }
+    next[id] = !next[id]
+    this.setData({ authorizedLineIds: next })
+  },
+
+  goQuoteConfirm() {
+    const info = this.data.info
+    if (!info || !info.quotePending) {
+      wx.showToast({ title: '暂无待确认报价', icon: 'none' })
       return
     }
-    this.setData({ signing: true })
+    // 把 O0 的授权勾选带给 O1（默认全选，O0 点掉的在 O1 保持不选）
+    const selected = Object.keys(this.data.authorizedLineIds).filter(
+      (id) => this.data.authorizedLineIds[id],
+    )
     try {
-      const path = await this.exportSignature()
-      const uploaded = await uploadImagesBatch([path], { skipCompress: true })
-      const signature = uploaded && uploaded[0] && uploaded[0].url
-      if (!signature) throw new Error('签字上传失败')
-      await signRepairDelivery(this.data.albumId, { signature })
-      this.signaturePad = null
-      await this.load()
-      wx.showToast({ title: '已签字验收', icon: 'none' })
-    } catch (error) {
-      wx.showToast({ title: (error && error.message) || '签字失败', icon: 'none' })
-    } finally {
-      this.setData({ signing: false })
+      wx.setStorageSync(`repairAuthSelection_${this.data.albumId}`, selected)
+    } catch (e) {
+      // ignore
     }
+    const url = `/pages/album/quote-confirm/index?albumId=${this.data.albumId}`
+    wx.navigateTo({ url })
+  },
+
+  onConfirmAuth() {
+    const selected = Object.keys(this.data.authorizedLineIds).filter(
+      (id) => this.data.authorizedLineIds[id],
+    )
+    if (!selected.length) {
+      wx.showToast({ title: '至少授权一项', icon: 'none' })
+      return
+    }
+    this.goQuoteConfirm()
+  },
+
+  // ---- O2 增项确认 ----
+  onAgreeAddon() {
+    // 复用报价确认页，让车主逐项确认增项
+    this.goQuoteConfirm()
+  },
+
+  async onRejectAddon() {
+    const info = this.data.info
+    const pending = info && info.pendingQuote
+    if (!pending) return
+    const modal = await new Promise((resolve) => {
+      wx.showModal({
+        title: '暂不处理这项增项？',
+        content: '不做也不影响已确认的项目和金额',
+        confirmText: '暂不处理',
+        confirmColor: '#999',
+        success: resolve,
+      })
+    })
+    if (!modal.confirm) return
+    this.setData({ addonSubmitting: true })
+    try {
+      await rejectRepairQuote(pending.id)
+      wx.showToast({ title: '已告知门店暂不处理', icon: 'none' })
+      this.load()
+    } catch (err) {
+      wx.showToast({ title: (err && err.message) || '操作失败', icon: 'none' })
+    } finally {
+      this.setData({ addonSubmitting: false })
+    }
+  },
+
+  // ---- O4 车主付款告知 ----
+  onAckPaid() {
+    this.setData({ ownerPaidAck: true })
+    wx.showToast({ title: '已告知门店，核对后更新状态', icon: 'none' })
+  },
+
+  // ---- O5 签字 ----
+  onSign() {
+    this.setData({ signing: true, hasSignature: false })
+  },
+
+  onCloseSign() {
+    this.setData({ signing: false })
+  },
+
+  onSignMove(e) {
+    const { x, y } = e.touches[0]
+    const ctx = this.ctx
+    if (!this.lastPoint) {
+      this.lastPoint = { x, y }
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+    } else {
+      ctx.lineTo(x, y)
+      ctx.stroke()
+      this.lastPoint = { x, y }
+    }
+    this.setData({ hasSignature: true })
+  },
+
+  onSignEnd() {
+    this.lastPoint = null
+  },
+
+  clearSignature() {
+    if (!this.ctx) return
+    this.ctx.clearRect(0, 0, 320, 160)
+    this.ctx.beginPath()
+    this.setData({ hasSignature: false })
+  },
+
+  async submitSignature() {
+    if (!this.data.hasSignature) {
+      wx.showToast({ title: '请先签名', icon: 'none' })
+      return
+    }
+    this.setData({ submitting: true })
+    try {
+      const res = await new Promise((resolve, reject) => {
+        wx.canvasToTempFilePath(
+          {
+            canvasId: 'signCanvas',
+            success: resolve,
+            fail: reject,
+          },
+          this,
+        )
+      })
+      await confirmDelivery(this.data.albumId, { ownerSignature: res.tempFilePath })
+      this.setData({ signing: false })
+      wx.showToast({ title: '已确认交车', icon: 'success' })
+      this.load()
+    } catch (err) {
+      wx.showToast({ title: (err && err.message) || '提交失败', icon: 'none' })
+    } finally {
+      this.setData({ submitting: false })
+    }
+  },
+
+  onReady() {
+    this.ctx = wx.createCanvasContext('signCanvas', this)
   },
 })

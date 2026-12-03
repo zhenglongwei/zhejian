@@ -1,176 +1,264 @@
 <view class="repair-flow repair-v4 owner-progress">
-  <view wx:if="{{loading}}" class="card repair-flow__state">加载中…</view>
-  <ui-empty
-    wx:elif="{{error}}"
-    title="加载失败"
-    description="{{error}}"
-    actionText="重新加载"
-    bind:action="onRetry"
-  />
+  <view wx:if="{{loading}}" class="owner-progress__loading">加载中…</view>
+  <view wx:elif="{{error}}" class="owner-progress__error" bindtap="load">{{error}}，点击重试</view>
 
-  <block wx:else>
+  <block wx:elif="{{info}}">
     <view class="band band--teal">
-      <view class="band__row">
-        <view>
-          <view class="band__plate">{{info.album.plate || '未登记车牌'}}</view>
-          <view class="band__meta">{{info.album.modelLine}} · {{info.album.storeName}}</view>
+      <view class="band__plate">{{info.album.plate}}</view>
+      <view class="band__model">{{info.album.modelLine}}<text wx:if="{{info.album.storeName}}"> · {{info.album.storeName}}</text></view>
+      <view class="band__meta">
+        <text>{{band.text}}</text>
+        <text wx:if="{{band.meta}}" class="band__dot">·</text>
+        <text wx:if="{{band.meta}}">{{band.meta}}</text>
+      </view>
+      <view wx:if="{{band.pill}}" class="pill">{{band.pill}}</view>
+    </view>
+
+    <!-- ============ O0 接车确认 ============ -->
+    <block wx:if="{{screen === 'o0'}}">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">车况照片</text>
+          <text class="tag">接车留档</text>
         </view>
-        <text class="pill">{{stageLabel}}</text>
+        <view class="photos">
+          <block wx:for="{{info.intake.photos.exterior}}" wx:key="*this" wx:for-item="url">
+            <image class="photo" src="{{url}}" mode="aspectFill" data-urls="{{info.intake.photos.exterior}}" data-current="{{url}}" bindtap="onPreviewImage" />
+          </block>
+          <image wx:if="{{info.intake.photos.dashboard.length}}" class="photo" src="{{info.intake.photos.dashboard[0]}}" mode="aspectFill" data-urls="{{info.intake.photos.dashboard}}" data-current="{{info.intake.photos.dashboard[0]}}" bindtap="onPreviewImage" />
+        </view>
+        <view class="kv"><text class="kv__k">里程</text><text class="kv__v">{{info.intake.mileageKm}} km</text></view>
+        <view wx:if="{{info.intake.fuelLevel}}" class="kv"><text class="kv__k">油量</text><text class="kv__v">{{info.intake.fuelLevel}}</text></view>
+        <view wx:if="{{info.intake.belongings.length}}" class="owner-progress__belongings">
+          <text class="owner-progress__label">随车物品</text>
+          <view class="owner-progress__chips">
+            <text wx:for="{{info.intake.belongings}}" wx:key="key" class="chip {{item.present ? 'chip--on' : 'chip--off'}}" disabled="true">{{item.label}}</text>
+          </view>
+        </view>
       </view>
-    </view>
 
-    <view class="card">
-      <view class="card__head"><text class="card__title">维修进度</text><text class="tag tag--gray">{{stageLabel}}</text></view>
-      <view class="repair-progress__steps">
-        <view
-          wx:for="{{steps}}"
-          wx:key="key"
-          class="repair-progress__step {{item.done ? 'is-done' : ''}}"
-        >{{item.done ? '✓ ' : ''}}{{item.label}}</view>
-      </view>
-    </view>
+      <view wx:if="{{info.pendingQuote && !info.pendingQuote.isAddon}}" class="card">
+        <view class="card__head">
+          <text class="card__title">维修授权 · 逐项确认</text>
+          <text class="tag tag--orange">待确认</text>
+        </view>
+        <view class="card__sub">已和门店确认本次维修项目。逐项勾选，点掉的视为不授权，操作会留痕。</view>
+        <view class="kv"><text class="kv__k">授权人</text><text class="kv__v">{{info.album.ownerName || '本人'}}</text></view>
+        <view class="kv"><text class="kv__k">受托门店</text><text class="kv__v">{{info.album.storeName}}</text></view>
+        <view class="kv"><text class="kv__k">车辆</text><text class="kv__v">{{info.album.plate}}</text></view>
 
-    <view wx:if="{{info.quotePending}}" class="card">
-      <view class="card__head">
-        <text class="card__title">{{info.quotePending.kindLabel}}</text>
-        <text class="tag tag--orange">待你确认</text>
-      </view>
-      <view class="kv"><text class="kv__k">报价单</text><text class="kv__v">{{info.quotePending.code}}</text></view>
-      <button class="btn btn--teal owner-progress__action" bindtap="onGoQuote">查看并确认</button>
-    </view>
+        <view class="picklist">
+          <view wx:for="{{info.pendingQuote.lines}}" wx:key="id" class="pick {{authorizedLineIds[item.id] ? 'pick--on' : ''}}">
+            <view class="pick__main">
+              <text class="pick__name">{{item.name}}<text wx:if="{{item.priceLabel}}" class="pl__st st-{{item.priceMode}}">{{item.priceLabel}}</text></text>
+              <text class="pick__amt">{{item.amountText}}</text>
+            </view>
+            <text class="pick__btn" data-id="{{item.id}}" bindtap="onToggleAuthLine">{{authorizedLineIds[item.id] ? '取消' : '确认'}}</text>
+          </view>
+        </view>
 
-    <view wx:if="{{info.work.total}}" class="card">
-      <view class="card__head">
-        <text class="card__title">{{settlement.restoreBranch ? '复原进度' : '施工进度'}}</text>
-        <text class="tag {{info.work.done === info.work.total ? 'tag--green' : 'tag--orange'}}">{{info.work.done}} / {{info.work.total}} 项</text>
+        <view class="kv"><text class="kv__k">授权金额</text><text class="kv__v">{{info.pendingQuote.confirmTotalText}}</text></view>
+        <view class="kv"><text class="kv__k">最多</text><text class="kv__v">{{info.pendingQuote.upperTotalText}}</text></view>
+        <view class="kv"><text class="kv__k">授权有效期</text><text class="kv__v">30 天</text></view>
+        <view class="note note--ok">超期未完工，可申请重新授权。</view>
+        <view class="btnrow">
+          <button class="btn btn--primary" bindtap="onConfirmAuth">确认授权 · 去看报价</button>
+        </view>
       </view>
-      <view wx:if="{{!info.work.done}}" class="note">暂无已完工项目</view>
-      <view class="row" wx:for="{{info.work.items}}" wx:key="name">
-        <text class="row__name">{{item.name}}<text wx:if="{{item.partType}}" class="row__sub">{{item.partType}}</text></text>
-        <text class="tag tag--green">完成</text>
-      </view>
-    </view>
 
-    <block wx:if="{{finalInspection}}">
+      <view wx:else class="card">
+        <view class="card__head"><text class="card__title">门店正在出报价</text></view>
+        <view class="card__sub">接车信息已确认。门店完成检测后会把报价发给你确认。</view>
+      </view>
+    </block>
+
+    <!-- ============ O1 报价确认入口 ============ -->
+    <block wx:if="{{screen === 'o1'}}">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">报价已出 · 待你确认</text>
+          <text class="tag tag--orange">待确认</text>
+        </view>
+        <view wx:if="{{info.pendingQuote}}" class="card__sub">
+          确定金额 {{info.pendingQuote.confirmTotalText}}，最多 {{info.pendingQuote.upperTotalText}}。逐项确认哪些做、哪些不做。
+        </view>
+        <view class="btnrow">
+          <button class="btn btn--primary" bindtap="goQuoteConfirm">查看并确认报价</button>
+        </view>
+      </view>
+    </block>
+
+    <!-- ============ O2 施工进度 ============ -->
+    <block wx:if="{{screen === 'o2'}}">
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">施工进度</text>
+          <text class="tag">{{info.work.done}}/{{info.work.total}} 项</text>
+        </view>
+        <view wx:if="{{!info.work.items.length}}" class="card__sub">门店正在安排施工，稍后更新。</view>
+        <view class="pl">
+          <view wx:for="{{info.work.items}}" wx:key="name" class="pl__row">
+            <text class="pl__name">{{item.name}}</text>
+            <text class="pl__meta pl__meta--{{item.status}}">{{item.statusLabel}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{info.pendingQuote && info.pendingQuote.isAddon}}" class="card card--warn">
+        <view class="card__head">
+          <text class="card__title">发现一个新问题</text>
+          <text class="tag tag--orange">第 {{info.pendingQuote.changeNo}} 次改价</text>
+        </view>
+        <view wx:for="{{info.pendingQuote.lines}}" wx:key="id" class="pl">
+          <view class="pl__top">
+            <text class="pl__n">{{item.name}}<text wx:if="{{item.priceLabel}}" class="pl__st st-{{item.priceMode}}">{{item.priceLabel}}</text></text>
+            <text class="pl__amt">{{item.amountText}}</text>
+          </view>
+        </view>
+        <view wx:if="{{info.pendingQuote.changeReason}}" class="note note--warn">{{info.pendingQuote.changeReason}}</view>
+        <view wx:if="{{info.pendingQuote.changeEvidence.length}}" class="photos">
+          <image wx:for="{{info.pendingQuote.changeEvidence}}" wx:key="*this" wx:for-item="url" class="photo" src="{{url}}" mode="aspectFill" data-urls="{{info.pendingQuote.changeEvidence}}" data-current="{{url}}" bindtap="onPreviewImage" />
+        </view>
+        <view class="kv"><text class="kv__k">门店报价</text><text class="kv__v">{{info.pendingQuote.confirmTotalText}}</text></view>
+        <view class="kv"><text class="kv__k">最多</text><text class="kv__v">{{info.pendingQuote.upperTotalText}}</text></view>
+        <view class="btnrow">
+          <button class="btn btn--primary" bindtap="onAgreeAddon" disabled="{{addonSubmitting}}">同意更换</button>
+          <button class="btn btn--ghost" bindtap="onRejectAddon" disabled="{{addonSubmitting}}">暂不处理</button>
+        </view>
+        <view class="note note--ok">不做也不影响已确认的项目和金额。</view>
+      </view>
+
+      <view class="owner-progress__wait"><text class="dot"></text>完工后，门店会先做自检再通知你。</view>
+    </block>
+
+    <!-- ============ O3 完工验收 ============ -->
+    <block wx:if="{{screen === 'o3'}}">
       <view class="card">
         <view class="card__head">
           <text class="card__title">自检记录</text>
-          <text class="tag tag--green">{{finalInspection.checkCount}} 项通过</text>
+          <text class="tag tag--green">自检通过</text>
         </view>
-        <view class="row">
-          <text class="row__name">扭矩复紧</text>
-          <text class="money">{{finalInspection.checks.torque ? '已复紧并标记' : '—'}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">路试</text>
-          <text class="money">{{finalInspection.roadText || '—'}}</text>
-        </view>
-        <view class="row">
-          <text class="row__name">车内清洁</text>
-          <text class="money">{{finalInspection.checks.cleaning ? '已清洁' : '—'}}</text>
+        <view class="pl">
+          <view wx:for="{{info.finalInspection.results}}" wx:key="label" class="pl__row">
+            <text class="pl__name">{{item.label}}</text>
+            <text class="pl__meta pl__meta--done">{{item.pass ? '通过' : '未通过'}}</text>
+          </view>
         </view>
       </view>
 
       <view class="card">
         <view class="card__head">
           <text class="card__title">竣工出厂合格证</text>
-          <text class="tag {{finalInspection.certificateIssued ? 'tag--green' : 'tag--gray'}}">{{finalInspection.certificateIssued ? '已签发' : '未签发'}}</text>
+          <text class="tag tag--green">可查看</text>
         </view>
-        <block wx:if="{{finalInspection.certificateIssued}}">
-          <view class="row"><text class="row__name">证号</text><text class="money">{{certificate.no}}</text></view>
-          <view class="row"><text class="row__name">质检员</text><text class="money">{{certificate.issuedBy}}</text></view>
-          <view class="row"><text class="row__name">签发时间</text><text class="money">{{certificate.issuedAt}}</text></view>
+        <block wx:if="{{info.certificate && info.certificate.no}}">
+          <view class="kv"><text class="kv__k">证号</text><text class="kv__v">{{info.certificate.no}}</text></view>
+          <view class="kv"><text class="kv__k">质检员</text><text class="kv__v">{{info.certificate.inspector}}</text></view>
+          <view class="kv"><text class="kv__k">签发时间</text><text class="kv__v">{{info.certificate.issuedAt}}</text></view>
         </block>
-        <view wx:else class="note">本店未签发（无二类以上资质），你可以拒接。</view>
+        <view wx:else class="note note--warn">门店暂未签发合格证，可在交车前确认。</view>
+      </view>
+
+      <view class="btnrow">
+        <button class="btn btn--primary" bindtap="load">看结算</button>
       </view>
     </block>
 
-    <block wx:if="{{hasSettlement}}">
+    <!-- ============ O4 结算 ============ -->
+    <block wx:if="{{screen === 'o4'}}">
       <view class="card">
         <view class="card__head">
           <text class="card__title">结算清单</text>
-          <text class="tag {{settlement.paidAt ? 'tag--green' : 'tag--orange'}}">{{settlement.paidAt ? '已付款' : '待付款'}}</text>
+          <text class="tag">{{info.settlement.paidAt ? '已收款' : '待付'}}</text>
         </view>
-        <view class="row"><text class="row__name">材料费</text><text class="money">{{settlement.amounts.materialFeeText}}</text></view>
-        <view class="row"><text class="row__name">工时费</text><text class="money">{{settlement.amounts.laborFeeText}}</text></view>
-        <view class="row"><text class="row__name">加工费</text><text class="money">{{settlement.amounts.processingFeeText}}</text></view>
-        <view wx:if="{{settlement.amounts.diagnosisDeduct}}" class="row"><text class="row__name">检测诊断费抵扣</text><text class="money money--deduct">−{{settlement.amounts.diagnosisDeductText}}</text></view>
-        <view wx:elif="{{settlement.amounts.diagnosisFee}}" class="row"><text class="row__name">检测诊断费</text><text class="money">{{settlement.amounts.diagnosisFeeText}}</text></view>
-        <view class="row"><text class="row__name">应收</text><text class="money money--primary">{{settlement.amounts.totalText}}</text></view>
-        <view wx:if="{{settlement.paidAt}}" class="note note--ok">门店已收款 · {{settlement.paidAt}}</view>
+        <view wx:if="{{info.settlement.amounts}}">
+          <view class="kv"><text class="kv__k">配件费</text><text class="kv__v">{{info.settlement.amounts.materialText}}</text></view>
+          <view class="kv"><text class="kv__k">工时费</text><text class="kv__v">{{info.settlement.amounts.laborText}}</text></view>
+          <view class="kv"><text class="kv__k">加工费</text><text class="kv__v">{{info.settlement.amounts.processingText}}</text></view>
+          <view wx:if="{{info.settlement.amounts.diagnosisCredit}}" class="kv"><text class="kv__k">检测诊断费抵扣</text><text class="kv__v kv__v--green">−{{info.settlement.amounts.diagnosisCredit}}</text></view>
+          <view class="kv"><text class="kv__k">应收合计</text><text class="kv__v kv__v--primary">{{info.settlement.amounts.totalText}}</text></view>
+        </view>
       </view>
 
-      <view class="card owner-progress__pay">
+      <view class="card card--ok">
         <view class="card__head">
           <text class="card__title">付给谁</text>
-          <text class="tag tag--green">门店直收</text>
+          <text class="tag tag--orange">{{info.settlement.paidAt ? '已付' : '待付'}}</text>
         </view>
-        <view class="row"><text class="row__name">收款门店</text><text class="money">{{info.album.storeName}}</text></view>
-        <view class="note">钱直接付门店，不经过平台。发票由门店开，退款也找门店。</view>
+        <view class="pl__row"><text class="pl__name">门店直收</text><text class="pl__meta">{{info.album.storeName}}</text></view>
+        <view class="note note--ok">维修款不经过平台，直接付给门店。</view>
+      </view>
+
+      <view class="note note--ok">未做的项目不计费，换下的旧件会交还。</view>
+      <view wx:if="{{ownerPaidAck}}" class="note note--ok">已告知门店，核对后会更新状态。</view>
+
+      <view wx:if="{{!info.settlement.paidAt}}" class="btnrow">
+        <button class="btn btn--primary" bindtap="onAckPaid">我已在前台付款</button>
+      </view>
+      <view wx:else class="btnrow">
+        <button class="btn btn--primary" bindtap="load">刷新状态</button>
       </view>
     </block>
 
-    <block wx:if="{{showDeliveryReport}}">
-      <view class="card">
-        <view class="card__head">
-          <text class="card__title">交车报告</text>
-          <text class="tag {{delivery.delivered ? 'tag--green' : 'tag--orange'}}">{{delivery.delivered ? '已交车' : delivery.ownerSignedAt ? '已签字' : '待验收'}}</text>
-        </view>
-        <view wx:if="{{settlement.amounts.totalText}}" class="owner-progress__amount">{{settlement.amounts.totalText}}</view>
-        <view class="owner-progress__amount-caption">{{settlement.restoreBranch ? '复原交付' : '最终结算 · 门店收款'}}</view>
-        <view wx:if="{{delivery.deliveredAt}}" class="row"><text class="row__name">交车时间</text><text class="money">{{delivery.deliveredAt}}</text></view>
+    <!-- ============ O5 交车报告 ============ -->
+    <block wx:if="{{screen === 'o5'}}">
+      <view wx:if="{{info.settlement.amounts}}" class="card">
+        <view class="amount-big">{{info.settlement.amounts.totalText}}</view>
+        <view class="amount-cap">本次维修实收（含材料、工时）</view>
       </view>
 
-      <view wx:if="{{settlement.completedLines.length}}" class="card">
-        <view class="card__head"><text class="card__title">做了什么</text><text class="tag tag--green">{{settlement.completedLines.length}} 项</text></view>
-        <view class="pl" wx:for="{{settlement.completedLines}}" wx:key="lineId">
-          <view class="pl__top"><text class="pl__n">{{item.name}}</text><text class="pl__amt">{{item.amountText}}</text></view>
-          <view wx:if="{{item.partType}}" class="pl__d">{{item.partType}}</view>
+      <view wx:if="{{info.settlement.completedLines.length}}" class="card">
+        <view class="card__head"><text class="card__title">做了什么</text><text class="tag tag--green">{{info.settlement.completedLines.length}} 项</text></view>
+        <view class="pl">
+          <view wx:for="{{info.settlement.completedLines}}" wx:key="name" class="pl__row">
+            <text class="pl__name">{{item.name}}</text>
+            <text class="pl__meta">{{item.amountText}}</text>
+          </view>
         </view>
       </view>
 
-      <view wx:if="{{settlement.unperformed.length}}" class="card">
-        <view class="card__head"><text class="card__title">没做的</text><text class="tag tag--gray">{{settlement.unperformed.length}} 项</text></view>
-        <view class="pl" wx:for="{{settlement.unperformed}}" wx:key="lineId">
-          <view class="pl__top"><text class="pl__n">{{item.name}}</text><text class="tag tag--gray">未做</text></view>
-          <view class="pl__d">{{item.reason}}</view>
+      <view wx:if="{{info.settlement.unperformed.length}}" class="card">
+        <view class="card__head"><text class="card__title">没做的</text><text class="tag">{{info.settlement.unperformed.length}} 项</text></view>
+        <view wx:for="{{info.settlement.unperformed}}" wx:key="name" class="row">
+          <view class="row__main">
+            <text class="row__name">{{item.name}}</text>
+            <text class="row__sub">{{item.reason}}</text>
+          </view>
         </view>
       </view>
 
-      <view wx:if="{{delivery.warrantyCard.km}}" class="card owner-progress__warranty">
-        <view class="card__head"><text class="card__title">质保</text><text class="tag tag--green">生效</text></view>
-        <view class="note">小修 / 专项修理法定不低于 2,000 公里或 10 日；本店承诺 {{delivery.warrantyCard.km}} 公里或 {{delivery.warrantyCard.days}} 日。</view>
-      </view>
-
-      <view wx:if="{{canSign}}" class="card">
-        <view class="card__head">
-          <text class="card__title">车主签字</text>
-          <button wx:if="{{signatureDirty && !signing}}" class="repair-flow__signature-clear" bindtap="onClearSignature">清除</button>
+      <view wx:if="{{info.delivery.warrantyCard}}" class="card card--ok">
+        <view class="card__head"><text class="card__title">质保</text><text class="tag tag--green">{{info.delivery.warrantyCard.months}} 个月</text></view>
+        <view class="pl">
+          <view wx:for="{{info.delivery.warrantyCard.items}}" wx:key="*this" class="pl__row">
+            <text class="pl__name">{{item}}</text>
+            <text class="pl__meta pl__meta--done">质保</text>
+          </view>
         </view>
-        <canvas
-          id="owner-delivery-signature"
-          type="2d"
-          class="repair-flow__signature-canvas {{signing ? 'is-disabled' : ''}}"
-          disable-scroll
-          bindtouchstart="onSignatureStart"
-          catchtouchmove="onSignatureMove"
-          bindtouchend="onSignatureEnd"
-          bindtouchcancel="onSignatureEnd"
-        ></canvas>
-        <button class="btn btn--teal owner-progress__action" bindtap="onSign" loading="{{signing}}" disabled="{{signing}}">签字验收</button>
       </view>
 
-      <view wx:elif="{{delivery.ownerSignedAt}}" class="card">
-        <view class="card__head"><text class="card__title">车主签字</text><text class="tag tag--green">已签字</text></view>
-        <view wx:if="{{!delivery.delivered}}" class="note note--ok">{{delivery.ownerSignedAt}} · 等待门店完成交车</view>
-        <image wx:if="{{delivery.ownerSignature}}" class="repair-flow__signature-image" src="{{delivery.ownerSignature}}" mode="aspectFit" bindtap="onPreviewSignature" />
+      <view wx:if="{{info.delivery.ownerSignature}}" class="card">
+        <view class="card__head"><text class="card__title">车主签字</text><text class="tag tag--green">已确认</text></view>
+        <image class="owner-progress__sign-img" src="{{info.delivery.ownerSignature}}" mode="widthFix" data-urls="{{[info.delivery.ownerSignature]}}" bindtap="onPreviewSign" />
       </view>
 
-      <view wx:if="{{delivery.delivered && delivery.followUp.plannedAt}}" class="card">
-        <view class="card__head"><text class="card__title">3 日回访</text><text class="tag {{delivery.followUp.status === 'done' ? 'tag--green' : 'tag--gray'}}">{{delivery.followUp.status === 'done' ? '已回访' : '已排期'}}</text></view>
-        <view class="row"><text class="row__name">计划</text><text class="money">{{delivery.followUp.plannedAt}}</text></view>
-        <view wx:if="{{delivery.followUp.status === 'done'}}" class="note note--ok">{{delivery.followUp.result}}</view>
+      <view wx:if="{{info.delivery.followUp}}" class="note note--ok">{{info.delivery.followUp.text}}{{info.delivery.followUp.date}}</view>
+
+      <view wx:if="{{!info.delivery.ownerSignedAt}}" class="btnrow">
+        <button class="btn btn--primary" bindtap="onSign">签字验收</button>
       </view>
     </block>
+
+    <!-- 签字弹层 -->
+    <view wx:if="{{signing}}" class="owner-progress__sign-mask" catchtap="onCloseSign">
+      <view class="owner-progress__sign" catchtap="">
+        <view class="owner-progress__sign-title">请在下方签字确认交车</view>
+        <canvas canvas-id="signCanvas" class="owner-progress__sign-canvas" disable-scroll="true" bindtouchmove="onSignMove" bindtouchend="onSignEnd" />
+        <view class="owner-progress__sign-actions">
+          <button class="btn btn--ghost" bindtap="clearSignature">重签</button>
+          <button class="btn btn--primary" bindtap="submitSignature" disabled="{{!hasSignature || submitting}}">确认</button>
+        </view>
+      </view>
+    </view>
   </block>
 </view>

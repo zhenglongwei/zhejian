@@ -54,6 +54,7 @@
         <text class="card__title">报价单 {{detail.quote.code}}</text>
         <text class="tag {{status === 'confirmed' ? 'tag--green' : 'tag--orange'}}">{{detail.quote.kindLabel || '维修报价'}} · {{status === 'confirmed' ? '已确认' : '待你确认'}}</text>
       </view>
+      <view class="card__sub">能定的写死价，说不准的给区间，要拆开才知道的写“待拆检”。</view>
 
       <view wx:if="{{detail.quote.changeNo}}" class="note note--warn">
         本单第 {{detail.quote.changeNo}} 次改价 · {{detail.quote.changeReason}}
@@ -73,7 +74,7 @@
 
       <view class="pl" wx:for="{{lines}}" wx:key="id">
         <view class="pl__top">
-          <text class="pl__n">{{item.name}}</text>
+          <text class="pl__n">{{item.name}}<text wx:if="{{item.priceLabel}}" class="pl__st st-{{item.priceMode}}">{{item.priceLabel}}</text></text>
           <text class="pl__amt">{{item.amountText}}</text>
         </view>
         <view wx:if="{{item.detailText}}" class="pl__d">{{item.detailText}}</view>
@@ -96,10 +97,12 @@
         <view wx:elif="{{item.decisionLabel}}" class="pl__d">{{item.decisionLabel}}</view>
       </view>
 
-      <view class="kv"><text class="kv__k">项目小计</text><text class="kv__v">{{subtotalText}}</text></view>
-      <view class="kv"><text class="kv__k">加工费</text><text class="kv__v">{{processingFeeText}}</text></view>
-      <view wx:if="{{diagnosisDeduct}}" class="kv"><text class="kv__k">检测诊断费抵扣</text><text class="kv__v kv__v--green">−{{diagnosisDeductText}}</text></view>
-      <view class="kv"><text class="kv__k">整单金额</text><text class="kv__v kv__v--primary">{{totalText}}</text></view>
+      <view class="kv"><text class="kv__k">确定项目合计</text><text class="kv__v">{{confirmSubtotalText}}</text></view>
+      <view wx:if="{{processingFeeText !== '¥0'}}" class="kv"><text class="kv__k">加工费</text><text class="kv__v">{{processingFeeText}}</text></view>
+      <view wx:if="{{diagnosisDeduct}}" class="kv"><text class="kv__k">检测诊断费（修了全额退还）</text><text class="kv__v kv__v--green">−{{diagnosisDeductText}}</text></view>
+      <view class="kv"><text class="kv__k">现在要付的确定金额</text><text class="kv__v kv__v--primary">{{confirmTotalText}}</text></view>
+      <view class="kv"><text class="kv__k">最多也不会超过</text><text class="kv__v">{{upperTotalText}}</text></view>
+      <view class="note note--ok">这张单最多到 {{upperTotalText}}，按确定金额先收，有变更会先告诉你。</view>
     </view>
 
     <block wx:if="{{status === 'issued'}}">

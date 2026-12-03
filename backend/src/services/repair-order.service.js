@@ -2815,6 +2815,85 @@ function quoteTotalsOf(quote, authorization) {
   }
 }
 
+/** 单行确定金额：免费 / 待拆检计 0，区间取下限。 */
+function lineConfirmAmount(line) {
+  if (line.isFree || line.priceMode === 'tbd') return 0
+  return Number(line.amount) || 0
+}
+
+/** 单行上限金额：区间取上限，其余同确定金额。 */
+function lineUpperAmount(line) {
+  if (line.isFree || line.priceMode === 'tbd') return 0
+  if (line.priceMode === 'range') return Math.max(Number(line.amount) || 0, Number(line.amountMax) || 0)
+  return Number(line.amount) || 0
+}
+
+/** 车主端报价汇总：在 quoteTotalsOf 基础上补「确定金额」与「上限」两套口径。 */
+function ownerQuoteTotals(quote, authorization) {
+  const base = quoteTotalsOf(quote, authorization)
+  const lines = ensureArray(quote && quote.lines)
+  const confirmSubtotal = lines.reduce((sum, line) => sum + lineConfirmAmount(line), 0)
+  const upperSubtotal = lines.reduce((sum, line) => sum + lineUpperAmount(line), 0)
+  const confirmTotal = confirmSubtotal + base.processingFee - base.diagnosisDeduct
+  const upperTotal = upperSubtotal + base.processingFee - base.diagnosisDeduct
+  return {
+    ...base,
+    confirmSubtotal,
+    confirmSubtotalText: money(confirmSubtotal),
+    upperSubtotal,
+    upperSubtotalText: money(upperSubtotal),
+    confirmTotal,
+    confirmTotalText: money(confirmTotal),
+    upperTotal,
+    upperTotalText: money(upperTotal),
+  }
+}
+
+/** 车主端报价行展示：三档价格标签（定值 / 区间 / 待拆检）与金额文案。 */
+function ownerQuoteLineOf(line) {
+  const mode = ['fixed', 'range', 'tbd'].includes(line.priceMode) ? line.priceMode : 'fixed'
+  const amount = Number(line.amount) || 0
+  const amountMax = Number(line.amountMax) || 0
+  const isFree = !!line.isFree
+  let priceLabel
+  let amountText
+  if (isFree) {
+    priceLabel = '免费'
+    amountText = '¥0'
+  } else if (mode === 'tbd') {
+    priceLabel = '待拆检'
+    amountText = '待定价'
+  } else if (mode === 'range') {
+    priceLabel = '区间'
+    const lower = amount
+    const upper = Math.max(amount, amountMax)
+    amountText = lower === upper ? money(lower) : `${money(lower)}–${money(upper)}`
+  } else {
+    priceLabel = '定值'
+    amountText = money(amount)
+  }
+  const upperAmount = lineUpperAmount(line)
+  return {
+    id: line.id,
+    name: line.name,
+    amount,
+    amountText,
+    amountMax: upperAmount,
+    amountMaxText: money(upperAmount),
+    priceMode: mode,
+    priceLabel,
+    partType: line.partType || '',
+    partBrand: line.partBrand || '',
+    partFee: Number(line.partFee) || 0,
+    partFeeText: money(line.partFee),
+    laborFee: Number(line.laborFee) || 0,
+    laborFeeText: money(line.laborFee),
+    isFree,
+    decision: line.decision,
+    decisionLabel: LINE_DECISION_LABEL[line.decision] || line.decision,
+  }
+}
+
 /** 车主端优先展示待确认的增项报价，否则展示正式报价（整单一张）。 */
 async function ownerVisibleQuoteOf(orderId) {
   const addon = await prisma.repairQuote.findFirst({
@@ -2844,9 +2923,12 @@ async function getOwnerRepairView(albumId, userId) {
   const view = await getRepairView(albumId, { skipMerchantAccess: true })
   const state = stateObject(view.order.initialState)
   const auth = authorizationOfState(state)
-  const route = (state.interview || {}).route || auth.route || ''
   const works = ensureArray(view.work).filter((work) => !work.isVirtual)
   const doneWorks = works.filter((work) => work.status === REPAIR_WORK_STATUS.DONE)
+  const activeWorks = works.filter(
+    (work) =>
+      work.status !== REPAIR_WORK_STATUS.CANCELLED && work.status !== REPAIR_WORK_STATUS.REJECTED,
+  )
   const delivery = view.delivery || {}
   const settlement = view.settlement || {}
   const restoreBranch = (view.feasibility || {}).decision === REPAIR_FEASIBILITY_DECISION.RESTORE
@@ -2856,20 +2938,73 @@ async function getOwnerRepairView(albumId, userId) {
     pendingQuote &&
     pendingQuote.status === REPAIR_QUOTE_STATUS.ISSUED &&
     pendingQuote.kind !== REPAIR_QUOTE_KIND.AUTHORIZATION
+  const formalPending = quotePending && pendingQuote.kind !== REPAIR_QUOTE_KIND.ADDON
+  const intakeState = stateObject(state.intake)
+  const intakeDone = !!intakeState.completedAt
+  const photosState = stateObject(state.photos)
+  const intake = intakeDone
+    ? {
+        photos: {
+          exterior: ensureArray(photosState.exterior)
+            .slice(0, 4)
+            .map((item) => persistedImageUrl(item, '外观照片')),
+          dashboard: ensureArray(photosState.dashboard).map((item) =>
+            persistedImageUrl(item, '仪表盘照片'),
+          ),
+        },
+        mileageKm: view.order.mileageKm || 0,
+        fuelLevel: intakeState.fuelLevel || '',
+        exteriorNote: intakeState.exteriorNote || '',
+        belongings: ensureArray(intakeState.belongings),
+        completedAt: intakeState.completedAt || '',
+      }
+    : null
+  const pendingQuoteDetail = quotePending
+    ? (() => {
+        const totals = ownerQuoteTotals(pendingQuote, auth)
+        const changeOrder = stateObject(stateObject(state.changeOrders)[pendingQuote.id])
+        return {
+          id: pendingQuote.id,
+          code: pendingQuote.code,
+          kind: pendingQuote.kind,
+          kindLabel: pendingQuote.kind === REPAIR_QUOTE_KIND.ADDON ? '增项报价' : '维修报价',
+          isAddon: pendingQuote.kind === REPAIR_QUOTE_KIND.ADDON,
+          changeNo: Number(changeOrder.changeNo) || 0,
+          changeReason: changeOrder.reason || '',
+          changeEvidence: ensureArray(changeOrder.photos),
+          confirmTotalText: totals.confirmTotalText,
+          upperTotalText: totals.upperTotalText,
+          lines: pendingQuote.lines.map(ownerQuoteLineOf),
+        }
+      })()
+    : null
+  const inspectionDeclared = !!(view.finalInspection && view.finalInspection.declared)
+  const paid = !!settlement.paidAt
+  const hasSettlement =
+    !!settlement.amounts ||
+    ensureArray(settlement.completedLines).length > 0 ||
+    ensureArray(settlement.unperformed).length > 0 ||
+    paid
+  const canSign =
+    !delivered &&
+    !delivery.ownerSignedAt &&
+    (restoreBranch ? !!view.restoration.completedAt : inspectionDeclared && paid)
+  const hasActiveWork = activeWorks.length > 0
+  const hasConfirmedQuote = ensureArray(view.quotes).some(
+    (quote) =>
+      quote.kind === REPAIR_QUOTE_KIND.FORMAL &&
+      quote.status === REPAIR_QUOTE_STATUS.CONFIRMED,
+  )
+  let screen = 'o0'
+  if (delivered || delivery.ownerSignedAt || canSign) screen = 'o5'
+  else if (hasSettlement) screen = 'o4'
+  else if (inspectionDeclared) screen = 'o3'
+  else if (formalPending) screen = 'o1'
+  else if (hasActiveWork || hasConfirmedQuote) screen = 'o2'
+  else screen = 'o0'
   const progress = [
-    { key: 'intake', label: '接车', done: !!stateObject(state.intake).completedAt },
-    {
-      key: 'diagnosis',
-      label: '诊断授权',
-      done: route !== REPAIR_INTERVIEW_ROUTE.DIAGNOSIS || auth.status === REPAIR_AUTHORIZATION_STATUS.AUTHORIZED,
-    },
-    {
-      key: 'quote',
-      label: '报价确认',
-      done: ensureArray(view.quotes).some(
-        (quote) => quote.kind === REPAIR_QUOTE_KIND.FORMAL && quote.status === 'confirmed',
-      ),
-    },
+    { key: 'intake', label: '接车', done: intakeDone },
+    { key: 'quote', label: '报价确认', done: hasConfirmedQuote },
     {
       key: 'work',
       label: restoreBranch ? '复原' : '施工',
@@ -2880,14 +3015,12 @@ async function getOwnerRepairView(albumId, userId) {
     {
       key: 'completion',
       label: '竣工检验',
-      done: restoreBranch
-        ? !!view.restoration.completedAt
-        : !!(view.finalInspection && view.finalInspection.declared),
+      done: restoreBranch ? !!view.restoration.completedAt : inspectionDeclared,
     },
     {
       key: 'settlement',
       label: '结算',
-      done: restoreBranch ? !!view.restoration.completedAt : !!settlement.paidAt,
+      done: restoreBranch ? !!view.restoration.completedAt : paid,
     },
     { key: 'delivery', label: '交车', done: delivered },
   ]
@@ -2905,6 +3038,10 @@ async function getOwnerRepairView(albumId, userId) {
       deliveredAt: view.order.deliveredAt,
     },
     progress,
+    screen,
+    intake,
+    canSign,
+    hasSettlement,
     quotePending: quotePending
       ? {
           code: pendingQuote.code,
@@ -2912,13 +3049,18 @@ async function getOwnerRepairView(albumId, userId) {
           kindLabel: pendingQuote.kind === REPAIR_QUOTE_KIND.ADDON ? '增项报价' : '维修报价',
         }
       : null,
+    pendingQuote: pendingQuoteDetail,
     work: {
-      total: works.length,
+      total: activeWorks.length,
       done: doneWorks.length,
-      items: doneWorks.map((work) => ({
+      items: activeWorks.map((work) => ({
         name: work.name,
         amountText: work.amountText || money(work.amount),
         partType: work.partType || '',
+        status: work.status,
+        statusLabel: WORK_STATUS_LABEL[work.status] || work.status,
+        assignee: work.assignee || '',
+        stall: work.stall || '',
       })),
     },
     finalInspection: {
@@ -3017,7 +3159,7 @@ async function getOwnerQuote(albumId, userId) {  const album = await loadAlbum(a
   })
   const state = stateObject(order.initialStateJson)
   const authorization = authorizationOfState(state)
-  const totals = quoteTotalsOf(quote, authorization)
+  const totals = ownerQuoteTotals(quote, authorization)
   const lineIssueIds = new Set(
     quote.lines.map((line) => line.sourceIssueId || line.issueId).filter(Boolean),
   )
@@ -3053,21 +3195,13 @@ async function getOwnerQuote(albumId, userId) {  const album = await loadAlbum(a
       diagnosisDeductText: money(totals.diagnosisDeduct),
       total: totals.total,
       totalText: money(totals.total),
-      lines: quote.lines.map((line) => ({
-        id: line.id,
-        name: line.name,
-        amount: Number(line.amount) || 0,
-        amountText: money(line.amount),
-        partType: line.partType || '',
-        partBrand: line.partBrand || '',
-        partFee: Number(line.partFee) || 0,
-        partFeeText: money(line.partFee),
-        laborFee: Number(line.laborFee) || 0,
-        laborFeeText: money(line.laborFee),
-        isFree: !!line.isFree,
-        decision: line.decision,
-        decisionLabel: LINE_DECISION_LABEL[line.decision] || line.decision,
-      })),
+      confirmSubtotal: totals.confirmSubtotal,
+      confirmSubtotalText: totals.confirmSubtotalText,
+      confirmTotal: totals.confirmTotal,
+      confirmTotalText: totals.confirmTotalText,
+      upperTotal: totals.upperTotal,
+      upperTotalText: totals.upperTotalText,
+      lines: quote.lines.map(ownerQuoteLineOf),
     },
     issues: issues
       .filter(
