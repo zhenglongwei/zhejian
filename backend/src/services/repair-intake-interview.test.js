@@ -14,8 +14,7 @@ const photos = {
     'https://cdn.example.com/rear-left.jpg',
     'https://cdn.example.com/rear-right.jpg',
   ],
-  odometer: ['https://cdn.example.com/odometer.jpg'],
-  fuelGauge: ['https://cdn.example.com/fuel.jpg'],
+  dashboard: ['https://cdn.example.com/dashboard.jpg'],
 }
 
 function validIntake() {
@@ -24,55 +23,77 @@ function validIntake() {
     advisor: '李顾问',
     fuelLevel: '1/2 格',
     exteriorNote: '左后门旧划痕',
-    valuables: '无',
-    ownerName: '张车主',
     belongings: [
       { key: 'spareTire', label: '备胎', present: true },
       { key: 'etc', label: 'ETC', present: false },
     ],
-    merchantSignature: 'https://cdn.example.com/merchant-sign.png',
-    ownerSignature: 'https://cdn.example.com/owner-sign.png',
+    entrustDoc: {
+      url: 'https://cdn.example.com/entrust.jpg',
+      ownerName: '王先生',
+      amount: 1500,
+      validFrom: '2026-12-01',
+      validTo: '2026-12-08',
+    },
+    aiEnabled: true,
     photos,
   }
 }
 
-test('intake patch stores structured handover, both signatures and legacy compatibility flags', () => {
+test('intake patch stores five photos, default belongings, entrust doc and no signatures', () => {
   const result = buildIntakePatch({ inspection: { items: [] } }, validIntake(), {
     actorName: '李顾问',
     now: NOW,
   })
   assert.equal(result.data.mileageKm, 21036)
   assert.equal(result.data.advisorName, '李顾问')
-  assert.equal(result.data.initialStateSaved, undefined)
   assert.equal(result.data.initialStateJson.intakeSaved, true)
   assert.equal(result.data.initialStateJson.intake.completedAt, NOW)
-  assert.equal(result.data.initialStateJson.intake.signatures.merchant.signedBy, '李顾问')
-  assert.equal(result.data.initialStateJson.intake.signatures.owner.signedBy, '张车主')
+  assert.equal(result.data.initialStateJson.intake.signatures, undefined)
+  assert.equal(result.data.initialStateJson.intake.entrustDoc.ownerName, '王先生')
+  assert.equal(result.data.initialStateJson.intake.entrustDoc.amount, 1500)
+  assert.equal(result.data.initialStateJson.intake.aiEnabled, true)
   assert.deepEqual(result.data.initialStateJson.photos, photos)
   assert.deepEqual(result.data.initialStateJson.inspection, { items: [] })
 })
 
-test('intake requires four exterior photos and dashboard evidence', () => {
+test('intake requires four exterior photos and one dashboard photo', () => {
   const input = validIntake()
   input.photos = { ...photos, exterior: photos.exterior.slice(0, 3) }
   assert.throws(() => buildIntakePatch({}, input), /外观照片需 4–9 张/)
-  input.photos = { ...photos, fuelGauge: [] }
-  assert.throws(() => buildIntakePatch({}, input), /油量表照片需 1 张/)
+  input.photos = { ...photos, dashboard: [] }
+  assert.throws(() => buildIntakePatch({}, input), /仪表盘照片需 1 张/)
 })
 
-test('intake requires item-by-item belongings and both handwritten signatures', () => {
-  let input = validIntake()
-  input.belongings[0].present = null
-  assert.throws(() => buildIntakePatch({}, input), /逐项确认随车物品/)
-  input = validIntake()
-  input.merchantSignature = ''
-  assert.throws(() => buildIntakePatch({}, input), /门店签名/)
-  input = validIntake()
-  input.ownerSignature = 'wxfile://unsigned'
-  assert.throws(() => buildIntakePatch({}, input), /车主签名尚未上传完成/)
+test('intake merges legacy odometer and fuel gauge photos into dashboard', () => {
+  const input = validIntake()
+  delete input.photos
+  input.photos = {
+    exterior: photos.exterior,
+    odometer: ['https://cdn.example.com/odometer.jpg'],
+    fuelGauge: ['https://cdn.example.com/fuel.jpg'],
+  }
+  const result = buildIntakePatch({}, input, { now: NOW })
+  assert.deepEqual(result.data.initialStateJson.photos.dashboard, [
+    'https://cdn.example.com/odometer.jpg',
+  ])
 })
 
-test('interview requires a signed intake and a valid branch', () => {
+test('belongings default to present when the flag is missing', () => {
+  const input = validIntake()
+  input.belongings = [{ key: 'spareTire', label: '备胎' }]
+  const result = buildIntakePatch({}, input, { now: NOW })
+  assert.equal(result.data.initialStateJson.intake.belongings[0].present, true)
+})
+
+test('intake no longer requires signatures or owner name', () => {
+  const input = validIntake()
+  delete input.entrustDoc
+  const result = buildIntakePatch({}, input, { now: NOW })
+  assert.equal(result.data.initialStateJson.intake.entrustDoc, null)
+  assert.equal(result.data.initialStateJson.intake.completedAt, NOW)
+})
+
+test('interview requires an intake and a valid branch', () => {
   assert.throws(
     () => buildInterviewPatch({}, { description: '异响', preliminary: '需检查', route: 'direct' }),
     /请先完成接车交接单/,
@@ -100,7 +121,7 @@ test('direct interview clears an unused authorization draft; diagnosis keeps it'
 
 test('legacy whole-state updates cannot overwrite signed intake, photos or interview', () => {
   const current = {
-    intake: { completedAt: NOW, ownerName: '张车主' },
+    intake: { completedAt: NOW },
     photos,
     intakeSaved: true,
     intakeSavedAt: NOW,

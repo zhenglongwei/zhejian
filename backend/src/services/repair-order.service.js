@@ -795,8 +795,7 @@ async function getRepairView(albumId, opts = {}) {  const { album, order } = awa
 
 const INTAKE_PHOTO_RULES = {
   exterior: { min: 4, max: 9, label: '外观照片' },
-  odometer: { min: 1, max: 1, label: '里程表照片' },
-  fuelGauge: { min: 1, max: 1, label: '油量表照片' },
+  dashboard: { min: 1, max: 1, label: '仪表盘照片' },
 }
 
 function stateObject(value) {
@@ -825,7 +824,12 @@ function persistedImageUrl(value, label) {
 }
 
 function normalizeIntakePhotos(photos) {
-  const source = stateObject(photos)
+  const source = { ...stateObject(photos) }
+  // v3 的里程表 + 油量表两张照片，在 v4 合并为一张仪表盘照片。
+  if (!ensureArray(source.dashboard).length) {
+    const legacy = ensureArray(source.odometer).concat(ensureArray(source.fuelGauge))
+    if (legacy.length) source.dashboard = legacy.slice(0, 1)
+  }
   const result = {}
   Object.keys(INTAKE_PHOTO_RULES).forEach((group) => {
     const rule = INTAKE_PHOTO_RULES[group]
@@ -843,10 +847,10 @@ function normalizeBelongings(value) {
   const rows = ensureArray(value).map((item, index) => ({
     key: String((item && item.key) || `item_${index + 1}`).trim().slice(0, 40),
     label: requiredText(item && item.label, '随车物品名称', 30),
-    present: item && item.present,
+    // v4：随车物品默认全在，缺了才点成 false。
+    present: item && typeof item.present === 'boolean' ? item.present : true,
   }))
   if (!rows.length) fail('请清点随车物品')
-  if (rows.some((item) => typeof item.present !== 'boolean')) fail('请逐项确认随车物品有无')
   return rows
 }
 
@@ -855,34 +859,34 @@ function completionTime(opts) {
   return value.toISOString()
 }
 
-/** 新接车接口的唯一组包入口；每次修改都必须重新提交双方签名。 */
+function normalizeEntrustDoc(value) {
+  const doc = stateObject(value)
+  const url = String(doc.url || '').trim()
+  if (!url) return null
+  return {
+    url: persistedImageUrl(url, '维修委托书'),
+    ownerName: optionalText(doc.ownerName, '授权人', 40),
+    amount: Math.max(0, Number(doc.amount) || 0),
+    validFrom: optionalText(doc.validFrom, '有效期起', 20),
+    validTo: optionalText(doc.validTo, '有效期止', 20),
+    recognizedAt: String(doc.recognizedAt || '').trim().slice(0, 40),
+  }
+}
+
+/** v4 接车：5 张照片、随车物品默认全在、委托书可选、本车 AI 开关；不再要求接车双方签字。 */
 function buildIntakePatch(currentState, input, opts = {}) {
   const current = stateObject(currentState)
   const mileage = Number(input.mileage)
   if (input.mileage === '' || input.mileage === null || input.mileage === undefined || !Number.isInteger(mileage) || mileage < 0) {
     fail('进店里程需为非负整数')
   }
-  const advisor = requiredText(input.advisor, '服务顾问', 40)
   const completedAt = completionTime(opts)
   const intake = {
-    ...stateObject(current.intake),
-    fuelLevel: requiredText(input.fuelLevel, '油量读数', 30),
+    fuelLevel: optionalText(input.fuelLevel, '油量读数', 30),
     exteriorNote: optionalText(input.exteriorNote, '外观记录', 500),
-    valuables: requiredText(input.valuables, '车内贵重物品', 200),
-    ownerName: requiredText(input.ownerName, '车主姓名', 30),
     belongings: normalizeBelongings(input.belongings),
-    signatures: {
-      merchant: {
-        url: persistedImageUrl(input.merchantSignature, '门店签名'),
-        signedAt: completedAt,
-        signedBy: String(opts.actorName || '').trim(),
-      },
-      owner: {
-        url: persistedImageUrl(input.ownerSignature, '车主签名'),
-        signedAt: completedAt,
-        signedBy: requiredText(input.ownerName, '车主姓名', 30),
-      },
-    },
+    entrustDoc: normalizeEntrustDoc(input.entrustDoc),
+    aiEnabled: input.aiEnabled !== false,
     completedAt,
   }
   const initialState = {
@@ -895,7 +899,7 @@ function buildIntakePatch(currentState, input, opts = {}) {
   return {
     data: {
       mileageKm: mileage,
-      advisorName: advisor,
+      advisorName: optionalText(input.advisor, '服务顾问', 40),
       initialStateJson: stripMediaAccessQueryDeep(initialState),
     },
   }
@@ -966,7 +970,7 @@ async function updateIntake(albumId, input, opts = {}) {
       albumId,
       kind: 'intake',
       title: '确认进厂交接单',
-      text: '环车检查与随车物品已记录，双方签字',
+      text: '环车 5 张照片与随车物品已记录，等待车主扫码确认',
       ...actorOf(opts),
     })
     return tx.repairOrder.findUnique({ where: { id: current.id } })

@@ -9,46 +9,12 @@
   />
 
   <block wx:else>
-    <view wx:if="{{activeKey === 'intake'}}" class="band repair-flow__band {{vehicle.delivered ? 'band--success' : ''}}">
+    <view class="band repair-flow__band" bindtap="onOpenNodePicker">
       <view class="band__row">
         <text class="band__plate">{{vehicle.plate}}</text>
         <text class="pill">{{vehicle.status}}</text>
       </view>
-      <view wx:if="{{vehicle.meta}}" class="band__meta">{{vehicle.meta}}</view>
-    </view>
-
-    <scroll-view
-      class="repair-flow__steps"
-      scroll-x
-      enhanced
-      show-scrollbar="{{false}}"
-      scroll-with-animation
-      scroll-into-view="{{activeStepAnchor}}"
-    >
-      <view class="repair-flow__steps-inner">
-        <view
-          wx:for="{{flow.nodes}}"
-          wx:key="key"
-          id="repair-flow-step-{{item.key}}"
-          class="repair-flow__step repair-flow__step--{{item.state}} {{activeKey === item.key ? 'is-active' : ''}}"
-          data-key="{{item.key}}"
-          bindtap="onNode"
-        >
-          <text class="repair-flow__step-number">{{item.no}}</text>
-          <text class="repair-flow__step-label">{{item.shortLabel}}</text>
-        </view>
-      </view>
-    </scroll-view>
-
-    <view class="card repair-flow__node">
-      <view class="repair-flow__node-head">
-        <view class="repair-flow__node-heading">
-          <text class="repair-flow__node-kicker">第 {{activeNode.no}} 节点</text>
-          <text class="repair-flow__node-title">{{activeNode.label}}</text>
-        </view>
-        <text class="tag {{activeNode.state === 'done' ? 'tag--success' : activeNode.state === 'current' ? 'tag--order' : activeNode.state === 'conditional' ? 'tag--warning' : 'tag--history'}}">{{activeNode.stateLabel}}</text>
-      </view>
-
+      <view class="band__meta">{{activeNode.label}}{{vehicle.meta ? ' · ' + vehicle.meta : ''}}</view>
     </view>
 
     <view wx:if="{{activeKey === 'intake'}}" class="repair-v4__screen">
@@ -57,19 +23,18 @@
       <view class="card">
         <view class="card__head">
           <text class="card__title">绕车一圈</text>
-          <text class="tag {{intakePhotoCount >= 6 ? 'tag--green' : 'tag--gray'}}">{{intakePhotoCount}} / 6</text>
+          <text class="tag {{intakePhotoCount >= 5 ? 'tag--green' : 'tag--gray'}}">{{intakePhotoCount}} / 5</text>
         </view>
         <button
           class="shotbar"
-          data-group="exterior"
-          bindtap="onPickIntakeImage"
-          disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup || intakeForm.photos.exterior.length >= 9}}"
+          bindtap="onShootAll"
+          disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup || intakePhotoCount >= 5}}"
         >
           <view>
-            <text class="shotbar__t">环车拍照</text>
-            <text class="shotbar__d">左前 · 右前 · 左后 · 右后 · 里程表 · 油量表</text>
+            <text class="shotbar__t">一键连拍 5 张</text>
+            <text class="shotbar__d">左前 · 右前 · 左后 · 右后 · 仪表盘</text>
           </view>
-          <text class="shotbar__c">{{uploadingGroup === 'exterior' ? '上传中' : '添加外观'}}</text>
+          <text class="shotbar__c">{{uploadingGroup ? '上传中' : '点击拍摄'}}</text>
         </button>
         <view class="shotgrid">
           <view
@@ -100,13 +65,13 @@
           <text class="card__title">随车物品</text>
           <text class="tag {{belongingStatus.tagClass}}">{{belongingStatus.label}}</text>
         </view>
+        <view class="card__sub">默认都在车上。缺了才点一下。</view>
         <view class="tagpick">
           <button
             wx:for="{{intakeForm.belongings}}"
             wx:key="key"
-            class="chip {{item.present === true ? 'chip--on' : item.present === false ? 'chip--off' : ''}}"
+            class="chip {{item.present === true ? 'chip--on' : 'chip--off'}}"
             data-index="{{index}}"
-            data-value="{{item.present === true ? 'false' : 'true'}}"
             bindtap="onBelonging"
             disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}"
           >{{item.label}}{{item.present === false ? ' · 无' : ''}}</button>
@@ -124,10 +89,6 @@
           <input class="docfield__input" value="{{intakeForm.fuelLevel}}" data-field="fuelLevel" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 1/2 格" maxlength="30" />
         </view>
         <view class="docfield">
-          <text class="docfield__k">车内贵重物品</text>
-          <input class="docfield__input" value="{{intakeForm.valuables}}" data-field="valuables" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="无，或具体物品" maxlength="200" />
-        </view>
-        <view class="docfield">
           <text class="docfield__k">服务顾问</text>
           <input class="docfield__input" value="{{intakeForm.advisor}}" data-field="advisor" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="姓名" maxlength="40" />
         </view>
@@ -135,45 +96,60 @@
 
       <view class="card">
         <view class="card__head">
-          <text class="card__title">双方签字</text>
-          <text class="tag {{intakeForm.completedAt ? 'tag--green' : 'tag--orange'}}">{{intakeForm.completedAt ? '双方已签' : '待交接'}}</text>
+          <text class="card__title">维修委托书</text>
+          <text class="tag {{intakeForm.entrustDoc.url ? 'tag--green' : 'tag--gray'}}">{{intakeForm.entrustDoc.url ? '已上传' : '未上传'}}</text>
         </view>
-        <view class="docfield">
-          <text class="docfield__k">车主姓名</text>
-          <input class="docfield__input" value="{{intakeForm.ownerName}}" data-field="ownerName" bindinput="onIntakeInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="签字人姓名" maxlength="30" />
-        </view>
-        <view wx:if="{{intakeEditing && !intakeLocked}}" class="repair-flow__signatures">
-          <view class="repair-flow__signature" wx:for="{{['merchant', 'owner']}}" wx:key="*this">
-            <view class="repair-flow__signature-head">
-              <text class="repair-flow__signature-title">{{item === 'merchant' ? '门店签字' : '车主签字'}}</text>
-              <button wx:if="{{signatureState[item] && !savingIntake && !uploadingGroup}}" class="repair-flow__signature-clear" data-role="{{item}}" bindtap="onClearSignature">清除</button>
-            </view>
-            <canvas
-              type="2d"
-              id="intake-signature-{{item}}"
-              class="repair-flow__signature-canvas {{savingIntake || uploadingGroup ? 'is-disabled' : ''}}"
-              disable-scroll
-              data-role="{{item}}"
-              bindtouchstart="onSignatureStart"
-              catchtouchmove="onSignatureMove"
-              bindtouchend="onSignatureEnd"
-              bindtouchcancel="onSignatureEnd"
-            />
+        <view class="card__sub">车主带了就拍一张，没带就跳过。</view>
+
+        <view wx:if="{{!intakeForm.entrustDoc.url}}" class="upload" bindtap="onPickEntrustDoc">
+          <text class="upload__icon">📄</text>
+          <view>
+            <text class="upload__t">拍照上传委托书（可选）</text>
+            <text class="upload__d">自动认出授权人、金额、有效期，不用手填</text>
           </view>
+          <text class="tag tag--ai">AI</text>
         </view>
-        <view wx:else class="repair-flow__signatures">
-          <view class="repair-flow__signature" wx:for="{{['merchant', 'owner']}}" wx:key="*this">
-            <text class="repair-flow__signature-title">{{item === 'merchant' ? '门店签字' : '车主签字'}}</text>
-            <image wx:if="{{intakeForm.signatures[item]}}" class="repair-flow__signature-image" src="{{intakeForm.signatures[item]}}" mode="aspectFit" data-role="{{item}}" bindtap="onPreviewSignature" />
-            <view wx:else class="repair-v4__signature-empty">未签</view>
+
+        <block wx:else>
+          <image class="repair-flow__entrust-image" src="{{intakeForm.entrustDoc.url}}" mode="aspectFill" bindtap="onPickEntrustDoc" />
+          <view class="docfield">
+            <text class="docfield__k">授权人</text>
+            <input class="docfield__input" value="{{intakeForm.entrustDoc.ownerName}}" data-field="ownerName" bindinput="onEntrustDocInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 王先生" maxlength="40" />
           </view>
+          <view class="docfield">
+            <text class="docfield__k">授权金额（元）</text>
+            <input class="docfield__input" type="digit" value="{{intakeForm.entrustDoc.amount}}" data-field="amount" bindinput="onEntrustDocInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 1500" />
+          </view>
+          <view class="docfield">
+            <text class="docfield__k">有效期起</text>
+            <input class="docfield__input" value="{{intakeForm.entrustDoc.validFrom}}" data-field="validFrom" bindinput="onEntrustDocInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 2026-12-01" maxlength="20" />
+          </view>
+          <view class="docfield">
+            <text class="docfield__k">有效期止</text>
+            <input class="docfield__input" value="{{intakeForm.entrustDoc.validTo}}" data-field="validTo" bindinput="onEntrustDocInput" disabled="{{!intakeEditing || intakeLocked || savingIntake || uploadingGroup}}" placeholder="如 2026-12-08" maxlength="20" />
+          </view>
+          <button wx:if="{{intakeEditing && !intakeLocked && !savingIntake && !uploadingGroup}}" class="btn btn--sm btn--danger" bindtap="onRemoveEntrustDoc">移除委托书</button>
+        </block>
+      </view>
+
+      <view class="card">
+        <view class="card__head">
+          <text class="card__title">这台车开 AI 吗</text>
+          <text class="tag tag--ai">{{intakeForm.aiEnabled ? '已开 · 占 1 个相册' : '已关'}}</text>
+        </view>
+        <view class="sw">
+          <view>
+            <view>本车整套 AI</view>
+            <view class="sw__d">出单 / 施工 / 交车三处一起算 1 个相册；关掉只影响 AI，工单照跑</view>
+          </view>
+          <view class="swt {{intakeForm.aiEnabled ? 'swt--on' : ''}}" bindtap="onToggleAi"></view>
         </view>
       </view>
 
       <view class="repair-v4__actions">
         <button wx:if="{{activeKey !== flow.currentKey}}" class="btn btn--ghost" bindtap="onCurrentNode">返回当前</button>
-        <button wx:if="{{intakeEditing && !intakeLocked}}" class="btn" bindtap="onSaveIntake" loading="{{savingIntake}}" disabled="{{savingIntake || uploadingGroup}}">完成接车</button>
-        <button wx:elif="{{intakeForm.completedAt && !intakeLocked}}" class="btn btn--ghost" bindtap="onEditIntake">修改交接单</button>
+        <button wx:if="{{intakeEditing && !intakeLocked}}" class="btn" bindtap="onSaveIntake" loading="{{savingIntake}}" disabled="{{savingIntake || uploadingGroup}}">完成接车 · 车主扫码确认</button>
+        <button wx:elif="{{intakeForm.completedAt && !intakeLocked}}" class="btn btn--ghost" bindtap="onEditIntake">修改接车信息</button>
       </view>
     </view>
 
@@ -507,12 +483,25 @@
     </view>
 
 
-    <fixed-bottom-bar
-      wx:if="{{activeKey !== 'intake' && activeKey !== 'interview' && activeKey !== 'quote' && activeKey !== 'work' && activeKey !== 'completion' && activeKey !== 'settlement' && activeKey !== 'delivery' && (bottomLeftActions.length || bottomRightActions.length)}}"
-      leftActions="{{bottomLeftActions}}"
-      rightActions="{{bottomRightActions}}"
-      bind:leftaction="onLeftAction"
-      bind:rightaction="onRightAction"
-    />
+    <view wx:if="{{nodePickerOpen}}" class="repair-v4__mask" bindtap="onCloseNodePicker">
+      <view class="repair-v4__sheet" catchtap="noop">
+        <view class="card__head">
+          <text class="card__title">流程</text>
+          <text class="tag tag--gray">{{flow.nodes.length}} 步</text>
+        </view>
+        <view
+          wx:for="{{flow.nodes}}"
+          wx:key="key"
+          class="pl repair-v4__sheet-row {{activeKey === item.key ? 'is-active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onPickNode"
+        >
+          <view class="pl__top">
+            <text class="pl__n">{{item.no}} · {{item.label}}</text>
+            <text class="tag {{item.state === 'done' ? 'tag--green' : item.state === 'current' ? 'tag--blue' : item.state === 'conditional' ? 'tag--orange' : 'tag--gray'}}">{{item.stateLabel}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
   </block>
 </view>

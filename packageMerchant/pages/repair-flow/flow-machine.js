@@ -198,19 +198,18 @@ function evidenceStatesOf(key, order, issues, quotes, works) {
   if (key === 'intake') {
     const intake = objectOf(initialState.intake)
     const photos = objectOf(initialState.photos)
-    const signatures = objectOf(intake.signatures)
     const belongings = Array.isArray(intake.belongings) ? intake.belongings : []
+    // v4：5 张照片（外观 4 + 仪表盘 1）；仪表盘兼容 v3 的里程表 / 油量表。
+    const dashboard = Array.isArray(photos.dashboard) && photos.dashboard.length
+      ? photos.dashboard
+      : (Array.isArray(photos.odometer) ? photos.odometer : []).concat(
+          Array.isArray(photos.fuelGauge) ? photos.fuelGauge : [],
+        )
     return [
-      ['exterior', 'odometer', 'fuelGauge'].every((group) => {
-        const count = Array.isArray(photos[group]) ? photos[group].length : 0
-        return count >= (group === 'exterior' ? 4 : 1)
-      }),
-      order.mileage !== null && order.mileage !== undefined && !!intake.fuelLevel,
+      (Array.isArray(photos.exterior) ? photos.exterior.length : 0) >= 4 && dashboard.length >= 1,
+      order.mileage !== null && order.mileage !== undefined,
       belongings.length > 0 && belongings.every((item) => item && typeof item.present === 'boolean'),
-      !!(intake.completedAt && ['merchant', 'owner'].every((role) => {
-        const signature = signatures[role]
-        return typeof signature === 'string' ? signature : signature && signature.url
-      })),
+      !!intake.completedAt,
     ]
   }
   if (key === 'interview') {
