@@ -18,7 +18,7 @@
   </view>
 
   <block wx:else>
-    <view class="band">
+    <view class="band band--teal">
       <view class="band__row">
         <view>
           <view class="band__plate">{{detail.plate || '车辆'}}</view>
@@ -54,7 +54,7 @@
     <view wx:elif="{{status === 'cancelled'}}" class="note">门店已撤回本次授权</view>
 
     <view wx:if="{{status === 'pending'}}" class="repair-v4__actions diagnosis-authorize__actions">
-      <button class="btn" bindtap="onAgree" loading="{{submitting}}" disabled="{{submitting}}">同意拆检</button>
+      <button class="btn btn--teal" bindtap="onAgree" loading="{{submitting}}" disabled="{{submitting}}">同意拆检</button>
       <button class="btn btn--ghost" bindtap="onDecline" disabled="{{submitting}}">暂不拆检</button>
     </view>
   </block>

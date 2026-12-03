@@ -5,6 +5,18 @@ function imageUrl(value) {
   return typeof value === 'string' ? value : String((value && value.url) || '')
 }
 
+function formatDateTime(value) {
+  if (!value) return ''
+  const text = String(value)
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) return text
+  const date = new Date(text)
+  if (Number.isNaN(date.getTime())) return text
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`
+}
+
 Page({
   data: {
     albumId: '',
@@ -63,13 +75,16 @@ Page({
       const certificate = info.certificate
         ? {
             ...info.certificate,
+            issuedAt: formatDateTime(info.certificate.issuedAt),
             items: (info.certificate.items || []).map((item) => ({
               ...item,
               resultText: item.result === 'pass' ? '合格' : '不合格',
             })),
           }
         : null
-      const settlement = info.settlement || null
+      const settlement = info.settlement
+        ? { ...info.settlement, paidAt: formatDateTime(info.settlement.paidAt) }
+        : null
       const hasSettlement = !!settlement && !restoreBranch && !!(
         paid ||
         (settlement.amounts && settlement.amounts.totalText) ||
@@ -101,6 +116,15 @@ Page({
         settlement,
         delivery: {
           ...delivery,
+          deliveredAt: formatDateTime(delivery.deliveredAt),
+          ownerSignedAt: formatDateTime(delivery.ownerSignedAt),
+          followUp: delivery.followUp
+            ? {
+                ...delivery.followUp,
+                plannedAt: formatDateTime(delivery.followUp.plannedAt),
+                completedAt: formatDateTime(delivery.followUp.completedAt),
+              }
+            : delivery.followUp,
           ownerSignature: imageUrl(delivery.ownerSignature),
         },
         canSign,

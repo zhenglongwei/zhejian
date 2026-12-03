@@ -12,7 +12,7 @@
   <ui-empty wx:elif="{{status === 'empty'}}" title="没有待确认的报价" />
 
   <block wx:else>
-    <view class="band">
+    <view class="band band--teal">
       <view class="band__row">
         <view>
           <view class="band__plate">{{detail.plate || '车辆'}}</view>
@@ -92,7 +92,7 @@
         <view class="check__body"><text class="check__d quote-confirm__entrust">{{detail.entrustCopy}}</text></view>
       </button>
       <view class="note">剔除的项目不计入结算。</view>
-      <button class="btn quote-confirm__action" bindtap="onConfirm" loading="{{submitting}}" disabled="{{submitting}}">确认这份报价</button>
+      <button class="btn btn--teal quote-confirm__action" bindtap="onConfirm" loading="{{submitting}}" disabled="{{submitting}}">确认这份报价</button>
     </block>
     <view wx:elif="{{detail.quote.confirmedAt}}" class="note note--ok">已确认 · {{detail.quote.confirmedAt}}</view>
   </block>

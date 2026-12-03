@@ -18,7 +18,7 @@
         <view class="pl" wx:for="{{works}}" wx:key="id">
           <view class="pl__top">
             <text class="pl__n">{{item.name}}</text>
-            <text class="tag tag--gray">{{item.statusLabel}}</text>
+            <text wx:if="{{item.statusLabel}}" class="tag tag--gray">{{item.statusLabel}}</text>
           </view>
         </view>
         <view class="note note--warn final-page__notice">全部施工项完工后才能检验</view>

@@ -9,7 +9,7 @@
   />
 
   <block wx:else>
-    <view class="band">
+    <view class="band band--teal">
       <view class="band__row">
         <view>
           <view class="band__plate">{{info.album.plate || '未登记车牌'}}</view>
@@ -36,7 +36,7 @@
         <text class="tag tag--orange">待你确认</text>
       </view>
       <view class="kv"><text class="kv__k">报价单</text><text class="kv__v">{{info.quotePending.code}}</text></view>
-      <button class="btn owner-progress__action" bindtap="onGoQuote">查看并确认</button>
+      <button class="btn btn--teal owner-progress__action" bindtap="onGoQuote">查看并确认</button>
     </view>
 
     <view wx:if="{{info.work.total}}" class="card">
@@ -150,7 +150,7 @@
           bindtouchend="onSignatureEnd"
           bindtouchcancel="onSignatureEnd"
         ></canvas>
-        <button class="btn owner-progress__action" bindtap="onSign" loading="{{signing}}" disabled="{{signing}}">签字验收</button>
+        <button class="btn btn--teal owner-progress__action" bindtap="onSign" loading="{{signing}}" disabled="{{signing}}">签字验收</button>
       </view>
 
       <view wx:elif="{{delivery.ownerSignedAt}}" class="card">
