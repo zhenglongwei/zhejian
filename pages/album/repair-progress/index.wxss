@@ -2,16 +2,18 @@
   padding-bottom: var(--space-xl);
 }
 
-/* band 车型行 */
-.owner-progress .band__model {
-  margin-top: 4rpx;
-  color: rgba(255, 255, 255, 0.86);
-  font-size: var(--font-mch-nano);
-  line-height: 30rpx;
+/* band 左侧：车牌或阶段标题 + 副文案 */
+.owner-progress .band__left {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
 }
-.owner-progress .band__dot {
-  margin: 0 8rpx;
-  opacity: 0.7;
+.owner-progress .band__title {
+  color: #fff;
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 /* pl 行：名称 + 右侧状态 */
@@ -47,6 +49,34 @@
 }
 .owner-progress .pl__meta--pending {
   color: var(--color-text-tertiary);
+}
+.owner-progress .pl__meta--pending_auth {
+  color: var(--color-text-tertiary);
+}
+.owner-progress .pl__meta--rework {
+  color: var(--color-warning);
+}
+
+/* row 行：名称+副文案包在 row__main，右侧金额 */
+.owner-progress .row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+.owner-progress .row__name {
+  font-size: var(--font-body);
+  line-height: var(--font-body-lh);
+  color: var(--color-text-primary);
+}
+.owner-progress .row--total {
+  border-bottom: none;
+  padding-top: var(--space-md);
+}
+.owner-progress .row--total .money {
+  font-size: var(--font-sub);
+  color: var(--color-primary);
 }
 
 /* 边框强调卡 */

@@ -1,5 +1,9 @@
-const { fetchRepairProgress } = require('../../../services/service-album')
-const { confirmDelivery, rejectRepairQuote } = require('../../../services/service-quote')
+const {
+  fetchRepairProgress,
+  signRepairDelivery,
+  confirmRepairQuote,
+} = require('../../../services/service-album')
+const { uploadImagesBatch } = require('../../../utils/media-upload')
 
 function pad(n) {
   return n < 10 ? `0${n}` : `${n}`
@@ -26,36 +30,170 @@ function formatTime(iso) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function formatDateDash(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function ensureArray(v) {
+  return Array.isArray(v) ? v : []
+}
+
+function maskPhone(phone) {
+  const s = String(phone || '').trim()
+  if (!s) return ''
+  if (s.length < 7) return s
+  return `${s.slice(0, 3)}****${s.slice(-4)}`
+}
+
+/** "王先生 · 138****6621（已验证）"；缺姓名时只展示脱敏手机号。 */
+function buildOwnerDisplay(name, phone) {
+  const masked = maskPhone(phone)
+  const n = String(name || '').trim()
+  const parts = []
+  if (n) parts.push(n)
+  if (masked) parts.push(masked)
+  let text = parts.join(' · ')
+  if (masked) text += '（已验证）'
+  return text
+}
+
+/** 把 backend 的 checks+roadTest 映射成 O3 自检行 results；若已直接给 results 则透传。 */
+function buildInspectionResults(finalInspection) {
+  const fi = finalInspection || {}
+  if (Array.isArray(fi.results) && fi.results.length) return fi.results
+  const checks = fi.checks || {}
+  const roadTest = fi.roadTest || {}
+  return [
+    { label: '扭矩复紧', pass: !!checks.torque, value: checks.torque ? '已复紧' : '未通过' },
+    {
+      label: '路试',
+      pass: !!checks.roadTest,
+      value: checks.roadTest ? `${roadTest.distanceKm || 0}km ${roadTest.result || '正常'}` : '未通过',
+    },
+    { label: '车内清洁', pass: !!checks.cleaning, value: checks.cleaning ? '已做' : '未做' },
+  ]
+}
+
+/** 把 {km, days} 映射成 O5 质保法定+承诺文案。 */
+function buildWarrantyText(card) {
+  const c = card || {}
+  if (c.fullText) return c.fullText
+  const km = Number(c.km)
+  const days = Number(c.days)
+  const legal = '小修 / 专项修理法定不低于 2,000 公里或 10 日；本店承诺 '
+  if (Number.isFinite(km) && km > 0 && Number.isFinite(days) && days > 0) {
+    return legal + `${km.toLocaleString('zh-CN')} 公里或 ${days} 日`
+  }
+  return ''
+}
+
+/** O4 结算分项的 row__sub 文案。 */
+function buildSettlementSubs(settlement) {
+  const s = settlement || {}
+  const lines = ensureArray(s.completedLines)
+  const amounts = s.amounts || {}
+  const firstPartType = lines.map((l) => l && l.partType).find(Boolean)
+  const n = lines.length
+  return {
+    materialSub: n ? `${n} 项${firstPartType ? ' · ' + firstPartType : ''}` : '',
+    laborSub: n ? `${n} 项` : '',
+    processingSub: Number(amounts.processingFee) > 0 ? '含外协加工' : '本单无外协',
+  }
+}
+
+/** 把后端原始字段归一化成 wxml 直接可用的展示字段（不改动原始业务字段）。 */
+function normalizeInfo(raw) {
+  const info = raw ? { ...raw } : {}
+  const album = info.album ? { ...info.album } : {}
+  album.ownerPhoneMasked = maskPhone(album.ownerPhone || album.owner)
+  album.ownerDisplay = buildOwnerDisplay(album.ownerName, album.ownerPhone || album.owner)
+  info.album = album
+  if (info.finalInspection) {
+    const results = buildInspectionResults(info.finalInspection)
+    info.finalInspection = {
+      ...info.finalInspection,
+      results,
+      passCount: results.filter((r) => r.pass).length,
+    }
+  }
+  if (info.certificate && !info.certificate.inspector) {
+    info.certificate = { ...info.certificate, inspector: info.certificate.issuedBy || '' }
+  }
+  if (info.settlement) {
+    info.settlement = { ...info.settlement, ...buildSettlementSubs(info.settlement) }
+  }
+  if (info.delivery && info.delivery.warrantyCard) {
+    const wc = { ...info.delivery.warrantyCard }
+    wc.fullText = buildWarrantyText(wc)
+    info.delivery = { ...info.delivery, warrantyCard: wc }
+  }
+  if (info.intake && Array.isArray(info.intake.belongings)) {
+    const list = info.intake.belongings
+    const present = list.filter((x) => x && x.present).length
+    info.intake = {
+      ...info.intake,
+      belongingsText: list.length
+        ? present === list.length
+          ? `${list.length} 项齐全`
+          : `${present}/${list.length} 项`
+        : '',
+    }
+  }
+  if (info.pendingQuote && info.pendingQuote.issuedAt) {
+    const from = new Date(info.pendingQuote.issuedAt)
+    if (!Number.isNaN(from.getTime())) {
+      const to = new Date(from.getTime() + 30 * 24 * 60 * 60 * 1000)
+      info.pendingQuote = {
+        ...info.pendingQuote,
+        authValidRange: `${formatDateDash(from)} 至 ${pad(to.getMonth() + 1)}-${pad(to.getDate())}`,
+      }
+    }
+  }
+  return info
+}
+
 function computeBand(screen, info) {
   const delivery = (info && info.delivery) || {}
-  const settlement = (info && info.settlement) || {}
   const work = (info && info.work) || {}
   const finalInspection = (info && info.finalInspection) || {}
+  const album = (info && info.album) || {}
+  const items = work.items || []
   switch (screen) {
     case 'o0':
-      return { text: '已进场 · 正在做车辆交接', meta: '', pill: '待签' }
-    case 'o2':
-      return {
-        text: '施工中',
-        meta: work.total ? `${work.done || 0}/${work.total} 项 · 进行中` : '门店正在施工',
-        pill: '实时',
-      }
+      return { show: true, title: '', meta: '已进场 · 正在做车辆交接', pill: '待签' }
+    case 'o1':
+      return { show: false, title: '', meta: '', pill: '' }
+    case 'o2': {
+      const first = items[0] || {}
+      const parts = []
+      if (first.assignee) parts.push(first.assignee)
+      if (first.stall) parts.push(`工位 ${first.stall}`)
+      const meta =
+        parts.join(' · ') ||
+        (work.total ? `${work.done || 0}/${work.total} 项 · 进行中` : '门店正在施工')
+      return { show: true, title: '施工中', meta, pill: '实时' }
+    }
     case 'o3':
       return {
-        text: '车已完工',
-        meta: finalInspection.declaredAt ? `自检通过 · ${formatTime(finalInspection.declaredAt)}` : '自检通过',
+        show: true,
+        title: '车已完工',
+        meta: finalInspection.inspectedAt
+          ? `自检通过 · ${formatTime(finalInspection.inspectedAt)}`
+          : '自检通过',
         pill: '可验收',
       }
     case 'o4':
-      return { text: '结算已出', meta: '', pill: settlement.paidAt ? '已付' : '待付' }
-    case 'o5':
-      return {
-        text: '交车报告',
-        meta: delivery.ownerSignedAt ? formatDate(delivery.ownerSignedAt) : formatDate(delivery.deliveredAt),
-        pill: delivery.ownerSignedAt ? '已验收' : '待验收',
-      }
+      return { show: false, title: '', meta: '', pill: '' }
+    case 'o5': {
+      const when = delivery.ownerSignedAt || delivery.deliveredAt
+      const meta = [album.plate, when ? formatDateDash(when) : ''].filter(Boolean).join(' · ')
+      return { show: true, title: '交车报告', meta, pill: delivery.ownerSignedAt ? '已验收' : '待验收' }
+    }
     default:
-      return { text: '维修进度', meta: '', pill: '' }
+      return { show: true, title: '', meta: '', pill: '' }
   }
 }
 
@@ -86,7 +224,7 @@ Page({
     albumId: '',
     info: null,
     screen: '',
-    band: { text: '', meta: '', pill: '' },
+    band: { show: true, title: '', meta: '', pill: '' },
     loading: true,
     error: '',
     signing: false,
@@ -113,8 +251,14 @@ Page({
   async load() {
     this.setData({ loading: true, error: '' })
     try {
-      const info = await fetchRepairProgress(this.data.albumId)
-      const screen = info.screen || guessScreen(info)
+      const raw = await fetchRepairProgress(this.data.albumId)
+      const info = normalizeInfo(raw)
+      const screen = (raw && raw.screen) || guessScreen(info)
+      // O1 报价确认在独立页 quote-confirm（已按原型对齐），直接跳转过去
+      if (screen === 'o1') {
+        wx.redirectTo({ url: `/pages/album/quote-confirm/index?albumId=${this.data.albumId}` })
+        return
+      }
       const band = computeBand(screen, info)
       const authorizedLineIds = {}
       if (info.pendingQuote && info.pendingQuote.lines) {
@@ -212,7 +356,11 @@ Page({
     if (!modal.confirm) return
     this.setData({ addonSubmitting: true })
     try {
-      await rejectRepairQuote(pending.id)
+      const decisions = (pending.lines || []).map((line) => ({
+        lineId: line.id,
+        decision: 'reject',
+      }))
+      await confirmRepairQuote(this.data.albumId, { decisions, entrustConfirmed: true })
       wx.showToast({ title: '已告知门店暂不处理', icon: 'none' })
       this.load()
     } catch (err) {
@@ -280,7 +428,10 @@ Page({
           this,
         )
       })
-      await confirmDelivery(this.data.albumId, { ownerSignature: res.tempFilePath })
+      const uploaded = await uploadImagesBatch([res.tempFilePath], { skipCompress: true })
+      const signature = uploaded && uploaded[0] && uploaded[0].url
+      if (!signature) throw new Error('签字上传失败')
+      await signRepairDelivery(this.data.albumId, { signature })
       this.setData({ signing: false })
       wx.showToast({ title: '已确认交车', icon: 'success' })
       this.load()

@@ -102,7 +102,7 @@
       <view wx:if="{{diagnosisDeduct}}" class="kv"><text class="kv__k">检测诊断费（修了全额退还）</text><text class="kv__v kv__v--green">−{{diagnosisDeductText}}</text></view>
       <view class="kv"><text class="kv__k">现在要付的确定金额</text><text class="kv__v kv__v--primary">{{confirmTotalText}}</text></view>
       <view class="kv"><text class="kv__k">最多也不会超过</text><text class="kv__v">{{upperTotalText}}</text></view>
-      <view class="note note--ok">这张单最多到 {{upperTotalText}}，按确定金额先收，有变更会先告诉你。</view>
+      <view class="note note--ok">这张单最多到 {{upperTotalText}}。签一次就够，门店不能再“顺带加项目”。</view>
     </view>
 
     <block wx:if="{{status === 'issued'}}">

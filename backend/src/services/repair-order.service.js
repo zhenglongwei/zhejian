@@ -2921,6 +2921,9 @@ async function getOwnerRepairView(albumId, userId) {
   const album = await loadAlbum(albumId)
   await assertAlbumOwner(album, userId)
   const view = await getRepairView(albumId, { skipMerchantAccess: true })
+  const ownerUser = await prisma.user
+    .findUnique({ where: { id: userId }, select: { nickname: true, phone: true } })
+    .catch(() => null)
   const state = stateObject(view.order.initialState)
   const auth = authorizationOfState(state)
   const works = ensureArray(view.work).filter((work) => !work.isVirtual)
@@ -2969,6 +2972,7 @@ async function getOwnerRepairView(albumId, userId) {
           kind: pendingQuote.kind,
           kindLabel: pendingQuote.kind === REPAIR_QUOTE_KIND.ADDON ? '增项报价' : '维修报价',
           isAddon: pendingQuote.kind === REPAIR_QUOTE_KIND.ADDON,
+          issuedAt: pendingQuote.issuedAt || '',
           changeNo: Number(changeOrder.changeNo) || 0,
           changeReason: changeOrder.reason || '',
           changeEvidence: ensureArray(changeOrder.photos),
@@ -3032,6 +3036,8 @@ async function getOwnerRepairView(albumId, userId) {
       modelLine: (view.album && view.album.modelLine) || '',
       storeName: (view.album && view.album.storeName) || '',
       owner: (view.album && view.album.owner) || '',
+      ownerName: (ownerUser && ownerUser.nickname) || '',
+      ownerPhone: (ownerUser && ownerUser.phone) || (view.album && view.album.owner) || '',
     },
     order: {
       status: view.order.status,
@@ -3077,6 +3083,7 @@ async function getOwnerRepairView(albumId, userId) {
           no: view.certificate.no,
           issuedAt: view.certificate.issuedAt,
           issuedBy: view.certificate.issuedBy,
+          inspector: view.certificate.issuedBy,
           checks: stateObject(view.certificate.checks),
           roadTest: stateObject(view.certificate.roadTest),
           roadTestDistance: view.certificate.roadTestDistance || 0,
