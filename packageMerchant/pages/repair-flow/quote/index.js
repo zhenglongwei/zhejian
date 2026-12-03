@@ -91,7 +91,8 @@ function authNoteOf(authorization) {
   if (authorization.status === 'owner') return '车主已逐项确认，带操作留痕。本单可以推。'
   if (authorization.status === 'proxy') {
     const who = authorization.authorizedBy ? ` · 操作人 ${authorization.authorizedBy}` : ''
-    return `店员代确认${who} · 已上传纸质件。本单可以推。`
+    const paper = authorization.paperUrl ? ' · 已上传纸质件' : ''
+    return `店员代确认${who}${paper}。本单可以推。`
   }
   if (authorization.status === 'pending') return '已发到车主手机，等他逐项勾。'
   return '还没拿到授权 → 报价推不出去。'
@@ -463,6 +464,10 @@ Page({
       processingFee,
       lines,
       totals: buildTotals(lines, processingFee, this.data.diagnosisDeduct),
+      quoteAuth: emptyAuthorization(),
+      authNoteText: authNoteOf(null),
+      authPanel: false,
+      paperUrl: '',
     }, () => this.syncActions())
   },
 
