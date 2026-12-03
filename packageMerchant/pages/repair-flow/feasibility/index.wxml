@@ -106,21 +106,32 @@
             <text class="repair-flow__form-title">复原级别</text>
             <text class="tag tag--order">{{restoreLevel === 0 ? '只拆检' : '已装件'}}</text>
           </view>
-          <view class="btnrow">
+          <view class="modebox">
             <button
-              class="repair-flow__choice-button {{restoreLevel === 0 ? 'is-selected' : ''}}"
+              class="mode {{restoreLevel === 0 ? 'mode--on' : ''}}"
               data-level="0"
               bindtap="onPickRestoreLevel"
               disabled="{{savingFeasibility}}"
-            >只拆检未换件</button>
+            >
+              <text class="mode__r">{{restoreLevel === 0 ? '✓' : ''}}</text>
+              <view>
+                <text class="mode__t">只拆检未换件</text>
+                <text class="mode__d">收诊断费，复原工时免</text>
+              </view>
+            </button>
             <button
-              class="repair-flow__choice-button {{restoreLevel === 1 ? 'is-selected' : ''}}"
+              class="mode {{restoreLevel === 1 ? 'mode--on' : ''}}"
               data-level="1"
               bindtap="onPickRestoreLevel"
               disabled="{{savingFeasibility}}"
-            >已换部分件</button>
+            >
+              <text class="mode__r">{{restoreLevel === 1 ? '✓' : ''}}</text>
+              <view>
+                <text class="mode__t">已换部分件</text>
+                <text class="mode__d">已装件材料照收 + 诊断费，拆装工时 50%</text>
+              </view>
+            </button>
           </view>
-          <view class="repair-flow__section-meta">{{restoreLevel === 0 ? '收诊断费，复原工时免' : '已装件材料照收 + 诊断费，拆装工时 50%'}}</view>
           <button class="repair-flow__action" bindtap="onSaveRestoreLevel" loading="{{savingFeasibility}}" disabled="{{savingFeasibility}}">保存级别</button>
         </view>
 
