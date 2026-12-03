@@ -30,11 +30,11 @@
             <text class="card__title">竣工出厂合格证</text>
             <text class="tag tag--green">已签发</text>
           </view>
-          <view class="docfield"><text class="docfield__k">证号</text><text class="docfield__v">{{certificateNo}}</text></view>
-          <view class="docfield"><text class="docfield__k">签发质检员</text><text class="docfield__v">{{(certificate && certificate.issuedBy) || inspector}}</text></view>
-          <view class="docfield"><text class="docfield__k">签发时间</text><text class="docfield__v">{{(certificate && certificate.issuedAt) || inspectedAt}}</text></view>
-          <view class="docfield"><text class="docfield__k">检验项</text><text class="docfield__v">{{items.length}} 项合格</text></view>
-          <view class="docfield"><text class="docfield__k">路试</text><text class="docfield__v">{{roadDistance}}km · {{roadResult}}</text></view>
+          <view class="row"><text class="row__name">证号</text><text class="money">{{certificateNo}}</text></view>
+          <view class="row"><text class="row__name">签发质检员</text><text class="money">{{(certificate && certificate.issuedBy) || inspector}}</text></view>
+          <view class="row"><text class="row__name">签发时间</text><text class="money">{{(certificate && certificate.issuedAt) || inspectedAt}}</text></view>
+          <view class="row"><text class="row__name">检验项</text><text class="money">{{items.length}} 项合格</text></view>
+          <view class="row"><text class="row__name">路试</text><text class="money">{{roadDistance}}km · {{roadResult}}</text></view>
         </view>
         <button class="btn" bindtap="onGoSettlement">检验通过 · 去结算</button>
       </block>

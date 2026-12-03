@@ -57,13 +57,13 @@
           <text class="card__title">自检记录</text>
           <text class="tag tag--green">{{certificate.items.length}} 项通过</text>
         </view>
-        <view class="kv" wx:for="{{certificate.items}}" wx:key="workId">
-          <text class="kv__k">{{item.name}}</text>
-          <text class="kv__v">{{item.note || '合格'}}</text>
+        <view class="row" wx:for="{{certificate.items}}" wx:key="workId">
+          <text class="row__name">{{item.name}}</text>
+          <text class="money">{{item.note || '合格'}}</text>
         </view>
-        <view class="kv">
-          <text class="kv__k">路试</text>
-          <text class="kv__v">{{certificate.roadTest.distanceKm}}km · {{certificate.roadTest.result}}</text>
+        <view class="row">
+          <text class="row__name">路试</text>
+          <text class="money">{{certificate.roadTest.distanceKm}}km · {{certificate.roadTest.result}}</text>
         </view>
       </view>
 
@@ -72,9 +72,9 @@
           <text class="card__title">竣工出厂合格证</text>
           <text class="tag tag--green">已签发</text>
         </view>
-        <view class="kv"><text class="kv__k">证号</text><text class="kv__v">{{certificate.no}}</text></view>
-        <view class="kv"><text class="kv__k">质检员</text><text class="kv__v">{{certificate.issuedBy}}</text></view>
-        <view class="kv"><text class="kv__k">签发时间</text><text class="kv__v">{{certificate.issuedAt}}</text></view>
+        <view class="row"><text class="row__name">证号</text><text class="money">{{certificate.no}}</text></view>
+        <view class="row"><text class="row__name">质检员</text><text class="money">{{certificate.issuedBy}}</text></view>
+        <view class="row"><text class="row__name">签发时间</text><text class="money">{{certificate.issuedAt}}</text></view>
       </view>
     </block>
 
