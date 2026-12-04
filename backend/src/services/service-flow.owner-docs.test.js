@@ -126,7 +126,6 @@ test('问诊可直接报价，并在报价发出前改回继续检测', async ()
     {
       content: {
         chiefComplaint: '左前门有划痕',
-        symptoms: [],
         assessment: '外观损伤，可局部补漆',
         nextPath,
       },

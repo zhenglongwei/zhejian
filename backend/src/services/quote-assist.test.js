@@ -28,8 +28,7 @@ test('直接报价 AI 只把问诊当依据，不伪装成检测结论', async (
           kind: 'inquiry',
           sortOrder: 2,
           content: {
-            chiefComplaint: '转向时有异响',
-            symptoms: ['转向异响'],
+            chiefComplaint: '转向时有异响，转向异响',
             assessment: '先核对转向拉杆',
             nextPath: 'quote',
           },
@@ -111,7 +110,7 @@ test('直接报价 AI 只把问诊当依据，不伪装成检测结论', async (
     const facts = JSON.parse(line.slice('Job facts JSON: '.length))
     assert.equal(facts.findingsSource, 'inquiry')
     assert.deepEqual(facts.findings, [])
-    assert.deepEqual(facts.inquirySymptoms, ['转向异响'])
+    assert.equal(facts.chiefComplaint, '转向时有异响，转向异响')
     assert.equal(facts.inquiryAssessment, '先核对转向拉杆')
     assert.equal(facts.inquiryAdvice.faultAnalysis, '问诊推测的方向')
     assert.deepEqual(facts.inquiryAdvice.inspectOrder, ['检查转向拉杆'])
@@ -120,7 +119,7 @@ test('直接报价 AI 只把问诊当依据，不伪装成检测结论', async (
     assert.equal(album.contentPackageJson.flowNodes.find((row) => row.kind === 'quote_confirm').quoteAssist.status, 'ready')
 
     const changed = JSON.parse(JSON.stringify(album))
-    changed.contentPackageJson.flowNodes.find((row) => row.kind === 'inquiry').content.symptoms = ['怠速抖动']
+    changed.contentPackageJson.flowNodes.find((row) => row.kind === 'inquiry').content.chiefComplaint = '转向时有异响'
     assert.notEqual(
       buildAssistFingerprint(album),
       buildAssistFingerprint(changed),

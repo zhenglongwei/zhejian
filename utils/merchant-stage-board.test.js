@@ -269,7 +269,6 @@ test('问诊记录与跳过检测在看板中如实展示', () => {
       status: 'completed',
       content: {
         chiefComplaint: '左前门有划痕',
-        symptoms: ['漏油'],
         assessment: '外观损伤，可直接报价',
         nextPath: 'quote',
       },
@@ -280,7 +279,6 @@ test('问诊记录与跳过检测在看板中如实展示', () => {
   ]
   const inquiry = buildMerchantStageBoard(album(), list, 'inquiry')
   assert.equal(inquiry.inquiry.complaint, '左前门有划痕')
-  assert.deepEqual(inquiry.inquiry.symptoms, ['漏油'])
   assert.equal(inquiry.inquiry.pathLabel, '直接报价')
   assert.equal(inquiry.tabs.map((tab) => tab.short).join(','), '接车,问诊,检测,报价')
 

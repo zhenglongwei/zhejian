@@ -144,7 +144,6 @@ function buildAssistFingerprint(album, targetNode) {
         v: 'quote-assist-v4',
         vh: vehicleAnchor(album.vehicleJson),
         c: text(inquiryDraft.chiefComplaint || intakeDraft.chiefComplaint || reportContent.chiefComplaint),
-        s: (Array.isArray(inquiryDraft.symptoms) ? inquiryDraft.symptoms : []).map((row) => text(row)).filter(Boolean),
         a: text(inquiryDraft.assessment),
         path: text(inquiryDraft.nextPath || (report && report.status)),
         intake: text((intake && intake.intakeAdvice && intake.intakeAdvice.updatedAt) || ''),
@@ -509,11 +508,6 @@ async function runQuoteAssistJob(albumId, merchantId, options = {}) {
         body: {
           chiefComplaint,
           vehicle: vehicleAnchor(album.vehicleJson),
-          inquirySymptoms: directFromInquiry
-            ? (Array.isArray(inquiryContent.symptoms) ? inquiryContent.symptoms : [])
-              .map((row) => text(row))
-              .filter(Boolean)
-            : [],
           inquiryAssessment: directFromInquiry ? text(inquiryContent.assessment) : '',
           inquiryAdvice: directFromInquiry
             ? {

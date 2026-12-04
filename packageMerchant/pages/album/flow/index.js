@@ -144,6 +144,31 @@ function pad2(n) {
 const DOC_BADGE_KINDS = ['inspection', 'work']
 const INQUIRY_SYMPTOMS = ['转向异响', '刹车跑偏', '怠速抖动', '漏油', '故障灯', '空调不凉']
 
+// 常见症状只是快捷输入：勾选写进车主描述，取消就从描述里移除
+function inquiryHasSymptom(text, label) {
+  return Boolean(label) && String(text || '').indexOf(label) >= 0
+}
+
+function appendInquirySymptom(text, label) {
+  const base = String(text || '').trim()
+  if (!label || base.indexOf(label) >= 0) return base
+  if (!base) return label
+  return /[，,、；;。\s]$/.test(base) ? `${base}${label}` : `${base}，${label}`
+}
+
+function removeInquirySymptom(text, label) {
+  if (!label) return String(text || '').trim()
+  return String(text || '')
+    .replace(new RegExp(`[，,、；;]?\\s*${label}`, 'g'), '')
+    .replace(/^[，,、；;]+/, '')
+    .replace(/[，,、；;]+$/, '')
+    .trim()
+}
+
+function inquirySymptomOptionsFrom(text) {
+  return INQUIRY_SYMPTOMS.map((label) => ({ label, selected: inquiryHasSymptom(text, label) }))
+}
+
 /** 节点签字时间：统一存 YYYY-MM-DD HH:mm，便于选择器 */
 function formatClerkAtNow(date = new Date()) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`
@@ -555,7 +580,6 @@ Page({
     isInquiryStep: false,
     showIntakeComplaint: false,
     inquiryAssessment: '',
-    inquirySymptoms: [],
     inquirySymptomOptions: INQUIRY_SYMPTOMS.map((label) => ({ label, selected: false })),
     photoConfirmLabel: '确认并继续',
     sections: [],
@@ -1570,7 +1594,6 @@ Page({
       const draft = nodeContentOf(this.data.activeNode)
       return {
         chiefComplaint: String(this.data.chiefComplaint || '').trim(),
-        symptoms: (this.data.inquirySymptoms || []).slice(),
         assessment: String(this.data.inquiryAssessment || '').trim(),
         nextPath: String(draft.nextPath || '').trim(),
       }
@@ -1797,9 +1820,11 @@ Page({
       let findings = []
       let chiefComplaint = isInquiryStep ? String(content.chiefComplaint || '').trim() : ''
       let inquiryAssessment = isInquiryStep ? String(content.assessment || '').trim() : ''
-      let inquirySymptoms = isInquiryStep && Array.isArray(content.symptoms)
-        ? content.symptoms.map((row) => String(row || '').trim()).filter(Boolean)
-        : []
+      if (isInquiryStep && Array.isArray(content.symptoms)) {
+        content.symptoms.forEach((row) => {
+          chiefComplaint = appendInquirySymptom(chiefComplaint, String(row || '').trim())
+        })
+      }
       let conclusion = ''
       let confirmCopy = ''
       let warrantyPeriod = ''
@@ -2133,11 +2158,7 @@ Page({
         isInquiryStep,
         showIntakeComplaint,
         inquiryAssessment,
-        inquirySymptoms,
-        inquirySymptomOptions: INQUIRY_SYMPTOMS.map((label) => ({
-          label,
-          selected: inquirySymptoms.indexOf(label) >= 0,
-        })),
+        inquirySymptomOptions: inquirySymptomOptionsFrom(chiefComplaint),
         photoConfirmLabel: '确认并继续',
         chiefComplaintPlaceholder: isIntakePhotoStep
           ? '记录你要修的问题、故障出现时机等'
@@ -5257,6 +5278,7 @@ Page({
     if (this.data.isInquiryStep) {
       if (this.data.readOnly) return
       this.data.chiefComplaint = e.detail.value
+      this.setData({ inquirySymptomOptions: inquirySymptomOptionsFrom(e.detail.value) })
       this.scheduleAutoSaveDraftOnly()
       return
     }
@@ -5284,16 +5306,13 @@ Page({
     if (this.data.readOnly || !this.data.isInquiryStep) return
     const label = String((e.currentTarget.dataset && e.currentTarget.dataset.label) || '').trim()
     if (!label) return
-    const symptoms = (this.data.inquirySymptoms || []).slice()
-    const index = symptoms.indexOf(label)
-    if (index >= 0) symptoms.splice(index, 1)
-    else symptoms.push(label)
+    const current = String(this.data.chiefComplaint || '')
+    const chiefComplaint = inquiryHasSymptom(current, label)
+      ? removeInquirySymptom(current, label)
+      : appendInquirySymptom(current, label)
     this.setData({
-      inquirySymptoms: symptoms,
-      inquirySymptomOptions: INQUIRY_SYMPTOMS.map((name) => ({
-        label: name,
-        selected: symptoms.indexOf(name) >= 0,
-      })),
+      chiefComplaint,
+      inquirySymptomOptions: inquirySymptomOptionsFrom(chiefComplaint),
     }, () => this.scheduleAutoSaveDraftOnly())
   },
 

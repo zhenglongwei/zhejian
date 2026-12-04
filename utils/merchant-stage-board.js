@@ -153,18 +153,14 @@ function inquiryRecord(nodes) {
   const draft = nodeBag(inquiry)
   const complaint = String(draft.chiefComplaint || '').trim()
   const assessment = String(draft.assessment || '').trim()
-  const symptoms = (Array.isArray(draft.symptoms) ? draft.symptoms : [])
-    .map((item) => String(item || '').trim())
-    .filter(Boolean)
   const nextPath = String(draft.nextPath || '').trim()
   return {
     complaint,
     assessment,
-    symptoms,
     nextPath,
     pathLabel: nextPath === 'quote' ? '直接报价' : nextPath === 'inspect' ? '继续检测' : '',
     previewNodeId: (inquiry && inquiry.id) || '',
-    empty: !complaint && !assessment && !symptoms.length,
+    empty: !complaint && !assessment,
   }
 }
 

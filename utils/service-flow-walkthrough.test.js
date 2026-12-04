@@ -93,7 +93,7 @@ test('从接车到交车，施工中可以连续报两次新故障', () => {
   assert.equal(activeKind(nodes), 'inquiry')
 
   const inquiry = nodes.find((n) => n.kind === 'inquiry')
-  inquiry.content = { chiefComplaint: '底盘异响', symptoms: ['转向异响'], assessment: '先查底盘', nextPath: 'inspect' }
+  inquiry.content = { chiefComplaint: '底盘异响，转向异响', assessment: '先查底盘', nextPath: 'inspect' }
   completePhoto(nodes, 'inquiry')
   assert.equal(activeKind(nodes), 'inspection')
 

@@ -457,24 +457,18 @@
               />
               <text wx:else class="st-quote">{{stageBoard.inquiry.complaint || '未填'}}</text>
             </view>
-            <view class="st-card">
+            <view wx:if="{{stageEditor && !readOnly}}" class="st-card">
               <view class="st-card__head">
                 <text class="st-card__title">常见症状</text>
               </view>
               <view class="merchant-flow-page__advice-chips">
-                <block wx:if="{{stageEditor && !readOnly}}">
-                  <view
-                    wx:for="{{inquirySymptomOptions}}"
-                    wx:key="label"
-                    class="merchant-flow-page__advice-chip {{item.selected ? 'is-on' : ''}}"
-                    data-label="{{item.label}}"
-                    bindtap="onInquirySymptomTap"
-                  >{{item.label}}</view>
-                </block>
-                <block wx:elif="{{stageBoard.inquiry.symptoms.length}}">
-                  <text wx:for="{{stageBoard.inquiry.symptoms}}" wx:key="*this" class="merchant-flow-page__advice-chip">{{item}}</text>
-                </block>
-                <text wx:else class="st-quote">未选择</text>
+                <view
+                  wx:for="{{inquirySymptomOptions}}"
+                  wx:key="label"
+                  class="merchant-flow-page__advice-chip {{item.selected ? 'is-on' : ''}}"
+                  data-label="{{item.label}}"
+                  bindtap="onInquirySymptomTap"
+                >{{item.label}}</view>
               </view>
             </view>
             <view class="st-card">

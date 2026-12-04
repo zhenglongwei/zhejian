@@ -1334,9 +1334,6 @@ function contextOf(album, extraNotes = {}, options = {}) {
       .filter((slot) => slot != null)
   return {
     complaint: text(inquiryDraft.chiefComplaint || contentOfFlowNode(intake).chiefComplaint),
-    symptoms: (Array.isArray(inquiryDraft.symptoms) ? inquiryDraft.symptoms : [])
-      .map((row) => text(row))
-      .filter(Boolean),
     assessment: text(inquiryDraft.assessment),
     // 车型锚点：施工适配核对与检测故障分析共用；相册没认出来时为 null
     vehicle: vehicleInfo,
@@ -1469,7 +1466,6 @@ function fingerprintFor(kind, ctx) {
           v6: 'inspect_v4',
           vehicle: ctx.vehicle || null,
           complaint: ctx.complaint,
-          symptoms: ctx.symptoms || [],
           assessment: ctx.assessment || '',
           inspectItems: ctx.inspectItems,
           intakeBrief: ctx.intakeBrief,
@@ -1785,7 +1781,6 @@ function inspectionContextPayload(ctx, options = {}) {
     .filter(Boolean)
   return {
     complaint: ctx.complaint,
-    symptoms: ctx.symptoms || [],
     assessment: ctx.assessment || '',
     intakeContext: ctx.intakeAdviceSummary,
     intakeNoted: ctx.intakeNoted,
@@ -1809,7 +1804,6 @@ function inspectionInstruction(ctx, options = {}) {
     : '- 本次没有检测图'
   const material = {
     客户诉求: payload.complaint || '',
-    常见症状: payload.symptoms || [],
     店员初步判断: payload.assessment || '',
     车辆: vehiclePromptRow(ctx.vehicle),
   }

@@ -670,9 +670,6 @@ function normalizeNodeContent(raw = {}) {
   const r = raw || {}
   const base = {
     chiefComplaint: String(r.chiefComplaint || '').trim(),
-    symptoms: Array.isArray(r.symptoms)
-      ? r.symptoms.map((row) => String(row || '').trim()).filter(Boolean)
-      : [],
     assessment: String(r.assessment || '').trim(),
     nextPath: String(r.nextPath || '').trim(),
     mileageKm: parseMileageKm(r.mileageKm || r.mileage),
@@ -779,11 +776,6 @@ function mergeNodeContent(prev = {}, patch = {}) {
   if (!patch || typeof patch !== 'object') return next
 
   if (patch.chiefComplaint != null) next.chiefComplaint = String(patch.chiefComplaint || '').trim()
-  if (patch.symptoms != null) {
-    next.symptoms = Array.isArray(patch.symptoms)
-      ? patch.symptoms.map((row) => String(row || '').trim()).filter(Boolean)
-      : []
-  }
   if (patch.assessment != null) next.assessment = String(patch.assessment || '').trim()
   if (patch.nextPath != null) next.nextPath = String(patch.nextPath || '').trim()
   if (patch.mileageKm != null || patch.mileage != null) {

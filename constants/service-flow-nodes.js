@@ -310,7 +310,6 @@ function emptyIntakeNodeContent() {
 function emptyInquiryNodeContent() {
   return {
     chiefComplaint: '',
-    symptoms: [],
     assessment: '',
     nextPath: '',
   }
