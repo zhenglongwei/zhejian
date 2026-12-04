@@ -61,7 +61,7 @@
 .merchant-review-detail__divider {
   height: 2rpx;
   margin: var(--space-md) 0 var(--space-xs);
-  background: var(--color-border-soft);
+  background: #eef1f6;
 }
 
 .merchant-review-detail__rate {
@@ -137,20 +137,6 @@
 
 .merchant-review-detail__score-row:last-child {
   border-bottom: none;
-}
-
-.merchant-review-detail__images {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin-top: var(--space-sm);
-}
-
-.merchant-review-detail__image {
-  width: 160rpx;
-  height: 160rpx;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg-muted);
 }
 
 .merchant-review-detail__tags,

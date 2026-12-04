@@ -39,7 +39,6 @@ const {
   parseAmount,
   resolveQuoteConfirmCopy,
   computeUnstartedQuoteItems,
-  quoteLineAgreed,
 } = resolveShared('utils/service-flow-docs.js')
 const {
   buildOwnerPreviewDoc,
@@ -59,7 +58,6 @@ const {
 const { buildFlowProgressView, isFlowNodeDone, buildVisibleFlowNodes } = resolveShared(
   'utils/service-flow-progress.js',
 )
-const { buildOwnerIssues } = resolveShared('utils/album-issue-view.js')
 const { sanitizeAiReviewForView } = require('./node-ai-review.service')
 const { ownerVisiblePlate } = require('../utils/plate-mask')
 
@@ -109,6 +107,20 @@ function writeNodeContent(node, patch) {
   return { ...node, content }
 }
 
+function chiefComplaintOf(nodes, fallback = '') {
+  const list = Array.isArray(nodes) ? nodes : []
+  const inquiry = list.find((node) => node && node.kind === 'inquiry')
+  const intake = list.find(
+    (node) => node && (node.kind === 'intake' || node.kind === 'intake_inspection'),
+  )
+  return String(
+    contentOfFlowNode(inquiry).chiefComplaint ||
+      contentOfFlowNode(intake).chiefComplaint ||
+      fallback ||
+      '',
+  ).trim()
+}
+
 function finishReportStatusSent(doc) {
   const status = String((doc && doc.status) || '')
   return status === 'pending_confirm' || status === 'confirmed' || status === 'delivered'
@@ -118,16 +130,7 @@ function finishReportStatusSent(doc) {
 function renderDocOf(node) {
   const doc = (node && node.document) || {}
   const snap = doc.renderDoc
-  if (!snap || !snap.doc || typeof snap.doc !== 'object') return null
-  // 车主已明确不同意：那一版随之作废，单据一律由节点当前内容现生成。
-  // 商家再次发送（pending_confirm）会清掉这两个标记，届时重新冻结新的一版。
-  if (
-    String(doc.ownerRejectReason || '').trim() ||
-    String(doc.ownerRejectedAt || '').trim()
-  ) {
-    return null
-  }
-  return snap
+  return snap && snap.doc && typeof snap.doc === 'object' ? snap : null
 }
 
 /**
@@ -416,8 +419,10 @@ function buildFinishReportFromFrozenNodes(nodes = [], album = {}, options = {}) 
   const intakeMileageText =
     albumKm > 0 ? `接车里程 ${albumKm.toLocaleString('zh-CN')} km` : ''
   return buildRepairReportPayload({
-    chiefComplaint:
-      (inspectionReport && contentOfFlowNode(inspectionReport).chiefComplaint) || '',
+    chiefComplaint: chiefComplaintOf(
+      nodes,
+      inspectionReport && contentOfFlowNode(inspectionReport).chiefComplaint,
+    ),
     workItems: attachQuoteAmountsToWorkItems(collectAllWorkOrderItems(nodes), nodes),
     deliveryImages: [],
     content: { ...draft, publicCaptions },
@@ -854,11 +859,18 @@ function mapFlowNodeForView(node, albumNodes = [], adviceFingerprints = null) {
         return null
       }
     })(),
-    summary: photo
-      ? countPhotosForFlowNode(node, albumNodes) > 0
-        ? `已拍 ${countPhotosForFlowNode(node, albumNodes)} 张`
-        : '待上传照片'
-      : resolveDocumentStatusLabel(node.document),
+    summary:
+      node.kind === 'inquiry'
+        ? node.status === 'completed'
+          ? '问诊已登记'
+          : '待问诊'
+        : photo
+          ? countPhotosForFlowNode(node, albumNodes) > 0
+            ? `已拍 ${countPhotosForFlowNode(node, albumNodes)} 张`
+            : '待上传照片'
+          : node.status === 'skipped'
+            ? '本次无需检测'
+            : resolveDocumentStatusLabel(node.document),
     // 拍照节点也可带定稿 document（接车发出、工单定稿等）；不得因 nodeCategory=photo 剥掉
     document: node.document
       ? {
@@ -972,15 +984,7 @@ function collectConfirmedQuoteTotal(nodes = []) {
     .reduce((sum, n) => {
       const lines = contentOfFlowNode(n).lines || []
       if (!Array.isArray(lines)) return sum
-      // 车主暂缓 / 拒绝的行不计入交车合计
-      return (
-        sum +
-        lines.reduce(
-          (s, line) =>
-            quoteLineAgreed(line) ? s + (Number(line && line.amount) || 0) : s,
-          0,
-        )
-      )
+      return sum + lines.reduce((s, line) => s + (Number(line && line.amount) || 0), 0)
     }, 0)
 }
 
@@ -993,7 +997,6 @@ function attachQuoteAmountsToWorkItems(workItems = [], nodes = []) {
     if (String((n.document && n.document.status) || '') !== 'confirmed') return
     const lines = contentOfFlowNode(n).lines || []
     ;(Array.isArray(lines) ? lines : []).forEach((line) => {
-      if (!quoteLineAgreed(line)) return
       const id = String((line && line.id) || '').trim()
       const name = String((line && line.name) || '').trim()
       const amount = parseAmount(line && line.amount)
@@ -1179,11 +1182,13 @@ function buildFlowView(album, albumNodes = []) {
         ...progress.activeNode,
         ctaText: isPhotoFlowNode(progress.activeNode)
           ? '上传照片并确认'
-          : progress.activeNode.kind === 'inspection_report'
-            ? '通知车主'
-            : progress.activeNode.document?.requiresConfirm
-              ? '填写并发送车主确认'
-              : '查看并填写',
+          : progress.activeNode.kind === 'inquiry'
+            ? '登记问诊'
+            : progress.activeNode.kind === 'inspection_report'
+              ? '通知车主'
+              : progress.activeNode.document?.requiresConfirm
+                ? '填写并发送车主确认'
+                : '查看并填写',
       }
     : null
 
@@ -1774,8 +1779,8 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
   }
 
   const node = rawNodes[index]
-  if (!isPhotoFlowNode(node)) {
-    const err = new Error('仅拍照节点可确认完成')
+  if (!isPhotoFlowNode(node) && node.kind !== 'inquiry') {
+    const err = new Error('仅拍照或问诊节点可确认完成')
     err.status = 400
     throw err
   }
@@ -1800,6 +1805,7 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
   let incomingDraft = mergeNodeContent(contentOfFlowNode(node), {
     ...((payload.content || {})),
     ...(payload.chiefComplaint != null ? { chiefComplaint: payload.chiefComplaint } : {}),
+    ...(payload.nextPath != null ? { nextPath: payload.nextPath } : {}),
     ...(payload.findings != null ? { findings: payload.findings } : {}),
     ...(payload.conclusion != null ? { conclusion: payload.conclusion } : {}),
     ...(payload.warrantyPeriod != null ? { warrantyPeriod: payload.warrantyPeriod } : {}),
@@ -1823,14 +1829,27 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
     { ...node, content: incomingDraft },
     nodes,
   )
-  if (node.kind === 'intake') {
+  const inquiryPath = String(incomingDraft.nextPath || '').trim()
+  if (node.kind === 'inquiry') {
     if (!String(incomingDraft.chiefComplaint || '').trim()) {
-      const err = new Error('先写车主诉求')
+      const err = new Error('先写车主描述')
       err.status = 400
       throw err
     }
+    if (inquiryPath !== 'quote' && inquiryPath !== 'inspect') {
+      const err = new Error('请选择去报价或继续检测')
+      err.status = 400
+      throw err
+    }
+  } else if (node.kind === 'intake') {
     if (photoCount < 1) {
       const err = new Error('请先拍留证')
+      err.status = 400
+      throw err
+    }
+    const hasInquiry = rawNodes.some((item) => item && item.kind === 'inquiry')
+    if (!hasInquiry && !String(incomingDraft.chiefComplaint || '').trim()) {
+      const err = new Error('先写车主诉求')
       err.status = 400
       throw err
     }
@@ -1842,16 +1861,11 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
   }
 
   if (node.kind === 'inspection' || node.kind === 'intake_inspection') {
-    // 主诉记在接车节点（intake），检测节点跨节点取；存量合并节点自带 chiefComplaint
-    const intakeNode = rawNodes.find((n) => n && n.kind === 'intake')
+    // 新单取问诊，老单回落接车；存量合并节点自带 chiefComplaint
     const chiefComplaint =
       node.kind === 'intake_inspection'
         ? incomingDraft.chiefComplaint
-        : String(
-            (intakeNode && contentOfFlowNode(intakeNode).chiefComplaint) ||
-              incomingDraft.chiefComplaint ||
-              '',
-          ).trim()
+        : chiefComplaintOf(rawNodes, incomingDraft.chiefComplaint)
     const draftReport = buildInspectionReportPayload({
       vehicle,
       albumNodes: nodes,
@@ -1936,7 +1950,44 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
       // 接车完成即发送：冻结报告快照
       list[idx] = freezeNodeRenderDoc(list[idx], album, list)
     }
-    if (list[idx].kind === 'work') {
+    if (list[idx].kind === 'inquiry') {
+      const inspectionIdx = list.findIndex((n) => n && n.kind === 'inspection')
+      const reportIdx = list.findIndex((n) => n && n.kind === 'inspection_report')
+      const quoteIdx = list.findIndex((n) => n && n.kind === 'quote_confirm' && !n.insertedReason)
+      if (inquiryPath === 'quote') {
+        ;[inspectionIdx, reportIdx].forEach((nodeIdx) => {
+          if (nodeIdx >= 0) list[nodeIdx] = { ...list[nodeIdx], status: 'skipped' }
+        })
+        if (quoteIdx >= 0) {
+          const prevQuote = list[quoteIdx]
+          const prevContent = contentOfFlowNode(prevQuote)
+          list[quoteIdx] = {
+            ...writeNodeContent(prevQuote, {
+              content: {
+                confirmCopy: quoteCopyForAlbum(album, prevContent.confirmCopy),
+                evidenceRef: '',
+              },
+            }),
+            status: 'in_progress',
+            document: envelopeOnlyDocument({
+              ...(prevQuote.document || emptyDocument('quote_confirm')),
+              status: 'draft',
+            }),
+          }
+        }
+      } else {
+        if (inspectionIdx >= 0 && list[inspectionIdx].status === 'skipped') {
+          list[inspectionIdx] = { ...list[inspectionIdx], status: 'in_progress' }
+        }
+        if (reportIdx >= 0 && list[reportIdx].status === 'skipped') {
+          list[reportIdx] = { ...list[reportIdx], status: 'locked' }
+        }
+        if (quoteIdx >= 0) {
+          list[quoteIdx] = { ...list[quoteIdx], status: 'locked' }
+        }
+        unlockNextNode(list, idx)
+      }
+    } else if (list[idx].kind === 'work') {
       // 返工项在本次施工完成时落完成时间，交车报告据此展示返工闭环
       const workDraft = contentOfFlowNode(list[idx])
       const workRecords = normalizeReworkRecords(workDraft.reworkRecords)
@@ -1987,16 +2038,11 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
       const reportIdx = list.findIndex((n) => n.kind === 'inspection_report')
       const quoteIdx = list.findIndex((n) => n.kind === 'quote_confirm' && !n.insertedReason)
       if (reportIdx >= 0) {
-        // 主诉记在接车节点（intake），检测跨节点取；存量合并节点自带
-        const intakeNode = list.find((n) => n && n.kind === 'intake')
+        // 新单取问诊，老单回落接车；存量合并节点自带
         const chiefComplaint =
           list[idx].kind === 'intake_inspection'
             ? incomingDraft.chiefComplaint
-            : String(
-                (intakeNode && contentOfFlowNode(intakeNode).chiefComplaint) ||
-                  incomingDraft.chiefComplaint ||
-                  '',
-              ).trim()
+            : chiefComplaintOf(list, incomingDraft.chiefComplaint)
         const draft = buildInspectionReportPayload({
           vehicle,
           albumNodes: nodes,
@@ -2111,7 +2157,8 @@ async function completeFlowNode(albumId, storeId, nodeId, payload = {}, merchant
     })
   }
   const messages = {
-    intake: '接车留证已完成，下一步做检测',
+    intake: '接车留证已完成',
+    inquiry: inquiryPath === 'quote' ? '问诊已登记，去报价' : '问诊已登记，继续检测',
     inspection: '检测报告已生成',
     intake_inspection: '检测报告已生成',
     delivery_photos: '请核对完工确认',
@@ -3551,18 +3598,12 @@ function buildOwnerFlowView(album, albumNodes = []) {
       latestDocTitle: '',
       pendingConfirmKind: '',
       nodeUpdatedAt: latestFlowActivityAt(album),
-      issues: [],
-      issueSummary: {
-        complaint: '',
-        headline: '',
-        totals: { approved: 0, pending: 0, approvedText: '', pendingText: '' },
-        counts: { pending: 0, rework: 0, working: 0, done: 0 },
-      },
     }
   }
   const allMapped = rawNodes.map((node) => mapFlowNodeForView(node, albumNodes))
   const mapped = allMapped
     .filter((node) => isOwnerDocumentKind(node.kind))
+    .filter((node) => node.status !== 'skipped')
     .filter((node) => {
       const doc = node.document || {}
       if (String(doc.status || '') !== 'cancelled') return true
@@ -3636,10 +3677,6 @@ function buildOwnerFlowView(album, albumNodes = []) {
     finalDocs.find((row) => row.stepState === 'current') ||
     null
   const latestUnlocked = [...finalDocs].reverse().find((row) => !row.locked)
-  const visibleNodeIds = finalDocs
-    .filter((row) => row && !row.locked)
-    .map((row) => String(row.id || ''))
-  const issueView = buildOwnerIssues(rawNodes, visibleNodeIds)
 
   return {
     flowVersion,
@@ -3651,13 +3688,6 @@ function buildOwnerFlowView(album, albumNodes = []) {
     latestDocTitle: latestUnlocked ? latestUnlocked.title : '',
     pendingConfirmKind: focusPending ? String(focusPending.kind || '') : '',
     nodeUpdatedAt: latestFlowActivityAt(album),
-    issues: issueView.issues,
-    issueSummary: {
-      complaint: issueView.complaint,
-      headline: issueView.headline,
-      totals: issueView.totals,
-      counts: issueView.counts,
-    },
   }
 }
 
@@ -3754,79 +3784,6 @@ function mergeConfirmPayload(node, incoming = {}) {
   }
 }
 
-/**
- * 已冻结快照补上车主逐项答复：快照仍代表「车主看到的那一版」，
- * 只把 decision / decisionNote 贴回同名行。版本号与归档语义不变。
- */
-function annotateRenderDocDecisions(doc = {}, lines = []) {
-  const snap = doc && doc.renderDoc
-  if (!snap || !snap.doc || !Array.isArray(snap.doc.lines)) return doc
-  const picks = new Map()
-  ;(Array.isArray(lines) ? lines : []).forEach((line) => {
-    const name = String((line && line.name) || '').trim()
-    if (!name || !line.decision) return
-    picks.set(name, {
-      decision: line.decision,
-      decisionNote: String(line.decisionNote || ''),
-    })
-  })
-  if (!picks.size) return doc
-  return {
-    ...doc,
-    renderDoc: {
-      ...snap,
-      doc: {
-        ...snap.doc,
-        lines: snap.doc.lines.map((row) => {
-          const pick = picks.get(String((row && row.name) || '').trim())
-          return pick ? { ...row, ...pick } : row
-        }),
-      },
-    },
-  }
-}
-
-/** 车主逐项授权：只写报价行的决策字段，不碰商家方案 */
-function applyOwnerLineDecisions(lines = [], decisions = []) {
-  const list = Array.isArray(lines) ? lines : []
-  const picks = Array.isArray(decisions) ? decisions : []
-  if (!picks.length) return list
-  const byName = new Map()
-  const byId = new Map()
-  picks.forEach((item) => {
-    if (!item) return
-    const name = String(item.name || '').trim()
-    const id = String(item.id || item.lineId || '').trim()
-    const decision = String(item.decision || '').trim()
-    if (decision !== 'agree' && decision !== 'defer' && decision !== 'reject') {
-      const err = new Error('授权选择无效，请重新确认')
-      err.status = 400
-      throw err
-    }
-    const pick = {
-      decision,
-      note: String(item.note || item.decisionNote || '').trim().slice(0, 200),
-    }
-    if (name) byName.set(name, pick)
-    if (id) byId.set(id, pick)
-  })
-  if (!byName.size && !byId.size) return list
-  const decidedAt = new Date().toISOString()
-  return list.map((line) => {
-    const name = String((line && line.name) || '').trim()
-    const id = String((line && line.id) || '').trim()
-    // 车主看到的是行名，id 可能因视图重算，只作兜底
-    const pick = (name && byName.get(name)) || (id && byId.get(id)) || null
-    if (!pick) return line
-    return {
-      ...line,
-      decision: pick.decision,
-      decisionNote: pick.note,
-      decidedAt,
-    }
-  })
-}
-
 /** 车主确认方案 / 完工 */
 async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
   const { loadAlbum, mapNodesForView } = require('./service-album.service')
@@ -3884,8 +3841,7 @@ async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
     }
     // 单据业务内容只在节点 content，document 只留信封字段。
     const mergedPayload = mergeConfirmPayload(nodes[index], payload.content)
-    const isQuoteDoc = kind === 'quote_confirm' || kind === 'addon_quote_confirm'
-    if (isQuoteDoc) {
+    if (kind === 'quote_confirm' || kind === 'addon_quote_confirm') {
       const gaps = collectQuoteConfirmGaps(mergedPayload)
       if (gaps.length) {
         const err = new Error(gaps[0] || '方案内容不完整')
@@ -3893,29 +3849,19 @@ async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
         throw err
       }
     }
-    // 逐项授权落回报价行：同意照常施工，暂缓/拒绝保留在车辆历史
-    const nextContent =
-      isQuoteDoc && Array.isArray(mergedPayload.lines)
-        ? {
-            ...mergedPayload,
-            lines: applyOwnerLineDecisions(mergedPayload.lines, payload.decisions),
-          }
-        : mergedPayload
-    const nextDoc = envelopeOnlyDocument({
-      ...prevDoc,
-      docType: prevDoc.docType || (intakeConfirm ? 'intake_confirm' : prevDoc.docType),
-      status: 'confirmed',
-      confirmedAt: new Date().toISOString(),
-      confirmedBy: 'owner',
-    })
     nodes[index] = {
       ...nodes[index],
-      ...(isQuoteDoc ? { content: nextContent } : {}),
       status: intakeConfirm ? nodes[index].status : 'completed',
-      document: isQuoteDoc ? annotateRenderDocDecisions(nextDoc, nextContent.lines) : nextDoc,
+      document: envelopeOnlyDocument({
+        ...prevDoc,
+        docType: prevDoc.docType || (intakeConfirm ? 'intake_confirm' : prevDoc.docType),
+        status: 'confirmed',
+        confirmedAt: new Date().toISOString(),
+        confirmedBy: 'owner',
+      }),
     }
-    if (isQuoteDoc) {
-      applyQuoteConfirmedSideEffects(nodes, index)
+    if (kind === 'quote_confirm' || kind === 'addon_quote_confirm') {
+      applyQuoteConfirmedSideEffects(nodes, index, id, mergedPayload)
     } else if (!intakeConfirm) {
       unlockNextNode(nodes, index)
     }
@@ -3941,88 +3887,6 @@ async function ownerConfirmFlowDocument(albumId, userId, nodeId, payload = {}) {
     ownerFlow: buildOwnerFlowView(refreshed, viewNodes),
     albumAutoCompleted,
   }
-}
-
-/**
- * 车主未同意补充报价：随单的补充施工一并撤掉，这张单留痕作废。
- * 只有原施工还没做完时才把施工恢复成进行中；交车过程中追加的被拒后回到交车，不重开施工。
- */
-function applyAddonQuoteReject(nodes = [], options = {}) {
-  const quoteId = String((options && options.quoteId) || '')
-  const reason = String((options && options.reason) || '')
-  const list = sortFlowNodes(Array.isArray(nodes) ? nodes : [])
-  const quoteIdx = list.findIndex((n) => n && n.id === quoteId)
-  if (quoteIdx < 0) return { error: '未找到该增项', status: 404, nodes: list }
-  const quote = list[quoteIdx]
-  const doc = quote.document || {}
-  const removeIds = new Set()
-  const collectDescendants = (parentId) => {
-    list.forEach((n) => {
-      if (!n || !n.id || n.id === quote.id) return
-      if (String(n.parentNodeId || '') === parentId && !removeIds.has(n.id)) {
-        removeIds.add(n.id)
-        collectDescendants(n.id)
-      }
-    })
-  }
-  collectDescendants(quote.id)
-  for (let k = quoteIdx + 1; k < list.length; k += 1) {
-    const n = list[k]
-    if (!n || String(n.insertedReason || '') !== 'addon') break
-    if (n.kind === 'work') removeIds.add(n.id)
-    else break
-  }
-  const reopenWork = !workStageFinished(list)
-  let work = null
-  if (reopenWork) {
-    const workId = String(quote.parentNodeId || '').trim()
-    work = workId ? list.find((n) => n && n.id === workId) : null
-    if (!work || work.kind !== 'work') {
-      for (let k = quoteIdx - 1; k >= 0; k -= 1) {
-        if (list[k] && list[k].kind === 'work') {
-          work = list[k]
-          break
-        }
-      }
-    }
-    if (!work) return { error: '未找到可恢复的施工步骤', status: 400, nodes: list }
-  }
-  const nextNodes = list
-    .filter((n) => n && !removeIds.has(n.id))
-    .map((n) => {
-      if (n.id === quote.id) {
-        return {
-          ...n,
-          status: 'completed',
-          document: {
-            ...doc,
-            status: 'cancelled',
-            cancelReason: reason,
-            cancelledBy: 'owner',
-            cancelledAt: new Date().toISOString(),
-            cancelledFromStatus: 'pending_confirm',
-            statusLabel: '车主未同意',
-          },
-        }
-      }
-      if (work && n.id === work.id) return { ...n, status: 'in_progress' }
-      return n
-    })
-  if (!reopenWork) {
-    return { nodes: renumberSortOrders(sortFlowNodes(nextNodes)), reopenedWork: false }
-  }
-  const ordered = sortFlowNodes(nextNodes)
-  const q = ordered.find((n) => n.id === quote.id)
-  const w = ordered.find((n) => n.id === work.id)
-  const beforeWork = ordered.filter(
-    (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) < Number(w.sortOrder),
-  )
-  const afterWork = ordered.filter(
-    (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) >= Number(w.sortOrder),
-  )
-  const rebuilt = beforeWork.concat([q, w], afterWork)
-  renumberSortOrders(rebuilt)
-  return { nodes: rebuilt, reopenedWork: true }
 }
 
 /** 车主不同意：增项等同取消本项并记车主拒绝；首次方案与完工退回门店修改 */
@@ -4077,15 +3941,84 @@ async function ownerRejectFlowDocument(albumId, userId, nodeId, payload = {}) {
 
   if (isAddon) {
     await writeFlowPackage(albumId, (pkg) => {
-      const result = applyAddonQuoteReject(pkg.flowNodes, { quoteId: id, reason })
-      if (result.error) {
-        const err = new Error(result.error)
-        err.status = result.status
+      const nodes = sortFlowNodes(Array.isArray(pkg.flowNodes) ? pkg.flowNodes : [])
+      const quoteIdx = nodes.findIndex((n) => n && n.id === id)
+      if (quoteIdx < 0) {
+        const err = new Error('未找到该增项')
+        err.status = 404
         throw err
       }
-      return { ...pkg, flowVersion: FLOW_VERSION, flowNodes: result.nodes }
+      const quote = nodes[quoteIdx]
+      const doc = quote.document || {}
+      const removeIds = new Set()
+      const collectDescendants = (parentId) => {
+        nodes.forEach((n) => {
+          if (!n || !n.id || n.id === quote.id) return
+          if (String(n.parentNodeId || '') === parentId && !removeIds.has(n.id)) {
+            removeIds.add(n.id)
+            collectDescendants(n.id)
+          }
+        })
+      }
+      collectDescendants(quote.id)
+      for (let i = quoteIdx + 1; i < nodes.length; i += 1) {
+        const n = nodes[i]
+        if (!n || String(n.insertedReason || '') !== 'addon') break
+        if (n.kind === 'work') {
+          removeIds.add(n.id)
+        } else {
+          break
+        }
+      }
+      const workId = String(quote.parentNodeId || '').trim()
+      let work = workId ? nodes.find((n) => n && n.id === workId) : null
+      if (!work || work.kind !== 'work') {
+        for (let i = quoteIdx - 1; i >= 0; i -= 1) {
+          if (nodes[i] && nodes[i].kind === 'work') {
+            work = nodes[i]
+            break
+          }
+        }
+      }
+      if (!work) {
+        const err = new Error('未找到可恢复的施工步骤')
+        err.status = 400
+        throw err
+      }
+      const nextNodes = nodes
+        .filter((n) => n && !removeIds.has(n.id))
+        .map((n) => {
+          if (n.id === quote.id) {
+            return {
+              ...n,
+              status: 'completed',
+              document: {
+                ...doc,
+                status: 'cancelled',
+                cancelReason: reason,
+                cancelledBy: 'owner',
+                cancelledAt: new Date().toISOString(),
+                cancelledFromStatus: 'pending_confirm',
+                statusLabel: '车主未同意',
+              },
+            }
+          }
+          if (n.id === work.id) return { ...n, status: 'in_progress' }
+          return n
+        })
+      const ordered = sortFlowNodes(nextNodes)
+      const q = ordered.find((n) => n.id === quote.id)
+      const w = ordered.find((n) => n.id === work.id)
+      const beforeWork = ordered.filter(
+        (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) < Number(w.sortOrder),
+      )
+      const afterWork = ordered.filter(
+        (n) => n.id !== quote.id && n.id !== work.id && Number(n.sortOrder) >= Number(w.sortOrder),
+      )
+      const rebuilt = beforeWork.concat([q, w], afterWork)
+      renumberSortOrders(rebuilt)
+      return { ...pkg, flowVersion: FLOW_VERSION, flowNodes: rebuilt }
     })
-
   } else {
     await writeFlowPackage(albumId, (pkg) => {
       const nodes = sortFlowNodes(Array.isArray(pkg.flowNodes) ? pkg.flowNodes : [])
@@ -4198,10 +4131,7 @@ module.exports = {
   proxyConfirmFlowDocument,
   ownerConfirmFlowDocument,
   mergeConfirmPayload,
-  applyOwnerLineDecisions,
-  annotateRenderDocDecisions,
   ownerRejectFlowDocument,
-  applyAddonQuoteReject,
   insertAddonPlan,
   cancelAddonPlan,
   reopenWorkForRework,

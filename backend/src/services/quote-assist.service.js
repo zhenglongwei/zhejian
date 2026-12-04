@@ -127,6 +127,7 @@ function buildAssistFingerprint(album, targetNode) {
       .digest('hex')
   }
   const intake = nodes.find((item) => item && (item.kind === 'intake' || item.kind === 'intake_inspection'))
+  const inquiry = nodes.find((item) => item && item.kind === 'inquiry')
   const report = nodes.find((item) => item && item.kind === 'inspection_report')
   const quote = target || nodes.find((item) => item && item.kind === 'quote_confirm' && !item.insertedReason)
   const reportContent = report ? contentOfFlowNode(report) : {}
@@ -134,14 +135,18 @@ function buildAssistFingerprint(album, targetNode) {
   const quoteContent = quote ? contentOfFlowNode(quote) : {}
   const lines = Array.isArray(quoteContent.lines) ? quoteContent.lines : []
   const intakeDraft = contentOfFlowNode(intake)
+  const inquiryDraft = contentOfFlowNode(inquiry)
   const intakePhotos = Array.isArray(intakeDraft.pendingImages) ? intakeDraft.pendingImages : []
   return crypto
     .createHash('sha1')
     .update(
       JSON.stringify({
-        v: 'quote-assist-v3',
+        v: 'quote-assist-v4',
         vh: vehicleAnchor(album.vehicleJson),
-        c: text(intakeDraft.chiefComplaint || reportContent.chiefComplaint),
+        c: text(inquiryDraft.chiefComplaint || intakeDraft.chiefComplaint || reportContent.chiefComplaint),
+        s: (Array.isArray(inquiryDraft.symptoms) ? inquiryDraft.symptoms : []).map((row) => text(row)).filter(Boolean),
+        a: text(inquiryDraft.assessment),
+        path: text(inquiryDraft.nextPath || (report && report.status)),
         intake: text((intake && intake.intakeAdvice && intake.intakeAdvice.updatedAt) || ''),
         p: intakePhotos.map((img) => text(img && (img.url || img))),
         f: findings.map((row) => ({
@@ -230,7 +235,7 @@ async function runGenerateLlm(facts, category) {
     '- Use inspectionAdvice as context. Do not restate intake photo-coverage.',
     '- If quote.lines is non-empty: one suggestedLines row per existing line (same name).',
     '- If quote.lines is EMPTY: suggestedLines MUST be the proposed quote rows (one row = one concrete billable service, name + market bands + reason). Do NOT leave suggestedLines empty and dump everything into omissions — an empty suggestedLines makes the whole suggestion invalid.',
-    '- findingsSource tells you where findings came from: "report" = confirmed inspection results; "inspection_items"/"inspect_order" = the report is not generated yet, so these are inspection-backed items still to be quoted. Never invent confirmed defects when findingsSource is not "report"; phrase reason as 需拆检确认/检测已列入.',
+    '- findingsSource tells you where findings came from: "report" = confirmed inspection results; "inspection_items"/"inspect_order" = inspection-backed items before report generation; "inquiry" = direct quote from owner description and clerk assessment without an inspection. Never invent confirmed defects when findingsSource is not "report"; for "inquiry", phrase reasons as visible symptoms or items to verify, never as completed inspection conclusions.',
     '- inspectionAdvice.imageNotes are per-photo findings from the inspection step; use them for reason text but never mention 图1/画面/图中.',
     '- facts.vehicle is the car registered on this album (brand/series/year/model/displacement/engine/gearbox/mileage). Use it only to keep the quote consistent with the car actually in the shop: skip items irrelevant to its powertrain, and when a line spec or fluid conflicts with it (e.g. 登记变速箱 8AT，油品却按 CVT 报), say 需核对 in reason. Never derive defects or prices from the vehicle alone; unknown bands stay empty.',
     '- Every suggestedLines row: name, short note, kind=parts|labor, reason (报价原因), optional boolean.',
@@ -429,18 +434,28 @@ async function runQuoteAssistJob(albumId, merchantId, options = {}) {
     const intake = nodes.find(
       (item) => item && (item.kind === 'intake' || item.kind === 'intake_inspection'),
     )
+    const inquiry = nodes.find((item) => item && item.kind === 'inquiry')
+    const inquiryContent = contentOfFlowNode(inquiry)
     const inspection = nodes.find((item) => item && item.kind === 'inspection')
     const inspectionAdvice = (inspection && inspection.inspectionAdvice) || {}
-    const findingsResolved = resolveQuoteFindings(reportContent, inspectionAdvice)
+    const directFromInquiry = Boolean(
+      (report && report.status === 'skipped') || (inspection && inspection.status === 'skipped'),
+    )
+    const findingsResolved = directFromInquiry
+      ? { source: 'inquiry', rows: [] }
+      : resolveQuoteFindings(reportContent, inspectionAdvice)
     const findings = findingsResolved.rows
-    if (findingsResolved.source !== 'report') {
+    if (findingsResolved.source !== 'report' && findingsResolved.source !== 'inquiry') {
       console.warn('[quote-assist] 检测报告未生成，检测依据回落到', {
         albumId,
         source: findingsResolved.source,
         count: findings.length,
       })
     }
-    const chiefComplaint = text(contentOfFlowNode(intake).chiefComplaint || reportContent.chiefComplaint)
+    const chiefComplaint = text(
+      inquiryContent.chiefComplaint || contentOfFlowNode(intake).chiefComplaint || reportContent.chiefComplaint,
+    )
+    const quoteInspectionAdvice = directFromInquiry ? {} : inspectionAdvice
     const quoteLines = quoteLinesOf(quote)
     const workFindings = addon ? collectWorkFindings(nodes) : []
     const discovery = addon ? addonDiscoveryOf(quote) : { note: '', images: [] }
@@ -494,23 +509,41 @@ async function runQuoteAssistJob(albumId, merchantId, options = {}) {
         body: {
           chiefComplaint,
           vehicle: vehicleAnchor(album.vehicleJson),
+          inquirySymptoms: directFromInquiry
+            ? (Array.isArray(inquiryContent.symptoms) ? inquiryContent.symptoms : [])
+              .map((row) => text(row))
+              .filter(Boolean)
+            : [],
+          inquiryAssessment: directFromInquiry ? text(inquiryContent.assessment) : '',
+          inquiryAdvice: directFromInquiry
+            ? {
+                faultAnalysis: text(inspectionAdvice.faultAnalysis),
+                inspectOrder: (Array.isArray(inspectionAdvice.inspectOrder)
+                  ? inspectionAdvice.inspectOrder
+                  : []
+                )
+                  .map((row) => text(row))
+                  .filter(Boolean)
+                  .slice(0, 6),
+              }
+            : null,
           inspectionAdvice: {
-            faultAnalysis: text(inspectionAdvice.faultAnalysis),
-            inspectOrder: (Array.isArray(inspectionAdvice.inspectOrder) ? inspectionAdvice.inspectOrder : [])
+            faultAnalysis: text(quoteInspectionAdvice.faultAnalysis),
+            inspectOrder: (Array.isArray(quoteInspectionAdvice.inspectOrder) ? quoteInspectionAdvice.inspectOrder : [])
               .map((row) => text(row))
               .filter(Boolean)
               .concat(
-                (Array.isArray(inspectionAdvice.partHints) ? inspectionAdvice.partHints : [])
+                (Array.isArray(quoteInspectionAdvice.partHints) ? quoteInspectionAdvice.partHints : [])
                   .map((row) => [text(row && row.title), text(row && row.body)].filter(Boolean).join('：'))
                   .filter(Boolean),
               )
               .slice(0, 6),
-            imageNotes: (Array.isArray(inspectionAdvice.imageNotes) ? inspectionAdvice.imageNotes : [])
+            imageNotes: (Array.isArray(quoteInspectionAdvice.imageNotes) ? quoteInspectionAdvice.imageNotes : [])
               .map((row) => text(row && row.note))
               .filter(Boolean)
               .slice(0, 8),
-            edits: Array.isArray(inspectionAdvice.edits)
-              ? inspectionAdvice.edits
+            edits: Array.isArray(quoteInspectionAdvice.edits)
+              ? quoteInspectionAdvice.edits
                   .map((row) => ({
                     kind: text(row && row.kind),
                     body: text(row && row.body).slice(0, 80),

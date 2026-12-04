@@ -10,10 +10,10 @@ const {
 function isFlowNodeDone(node = {}) {
   if (!node || !node.id) return false
   const status = String(node.status || 'pending')
-  if (status === 'completed') return true
-
   const doc = node.document
   const kind = node.kind || (doc && doc.docType) || ''
+  if (status === 'completed') return true
+  if (status === 'skipped' && (kind === 'inspection' || kind === 'inspection_report')) return true
 
   // 检测报告：送达即完成
   if (kind === 'inspection_report') {
@@ -103,6 +103,9 @@ function resolveActiveNodeCta(node = {}) {
   // 工单：如实登记施工内容（图文 + 项目用料）
   if (node.kind === 'work') {
     return { text: '登记工单内容', type: 'photo' }
+  }
+  if (node.kind === 'inquiry') {
+    return { text: '登记问诊', type: 'form' }
   }
   if (
     node.nodeCategory === 'photo' ||

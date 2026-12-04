@@ -154,3 +154,33 @@ test('补充报价发出后该张单冻', () => {
   const draft = { ...addon, document: { status: 'draft' } }
   assert.equal(isNodeEditFrozen([], draft), false)
 })
+
+test('新单直接报价时跳过检测，报价发出后问诊冻结', () => {
+  const nodes = [
+    node({ id: 'i1', kind: 'intake', sortOrder: 0, status: 'completed', document: { status: 'delivered' } }),
+    node({ id: 'n1', kind: 'inquiry', sortOrder: 1, status: 'completed' }),
+    node({ id: 'p1', kind: 'inspection', sortOrder: 2, status: 'skipped' }),
+    node({ id: 'r1', kind: 'inspection_report', sortOrder: 3, status: 'skipped', document: { status: 'draft' } }),
+    node({ id: 'q1', kind: 'quote_confirm', sortOrder: 4, status: 'in_progress', document: { status: 'draft' } }),
+  ]
+  assert.equal(canEnterStage(nodes, 'quote'), true)
+  assert.equal(canOpenStage(nodes, 'quote'), true)
+  assert.equal(isStageFrozen(nodes, 'inquiry'), false)
+
+  const sent = nodes.map((row) => row.kind === 'quote_confirm'
+    ? { ...row, document: { status: 'pending_confirm' } }
+    : row)
+  assert.equal(isStageFrozen(sent, 'inquiry'), true)
+  assert.equal(isNodeEditFrozen(sent, sent[1]), true)
+})
+
+test('老单没有问诊节点仍从接车进入检测', () => {
+  const nodes = [
+    node({ id: 'i1', kind: 'intake', sortOrder: 0, status: 'completed', document: { status: 'delivered' } }),
+    node({ id: 'p1', kind: 'inspection', sortOrder: 1, status: 'in_progress' }),
+    node({ id: 'r1', kind: 'inspection_report', sortOrder: 2, status: 'locked', document: { status: 'draft' } }),
+  ]
+  assert.equal(canEnterStage(nodes, 'inquiry'), true)
+  assert.equal(canEnterStage(nodes, 'inspect'), true)
+  assert.equal(canOpenStage(nodes, 'inspect'), true)
+})

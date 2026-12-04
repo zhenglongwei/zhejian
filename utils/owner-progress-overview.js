@@ -41,7 +41,11 @@ function summaryOf(doc) {
     const count = Array.isArray(doc.photos) ? doc.photos.length : 0
     return count ? `入店照片 ${count} 张` : '接车信息已记下'
   }
+  if (kind === 'inquiry') {
+    return clip(doc.chiefComplaint) || '问诊已登记'
+  }
   if (kind === 'inspection_report') {
+    if (doc.status === 'skipped') return '本次无需检测'
     const count = Array.isArray(doc.findings) ? doc.findings.length : 0
     return count ? `${count} 项检查发现` : '检查发现已写好'
   }
@@ -127,7 +131,6 @@ function buildOwnerProgressBoard(detail = {}, docs = []) {
     state: rowState(doc),
     locked: Boolean(doc && doc.locked),
   }))
-  const issueList = Array.isArray(flow.issues) ? flow.issues : []
   return {
     plate: bits.plate,
     vehicleName: bits.vehicleName,
@@ -139,14 +142,6 @@ function buildOwnerProgressBoard(detail = {}, docs = []) {
     pendingId: pending ? String(pending.id || '') : '',
     tiles,
     rows,
-    issues: issueList.map((issue) => ({
-      key: String((issue && issue.key) || ''),
-      title: String((issue && issue.title) || ''),
-      status: String((issue && issue.status) || ''),
-      tone: String((issue && issue.tone) || 'gray'),
-      meta: String((issue && issue.meta) || ''),
-    })),
-    issueHeadline: String((flow.issueSummary && flow.issueSummary.headline) || ''),
   }
 }
 

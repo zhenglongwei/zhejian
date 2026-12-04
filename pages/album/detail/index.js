@@ -9,9 +9,6 @@ const {
   interpretOwnerAlbumVision,
   confirmOwnerFlowDocument,
   rejectOwnerFlowDocument,
-  fetchRepairAuthorization,
-  fetchRepairQuote,
-  fetchRepairProgress,
 } = require('../../../services/service-album')
 const {
   enrichServiceAlbumListItem,
@@ -265,9 +262,6 @@ Page({
     errorMessage: '',
     phoneMismatch: false,
     detail: null,
-    repairAuthorization: null,
-    repairQuote: null,
-    repairProgress: null,
     showAuthSection: false,
     showShareEntry: false,
     showShareButton: false,
@@ -410,62 +404,6 @@ Page({
 
   onShow() {
     this.scheduleViewerLayout()
-    this.loadRepairAuthorization()
-    this.loadRepairQuote()
-    this.loadRepairProgress()
-  },
-
-  async loadRepairAuthorization() {
-    if (!this.albumId) return
-    try {
-      const data = await fetchRepairAuthorization(this.albumId)
-      this.setData({
-        repairAuthorization: data && data.status === 'pending' ? data : null,
-      })
-    } catch (error) {
-      this.setData({ repairAuthorization: null })
-    }
-  },
-
-  onGoDiagnosisAuthorize() {
-    if (!this.data.repairAuthorization) return
-    wx.navigateTo({
-      url: `/pages/album/diagnosis-authorize/index?albumId=${encodeURIComponent(this.albumId)}`,
-    })
-  },
-
-  async loadRepairQuote() {
-    if (!this.albumId) return
-    try {
-      const data = await fetchRepairQuote(this.albumId)
-      this.setData({ repairQuote: data && data.status === 'issued' ? data : null })
-    } catch (error) {
-      this.setData({ repairQuote: null })
-    }
-  },
-
-  onGoQuoteConfirm() {
-    if (!this.data.repairQuote) return
-    wx.navigateTo({
-      url: `/pages/album/quote-confirm/index?albumId=${encodeURIComponent(this.albumId)}`,
-    })
-  },
-
-  async loadRepairProgress() {
-    if (!this.albumId) return
-    try {
-      const data = await fetchRepairProgress(this.albumId)
-      this.setData({ repairProgress: data && data.status === 'ok' ? data : null })
-    } catch (error) {
-      this.setData({ repairProgress: null })
-    }
-  },
-
-  onGoRepairProgress() {
-    if (!this.albumId) return
-    wx.navigateTo({
-      url: `/pages/album/repair-progress/index?albumId=${encodeURIComponent(this.albumId)}`,
-    })
   },
 
   scheduleViewerLayout() {
@@ -1194,37 +1132,25 @@ Page({
   },
 
   onCloseOwnerDoc() {
-    const current = this.data.openDoc
-    const base = this._openDocBase
-    this._openDocBase = null
-    if (current && current.backTitle && base) {
-      this.setData({ openDoc: base })
-      return
-    }
     this.setData({ openDoc: null })
   },
 
-  /** 交车凭证里的相关报告入口：在同一层打开目标报告，返回时回到交车凭证 */
+  /** 交车凭证里的相关报告入口：直接覆盖当前报告层打开目标报告 */
   onOpenOwnerDocLink(e) {
     const nodeId = String((e && e.detail && e.detail.nodeId) || '').trim()
     if (!nodeId) return
-    const current = this.data.openDoc || {}
     const doc = (this.data.ownerFlowDocs || []).find((row) => row && row.id === nodeId)
     if (!doc || doc.locked) {
       wx.showToast({ title: '该报告暂不可查看', icon: 'none' })
       return
     }
-    this._openDocBase = current
-    this.setData({ openDoc: { ...doc, backTitle: current.title || '' } })
+    this.setData({ openDoc: doc })
   },
 
   onOwnerBoardConfirm() {
     const nodeId = this.data.ownerBoard && this.data.ownerBoard.pendingId
     if (!nodeId) return
-    const doc = (this.data.ownerFlowDocs || []).find((row) => row && row.id === nodeId)
-    if (!doc || doc.locked) return
-    // 报价要逐项选择同意 / 暂缓 / 拒绝：先打开单据，由单据底部按钮提交
-    this.setData({ openDoc: doc })
+    this.onOwnerFlowConfirm({ detail: { nodeId } })
   },
 
   onOwnerBoardReject() {
@@ -1236,7 +1162,6 @@ Page({
 
   async onOwnerFlowConfirm(e) {
     const nodeId = e && e.detail && e.detail.nodeId
-    const decisions = e && e.detail && Array.isArray(e.detail.decisions) ? e.detail.decisions : []
     if (!nodeId || this.data.flowConfirmingId) return
     if (!isLoggedIn() || !checkAuth({ needPhone: true }).ok) {
       wx.showToast({ title: '请先登录', icon: 'none' })
@@ -1250,22 +1175,18 @@ Page({
     }
     this.setData({ flowConfirmingId: nodeId })
     try {
-      const res = await confirmOwnerFlowDocument(this.albumId, nodeId, { decisions })
+      const res = await confirmOwnerFlowDocument(this.albumId, nodeId)
       const ownerFlow = (res && res.ownerFlow) || {}
       const docs = Array.isArray(ownerFlow.docs) ? ownerFlow.docs : null
       if (docs) {
         this.setData({
           ownerFlowDocs: docs,
           showOwnerFlow: docs.length > 0,
-          ownerBoard: buildOwnerProgressBoard(
-            { ...(this.data.detail || {}), ownerFlow },
-            docs,
-          ),
+          ownerBoard: buildOwnerProgressBoard(this.data.detail || {}, docs),
           openDoc: null,
         })
       }
-      const partial = decisions.some((row) => row && row.decision && row.decision !== 'agree')
-      wx.showToast({ title: partial ? '已记录你的选择' : '已确认', icon: 'success' })
+      wx.showToast({ title: '已确认', icon: 'success' })
       await this.loadAlbum()
     } catch (err) {
       wx.showToast({ title: (err && err.message) || '确认失败', icon: 'none' })

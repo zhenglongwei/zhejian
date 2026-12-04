@@ -670,6 +670,11 @@ function normalizeNodeContent(raw = {}) {
   const r = raw || {}
   const base = {
     chiefComplaint: String(r.chiefComplaint || '').trim(),
+    symptoms: Array.isArray(r.symptoms)
+      ? r.symptoms.map((row) => String(row || '').trim()).filter(Boolean)
+      : [],
+    assessment: String(r.assessment || '').trim(),
+    nextPath: String(r.nextPath || '').trim(),
     mileageKm: parseMileageKm(r.mileageKm || r.mileage),
     odometerUrl: String(r.odometerUrl || '').trim(),
     odometerImageId: String(r.odometerImageId || '').trim(),
@@ -774,6 +779,13 @@ function mergeNodeContent(prev = {}, patch = {}) {
   if (!patch || typeof patch !== 'object') return next
 
   if (patch.chiefComplaint != null) next.chiefComplaint = String(patch.chiefComplaint || '').trim()
+  if (patch.symptoms != null) {
+    next.symptoms = Array.isArray(patch.symptoms)
+      ? patch.symptoms.map((row) => String(row || '').trim()).filter(Boolean)
+      : []
+  }
+  if (patch.assessment != null) next.assessment = String(patch.assessment || '').trim()
+  if (patch.nextPath != null) next.nextPath = String(patch.nextPath || '').trim()
   if (patch.mileageKm != null || patch.mileage != null) {
     next.mileageKm = parseMileageKm(patch.mileageKm != null ? patch.mileageKm : patch.mileage)
   }
@@ -1051,8 +1063,6 @@ function collectConfirmedQuoteLines(flowNodes = []) {
       const id = String((line && line.id) || '').trim()
       const name = String((line && line.name) || '').trim()
       if (!name) return
-      // 车主已暂缓/拒绝的行不进入施工播种
-      if (!quoteLineAgreed(line)) return
       const key = id || name
       if (seen.has(key)) return
       seen.add(key)
@@ -1064,7 +1074,6 @@ function collectConfirmedQuoteLines(flowNodes = []) {
         // 保留与施工项的关联，未施工核对优先按 id 判定（不能只靠名称模糊匹配）
         workFindingId: String((line && line.workFindingId) || '').trim(),
         quoteLineId: String((line && line.quoteLineId) || '').trim(),
-        decision: normalizeLineDecision(line && line.decision),
       })
     })
   })
@@ -1372,9 +1381,7 @@ function buildQuoteLedger(flowNodes = []) {
           quoteLabel: label,
           isAddon,
           status,
-          decision: normalizeLineDecision(line && line.decision),
-          agree: quoteLineAgreed(line),
-          confirmed: status === 'confirmed' && quoteLineAgreed(line),
+          confirmed: status === 'confirmed',
         }
       })
       .filter(Boolean)
@@ -2007,20 +2014,6 @@ function stableLineId(raw = {}, index = -1) {
   return index >= 0 ? `ql_i${index}` : ''
 }
 
-function normalizeLineDecision(value) {
-  const picked = String(value == null ? '' : value).trim()
-  if (picked === 'agree' || picked === 'defer' || picked === 'reject') return picked
-  if (value === true) return 'agree'
-  if (value === false) return 'reject'
-  return ''
-}
-
-/** 车主逐项授权：未表态的老数据按同意处理，避免历史报价失效 */
-function quoteLineAgreed(line = {}) {
-  const decision = normalizeLineDecision(line && (line.decision || line.ownerDecision))
-  return decision !== 'reject' && decision !== 'defer'
-}
-
 function normalizeQuoteLine(raw = {}, index = -1) {
   const amount = parseAmount(raw.amount != null ? raw.amount : raw.priceHint)
   const evidenceUrls = listQuoteLineEvidenceUrls(raw)
@@ -2033,9 +2026,6 @@ function normalizeQuoteLine(raw = {}, index = -1) {
     note: String(raw.note || ''),
     evidenceUrl: evidenceUrls[0] || '',
     evidenceUrls,
-    decision: normalizeLineDecision(raw && (raw.decision || raw.ownerDecision)),
-    decisionNote: String((raw && (raw.decisionNote || raw.ownerDecisionNote)) || '').trim(),
-    decidedAt: String((raw && (raw.decidedAt || raw.ownerDecidedAt)) || '').trim(),
   })
 }
 
@@ -2700,7 +2690,6 @@ module.exports = {
   foldInspectionPendingDraft,
   collectConfirmedQuoteNames,
   collectConfirmedQuoteLines,
-  quoteLineAgreed,
   collectConfirmedQuoteLinesForWorkNode,
   buildQuoteLedger,
   seedWorkFindingsFromQuoteLines,

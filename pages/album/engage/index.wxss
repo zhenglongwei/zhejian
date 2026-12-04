@@ -85,18 +85,8 @@
 .album-engage__rating {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
-}
-
-.album-engage__rating-group {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-xs);
-}
-
-.album-engage__rating-group-title {
-  color: var(--color-text-tertiary);
+  margin-bottom: var(--space-sm);
 }
 
 .album-engage__rating-row {
@@ -106,7 +96,7 @@
 }
 
 .album-engage__rating-label {
-  flex: 1;
+  min-width: 120rpx;
   color: var(--color-text-secondary);
 }
 
@@ -123,20 +113,6 @@
 .album-engage__rating-num {
   color: var(--color-text-tertiary);
   font-variant-numeric: tabular-nums;
-}
-
-.album-engage__images {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin-top: var(--space-sm);
-}
-
-.album-engage__image {
-  width: 160rpx;
-  height: 160rpx;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg-muted);
 }
 
 .album-engage__review-text {

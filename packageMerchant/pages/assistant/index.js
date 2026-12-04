@@ -109,8 +109,9 @@ Page({
 
   openCard(card) {
     const albumId = encodeURIComponent(card.albumId)
+    const nodeId = encodeURIComponent(String(card.nodeId || '').trim())
     wx.navigateTo({
-      url: `/packageMerchant/pages/repair-flow/index?albumId=${albumId}`,
+      url: `/packageMerchant/pages/album/flow/index?albumId=${albumId}&nodeId=${nodeId}`,
     })
   },
 

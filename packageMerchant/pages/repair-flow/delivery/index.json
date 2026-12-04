@@ -1,8 +1,0 @@
-{
-  "navigationBarTitleText": "结算交车",
-  "navigationBarBackgroundColor": "#ffffff",
-  "backgroundColor": "#eef2f8",
-  "enablePullDownRefresh": true,
-  "backgroundTextStyle": "dark",
-  "usingComponents": {}
-}

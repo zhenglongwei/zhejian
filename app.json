@@ -24,9 +24,6 @@
     "pages/album/article-copy/index",
     "pages/album/confirm/index",
     "pages/album/authorize/index",
-    "pages/album/diagnosis-authorize/index",
-    "pages/album/quote-confirm/index",
-    "pages/album/repair-progress/index",
     "pages/album/feedback/index",
     "pages/album/feedback/result/index",
     "pages/album/engage/index",
@@ -80,6 +77,8 @@
         "pages/album/create/index",
         "pages/album/vehicle-scan/index",
         "pages/album/invite/index",
+        "pages/album/flow/index",
+        "pages/album/flow/doc-node/index",
         "pages/album/optimize/index",
         "pages/album/case-draft/index",
         "pages/album/host/index",
@@ -97,13 +96,7 @@
         "pages/subscription/index",
         "pages/legal-document/index",
         "pages/review/list/index",
-        "pages/review/detail/index",
-        "pages/repair-flow/index",
-        "pages/repair-flow/quote/index",
-        "pages/repair-flow/feasibility/index",
-        "pages/repair-flow/work/index",
-        "pages/repair-flow/final/index",
-        "pages/repair-flow/delivery/index"
+        "pages/review/detail/index"
       ]
     }
   ],

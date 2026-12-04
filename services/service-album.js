@@ -188,49 +188,6 @@ async function rejectOwnerFlowDocument(albumId, nodeId, payload = {}) {
   )
 }
 
-async function fetchRepairAuthorization(albumId) {
-  if (ENV.mode === 'mock') return null
-  return get(`/user/service-albums/${encodeURIComponent(albumId)}/repair-authorization`)
-}
-
-async function confirmRepairAuthorization(albumId, payload = {}) {
-  return post(
-    `/user/service-albums/${encodeURIComponent(albumId)}/repair-authorization/confirm`,
-    payload,
-  )
-}
-
-async function confirmRepairScopeAuthorization(albumId, payload = {}) {
-  return post(
-    `/user/service-albums/${encodeURIComponent(albumId)}/repair-scope-authorization/confirm`,
-    payload,
-  )
-}
-
-async function fetchRepairQuote(albumId) {
-  if (ENV.mode === 'mock') return null
-  return get(`/user/service-albums/${encodeURIComponent(albumId)}/repair-quote`)
-}
-
-async function confirmRepairQuote(albumId, payload = {}) {
-  return post(
-    `/user/service-albums/${encodeURIComponent(albumId)}/repair-quote/confirm`,
-    payload,
-  )
-}
-
-async function fetchRepairProgress(albumId) {
-  if (ENV.mode === 'mock') return null
-  return get(`/user/service-albums/${encodeURIComponent(albumId)}/repair-progress`)
-}
-
-async function signRepairDelivery(albumId, payload = {}) {
-  return post(
-    `/user/service-albums/${encodeURIComponent(albumId)}/repair-delivery-sign`,
-    payload,
-  )
-}
-
 module.exports = {
   fetchUserServiceAlbums,
   fetchServiceAlbum,
@@ -250,11 +207,4 @@ module.exports = {
   fetchAlbumSocialCards,
   fetchAlbumSocialCopy,
   interpretOwnerAlbumVision,
-  fetchRepairAuthorization,
-  confirmRepairAuthorization,
-  fetchRepairQuote,
-  confirmRepairQuote,
-  confirmRepairScopeAuthorization,
-  fetchRepairProgress,
-  signRepairDelivery,
 }

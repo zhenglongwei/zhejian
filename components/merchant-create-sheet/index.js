@@ -14,6 +14,7 @@ const {
 
 const EMPTY_FORM = {
   plate: '',
+  mileage: '',
   vin: '',
   vehicleBrand: '',
   vehicleSeries: '',
@@ -31,10 +32,6 @@ Component({
 
   data: {
     form: { ...EMPTY_FORM },
-    // 车架号单独用扁平字段绑定输入框，避免自定义组件内 input 对嵌套路径
-    // form.vin 的 value 绑定在输入过程中与逻辑层 data 失步（显示 17 位但 data
-    // 仍是旧值，导致提交永远判为不足 17 位，关闭弹窗重建组件才恢复）。
-    vinValue: '',
     decodedVehicle: null,
     vehicleHint: '',
     submitting: false,
@@ -79,33 +76,14 @@ Component({
     onInput(e) {
       const { field } = e.currentTarget.dataset
       let value = e.detail.value
-      // 车牌号输入时实时规范化：字母大写、去空白。
-      if (field === 'plate') {
+      // 车牌号、车架号输入时实时规范化：字母大写、去空白，与提交口径一致
+      if (field === 'vin' || field === 'plate') {
         value = String(value || '').replace(/\s+/g, '').toUpperCase()
-        this.setData({ [`form.${field}`]: value })
-        return
       }
-      // 车架号：输入时实时规范化（去空白 + 大写 + 截断 17 位），
-      // 车架号标准就是 17 位，不允许多输；return 规范化值会同步替换输入框内容，
-      // 扁平字段 vinValue 保证显示值与 data 始终一致，不会失步。
-      if (field === 'vin') {
-        const cleaned = normalizeVinInput(value).slice(0, 17)
-        this.setData({ vinValue: cleaned }, () => {
-          if (cleaned.length === 17) this.tryDecodeVin(cleaned)
-          else this.setData({ decodedVehicle: null, vehicleHint: '' })
-        })
-        return cleaned
-      }
-      this.setData({ [`form.${field}`]: value })
-    },
-
-    onVinBlur() {
-      // 失焦时统一规范化：去空白 + 大写，让显示值落到提交口径。
-      const raw = this.data.vinValue
-      const cleaned = normalizeVinInput(raw)
-      if (cleaned === raw) return
-      this.setData({ vinValue: cleaned }, () => {
-        if (cleaned.length === 17) this.tryDecodeVin(cleaned)
+      this.setData({ [`form.${field}`]: value }, () => {
+        if (field !== 'vin') return
+        const vin = normalizeVinInput(value)
+        if (vin.length === 17) this.tryDecodeVin(vin)
         else this.setData({ decodedVehicle: null, vehicleHint: '' })
       })
     },
@@ -117,7 +95,7 @@ Component({
           vehicleScanResult: (data) => {
             const patch = {}
             if (data && data.plate) patch['form.plate'] = data.plate
-            if (data && data.vin) patch.vinValue = data.vin
+            if (data && data.vin) patch['form.vin'] = data.vin
             const hints = (data && data.vehicleHints) || {}
             this.setData(patch, () => {
               if (data && data.vin) this.tryDecodeVin(normalizeVinInput(data.vin), hints)
@@ -191,22 +169,8 @@ Component({
 
     async onSubmit() {
       if (this.data.submitting) return
-      // 车架号取扁平字段 vinValue，与输入框显示值严格一致
-      const form = { ...this.data.form, vin: this.data.vinValue }
-      // [调试] 定位车架号输入失步：确认提交时逻辑层读到的真实值
-      console.log('[create-sheet] submit', {
-        vinValue: this.data.vinValue,
-        vinValueLen: String(this.data.vinValue || '').length,
-        normalizedLen: normalizeVinInput(this.data.vinValue).length,
-      })
-      const checked = validateCreateSheet(form)
+      const checked = validateCreateSheet(this.data.form)
       if (!checked.ok) {
-        if (/车架号/.test(checked.message)) {
-          console.warn('[create-sheet] 车架号校验失败', {
-            vinValue: this.data.vinValue,
-            formVin: this.data.form.vin,
-          })
-        }
         wx.showToast({ title: checked.message, icon: 'none' })
         return
       }
@@ -216,6 +180,7 @@ Component({
       const vehicle = {
         ...(this.data.decodedVehicle || {}),
         plate: checked.plate,
+        mileage: checked.mileage,
         brand: checked.vehicleBrand,
         series: checked.vehicleSeries,
       }
@@ -233,9 +198,9 @@ Component({
       try {
         const album = await createMerchantServiceAlbum(payload)
         if (!album || !album.albumId) throw new Error('创建失败')
-        this.setData({ form: { ...EMPTY_FORM }, vinValue: '', decodedVehicle: null, vehicleHint: '' })
+        this.setData({ form: { ...EMPTY_FORM }, decodedVehicle: null, vehicleHint: '' })
         wx.redirectTo({
-          url: `/packageMerchant/pages/repair-flow/index?albumId=${album.albumId}`,
+          url: `/packageMerchant/pages/album/flow/index?albumId=${album.albumId}`,
         })
       } catch (e) {
         wx.showToast({ title: (e && e.message) || '创建失败', icon: 'none' })

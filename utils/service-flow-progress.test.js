@@ -27,3 +27,13 @@ test('交车发给车主之后，施工不再改', () => {
   assert.equal(deliveryReportSent(report('confirmed')), true)
   assert.equal(deliveryReportSent(report('delivered')), true)
 })
+
+test('问诊完成和跳过检测都能推动后续流程', () => {
+  const inquiry = { id: 'fn_inquiry', kind: 'inquiry', status: 'completed' }
+  const inspection = { id: 'fn_inspection', kind: 'inspection', status: 'skipped' }
+  const report = { id: 'fn_report', kind: 'inspection_report', status: 'skipped' }
+  assert.equal(isFlowNodeDone(inquiry), true)
+  assert.equal(isFlowNodeDone(inspection), true)
+  assert.equal(isFlowNodeDone(report), true)
+  assert.equal(isFlowNodeDone({ ...inspection, status: 'in_progress' }), false)
+})

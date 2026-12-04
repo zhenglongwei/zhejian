@@ -258,3 +258,32 @@ test('发出后的检测和报价仍打开原来的表', () => {
   assert.equal(stageReviewForm({ family: 'quote' }, sent[2], sent), true)
   assert.equal(stageReviewForm({ family: 'quote' }, { document: { status: 'draft' } }, sent), true)
 })
+
+test('问诊记录与跳过检测在看板中如实展示', () => {
+  const list = [
+    { id: 'i1', kind: 'intake', sortOrder: 1, status: 'completed', content: {}, document: { status: 'delivered' } },
+    {
+      id: 'n1',
+      kind: 'inquiry',
+      sortOrder: 2,
+      status: 'completed',
+      content: {
+        chiefComplaint: '左前门有划痕',
+        symptoms: ['漏油'],
+        assessment: '外观损伤，可直接报价',
+        nextPath: 'quote',
+      },
+    },
+    { id: 'p1', kind: 'inspection', sortOrder: 3, status: 'skipped', content: {} },
+    { id: 'r1', kind: 'inspection_report', sortOrder: 4, status: 'skipped', content: {}, document: { status: 'draft' } },
+    { id: 'q1', kind: 'quote_confirm', sortOrder: 5, status: 'in_progress', content: { lines: [] }, document: { status: 'draft' } },
+  ]
+  const inquiry = buildMerchantStageBoard(album(), list, 'inquiry')
+  assert.equal(inquiry.inquiry.complaint, '左前门有划痕')
+  assert.deepEqual(inquiry.inquiry.symptoms, ['漏油'])
+  assert.equal(inquiry.inquiry.pathLabel, '直接报价')
+  assert.equal(inquiry.tabs.map((tab) => tab.short).join(','), '接车,问诊,检测,报价')
+
+  const inspect = buildMerchantStageBoard(album(), list, 'inspect')
+  assert.equal(inspect.inspect.skipped, true)
+})

@@ -883,6 +883,34 @@ test('AI 上下文从节点 content 读主诉、检测项和图', () => {
   assert.match(got.inspectPhotoSlots[0].url, /inspect\.jpg/)
 })
 
+test('检测 AI 使用问诊描述、症状和店员判断，店员判断不作为检测结论', () => {
+  const album = {
+    contentPackageJson: {
+      flowNodes: [
+        { kind: 'intake', sortOrder: 1, content: { chiefComplaint: '旧接车描述' } },
+        {
+          kind: 'inquiry',
+          sortOrder: 2,
+          content: {
+            chiefComplaint: '转向时有异响',
+            symptoms: ['转向异响', '怠速抖动'],
+            assessment: '先核对转向拉杆',
+          },
+        },
+        { kind: 'inspection', sortOrder: 3, content: { findings: [] } },
+      ],
+    },
+  }
+  const ctx = contextOf(album)
+  assert.equal(ctx.complaint, '转向时有异响')
+  assert.deepEqual(ctx.symptoms, ['转向异响', '怠速抖动'])
+  assert.equal(ctx.assessment, '先核对转向拉杆')
+  const prompt = inspectionInstruction(ctx)
+  assert.match(prompt, /"常见症状":\["转向异响","怠速抖动"\]/)
+  assert.match(prompt, /"店员初步判断":"先核对转向拉杆"/)
+  assert.match(prompt, /初步判断只是参考，不当作检测结论/)
+})
+
 test('施工上下文带相册登记的车型，车牌与 VIN 不进上下文', () => {
   const got = contextOf({
     vehicleJson: {

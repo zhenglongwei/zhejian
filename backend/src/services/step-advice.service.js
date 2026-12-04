@@ -1241,6 +1241,8 @@ function contextOf(album, extraNotes = {}, options = {}) {
   const { buildCaseFactPack } = require('../utils/case-geo-factpack')
   const factPack = buildCaseFactPack(nodes)
   const intake = nodes.find((item) => item && (item.kind === 'intake' || item.kind === 'intake_inspection'))
+  const inquiry = nodes.find((item) => item && item.kind === 'inquiry')
+  const inquiryDraft = contentOfFlowNode(inquiry)
   const inspection = nodes.find((item) => item && item.kind === 'inspection')
   // 历次报价单（首次 + 各次补充报价）与其汇总：施工、交车都用汇总口径
   const quoteLedger = buildQuoteLedger(nodes)
@@ -1331,7 +1333,11 @@ function contextOf(album, extraNotes = {}, options = {}) {
       })
       .filter((slot) => slot != null)
   return {
-    complaint: text(contentOfFlowNode(intake).chiefComplaint),
+    complaint: text(inquiryDraft.chiefComplaint || contentOfFlowNode(intake).chiefComplaint),
+    symptoms: (Array.isArray(inquiryDraft.symptoms) ? inquiryDraft.symptoms : [])
+      .map((row) => text(row))
+      .filter(Boolean),
+    assessment: text(inquiryDraft.assessment),
     // 车型锚点：施工适配核对与检测故障分析共用；相册没认出来时为 null
     vehicle: vehicleInfo,
     intakeBrief: intakeBrief(intake),
@@ -1463,6 +1469,8 @@ function fingerprintFor(kind, ctx) {
           v6: 'inspect_v4',
           vehicle: ctx.vehicle || null,
           complaint: ctx.complaint,
+          symptoms: ctx.symptoms || [],
+          assessment: ctx.assessment || '',
           inspectItems: ctx.inspectItems,
           intakeBrief: ctx.intakeBrief,
           inspectPhotos: (ctx.inspectPhotoUrlsAll || ctx.inspectPhotoUrls || [])
@@ -1777,6 +1785,8 @@ function inspectionContextPayload(ctx, options = {}) {
     .filter(Boolean)
   return {
     complaint: ctx.complaint,
+    symptoms: ctx.symptoms || [],
+    assessment: ctx.assessment || '',
     intakeContext: ctx.intakeAdviceSummary,
     intakeNoted: ctx.intakeNoted,
     items: ctx.inspectItems,
@@ -1799,6 +1809,8 @@ function inspectionInstruction(ctx, options = {}) {
     : '- 本次没有检测图'
   const material = {
     客户诉求: payload.complaint || '',
+    常见症状: payload.symptoms || [],
+    店员初步判断: payload.assessment || '',
     车辆: vehiclePromptRow(ctx.vehicle),
   }
   // 车型只用来收窄，不用来加戏：排除不相干的可能，不凭车型编造本单依据
@@ -1809,7 +1821,7 @@ function inspectionInstruction(ctx, options = {}) {
       '你是修理厂的检测顾问，帮店员整理检测这一步的意见。',
       '这次还没有检测照片。不要编照片，不要编检测项目，不要写拆分。',
       '',
-      '1. 故障分析只根据接车时的客户诉求。',
+      '1. 故障分析根据车主描述和店员初步判断；初步判断只是参考，不当作检测结论。',
       '从专业汽修的角度，把这个症状所有可能的原因列出来，按可能性从高到低排。',
       vehicleRule,
       '每种可能占一段，用1、2、3、4分行。写入「故障分析」。',
@@ -1829,7 +1841,7 @@ function inspectionInstruction(ctx, options = {}) {
     '你是修理厂的检测顾问，帮店员整理检测这一步的意见。',
     '按下面五步思考，五步的结果都写进这一个 JSON。',
     '',
-    '1. 故障分析只根据接车时的客户诉求，不要看这次上传的检测照片。',
+    '1. 故障分析根据车主描述和店员初步判断；初步判断只是参考，不当作检测结论，不要看这次上传的检测照片。',
     '从专业汽修的角度，把这个症状所有可能的原因列出来，按可能性从高到低排。',
     vehicleRule,
     '每种可能占一段，用1、2、3、4分行。写入「故障分析」。',

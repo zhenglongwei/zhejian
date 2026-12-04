@@ -2,7 +2,6 @@
  * 商家打开相册后的详情页。存储仍是原来的记录，这里只排版。
  */
 const { isFlowNodeDone } = require('./service-flow-progress')
-const { buildRepairIssues } = require('./album-issue-view')
 
 function dottedPlate(plate) {
   const raw = String(plate || '').replace(/[·.\s]/g, '')
@@ -184,6 +183,7 @@ function shotsOf(node) {
 
 function groupTitle(kind, quoteIndex) {
   if (kind === 'intake' || kind === 'intake_inspection') return { key: 'intake', title: '接车建档' }
+  if (kind === 'inquiry') return { key: 'inquiry', title: '问诊' }
   if (kind === 'inspection' || kind === 'inspection_report') return { key: 'inspect', title: '全面检测' }
   if (kind === 'quote_confirm' || kind === 'addon_quote_confirm') {
     return { key: `quote:${quoteIndex}`, title: quoteIndex === 0 ? '首次报价' : '补充报价' }
@@ -318,7 +318,13 @@ function rowDetail(bucket, nodes) {
     const count = bucket.nodes.reduce((sum, node) => sum + (Number(node.photoCount) || 0), 0)
     return count ? `已留证 ${count} 张` : '待补接车照片'
   }
+  if (bucket.key === 'inquiry') {
+    const draft = (head && head.content) || {}
+    const complaint = String(draft.chiefComplaint || '').trim()
+    return complaint || '登记车主描述与初步判断'
+  }
   if (bucket.key === 'inspect') {
+    if (bucket.nodes.every((node) => String(node.status || '') === 'skipped')) return '本次无需检测'
     const list = findingsOf(nodes)
     if (!list.length) return bucketDone(bucket) ? '检测报告已写好' : '按症状检查'
     const abnormal = list.filter((row) => row && (row.result === '需关注' || row.result === '需处理')).length
@@ -404,6 +410,7 @@ function finishAwaitingOwner(current) {
 function actionLabel(current, finished) {
   if (finished || !current) return ''
   if (current.key === 'intake') return '继续接车'
+  if (current.key === 'inquiry') return '继续问诊'
   if (current.key === 'inspect') return '继续检测'
   if (current.key.startsWith('quote')) return '去确认报价'
   if (current.key.startsWith('work')) return '补充施工记录'
@@ -463,7 +470,6 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
   const timelineRows = ownerConfirmedDelivery(nodes)
     ? timeline.rows.concat([reviewRow(album, timeline.rows.length + 1)])
     : timeline.rows
-  const issueView = buildRepairIssues(nodes)
   const modelName = String(vehicle.modelName || '').trim()
   const brandSeriesYear = [vehicle.brand, vehicle.series, year ? `${year}款` : '']
     .map((part) => String(part || '').trim())
@@ -529,19 +535,6 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
     docs: docs.filter((item) => item.label !== '待生成' && item.label !== '填写中'),
     rows,
     timelineRows,
-    issues: issueView.issues,
-    issueSummary: {
-      complaint: issueView.complaint,
-      headline: issueView.headline,
-      totals: issueView.totals,
-      counts: issueView.counts,
-      amountLine: [
-        issueView.totals.approvedText ? `已批准 ${issueView.totals.approvedText}` : '',
-        issueView.totals.pendingText ? `待确认 ${issueView.totals.pendingText}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    },
     action: actionLabel(current, finished),
     actionId: (current && (current.nodes.find((node) => !isFlowNodeDone(node)) || current.nodes[0] || {}).id) || '',
   }

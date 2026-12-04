@@ -2,11 +2,12 @@
  * DOC-FLOW · 服务相册事件节点链（拍照节点 + 单据节点）
  * 真源：docs/04_维修过程相册/26_商家端事件节点与单据节点链流程.md
  */
-const FLOW_VERSION = 6
+const FLOW_VERSION = 7
 
 const NODE_CATEGORY = {
   PHOTO: 'photo',
   DOCUMENT: 'document',
+  FORM: 'form',
 }
 
 const INSPECTION_DISCLAIMER =
@@ -169,7 +170,7 @@ function ownerFindingResultLabel(result) {
   return String(result || '')
 }
 
-/** 标准链（7 步 · 接车＝初始状态留证、检测＝故障与外观细查；工单＝如实记录施工过程的单据） */
+/** 标准链（接车留证 → 问诊 → 可选检测 → 报价 → 施工 → 交车） */
 const STANDARD_FLOW_CHAIN = [
   {
     // 接车＝留证：证明车辆进场时的初始状态，避免后续与车主就损伤/故障归属产生分歧。
@@ -179,6 +180,12 @@ const STANDARD_FLOW_CHAIN = [
     title: '接车',
     photoTips: '漆面、玻璃、轮胎、灯光、随车物品',
     captionPlaceholder: '本图说明（选填）',
+    description: '',
+  },
+  {
+    kind: 'inquiry',
+    nodeCategory: NODE_CATEGORY.FORM,
+    title: '问诊',
     description: '',
   },
   {
@@ -281,7 +288,7 @@ function emptyNodeContent() {
 
 /**
  * 接车步内容工厂
- * 接车只承载留证：问诊登记 / 里程表+当前里程 / 外观灯光选传。
+ * 接车只承载留证：里程表+当前里程 / 外观灯光选传。
  * **不承载 findings**（部位与故障判定属于检测节点）
  */
 function emptyIntakeNodeContent() {
@@ -300,6 +307,15 @@ function emptyIntakeNodeContent() {
   }
 }
 
+function emptyInquiryNodeContent() {
+  return {
+    chiefComplaint: '',
+    symptoms: [],
+    assessment: '',
+    nextPath: '',
+  }
+}
+
 function buildStandardFlowNodes() {
   return STANDARD_FLOW_CHAIN.map((meta, index) => ({
     id: newFlowNodeId(index),
@@ -315,7 +331,9 @@ function buildStandardFlowNodes() {
         ? meta.kind === 'intake'
           ? emptyIntakeNodeContent()
           : emptyNodeContent()
-        : emptyNodeContent(),
+        : meta.kind === 'inquiry'
+          ? emptyInquiryNodeContent()
+          : emptyNodeContent(),
     document:
       meta.nodeCategory === NODE_CATEGORY.DOCUMENT
         ? emptyDocument(meta.docType || meta.kind)
@@ -436,5 +454,6 @@ module.exports = {
   
   emptyNodeContent,
   emptyIntakeNodeContent,
+  emptyInquiryNodeContent,
   newFlowNodeId,
 }

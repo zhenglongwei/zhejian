@@ -8,7 +8,7 @@
  */
 const { isFlowNodeDone, deliveryReportSent } = require('./service-flow-progress')
 
-const STAGE_ORDER = ['intake', 'inspect', 'quote', 'work', 'finish']
+const STAGE_ORDER = ['intake', 'inquiry', 'inspect', 'quote', 'work', 'finish']
 
 function text(value) {
   return String(value || '').trim()
@@ -28,6 +28,7 @@ function sortedNodes(nodes = []) {
 function familyOfKind(kind, node = null) {
   const k = text(kind)
   if (k === 'intake' || k === 'intake_inspection') return 'intake'
+  if (k === 'inquiry') return 'inquiry'
   if (k === 'inspection' || k === 'inspection_report') return 'inspect'
   if (k === 'quote_confirm' || k === 'addon_quote_confirm') {
     if (k === 'addon_quote_confirm' || text(node && node.insertedReason) === 'addon') return 'addon'
@@ -43,6 +44,7 @@ function familyOfStageKey(stageKey) {
   const raw = text(stageKey)
   if (!raw) return ''
   if (raw === 'intake' || raw.indexOf('intake') === 0) return 'intake'
+  if (raw === 'inquiry' || raw.indexOf('inquiry') === 0) return 'inquiry'
   if (raw === 'inspect' || raw.indexOf('inspect') === 0) return 'inspect'
   if (raw === 'finish' || raw.indexOf('finish') === 0) return 'finish'
   if (raw.indexOf('work') === 0) return 'work'
@@ -63,6 +65,10 @@ function intakeNode(nodes = []) {
   return sortedNodes(nodes).find(
     (node) => node && (node.kind === 'intake' || node.kind === 'intake_inspection'),
   )
+}
+
+function inquiryNode(nodes = []) {
+  return sortedNodes(nodes).find((node) => node && node.kind === 'inquiry')
 }
 
 function inspectionReportNode(nodes = []) {
@@ -132,8 +138,18 @@ function isFamilyDone(nodes = [], family) {
     const node = intakeNode(list)
     return Boolean(node && (text(node.status) === 'completed' || stageSeal(list, 'intake')))
   }
+  if (family === 'inquiry') {
+    const node = inquiryNode(list)
+    // 老单没有问诊节点，不增设一道闸门。
+    return !node || text(node.status) === 'completed'
+  }
   if (family === 'inspect') {
-    return isFlowNodeDone(inspectionReportNode(list) || {})
+    const report = inspectionReportNode(list)
+    const inspection = list.find((node) => node && node.kind === 'inspection')
+    return (
+      text((report && report.status) || (inspection && inspection.status)) === 'skipped' ||
+      isFlowNodeDone(report || {})
+    )
   }
   if (family === 'quote') {
     return isFlowNodeDone(mainQuoteNode(list) || {})
@@ -194,6 +210,7 @@ function isNodeEditFrozen(nodes = [], node) {
 function freezeMessage(family) {
   const key = text(family)
   if (key === 'intake') return '接车已发给车主，不能再改'
+  if (key === 'inquiry') return '检测报告或报价已发出，问诊不能再改'
   if (key === 'inspect') return '检测报告已发给车主，不能再改'
   if (key === 'quote' || key === 'addon') return '报价已发给车主，不能再改'
   if (key === 'work') return '交车已发给车主，施工不能再改'
@@ -217,6 +234,7 @@ module.exports = {
   freezeMessage,
   mainQuoteNode,
   intakeNode,
+  inquiryNode,
   inspectionReportNode,
   workNode,
 }

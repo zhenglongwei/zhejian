@@ -8,6 +8,7 @@ const { mediaKey } = require('./service-flow-docs')
 
 const STAGES = [
   { key: 'intake', title: '接车建档', short: '接车' },
+  { key: 'inquiry', title: '问诊', short: '问诊' },
   { key: 'inspect', title: '全面检测', short: '检测' },
   { key: 'quote', title: '首次报价', short: '报价' },
   { key: 'work', title: '维修施工', short: '施工' },
@@ -16,7 +17,7 @@ const STAGES = [
 
 function stageKeyOf(bucketKey) {
   const key = String(bucketKey || '')
-  if (key === 'intake' || key === 'inspect' || key === 'finish') return key
+  if (key === 'intake' || key === 'inquiry' || key === 'inspect' || key === 'finish') return key
   if (key.startsWith('quote')) return 'quote'
   if (key.startsWith('work')) return 'work'
   return ''
@@ -147,6 +148,26 @@ function intakeRecord(nodes, album = {}) {
   }
 }
 
+function inquiryRecord(nodes) {
+  const inquiry = firstNode(nodes, ['inquiry'])
+  const draft = nodeBag(inquiry)
+  const complaint = String(draft.chiefComplaint || '').trim()
+  const assessment = String(draft.assessment || '').trim()
+  const symptoms = (Array.isArray(draft.symptoms) ? draft.symptoms : [])
+    .map((item) => String(item || '').trim())
+    .filter(Boolean)
+  const nextPath = String(draft.nextPath || '').trim()
+  return {
+    complaint,
+    assessment,
+    symptoms,
+    nextPath,
+    pathLabel: nextPath === 'quote' ? '直接报价' : nextPath === 'inspect' ? '继续检测' : '',
+    previewNodeId: (inquiry && inquiry.id) || '',
+    empty: !complaint && !assessment && !symptoms.length,
+  }
+}
+
 function resultTag(result) {
   if (result === FINDING_RESULT.ACTION) return { tag: '需处理', tone: 'amber' }
   if (result === FINDING_RESULT.WATCH) return { tag: '建议观察', tone: 'blue' }
@@ -156,6 +177,7 @@ function resultTag(result) {
 function inspectRecord(nodes) {
   const report = firstNode(nodes, ['inspection_report'])
   const photo = firstNode(nodes, ['inspection'])
+  const skipped = [report, photo].some((node) => String((node && node.status) || '') === 'skipped')
   const reportRows = findingsOf(report)
   const rows = reportRows.length ? reportRows : findingsOf(photo)
   const items = []
@@ -203,6 +225,7 @@ function inspectRecord(nodes) {
         '',
     ).trim(),
     empty: !items.length && !advice,
+    skipped,
   }
 }
 
@@ -336,6 +359,7 @@ function finishRecord(nodes, intakeImages) {
 function bucketKeyForNode(node, counters) {
   if (!node) return ''
   if (node.kind === 'intake' || node.kind === 'intake_inspection') return 'intake'
+  if (node.kind === 'inquiry') return 'inquiry'
   if (node.kind === 'inspection' || node.kind === 'inspection_report') return 'inspect'
   if (node.kind === 'quote_confirm' || node.kind === 'addon_quote_confirm') {
     const key = `quote:${counters.quote}`
@@ -362,7 +386,7 @@ function stageReviewForm(board, focus, nodes) {
   if (family === 'work' && focus && String(focus.insertedReason || '') === 'addon') {
     return false
   }
-  if (family === 'intake' || family === 'inspect' || family === 'quote' || family === 'work' || family === 'finish') {
+  if (family === 'intake' || family === 'inquiry' || family === 'inspect' || family === 'quote' || family === 'work' || family === 'finish') {
     return isStageFrozen(list, family)
   }
   return false
@@ -371,6 +395,9 @@ function stageReviewForm(board, focus, nodes) {
 function stageEditorNode(board, focus, nodes) {
   const list = nodes || []
   if (!board) return focus || null
+  if (board.family === 'inquiry') {
+    return list.find((node) => node && node.kind === 'inquiry') || focus
+  }
   if (board.family === 'inspect') {
     return list.find((node) => node && (node.kind === 'inspection' || node.kind === 'intake_inspection')) || focus
   }
@@ -382,6 +409,9 @@ function stageEditorNode(board, focus, nodes) {
 
 function focusStaysEditable(board, focus) {
   if (!board || !focus) return false
+  if (board.family === 'inquiry') {
+    return String(focus.status || '') === 'completed'
+  }
   if (board.family === 'work') {
     const status = String(focus.status || '')
     return status === 'in_progress' || status === 'pending'
@@ -416,6 +446,7 @@ function rowOnQuickNav(row, grouped, selected) {
 function tabShort(row, extraQuoteCount, extraSeen) {
   const family = stageKeyOf(row.key)
   if (family === 'intake') return '接车'
+  if (family === 'inquiry') return '问诊'
   if (family === 'inspect') return '检测'
   if (family === 'finish') return '交车'
   if (family === 'work') return row.key === 'work:0' ? '施工' : '补充施工'
@@ -447,6 +478,7 @@ function buildMerchantStageBoard(album = {}, flowNodes = [], selectedKey = 'inta
   const selectedNodes = grouped[selected] || []
   const record = {
     intake: family === 'intake' ? intakeRecord(selectedNodes, album) : null,
+    inquiry: family === 'inquiry' ? inquiryRecord(selectedNodes) : null,
     inspect: family === 'inspect' ? inspectRecord(selectedNodes) : null,
     quote: family === 'quote' ? quoteRecord(selectedNodes.filter((node) => node.kind === 'quote_confirm' || node.kind === 'addon_quote_confirm')) : null,
     work: family === 'work' ? workRecord(selectedNodes, []) : null,

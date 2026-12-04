@@ -84,12 +84,17 @@ test('从接车到交车，施工中可以连续报两次新故障', () => {
   assert.equal(requiresOwnerConfirm({ kind: 'intake', document: { docType: 'intake_confirm' } }), false)
 
   completePhoto(nodes, 'intake')
-  nodes[0].content = { photos: ['p1'], mileageKm: '12000', chiefComplaint: '底盘异响' }
+  nodes[0].content = { photos: ['p1'], mileageKm: '12000' }
   nodes[0].document = {
     docType: 'intake_confirm',
     status: 'delivered',
   }
   assert.equal(isFlowNodeDone(nodes[0]), true)
+  assert.equal(activeKind(nodes), 'inquiry')
+
+  const inquiry = nodes.find((n) => n.kind === 'inquiry')
+  inquiry.content = { chiefComplaint: '底盘异响', symptoms: ['转向异响'], assessment: '先查底盘', nextPath: 'inspect' }
+  completePhoto(nodes, 'inquiry')
   assert.equal(activeKind(nodes), 'inspection')
 
   const inspect = nodes.find((n) => n.kind === 'inspection')
@@ -249,6 +254,26 @@ test('从接车到交车，施工中可以连续报两次新故障', () => {
   assert.ok(titles.filter((title) => title.includes('报价')).length >= 2)
   assert.ok(titles.filter((title) => title.includes('施工')).length >= 1)
   assert.equal(nodes.find((n) => n.kind === 'quote_confirm' && !n.insertedReason).title, '方案确认')
+})
+
+test('简单问题问诊后直接报价，跳过检测仍可进入施工', () => {
+  const nodes = buildStandardFlowNodes()
+  completePhoto(nodes, 'intake')
+  nodes[0].content = { photos: ['scratch.jpg'] }
+  nodes[0].document = { docType: 'intake_confirm', status: 'delivered' }
+
+  const inquiry = nodes.find((n) => n.kind === 'inquiry')
+  inquiry.content = { chiefComplaint: '左前门划痕', assessment: '局部补漆即可', nextPath: 'quote' }
+  completePhoto(nodes, 'inquiry')
+  nodes.find((n) => n.kind === 'inspection').status = 'skipped'
+  nodes.find((n) => n.kind === 'inspection_report').status = 'skipped'
+  const quote = nodes.find((n) => n.kind === 'quote_confirm')
+  quote.status = 'in_progress'
+  quote.content = { lines: [{ name: '左前门局部补漆', amount: 500 }] }
+  assert.equal(activeKind(nodes), 'quote_confirm')
+
+  confirmQuote(nodes, quote)
+  assert.equal(activeKind(nodes), 'work')
 })
 
 test('施工已完结时补充报价后新增补充施工节点，确认后才解锁；未完结则不新增', () => {

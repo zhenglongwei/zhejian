@@ -1,16 +1,16 @@
-<view class="repair-home">
-  <view class="repair-home__page repair-v4" style="padding-top: {{statusBarHeight}}px;">
+<view class="mch-stage {{createOpen ? 'is-blurred' : ''}}">
+<view class="mch-home" style="padding-top: {{statusBarHeight}}px;">
     <block wx:if="{{status === 'loading'}}">
-      <view class="repair-home__gate-pad">
+      <view class="merchant-hub__pad">
         <ui-skeleton rows="{{2}}" title="{{true}}" avatar="{{false}}" />
-        <view class="repair-home__sk-gap">
+        <view class="merchant-hub__sk-gap">
           <ui-skeleton rows="{{4}}" title="{{false}}" />
         </view>
       </view>
     </block>
 
     <block wx:elif="{{status === 'pending'}}">
-      <view class="repair-home__gate">
+      <view class="merchant-hub__gate">
         <ui-empty
           theme="album"
           title="{{gatePending.title}}"
@@ -18,14 +18,14 @@
           actionText="{{archiveIntent ? '开通后继续' : '进入工作台'}}"
           bind:action="onQuickOpen"
         />
-        <view class="repair-home__role-switch" bindtap="onSwitchToOwner">
+        <view class="merchant-hub__role-switch" bindtap="onSwitchToOwner">
           <text class="text-caption text-link">切换为车主</text>
         </view>
       </view>
     </block>
 
     <block wx:elif="{{status === 'none'}}">
-      <view class="repair-home__gate">
+      <view class="merchant-hub__gate">
         <ui-empty
           theme="album"
           title="{{gateNone.title}}"
@@ -33,14 +33,14 @@
           actionText="一键开通"
           bind:action="onQuickOpen"
         />
-        <view class="repair-home__role-switch" bindtap="onSwitchToOwner">
+        <view class="merchant-hub__role-switch" bindtap="onSwitchToOwner">
           <text class="text-caption text-link">切换为车主</text>
         </view>
       </view>
     </block>
 
     <block wx:elif="{{status === 'guest'}}">
-      <view class="repair-home__gate">
+      <view class="merchant-hub__gate">
         <ui-empty
           theme="album"
           title="{{gateGuest.title}}"
@@ -48,54 +48,119 @@
           actionText="微信登录"
           bind:action="onGuestLogin"
         />
-        <view class="repair-home__role-switch" bindtap="onSwitchToOwner">
+        <view class="merchant-hub__role-switch" bindtap="onSwitchToOwner">
           <text class="text-caption text-link">切换为车主</text>
         </view>
       </view>
     </block>
 
     <block wx:else>
-      <view class="repair-home__nav" style="padding-right: {{capsulePad}}px;">
-        <view class="repair-home__heading">
-          <text class="repair-home__title">在修车辆</text>
-          <text wx:if="{{profile.storeName}}" class="repair-home__store">{{profile.storeName}}</text>
+      <view class="mch-top" style="padding-right: {{capsulePad}}px;">
+        <view class="mch-top__main">
+          <view class="mch-brand-block">
+            <view class="mch-brand">{{profile.storeName}}</view>
+            <text
+              wx:if="{{showPricing && pricingCue}}"
+              class="mch-pricing {{pricingCueKind === 'ai_quota_full' || pricingCueKind === 'host_quota_full' || pricingCueKind === 'quota_full' || pricingCueKind === 'expiring' || pricingCueKind === 'expired' ? 'is-alert' : ''}}"
+              catchtap="onSubscription"
+            >{{pricingCue}}</text>
+          </view>
         </view>
-        <view class="repair-home__message" bindtap="onOpenMessage">消息</view>
+        <view class="mch-bell" bindtap="onOpenMessage">消息</view>
       </view>
 
-      <view class="repair-home__content">
-        <view wx:if="{{!listFailed}}" class="note note--info repair-home__summary">今天在修 {{home.heroCount}} 台</view>
-
-        <view wx:if="{{listFailed}}" class="note note--warn repair-home__error">
-          <text>车辆列表加载失败，请检查网络</text>
-          <text class="repair-home__retry" bindtap="onRetryAlbums">重试</text>
+      <view class="mch-hero">
+        <view class="mch-hero__copy">
+          <block wx:if="{{home.heroCount}}">
+            <view class="mch-hero__title">今天，有 <text class="mch-hero__em">{{home.heroCount}}</text> 台车</view>
+            <view class="mch-hero__title">等待继续服务</view>
+          </block>
+          <view wx:else class="mch-hero__title">今天没有车在服务</view>
+          <view class="mch-hero__desc">记录过程，沉淀信任，让每一次维修都成为门店的数字口碑。</view>
+          <view class="mch-hero__btn" bindtap="onCreateAlbum"><text class="mch-hero__btn-plus"></text>新建服务相册</view>
         </view>
+      </view>
 
-        <block wx:elif="{{home.vehicles.length}}">
-          <view
-            wx:for="{{home.vehicles}}"
-            wx:key="albumId"
-            class="vrow {{item.listTone === 'orange' ? 'vrow--me' : ''}}"
-            data-id="{{item.albumId}}"
-            bindtap="onHomeAlbumTap"
-          >
-            <view class="vrow__l">
-              <text class="vrow__p">{{item.plate}}</text>
-              <text wx:if="{{item.listMeta}}" class="vrow__m">{{item.listMeta}}</text>
+      <view
+        class="mch-metrics"
+        hover-class="mch-metrics--press"
+        hover-stay-time="80"
+        bindtap="onAlbumList"
+      >
+        <view class="mch-metric">
+          <text class="mch-metric__label">本月案例</text>
+          <text class="mch-metric__num {{home.monthCountText === '0' ? 'is-zero' : ''}}">{{home.monthCountText}}<text class="mch-metric__unit">本</text></text>
+        </view>
+        <view class="mch-metric">
+          <text class="mch-metric__label">已公开</text>
+          <text class="mch-metric__num {{home.monthPublicCountText === '0' ? 'is-zero' : ''}}">{{home.monthPublicCountText}}<text class="mch-metric__unit">本</text></text>
+        </view>
+        <view class="mch-metrics__go">
+          <text>服务相册</text>
+          <image class="mch-metrics__go-ico" src="/assets/mch/chevron-right-blue.png" mode="aspectFit" />
+        </view>
+      </view>
+
+      <view class="mch-section-head">
+        <view>
+          <view class="mch-section-title">正在服务</view>
+        </view>
+        <text class="mch-more" bindtap="onAlbumList">查看全部</text>
+      </view>
+
+      <block wx:if="{{home.featured}}">
+        <view class="mch-order" hover-class="mch-order--press" hover-stay-time="80" data-id="{{home.featured.albumId}}" bindtap="onHomeAlbumTap">
+          <view class="mch-order__top">
+            <view class="mch-order__avatar">
+              <image class="mch-mark__img" src="/assets/mch/car-blue.png" mode="aspectFit" />
             </view>
-            <view class="vrow__r">
-              <text class="vrow__tag tag--{{item.listTone}}">{{item.listStatus}}</text>
+            <view class="mch-order__main">
+              <text class="mch-order__plate">{{home.featured.plate}}</text>
+              <text class="mch-order__model">{{home.featured.modelLine}}</text>
+            </view>
+            <text class="mch-pill mch-pill--{{home.featured.pillTone}}">{{home.featured.pill}}</text>
+          </view>
+          <view class="mch-track"><view class="mch-track__bar" style="width: {{home.featured.progress}}%;" /></view>
+          <view class="mch-steps">
+            <view
+              wx:for="{{home.featured.steps}}"
+              wx:key="label"
+              class="mch-step {{item.state === 'done' ? 'is-done' : item.state === 'current' ? 'is-current' : ''}}"
+            >
+              <view wx:if="{{item.state === 'done'}}" class="mch-step__check" />
+              <text wx:else class="mch-step__dot" />
+              <text>{{item.label}}</text>
             </view>
           </view>
-        </block>
+        </view>
+      </block>
+      <view wx:elif="{{listFailed}}" class="mch-empty mch-empty--error">
+        <text>相册没加载出来，检查一下网络再试。</text>
+        <text class="mch-empty__retry" hover-class="mch-empty__retry--press" hover-stay-time="80" bindtap="onRetryAlbums">重试</text>
+      </view>
+      <view wx:else class="mch-empty">暂无服务相册。点上方按钮新建一本。</view>
 
-        <view wx:else class="repair-home__empty">暂无在修车辆</view>
-
-        <button class="btn btn--ghost btn--sm repair-home__create" bindtap="onCreateAlbum">＋ 接入新车（扫车牌）</button>
+      <view
+        wx:for="{{home.compact}}"
+        wx:key="albumId"
+        class="mch-compact"
+        hover-class="mch-compact--press"
+        hover-stay-time="80"
+        data-id="{{item.albumId}}"
+        bindtap="onHomeAlbumTap"
+      >
+        <view class="mch-compact__mark">
+          <image class="mch-mark__img mch-mark__img--sm" src="/assets/mch/car-blue.png" mode="aspectFit" />
+        </view>
+        <view class="mch-compact__main">
+          <text class="mch-compact__plate">{{item.plate}}</text>
+          <text class="mch-compact__sub">{{item.subLine}}</text>
+        </view>
+        <text class="mch-pill mch-pill--{{item.pillTone}}">{{item.pill}}</text>
       </view>
     </block>
-  </view>
-  <merchant-tab-bar wx:if="{{status === 'normal'}}" active="home" />
+</view>
+<merchant-tab-bar wx:if="{{status === 'normal'}}" active="home" />
 </view>
 <merchant-create-sheet show="{{createOpen}}" bind:close="onCloseCreate" />
 <privacy-authorize-popup id="privacyAuthorizePopup" />

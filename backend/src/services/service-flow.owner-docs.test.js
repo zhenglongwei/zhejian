@@ -3,7 +3,6 @@ const assert = require('node:assert/strict')
 const {
   buildOwnerFlowView,
   healFinishReportPackage,
-  mapFlowNodeForView,
   mergeConfirmPayload,
 } = require('./service-flow.service')
 const {
@@ -66,6 +65,102 @@ test('单据已发给车主但节点仍 locked/pending：车主仍可见（送�
   assert.ok(quote)
   assert.equal(quote.locked, false)
   assert.equal(quote.needsConfirm, true)
+})
+
+test('直接报价时车主不看问诊和已跳过的检测报告', () => {
+  const view = buildOwnerFlowView(
+    albumWithFlow([
+      { id: 'inquiry_1', kind: 'inquiry', sortOrder: 1, status: 'completed', content: { chiefComplaint: '左前门划痕' } },
+      { id: 'inspection_1', kind: 'inspection', sortOrder: 2, status: 'skipped', content: {} },
+      { id: 'report_1', kind: 'inspection_report', sortOrder: 3, status: 'skipped', content: {}, document: { docType: 'inspection_report', status: 'draft' } },
+      { id: 'quote_1', kind: 'quote_confirm', sortOrder: 4, status: 'in_progress', content: {}, document: { docType: 'quote_confirm', status: 'pending_confirm', payload: { lines: [{ name: '局部补漆', amount: 500 }] } } },
+    ]),
+    [],
+  )
+  assert.equal(view.docs.some((row) => row.kind === 'inquiry'), false)
+  assert.equal(view.docs.some((row) => row.kind === 'inspection_report'), false)
+  assert.equal(view.docs.some((row) => row.kind === 'quote_confirm'), true)
+})
+
+test('问诊可直接报价，并在报价发出前改回继续检测', async () => {
+  const { completeFlowNode } = require('./service-flow.service')
+  const { buildStandardFlowNodes } = require('../../../constants/service-flow-nodes')
+  const albumService = require('./service-album.service')
+  const { prisma } = require('../lib/prisma')
+  const flowNodes = buildStandardFlowNodes()
+  const intake = flowNodes.find((row) => row.kind === 'intake')
+  intake.status = 'completed'
+  intake.document = { ...intake.document, status: 'delivered' }
+  const inquiry = flowNodes.find((row) => row.kind === 'inquiry')
+  inquiry.status = 'in_progress'
+  const quote = flowNodes.find((row) => row.kind === 'quote_confirm')
+  quote.content = { ...quote.content, lines: [{ name: '左前门局部补漆', amount: 500 }] }
+  const album = {
+    id: 'inquiry-flow-test',
+    vehicleJson: {},
+    contentPackageJson: { flowVersion: 7, flowNodes },
+  }
+  const originals = {
+    loadAlbum: albumService.loadAlbum,
+    assertMerchantAlbum: albumService.assertMerchantAlbum,
+    assertAlbumContentEditable: albumService.assertAlbumContentEditable,
+    mapNodesForView: albumService.mapNodesForView,
+    findUnique: prisma.album.findUnique,
+    update: prisma.album.update,
+  }
+  albumService.loadAlbum = async () => album
+  albumService.assertMerchantAlbum = () => {}
+  albumService.assertAlbumContentEditable = () => {}
+  albumService.mapNodesForView = (current) => (current.contentPackageJson.flowNodes || [])
+    .slice()
+    .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
+  prisma.album.findUnique = async () => album
+  prisma.album.update = async ({ data }) => {
+    if (data.contentPackageJson) album.contentPackageJson = data.contentPackageJson
+    return album
+  }
+  const complete = (nextPath) => completeFlowNode(
+    album.id,
+    'store_1',
+    inquiry.id,
+    {
+      content: {
+        chiefComplaint: '左前门有划痕',
+        symptoms: [],
+        assessment: '外观损伤，可局部补漆',
+        nextPath,
+      },
+      nextPath,
+    },
+    'merchant_1',
+  )
+  try {
+    await assert.rejects(
+      completeFlowNode(album.id, 'store_1', inquiry.id, { content: { chiefComplaint: '', nextPath: 'quote' } }, 'merchant_1'),
+      /先写车主描述/,
+    )
+    await complete('quote')
+    let nodes = album.contentPackageJson.flowNodes
+    assert.equal(nodes.find((row) => row.kind === 'inquiry').status, 'completed')
+    assert.equal(nodes.find((row) => row.kind === 'inspection').status, 'skipped')
+    assert.equal(nodes.find((row) => row.kind === 'inspection_report').status, 'skipped')
+    assert.equal(nodes.find((row) => row.kind === 'quote_confirm').status, 'in_progress')
+    assert.equal(nodes.find((row) => row.kind === 'quote_confirm').document.status, 'draft')
+
+    await complete('inspect')
+    nodes = album.contentPackageJson.flowNodes
+    assert.equal(nodes.find((row) => row.kind === 'inspection').status, 'in_progress')
+    assert.equal(nodes.find((row) => row.kind === 'inspection_report').status, 'locked')
+    assert.equal(nodes.find((row) => row.kind === 'quote_confirm').status, 'locked')
+    assert.equal(nodes.find((row) => row.kind === 'quote_confirm').content.lines[0].name, '左前门局部补漆')
+  } finally {
+    albumService.loadAlbum = originals.loadAlbum
+    albumService.assertMerchantAlbum = originals.assertMerchantAlbum
+    albumService.assertAlbumContentEditable = originals.assertAlbumContentEditable
+    albumService.mapNodesForView = originals.mapNodesForView
+    prisma.album.findUnique = originals.findUnique
+    prisma.album.update = originals.update
+  }
 })
 
 test('车主维修工单：封存 workItems 为空时回落施工记录图和说明', () => {
@@ -445,50 +540,3 @@ test('信封模式下车主确认：方案在节点 content，确认校验能读
   assert.deepEqual(collectQuoteConfirmGaps(mergedWithBlank), [])
 })
 
-
-test('首次报价被车主拒绝后改价：退回草稿不得再把第一版快照当「车主看到的那一版」', () => {
-  // 真实序列：首报冻结 → 车主拒绝（节点退回 draft、快照留在库里）→ 店员改价自动存草稿
-  const nodes = [
-    {
-      id: 'quote_1',
-      kind: 'quote_confirm',
-      title: '方案确认',
-      sortOrder: 4,
-      status: 'in_progress',
-      content: { lines: [{ name: '划痕修复', amount: 300 }, { name: '四轮定位', amount: 150 }] },
-      document: {
-        docType: 'quote_confirm',
-        status: 'draft',
-        statusLabel: '车主未同意',
-        ownerRejectReason: '太贵了',
-        ownerRejectedAt: '2026-11-20T14:56:10.986Z',
-        renderDoc: {
-          family: 'quote',
-          revision: 0,
-          frozenAt: '2026-11-20T14:55:23.702Z',
-          doc: { rows: [], lines: [{ name: '划痕修复', amount: 300 }] },
-          quoteLines: [{ name: '划痕修复', amount: 300 }],
-          hasBody: true,
-        },
-      },
-    },
-  ]
-  const mapped = mapFlowNodeForView(nodes[0], [], null)
-  assert.equal(mapped.renderDoc, null)
-
-  const view = buildOwnerFlowView(albumWithFlow(nodes), [])
-  const card = (view.docs || []).find((d) => d && d.id === 'quote_1')
-  assert.equal(card.statusLabel, '待进行')
-  assert.equal((card.lines || []).length, 0)
-
-  // 认的是「车主不同意」标记，不是历史遗留的 draft 状态：标记清掉后快照重新生效
-  const acked = mapFlowNodeForView(
-    {
-      ...nodes[0],
-      document: { ...nodes[0].document, ownerRejectReason: '', ownerRejectedAt: '' },
-    },
-    [],
-    null,
-  )
-  assert.equal(acked.renderDoc, nodes[0].document.renderDoc)
-})

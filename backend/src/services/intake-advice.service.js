@@ -361,12 +361,14 @@ async function queueIntakeAdviceIfNeeded(album, merchantId, options = {}) {
   if (!capability || !capability.entitled || !capability.llmEnabled) {
     return { queued: false, skipped: true }
   }
-  const intake = readFlowNodes(album).find(
+  const nodes = readFlowNodes(album)
+  const intake = nodes.find(
     (item) => item && (item.kind === 'intake' || item.kind === 'intake_inspection'),
   )
   if (!intake) return { queued: false }
   const complaint = intakeComplaintText(intake)
-  if (!complaint) {
+  const hasInquiry = nodes.some((item) => item && item.kind === 'inquiry')
+  if (!complaint && !hasInquiry) {
     const err = new Error('先写车主诉求')
     err.status = 400
     throw err

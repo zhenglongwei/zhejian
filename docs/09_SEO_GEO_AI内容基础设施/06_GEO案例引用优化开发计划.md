@@ -334,7 +334,7 @@
 | [`06_案例文章与GEO字段映射.md`](../11_数据结构与状态机/06_案例文章与GEO字段映射.md) | 阶段 A15 更新真源 |
 | [`10_案例信任元数据开发计划.md`](./10_案例信任元数据开发计划.md) | trustMeta 专项 |
 | [`11_GEO高阶聚合开发计划.md`](./11_GEO高阶聚合开发计划.md) | 高阶聚合专项 |
-| [`.cursor/rules/zhejian-development.mdc`](../../.cursor/rules/zhejian-development.mdc) | 开发前读设计规范与 PRD |
+| [`docs/README.md`](../README.md) | 开发前从文档索引读设计规范与 PRD |
 
 ---
 
