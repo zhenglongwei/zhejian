@@ -2,17 +2,17 @@
  * 节点详情页的展示。只排已有记录，不编分数、工序和试车结论。
  */
 const { FINDING_RESULT } = require('../constants/service-flow-nodes')
-const { buildMerchantAlbumOverview, addonQuoteHasProcess } = require('./merchant-album-overview')
+const { buildMerchantAlbumOverview } = require('./merchant-album-overview')
 const { quoteFace } = require('./service-flow-quote-draft')
 const { mediaKey } = require('./service-flow-docs')
 
 const STAGES = [
-  { key: 'intake', title: '接车建档', short: '接车' },
-  { key: 'inquiry', title: '问诊', short: '问诊' },
-  { key: 'inspect', title: '全面检测', short: '检测' },
-  { key: 'quote', title: '首次报价', short: '报价' },
-  { key: 'work', title: '维修施工', short: '施工' },
-  { key: 'finish', title: '完工交车', short: '交车' },
+  { key: 'intake', title: '接车建档' },
+  { key: 'inquiry', title: '问诊' },
+  { key: 'inspect', title: '全面检测' },
+  { key: 'quote', title: '首次报价' },
+  { key: 'work', title: '维修施工' },
+  { key: 'finish', title: '完工交车' },
 ]
 
 function stageKeyOf(bucketKey) {
@@ -432,25 +432,6 @@ function pickStageRow(rows, selectedKey) {
   return matches[0] || rows[0] || null
 }
 
-function rowOnQuickNav(row, grouped, selected) {
-  if (!row) return false
-  if (stageKeyOf(row.key) !== 'quote' || row.key === 'quote:0') return true
-  if (row.key === selected) return true
-  return (grouped[row.key] || []).some((node) => addonQuoteHasProcess(node))
-}
-
-function tabShort(row, extraQuoteCount, extraSeen) {
-  const family = stageKeyOf(row.key)
-  if (family === 'intake') return '接车'
-  if (family === 'inquiry') return '问诊'
-  if (family === 'inspect') return '检测'
-  if (family === 'finish') return '交车'
-  if (family === 'work') return row.key === 'work:0' ? '施工' : '补充施工'
-  if (family === 'quote' && row.key === 'quote:0') return '报价'
-  if (family === 'quote') return extraQuoteCount > 1 ? `补充报价${extraSeen}` : '补充报价'
-  return row.title || ''
-}
-
 function buildMerchantStageBoard(album = {}, flowNodes = [], selectedKey = 'intake') {
   const overview = buildMerchantAlbumOverview(album, flowNodes || [])
   const rows = overview.rows || []
@@ -491,10 +472,6 @@ function buildMerchantStageBoard(album = {}, flowNodes = [], selectedKey = 'inta
   const spec = [overview.vehicleName, year ? `${year}` : '', mileageLabel]
     .filter(Boolean)
     .join(' · ')
-  const navRows = rows.filter((row) => rowOnQuickNav(row, grouped, selected))
-  const navSelectedIndex = Math.max(0, navRows.findIndex((row) => row.key === selected))
-  const extraQuoteCount = navRows.filter((row) => stageKeyOf(row.key) === 'quote' && row.key !== 'quote:0').length
-  let extraSeen = 0
   const face = quoteFace({ templateId: album.templateId, serviceName: album.serviceName })
   const addonQuote = family === 'quote' && selected !== 'quote:0'
   const title = addonQuote
@@ -522,17 +499,10 @@ function buildMerchantStageBoard(album = {}, flowNodes = [], selectedKey = 'inta
       pill: overview.pill && overview.pill.text ? overview.pill.text : '进行中',
       pillTone: (overview.pill && overview.pill.tone) || 'blue',
     },
-    tabs: navRows.map((row, index) => {
-      const isExtraQuote = stageKeyOf(row.key) === 'quote' && row.key !== 'quote:0'
-      if (isExtraQuote) extraSeen += 1
-      return {
-        key: row.key,
-        short: tabShort(row, extraQuoteCount, extraSeen),
-        index: index + 1,
-        mark: index < navSelectedIndex ? 'before' : index === navSelectedIndex ? 'on' : 'after',
-        state: row.state,
-      }
-    }),
+    // 已发生的步骤：点一条回到对应节点；未开始与跳过的检测不进记录
+    logRows: (overview.logRows || [])
+      .filter((row) => row.state === 'done' && row.key !== 'review')
+      .map((row) => ({ key: row.key, title: row.title, timeLabel: row.timeLabel || '' })),
     ...record,
   }
 }

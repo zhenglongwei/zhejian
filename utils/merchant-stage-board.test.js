@@ -101,8 +101,7 @@ test('接车只展示已有照片、诉求和识别结论', () => {
   assert.equal(board.intake.photos[2].url, 'https://img/tire.jpg')
   assert.ok(board.intake.cells.some((cell) => cell.label === '油量' && cell.value === '约 45%'))
   assert.equal(board.inspect, null)
-  assert.equal(board.tabs[0].mark, 'on')
-  assert.equal(board.tabs[1].mark, 'after')
+  assert.deepEqual(board.logRows, [])
 })
 
 test('检测还在填写时，标题按本步已标需处理的项来数', () => {
@@ -135,8 +134,7 @@ test('检测不编健康分，状态良好不进异常', () => {
   assert.equal(board.inspect.items.length, 2)
   assert.equal(board.inspect.items[0].tag, '需处理')
   assert.equal(board.inspect.items[1].tag, '建议观察')
-  assert.equal(board.tabs[0].mark, 'before')
-  assert.equal(board.tabs[1].mark, 'on')
+  assert.deepEqual(board.logRows, [])
   assert.equal(JSON.stringify(board.inspect).includes('82'), false)
 })
 
@@ -148,9 +146,7 @@ test('报价合计来自明细，交车不写评价', () => {
   const finish = buildMerchantStageBoard(album(), nodes(), 'finish')
   assert.equal(finish.finish.steps[2].title, '邀请公开案例')
   assert.equal(JSON.stringify(finish.finish).includes('评价'), false)
-  assert.equal(finish.tabs[4].mark, 'on')
-  assert.equal(finish.tabs[3].mark, 'before')
-  assert.equal(finish.tabs.map((tab) => tab.short).join(','), '接车,检测,报价,施工,交车')
+  assert.deepEqual(finish.logRows, [])
 })
 
 test('交车大步从节点 content 读出质保与交付人（不依赖空 payload）', () => {
@@ -182,8 +178,9 @@ test('交车大步从节点 content 读出质保与交付人（不依赖空 payl
   assert.equal(finish.finish.delivererName, '李师傅')
 })
 
-test('补充报价节点存在即占导航，未撤销前一直显示', () => {
+test('未发生的补充报价不进操作记录', () => {
   const list = nodes()
+  list[0] = { ...list[0], status: 'completed' }
   list.splice(5, 0, {
     id: 'addon-blank',
     kind: 'quote_confirm',
@@ -194,10 +191,9 @@ test('补充报价节点存在即占导航，未撤销前一直显示', () => {
     document: { status: 'draft' },
   })
   const finish = buildMerchantStageBoard(album(), list, 'finish')
-  assert.equal(finish.tabs.map((tab) => tab.short).join(','), '接车,检测,报价,施工,补充报价,交车')
+  assert.equal(finish.logRows.map((row) => row.title).join(','), '接车建档')
   const editing = buildMerchantStageBoard(album(), list, 'quote:1')
-  assert.equal(editing.tabs.map((tab) => tab.short).join(','), '接车,检测,报价,施工,补充报价,交车')
-  assert.equal(editing.tabs.find((tab) => tab.short === '补充报价').mark, 'on')
+  assert.equal(editing.logRows.some((row) => row.title === '补充报价'), false)
 })
 
 test('补充报价单独占一格，施工图留在原来的施工', () => {
@@ -230,7 +226,6 @@ test('补充报价单独占一格，施工图留在原来的施工', () => {
   )
   const quote = buildMerchantStageBoard(album(), list, 'quote:1')
   assert.equal(quote.title, '补充报价')
-  assert.equal(quote.tabs.map((tab) => tab.short).join(','), '接车,检测,报价,施工,补充报价,补充施工,交车')
   assert.equal(quote.quote.lines[0].name, '下摆臂胶套')
   assert.equal(quote.quote.discoveryNote, '胶套开裂')
   const firstWork = buildMerchantStageBoard(album(), list, 'work:0')
@@ -280,7 +275,8 @@ test('问诊记录与跳过检测在看板中如实展示', () => {
   const inquiry = buildMerchantStageBoard(album(), list, 'inquiry')
   assert.equal(inquiry.inquiry.complaint, '左前门有划痕')
   assert.equal(inquiry.inquiry.pathLabel, '直接报价')
-  assert.equal(inquiry.tabs.map((tab) => tab.short).join(','), '接车,问诊,检测,报价')
+  assert.equal(inquiry.logRows.map((row) => row.title).join(','), '接车建档,问诊')
+  assert.equal(inquiry.logRows.some((row) => row.title === '全面检测'), false)
 
   const inspect = buildMerchantStageBoard(album(), list, 'inspect')
   assert.equal(inspect.inspect.skipped, true)

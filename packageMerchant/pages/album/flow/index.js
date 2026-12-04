@@ -538,6 +538,7 @@ Page({
     briefSending: false,
     workOpen: false,
     workTitle: '',
+    stageLogOpen: false,
     stageKey: '',
     stageBoard: null,
     stageEditor: false,
@@ -2363,7 +2364,13 @@ Page({
   },
 
   onCloseWork() {
-    this.setData({ workOpen: false, stageKey: '', stageBoard: null, stageEditor: false })
+    this.setData({ workOpen: false, stageLogOpen: false, stageKey: '', stageBoard: null, stageEditor: false })
+  },
+
+  /** 操作记录收在车辆标题区，点标题展开，再点收起 */
+  onToggleStageLog() {
+    if (!this.data.stageBoard) return
+    this.setData({ stageLogOpen: !this.data.stageLogOpen })
   },
 
   /** 补充报价确认后该去的施工节点：有挂在它下面的补充施工就回补充施工，否则回原施工 */
@@ -2533,6 +2540,7 @@ Page({
       Boolean(this.data.activeNode && editorNode) && this.data.activeNode.id !== editorNode.id
     this.setData({
       workOpen: true,
+      stageLogOpen: false,
       doneView: null,
       adviceOpen: openAdvice ? true : stageNodeChanged ? false : this.data.adviceOpen,
       stageEditor:
@@ -3630,7 +3638,11 @@ Page({
 
   onPickStage(e) {
     const key = String((e.currentTarget.dataset && e.currentTarget.dataset.key) || '')
-    if (!key || key === this.data.stageKey) return
+    if (!key) return
+    if (key === this.data.stageKey) {
+      this.setData({ stageLogOpen: false })
+      return
+    }
     this.openStage(key)
   },
 

@@ -234,6 +234,11 @@ function bucketNodes(nodes) {
   return buckets
 }
 
+function bucketSkipped(bucket) {
+  const nodes = (bucket && bucket.nodes) || []
+  return nodes.length > 0 && nodes.every((node) => String((node && node.status) || '') === 'skipped')
+}
+
 function bucketDone(bucket) {
   if (!bucket) return false
   const nodes = bucket.nodes || []
@@ -453,7 +458,8 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
     .sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0))
   const buckets = bucketNodes(nodes)
   const full = presentBuckets(buckets, nodes)
-  const timeline = presentBuckets(buckets.filter(bucketOnTimeline), nodes)
+  const timelineBuckets = buckets.filter(bucketOnTimeline)
+  const timeline = presentBuckets(timelineBuckets, nodes)
   const rows = full.rows
   const current = timeline.current
   const finished = timeline.finished
@@ -467,9 +473,17 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
     .filter(Boolean)
     .join(' · ')
   const records = nodes.reduce((sum, node) => sum + (Number(node.photoCount) || 0), 0)
-  const timelineRows = ownerConfirmedDelivery(nodes)
-    ? timeline.rows.concat([reviewRow(album, timeline.rows.length + 1)])
-    : timeline.rows
+  // 只记录真实发生过的步骤（含当前一步），跳过的检测与未开始的步骤不占位
+  const skippedKeys = {}
+  timelineBuckets.forEach((bucket) => {
+    if (bucketSkipped(bucket)) skippedKeys[bucket.key] = true
+  })
+  const actedRows = timeline.rows
+    .filter((row) => row.state !== 'todo' && !skippedKeys[row.key])
+    .map((row, index) => ({ ...row, index: index + 1 }))
+  const logRows = ownerConfirmedDelivery(nodes)
+    ? actedRows.concat([reviewRow(album, actedRows.length + 1)])
+    : actedRows
   const modelName = String(vehicle.modelName || '').trim()
   const brandSeriesYear = [vehicle.brand, vehicle.series, year ? `${year}款` : '']
     .map((part) => String(part || '').trim())
@@ -534,7 +548,7 @@ function buildMerchantAlbumOverview(album = {}, flowNodes = [], now = new Date()
     records,
     docs: docs.filter((item) => item.label !== '待生成' && item.label !== '填写中'),
     rows,
-    timelineRows,
+    logRows,
     action: actionLabel(current, finished),
     actionId: (current && (current.nodes.find((node) => !isFlowNodeDone(node)) || current.nodes[0] || {}).id) || '',
   }

@@ -64,7 +64,7 @@ test('施工中的详情用真实车牌和五张单据', () => {
   assert.equal(view.rows[3].shots.length, 1)
   assert.equal(view.rows[4].state, 'todo')
   assert.equal(view.action, '补充施工记录')
-  assert.equal(view.timelineRows.map((row) => row.title).join(','), '接车建档,全面检测,首次报价,维修施工,完工交车')
+  assert.equal(view.logRows.map((row) => row.title).join(','), '接车建档,全面检测,首次报价,维修施工')
 })
 
 test('补充报价节点存在即出现在全过程留证，只有撤销才移除', () => {
@@ -104,12 +104,12 @@ test('补充报价节点存在即出现在全过程留证，只有撤销才移�
     ...base.slice(5),
   ])
   assert.equal(
-    blank.timelineRows.map((row) => row.title).join(','),
-    '接车建档,全面检测,首次报价,维修施工,补充报价,完工交车',
+    blank.logRows.map((row) => row.title).join(','),
+    '接车建档,全面检测,首次报价,维修施工',
   )
-  assert.equal(blank.timelineRows[3].mark, '进行中')
-  assert.equal(blank.timelineRows[4].title, '补充报价')
-  assert.equal(blank.timelineRows[4].index, 5)
+  assert.equal(blank.logRows[3].mark, '进行中')
+  assert.equal(blank.logRows[3].index, 4)
+  assert.equal(blank.logRows.some((row) => row.title === '补充报价'), false)
   assert.equal(blank.action, '补充施工记录')
   const named = buildMerchantAlbumOverview(album, [
     ...base.slice(0, 5),
@@ -124,7 +124,7 @@ test('补充报价节点存在即出现在全过程留证，只有撤销才移�
     }),
     ...base.slice(5),
   ])
-  assert.equal(named.timelineRows.map((row) => row.title).join(','), '接车建档,全面检测,首次报价,维修施工,补充报价,完工交车')
+  assert.equal(named.logRows.map((row) => row.title).join(','), '接车建档,全面检测,首次报价,维修施工')
 })
 
 test('补充报价节点存在即出现，未撤销前挡住交车', () => {
@@ -161,10 +161,10 @@ test('补充报价节点存在即出现，未撤销前挡住交车', () => {
       node({ id: 'repair', kind: 'repair_report', sortOrder: 7, status: 'locked' }),
     ],
   )
-  assert.equal(view.timelineRows.find((row) => row.state === 'current').title, '补充报价')
-  assert.equal(view.timelineRows.find((row) => row.title === '维修施工').mark, '已完成')
+  assert.equal(view.logRows.find((row) => row.state === 'current').title, '补充报价')
+  assert.equal(view.logRows.find((row) => row.title === '维修施工').mark, '已完成')
   assert.equal(view.pill.text, '进行中')
-  assert.equal(view.timelineRows.some((row) => row.title === '补充报价'), true)
+  assert.equal(view.logRows.some((row) => row.title === '补充报价'), true)
 })
 
 test('单据简要层用真实项目，未确认不盖存证章', () => {
@@ -293,8 +293,8 @@ test('时间线只摘这一步自己的分析，交车不借用施工的补拍�
       node({ id: 'repair', kind: 'repair_report', sortOrder: 6, status: 'in_progress', document: { status: 'draft' } }),
     ],
   )
-  const work = view.timelineRows.find((row) => row.title === '维修施工')
-  const finish = view.timelineRows.find((row) => row.title === '完工交车')
+  const work = view.logRows.find((row) => row.title === '维修施工')
+  const finish = view.logRows.find((row) => row.title === '完工交车')
   assert.equal(work.state, 'done')
   assert.equal(work.advice, '')
   assert.equal(finish.advice, '')
@@ -340,9 +340,9 @@ test('已经写上或只是告知的意见不进时间线', () => {
       node({ kind: 'repair_report', sortOrder: 6, status: 'in_progress', document: { status: 'draft' } }),
     ],
   )
-  const intake = view.timelineRows.find((row) => row.title === '接车建档')
-  const work = view.timelineRows.find((row) => row.title === '维修施工')
-  const finish = view.timelineRows.find((row) => row.title === '完工交车')
+  const intake = view.logRows.find((row) => row.title === '接车建档')
+  const work = view.logRows.find((row) => row.title === '维修施工')
+  const finish = view.logRows.find((row) => row.title === '完工交车')
   assert.equal(intake.advice, '')
   assert.equal(work.advice, '')
   assert.equal(finish.advice, '')
@@ -425,10 +425,10 @@ test('车主确认交车后时间线末补一条客户评价，未评价时给�
     node({ id: 'repair', kind: 'repair_report', sortOrder: 2, document: { status: 'confirmed' } }),
   ]
   const pending = buildMerchantAlbumOverview({ vehicle: { plate: '粤B7K52M' } }, nodes)
-  const pendingRow = pending.timelineRows[pending.timelineRows.length - 1]
+  const pendingRow = pending.logRows[pending.logRows.length - 1]
   assert.equal(pendingRow.key, 'review')
   assert.equal(pendingRow.title, '客户评价')
-  assert.equal(pendingRow.index, pending.timelineRows.length)
+  assert.equal(pendingRow.index, pending.logRows.length)
   assert.equal(pendingRow.state, 'current')
   assert.equal(pendingRow.invite, true)
   assert.equal(pendingRow.mark, '待评价')
@@ -440,7 +440,7 @@ test('车主确认交车后时间线末补一条客户评价，未评价时给�
     },
     nodes,
   )
-  const reviewedRow = reviewed.timelineRows[reviewed.timelineRows.length - 1]
+  const reviewedRow = reviewed.logRows[reviewed.logRows.length - 1]
   assert.equal(reviewedRow.state, 'done')
   assert.equal(reviewedRow.mark, '已评价')
   assert.equal(reviewedRow.invite, false)
@@ -453,7 +453,7 @@ test('车主确认交车后时间线末补一条客户评价，未评价时给�
       row.kind === 'repair_report' ? { ...row, document: { status: 'pending_confirm' } } : row,
     ),
   )
-  assert.equal(notDelivered.timelineRows.some((row) => row.key === 'review'), false)
+  assert.equal(notDelivered.logRows.some((row) => row.key === 'review'), false)
 })
 
 test('时间线已完成行带真实完结时刻，缺时间的留空回落状态词', () => {
@@ -463,14 +463,14 @@ test('时间线已完成行带真实完结时刻，缺时间的留空回落状�
     node({ id: 'repair', kind: 'repair_report', sortOrder: 2, document: { status: 'confirmed' } }),
   ]
   const done = buildMerchantAlbumOverview({ vehicle: { plate: '粤B7K52M' } }, nodes)
-  assert.equal(done.timelineRows[0].timeLabel, '11-18 14:05')
-  assert.equal(done.timelineRows[1].timeLabel, '11-19 09:30')
+  assert.equal(done.logRows[0].timeLabel, '11-18 14:05')
+  assert.equal(done.logRows[1].timeLabel, '11-19 09:30')
 
   const inProgress = buildMerchantAlbumOverview({ vehicle: { plate: '粤B7K52M' } }, [
     nodes[0],
     node({ id: 'repair', kind: 'repair_report', sortOrder: 1, status: 'pending', document: { status: 'pending_confirm' } }),
   ])
-  const current = inProgress.timelineRows.find((row) => row.state === 'current')
+  const current = inProgress.logRows.find((row) => row.state === 'current')
   assert.equal(current.timeLabel, '')
 
   const reviewed = buildMerchantAlbumOverview(
@@ -486,7 +486,7 @@ test('时间线已完成行带真实完结时刻，缺时间的留空回落状�
     },
     nodes,
   )
-  const review = reviewed.timelineRows[reviewed.timelineRows.length - 1]
+  const review = reviewed.logRows[reviewed.logRows.length - 1]
   assert.equal(review.key, 'review')
   assert.equal(review.timeLabel, '11-20 16:02')
 })

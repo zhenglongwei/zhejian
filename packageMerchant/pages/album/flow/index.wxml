@@ -176,22 +176,22 @@
 
         <view class="ov-sec">
           <view class="ov-sec__row">
-            <text class="ov-sec__title">服务时间线</text>
+            <text class="ov-sec__title">操作记录</text>
             <view class="ov-sec__count">
               <image src="/assets/mch/tab-albums.png" mode="aspectFit" />
-              <text>{{overview.records}} 份记录</text>
+              <text>{{overview.records}} 张照片</text>
             </view>
           </view>
         </view>
 
         <view class="ov-line">
-          <view wx:for="{{overview.timelineRows}}" wx:key="key" class="ov-row ov-row--{{item.state}}">
+          <view wx:for="{{overview.logRows}}" wx:key="key" class="ov-row ov-row--{{item.state}}">
             <view class="ov-row__rail">
               <view class="ov-row__dot">
                 <image wx:if="{{item.state === 'done'}}" src="/assets/mch/check-green.png" mode="aspectFit" />
                 <text wx:else>{{item.index}}</text>
               </view>
-              <view wx:if="{{index < overview.timelineRows.length - 1}}" class="ov-row__bar" />
+              <view wx:if="{{index < overview.logRows.length - 1}}" class="ov-row__bar" />
             </view>
             <view
               class="ov-row__main"
@@ -296,31 +296,28 @@
           </view>
         </view>
       </view>
-      <scroll-view wx:if="{{stageBoard}}" scroll-x class="st-tabs" show-scrollbar="{{false}}">
-        <view class="st-tabs__row">
-        <view
-          wx:for="{{stageBoard.tabs}}"
-          wx:key="key"
-          class="st-tab st-tab--{{item.mark}}"
-          data-key="{{item.key}}"
-          bindtap="onPickStage"
-        >
-          <view class="st-tab__dot">
-            <image wx:if="{{item.mark === 'before'}}" src="/assets/mch/check-white.png" mode="aspectFit" />
-            <text wx:else>{{item.index}}</text>
-          </view>
-          <text class="st-tab__name">{{item.short}}</text>
-        </view>
-        </view>
-      </scroll-view>
       <scroll-view scroll-y="{{!complaintFocus}}" class="ov-work__body ov-work__body--bar" show-scrollbar="{{false}}">
-          <view wx:if="{{stageBoard}}" class="st-vehicle">
+          <view wx:if="{{stageBoard}}" class="st-vehicle" bindtap="onToggleStageLog">
             <view class="st-vehicle__icon"><image src="/assets/mch/car-blue.png" mode="aspectFit" /></view>
             <view class="st-vehicle__text">
               <text class="st-vehicle__plate">{{stageBoard.vehicle.plate}}</text>
               <text class="st-vehicle__line">{{stageBoard.vehicle.line}}</text>
             </view>
             <text class="st-pill st-pill--{{stageBoard.vehicle.pillTone}}">{{stageBoard.vehicle.pill}}</text>
+            <image class="st-log__chev {{stageLogOpen ? 'is-open' : ''}}" src="/assets/mch/chevron-down-blue.png" mode="aspectFit" />
+          </view>
+          <view wx:if="{{stageBoard && stageLogOpen}}" class="st-log">
+            <text wx:if="{{!stageBoard.logRows.length}}" class="st-log__empty">还没有操作记录</text>
+            <view
+              wx:for="{{stageBoard.logRows}}"
+              wx:key="key"
+              class="st-log__row"
+              data-key="{{item.key}}"
+              bindtap="onPickStage"
+            >
+              <text class="st-log__name">{{item.title}}</text>
+              <text class="st-log__time">{{item.timeLabel || '已完成'}}</text>
+            </view>
           </view>
 
           <block wx:if="{{stageBoard.intake}}">
