@@ -164,18 +164,19 @@ function ownerRequest(path, options) {
 
 function getOwnerQuote(token, quoteId) {
   const suffix = quoteId ? '/' + encodeURIComponent(quoteId) : '';
-  return ownerRequest('/quotes' + suffix + '?token=' + encodeURIComponent(token));
+  return ownerRequest('/quotes' + suffix, { header: { 'x-owner-token': token } });
 }
 
 function decideOwnerQuote(token, quoteId, payload) {
   return ownerRequest('/quotes/' + encodeURIComponent(quoteId) + '/decision', {
     method: 'POST',
-    data: Object.assign({ token }, payload || {})
+    header: { 'x-owner-token': token },
+    data: payload || {}
   });
 }
 
 function getOwnerReport(token) {
-  return ownerRequest('/report?token=' + encodeURIComponent(token));
+  return ownerRequest('/report', { header: { 'x-owner-token': token } });
 }
 
 function signOwnerReport(token, signatureFilePath, confirmed) {
@@ -185,8 +186,8 @@ function signOwnerReport(token, signatureFilePath, confirmed) {
       url: app.globalData.apiBase + '/owner/report/sign',
       filePath: signatureFilePath,
       name: 'signature',
-      header: {},
-      formData: { token, confirmed: String(confirmed), name: '车主' },
+      header: { 'x-owner-token': token },
+      formData: { confirmed: String(confirmed), name: '车主' },
       success(res) {
         let body = {};
         try { body = JSON.parse(res.data || '{}'); } catch (error) {
