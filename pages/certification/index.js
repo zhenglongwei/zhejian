@@ -10,9 +10,9 @@ Page({
     statusText: '未认证',
     statusDesc: '认证仅用于案例公开，不影响接车、报价、施工和结算。',
     fields: [
-      { key: 'licenseImage', kind: 'license', label: '营业执照', hint: '需清晰显示主体名称、法人和统一社会信用代码', previewUrl: '' },
-      { key: 'idFrontImage', kind: 'idFront', label: '身份证人像面', hint: '仅用于核对法人姓名', previewUrl: '' },
-      { key: 'idBackImage', kind: 'idBack', label: '身份证国徽面', hint: '请确保证件在有效期内', previewUrl: '' }
+      { key: 'licenseImage', kind: 'license', label: '营业执照', hint: '需清晰显示主体名称、法人和统一社会信用代码', previewUrl: '', localPath: '' },
+      { key: 'idFrontImage', kind: 'idFront', label: '身份证人像面', hint: '仅用于核对法人姓名', previewUrl: '', localPath: '' },
+      { key: 'idBackImage', kind: 'idBack', label: '身份证国徽面', hint: '请确保证件在有效期内', previewUrl: '', localPath: '' }
     ]
   },
 
@@ -20,8 +20,13 @@ Page({
     const perm = refreshPermissions(this);
     const hasAccess = perm.employeeManage;
     this.setData({ hasAccess });
-    if (hasAccess) this.load();
-    else this.setData({ loading: false });
+    if (!hasAccess) {
+      this.setData({ loading: false });
+      return;
+    }
+    // 选图/拍照返回会触发 onShow，此时本地预览刚写入，不能重新拉后端覆盖。
+    if (this._choosingImage) return;
+    this.load();
   },
 
   onBack() {
@@ -65,7 +70,8 @@ Page({
     };
     const status = certification.status || 'none';
     const fields = this.data.fields.map((field) => Object.assign({}, field, {
-      previewUrl: certification.images ? certification.images[field.kind] : ''
+      previewUrl: certification.images ? certification.images[field.kind] : '',
+      localPath: ''
     }));
     this.setData({
       certification,
@@ -75,9 +81,15 @@ Page({
     });
     const app = getApp();
     if (app.globalData.store && app.globalData.store.id) {
-      app.setStore(Object.assign({}, app.globalData.store, { certificationStatus: status }));
+      // 同步认证结果到全局门店，老板回到“我的-门店资料”即可看到营业执照号。
+      const certPatch = {
+        certificationStatus: status,
+        creditCode: certification.creditCode || '',
+        licenseName: certification.licenseName || ''
+      };
+      app.setStore(Object.assign({}, app.globalData.store, certPatch));
       app.globalData.stores = (app.globalData.stores || []).map((item) => item.store.id === app.globalData.store.id
-        ? Object.assign({}, item, { store: Object.assign({}, item.store, { certificationStatus: status }) })
+        ? Object.assign({}, item, { store: Object.assign({}, item.store, certPatch) })
         : item);
     }
   },
@@ -85,48 +97,48 @@ Page({
   chooseImage(event) {
     if (!ensurePermission(this, PERMISSIONS.EMPLOYEE_MANAGE)) return;
     const index = Number(event.currentTarget.dataset.index);
+    this._choosingImage = true;
     wx.chooseMedia({
       count: 1,
       mediaType: ['image'],
       sourceType: ['album', 'camera'],
       success: (res) => {
         const file = res.tempFiles && res.tempFiles[0];
-        if (file) this.upload(index, file.tempFilePath);
+        if (!file) return;
+        // 选图仅暂存本地并预览，等用户点击"保存并提交认证"时再统一上传并触发 OCR 校验。
+        this.setData({
+          [`fields[${index}].previewUrl`]: file.tempFilePath,
+          [`fields[${index}].localPath`]: file.tempFilePath
+        });
+      },
+      complete: () => {
+        // onShow 先于 complete 触发，延迟清标志确保本次 onShow 已被跳过。
+        setTimeout(() => { this._choosingImage = false; }, 200);
       }
     });
   },
 
-  async upload(index, filePath) {
-    const scope = this.sessionScope();
-    wx.showLoading({ title: '上传中', mask: true });
-    try {
-      const result = await api.uploadCertification(filePath, this.data.fields[index].kind);
-      if (!this.isCurrentScope(scope)) return;
-      this.setData({
-        [`fields[${index}].previewUrl`]: result.previewUrl
-      });
-      // 换证件后后端会立即收回 approved 状态，页面同步刷新公开资格。
-      await this.load();
-    } catch (error) {
-      if (this.isCurrentScope(scope)) wx.showModal({ title: '上传失败', content: error.message || '请重新选择清晰图片', showCancel: false });
-    } finally {
-      wx.hideLoading();
-    }
-  },
-
   async submit() {
     if (!ensurePermission(this, PERMISSIONS.EMPLOYEE_MANAGE) || this.data.submitting) return;
-    const payload = {};
     for (const field of this.data.fields) {
       if (!field.previewUrl) {
         wx.showToast({ title: `请先上传${field.label}`, icon: 'none' });
         return;
       }
-      payload[field.key] = field.kind;
     }
     const scope = this.sessionScope();
     this.setData({ submitting: true });
+    wx.showLoading({ title: '提交中', mask: true });
     try {
+      // 先把本地新选的证件上传；后端已有的无需重传。
+      for (const field of this.data.fields) {
+        if (field.localPath) {
+          await api.uploadCertification(field.localPath, field.kind);
+          if (!this.isCurrentScope(scope)) return;
+        }
+      }
+      const payload = {};
+      for (const field of this.data.fields) payload[field.key] = field.kind;
       const result = await api.submitCertification(payload);
       if (!this.isCurrentScope(scope)) return;
       this.applyCertification(result.certification);
@@ -135,10 +147,10 @@ Page({
       wx.showToast({ title: '认证已通过', icon: 'success' });
     } catch (error) {
       if (!this.isCurrentScope(scope)) return;
-      if (error.data && error.data.certificationStatus) this.load();
       wx.showModal({ title: '认证未通过', content: error.message || '请检查资料后重试', showCancel: false });
       await this.load();
     } finally {
+      wx.hideLoading();
       if (this.isCurrentScope(scope)) this.setData({ submitting: false });
     }
   }

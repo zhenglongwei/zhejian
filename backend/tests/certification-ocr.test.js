@@ -346,8 +346,8 @@ test('默认 SDK 路径可注入 client 验证请求与响应，不访问真实 
         body: { code: '200', data: JSON.stringify(licenseFields()) }
       };
     },
-    async recognizeAllTextWithOptions(request) {
-      assert.equal(request.type, 'IdCard');
+    async recognizeIdcardWithOptions(request) {
+      assert.ok(request.body instanceof Readable);
       return {
         statusCode: 200,
         body: { data: JSON.stringify({ name: LEGAL_PERSON, confidence: 0.9 }) }

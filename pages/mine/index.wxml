@@ -114,6 +114,14 @@
         <view class="list-item-name">{{store.phone || '未填写电话'}}</view>
         <view class="list-item-desc">联系电话</view>
       </view>
+      <view class="list-item" wx:if="{{store.licenseName}}">
+        <view class="list-item-name">{{store.licenseName}}</view>
+        <view class="list-item-desc">营业执照主体</view>
+      </view>
+      <view class="list-item" wx:if="{{store.creditCode}}">
+        <view class="list-item-name">{{store.creditCode}}</view>
+        <view class="list-item-desc">统一社会信用代码</view>
+      </view>
     </block>
 
     <view wx:else class="mine-store__form">

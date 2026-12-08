@@ -104,7 +104,10 @@ function storeView(employee) {
     address: employee.store.address,
     phone: employee.store.phone,
     contactName: employee.store.contactName || '',
-    certificationStatus: certification ? certification.status : 'none'
+    certificationStatus: certification ? certification.status : 'none',
+    // 认证通过后才有 creditCode（未通过时后端置空），老板可在门店资料查看自己的营业执照号。
+    creditCode: certification && certification.creditCode ? certification.creditCode : '',
+    licenseName: certification && certification.licenseName ? certification.licenseName : ''
   };
 }
 
