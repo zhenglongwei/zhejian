@@ -144,20 +144,17 @@ test('已通过门店重试处于 pending 时仍占用代码，他店先被拦�
   assert.equal(calls.id, 1, '当前店自身重试不应误判占用');
 });
 
-test('执照或身份证缺少置信度均失败关闭，不能按 1 放行', async () => {
-  const noLicenseConfidence = await createStore('执照无置信度');
-  await assert.rejects(() => certification.submitCertification(keys(noLicenseConfidence.storeId), noLicenseConfidence.auth,
-    dependencies(license({ confidence: null }), null)),
-  (error) => error.code === 'LICENSE_OCR_UNREADABLE');
-  let saved = await prisma.storeCertification.findUnique({ where: { storeId: noLicenseConfidence.storeId } });
-  assert.equal(saved.status, 'rejected');
-
-  const noIdConfidence = await createStore('身份证无置信度');
-  await assert.rejects(() => certification.submitCertification(keys(noIdConfidence.storeId), noIdConfidence.auth,
-    dependencies(license(), { idName: '张三', confidence: null })),
-  (error) => error.code === 'ID_CARD_OCR_UNREADABLE');
-  saved = await prisma.storeCertification.findUnique({ where: { storeId: noIdConfidence.storeId } });
-  assert.equal(saved.status, 'rejected');
+test('供应商不返回置信度时按字段齐全与法人一致放行，ocrConfidence 留空', async () => {
+  const noConfidence = await createStore('无置信度');
+  const result = await certification.submitCertification(
+    keys(noConfidence.storeId),
+    noConfidence.auth,
+    dependencies(license({ confidence: null }), { idName: '张三', confidence: null })
+  );
+  assert.equal(result.certification.status, 'approved');
+  const saved = await prisma.storeCertification.findUnique({ where: { storeId: noConfidence.storeId } });
+  assert.equal(saved.status, 'approved');
+  assert.equal(saved.ocrConfidence, null);
 });
 
 test('正常认证通过，当前店重试允许，响应脱敏且审计可追踪', async () => {

@@ -6,6 +6,18 @@ const { recordAudit } = require('./audit-service');
 const ocr = require('./certification-ocr-service');
 
 const MIN_CONFIDENCE = 0.8;
+
+// viapi 不返回逐字段置信度：缺置信度不等于识别失败，只有供应商给了值才做阈值校验。
+function providedConfidence(value) {
+  if (value == null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function combinedConfidence(...values) {
+  const numbers = values.filter((value) => typeof value === 'number');
+  return numbers.length ? Math.min(...numbers) : null;
+}
 const CERT_FIELDS = [
   { input: 'licenseImage', column: 'licenseKey', kind: 'license' },
   { input: 'idFrontImage', column: 'idFrontKey', kind: 'idFront' },
@@ -150,9 +162,9 @@ async function submitCertification(payload, auth, dependencies = {}) {
     const licenseBuffer = await (dependencies.readBuffer || readBuffer)(fields.licenseKey);
     const license = await recognizeLicense(licenseBuffer);
     const creditCode = ocr.normalizeCreditCode(license.creditCode);
-    const licenseConfidence = Number(license.confidence);
+    const licenseConfidence = providedConfidence(license.confidence);
     if (!creditCode || !license.legalPerson
-      || !Number.isFinite(licenseConfidence) || licenseConfidence < MIN_CONFIDENCE) {
+      || (licenseConfidence !== null && licenseConfidence < MIN_CONFIDENCE)) {
       throw new HttpError(422, '营业执照信息不清晰，请重新上传', 'LICENSE_OCR_UNREADABLE');
     }
     const occupied = await prisma.storeCertification.findUnique({ where: { creditCode } });
@@ -170,8 +182,9 @@ async function submitCertification(payload, auth, dependencies = {}) {
     const frontBuffer = await (dependencies.readBuffer || readBuffer)(fields.idFrontKey);
     const backBuffer = await (dependencies.readBuffer || readBuffer)(fields.idBackKey);
     const identity = await recognizeId(frontBuffer, backBuffer);
-    const identityConfidence = Number(identity.confidence);
-    if (!identity.idName || !Number.isFinite(identityConfidence) || identityConfidence < MIN_CONFIDENCE) {
+    const identityConfidence = providedConfidence(identity.confidence);
+    if (!identity.idName
+      || (identityConfidence !== null && identityConfidence < MIN_CONFIDENCE)) {
       throw new HttpError(422, '身份证信息不清晰，请重新上传', 'ID_CARD_OCR_UNREADABLE');
     }
     if (ocr.normalizePersonName(identity.idName) !== ocr.normalizePersonName(license.legalPerson)) {
@@ -180,7 +193,7 @@ async function submitCertification(payload, auth, dependencies = {}) {
         legalPerson: license.legalPerson,
         creditCode,
         idName: identity.idName,
-        confidence: Math.min(licenseConfidence, identityConfidence)
+        confidence: combinedConfidence(licenseConfidence, identityConfidence)
       });
       throw conflict('营业执照法人与身份证姓名不一致', 'LEGAL_PERSON_MISMATCH');
     }
@@ -194,7 +207,7 @@ async function submitCertification(payload, auth, dependencies = {}) {
         legalPerson: license.legalPerson,
         creditCode,
         idName: identity.idName,
-        ocrConfidence: Math.min(licenseConfidence, identityConfidence),
+        ocrConfidence: combinedConfidence(licenseConfidence, identityConfidence),
         rejectReason: null,
         reviewedAt: new Date()
       }
