@@ -504,11 +504,13 @@ async function defaultRecognizeLicense(buffer, options = {}) {
 }
 
 async function defaultRecognizeIdFront(buffer, options = {}) {
+  // 身份证必须使用专用 RecognizeIdcard 接口，直接返回结构化姓名；
+  // 通用 RecognizeAllText 只返回零散文本块，姓名靠文本匹配既慢又容易识别错误。
   return requestOcr(
-    Ocr.RecognizeAllTextRequest,
-    'recognizeAllText',
+    Ocr.RecognizeIdcardRequest,
+    'recognizeIdcard',
     buffer,
-    { ...options, type: 'IdCard' }
+    options
   );
 }
 
