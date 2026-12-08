@@ -132,13 +132,12 @@ Page({
     this.setData({ submitting: true });
     wx.showLoading({ title: '提交中', mask: true });
     try {
-      // 先把本地新选的证件上传；后端已有的无需重传。
-      for (const field of this.data.fields) {
-        if (field.localPath) {
-          await api.uploadCertification(field.localPath, field.kind);
-          if (!this.isCurrentScope(scope)) return;
-        }
-      }
+      // 先把本地新选的证件并行上传；后端已有的无需重传。
+      const pendingUploads = this.data.fields.filter((field) => field.localPath);
+      await Promise.all(pendingUploads.map(
+        (field) => api.uploadCertification(field.localPath, field.kind)
+      ));
+      if (!this.isCurrentScope(scope)) return;
       const payload = {};
       for (const field of this.data.fields) payload[field.key] = field.kind;
       const result = await api.submitCertification(payload);
