@@ -3,12 +3,10 @@ const os = require('os');
 const path = require('path');
 const Credential = require('@alicloud/credentials').default;
 const { Config } = require('@alicloud/openapi-client');
-const OcrClient = require('@alicloud/ocr-api20210707').default;
 const ViapiOcrClient = require('@alicloud/ocr20191230').default;
 const config = require('../config');
 
 let credential;
-let ocrClient;
 let viapiOcrClient;
 
 function fileExists(filePath) {
@@ -75,23 +73,8 @@ function getCredential() {
   return credential;
 }
 
-function ocrApiEndpoint() {
-  return config.aliyun.ocrApiEndpoint || 'ocr-api.cn-hangzhou.aliyuncs.com';
-}
-
 function viapiOcrEndpoint() {
   return config.aliyun.viapiOcrEndpoint || `ocr.${config.aliyun.region || 'cn-shanghai'}.aliyuncs.com`;
-}
-
-function getOcrClient() {
-  if (!ocrClient) {
-    ocrClient = new OcrClient(new Config({
-      credential: getCredential(),
-      endpoint: ocrApiEndpoint(),
-      regionId: config.aliyun.ocrApiRegion || 'cn-hangzhou'
-    }));
-  }
-  return ocrClient;
 }
 
 function getViapiOcrClient() {
@@ -106,9 +89,7 @@ function getViapiOcrClient() {
 }
 
 module.exports = {
-  getOcrClient,
   getViapiOcrClient,
   hasOcrCredentialConfiguration,
-  ocrApiEndpoint,
   viapiOcrEndpoint
 };

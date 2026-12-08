@@ -37,8 +37,6 @@ const config = {
   corsOrigin: process.env.CORS_ORIGIN || '*',
   aliyun: {
     region: envStr('ALIYUN_REGION', 'cn-shanghai'),
-    ocrApiEndpoint: envStr('ALIYUN_OCR_API_ENDPOINT'),
-    ocrApiRegion: envStr('ALIYUN_OCR_API_REGION', 'cn-hangzhou'),
     viapiOcrEndpoint: envStr('ALIYUN_VIAPI_OCR_ENDPOINT'),
     ocrTimeoutMs: envNumber('ALIYUN_OCR_TIMEOUT_MS', 8000),
     accessKeyId: envStr('ALIBABA_CLOUD_ACCESS_KEY_ID') || envStr('ALIYUN_ACCESS_KEY_ID'),

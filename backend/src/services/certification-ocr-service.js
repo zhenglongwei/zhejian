@@ -1,9 +1,9 @@
 const { Readable } = require('node:stream');
 const { RuntimeOptions } = require('@darabonba/typescript');
-const Ocr = require('@alicloud/ocr-api20210707');
+const ViapiOcr = require('@alicloud/ocr20191230');
 const config = require('../config');
 const { HttpError } = require('../lib/http-error');
-const { getOcrClient } = require('../lib/aliyun-clients');
+const { getViapiOcrClient } = require('../lib/aliyun-clients');
 
 const UNREADABLE_CODE = 'CERTIFICATION_OCR_UNREADABLE';
 const UNREADABLE_MESSAGE = '未能识别证件信息，请重新上传清晰照片';
@@ -476,46 +476,48 @@ function runtimeOptions(options = {}) {
   return new RuntimeOptions({ connectTimeout: timeout, readTimeout: timeout });
 }
 
-async function requestOcr(RequestClass, method, buffer, options = {}) {
-  const client = options.client || getOcrClient();
-  const operation = `${method}WithOptions`;
-  if (typeof client[operation] !== 'function') {
+async function requestViapi(AdvanceRequestClass, advanceMethod, buffer, options = {}) {
+  const client = options.client || getViapiOcrClient();
+  if (typeof client[advanceMethod] !== 'function') {
     const error = new Error('OCR method unavailable');
     error.code = 'OCR_METHOD_MISSING';
     throw error;
   }
 
-  const request = new RequestClass();
-  request.body = Readable.from(buffer);
-  if (options.type) request.type = options.type;
+  const request = new AdvanceRequestClass();
+  request.imageURLObject = Readable.from(buffer);
+  if (options.side) request.side = options.side;
 
-  const response = await client[operation](request, runtimeOptions(options));
+  const response = await client[advanceMethod](request, runtimeOptions(options));
   assertSuccessfulResponse(response);
   return response;
 }
 
 async function defaultRecognizeLicense(buffer, options = {}) {
-  return requestOcr(
-    Ocr.RecognizeBusinessLicenseRequest,
-    'recognizeBusinessLicense',
+  return requestViapi(
+    ViapiOcr.RecognizeBusinessLicenseAdvanceRequest,
+    'recognizeBusinessLicenseAdvance',
     buffer,
     options
   );
 }
 
 async function defaultRecognizeIdFront(buffer, options = {}) {
-  // 身份证必须使用专用 RecognizeIdcard 接口，直接返回结构化姓名；
-  // 通用 RecognizeAllText 只返回零散文本块，姓名靠文本匹配既慢又容易识别错误。
-  return requestOcr(
-    Ocr.RecognizeIdcardRequest,
-    'recognizeIdcard',
+  return requestViapi(
+    ViapiOcr.RecognizeIdentityCardAdvanceRequest,
+    'recognizeIdentityCardAdvance',
     buffer,
-    options
+    { ...options, side: 'face' }
   );
 }
 
 async function defaultRecognizeIdBack(buffer, options = {}) {
-  return defaultRecognizeIdFront(buffer, options);
+  return requestViapi(
+    ViapiOcr.RecognizeIdentityCardAdvanceRequest,
+    'recognizeIdentityCardAdvance',
+    buffer,
+    { ...options, side: 'back' }
+  );
 }
 
 async function recognizeBusinessLicense(buffer, options = {}) {

@@ -338,16 +338,17 @@ test('空图片在调用供应商前返回 400', async () => {
 test('默认 SDK 路径可注入 client 验证请求与响应，不访问真实 OCR', async () => {
   const uploaded = [];
   const client = {
-    async recognizeBusinessLicenseWithOptions(request) {
-      assert.ok(request.body instanceof Readable);
-      for await (const chunk of request.body) uploaded.push(chunk);
+    async recognizeBusinessLicenseAdvance(request) {
+      assert.ok(request.imageURLObject instanceof Readable);
+      for await (const chunk of request.imageURLObject) uploaded.push(chunk);
       return {
         statusCode: 200,
         body: { code: '200', data: JSON.stringify(licenseFields()) }
       };
     },
-    async recognizeIdcardWithOptions(request) {
-      assert.ok(request.body instanceof Readable);
+    async recognizeIdentityCardAdvance(request) {
+      assert.ok(request.imageURLObject instanceof Readable);
+      assert.ok(['face', 'back'].includes(request.side));
       return {
         statusCode: 200,
         body: { data: JSON.stringify({ name: LEGAL_PERSON, confidence: 0.9 }) }

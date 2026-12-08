@@ -1,11 +1,9 @@
 const { Readable } = require('stream');
 const { RuntimeOptions } = require('@darabonba/typescript');
-const Ocr = require('@alicloud/ocr-api20210707');
 const ViapiOcr = require('@alicloud/ocr20191230');
 const config = require('../config');
 const { HttpError } = require('../lib/http-error');
 const {
-  getOcrClient,
   getViapiOcrClient,
   hasOcrCredentialConfiguration
 } = require('../lib/aliyun-clients');
@@ -103,20 +101,6 @@ function responseData(response) {
   return body && body.data != null ? body.data : (body && body.Data != null ? body.Data : body);
 }
 
-async function recognizeWithOcrApi(RequestClass, method, buffer) {
-  const client = getOcrClient();
-  const operation = `${method}WithOptions`;
-  if (typeof client[operation] !== 'function') {
-    const error = new Error(`OCR method unavailable: ${method}`);
-    error.code = 'OCR_METHOD_MISSING';
-    throw error;
-  }
-  const request = new RequestClass();
-  request.body = Readable.from(buffer);
-  const response = await client[operation](request, runtimeOptions());
-  return responseData(response);
-}
-
 async function recognizePlateWithViapi(buffer) {
   const RequestClass = ViapiOcr.RecognizeLicensePlateAdvanceRequest;
   if (!RequestClass || typeof getViapiOcrClient().recognizeLicensePlateAdvance !== 'function') {
@@ -170,9 +154,7 @@ function providerFailure(errors, type) {
 
 async function recognizePlate(buffer) {
   const attempts = [
-    () => recognizeWithOcrApi(Ocr.RecognizeCarNumberRequest, 'recognizeCarNumber', buffer),
-    () => recognizePlateWithViapi(buffer),
-    () => recognizeWithOcrApi(Ocr.RecognizeGeneralRequest, 'recognizeGeneral', buffer)
+    () => recognizePlateWithViapi(buffer)
   ];
   const errors = [];
   let successful = 0;
@@ -197,9 +179,7 @@ async function recognizePlate(buffer) {
 
 async function recognizeVin(buffer) {
   const attempts = [
-    () => recognizeWithOcrApi(Ocr.RecognizeCarVinCodeRequest, 'recognizeCarVinCode', buffer),
-    () => recognizeVinWithViapi(buffer),
-    () => recognizeWithOcrApi(Ocr.RecognizeGeneralRequest, 'recognizeGeneral', buffer)
+    () => recognizeVinWithViapi(buffer)
   ];
   const errors = [];
   let successful = 0;
