@@ -1,0 +1,71 @@
+<nav-bar title="{{diagnosisOnly ? '诊断/拆检费结算' : '维修结算'}}" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page settlement" wx:if="{{order}}">
+  <view class="document-head">
+    <view class="document-head__kicker">SETTLEMENT / 收款核对</view>
+    <view class="document-head__title">{{order.plate}}</view>
+    <view class="document-head__desc">{{diagnosisOnly ? '车主不维修，仅结算已事前确认的深度诊断/拆检费。收款结清后工单结束。' : '应收来自已确认主报价和车主已同意的增项。报价合计不等于最终应付。'}}</view>
+  </view>
+
+  <view wx:if="{{diagnosisOnly && authorizations.length > 1}}" class="card">
+    <text class="form-label">选择诊断/拆检授权</text>
+    <picker mode="selector" range="{{authorizations}}" range-key="feeTerms" value="{{authorizationIndex}}" bindchange="selectAuthorization">
+      <view class="input">{{authorizations[authorizationIndex].kind === 'disassembly' ? '拆检' : '深度诊断'}} · ¥{{quoteTotalText}} · {{authorizations[authorizationIndex].feeTerms}}</view>
+    </picker>
+  </view>
+
+  <view class="card settlement-card">
+    <view class="between settlement-row">
+      <text class="label">{{diagnosisOnly ? '授权费用' : '已确认报价合计'}}</text>
+      <text class="settlement-value">¥{{quoteTotalText}}</text>
+    </view>
+    <view wx:if="{{!diagnosisOnly && order.amounts.supplementTotal}}" class="tiny settlement-supplement">其中已同意增项 ¥{{supplementTotalText}}</view>
+
+    <view class="settlement-field">
+      <text class="form-label">诊断费抵扣 / 免收</text>
+      <view class="settlement-input-wrap">
+        <text>¥</text>
+        <input class="input settlement-input" type="digit" value="{{inspectionDiscountText}}" data-field="inspectionDiscountText" bindinput="onInput" disabled="{{!canSettle}}" />
+      </view>
+    </view>
+    <view class="settlement-field">
+      <text class="form-label">其他减免</text>
+      <view class="settlement-input-wrap">
+        <text>¥</text>
+        <input class="input settlement-input" type="digit" value="{{otherDiscountText}}" data-field="otherDiscountText" bindinput="onInput" disabled="{{!canSettle}}" />
+      </view>
+    </view>
+    <view class="form-row">
+      <input class="input" value="{{discountReason}}" data-field="discountReason" bindinput="onInput" placeholder="减免/抵扣原因；其他减免必填" maxlength="500" disabled="{{!canSettle}}" />
+    </view>
+
+    <view class="divider"></view>
+    <view class="between settlement-due">
+      <text class="label">应收</text>
+      <text class="amount">¥{{dueText}}</text>
+    </view>
+    <view class="settlement-field">
+      <text class="form-label">实收</text>
+      <view class="settlement-input-wrap">
+        <text>¥</text>
+        <input class="input settlement-input" type="digit" value="{{paidText}}" data-field="paidText" bindinput="onInput" disabled="{{!canSettle}}" />
+      </view>
+    </view>
+    <input class="input settlement-diff" value="{{differenceReason}}" data-field="differenceReason" bindinput="onInput" placeholder="实收与应收不一致时填写原因" maxlength="500" disabled="{{!canSettle}}" />
+  </view>
+
+  <view class="card">
+    <text class="form-label">收款方式</text>
+    <view class="payment-methods">
+      <view wx:for="{{paymentMethods}}" wx:key="key" class="payment-method {{paymentMethod === item.key ? 'payment-method--on' : ''}}" data-key="{{item.key}}" bindtap="selectMethod">{{item.label}}</view>
+    </view>
+    <textarea class="input input--area settlement-note" value="{{note}}" data-field="note" bindinput="onInput" placeholder="备注，如：车主放弃维修，车辆已复原，预约时间提车" maxlength="1000" disabled="{{!canSettle}}" />
+  </view>
+
+  <view class="settlement-tip">确认结清后将记录收款时间和操作人。本轮不支持挂账、在线支付和反结算；如需退款或改账，请由管理员线下处理并补充记录。</view>
+
+  <view class="settlement-submit-bar">
+    <view wx:if="{{canSettle}}" class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : (diagnosisOnly ? '确认收款并结束工单' : '确认收款结清')}}</view>
+    <view wx:else class="settlement-readonly-tip">当前角色仅可查看账单；收款、减免和结清由老板或服务顾问操作。</view>
+  </view>
+</view>

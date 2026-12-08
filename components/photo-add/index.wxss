@@ -1,0 +1,35 @@
+.photo-add {
+  width: var(--photo-size-add);
+  height: var(--photo-size-add);
+  margin: 0 var(--space-sm) var(--space-sm) 0;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-card);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.photo-add--compact {
+  margin-bottom: 0;
+}
+
+.photo-add--active {
+  background: var(--color-primary-soft);
+  border-color: var(--color-primary-border);
+}
+
+.photo-add__plus {
+  font-family: var(--font-serif);
+  font-size: 26px;
+  line-height: 1;
+  color: var(--color-text-tertiary);
+}
+
+.photo-add__text {
+  margin-top: 2px;
+  font-size: var(--font-micro);
+  color: var(--color-text-tertiary);
+}

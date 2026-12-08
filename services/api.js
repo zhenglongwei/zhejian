@@ -1,0 +1,853 @@
+const mock = require('./mock');
+const { sumLines } = require('../utils/format');
+
+const { request, upload } = require('../utils/request');
+
+function useMock() {
+  const app = getApp();
+  return !app || app.globalData.env !== 'api';
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function normalizeOrder(order) {
+  if (!order) return order;
+  order.quotes = order.quotes || [];
+  order.mainQuote = order.mainQuote || null;
+  order.supplements = order.supplements || [];
+  order.diagnosticAuthorizations = order.diagnosticAuthorizations || [];
+  order.amounts = Object.assign({
+    quoteTotal: order.mainQuote ? order.mainQuote.total : 0,
+    supplementTotal: 0,
+    inspectionDiscount: 0,
+    otherDiscount: 0,
+    due: order.mainQuote ? order.mainQuote.total : 0,
+    paid: 0,
+    settled: false
+  }, order.amounts || {});
+  if (!order.workflowStatus) {
+    if (order.deliveredAt) order.workflowStatus = 'archived';
+    else if (order.cancelledAt) order.workflowStatus = 'ended';
+    else if (order.settlement && order.settlement.status === 'settled') order.workflowStatus = 'paid';
+    else if (order.qualityStatus === 'passed') order.workflowStatus = 'settlement_pending';
+    else if (order.qualityStatus === 'pending') order.workflowStatus = 'quality_pending';
+    else if (order.qualityStatus === 'rework') order.workflowStatus = 'rework';
+    else if (order.repairCompletedAt) order.workflowStatus = 'quality_pending';
+    else if (order.startedAt) order.workflowStatus = 'repairing';
+    else if (order.assignedToId) order.workflowStatus = 'ready_to_start';
+    else if (order.mainQuote && order.mainQuote.status === 'confirmed') order.workflowStatus = 'assignment_pending';
+    else if (order.mainQuote && order.mainQuote.status === 'sent') order.workflowStatus = 'quote_pending';
+    else if (order.precheckCompletedAt) order.workflowStatus = 'quote_ready';
+    else order.workflowStatus = 'prechecking';
+  }
+  const labels = {
+    prechecking: '预检中', quote_ready: '待报价', quote_pending: '报价待车主确认',
+    quote_rejected: '报价未接受', assignment_pending: '待派工', ready_to_start: '待开工',
+    repairing: '施工中', supplement_pending: '增项待确认', quality_pending: '待质检',
+    rework: '返工中', settlement_pending: '待结算', paid: '已收款，待交车',
+    diagnosis_delivery: '待复原提车', archived: '已交车归档', ended: '已结束'
+  };
+  order.workflowLabel = order.workflowLabel || labels[order.workflowStatus] || '进行中';
+  return order;
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms || 80));
+}
+
+function findOrder(id) {
+  return mock.orders.find((order) => order.id === id);
+}
+
+function findCase(id) {
+  return mock.cases.find((item) => item.id === id);
+}
+
+function matchesFilter(order, filter) {
+  if (!filter || filter === 'all') return true;
+  if (filter === 'quote') {
+    return !order.mainQuote || order.mainQuote.status === 'draft';
+  }
+  if (filter === 'confirm') {
+    return !!order.mainQuote && order.mainQuote.status === 'sent';
+  }
+  if (filter === 'progress') {
+    return order.stage === 'repair' || order.stage === 'done';
+  }
+  if (filter === 'done') {
+    return !!order.deliveredAt;
+  }
+  return true;
+}
+
+function addTimeline(order, text, operator) {
+  order.timeline = order.timeline || [];
+  order.timeline.push({ at: Date.now(), text, operator });
+}
+
+function assertMockRecordsMutable(order, patch, isIntake) {
+  if (order.deliveredAt || order.report) throw new Error('本单已交车，维修单记录不能再修改');
+  if (isIntake && order.intakeLocked) throw new Error('正式报价发出后，接车信息已锁定');
+  if (!order.mainQuote || !['sent', 'confirmed'].includes(order.mainQuote.status)) return;
+
+  if (patch.inspectState && patch.inspectState !== order.inspectState
+    && (order.inspectState === 'normal' || !['doing', 'done'].includes(patch.inspectState))) {
+    throw new Error('报价发出后，原检测结论不能覆盖或回退；新发现请追加照片和检测项');
+  }
+
+  if (Array.isArray(patch.photos)) {
+    patch.photos.forEach((photo) => {
+      if (photo.caption === '待配文') photo.caption = '';
+    });
+    const incoming = new Map(patch.photos.map((photo) => [photo.id, photo]));
+    const scopedPhotos = (order.photos || []).filter((photo) => {
+      return isIntake ? (photo.stage || 'intake') === 'intake' : photo.stage !== 'intake';
+    });
+    scopedPhotos.forEach((photo) => {
+      const next = incoming.get(photo.id);
+      if (!next) throw new Error('报价发出后，原照片及说明不可删除');
+      if ((photo.url || '') !== (next.url || '')
+        || (photo.caption || '') !== (next.caption || '')
+        || (photo.stage || 'inspect') !== (next.stage || 'inspect')) {
+        throw new Error('报价发出后，原照片及说明不可修改；请保留原记录，仅追加新内容');
+      }
+    });
+  }
+
+  if (Array.isArray(patch.items)) {
+    const existingItems = order.inspectionItems || (order.findings || []).map((finding) => ({
+      id: finding.id,
+      name: finding.title,
+      state: finding.severity === 'minor' ? 'watch' : 'fix',
+      photoId: finding.photoId || '',
+      note: finding.note || ''
+    }));
+    const incoming = new Map(patch.items.map((item) => [item.id, item]));
+    existingItems.forEach((item) => {
+      const next = incoming.get(item.id);
+      if (!next) throw new Error('报价发出后，原检测项不可删除');
+      if ((item.name || '') !== (next.name || '')
+        || (item.state || '') !== (next.state || '')
+        || (item.photoId || '') !== (next.photoId || '')
+        || (item.note || '') !== (next.note || '')) {
+        throw new Error('报价发出后，原检测项不可修改；请保留原记录，仅追加新内容');
+      }
+    });
+  }
+}
+
+function listOrders(filter) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders?filter=' + encodeURIComponent(filter || 'all') });
+  }
+  return delay(60).then(() => {
+    return clone(mock.orders.filter((order) => matchesFilter(order, filter)).map(normalizeOrder));
+  });
+}
+
+function listTodo() {
+  if (!useMock()) return request({ url: '/merchant/orders/todo' });
+  return delay(60).then(() => {
+    return clone(mock.orders.filter((order) => !order.deliveredAt).map(normalizeOrder));
+  });
+}
+
+function getOrder(id) {
+  if (!useMock()) return request({ url: '/merchant/orders/' + encodeURIComponent(id) });
+  return delay(60).then(() => {
+    const order = findOrder(id);
+    if (!order) throw new Error('维修单不存在');
+    return normalizeOrder(clone(order));
+  });
+}
+
+function createOrder() {
+  if (!useMock()) return request({ url: '/merchant/orders', method: 'POST', data: {} });
+  const id = 'o_' + Date.now();
+  const order = {
+    id,
+    plate: '浙A·待登记',
+    vin: '',
+    brand: '',
+    model: '',
+    mileage: '',
+    demand: '',
+    stage: 'intake',
+    inspectState: 'none',
+    ownerName: '',
+    ownerPhone: '',
+    intakeAt: Date.now(),
+    expectedDeliveryAt: null,
+    deliveredAt: null,
+    intakeLocked: false,
+    photos: [],
+    inspectionItems: [],
+    findings: [],
+    mainQuote: null,
+    quotes: [],
+    supplements: [],
+    diagnosticAuthorizations: [],
+    report: null,
+    caseDraftId: null,
+    timeline: [{ at: Date.now(), text: '新建维修单', operator: '陈师傅' }]
+  };
+  mock.orders.unshift(order);
+  return delay(60).then(() => normalizeOrder(clone(order)));
+}
+
+function updateOrder(orderId, patch) {
+  if (!useMock()) {
+    const next = Object.assign({}, patch || {});
+    const intakeKeys = ['plate', 'vin', 'brand', 'model', 'mileage', 'demand', 'ownerName', 'ownerPhone', 'expectedDeliveryAt'];
+    const isIntake = intakeKeys.some((key) => Object.prototype.hasOwnProperty.call(next, key));
+    delete next.stage;
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + (isIntake ? '/intake' : '/inspection'),
+      method: 'PATCH',
+      data: next
+    });
+  }
+  return delay(60).then(() => {
+    const order = findOrder(orderId);
+    if (!order) throw new Error('维修单不存在');
+    const next = Object.assign({}, patch || {});
+    const timelineText = next.timelineText;
+    delete next.timelineText;
+    const intakeKeys = ['plate', 'vin', 'brand', 'model', 'mileage', 'demand', 'ownerName', 'ownerPhone', 'expectedDeliveryAt'];
+    const isIntake = intakeKeys.some((key) => Object.prototype.hasOwnProperty.call(next, key));
+    assertMockRecordsMutable(order, next, isIntake);
+
+    const prevState = order.inspectState;
+    if (next.items) {
+      order.inspectionItems = clone(next.items).map((item) => Object.assign({}, item, {
+        state: next.inspectState === 'normal' ? 'ok' : item.state
+      }));
+      order.findings = order.inspectionItems
+        .filter((item) => item.state === 'fix' || item.state === 'watch')
+        .map((item) => ({
+          id: item.id,
+          title: item.name,
+          severity: item.state === 'fix' ? 'major' : 'minor',
+          advice: item.state === 'fix' ? '需处理，已与车主说明' : '建议关注，车主可决定',
+          photoId: item.photoId || '',
+          note: item.note || ''
+        }));
+      delete next.items;
+    }
+    if (next.photos) {
+      const incomingPhotos = clone(next.photos).map((photo) => Object.assign({}, photo, {
+        captionStatus: photo.caption ? 'confirmed' : 'pending'
+      }));
+      const managedStage = isIntake ? 'intake' : 'inspect';
+      const untouchedPhotos = (order.photos || []).filter((photo) => {
+        return isIntake ? (photo.stage || 'intake') !== 'intake' : photo.stage === 'intake';
+      });
+      next.photos = untouchedPhotos.concat(incomingPhotos.map((photo) => Object.assign({}, photo, {
+        stage: photo.stage || managedStage
+      })));
+    }
+    Object.assign(order, next);
+
+    if (timelineText) {
+      addTimeline(order, timelineText, '陈师傅');
+    } else if (next.inspectState && next.inspectState !== prevState) {
+      const map = {
+        skipped: '未检测，直接报价',
+        doing: '开始检测',
+        normal: '检测完成，全车无异常',
+        done: '检测完成'
+      };
+      addTimeline(order, map[next.inspectState] || '更新检测状态', '陈师傅');
+    } else {
+      addTimeline(order, '更新接车信息', '陈师傅');
+    }
+    return clone(order);
+  });
+}
+
+function suggestQuoteLines(orderId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/suggestions',
+      method: 'POST',
+      data: {},
+      timeout: 20000
+    });
+  }
+  return delay(300).then(() => ({
+    lines: [
+      { name: '检查并确认故障原因', note: '根据检测结果补充施工说明', reason: '由车主诉求生成的演示建议' }
+    ]
+  }));
+}
+
+function suggestPhotoCaption(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/photos/caption',
+      method: 'POST',
+      data: payload,
+      timeout: 45000
+    });
+  }
+  return delay(500).then(() => ({
+    caption: '照片中可见检查部位的实际状态，具体现象请店员核对后补充',
+    unclear: false
+  }));
+}
+
+function saveQuote(orderId, lines, options) {
+  const extra = options || {};
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote',
+      method: 'POST',
+      data: Object.assign({ lines }, extra)
+    });
+  }
+  return delay(80).then(() => {
+    const order = findOrder(orderId);
+    if (!order) throw new Error('维修单不存在');
+    if (order.deliveredAt || order.report) throw new Error('本单已交车，报价不能再修改');
+    if (order.mainQuote && order.mainQuote.status === 'confirmed') throw new Error('车主已确认的主报价不能修改；新增项目请走补充报价');
+    const total = sumLines(lines);
+    const quote = {
+      id: extra.kind === 'supplement' ? 'qs_' + Date.now() : (order.mainQuote ? order.mainQuote.id : 'q_' + Date.now()),
+      kind: extra.kind === 'supplement' ? 'supplement' : 'main',
+      version: extra.kind === 'supplement' ? (order.supplements.length + 1) : 1,
+      status: 'sent',
+      lines: clone(lines),
+      total,
+      risk: null
+    };
+    if (quote.kind === 'supplement') {
+      order.supplements.push(quote);
+      order.quotes.push(quote);
+    } else {
+      order.mainQuote = quote;
+      order.quotes = [quote];
+    }
+    order.stage = 'quote';
+    order.intakeLocked = true;
+    addTimeline(order, '报价已发出，等待车主确认', '陈师傅');
+    return clone(order);
+  });
+}
+
+function confirmQuote(orderId) {
+  if (!useMock()) return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/confirm', method: 'POST', data: {} });
+  return delay(80).then(() => {
+    const order = findOrder(orderId);
+    if (!order || !order.mainQuote) throw new Error('报价不存在');
+    order.mainQuote.status = 'confirmed';
+    order.stage = 'repair';
+    addTimeline(order, '车主确认报价', '车主本人');
+    return clone(order);
+  });
+}
+
+function handover(orderId, payload) {
+  if (!useMock()) return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/handover', method: 'POST', data: payload });
+  return delay(80).then(() => {
+    const order = findOrder(orderId);
+    if (!order) throw new Error('维修单不存在');
+    order.stage = 'delivery';
+    order.deliveredAt = Date.now();
+    order.report = {
+      id: 'r_' + Date.now(),
+      oldParts: payload.oldParts || 'take',
+      cleaned: !!payload.cleaned,
+      settled: !!payload.settled,
+      note: payload.note || '',
+      finalMileage: payload.finalMileage || 0,
+      fuelLevel: payload.fuelLevel || '',
+      pendingConfirmed: !!payload.pendingConfirmed,
+      warrantyConfirmed: !!payload.warrantyConfirmed,
+      ownerConfirmed: !!payload.ownerConfirmed,
+      warrantyNote: payload.warrantyNote || '',
+      recordedByName: '陈师傅'
+    };
+    (payload.photos || []).forEach((photo) => {
+      order.photos = order.photos || [];
+      order.photos.push(Object.assign({}, photo, {
+        id: 'p_delivery_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        stage: 'delivery',
+        captionStatus: 'confirmed',
+        previewUrl: photo.url
+      }));
+    });
+    addTimeline(order, '交车完成', '车主本人');
+
+    if (!order.caseDraftId) {
+      const caseId = 'c_' + Date.now();
+      const firstLine = order.mainQuote && order.mainQuote.lines && order.mainQuote.lines[0];
+      mock.cases.unshift({
+        id: caseId,
+        orderId: order.id,
+        title: order.brand + ' ' + order.model + '：' + (firstLine ? firstLine.name : '维修记录'),
+        vehicle: order.brand + ' ' + order.model,
+        symptom: order.findings && order.findings[0] ? order.findings[0].title : '车主诉求待补充',
+        solution: firstLine ? firstLine.name : '施工内容待补充',
+        price: order.mainQuote ? order.mainQuote.total : 0,
+        status: 'draft',
+        qualityScore: 70,
+        publishedAt: null,
+        cover: '',
+        sections: [
+          { key: 'intake', title: '车主诉求', body: '系统从维修单带出，待门店补充。' },
+          { key: 'finding', title: '检查发现', body: order.findings && order.findings[0] ? order.findings[0].title : '待补充' },
+          { key: 'quote', title: '报价', body: order.mainQuote ? '合计 ' + (order.mainQuote.total / 100) + ' 元' : '待补充' },
+          { key: 'repair', title: '施工', body: firstLine ? firstLine.name : '待补充' },
+          { key: 'delivery', title: '交车', body: '交车完成，待补充说明。' }
+        ]
+      });
+      order.caseDraftId = caseId;
+    }
+
+    return clone(order);
+  });
+}
+
+function uploadImage(filePath, method) {
+  if (!useMock()) {
+    return upload({
+      url: '/merchant/uploads/images',
+      filePath,
+      formData: { method: method || 'general' },
+      timeout: 60000
+    });
+  }
+  return delay(120).then(() => ({
+    key: 'mock/' + Date.now() + '.jpg',
+    url: 'mock://photo/' + Date.now(),
+    previewUrl: filePath,
+    driver: 'mock'
+  }));
+}
+
+function uploadCertification(filePath, kind) {
+  if (!useMock()) {
+    return upload({
+      url: '/merchant/certification/uploads',
+      filePath,
+      timeout: 60000,
+      formData: { kind }
+    });
+  }
+  return Promise.reject(new Error('本地 mock 不上传真实证件'));
+}
+
+function getCertification() {
+  if (!useMock()) return request({ url: '/merchant/certification' });
+  return Promise.reject(new Error('本地 mock 无认证资料'));
+}
+
+function submitCertification(payload) {
+  if (!useMock()) return request({ url: '/merchant/certification', method: 'POST', data: payload });
+  return Promise.reject(new Error('本地 mock 不执行资质认证'));
+}
+
+function recognizeVehicleImage(filePath, type) {
+  if (!useMock()) {
+    return upload({
+      url: '/merchant/vehicle/ocr',
+      filePath,
+      formData: { type }
+    });
+  }
+  return delay(500).then(() => {
+    if (type === 'plate') return { type, plate: '浙A12345' };
+    return { type, vin: 'LSVAM4187C2184840' };
+  });
+}
+
+function decodeVin(vin) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/vehicle/vin-decode',
+      method: 'POST',
+      data: { vin },
+      timeout: 20000
+    });
+  }
+  return delay(500).then(() => ({
+    vin,
+    brand: '大众',
+    model: '朗逸 2024款',
+    source: 'mock'
+  }));
+}
+
+function listCases(filter) {
+  if (!useMock()) return request({ url: '/merchant/cases?filter=' + encodeURIComponent(filter || 'all') });
+  return delay(60).then(() => {
+    return clone(mock.cases.filter((item) => {
+      if (!filter || filter === 'all') return true;
+      return item.status === filter;
+    }));
+  });
+}
+
+function getCase(id) {
+  if (!useMock()) return request({ url: '/merchant/cases/' + encodeURIComponent(id) });
+  return delay(60).then(() => {
+    const item = findCase(id);
+    if (!item) throw new Error('案例不存在');
+    return clone(item);
+  });
+}
+
+function publishCase(id) {
+  if (!useMock()) return request({ url: '/merchant/cases/' + encodeURIComponent(id) + '/publish', method: 'POST', data: {} });
+  return delay(80).then(() => {
+    const item = findCase(id);
+    if (!item) throw new Error('案例不存在');
+    item.status = 'published';
+    item.publishedAt = Date.now();
+    return clone(item);
+  });
+}
+
+function merchantPost(path, data) {
+  if (!useMock()) return request({ url: '/merchant' + path, method: 'POST', data: data || {} });
+  return workflowMock(path, data || {});
+}
+
+function workflowMock(path, data) {
+  const parts = path.split('/').filter(Boolean);
+  const orderIndex = parts.indexOf('orders');
+  const order = orderIndex > -1 ? findOrder(parts[orderIndex + 1]) : null;
+  const action = parts[orderIndex + 2];
+  return delay(60).then(() => {
+    if (path === '/employees') return { employees: [{ id: 'u_chen', name: '陈师傅', role: 'technician' }] };
+    if (path.startsWith('/appointments')) return { appointments: mock.appointments || [] };
+    if (!order) throw new Error('维修单不存在');
+    if (action === 'diagnostic-authorizations') {
+      order.diagnosticAuthorizations = order.diagnosticAuthorizations || [];
+      order.diagnosticAuthorizations.unshift(Object.assign({
+        id: 'da_' + Date.now(), status: 'confirmed', confirmedAt: Date.now()
+      }, data));
+    } else if (action === 'assign') {
+      order.assignedToId = data.assignedToId;
+      order.assignedToName = '陈师傅';
+    } else if (action === 'start') {
+      order.startedAt = Date.now();
+    } else if (action === 'complete-repair') {
+      order.repairCompletedAt = Date.now();
+      order.qualityStatus = 'pending';
+    } else if (action === 'quality-check') {
+      order.qualityStatus = data.passed ? 'passed' : 'rework';
+      order.reworkReason = data.reason || '';
+      order.qualityChecks = data.passed ? data.checks : null;
+      order.qualityNote = data.passed ? data.note || '' : '';
+      if (!data.passed) order.repairCompletedAt = null;
+      (data.photos || []).forEach((photo) => {
+        order.photos = order.photos || [];
+        order.photos.push(Object.assign({}, photo, {
+          id: 'p_quality_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          stage: 'quality',
+          captionStatus: 'confirmed',
+          previewUrl: photo.url
+        }));
+      });
+    } else if (action === 'settlement') {
+      const total = order.amounts.quoteTotal || (order.mainQuote ? order.mainQuote.total : 0);
+      const due = Math.max(0, total - (data.inspectionDiscount || 0) - (data.otherDiscount || 0));
+      order.settlement = Object.assign({}, data, { due, quoteTotal: total, status: 'settled', settledAt: Date.now() });
+      order.amounts = { quoteTotal: total, due, paid: data.paid, settled: true };
+      if (data.kind === 'diagnosis_only') {
+        order.endType = 'diagnosis_only';
+        order.workflowStatus = 'diagnosis_delivery';
+      } else {
+        order.workflowStatus = 'paid';
+      }
+    } else if (action === 'end') {
+      order.cancelledAt = Date.now();
+      order.endType = data.endType;
+      order.cancelReason = data.reason;
+    }
+    return normalizeOrder(clone(order));
+  });
+}
+
+function listAppointments(date) {
+  if (!useMock()) {
+    return request({ url: '/merchant/appointments' + (date ? '?date=' + encodeURIComponent(date) : '') });
+  }
+  return delay(60).then(() => ({ appointments: clone(mock.appointments || []) }));
+}
+
+function createAppointment(payload) {
+  if (!useMock()) return request({ url: '/merchant/appointments', method: 'POST', data: payload });
+  const item = Object.assign({ id: 'a_' + Date.now(), status: 'booked' }, payload);
+  mock.appointments = mock.appointments || [];
+  mock.appointments.unshift(item);
+  return delay(60).then(() => clone(item));
+}
+
+function cancelAppointment(id, reason) {
+  if (!useMock()) return request({ url: '/merchant/appointments/' + id + '/cancel', method: 'POST', data: { reason } });
+  return delay(60).then(() => {
+    const item = (mock.appointments || []).find((entry) => entry.id === id);
+    if (item) item.status = 'cancelled';
+    return clone(item || {});
+  });
+}
+
+function arriveAppointment(id) {
+  if (!useMock()) return request({ url: '/merchant/appointments/' + id + '/arrive', method: 'POST', data: {} });
+  return createOrder().then((order) => {
+    const item = (mock.appointments || []).find((entry) => entry.id === id);
+    if (item) {
+      item.status = 'arrived';
+      item.orderId = order.id;
+      order.plate = item.plate;
+      order.ownerName = item.ownerName;
+      order.ownerPhone = item.ownerPhone;
+      order.demand = item.request;
+    }
+    return { appointment: item, order };
+  });
+}
+
+function getStore() {
+  if (!useMock()) return request({ url: '/merchant/store' });
+  const app = getApp();
+  return delay(30).then(() => ({
+    store: Object.assign({ contactName: '' }, app.globalData.store, { certificationStatus: 'none' })
+  }));
+}
+
+function updateStore(payload) {
+  if (!useMock()) return request({ url: '/merchant/store', method: 'PATCH', data: payload });
+  return Promise.reject(new Error('本地 mock 不支持修改门店资料'));
+}
+
+function listEmployees() {
+  if (!useMock()) return request({ url: '/merchant/employees' });
+  return merchantPost('/employees', {});
+}
+
+function listEmployeesForManage() {
+  if (!useMock()) return request({ url: '/merchant/employees/manage' });
+  const app = getApp();
+  const current = app && app.globalData.user ? app.globalData.user : {};
+  const roles = current.roles || [current.role || 'advisor'];
+  const employees = [
+    { id: 'u_owner_demo', name: '演示老板', phone: '', roles: ['owner'], status: 'active', wechatBound: true, wechatBoundAt: Date.now(), createdAt: Date.now() },
+    { id: 'u_001', name: '陈师傅', phone: '', roles: ['advisor'], status: 'active', wechatBound: false, wechatBoundAt: null, createdAt: Date.now() },
+    { id: 'u_tech_demo', name: '演示师傅', phone: '', roles: ['technician'], status: 'active', wechatBound: false, wechatBoundAt: null, createdAt: Date.now() }
+  ];
+  if (!roles.includes('owner')) {
+    const error = new Error('当前角色无此操作权限');
+    error.statusCode = 403;
+    error.code = 'FORBIDDEN';
+    return Promise.reject(error);
+  }
+  return delay(60).then(() => ({ employees }));
+}
+
+function createEmployee(payload) {
+  if (!useMock()) {
+    return request({ url: '/merchant/employees', method: 'POST', data: payload });
+  }
+  return Promise.reject(new Error('本地 mock 仅支持查看员工列表；新增与管理请连接后端 JWT 环境'));
+}
+
+function updateEmployee(id, payload) {
+  if (!useMock()) {
+    return request({ url: '/merchant/employees/' + encodeURIComponent(id), method: 'PATCH', data: payload });
+  }
+  return Promise.reject(new Error('本地 mock 不支持员工资料修改'));
+}
+
+function unbindEmployee(id) {
+  if (!useMock()) {
+    return request({ url: '/merchant/employees/' + encodeURIComponent(id) + '/unbind', method: 'POST', data: {} });
+  }
+  return Promise.reject(new Error('本地 mock 不支持解绑微信'));
+}
+
+function createEmployeeInvite(id) {
+  if (!useMock()) {
+    return request({ url: '/merchant/employees/' + encodeURIComponent(id) + '/invites', method: 'POST', data: {} });
+  }
+  return Promise.reject(new Error('本地 mock 不生成真实绑定码'));
+}
+
+function diagnose(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/diagnostic-authorizations', payload);
+}
+
+function assignOrder(orderId, assignedToId) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/assign', { assignedToId });
+}
+
+function startRepair(orderId) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/start', {});
+}
+
+function completeRepair(orderId) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/complete-repair', {});
+}
+
+function saveWorkEvidence(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-evidence',
+      method: 'PUT',
+      data: payload
+    });
+  }
+  const lines = [];
+  (mock.orders.find((order) => order.id === orderId)?.quotes || []).forEach((quote) => {
+    (quote.lines || []).forEach((line) => lines.push(line));
+  });
+  const line = lines.find((item) => item.id === payload.quoteLineId);
+  if (!line) return Promise.reject(new Error('施工项目不存在'));
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/work-evidence', payload).then((order) => {
+    order.works = order.works || [];
+    const existing = order.works.find((item) => item.quoteLineId === payload.quoteLineId);
+    const work = Object.assign(existing || { id: 'w_' + Date.now(), quoteLineId: payload.quoteLineId }, payload, {
+      completedAt: payload.complete ? Date.now() : (existing && existing.completedAt) || null
+    });
+    if (!existing) order.works.push(work);
+    (payload.photos || []).forEach((photo) => {
+      if (!photo.id) {
+        order.photos = order.photos || [];
+        order.photos.push(Object.assign({}, photo, {
+          id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          stage: 'repair',
+          workId: work.id,
+          captionStatus: 'confirmed',
+          previewUrl: photo.url
+        }));
+      }
+    });
+    return normalizeOrder(clone(order));
+  });
+}
+
+function workAi(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-evidence/ai',
+      method: 'POST',
+      data: payload,
+      timeout: 60000
+    });
+  }
+  return delay(400).then(() => ({
+    note: payload.note || '',
+    missing: [],
+    completionPending: false,
+    photoChecks: []
+  }));
+}
+
+function suggestDeliveryReport(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/delivery-report/ai', payload);
+}
+
+function qualityCheck(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/quality-check', payload);
+}
+
+function settleOrder(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/settlement', payload);
+}
+
+function endOrder(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/end', payload);
+}
+
+function confirmQuoteById(orderId, quoteId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quotes/' + encodeURIComponent(quoteId) + '/confirm',
+      method: 'POST',
+      data: {}
+    });
+  }
+  return delay(60).then(() => {
+    const order = findOrder(orderId);
+    const quote = order && order.quotes.find((item) => item.id === quoteId);
+    if (quote) {
+      quote.status = 'confirmed';
+      quote.confirmedAt = Date.now();
+      if (quote.kind === 'main') order.mainQuote = quote;
+    }
+    return normalizeOrder(clone(order || {}));
+  });
+}
+
+function rejectQuote(orderId, quoteId, reason) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quotes/' + encodeURIComponent(quoteId) + '/reject',
+      method: 'POST',
+      data: { reason }
+    });
+  }
+  return delay(60).then(() => {
+    const order = findOrder(orderId);
+    const quote = order && order.quotes.find((item) => item.id === quoteId);
+    if (quote) {
+      quote.status = 'rejected';
+      quote.rejectionReason = reason;
+      quote.rejectedAt = Date.now();
+    }
+    return normalizeOrder(clone(order || {}));
+  });
+}
+
+module.exports = {
+  get USE_MOCK() {
+    return useMock();
+  },
+  listOrders,
+  listTodo,
+  getOrder,
+  createOrder,
+  updateOrder,
+  uploadImage,
+  uploadCertification,
+  getCertification,
+  submitCertification,
+  recognizeVehicleImage,
+  decodeVin,
+  saveQuote,
+  suggestQuoteLines,
+  suggestPhotoCaption,
+  confirmQuote,
+  confirmQuoteById,
+  rejectQuote,
+  listAppointments,
+  createAppointment,
+  cancelAppointment,
+  arriveAppointment,
+  getStore,
+  updateStore,
+  listEmployees,
+  listEmployeesForManage,
+  createEmployee,
+  updateEmployee,
+  unbindEmployee,
+  createEmployeeInvite,
+  diagnose,
+  assignOrder,
+  startRepair,
+  completeRepair,
+  saveWorkEvidence,
+  workAi,
+  suggestDeliveryReport,
+  qualityCheck,
+  settleOrder,
+  endOrder,
+  handover,
+  listCases,
+  getCase,
+  publishCase
+};

@@ -1,6 +1,0 @@
-{
-  "navigationBarTitleText": "服务相册",
-  "usingComponents": {
-    "ui-skeleton": "/components/skeleton/index"
-  }
-}

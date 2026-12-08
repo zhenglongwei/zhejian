@@ -1,0 +1,4 @@
+<view class="photo-add {{compact ? 'photo-add--compact' : ''}}" bindtap="onTap" hover-class="photo-add--active">
+  <view class="photo-add__plus">+</view>
+  <view class="photo-add__text">{{label}}</view>
+</view>

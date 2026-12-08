@@ -1,6 +1,0 @@
-{
-  "navigationBarTitleText": "收费",
-  "usingComponents": {
-    "ui-tool-page-shell": "/components/tool-page-shell/index"
-  }
-}

@@ -1,1261 +1,148 @@
-/**
- * 辙见平台 · 设计令牌
- * 源码副本：styles/tokens.wxss
- * 已在 app.wxss 全局引入
- *
- * 修改时请同步：
- * 1. docs/00_设计规范/01_设计令牌_tokens.md
- * 2. styles/tokens.wxss
- *
- * 设计规范详见：
- * docs/00_设计规范/00_辙见平台设计体系.md
- */
-
 page {
-  /**
-   * 品牌色（维修主线 v3 视觉 · 2026-12-01）
-   * 用于主按钮、链接、选中态、关键入口。
-   * 真源：.trae/prototypes/repair-flow-v3.html
-   */
-  --color-primary: #2f6bff;
-  --color-primary-light: #e8f0ff;
-  --color-primary-dark: #1d4ed8;
-  /* 选中/悬停浅底、描边型次按钮 */
-  --color-primary-soft: #f5f8ff;
-  --color-primary-border: #c9daff;
-  /* 消费者端品牌深蓝头图（我的、相册列表筛选） */
-  --color-brand-deep: #0c3f83;
-  --gradient-brand-hero: linear-gradient(163deg, #0c3f83 0%, #12579f 58%, #0e4a90 100%);
-  --gradient-card-hero: linear-gradient(180deg, #ffffff 0%, #f4f8fe 100%);
-  --color-on-primary-muted: rgba(255, 255, 255, 0.75);
-  --color-on-primary-faint: rgba(255, 255, 255, 0.05);
-  /* 头图渐变：主色 / 成功（交车、竣工）/ 危险（复原、异常） */
-  --color-grad-primary-start: #2f6bff;
-  --color-grad-primary-end: #5b8bff;
-  --color-grad-success-start: #0f9f6e;
-  --color-grad-success-end: #37c48c;
-  --color-grad-danger-start: #c0362c;
-  --color-grad-danger-end: #e06055;
-
-  /**
-   * 中性色
-   * 用于文字、边框、背景、弱提示。
-   */
-  --color-text-primary: #1b2433;
-  --color-text-secondary: #7c8798;
-  --color-text-tertiary: #98a2b3;
-  --color-text-disabled: #94a3b8;
-  --color-text-inverse: #ffffff;
-
-  --color-border: #e7ecf4;
-  --color-border-strong: #d1d5db;
-  /* 卡片软描边、行内分隔线（v3 卡片无阴影，靠软描边分层） */
-  --color-border-soft: #eef2f8;
-  --color-divider: #f3f5f9;
-  /* 取证条虚线描边 */
-  --color-border-dashed: #dbe3ef;
-
-  --color-bg-page: #eef2f8;
-  --color-bg-card: #ffffff;
-  --color-bg-elevated: #ffffff;
-  --color-overlay: rgba(0, 0, 0, 0.45);
-  --color-bg-muted: #f7f9fd;
-  --color-bg-active: #f8faff;
-  --color-bg-disabled: #eef2f8;
-  --color-skeleton-shimmer: #eef0f3;
-
-  /**
-   * 工具相册域（卷七 UI-ALB · UI-ALB-G 清档案配色 2026-06-24）
-   * 冷白底 + 淡蓝空气感；相框角饰用主色蓝。禁止回退暖褐 sepia。
-   */
-  --color-bg-album: #f8fafc;
-  --color-bg-band: #f0f4fa;
-  --color-album-active: #2f6bff;
-  --color-album-active-light: #e8f0ff;
-  --color-album-frame: #eef2f8;
-  --color-album-frame-line: #e5eaf0;
-  --color-album-frame-corner: #2f6bff;
-  --color-album-frame-inner: #ffffff;
-  --color-nav-icon-well: #f2f3f5;
-  --color-album-toolbar-bg: rgba(248, 250, 252, 0.92);
-  --color-album-caption-bar: rgba(255, 255, 255, 0.96);
-
-  /**
-   * 商家端壳层（2026-10-11 · 工作台原型）
-   * 主色、文字、页面底与全站同一套。这里只保留头图、门店卡、玻璃按钮。
-   */
-  --color-mch-blue: var(--color-primary);
-  --color-mch-blue-dark: var(--color-primary-dark);
-  --color-mch-blue-soft: var(--color-primary-light);
-  --color-mch-ink: var(--color-text-primary);
-  --color-mch-muted: var(--color-text-secondary);
-  --color-mch-line: var(--color-border);
-  --color-mch-bg: var(--color-bg-page);
-  --color-mch-green: #12b76a;
-  --color-mch-green-deep: #0d8f55;
-  --color-mch-green-soft: #e7f8f0;
-  --color-mch-amber: #f79009;
-  --color-mch-amber-deep: #b25e00;
-  --color-mch-amber-soft: #fff4e5;
-  --color-mch-hero-start: #2f6bff;
-  --color-mch-hero-mid: #457dfd;
-  --color-mch-hero-end: #5b8bff;
-  --color-mch-card-start: #0e458c;
-  --color-mch-card-end: #165eae;
-  /* 相册列表留证块：完成/待确认统一中性灰，进行中用蓝。不要用门店卡的蓝。 */
-  --color-mch-thumb-gray: #6a6e74;
-  --color-mch-thumb-badge: rgba(22, 24, 28, 0.42);
-  --color-mch-glass: rgba(255, 255, 255, 0.16);
-  --color-mch-on-card: #d7e6f8;
-  /* 蓝底卡片上的次级字：v3 用 92% 白，保证渐变底上可读 */
-  --color-mch-hero-sub: rgba(255, 255, 255, 0.92);
-  /* 时间线说明、单据状态，比正文灰更浅 */
-  --color-mch-caption: #a1aab9;
-  --color-mch-meta: #8290a3;
-  --color-mch-copy: #53677f;
-  --color-mch-rail: #dce2ea;
-  /* AI 意见标题。主色只给左侧圆标和页眉；标题比主色深一档 */
-  --color-mch-advice: #1a5baa;
-  /* AI 助手页头图，取自原型 .ai-overview */
-  --color-mch-ai-start: #062f76;
-  --color-mch-ai-end: #0c6ede;
-  --color-mch-ai-sub: #9cc7fa;
-  --color-mch-ai-note: rgba(255, 255, 255, 0.65);
-  /* AI 助手卡片眉题，取自原型 .insight-head */
-  --color-mch-insight: #2266bd;
-  /* 时间线还没到的圆标，取自原型 .timeline-rail span */
-  --color-mch-dot: #e9edf3;
-  --color-mch-dot-ink: #8995a7;
-  --color-mch-on-card-green: #c8f6e2;
-  --color-mch-on-card-amber: #ffe3ad;
-  --radius-mch-card: 26rpx;
-  --radius-mch-hero: 28rpx;
-  --shadow-mch-card: 0 16rpx 48rpx rgba(35, 61, 99, 0.06);
-  --shadow-mch-hero: 0 28rpx 70rpx rgba(7, 93, 208, 0.25);
-
-  --color-album-immersive-caption-bg: rgba(22, 20, 18, 0.88);
-  --color-album-end-finish: #94bfff;
-  --color-bg-immersive: #000;
-  --color-album-immersive-border: rgba(255, 255, 255, 0.14);
-  --color-album-immersive-note: rgba(255, 255, 255, 0.88);
-  --color-album-progress-track: rgba(255, 255, 255, 0.18);
-  --color-album-segment-idle: rgba(255, 255, 255, 0.28);
-  --color-album-segment-filled: rgba(255, 255, 255, 0.55);
-  --color-album-overlay-chip: rgba(255, 255, 255, 0.9);
-  --color-album-overlay-chip-active: rgba(255, 255, 255, 0.96);
-  --color-album-nav-fade-strong: rgba(0, 0, 0, 0.42);
-  --color-album-nav-fade-weak: rgba(0, 0, 0, 0.08);
-  --color-album-nav-back: rgba(0, 0, 0, 0.28);
-  --color-album-nav-back-pressed: rgba(0, 0, 0, 0.42);
-
-  /**
-   * 功能色（维修主线 v3 · 2026-12-01）
-   * 全站功能主语义控制在 success / warning / danger / info 四类。
-   * main：图标、主按钮、状态点；light：标签/提示条浅底；
-   * deep：浅底上的文字（不用 main 当文字，对比度不够）；border：提示条/描边按钮。
-   */
-  --color-success: #12b76a;
-  --color-success-light: #e7f8f0;
-  --color-success-deep: #0d8f55;
-  --color-success-border: #c8eedb;
-
-  --color-warning: #f79009;
-  --color-warning-light: #fff4e5;
-  --color-warning-deep: #b25e00;
-  --color-warning-border: #ffe7c7;
-
-  --color-danger: #f04438;
-  --color-danger-light: #feeceb;
-  --color-danger-deep: #c0362c;
-  --color-danger-border: #f6c9c5;
-
-  --color-info: #14c9c9;
-  --color-info-light: #e8fffb;
-
-  /**
-   * 标签业务色
-   * 用于案例来源、脱敏、审核、到店检测、复杂度等业务标签。
-   */
-  --tag-order-fg: #1d4ed8;
-  --tag-order-bg: #e8f0ff;
-
-  --tag-history-fg: #667085;
-  --tag-history-bg: #f2f4f7;
-
-  --tag-desensitized-fg: #0e7b8b;
-  --tag-desensitized-bg: #e8fffb;
-
-  --tag-audited-fg: #0d8f55;
-  --tag-audited-bg: #e7f8f0;
-
-  --tag-onsite-fg: #b25e00;
-  --tag-onsite-bg: #fff4e5;
-
-  --tag-reference-fg: #b25e00;
-  --tag-reference-bg: #fff4e5;
-
-  --tag-complex-fg: #722ed1;
-  --tag-complex-bg: #f9f0ff;
-
-  --tag-accident-fg: #722ed1;
-  --tag-accident-bg: #f9f0ff;
-
-  /**
-   * 字体字号
-   * 微信小程序以 rpx 为基准，设计稿宽度 750rpx。
-   */
-  --font-h1: 40rpx;
-  --font-h1-lh: 56rpx;
-
-  --font-h2: 34rpx;
-  --font-h2-lh: 48rpx;
-
-  --font-h3: 30rpx;
-  --font-h3-lh: 42rpx;
-
-  --font-body: 28rpx;
-  --font-body-lh: 40rpx;
-
-  --font-caption: 24rpx;
-  --font-caption-lh: 34rpx;
-
-  --font-sub: 26rpx;
-  --font-sub-lh: 36rpx;
-
-  --font-status: 24rpx;
-  --font-status-lh: 34rpx;
-
-  --font-price: 36rpx;
-  --font-price-lh: 44rpx;
-
-  --font-price-sm: 28rpx;
-  --font-price-sm-lh: 36rpx;
-
-  --font-mch-figure: 62rpx;
-  --font-mch-figure-lh: 70rpx;
-
-  --font-mch-micro: 24rpx;
-  --font-mch-micro-lh: 34rpx;
-
-  --font-mch-kicker: 24rpx;
-  --font-mch-kicker-lh: 34rpx;
-
-  --font-mch-row: 28rpx;
-  --font-mch-row-lh: 40rpx;
-
-  --font-mch-hero-title: 32rpx;
-  --font-mch-hero-title-lh: 44rpx;
-
-  --font-mch-page: 36rpx;
-  --font-mch-page-lh: 48rpx;
-  --font-mch-display: 44rpx;
-  --font-mch-figure-sm: 52rpx;
-  --font-mch-badge: 22rpx;
-  --font-mch-nano: 20rpx;
-
-  /**
-   * 字重
-   */
-  /**
-   * 字重止于 600。标题和数字用 semibold，不要写 700 / 800。
-   * 关键数字用 --color-primary。
-   */
-  --font-weight-regular: 400;
-  --font-weight-medium: 500;
-  --font-weight-semibold: 600;
-  --font-weight-bold: 700;
-
-  /**
-   * 间距
-   */
-  --space-xs: 8rpx;
-  --space-star-gap: 2rpx;
-  --space-sm: 16rpx;
-  --space-md: 24rpx;
-  --space-lg: 32rpx;
-  --space-xl: 48rpx;
-
-  /**
-   * 页面安全边距（v3 内容区约 24rpx，较旧版 32rpx 更紧凑）
-   */
-  --page-padding-x: 24rpx;
-
-  /**
-   * 圆角（v3：标签 10 / 输入与提示条 18 / 按钮与选择卡 22 / 卡片 26 / 头图 28）
-   */
-  --radius-sm: 10rpx;
-  --radius-md: 18rpx;
-  --radius-lg: 22rpx;
-  --radius-xl: 26rpx;
-  --radius-band: 28rpx;
-  --radius-full: 999rpx;
-
-  /**
-   * 阴影
-   */
-  --shadow-card: 0 4rpx 24rpx rgba(0, 0, 0, 0.06);
-  --shadow-card-soft: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
-  --shadow-popup: 0 8rpx 40rpx rgba(0, 0, 0, 0.12);
-  --shadow-album-frame: 0 8rpx 32rpx rgba(22, 45, 90, 0.1),
-    0 2rpx 8rpx rgba(22, 45, 90, 0.05);
-  --shadow-album-list-thumb: 0 2rpx 12rpx rgba(22, 45, 90, 0.06);
-  --shadow-album-catalog: 0 12rpx 40rpx rgba(22, 45, 90, 0.08),
-    0 2rpx 10rpx rgba(22, 45, 90, 0.04);
-  --shadow-album-card-raised: 0 6rpx 24rpx rgba(22, 45, 90, 0.07),
-    0 1rpx 4rpx rgba(22, 45, 90, 0.04);
-  --shadow-album-immersive-panel: 0 8rpx 28rpx rgba(0, 0, 0, 0.28);
-  --shadow-album-overlay-chip: 0 4rpx 20rpx rgba(0, 0, 0, 0.14);
-  --shadow-album-caption-text: 0 1rpx 4rpx rgba(0, 0, 0, 0.45);
-  --shadow-album-nav-text: 0 2rpx 8rpx rgba(0, 0, 0, 0.35);
-  --shadow-album-progress-fill: 0 0 8rpx rgba(255, 255, 255, 0.35);
-  --shadow-album-compare-handle: 0 0 8rpx rgba(0, 0, 0, 0.35);
-  --shadow-album-segment-active: 0 0 12rpx rgba(47, 107, 255, 0.45);
-
-  /**
-   * 层级
-   */
-  --z-content: 10;
-  --z-fixed: 100;
-  --z-popup: 500;
-  --z-toast: 1000;
-
-  /**
-   * 透明度
-   */
-  --opacity-disabled: 0.4;
-  --opacity-muted: 0.6;
-
-  /**
-   * 遮罩
-   */
-  --color-mask: rgba(0, 0, 0, 0.45);
-
-  /**
-   * 组件尺寸
-   */
-  --button-height: 88rpx;
-  --button-height-sm: 64rpx;
-  --page-fixed-clearance: calc(
-    var(--button-height) + var(--space-md) * 2 + env(safe-area-inset-bottom)
-  );
-  /** FixedBottomBar 占用高度（与 components/fixed-bottom-bar 内边距一致） */
-  --fixed-bottom-bar-height: calc(
-    var(--button-height) + var(--space-sm) * 2 + env(safe-area-inset-bottom)
-  );
-
-  --tag-height: 36rpx;
-
-  --tool-band-height: 88rpx;
-  --size-nav-icon-well: 64rpx;
-  --size-nav-icon: 40rpx;
-  --size-album-cover: 128rpx;
-  --size-album-list-thumb: 192rpx;
-  --size-album-list-card-min-height: 240rpx;
-  --size-album-thumb-mat: 12rpx;
-  --size-album-frame-border: 24rpx;
-  --size-album-frame-corner: 32rpx;
-  --size-album-frame-topbar: 64rpx;
-  --size-album-end-content-width: 420rpx;
-  --size-album-caption-bar: 72rpx;
-  --size-album-immersive-nav: 88rpx;
-  --size-album-toolbar-height: 80rpx;
-  --size-album-compare-stage: 960rpx;
-  --size-album-page-footer-min: 120rpx;
-  --font-album-display: 26rpx;
-  --font-album-display-lh: 36rpx;
-  --font-album-plate: 35rpx;
-  --font-album-frame-page: 24rpx;
-  --font-album-frame-page-lh: 34rpx;
-  --radius-album-frame-inner: 8rpx;
-  --radius-album-list-thumb: var(--radius-md);
-  --size-rating-star: 40rpx;
-  --font-avatar-glyph: 48rpx;
-  --size-service-entry-icon: 88rpx;
-  --size-service-entry-well: 108rpx;
-  --size-service-entry-cell-min: 220rpx;
-  --size-store-card-thumb: 128rpx;
-  --size-geo-card-cover: 160rpx;
-  --size-geo-card-width: 520rpx;
-  --size-part-verify-thumb: 120rpx;
-  --size-part-verify-quote-height: 120rpx;
-  --size-flow-step: var(--tag-height);
-
-  --tabbar-height: 100rpx;
-
-  --input-height: 88rpx;
-
-  --cell-height: 104rpx;
-
-  /**
-   * 图片比例辅助
-   * 实际比例由组件内部控制。
-   */
-  --image-radius: var(--radius-md);
-  --thumb-height-lg: 200rpx;
-
-  /**
-   * 全局页面默认样式
-   */
-  background-color: var(--color-bg-page);
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-}
-
-/**
- * 文本颜色
- */
-
-.text-primary {
-  color: var(--color-text-primary);
-}
-
-.text-secondary {
-  color: var(--color-text-secondary);
-}
-
-.text-tertiary {
-  color: var(--color-text-tertiary);
-}
-
-.text-disabled {
-  color: var(--color-text-disabled);
-}
-
-.text-inverse {
-  color: var(--color-text-inverse);
-}
-
-.text-success {
-  color: var(--color-success);
-}
-
-.text-warning {
-  color: var(--color-warning);
-}
-
-.text-danger {
-  color: var(--color-danger);
-}
-
-.text-info {
-  color: var(--color-info);
-}
-
-.text-link {
-  color: var(--color-primary);
-}
-
-/**
- * 字号层级
- */
-
-.text-h1 {
-  font-size: var(--font-h1);
-  line-height: var(--font-h1-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.text-h2 {
-  font-size: var(--font-h2);
-  line-height: var(--font-h2-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.text-h3 {
-  font-size: var(--font-h3);
-  line-height: var(--font-h3-lh);
-  font-weight: var(--font-weight-medium);
-}
-
-.text-body {
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  font-weight: var(--font-weight-regular);
-}
-
-.text-caption {
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-secondary);
-}
-
-.text-price {
-  font-size: var(--font-price);
-  line-height: var(--font-price-lh);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-}
-
-.text-price-sm {
-  font-size: var(--font-price-sm);
-  line-height: var(--font-price-sm-lh);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-}
-
-/**
- * 数字对齐
- * 用于价格、里程、评分、订单金额等。
- */
-
-.text-numeric {
-  font-variant-numeric: tabular-nums;
-}
-
-/**
- * 页面容器
- */
-
-.page {
-  min-height: 100vh;
-  background-color: var(--color-bg-page);
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-}
-
-.page-content {
-  padding-left: var(--page-padding-x);
-  padding-right: var(--page-padding-x);
-}
-
-/**
- * 卡片
- */
-
-.card {
-  background-color: var(--color-bg-card);
-  border-radius: var(--radius-xl);
-  padding: var(--space-md);
-  border: 1rpx solid var(--color-border-soft);
-}
-
-.card--bordered {
-  border: 1rpx solid var(--color-border);
-}
-
-/* 仅悬浮、弹层卡片使用阴影；常规卡片靠软描边分层（v3） */
-.card--shadow {
-  box-shadow: var(--shadow-card);
-}
-
-/**
- * 信息条（v3 note：浅底 + 同色描边 + deep 文字）
- */
-
-.notice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  border: 1rpx solid var(--color-border-soft);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-secondary);
-  background-color: var(--color-bg-muted);
-}
-
-.notice--primary {
-  color: var(--color-primary-dark);
-  background-color: var(--color-primary-soft);
-  border-color: var(--color-primary-border);
-}
-
-.notice--success {
-  color: var(--color-success-deep);
-  background-color: var(--color-success-light);
-  border-color: var(--color-success-border);
-}
-
-.notice--warning {
-  color: var(--color-warning-deep);
-  background-color: var(--color-warning-light);
-  border-color: var(--color-warning-border);
-}
-
-.notice--danger {
-  color: var(--color-danger-deep);
-  background-color: var(--color-danger-light);
-  border-color: var(--color-danger-border);
-}
-
-.notice--info {
-  color: var(--color-info);
-  background-color: var(--color-info-light);
-}
-
-/**
- * 标签基础样式
- * 业务组件 Tag 应优先复用这些 token。
- */
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--tag-height);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  white-space: nowrap;
-}
-
-.tag--order {
-  color: var(--tag-order-fg);
-  background-color: var(--tag-order-bg);
-}
-
-.tag--history {
-  color: var(--tag-history-fg);
-  background-color: var(--tag-history-bg);
-}
-
-.tag--desensitized {
-  color: var(--tag-desensitized-fg);
-  background-color: var(--tag-desensitized-bg);
-}
-
-.tag--audited {
-  color: var(--tag-audited-fg);
-  background-color: var(--tag-audited-bg);
-}
-
-.tag--onsite {
-  color: var(--tag-onsite-fg);
-  background-color: var(--tag-onsite-bg);
-}
-
-.tag--reference {
-  color: var(--tag-reference-fg);
-  background-color: var(--tag-reference-bg);
-}
-
-.tag--complex {
-  color: var(--tag-complex-fg);
-  background-color: var(--tag-complex-bg);
-}
-
-.tag--accident {
-  color: var(--tag-accident-fg);
-  background-color: var(--tag-accident-bg);
-}
-
-.tag--success {
-  color: var(--color-success-deep);
-  background-color: var(--color-success-light);
-}
-
-.tag--warning {
-  color: var(--color-warning-deep);
-  background-color: var(--color-warning-light);
-}
-
-.tag--danger {
-  color: var(--color-danger-deep);
-  background-color: var(--color-danger-light);
-}
-
-.tag--info {
-  color: var(--color-info);
-  background-color: var(--color-info-light);
-}
-
-/**
- * 按钮基础样式（维修主线 v3 · 2026-12-01）
- * 页面不应直接复制按钮样式，优先使用 Button 组件。
- * 这里保留基础类，供 Button 组件内部复用。
- *
- * primary：主色实心；secondary：主色浅底；ghost：白底 + 主色描边（最常用次按钮）；
- * success：交车/竣工等完成动作，绿色渐变；danger：白底 + 危险色描边，不做大面积红；
- * disabled：灰底灰字，不用透明度（v3）。
- */
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--button-height);
-  padding: 0 var(--space-lg);
-  border-radius: var(--radius-lg);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  font-weight: var(--font-weight-semibold);
-  box-sizing: border-box;
-}
-
-.btn--sm {
-  height: var(--button-height-sm);
-  padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.btn--primary {
-  color: var(--color-text-inverse);
-  background-color: var(--color-primary);
-}
-
-.btn--secondary {
-  color: var(--color-primary-dark);
-  background-color: var(--color-primary-light);
-}
-
-.btn--ghost {
-  color: var(--color-primary);
-  background-color: var(--color-bg-card);
-  border: 1rpx solid var(--color-primary-border);
-}
-
-.btn--success {
-  color: var(--color-text-inverse);
-  background: linear-gradient(
-    135deg,
-    var(--color-grad-success-start),
-    var(--color-grad-success-end)
-  );
-}
-
-.btn--danger {
-  color: var(--color-danger-deep);
-  background-color: var(--color-bg-card);
-  border: 1rpx solid var(--color-danger-border);
-}
-
-.btn--grey,
-.btn--disabled,
-.is-disabled {
-  color: var(--color-text-disabled);
-  background-color: var(--color-bg-disabled);
-  border: none;
-  opacity: 1;
-  pointer-events: none;
-}
-
-/**
- * 表单基础样式
- */
-
-.input {
-  min-height: var(--input-height);
-  padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
-  border: 1rpx solid var(--color-border);
-  background-color: var(--color-bg-card);
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  box-sizing: border-box;
-}
-
-.input--disabled {
-  color: var(--color-text-disabled);
-  background-color: var(--color-bg-muted);
-}
-
-.input-placeholder {
-  color: var(--color-text-tertiary);
-}
-
-/* 必填红星：选填不加任何标记，缺省即可选 */
-.form-req {
-  margin-left: var(--space-xs);
-  color: var(--color-danger);
-}
-
-/**
- * 列表 Cell
- */
-
-.cell {
-  min-height: var(--cell-height);
-  padding: 0 var(--space-md);
-  background-color: var(--color-bg-card);
-  border-bottom: 1rpx solid var(--color-border);
-  box-sizing: border-box;
-}
-
-.cell--active {
-  background-color: var(--color-bg-active);
-}
-
-/**
- * 分割线
- */
-
-.divider {
-  height: 1rpx;
-  background-color: var(--color-border);
-}
-
-/**
- * 中性说明块（门店备注、状态提示等）
- */
-
-.note-block {
-  display: block;
-  margin-top: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-}
-
-/**
- * 文本省略
- */
-
-.ellipsis {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ellipsis-2 {
-  display: -webkit-box;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.ellipsis-3 {
-  display: -webkit-box;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-
-/**
- * 图片占位
- */
-
-.image-placeholder {
-  background-color: var(--color-bg-muted);
-  border-radius: var(--image-radius);
-}
-
-/**
- * 通用布局工具
- */
-
-.tag-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.bullet-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.bullet-list__item {
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-/**
- * Tab 列表页顶栏（服务/案例/门店）
- */
-
-.tab-page__intro {
-  padding-top: var(--space-md);
-  padding-bottom: var(--space-md);
-  margin-bottom: var(--space-sm);
-  background-color: var(--color-bg-card);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
-  box-shadow: var(--shadow-card);
-}
-
-.tab-page__intro-title {
-  display: block;
-  color: var(--color-text-primary);
-}
-
-.tab-page__intro-desc {
-  display: block;
-  margin-top: var(--space-xs);
-  color: var(--color-text-secondary);
-}
-
-.tab-page__intro-notice {
-  display: block;
-  margin-top: var(--space-md);
-}
-
-.tab-page__search {
-  padding-top: var(--space-sm);
-  padding-bottom: var(--space-sm);
-  background-color: var(--color-bg-card);
-}
-
-.tab-page__tabs {
-  margin-bottom: var(--space-sm);
-}
-
-.tab-page__list {
-  padding-top: var(--space-md);
-  padding-bottom: var(--space-lg);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-/**
- * 安全区
- */
-
-.safe-bottom {
-  padding-bottom: constant(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-.fixed-bottom {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: var(--z-fixed);
-  padding-bottom: constant(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-bottom);
-  background-color: var(--color-bg-card);
-}
-
-/**
- * 骨架屏基础色
- */
-
-.skeleton-block {
-  background: linear-gradient(
-    90deg,
-    var(--color-bg-muted) 25%,
-    var(--color-skeleton-shimmer) 37%,
-    var(--color-bg-muted) 63%
-  );
-  background-size: 400% 100%;
-  border-radius: var(--radius-sm);
-}
-
-/**
- * 遮罩
- */
-
-.mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  z-index: var(--z-popup);
-  background-color: var(--color-mask);
-}
-
-/**
- * 弹层
- */
-
-.popup {
-  background-color: var(--color-bg-card);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popup);
-  z-index: var(--z-popup);
-}
-
-/**
- * 辙见业务专用块
- */
-
-/**
- * 维修主线 v3 · 渐变头图 band
- * 用于车辆状态、交车报告、复原记录等页头；不在 band 上叠大段说明。
- */
-.band {
-  padding: var(--space-md);
-  border-radius: var(--radius-band);
-  color: var(--color-text-inverse);
-  background: linear-gradient(
-    135deg,
-    var(--color-grad-primary-start),
-    var(--color-grad-primary-end)
-  );
-}
-
-.band--success {
-  background: linear-gradient(
-    135deg,
-    var(--color-grad-success-start),
-    var(--color-grad-success-end)
-  );
-}
-
-.band--danger {
-  background: linear-gradient(
-    135deg,
-    var(--color-grad-danger-start),
-    var(--color-grad-danger-end)
-  );
-}
-
-.band__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-}
-
-.band__plate {
-  font-size: var(--font-h1);
-  line-height: var(--font-h1-lh);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 2rpx;
-}
-
-.band__meta {
-  margin-top: var(--space-xs);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-mch-hero-sub);
-}
-
-/** band 右上角状态胶囊 */
-.pill {
-  display: inline-flex;
-  align-items: center;
-  height: var(--tag-height);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-full);
-  background-color: rgba(255, 255, 255, 0.2);
-  color: var(--color-text-inverse);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  white-space: nowrap;
-}
-
-/** 取证条：每个节点产出的可验证证据（v3 evi） */
-.evidence-strip {
-  padding: var(--space-xs) var(--space-sm);
-  border: 1rpx dashed var(--color-border-dashed);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.bg-album {
-  background-color: var(--color-bg-album);
-}
-
-/** 工具页表面（Surface System · UI-SURFACE） */
-.surface-album-panel {
-  padding: var(--space-md);
-  background-color: var(--color-album-frame-inner);
-  border: 1rpx solid var(--color-album-frame-line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-album-list-thumb);
-  box-sizing: border-box;
-}
-
-/** 相册列表 · 档案目录 folio 壳（UI-ALB-G） */
-.surface-album-catalog {
-  padding: var(--space-lg) var(--space-md) var(--space-md);
-  background: linear-gradient(
-    180deg,
-    var(--color-album-frame-inner) 0%,
-    var(--color-album-active-light) 200rpx,
-    var(--color-album-frame-inner) 100%
-  );
-  border: 1rpx solid var(--color-album-frame-line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-album-catalog);
-  box-sizing: border-box;
-}
-
-.surface-album-folio {
-  background: linear-gradient(
-    180deg,
-    var(--color-album-frame-inner) 0%,
-    var(--color-album-active-light) 160rpx,
-    var(--color-album-frame-inner) 100%
-  );
-  border-bottom: 1rpx solid var(--color-album-frame-line);
-  box-sizing: border-box;
-}
-
-.surface-album-well {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: var(--color-album-active-light);
-  border: 1rpx solid var(--color-album-frame-line);
-  box-shadow: var(--shadow-album-list-thumb);
-  box-sizing: border-box;
-}
-
-/** 工具台区头 · 主色竖条（档案目录同款） */
-.surface-album-section-accent {
-  flex-shrink: 0;
-  width: 6rpx;
-  height: 32rpx;
-  border-radius: var(--radius-full);
-  background-color: var(--color-album-active);
-}
-
-.surface-album-section-title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-  flex: 1;
-}
-
-/** 待办浅底块（我的 / 商家工作台对齐） */
-.surface-album-todo {
-  padding: var(--space-md);
-  margin: var(--space-xs) 0 0;
-  background-color: var(--color-album-active-light);
-  border: 1rpx solid var(--color-album-frame-line);
-  border-radius: var(--radius-md);
-  box-sizing: border-box;
-}
-
-.surface-album-todo-dot {
-  flex-shrink: 0;
-  width: 12rpx;
-  height: 12rpx;
-  border-radius: var(--radius-full);
-  background-color: var(--color-album-active);
-}
-
-/** GEO / 弱提示条 */
-.surface-album-hint-strip {
-  padding: var(--space-sm) var(--space-md);
-  margin: var(--space-xs) 0 0;
-  background-color: var(--color-album-active-light);
-  border-radius: var(--radius-md);
-  border-left: 6rpx solid var(--color-album-active);
-  box-sizing: border-box;
-}
-
-/** 工具页 Dock：彩色 nav PNG 统一为冷灰线型（待替换为单色线稿资源前） */
-.nav-icon-tone-album {
-  opacity: 0.9;
-  filter: grayscale(100%) brightness(0.62) sepia(0.06);
-}
-
-/** 列表记录卡（授权/消息/线索）— 与 album-card raised 同语法 */
-.surface-record-card {
-  padding: var(--space-md);
-  background-color: var(--color-album-frame-inner);
-  border: 1rpx solid var(--color-album-frame-line);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-album-list-thumb);
-  box-sizing: border-box;
-}
-
-/** 工具页 KPI / 指标内嵌格 */
-.surface-album-metric-grid {
-  display: flex;
-  gap: 1rpx;
-  overflow: hidden;
-  background-color: var(--color-album-frame-line);
-  border: 1rpx solid var(--color-album-frame-line);
-  border-radius: var(--radius-md);
-  box-sizing: border-box;
-}
-
-.surface-album-metric-cell {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-xs);
-  min-height: 132rpx;
-  padding: var(--space-md) var(--space-sm);
-  background-color: var(--color-album-frame-inner);
-  box-sizing: border-box;
-}
-
-.surface-album-metric-num {
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-}
-
-.surface-album-metric-label {
-  text-align: center;
-  color: var(--color-text-secondary);
-}
-
-.surface-album-inset-divider {
-  height: 1rpx;
-  margin: var(--space-md) 0;
-  background-color: var(--color-album-frame-line);
-}
-
-.bg-band {
-  background-color: var(--color-bg-band);
-}
-
-.text-album-display {
-  font-size: var(--font-album-display);
-  line-height: var(--font-album-display-lh);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 4rpx;
-  color: var(--color-text-secondary);
-}
-
-.text-album-archival-date {
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 3rpx;
-  color: var(--color-text-tertiary);
-}
-
-.text-album-frame-page {
-  font-size: var(--font-album-frame-page);
-  line-height: var(--font-album-frame-page-lh);
-  color: var(--color-text-tertiary);
-}
-
-.ai-summary-block {
-  padding: var(--space-md);
-  border-radius: var(--radius-md);
-  border-left: 4rpx solid var(--color-info);
-  background-color: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.privacy-banner {
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  color: var(--color-info);
-  background-color: var(--color-info-light);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.compliance-notice {
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  color: var(--color-warning);
-  background-color: var(--color-warning-light);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.compliance-notice--prewrap {
-  white-space: pre-wrap;
-  line-height: 1.6;
-  color: var(--color-text-primary);
+  /* 品牌 / 确认色（墨绿） */
+  --color-primary: #1F4E3D;
+  --color-primary-light: #E7EFEA;
+  --color-primary-soft: #F2F6F3;
+  --color-primary-border: #C3D6CA;
+  --color-success: #2F6B4F;
+  --color-success-light: #E9F1EC;
+  --color-success-border: #CFE0D6;
+
+  /* 风险色（朱砂） */
+  --color-danger: #B5442A;
+  --color-danger-light: #FBEFEA;
+  --color-danger-deep: #8E3520;
+  --color-danger-border: #EFD3C8;
+
+  /* 提醒色（琥珀） */
+  --color-warning: #9A6B12;
+  --color-warning-light: #FAF2E0;
+  --color-warning-deep: #7A5510;
+  --color-warning-border: #EADBB8;
+
+  /* 中性色（暖调） */
+  --color-text-primary: #1A1D1A;
+  --color-text-secondary: #5A5F58;
+  --color-text-tertiary: #8A8F87;
+  --color-text-disabled: #B0B4AC;
+  --color-border: #E6E2D9;
+  --color-border-soft: #EDE9E1;
+  --color-divider: #F2EFE8;
+  --color-bg-page: #FAF8F4;
+  --color-bg-card: #FFFFFF;
+  --color-bg-muted: #F6F4EE;
+  --color-bg-disabled: #F6F4EE;
+  --color-paper: #FFFEFB;
+  --color-paper-warm: #FAF7F0;
+  --color-ink-green: #173F32;
+
+  /* 遮罩 */
+  --color-mask: rgba(26, 29, 26, .45);
+  --color-mask-strong: rgba(26, 29, 26, .5);
+  --color-photo-scrim: linear-gradient(transparent, rgba(20, 22, 20, .78));
+
+  /* 印章 */
+  --color-stamp: #B5442A;
+  --color-stamp-bg: rgba(181, 68, 42, .03);
+  --color-stamp-inner: rgba(181, 68, 42, .45);
+
+  /* 字体 */
+  --font-serif: Songti SC, "Noto Serif SC", "Source Han Serif SC", STSong, SimSun, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif;
+  --font-mono: ui-monospace, SF Mono, Menlo, Consolas, Cascadia Mono, monospace;
+
+  --font-display: 35px;
+  --font-h1: 24px;
+  --font-h2: 16.5px;
+  --font-body: 15px;
+  --font-button: 16px;
+  --font-body-sm: 13.5px;
+  --font-caption: 13px;
+  --font-label: 12px;
+  --font-micro: 11.5px;
+  --font-price: 22px;
+  --font-price-sm: 16px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --tracking-tight: -.01em;
+  --tracking-normal: 0;
+  --tracking-wide: .04em;
+  --tracking-wider: .12em;
+  --tracking-stamp: .16em;
+
+  /* 间距 */
+  --space-2xs: 4px;
+  --space-xs: 6px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 15px;
+  --space-xl: 16px;
+  --space-2xl: 18px;
+  --space-3xl: 22px;
+
+  /* 圆角 */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 12px;
+  --radius-full: 50%;
+
+  /* 描边与阴影 */
+  --border-width: 1px;
+  --border-width-strong: 1.5px;
+  --border-width-stamp: 2px;
+  --border-style-dashed: dashed;
+  --shadow-none: none;
+  --shadow-focus: 0 0 0 3px var(--color-primary-light);
+  --shadow-prototype: 0 18px 48px rgba(26, 29, 26, .18);
+  --shadow-card: 0 4px 16px rgba(48, 42, 32, .045);
+
+  /* 控件高度 */
+  --height-button: 46px;
+  --height-button-sm: 36px;
+  --height-button-xs: 30px;
+  --height-input: 44px;
+  --height-input-area: 70px;
+  --height-nav: 48px;
+  --height-tabbar: 54px;
+  --height-status: 36px;
+
+  /* 图标 */
+  --icon-xs: 10px;
+  --icon-sm: 11px;
+  --icon-md: 13px;
+  --icon-lg: 15px;
+  --icon-xl: 18px;
+  --icon-2xl: 20px;
+
+  /* 照片 */
+  --photo-ratio-main: 4 / 3;
+  --photo-ratio-square: 1 / 1;
+  --photo-size-thumb: 100px;
+  --photo-size-thumb-sm: 52px;
+  --photo-size-add: 100px;
+
+  /* 印章 */
+  --stamp-size: 112px;
+  --stamp-size-sm: 74px;
+  --stamp-rotate: -8deg;
+  --stamp-inset: 5px;
+
+  /* 其他 */
+  --width-phone: 375px;
+  --height-phone: 760px;
+  --width-sidebar: 252px;
+  --z-nav: 5;
+  --z-sheet: 20;
+  --z-dialog: 25;
+
+  /* 动效 */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
 }

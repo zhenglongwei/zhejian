@@ -1,260 +1,59 @@
-<ui-tool-page-shell
-  showBand="{{false}}"
-  showCompliance="{{status === 'normal'}}"
->
-  <block wx:if="{{status === 'loading'}}">
-    <view class="deep-link-detail__pad">
-      <ui-skeleton rows="{{6}}" title="{{true}}" />
+<nav-bar title="案例详情" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page case-detail" wx:if="{{item}}">
+  <view class="case-detail__head">
+    <view class="case-detail__kicker">{{item.vehicle}}</view>
+    <view class="case-detail__title">{{item.title}}</view>
+    <view class="case-detail__meta">
+      <text class="pill {{published ? 'pill--success' : 'pill--warning'}}">{{published ? '已公开' : '草稿'}}</text>
+      <text class="tiny">质量分 {{item.scoreText}}</text>
+      <text class="tiny">{{item.priceText}}</text>
     </view>
-  </block>
+  </view>
 
-  <block wx:elif="{{status === 'error'}}">
-    <ui-empty
-      title="无法加载案例"
-      description="{{errorMessage}}"
-      actionText="重试"
-      bind:action="onRetry"
-    />
-  </block>
-
-  <block wx:elif="{{detail}}">
-    <view class="deep-link-detail__body case-detail__body">
-      <view wx:if="{{showMerchantH5Copy}}" class="case-detail__merchant-banner surface-album-panel">
-        <text class="case-detail__merchant-banner-text text-caption">
-          这是您的公开案例预览。如需分享给客户，可复制下方链接，在微信或浏览器中粘贴打开。
-        </text>
-        <ui-button type="secondary" size="sm" block bind:btntap="onCopyMerchantH5Link">
-          复制 H5 链接
-        </ui-button>
-      </view>
-      <view class="surface-album-panel case-detail__panel case-detail__panel--top">
-        <view class="case-detail__head-row">
-          <view class="case-detail__head">
-            <view class="case-detail__tags">
-              <ui-tag-row authorizationTier="{{detail.authorizationTier}}" />
-            </view>
-            <text class="case-detail__title text-h1">{{detail.title}}</text>
-          </view>
-          <ui-detail-top-actions
-            wx:if="{{status === 'normal'}}"
-            class="case-detail__head-actions"
-            showFavorite="{{true}}"
-            isFavorited="{{isFavorited}}"
-            showShare="{{true}}"
-            shareDisabled="{{shareActionsDisabled}}"
-            bind:favorite="onTopFavoriteTap"
-            bind:share="onTopShareTap"
-          />
-        </view>
-        <ui-ai-summary-block wx:if="{{detail.displayAiSummary}}" content="{{detail.displayAiSummary}}" />
-
-        <ui-key-info-table
-          wx:if="{{detail.keyInfo.length}}"
-          variant="inset"
-          rows="{{detail.keyInfo}}"
-        />
-      </view>
-
-      <view
-        wx:if="{{detail.confirmedCaseDraft && detail.confirmedCaseDraft.sections.length}}"
-        class="surface-album-folio case-detail__panel case-detail__evidence"
-      >
-        <text class="deep-link-detail__section-title text-h2">案例正文</text>
-        <text class="case-detail__process-note text-caption">门店确认案例稿 · 配图已脱敏</text>
-        <block wx:for="{{detail.confirmedCaseDraft.sections}}" wx:key="key">
-          <view class="case-detail__draft-section">
-            <text class="text-body case-detail__draft-sec-title">{{item.title}}</text>
-            <text wx:if="{{item.body}}" class="text-caption case-detail__draft-sec-body">{{item.body}}</text>
-            <view wx:if="{{item.media.length}}" class="case-detail__draft-media">
-              <image
-                wx:for="{{item.media}}"
-                wx:for-item="m"
-                wx:for-index="mi"
-                wx:key="mi"
-                class="case-detail__draft-thumb"
-                src="{{m.maskedUrl}}"
-                mode="aspectFill"
-                data-section-key="{{item.key}}"
-                data-index="{{mi}}"
-                bindtap="onPreviewDraftMedia"
-              />
-            </view>
-          </view>
-        </block>
-      </view>
-
-      <view wx:elif="{{detail.displayNodes.length}}" class="surface-album-folio case-detail__panel case-detail__evidence">
-        <text class="deep-link-detail__section-title text-h2">维修过程</text>
-        <text class="case-detail__process-note text-caption">无图片且无说明的节点不展示；说明缺失时系统可依据图片生成草稿供门店确认。</text>
-        <ui-album-node
-          wx:for="{{detail.displayNodes}}"
-          wx:key="id"
-          title="{{item.title}}"
-          images="{{item.images}}"
-          note="{{item.note}}"
-        />
-      </view>
-
-      <view wx:if="{{detail.priceFactors.length}}" class="surface-album-panel case-detail__panel">
-        <text class="deep-link-detail__section-title text-h3">影响价格的因素</text>
-        <view class="bullet-list">
-          <text
-            wx:for="{{detail.priceFactors}}"
-            wx:key="*this"
-            class="bullet-list__item"
-          >· {{item}}</text>
-        </view>
-      </view>
-
-      <view class="surface-album-panel case-detail__panel">
-        <text class="deep-link-detail__section-title text-h3">{{detail.priceView.sectionTitle}}</text>
-        <ui-price-display
-          mode="{{detail.priceView.priceMode}}"
-          amount="{{detail.priceView.amount}}"
-          minAmount="{{detail.priceView.minAmount}}"
-          maxAmount="{{detail.priceView.maxAmount}}"
-          showSuffix="{{detail.priceView.showSuffix}}"
-          showDisclaimer="{{detail.priceView.showDisclaimer}}"
-        />
-        <view class="deep-link-detail__notice">
-          <ui-compliance-notice type="{{detail.priceView.disclaimerType}}" />
-        </view>
-      </view>
-
-      <view class="surface-album-panel case-detail__panel case-detail__store-panel">
-        <text class="deep-link-detail__section-title text-h3">{{showStorePublicly ? '关联门店' : '联系门店'}}</text>
-        <view class="case-detail__store-block">
-          <ui-store-card
-            wx:if="{{showStorePublicly}}"
-            storeId="{{detail.storeId}}"
-            name="{{detail.storeName}}"
-            subtitle="{{detail.city}}"
-            showLink="{{true}}"
-            bind:cardtap="onStoreTap"
-          />
-          <view
-            wx:if="{{showStorePublicly && detail.storePhone}}"
-            class="case-detail__phone-row deep-link-detail__info-row deep-link-detail__info-row--tap deep-link-detail__info-row--last"
-            bindtap="onCall"
-          >
-            <view class="deep-link-detail__info-icon-wrap">
-              <image
-                class="deep-link-detail__info-icon"
-                src="/assets/icon/phone.png"
-                mode="aspectFit"
-              />
-            </view>
-            <view class="deep-link-detail__info-main">
-              <text class="deep-link-detail__info-label text-caption">联系电话</text>
-              <text class="deep-link-detail__info-value deep-link-detail__info-value--link text-body">{{detail.storePhone}}</text>
-            </view>
-          </view>
-          <ui-store-card
-            wx:elif="{{!showStorePublicly}}"
-            mode="anonymous"
-            subtitle="{{detail.city}}"
-          />
-        </view>
-      </view>
-
-      <view wx:if="{{ownerReviews.length}}" class="surface-album-panel case-detail__panel">
-        <text class="deep-link-detail__section-title text-h3">车主服务与记录评价</text>
-        <text class="text-caption text-secondary case-detail__review-hint">
-          经车主授权展示文字、评分与配图原图
-        </text>
-        <view class="case-detail__review-list">
-          <view
-            wx:for="{{ownerReviews}}"
-            wx:key="reviewId"
-            class="case-detail__review-item"
-          >
-            <view class="case-detail__review-scores">
-              <text class="text-caption">维修服务 {{item.repairScore}}</text>
-              <text class="text-caption">相册记录 {{item.albumScore}}</text>
-            </view>
-            <ui-review-card
-              reviewId="{{item.reviewId}}"
-              displayName="{{item.displayName}}"
-              overallScore="{{item.overallScore}}"
-              content="{{item.content}}"
-              tags="{{item.tags}}"
-              images="{{item.images}}"
-              imagesApproved="{{item.imagesApproved}}"
-              createdAtText="{{item.createdAtText}}"
-              compact="{{true}}"
-              plain="{{true}}"
-            />
-            <view wx:if="{{item.merchantReply}}" class="case-detail__merchant-reply">
-              <text class="text-caption text-secondary">门店回复</text>
-              <text class="text-body">{{item.merchantReply}}</text>
-            </view>
-          </view>
-        </view>
-      </view>
-
-      <view wx:if="{{relatedCases.length}}" class="surface-album-panel case-detail__panel">
-        <text class="deep-link-detail__section-title text-h3">{{storeIsolated ? '本店更多案例' : '相关案例'}}</text>
-        <view class="deep-link-detail__stack">
-          <ui-case-card
-            wx:for="{{relatedCases}}"
-            wx:key="id"
-            caseId="{{item.id}}"
-            authorizationTier="{{item.authorizationTier}}"
-            coverImage="{{item.coverImage}}"
-            title="{{item.title}}"
-            serviceName="{{item.serviceName}}"
-            summary="{{item.summary}}"
-            priceMode="{{item.priceMode}}"
-            amount="{{item.amount}}"
-            minAmount="{{item.minAmount}}"
-            maxAmount="{{item.maxAmount}}"
-            storeName="{{item.storeName}}"
-            publisherTrustLine="{{item.publisherTrustLine}}"
-            viewCount="{{item.viewCount}}"
-            showStoreName="{{!storeIsolated}}"
-            bind:cardtap="onRelatedCaseTap"
-          />
-        </view>
-      </view>
-
-      <view wx:if="{{faqList.length}}" class="surface-album-panel case-detail__panel">
-        <text class="deep-link-detail__section-title text-h3">延伸阅读</text>
-        <ui-faq-list items="{{faqList}}" />
-      </view>
-
-      <view class="deep-link-detail__section deep-link-detail__report">
-        <ui-detail-report-entry
-          targetType="case"
-          targetId="{{detail.id}}"
-          targetTitle="{{detail.title}}"
-          attached="{{true}}"
-        />
-      </view>
+  <view class="case-detail__cover">
+    <view class="case-detail__cover-label">ZHEJIAN / CASE FILE</view>
+    <view class="case-detail__cover-body">
+      <text class="case-detail__cover-vehicle">{{item.vehicle}}</text>
+      <text class="case-detail__cover-hint">公开前检查人物、整车照与精确时间</text>
     </view>
-  </block>
-</ui-tool-page-shell>
+  </view>
 
-<block wx:if="{{detail && status === 'normal'}}">
-  <ui-fixed-bottom-bar leftActions="{{bottomLeftActions}}" bind:leftaction="onBottomLeftAction">
-    <ui-button type="primary" slot="right" bind:btntap="onConsultSubmit">联系门店</ui-button>
-  </ui-fixed-bottom-bar>
+  <view class="card case-section">
+    <view class="card-title">车主诉求</view>
+    <view class="muted">{{item.symptom}}</view>
+  </view>
 
-  <ui-share-sheet
-    visible="{{shareSheetVisible}}"
-    showOwnerShare="{{false}}"
-    shareIntent="publicCase"
-    actionsDisabled="{{shareActionsDisabled}}"
-    bind:close="onCloseShareSheet"
-    bind:copypublicweblink="onCopyPublicWebLink"
-    bind:sharetimeline="onShareTimelineGuide"
-  />
+  <view class="card case-section">
+    <view class="card-title">处理方式</view>
+    <view class="muted">{{item.solution}}</view>
+  </view>
 
-  <ui-login-sheet
-    visible="{{loginSheetVisible}}"
-    mode="{{loginSheetMode}}"
-    bindContext="{{loginSheetBindContext}}"
-    bind:close="closeLoginSheet"
-    bind:cancel="closeLoginSheet"
-    bind:success="onLoginSheetSuccess"
-  />
-</block>
+  <view class="card case-section" wx:for="{{item.sections}}" wx:for-item="section" wx:key="key">
+    <view class="card-title">{{section.title}}</view>
+    <view class="muted">{{section.body}}</view>
+  </view>
+
+  <view wx:for="{{item.evidenceGroups}}" wx:for-item="group" wx:key="key" class="card case-evidence">
+    <view class="card-title">{{group.title}}</view>
+    <view class="tiny">商家内部证据预览，不等于已通过公开脱敏与内容审核。</view>
+    <view class="case-evidence__grid">
+      <image wx:for="{{group.photos}}" wx:for-item="photo" wx:key="id" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" bindtap="previewEvidence" />
+    </view>
+  </view>
+
+  <view class="card case-quality">
+    <view class="card-title">质量分</view>
+    <view class="case-quality__score">{{item.qualityScore}}</view>
+    <view class="muted">流程完整度、信息增量、证据链、脱敏结果共同决定。低于 80 分不计入月费优惠。</view>
+  </view>
+
+  <view wx:if="{{!published && perm.casePublish && !certificationApproved}}" class="card">
+    <view class="muted">门店资质认证通过后才能公开案例。</view>
+    <view wx:if="{{perm.employeeManage}}" class="btn btn--secondary btn--block" bindtap="goCertification">去完成认证</view>
+  </view>
+  <view wx:elif="{{!published && perm.casePublish && certificationApproved}}" class="btn btn--block" bindtap="publish">
+    {{submitting ? '提交中…' : '公开案例'}}
+  </view>
+  <view wx:else class="btn btn--secondary btn--block" bindtap="goBack">返回案例列表</view>
+</view>

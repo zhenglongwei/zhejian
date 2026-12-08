@@ -1,0 +1,272 @@
+const { z } = require('zod');
+const { badRequest } = require('../lib/http-error');
+const { normalizeVin, isValidVin } = require('../domain/vin');
+const { normalizePlate } = require('../domain/plate');
+
+const vinFieldSchema = z.string()
+  .transform(normalizeVin)
+  .pipe(z.string().max(17, '车架号应为 17 位').refine(
+    isValidVin,
+    '请输入 17 位有效车架号，并核对第 10 位年份码'
+  ));
+
+const vinSchema = z.string()
+  .transform(normalizeVin)
+  .pipe(z.string().max(17, '车架号应为 17 位').refine(
+    (value) => value === '' || isValidVin(value),
+    '请输入 17 位有效车架号，并核对第 10 位年份码'
+  ))
+  .optional();
+
+const vinDecodeSchema = z.object({ vin: vinFieldSchema });
+
+const intakeSchema = z.object({
+  // 草稿允许先存部分登记内容；正式提交仍要求车牌、里程和车主诉求。
+  draft: z.boolean().optional(),
+  plate: z.string().trim().max(20).transform(normalizePlate).optional().default(''),
+  vin: vinSchema,
+  brand: z.string().trim().max(40).optional(),
+  model: z.string().trim().max(80).optional(),
+  modelYear: z.string().trim().max(20).optional(),
+  engineModel: z.string().trim().max(80).optional(),
+  chassisCode: z.string().trim().max(80).optional(),
+  displacement: z.string().trim().max(40).optional(),
+  gearbox: z.string().trim().max(80).optional(),
+  mileage: z.union([z.string(), z.number()]).optional().default(''),
+  demand: z.string().trim().max(300).optional().default(''),
+  ownerName: z.string().trim().max(40).optional(),
+  ownerPhone: z.string().trim().max(20).optional(),
+  expectedDeliveryAt: z.number().int().positive().nullable().optional(),
+  fuelLevel: z.string().trim().max(30).optional(),
+  belongings: z.string().trim().max(500).optional(),
+  complete: z.boolean().optional(),
+  photos: z.array(z.object({
+    id: z.string().max(80).optional(),
+    url: z.string().max(2000).optional().default(''),
+    caption: z.string().trim().max(500),
+    captionSource: z.enum(['auto', 'manual', '']).optional(),
+    stage: z.string().max(30).optional().default('intake'),
+    evidenceKind: z.enum(['dashboard', 'belongings', '']).optional().default('')
+  })).max(100).optional()
+});
+
+const inspectionSchema = z.object({
+  inspectState: z.enum(['none', 'doing', 'done', 'normal', 'skipped']).optional(),
+  complete: z.boolean().optional(),
+  fuelLevel: z.string().trim().max(30).optional(),
+  belongings: z.string().trim().max(500).optional(),
+  timelineText: z.string().trim().max(120).optional(),
+  precheckMode: z.enum(['quick', 'full']).optional(),
+  quotePath: z.enum(['direct', 'after_teardown', '']).optional().default(''),
+  symptomCondition: z.string().trim().max(300).optional().default(''),
+  liftDone: z.boolean().optional(),
+  // 新版预检页把历史 intake 照片一并纳入 A 组管理；旧客户端不传时仍保留原接车照片。
+  manageIntakePhotos: z.boolean().optional().default(false),
+  items: z.array(z.object({
+    id: z.string().max(80).optional(),
+    key: z.string().max(80).optional().default(''),
+    name: z.string().trim().min(1).max(100),
+    groupName: z.string().trim().max(40).optional().default(''),
+    checklistKey: z.string().max(80).optional().default(''),
+    result: z.enum(['normal', 'abnormal', 'na', '']).optional().default(''),
+    handling: z.enum(['now', 'suggest', 'observe', '']).optional().default(''),
+    // 旧字段：新四态提交时由服务端派生，旧客户端提交时反向映射
+    disposition: z.enum(['quote', 'observe', '']).optional().default(''),
+    state: z.enum(['fix', 'watch', 'ok']).or(z.literal('')).optional().default(''),
+    photoId: z.string().optional(),
+    note: z.string().max(500).optional()
+  })).max(100).optional(),
+  photos: z.array(z.object({
+    id: z.string().max(80).optional(),
+    url: z.string().max(2000).optional().default(''),
+    caption: z.string().trim().max(500),
+    captionSource: z.enum(['auto', 'manual', '']).optional(),
+    stage: z.string().max(30).optional().default('inspect'),
+    itemKey: z.string().max(80).optional().default(''),
+    bodyPart: z.string().trim().max(120).optional().default(''),
+    evidenceKind: z.enum(['dashboard', 'belongings', '']).optional().default('')
+  })).max(100).optional()
+});
+
+const quoteSchema = z.object({
+  kind: z.enum(['main', 'supplement']).optional().default('main'),
+  diagnosticAuthorizationId: z.string().max(80).optional().default(''),
+  lines: z.array(z.object({
+    kind: z.enum(['repair', 'inspection']).optional().default('repair'),
+    name: z.string().trim().min(1).max(120),
+    qty: z.number().int().positive(),
+    price: z.number().int().positive(),
+    feeTerms: z.string().trim().max(80).optional().default(''),
+    supplyType: z.enum(['service', 'parts']).optional(),
+    partBrand: z.string().trim().max(80).optional().default(''),
+    partModel: z.string().trim().max(120).optional().default(''),
+    partSource: z.enum(['store', 'customer', 'other', '']).optional().default(''),
+    warranty: z.string().trim().max(120).optional().default(''),
+    evidence: z.object({
+      photoId: z.string().max(80).optional().default(''),
+      note: z.string().trim().max(500).optional().default('')
+    }).optional()
+  })).min(1).max(100)
+});
+
+const photoCaptionSchema = z.object({
+  photoId: z.string().max(80).optional().default(''),
+  url: z.string().max(2000).optional().default(''),
+  context: z.object({
+    itemName: z.string().trim().max(100).optional().default(''),
+    bodyPart: z.string().trim().max(120).optional().default(''),
+    note: z.string().trim().max(500).optional().default('')
+  }).optional().default({})
+});
+
+const evidencePhotoSchema = z.object({
+  id: z.string().max(80).optional(),
+  url: z.string().max(2000).min(1, '请先上传图片'),
+  caption: z.string().trim().max(500).optional().default(''),
+  captionSource: z.enum(['auto', 'manual', '']).optional().default(''),
+  evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'quality', 'delivery', 'dashboard', 'belongings']).optional()
+});
+
+const workEvidenceSchema = z.object({
+  quoteLineId: z.string().min(1).max(80),
+  note: z.string().trim().max(1000).optional().default(''),
+  oldPartsStatus: z.enum(['take', 'keep', 'not_applicable', '']).optional().default(''),
+  oldPartsNote: z.string().trim().max(300).optional().default(''),
+  complete: z.boolean().optional().default(false),
+  photos: z.array(evidencePhotoSchema).max(100).optional().default([])
+});
+
+const workAiSchema = z.object({
+  action: z.enum(['note', 'audit']),
+  quoteLineId: z.string().min(1).max(80),
+  note: z.string().trim().max(1000).optional(),
+  oldPartsStatus: z.enum(['take', 'keep', 'not_applicable', '']).optional(),
+  oldPartsNote: z.string().trim().max(300).optional(),
+  photos: z.array(z.object({
+    clientId: z.string().max(100).optional().default(''),
+    id: z.string().max(80).optional(),
+    saved: z.boolean().optional().default(false),
+    url: z.string().max(2000).min(1),
+    evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'])
+  })).max(100).optional().default([])
+});
+
+const reportAiSchema = z.object({
+  section: z.enum(['completed', 'quality', 'unprocessed', 'warranty', 'settlement']),
+  // 允许顾问把当前编辑内容作为整理材料；服务端仍以工单事实为边界。
+  draft: z.string().trim().max(2000).optional().default('')
+});
+
+const qualityEvidenceSchema = z.object({
+  photos: z.array(evidencePhotoSchema).max(100).optional().default([])
+});
+
+const diagnosticAuthorizationSchema = z.object({
+  kind: z.enum(['deep_diagnosis', 'disassembly']),
+  amount: z.number().int().positive(),
+  feeTerms: z.string().trim().min(1, '请选择或填写费用约定').max(120),
+  confirmedByName: z.string().trim().max(40).optional().default('车主本人'),
+  confirmChannel: z.enum(['face', 'owner_link', 'proxy']).optional().default('face')
+});
+
+const appointmentSchema = z.object({
+  plate: z.string().trim().min(1, '请填写车牌').max(20).transform(normalizePlate),
+  ownerName: z.string().trim().max(40).optional().default(''),
+  ownerPhone: z.string().trim().max(20).optional().default(''),
+  scheduledAt: z.number().int().positive(),
+  request: z.string().trim().max(300).optional().default('')
+});
+
+const assignmentSchema = z.object({
+  assignedToId: z.string().min(1, '请选择施工师傅').max(80)
+});
+
+const qualityCheckSchema = z.object({
+  result: z.enum(['passed', 'na']).optional().default('passed'),
+  note: z.string().trim().max(300).optional().default('')
+});
+
+const qualitySchema = z.object({
+  passed: z.boolean(),
+  note: z.string().trim().max(500).optional().default(''),
+  reason: z.string().trim().max(500).optional().default(''),
+  checks: z.object({
+    function: qualityCheckSchema.optional(),
+    safety: qualityCheckSchema.optional(),
+    leak: qualityCheckSchema.optional()
+  }).optional(),
+  photos: z.array(evidencePhotoSchema).max(100).optional().default([])
+});
+
+const rejectionSchema = z.object({
+  reason: z.string().trim().min(1, '请填写拒绝原因').max(500)
+});
+
+const settlementSchema = z.object({
+  kind: z.enum(['repair', 'diagnosis_only']).optional().default('repair'),
+  diagnosticAuthorizationId: z.string().max(80).optional().default(''),
+  inspectionDiscount: z.number().int().min(0).optional().default(0),
+  otherDiscount: z.number().int().min(0).optional().default(0),
+  discountReason: z.string().trim().max(500).optional().default(''),
+  paid: z.number().int().min(0),
+  paymentMethod: z.enum(['cash', 'wechat', 'alipay', 'card', 'other']),
+  differenceReason: z.string().trim().max(500).optional().default(''),
+  note: z.string().trim().max(1000).optional().default(''),
+  confirmSettled: z.boolean().optional().default(true)
+});
+
+const endOrderSchema = z.object({
+  reason: z.string().trim().min(1, '请填写结束原因').max(500),
+  endType: z.enum(['rejected_quote', 'abandoned']),
+  settlementMode: z.enum(['none', 'diagnosis_only', 'settled_repair']).optional().default('none')
+});
+
+const handoverSchema = z.object({
+  oldParts: z.enum(['take', 'keep', 'mixed', 'not_applicable', 'none']),
+  cleaned: z.boolean(),
+  settled: z.boolean(),
+  note: z.string().trim().max(2000).optional().default(''),
+  finalMileage: z.union([z.string(), z.number()]).optional().default(''),
+  fuelLevel: z.string().trim().max(30).optional().default(''),
+  pendingConfirmed: z.boolean().optional().default(false),
+  warrantyConfirmed: z.boolean().optional().default(false),
+  ownerConfirmed: z.boolean().optional().default(false),
+  warrantyNote: z.string().trim().max(500).optional().default(''),
+  completedItems: z.string().trim().max(2000).optional().default(''),
+  reworkQuality: z.string().trim().max(2000).optional().default(''),
+  unprocessed: z.string().trim().max(2000).optional().default(''),
+  settlementNote: z.string().trim().max(2000).optional().default(''),
+  aiSectionsUsed: z.array(z.enum(['completed', 'quality', 'unprocessed', 'warranty', 'settlement']))
+    .max(5).optional().default([]),
+  sectionsConfirmed: z.boolean().optional(),
+  photos: z.array(evidencePhotoSchema).max(100).optional().default([])
+});
+
+function parse(schema, input) {
+  const result = schema.safeParse(input || {});
+  if (!result.success) {
+    throw badRequest(result.error.issues[0].message || '参数不正确');
+  }
+  return result.data;
+}
+
+module.exports = {
+  intakeSchema,
+  vinDecodeSchema,
+  inspectionSchema,
+  quoteSchema,
+  photoCaptionSchema,
+  workEvidenceSchema,
+  workAiSchema,
+  reportAiSchema,
+  qualityEvidenceSchema,
+  diagnosticAuthorizationSchema,
+  appointmentSchema,
+  assignmentSchema,
+  qualitySchema,
+  rejectionSchema,
+  settlementSchema,
+  endOrderSchema,
+  handoverSchema,
+  parse
+};

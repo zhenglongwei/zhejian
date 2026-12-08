@@ -1,0 +1,43 @@
+.stamp {
+  position: relative;
+  width: var(--stamp-size);
+  height: var(--stamp-size);
+  border: var(--border-width-stamp) solid var(--color-stamp);
+  border-radius: var(--radius-full);
+  background: var(--color-stamp-bg);
+  transform: rotate(var(--stamp-rotate));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.stamp::after {
+  content: '';
+  position: absolute;
+  left: var(--stamp-inset);
+  right: var(--stamp-inset);
+  top: var(--stamp-inset);
+  bottom: var(--stamp-inset);
+  border: 1px solid var(--color-stamp-inner);
+  border-radius: var(--radius-full);
+}
+
+.stamp__text {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-serif);
+  font-size: 16.5px;
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-stamp);
+  color: var(--color-stamp);
+}
+
+.stamp--sm {
+  width: var(--stamp-size-sm);
+  height: var(--stamp-size-sm);
+}
+
+.stamp--sm .stamp__text {
+  font-size: 12px;
+}

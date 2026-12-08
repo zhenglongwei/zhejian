@@ -1,0 +1,136 @@
+.confirm-page {
+  padding-bottom: 32px;
+}
+
+.confirm-head {
+  padding: 18px 18px 16px;
+}
+
+.confirm-total {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 17px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(248, 245, 235, .17);
+}
+
+.confirm-total__label {
+  padding-bottom: 4px;
+  font-size: var(--font-label);
+  color: rgba(248, 245, 235, .68);
+}
+
+.confirm-total__amount {
+  font-family: var(--font-serif);
+  font-size: 32px;
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
+  letter-spacing: -.02em;
+  color: #F8F5EB;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirm-line {
+  padding: 10px 0;
+  border-bottom: 1px solid #F0ECE4;
+  font-size: var(--font-body-sm);
+  line-height: 1.45;
+}
+
+.confirm-line text:first-child {
+  flex: 1;
+  min-width: 0;
+  padding-right: 12px;
+}
+
+.confirm-line text:last-child {
+  flex: 0 0 auto;
+  font-family: var(--font-serif);
+  font-weight: var(--weight-semibold);
+}
+
+.confirm-line-wrap {
+  padding-bottom: 10px;
+}
+
+.confirm-fee-terms {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-left: 2px solid #B8A47F;
+  border-radius: 3px;
+  background: #F6F2E9;
+  color: #655744;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.confirm-fee-terms__label {
+  flex: 0 0 auto;
+  margin-right: 8px;
+  color: #8A7454;
+  font-weight: 600;
+}
+
+.confirm-line-note {
+  margin-top: 5px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.confirm-part-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 7px;
+  padding: 9px 11px;
+  border-radius: 5px;
+  background: #F2F6F0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.confirm-lines__total {
+  margin: 0 -4px;
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: #F3F1E8;
+}
+
+.confirm-lines__total .amount {
+  color: var(--color-primary);
+}
+
+.confirm-settlement-note {
+  margin-top: 10px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.confirm-note {
+  border-left: 3px solid var(--color-primary);
+  background: #F0F5F0;
+  box-shadow: none;
+}
+
+.confirm-note .muted {
+  display: block;
+  margin-top: 7px;
+  line-height: 1.65;
+}
+
+.confirm-stamp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-lg) 0 var(--space-md);
+}
+
+.confirm-stamp .tiny {
+  margin-top: 12px;
+}

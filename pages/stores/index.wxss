@@ -1,0 +1,14 @@
+.stores-page { padding-top: 18px; }
+.stores-head { padding: 10px 4px 20px; }
+.stores-kicker { color: var(--color-accent); font-size: 10px; letter-spacing: 2px; }
+.stores-title { margin-top: 8px; font-family: var(--font-serif); font-size: 27px; color: var(--color-ink); }
+.stores-desc { margin-top: 8px; color: var(--color-text-secondary); font-size: 12px; }
+.store-card { margin-bottom: 12px; padding: 18px; border: 1px solid transparent; border-radius: 14px; background: var(--color-paper); box-shadow: 0 5px 18px rgba(35, 48, 39, .05); }
+.store-card.is-current { border-color: rgba(31, 78, 61, .28); background: #f3f6f1; }
+.store-name { font-family: var(--font-serif); font-size: 19px; color: var(--color-ink); }
+.store-current { padding: 3px 8px; border-radius: 99px; background: var(--color-primary); color: #fff; font-size: 10px; }
+.store-enter { color: var(--color-primary); font-size: 12px; }
+.store-role { margin-top: 8px; color: var(--color-primary); font-size: 12px; }
+.store-address { margin-top: 6px; color: var(--color-text-tertiary); font-size: 11px; line-height: 1.6; }
+.stores-empty { padding: 30px 12px; text-align: center; color: var(--color-text-tertiary); font-size: 12px; }
+.stores-create { margin-top: 18px; }

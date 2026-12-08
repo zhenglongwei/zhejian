@@ -1,3 +1,277 @@
-<view class="page page-content legacy-redirect">
-  <ui-skeleton rows="{{3}}" title="{{true}}" />
+<nav-bar title="{{order ? order.plate : '维修单'}}" show-back="{{true}}" bind:back="onBack">
+  <view slot="right" class="t2" wx:if="{{order}}">{{order.brand}} {{order.model}}</view>
+</nav-bar>
+
+<view class="page order-detail" wx:if="{{order}}">
+  <view class="od-head">
+    <view class="od-head__kicker">WORK ORDER / 维修工单</view>
+    <view class="between od-head__title-row">
+      <view class="od-plate">{{order.plate}}</view>
+      <text class="pill {{quoteStatusClass}}">{{order.workflowLabel || quoteStatusText}}</text>
+    </view>
+    <view class="od-sub">{{order.brand}} {{order.model}}</view>
+    <view class="od-head__foot">
+      <text>到店 {{order.intakeText}}</text>
+      <text>预计 {{order.expectedText}}</text>
+    </view>
+  </view>
+
+  <view class="stage-bar">
+    <view
+      wx:for="{{visibleStages}}"
+      wx:key="key"
+      class="stage {{index < stageIndex ? 'stage--done' : ''}} {{index === stageIndex ? 'stage--current' : ''}}"
+    >
+      <view class="stage__dot"></view>
+      <view class="stage__label">{{item.label}}</view>
+    </view>
+  </view>
+
+  <view class="card next-step" wx:if="{{!order.deliveredAt && !order.cancelledAt}}">
+    <view class="between next-step__head">
+      <view class="card-title">当前进度 · {{order.workflowLabel || '预检中'}}</view>
+      <text wx:if="{{showInspectAction}}" class="next-step__inspect" bindtap="goInspect">{{inspectActionLabel}}</text>
+    </view>
+    <view class="t2" wx:if="{{!order.precheckCompletedAt}}">车辆资料、环车照片和隐患记录都在同一次预检中完成；普通预检免费。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'quote_ready'}}">预检已完成。维修项目与经授权的深度诊断/拆检费可在同一张报价单中确认。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'repairing'}}">施工中发现的新问题，请单独发起增项，车主同意后再计入施工和结算。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'rework'}}">{{order.reworkReason || '质检未通过，请返工后重新提交。'}}</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'settlement_pending'}}">质检已通过。已确认项目合计 {{formattedAmounts.quoteTotalText}}，请核对减免、实收和支付方式。</view>
+    <view class="t2" wx:else>所有关键操作均保留时间和操作记录；需要帮助时可查看下方时间轴。</view>
+    <view class="workflow-actions">
+      <view
+        wx:for="{{workflowActions}}"
+        wx:key="key"
+        class="btn btn--sm workflow-btn btn--{{item.style}}"
+        data-key="{{item.key}}"
+        data-quote-id="{{item.quoteId}}"
+        bindtap="onWorkflowAction"
+      >{{item.label}}</view>
+    </view>
+    <view wx:if="{{canDiagnosisEnd}}" class="diagnosis-end-link" bindtap="goDiagnosisSettlement">车主不修？仅结算深度诊断/拆检费并结束</view>
+  </view>
+
+  <view wx:if="{{order.cancelledAt}}" class="card ended-card">
+    <view class="card-title">{{order.workflowLabel}}</view>
+    <view class="t2">{{order.cancelReason || '工单已结束并归档'}}</view>
+    <view class="tiny">结束时间：{{order.cancelledAt ? '已记录' : ''}}。历史报价、预检照片和结算记录仍可查询。</view>
+  </view>
+
+  <view class="card demand-card" wx:if="{{order.demand}}">
+    <view class="between">
+      <view class="card-title">车主诉求</view>
+      <text wx:if="{{canEditIntake}}" class="tiny" bindtap="goInspect">在预检中修改</text>
+    </view>
+    <view class="od-demand">「{{order.demand}}」</view>
+  </view>
+
+  <view class="card">
+    <view class="between">
+      <view class="card-title">车主</view>
+      <text class="tiny">电话已脱敏</text>
+    </view>
+    <view class="od-owner">{{order.ownerName}}</view>
+    <view class="muted">{{order.ownerPhoneMasked}}</view>
+    <view wx:if="{{order.mileage}}" class="muted">进店里程 {{order.mileage}}</view>
+    <view wx:if="{{order.vin}}" class="od-vin">
+      <text class="label">车架号</text>
+      <text class="od-vin__value">{{order.vin}}</text>
+    </view>
+    <view class="divider"></view>
+    <view class="between">
+      <text class="label">预计交车</text>
+      <text class="muted">{{order.expectedText}}</text>
+    </view>
+    <view wx:if="{{order.deliveredText}}" class="between">
+      <text class="label">实际交车</text>
+      <text class="muted">{{order.deliveredText}}</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="between">
+      <view class="card-title">预检与车况基线</view>
+      <text wx:if="{{canAddPhotos}}" class="tiny" bindtap="goInspect">补录 / 写说明</text>
+      <text wx:else class="tiny">仅查看</text>
+    </view>
+    <view class="photo-grid">
+      <view wx:for="{{precheckPhotos}}" wx:key="id" class="photo-item">
+        <image wx:if="{{item.previewUrl || item.url}}" src="{{item.previewUrl || item.url}}" mode="aspectFill" data-url="{{item.previewUrl || item.url}}" bindtap="previewNodePhoto" />
+        <view wx:else class="photo-placeholder">{{item.caption}}</view>
+      </view>
+      <view wx:if="{{!precheckPhotos.length}}" class="tiny">暂无预检照片；异常检查项仍需按清单补充现场证据。</view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{workItems.length}}">
+    <view class="between">
+      <view class="card-title">施工项目与证据</view>
+      <text wx:if="{{perm.repairWrite && order.startedAt && !order.deliveredAt && !order.cancelledAt}}" class="tiny" bindtap="goWorkEvidence">逐项维护</text>
+    </view>
+    <view class="tiny work-summary">已完成 {{workSummary.completed}} / {{workSummary.total}} 项<block wx:if="{{workSummary.missingCount}}"> · {{workSummary.missingCount}} 项待补关键证据</block></view>
+    <view wx:for="{{workItems}}" wx:key="quoteLineId" class="work-evidence-row">
+      <view class="between">
+        <text class="work-evidence-row__name">{{item.name}}</text>
+        <text class="pill {{item.completedAt ? 'pill--success' : 'pill--warning'}}">{{item.completedAt ? '已完工' : '待完善'}}</text>
+      </view>
+      <view wx:if="{{item.partText}}" class="tiny">{{item.partText}}</view>
+      <view wx:if="{{item.missing.length}}" class="work-evidence-row__missing">缺：{{item.missingText}}</view>
+      <view wx:elif="{{item.note}}" class="tiny">施工：{{item.note}}</view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{qualityCheckViews.length && order.qualityCheckedAt}}">
+    <view class="card-title">质检核验</view>
+    <view wx:for="{{qualityCheckViews}}" wx:key="key" class="quality-view-row">
+      <text>{{item.label}}</text>
+      <text class="quality-view-row__result">{{item.result || '本轮未记录'}}</text>
+      <view wx:if="{{item.note}}" class="tiny">{{item.note}}</view>
+    </view>
+    <view wx:if="{{order.qualityNote}}" class="tiny">质检备注：{{order.qualityNote}}</view>
+  </view>
+
+  <view class="card" wx:for="{{nodePhotoGroups}}" wx:for-item="group" wx:key="key">
+    <view class="card-title">{{group.title}}</view>
+    <view class="tiny">{{group.hint}}</view>
+    <view class="photo-grid node-photo-grid">
+      <view wx:for="{{group.photos}}" wx:for-item="photo" wx:key="id" class="photo-item">
+        <image wx:if="{{photo.previewUrl || photo.url}}" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" bindtap="previewNodePhoto" />
+        <view wx:else class="photo-placeholder">待上传</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card" wx:if="{{showFindings}}">
+    <view class="between">
+      <view class="card-title">预检结果</view>
+      <text wx:if="{{canAddPhotos}}" class="tiny" bindtap="goInspect">查看 / 补充</text>
+    </view>
+    <view wx:if="{{inspectState === 'normal'}}" class="muted">全车检测无异常，没有需要处理的项目。</view>
+    <empty-state wx:elif="{{order.inspectionItems.length === 0}}" text="尚未标记检查结果" />
+    <view wx:for="{{order.inspectionItems}}" wx:key="id" class="list-item">
+      <view class="list-item-name">{{item.name}}</view>
+      <view class="list-item-desc">{{item.state === 'fix' ? '需处理' : (item.state === 'watch' ? '建议关注' : (item.state === 'ok' ? '正常' : '未标记'))}}{{item.note ? ' · ' + item.note : ''}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="between">
+      <view class="card-title">报价</view>
+      <text class="pill {{quoteStatusClass}}">{{quoteStatusText}}</text>
+    </view>
+    <view wx:if="{{!canViewQuote}}" class="muted">当前角色不可查看报价金额。</view>
+    <block wx:else>
+    <view wx:if="{{order.mainQuote}}">
+      <view wx:for="{{order.quoteLines}}" wx:key="id" class="quote-line">
+        <view class="between">
+          <text>{{item.name}} × {{item.qty}}</text>
+          <text>{{item.amountText}}</text>
+        </view>
+        <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="tiny">约定：{{item.feeTerms}}</view>
+        <block wx:elif="{{item.supplyType === 'parts'}}">
+          <view class="tiny">配件：{{item.partSource === 'customer' ? '车主自带' : (item.partSource === 'store' ? '门店提供' : '其他来源')}} · {{item.partBrand}} · {{item.partModel}}</view>
+          <view wx:if="{{item.warranty}}" class="tiny">质保：{{item.warranty}}</view>
+          <view wx:if="{{item.evidence && item.evidence.note}}" class="tiny">依据：{{item.evidence.note}}</view>
+        </block>
+        <view wx:elif="{{item.evidence && item.evidence.note}}" class="tiny">依据：{{item.evidence.note}}</view>
+      </view>
+      <view class="divider"></view>
+      <view class="between quote-total-row">
+        <text class="label">合计</text>
+        <text class="amount">{{order.quoteTotalText}}</text>
+      </view>
+    </view>
+    <view wx:else class="muted">还没有报价；普通预检免费，深度诊断/拆检费需事前授权。</view>
+    <view wx:if="{{supplements.length}}" class="supplement-list">
+      <view wx:for="{{supplements}}" wx:key="id" class="supplement-row">
+        <text>增项 v{{item.version}} · {{item.status === 'confirmed' ? '车主已同意' : (item.status === 'rejected' ? '本次不处理' : '待确认')}}</text>
+        <text>{{item.totalText}}</text>
+      </view>
+    </view>
+    <view wx:if="{{order.settlement && perm.settlementWrite}}" class="settlement-summary">
+      <view>已确认报价合计：{{formattedAmounts.quoteTotalText}}</view>
+      <view>减免/抵扣：{{formattedAmounts.discountTotalText}}</view>
+      <view>实收：{{formattedAmounts.paidText}} · {{order.amounts.settled ? '已结清' : '待收款'}}</view>
+    </view>
+    <view wx:if="{{!order.deliveredAt && !order.cancelledAt && !(order.mainQuote && order.mainQuote.status === 'confirmed') && (canWriteQuote || canConfirmQuote)}}" class="od-actions">
+      <view wx:if="{{canWriteQuote}}" class="btn btn--secondary btn--sm" bindtap="goQuote">{{order.mainQuote ? '修改报价' : '新建报价'}}</view>
+      <view wx:if="{{canConfirmQuote && order.mainQuote && order.mainQuote.status === 'sent'}}" class="btn btn--sm" bindtap="goConfirm">当面确认</view>
+    </view>
+    </block>
+  </view>
+
+  <view class="card" wx:if="{{order.stage === 'repair' || order.stage === 'done' || order.stage === 'delivery'}}">
+    <view class="card-title">交车</view>
+    <view class="muted">{{order.deliveredAt ? '交车记录已归档。' : '施工完成后，在交车页确认旧件去向、车辆清洁和结算。'}}</view>
+    <view wx:if="{{order.deliveredAt || (canHandover && order.mainQuote && order.mainQuote.status === 'confirmed')}}" class="btn btn--block" bindtap="goHandover">{{order.deliveredAt ? '查看交车记录' : '去交车'}}</view>
+    <view wx:if="{{order.caseDraftId}}" class="btn btn--secondary btn--block" bindtap="goCaseDraft">查看案例草稿</view>
+  </view>
+
+  <view class="card">
+    <view class="card-title">时间轴</view>
+    <view wx:for="{{order.timeline}}" wx:key="at" class="timeline-item">
+      <view class="timeline-item__dot"></view>
+      <view class="timeline-item__body">
+        <view class="timeline-item__text">{{item.text}}</view>
+        <view class="tiny">{{item.timeText}} · {{item.operator}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="od-bottom">
+    <view class="btn btn--secondary btn--block" bindtap="goCases">案例池</view>
+  </view>
+
+  <view wx:if="{{showAssignment}}" class="sheet-mask" bindtap="closeAssignment">
+    <view class="action-sheet" catchtap="noop">
+      <view class="card-title">选择施工师傅</view>
+      <view wx:for="{{employees}}" wx:key="id" class="employee-option" data-id="{{item.id}}" bindtap="chooseEmployee">{{item.name}} · {{item.roles}}</view>
+      <view wx:if="{{!employees.length}}" class="muted">暂无启用的员工，请先在门店员工资料中添加。</view>
+      <view class="btn btn--secondary btn--block" bindtap="closeAssignment">取消</view>
+    </view>
+  </view>
+
+  <view wx:if="{{showQuality}}" class="sheet-mask" bindtap="closeQuality">
+    <view class="action-sheet" catchtap="noop">
+      <view class="card-title">质检{{qualityPassed ? '合格' : '打回返工'}}</view>
+      <block wx:if="{{qualityPassed}}">
+        <view wx:for="{{qualityChecks}}" wx:key="key" class="quality-check-row">
+          <view class="quality-check-row__main">
+            <text>{{item.label}}</text>
+            <view class="quality-check-options">
+              <view class="choice {{item.result === 'passed' ? 'choice--active' : ''}}" data-key="{{item.key}}" data-value="passed" bindtap="setQualityCheck">核验合格</view>
+              <view class="choice {{item.result === 'na' ? 'choice--active' : ''}}" data-key="{{item.key}}" data-value="na" bindtap="setQualityCheck">不适用</view>
+            </view>
+          </view>
+          <input wx:if="{{item.result === 'na'}}" class="input quality-na-note" value="{{item.note}}" data-key="{{item.key}}" bindinput="onQualityCheckNote" placeholder="请说明不适用原因" maxlength="300" />
+        </view>
+        <view class="quality-photo-head">
+          <text class="form-label">本轮质检照片 *</text>
+          <text class="tiny">至少新拍/选择一张，不能沿用施工照</text>
+        </view>
+        <view class="quality-photos">
+          <view wx:for="{{qualityPhotos}}" wx:key="clientId" class="photo-item quality-photo-item">
+            <image src="{{item.previewUrl || item.url}}" mode="aspectFill" />
+            <view wx:if="{{item.uploading || item.uploadError}}" class="quality-photo-status">{{item.uploadError ? '上传失败' : '上传中…'}}</view>
+            <view wx:if="{{!item.saved}}" class="quality-photo-del" data-id="{{item.clientId}}" catchtap="removeQualityPhoto">×</view>
+          </view>
+          <view class="quality-add-photo" bindtap="chooseQualityPhoto">＋ 拍核验照</view>
+        </view>
+      </block>
+      <textarea class="input input--area quality-input" value="{{qualityNote}}" bindinput="onQualityInput" placeholder="{{qualityPassed ? '质检备注（选填）' : '请填写不合格原因，必填'}}" maxlength="500" />
+      <view class="btn btn--block" bindtap="submitQuality">确认提交</view>
+      <view class="btn btn--ghost btn--block" bindtap="closeQuality">取消</view>
+    </view>
+  </view>
+
+  <view wx:if="{{showEnd}}" class="sheet-mask" bindtap="closeEnd">
+    <view class="action-sheet" catchtap="noop">
+      <view class="card-title">结束工单</view>
+      <view class="tiny">适用于拒绝报价或放弃维修。无费用可直接结束；有深度诊断/拆检费请先单独结算。</view>
+      <textarea class="input input--area quality-input" value="{{endReason}}" bindinput="onEndReasonInput" placeholder="请填写拒绝或放弃原因" maxlength="500" />
+      <view class="btn btn--block" bindtap="submitEnd">确认结束并归档</view>
+      <view wx:if="{{order.diagnosticAuthorizations.length}}" class="btn btn--secondary btn--block" bindtap="goDiagnosisSettlement">去结算诊断/拆检费</view>
+      <view class="btn btn--ghost btn--block" bindtap="closeEnd">取消</view>
+    </view>
+  </view>
 </view>

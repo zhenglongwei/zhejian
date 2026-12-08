@@ -1,6 +1,4 @@
 {
-  "navigationBarTitleText": "订单详情",
-  "usingComponents": {
-    "ui-skeleton": "/components/skeleton/index"
-  }
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "维修单"
 }

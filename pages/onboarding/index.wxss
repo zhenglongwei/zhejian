@@ -1,0 +1,13 @@
+.onboarding-page { padding-top: 18px; }
+.onboarding-head { padding: 12px 4px 22px; }
+.onboarding-kicker { color: var(--color-accent); font-size: 10px; letter-spacing: 2px; }
+.onboarding-title { margin-top: 8px; font-family: var(--font-serif); font-size: 28px; line-height: 1.35; color: var(--color-ink); }
+.onboarding-desc { margin-top: 10px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.8; }
+.onboarding-tabs { display: flex; padding: 4px; margin-bottom: 14px; border-radius: 12px; background: #ede9df; }
+.onboarding-tab { flex: 1; padding: 10px 0; text-align: center; font-size: 13px; color: var(--color-text-secondary); border-radius: 9px; }
+.onboarding-tab.is-on { background: var(--color-paper); color: var(--color-primary); font-weight: 600; box-shadow: 0 2px 8px rgba(31, 45, 36, .06); }
+.onboarding-card { padding: 20px 18px; }
+.field { margin-bottom: 16px; }
+.onboarding-note { margin: 2px 0 18px; color: var(--color-text-tertiary); font-size: 11px; line-height: 1.7; }
+.onboarding-error { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: #f8e9e4; color: #9b3d2d; font-size: 12px; line-height: 1.6; }
+.onboarding-tip { margin-bottom: 14px; }

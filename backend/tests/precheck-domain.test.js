@@ -1,0 +1,184 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
+const {
+  assertPrecheckComplete,
+  resultHandlingToLegacy,
+  legacyToResultHandling,
+  checklistItemOf
+} = require('../src/domain/precheck');
+
+// 构造指定模式的必检项载荷；lift 组未举升时记 na，其余记 normal
+function requiredItems(mode, overrides = {}) {
+  const items = [];
+  for (const group of PRECHECK_CHECKLIST) {
+    for (const entry of group.items) {
+      const level = mode === 'full' ? entry.full : entry.quick;
+      if (level !== 'required') continue;
+      items.push({
+        key: `k_${entry.key}`,
+        checklistKey: entry.key,
+        name: entry.name,
+        result: group.liftRequired ? 'na' : 'normal',
+        note: group.liftRequired ? '未举升，无法检查' : '',
+        ...(overrides[entry.key] || {})
+      });
+    }
+  }
+  return items;
+}
+
+function basePayload(extra = {}) {
+  return {
+    precheckMode: 'quick',
+    liftDone: false,
+    items: requiredItems('quick'),
+    photos: [],
+    ...extra
+  };
+}
+
+function abnormalEvidence(entryKey) {
+  const entry = PRECHECK_CHECKLIST.flatMap((g) => g.items).find((i) => i.key === entryKey);
+  return {
+    key: `k_${entry.key}`,
+    checklistKey: entry.key,
+    name: entry.name,
+    result: 'abnormal',
+    handling: 'now',
+    note: '异常现象说明'
+  };
+}
+
+test('assertPrecheckComplete: 快单必检齐全且未举升项记不适用时通过', () => {
+  assertPrecheckComplete({}, basePayload());
+});
+
+test('assertPrecheckComplete: 必检项缺失时拒绝并指出项目名', () => {
+  const payload = basePayload();
+  payload.items = payload.items.filter((item) => item.checklistKey !== 'light_low_high');
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /远近光/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 必检项留空（未检查）时拒绝', () => {
+  const payload = basePayload();
+  payload.items.find((item) => item.checklistKey === 'light_fog').result = '';
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /雾灯/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 完整模式必检项更多（备胎在完整模式必检）', () => {
+  const quickOnly = requiredItems('full');
+  assert.ok(quickOnly.find((item) => item.checklistKey === 'tire_spare'), '完整模式应包含备胎项');
+  assertPrecheckComplete({}, { precheckMode: 'full', liftDone: true, items: quickOnly, photos: [] });
+});
+
+test('assertPrecheckComplete: 路试条件项未检查不拦截', () => {
+  const payload = basePayload();
+  assertPrecheckComplete({}, payload);
+});
+
+test('assertPrecheckComplete: 异常项缺照片时拒绝', () => {
+  const payload = basePayload();
+  payload.items.push(abnormalEvidence('light_turn'));
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /转向灯/.test(err.message) && /照片/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 异常项照片未注明部位时拒绝', () => {
+  const payload = basePayload();
+  payload.items.push(abnormalEvidence('light_turn'));
+  payload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '转向灯不亮', stage: 'inspect', itemKey: 'k_light_turn', bodyPart: '' });
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /部位/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 异常项缺现象说明时拒绝', () => {
+  const payload = basePayload();
+  payload.items.push({ ...abnormalEvidence('light_turn'), note: '' });
+  payload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '转向灯不亮', stage: 'inspect', itemKey: 'k_light_turn', bodyPart: '左前转向灯' });
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /现象/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 异常项未选处理结论时拒绝', () => {
+  const payload = basePayload();
+  payload.items.push({ ...abnormalEvidence('light_turn'), handling: '' });
+  payload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '转向灯不亮', stage: 'inspect', itemKey: 'k_light_turn', bodyPart: '左前转向灯' });
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /处理结论/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 异常项证据齐全时通过', () => {
+  const payload = basePayload();
+  payload.items.push(abnormalEvidence('light_turn'));
+  payload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '转向灯不亮', stage: 'inspect', itemKey: 'k_light_turn', bodyPart: '左前转向灯' });
+  assertPrecheckComplete({}, payload);
+});
+
+test('assertPrecheckComplete: 不适用未填原因时拒绝', () => {
+  const payload = basePayload();
+  payload.items.find((item) => item.checklistKey === 'tire_pressure').result = 'na';
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /原因/.test(err.message);
+  });
+});
+
+test('assertPrecheckComplete: 未举升时举升组不得记正常或异常', () => {
+  const normalPayload = basePayload();
+  normalPayload.items.find((item) => item.checklistKey === 'brake_thickness').result = 'normal';
+  assert.throws(() => assertPrecheckComplete({}, normalPayload), /举升/);
+
+  const abnormalPayload = basePayload();
+  const abnormal = abnormalPayload.items.find((item) => item.checklistKey === 'brake_thickness');
+  abnormal.result = 'abnormal';
+  abnormal.handling = 'now';
+  abnormal.note = '刹车片薄';
+  abnormalPayload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '刹车片', stage: 'inspect', itemKey: abnormal.key, bodyPart: '前刹车片' });
+  assert.throws(() => assertPrecheckComplete({}, abnormalPayload), /举升/);
+});
+
+test('assertPrecheckComplete: 举升后可正常记录举升组', () => {
+  const payload = basePayload({ liftDone: true });
+  payload.items.find((item) => item.checklistKey === 'brake_thickness').result = 'normal';
+  assertPrecheckComplete({}, payload);
+});
+
+test('assertPrecheckComplete: 自由发现项异常同样需要证据', () => {
+  const payload = basePayload();
+  payload.items.push({ key: 'k_extra', name: '左前叶子板变形', result: 'abnormal', handling: 'suggest', note: '叶子板变形' });
+  assert.throws(() => assertPrecheckComplete({}, payload), /照片/);
+  payload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '叶子板', stage: 'inspect', itemKey: 'k_extra', bodyPart: '左前叶子板' });
+  assertPrecheckComplete({}, payload);
+});
+
+test('resultHandlingToLegacy: 四态映射旧字段', () => {
+  assert.deepEqual(resultHandlingToLegacy('normal', ''), { state: 'ok', disposition: '' });
+  assert.deepEqual(resultHandlingToLegacy('abnormal', 'now'), { state: 'fix', disposition: 'quote' });
+  assert.deepEqual(resultHandlingToLegacy('abnormal', 'suggest'), { state: 'watch', disposition: 'quote' });
+  assert.deepEqual(resultHandlingToLegacy('abnormal', 'observe'), { state: 'watch', disposition: 'observe' });
+  assert.deepEqual(resultHandlingToLegacy('', ''), { state: '', disposition: '' });
+});
+
+test('legacyToResultHandling: 旧字段映射四态', () => {
+  assert.deepEqual(legacyToResultHandling('ok', ''), { result: 'normal', handling: '' });
+  assert.deepEqual(legacyToResultHandling('fix', 'quote'), { result: 'abnormal', handling: 'now' });
+  assert.deepEqual(legacyToResultHandling('watch', 'quote'), { result: 'abnormal', handling: 'suggest' });
+  assert.deepEqual(legacyToResultHandling('watch', 'observe'), { result: 'abnormal', handling: 'observe' });
+  assert.deepEqual(legacyToResultHandling('', ''), { result: '', handling: '' });
+});
+
+test('checklistItemOf: 按 checklistKey 与名称都能找到清单定义', () => {
+  const byKey = checklistItemOf({ checklistKey: 'light_turn', name: '转向灯' });
+  assert.equal(byKey.group.group, 'exterior');
+  assert.equal(byKey.item.name, '转向灯');
+  const byName = checklistItemOf({ checklistKey: '', name: '机油液位' });
+  assert.equal(byName.group.group, 'cabin');
+});

@@ -1,8 +1,0 @@
-{
-  "component": true,
-  "usingComponents": {
-    "ui-tag": "/components/tag/index",
-    "album-photo-frame": "/components/album-photo-frame/index",
-    "album-progress-segments": "/components/album-progress-segments/index"
-  }
-}

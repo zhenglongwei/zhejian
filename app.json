@@ -1,138 +1,50 @@
 {
   "pages": [
-    "pages/role/index",
-    "pages/privacy-authorize/index",
-    "pages/web-login/index",
-    "pages/mine/index",
-    "pages/web/h5-site/index",
-    "pages/search/index/index",
-    "pages/search/result/index",
-    "pages/geo/detail/index",
-    "pages/service/index",
-    "pages/case/index",
-    "pages/store/index",
-    "pages/case/detail/index",
-    "pages/store/detail/index",
-    "pages/service/detail/index",
-    "pages/report/submit/index",
-    "pages/report/result/index",
-    "pages/album/list/index",
-    "pages/album/claim/index",
-    "pages/album/detail/index",
-    "pages/album/share/index",
-    "pages/album/owner-share/index",
-    "pages/album/article-copy/index",
-    "pages/album/confirm/index",
-    "pages/album/authorize/index",
-    "pages/album/diagnosis-authorize/index",
-    "pages/album/quote-confirm/index",
-    "pages/album/repair-progress/index",
-    "pages/album/feedback/index",
-    "pages/album/feedback/result/index",
-    "pages/album/engage/index",
-    "pages/album/part-verify/index",
-    "pages/album/review/submit/index",
-    "pages/album/review/result/index",
-    "pages/mine/settings/index",
-    "pages/mine/profile/index",
-    "pages/mine/settings/document/index",
-    "pages/mine/settings/change-phone/index",
-    "pages/mine/settings/about/index",
-    "pages/mine/settings/deactivate/index",
-    "pages/mine/favorite/index",
-    "pages/mine/vehicle/index",
-    "pages/mine/vehicle/detail/index",
-    "pages/mine/vehicle/edit/index",
-    "pages/mine/message/index",
-    "pages/mine/earnings/index",
-    "pages/mine/help/index",
-    "pages/order/index",
-    "pages/order-confirm/index",
-    "pages/order-result/index",
+    "pages/workbench/index",
+    "pages/orders/index",
     "pages/order/detail/index",
-    "pages/order/album/index",
-    "pages/desensitize/preview/index",
-    "pages/desensitize/mask/index",
-    "pages/benefit-sharing/index",
-    "pages/consult/submit/index",
-    "pages/consult/result/index",
-    "pages/consult/index/index",
-    "pages/consult/detail/index",
-    "pages/review/submit/index",
-    "pages/review/result/index",
-    "pages/review/rules/index",
-    "pages/review/list/index",
-    "pages/reward/records/index",
-    "pages/dev/album-sandbox/index"
-
-  ],
-  "subPackages": [
-    {
-      "root": "packageMerchant",
-      "name": "merchant",
-      "pages": [
-        "pages/workbench/index",
-        "pages/assistant/index",
-        "pages/store/home/index",
-        "pages/store-picker/index",
-        "pages/onboarding/index",
-        "pages/plan-select/index",
-        "pages/album/create/index",
-        "pages/album/vehicle-scan/index",
-        "pages/album/invite/index",
-        "pages/album/optimize/index",
-        "pages/album/case-draft/index",
-        "pages/album/host/index",
-        "pages/album/list/index",
-        "pages/tools/wechat-archive/index",
-        "pages/desensitize/workbench/index",
-        "pages/service/list/index",
-        "pages/service/create/index",
-        "pages/service/detail/index",
-        "pages/staff/list/index",
-        "pages/dashboard/index",
-        "pages/dashboard/cases/index",
-        "pages/store/edit/index",
-        "pages/message/index",
-        "pages/subscription/index",
-        "pages/legal-document/index",
-        "pages/review/list/index",
-        "pages/review/detail/index",
-        "pages/repair-flow/index",
-        "pages/repair-flow/quote/index",
-        "pages/repair-flow/feasibility/index",
-        "pages/repair-flow/work/index",
-        "pages/repair-flow/final/index",
-        "pages/repair-flow/delivery/index"
-      ]
-    }
+    "pages/appointment/index",
+    "pages/onboarding/index",
+    "pages/stores/index",
+    "pages/certification/index",
+    "pages/employees/index",
+    "pages/inspect/index",
+    "pages/quote/edit/index",
+    "pages/settlement/index",
+    "pages/work-evidence/index",
+    "pages/confirm/index",
+    "pages/handover/index",
+    "pages/cases/index",
+    "pages/case/detail/index",
+    "pages/mine/index"
   ],
   "window": {
-    "navigationBarTextStyle": "black",
     "navigationBarTitleText": "辙见",
-    "navigationBarBackgroundColor": "#ffffff",
-    "backgroundColor": "#f5f6f7"
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#FAF8F4",
+    "backgroundTextStyle": "dark"
   },
-  "permission": {
-    "scope.userLocation": {
-      "desc": "用于商家在地图上选择门店地址"
-    }
+  "tabBar": {
+    "custom": true,
+    "color": "#5A5F58",
+    "selectedColor": "#1F4E3D",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/workbench/index", "text": "工作台" },
+      { "pagePath": "pages/orders/index", "text": "车辆" },
+      { "pagePath": "pages/cases/index", "text": "案例" },
+      { "pagePath": "pages/mine/index", "text": "我的" }
+    ]
   },
-  "requiredPrivateInfos": [
-    "chooseLocation"
-  ],
   "usingComponents": {
-    "privacy-authorize-popup": "/components/privacy-authorize-popup/index",
-    "ui-empty": "/components/empty/index"
+    "photo-add": "/components/photo-add/index",
+    "stamp": "/components/stamp/index",
+    "empty-state": "/components/empty-state/index",
+    "nav-bar": "/components/nav-bar/index"
   },
   "style": "v2",
-  "__usePrivacyCheck__": true,
   "sitemapLocation": "sitemap.json",
-  "lazyCodeLoading": "requiredComponents",
-  "preloadRule": {
-    "pages/mine/index": {
-      "network": "all",
-      "packages": ["merchant"]
-    }
-  }
+  "lazyCodeLoading": "requiredComponents"
 }

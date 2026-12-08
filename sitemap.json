@@ -1,13 +1,6 @@
 {
-  "desc": "关于本文件的更多信息，请参考文档 https://developers.weixin.qq.com/miniprogram/dev/framework/sitemap.html",
+  "desc": "辙见门店端小程序页面收录规则",
   "rules": [
-    {
-      "action": "disallow",
-      "page": "pages/dev/*"
-    },
-    {
-      "action": "allow",
-      "page": "*"
-    }
+    { "action": "allow", "page": "*" }
   ]
 }

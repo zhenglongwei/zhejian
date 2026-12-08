@@ -1,0 +1,52 @@
+<nav-bar title="开通或加入门店" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page onboarding-page">
+  <view class="onboarding-head">
+    <view class="onboarding-kicker">STORE ONBOARDING</view>
+    <view class="onboarding-title">先有门店，再一起把车修好</view>
+    <view class="onboarding-desc">开店只需基本资料。员工与权限可在开通后设置，资质认证可稍后补充，不影响接车和施工。</view>
+  </view>
+
+  <view class="onboarding-tabs">
+    <view class="onboarding-tab {{mode === 'register' ? 'is-on' : ''}}" data-mode="register" bindtap="switchMode">创建门店</view>
+    <view class="onboarding-tab {{mode === 'join' ? 'is-on' : ''}}" data-mode="join" bindtap="switchMode">员工加入</view>
+  </view>
+
+  <view wx:if="{{isMock}}" class="tip onboarding-tip">当前为本地演示环境。真实注册、多店与微信绑定需连接 JWT/微信环境。</view>
+
+  <view wx:if="{{mode === 'register'}}" class="card onboarding-card">
+    <view class="field">
+      <text class="form-label">门店名称 *</text>
+      <input class="input" value="{{form.name}}" data-field="name" bindinput="onInput" maxlength="80" placeholder="如：临平辙见维修中心" />
+    </view>
+    <view class="field">
+      <text class="form-label">门店地址 *</text>
+      <input class="input" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="200" placeholder="详细到可导航的门店地址" />
+    </view>
+    <view class="field">
+      <text class="form-label">老板姓名 *</text>
+      <input class="input" value="{{form.ownerName}}" data-field="ownerName" bindinput="onInput" maxlength="40" placeholder="首位管理员姓名" />
+    </view>
+    <view class="field">
+      <text class="form-label">联系电话 *</text>
+      <input class="input" type="number" value="{{form.phone}}" data-field="phone" bindinput="onInput" maxlength="30" placeholder="门店或老板联系电话" />
+    </view>
+    <view class="onboarding-note">创建后，当前微信自动成为该店老板；同一微信之后也可继续创建或切换其他门店。</view>
+    <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || isMock}}" bindtap="submitRegister">保存并开通</button>
+  </view>
+
+  <view wx:else class="card onboarding-card">
+    <view class="field">
+      <text class="form-label">员工编号 *</text>
+      <input class="input" value="{{employeeId}}" bindinput="onEmployeeInput" maxlength="64" placeholder="向老板获取，如 u_xxx" />
+    </view>
+    <view class="field">
+      <text class="form-label">一次性绑定码 *</text>
+      <input class="input" password value="{{bindCode}}" bindinput="onBindCodeInput" maxlength="64" placeholder="老板在员工管理中生成" />
+    </view>
+    <view class="onboarding-note">一个微信可加入多家门店；在 A 店的角色不会自动带到 B 店。</view>
+    <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || isMock}}" bindtap="submitJoin">绑定并加入</button>
+  </view>
+
+  <view wx:if="{{loginError}}" class="onboarding-error">{{loginError}}</view>
+</view>

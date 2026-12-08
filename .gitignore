@@ -28,6 +28,9 @@ coverage/
 # Prisma
 backend/prisma/*.db
 
+# 本地开发图片（OSS 模式不写入此目录）
+backend/storage/
+
 # Cursor
 .cursor/
 

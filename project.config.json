@@ -3,62 +3,24 @@
   "libVersion": "3.7.12",
   "packOptions": {
     "ignore": [
-      {
-        "type": "folder",
-        "value": "backend"
-      },
-      {
-        "type": "folder",
-        "value": "docs"
-      },
-      {
-        "type": "folder",
-        "value": "scripts"
-      },
-      {
-        "type": "folder",
-        "value": "h5"
-      },
-      {
-        "type": "folder",
-        "value": "admin-web"
-      },
-      {
-        "type": "folder",
-        "value": ".cursor"
-      },
-      {
-        "type": "folder",
-        "value": ".git"
-      },
-      {
-        "type": "folder",
-        "value": ".vscode"
-      },
-      {
-        "type": "folder",
-        "value": "assets/home/entries-src"
-      },
-      {
-        "type": "suffix",
-        "value": ".md"
-      },
-      {
-        "type": "glob",
-        "value": ".tmp-*"
-      },
-      {
-        "type": "glob",
-        "value": "**/.tmp-*"
-      },
-      {
-        "type": "glob",
-        "value": ".head-*"
-      },
-      {
-        "type": "glob",
-        "value": "**/.head-*"
-      }
+      { "type": "folder", "value": "backend" },
+      { "type": "folder", "value": "case-pool" },
+      { "type": "folder", "value": "admin-web" },
+      { "type": "folder", "value": "brand-web" },
+      { "type": "folder", "value": "docs" },
+      { "type": "folder", "value": "prototype" },
+      { "type": "folder", "value": "scripts" },
+      { "type": "folder", "value": "node_modules" },
+      { "type": "folder", "value": ".git" },
+      { "type": "folder", "value": ".vscode" },
+      { "type": "folder", "value": ".cursor" },
+      { "type": "folder", "value": ".githooks" },
+      { "type": "suffix", "value": ".md" },
+      { "type": "suffix", "value": ".html" },
+      { "type": "suffix", "value": ".log" },
+      { "type": "glob", "value": ".tmp-*" },
+      { "type": "glob", "value": "**/.tmp-*" },
+      { "type": "glob", "value": "**/node_modules/**" }
     ],
     "include": []
   },
@@ -82,18 +44,45 @@
     "minifyWXSS": true,
     "minifyWXML": true,
     "localPlugins": false,
-    "condition": false,
+    "condition": true,
     "swc": false,
     "disableSWC": true,
     "disableUseStrict": false,
     "useCompilerPlugins": false,
     "urlCheck": false
   },
-  "condition": {},
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "本地数据库",
+          "pathName": "pages/workbench/index",
+          "query": "env=local",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
+          "name": "预发环境",
+          "pathName": "pages/workbench/index",
+          "query": "env=staging",
+          "scene": null,
+          "launchMode": "default"
+        },
+        {
+          "name": "生产环境（未就绪保护）",
+          "pathName": "pages/mine/index",
+          "query": "env=production",
+          "scene": null,
+          "launchMode": "default"
+        }
+      ]
+    }
+  },
   "editorSetting": {
-    "tabIndent": "auto",
+    "tabIndent": "insertSpaces",
     "tabSize": 2
   },
   "appid": "wx54cc6c18cc01b815",
+  "projectname": "zhejian",
   "simulatorPluginLibVersion": {}
 }

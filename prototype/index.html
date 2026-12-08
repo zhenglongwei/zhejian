@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>辙见 · 交互原型</title>
+<style>
+:root{
+  /* 墨绿 = 事实与确认（品牌色即状态色） */
+  --primary:#1F4E3D; --primary-light:#E7EFEA; --primary-soft:#F2F6F3; --primary-border:#C3D6CA;
+  /* 朱砂 = 待确认 / 风险 */
+  --warn:#B5442A; --warn-bg:#FBEFEA;
+  /* 琥珀 = 提醒 / 暂缓 */
+  --amber:#9A6B12; --amber-bg:#FAF2E0;
+  /* 确认态（比品牌色略亮，用于勾选） */
+  --ok:#2F6B4F; --ok-bg:#E9F1EC;
+
+  --text-1:#1A1D1A; --text-2:#5A5F58; --text-3:#8A8F87; --text-4:#B0B4AC;
+  --border:#E6E2D9; --border-soft:#EDE9E1; --divider:#F2EFE8;
+  --bg-page:#FAF8F4; --bg-card:#fff; --bg-muted:#F6F4EE;
+
+  --r:6px; --r-sm:4px;
+  --sh:none; --sh-pop:0 18px 48px rgba(26,29,26,.18);
+
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","SimSun",serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Cascadia Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:14px/1.55 var(--sans);background:#E9E5DC;color:var(--text-1);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wrap{display:flex;min-height:100vh}
+
+/* 左侧导航 */
+.side{width:252px;flex:0 0 252px;background:var(--bg-page);border-right:1px solid var(--border);padding:22px 0;overflow-y:auto}
+.side h1{font-family:var(--serif);font-size:17px;padding:0 20px 4px;letter-spacing:.04em}
+.side .sub{font-size:11.5px;color:var(--text-3);padding:0 20px 18px}
+.grp{font-size:10.5px;color:var(--text-3);letter-spacing:.12em;padding:16px 20px 6px;font-weight:600}
+.side button{display:flex;align-items:center;width:100%;text-align:left;padding:7px 20px;border:0;background:none;font:inherit;font-size:13px;color:var(--text-2);cursor:pointer;border-left:2px solid transparent}
+.side button:hover{background:var(--bg-muted);color:var(--text-1)}
+.side button.on{background:#fff;color:var(--primary);border-left-color:var(--primary);font-weight:600}
+.side button .tag{margin-left:auto;font-size:9.5px;padding:1px 5px;border-radius:3px;background:var(--primary-light);color:var(--primary);font-weight:600;letter-spacing:.04em}
+.side button .tag.p0{background:var(--warn-bg);color:var(--warn)}
+
+/* 右侧 */
+.main{flex:1;display:flex;flex-direction:column;align-items:center;padding:26px 20px 40px;overflow-y:auto}
+.note{max-width:375px;width:100%;margin-bottom:14px;background:var(--bg-page);border:1px solid var(--border);border-radius:var(--r);padding:12px 14px;font-size:12.5px;line-height:1.7;color:var(--text-2)}
+.note b{color:var(--text-1)}
+.note .k{color:var(--primary);font-weight:600}
+
+/* 手机 */
+.phone{width:375px;height:760px;background:var(--bg-page);border-radius:30px;box-shadow:var(--sh-pop);overflow:hidden;position:relative;display:flex;flex-direction:column;border:6px solid #1A1D1A}
+.status{height:36px;flex:0 0 36px;background:var(--bg-card);display:flex;align-items:center;justify-content:space-between;padding:0 20px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.status .r{font-size:10.5px;font-weight:500;letter-spacing:.5px;color:var(--text-2)}
+.body{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.body::-webkit-scrollbar{width:0}
+
+.nav{height:48px;flex:0 0 48px;background:var(--bg-card);border-bottom:1px solid var(--border-soft);display:flex;align-items:center;padding:0 14px;gap:8px;position:sticky;top:0;z-index:5}
+.nav .back{color:var(--text-2);cursor:pointer;display:flex;align-items:center}
+.nav .ttl{font-family:var(--serif);font-size:16.5px;font-weight:600;flex:1;letter-spacing:.02em}
+.nav .r{font-size:12px;color:var(--text-2)}
+
+.tabbar{height:54px;flex:0 0 54px;background:var(--bg-card);border-top:1px solid var(--border-soft);display:flex}
+.tabbar div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;color:var(--text-3);gap:3px}
+.tabbar div.on{color:var(--primary);font-weight:600}
+.tabbar .ic{display:block}
+
+/* 图标 */
+.ic{display:inline-block;vertical-align:-.16em;flex:0 0 auto}
+
+.sec{padding:16px 14px 0}
+.sec:last-child{padding-bottom:18px}
+.sec-h{font-size:11px;color:var(--text-3);font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;letter-spacing:.06em}
+.sec-h .more{color:var(--primary);font-weight:500;letter-spacing:0}
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r);padding:15px;margin-bottom:12px}
+.card.flat{background:var(--bg-muted);border-color:transparent}
+
+/* 文字 */
+.h1{font-family:var(--serif);font-size:20px;font-weight:700;line-height:1.4;letter-spacing:.01em}
+.h2{font-size:15.5px;font-weight:600;line-height:1.4}
+.t2{color:var(--text-2);font-size:12.5px}
+.t3{color:var(--text-3);font-size:12px}
+.price{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.price.sm{font-size:15px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.row.t{align-items:flex-start}
+.gap{margin-top:8px}
+.gap2{margin-top:14px}
+.num{font-variant-numeric:tabular-nums}
+
+/* 状态：形状 + 文字，不只靠颜色 */
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:3px;font-weight:600;white-space:nowrap;border:1px solid transparent}
+.pill.ok{background:var(--ok-bg);color:var(--ok);border-color:#CFE0D6}
+.pill.warn{background:var(--warn-bg);color:var(--warn);border-color:#EFD3C8}
+.pill.amber{background:var(--amber-bg);color:var(--amber);border-color:#EADBB8}
+.pill.info{background:var(--primary-light);color:var(--primary);border-color:var(--primary-border)}
+.pill.gray{background:var(--bg-page);color:var(--text-3);border-color:var(--border)}
+
+/* 按钮 */
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;height:46px;border-radius:var(--r);font-size:15px;font-weight:600;border:1px solid transparent;cursor:pointer;width:100%;font-family:inherit}
+.btn.pri{background:var(--primary);color:#fff}
+.btn.sec{background:#fff;color:var(--primary);border-color:var(--primary-border)}
+.btn.gho{background:var(--bg-page);color:var(--text-2);border-color:var(--border)}
+.btn.sm{height:36px;font-size:13px;width:auto;padding:0 14px}
+.btn.xs{height:30px;font-size:12px;width:auto;padding:0 10px}
+.btn[disabled]{background:var(--bg-muted);color:var(--text-4);border-color:var(--border);cursor:not-allowed}
+.btns{display:flex;gap:8px}
+.btns .btn{flex:1}
+
+/* 阶段条 */
+.stages{display:flex;align-items:center;padding:12px 14px;background:var(--bg-card);border-bottom:1px solid var(--border-soft)}
+.stg{flex:1;text-align:center;font-size:11px;color:var(--text-3);position:relative}
+.stg .dot{width:16px;height:16px;border-radius:50%;border:1px solid var(--border);background:var(--bg-page);color:var(--text-4);display:flex;align-items:center;justify-content:center;margin:0 auto 4px;font-size:9.5px;font-weight:700}
+.stg.done .dot{background:var(--ok-bg);border-color:#CFE0D6;color:var(--ok)}
+.stg.cur .dot{background:var(--primary);border-color:var(--primary);color:#fff}
+.stg.cur{color:var(--primary);font-weight:600}
+.stg.done{color:var(--text-2)}
+.stg+.stg:before{content:"";position:absolute;left:-50%;top:8px;width:100%;height:1px;background:var(--border);z-index:-1}
+
+/* 列表项 */
+.item{display:flex;gap:10px;padding:12px 0;border-bottom:1px solid var(--divider)}
+.item:last-child{border-bottom:0;padding-bottom:0}
+.item:first-child{padding-top:0}
+.item .n{flex:1;min-width:0}
+.item .nm{font-size:14px;font-weight:600;margin-bottom:2px}
+.item .ds{font-size:12.5px;color:var(--text-2);line-height:1.5}
+
+/* 照片 */
+.ph{width:100%;aspect-ratio:4/3;border-radius:var(--r-sm);background:var(--bg-muted);display:flex;align-items:center;justify-content:center;color:var(--text-4);font-size:12px;position:relative;overflow:hidden;flex:0 0 auto}
+.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.ph.sq{width:100px;height:100px;aspect-ratio:1}
+.ph .cap{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(transparent,rgba(20,22,20,.78));color:#fff;font-size:11px;padding:14px 8px 6px;line-height:1.4}
+.ph.sq .cap{font-size:10px;padding:10px 5px 4px}
+.ph .badge{position:absolute;top:6px;right:6px;font-size:9.5px;background:rgba(20,22,20,.72);color:#fff;padding:2px 6px;border-radius:3px;display:flex;align-items:center;gap:3px}
+.phs{display:flex;gap:6px;flex-wrap:wrap}
+.addph{width:100px;height:100px;border-radius:var(--r-sm);border:1px dashed var(--border);background:var(--bg-page);display:flex;align-items:center;justify-content:center;color:var(--text-4);flex:0 0 auto}
+.hero{width:100%;aspect-ratio:4/3;border-radius:var(--r-sm);overflow:hidden;position:relative;margin-bottom:14px}
+.hero img{width:100%;height:100%;object-fit:cover;display:block}
+
+/* AI 框 */
+.ai{background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-sm);padding:12px}
+.ai .lb{font-size:11px;color:var(--primary);font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:5px;letter-spacing:.04em}
+.ai .tx{font-size:13px;line-height:1.65;color:var(--text-1)}
+.ai .dis{font-size:11px;color:var(--text-3);margin-top:7px;line-height:1.55}
+
+/* 提示条 */
+.tip{border-radius:var(--r-sm);padding:10px 12px;font-size:12.5px;line-height:1.6;border:1px solid transparent}
+.tip.warn{background:var(--warn-bg);color:#8E3520;border-color:#EFD3C8}
+.tip.amber{background:var(--amber-bg);color:#7A5510;border-color:#EADBB8}
+.tip.ok{background:var(--ok-bg);color:#245840;border-color:#CFE0D6}
+.tip.info{background:var(--primary-soft);color:var(--primary);border-color:var(--primary-border)}
+
+/* 时间轴 */
+.tl{position:relative;padding-left:16px}
+.tl:before{content:"";position:absolute;left:4px;top:7px;bottom:7px;width:1px;background:var(--border)}
+.tl .e{position:relative;padding-bottom:12px}
+.tl .e:last-child{padding-bottom:0}
+.tl .e:before{content:"";position:absolute;left:-14.5px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--bg-card);border:1.5px solid var(--border)}
+.tl .e.hi:before{background:var(--primary);border-color:var(--primary)}
+.tl .e .tm{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.tl .e .ct{font-size:12.5px;color:var(--text-1);line-height:1.5}
+
+/* 表单 */
+.fld{margin-bottom:13px}
+.fld .lb{font-size:12px;color:var(--text-2);margin-bottom:6px;display:flex;justify-content:space-between;align-items:center}
+.fld .lb .opt{color:var(--text-4);display:flex;align-items:center;gap:4px}
+.inp{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-sm);padding:11px 12px;font-size:14px;display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.inp.focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-light)}
+.inp .ph2{color:var(--text-4)}
+.inp .val{color:var(--text-1);font-variant-numeric:tabular-nums}
+.inp.area{min-height:70px;align-items:flex-start;line-height:1.6}
+.radio{display:flex;gap:9px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--divider);cursor:pointer}
+.radio:last-child{border-bottom:0}
+.radio .rd{width:17px;height:17px;border-radius:50%;border:1.5px solid var(--border);flex:0 0 auto;margin-top:1px;display:flex;align-items:center;justify-content:center}
+.radio.on .rd{border-color:var(--primary)}
+.radio.on .rd:after{content:"";width:9px;height:9px;border-radius:50%;background:var(--primary)}
+.radio .tx{font-size:13.5px;flex:1}
+.radio .tx small{display:block;color:var(--text-3);font-size:11.5px;margin-top:2px}
+
+/* 弹层 */
+.mask{position:absolute;inset:0;background:rgba(26,29,26,.45);display:flex;align-items:flex-end;z-index:20}
+.sheet{background:var(--bg-card);width:100%;border-radius:12px 12px 0 0;padding:16px 14px 22px;max-height:82%;overflow-y:auto}
+.sheet .bar{width:36px;height:4px;border-radius:2px;background:var(--border);margin:0 auto 12px}
+.sheet .st{font-family:var(--serif);font-size:17px;font-weight:700;margin-bottom:4px}
+.sheet .ss{font-size:12px;color:var(--text-3);margin-bottom:14px}
+.opt2{border:1px solid var(--border);border-radius:var(--r);padding:13px;margin-bottom:10px;cursor:pointer;background:var(--bg-card)}
+.opt2.on{border-color:var(--primary);background:var(--primary-soft)}
+.opt2 .t{font-size:14px;font-weight:600;display:flex;align-items:center;gap:7px}
+.opt2 .d{font-size:12px;color:var(--text-2);margin-top:5px;line-height:1.55}
+.opt2 .em{font-size:11px;color:var(--primary);margin-top:6px;font-weight:600}
+.opt2.back{border-style:dashed;background:var(--bg-page)}
+
+/* 底栏 */
+.fbar{padding:10px 14px 14px;background:var(--bg-card);border-top:1px solid var(--border-soft)}
+
+/* 杂项 */
+.kv{display:flex;justify-content:space-between;font-size:13px;padding:7px 0}
+.kv .k{color:var(--text-2)}
+.kv .v{font-weight:600;font-variant-numeric:tabular-nums}
+.div{height:1px;background:var(--divider);margin:10px 0}
+.big{font-family:var(--serif);font-size:32px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2;letter-spacing:-.01em}
+.emptynote{font-size:12px;color:var(--text-4);text-align:center;padding:10px 0}
+.mask2{position:absolute;inset:0;background:rgba(26,29,26,.5);display:flex;align-items:center;justify-content:center;z-index:25;padding:30px}
+.dlg{background:var(--bg-card);border-radius:var(--r);padding:20px 18px;width:100%;text-align:center}
+.dlg .dt{font-family:var(--serif);font-size:17px;font-weight:700;margin-bottom:8px}
+.dlg .dd{font-size:13px;color:var(--text-2);line-height:1.6;margin-bottom:14px}
+.dlg .damt{font-family:var(--serif);font-size:28px;font-weight:700;margin:8px 0;font-variant-numeric:tabular-nums}
+.hash{font-family:var(--mono);font-size:10.5px;word-break:break-all;color:var(--text-2);line-height:1.6}
+
+/* 确认即盖章 —— 产品记忆点 */
+.stamp{width:112px;height:112px;border-radius:50%;border:2px solid var(--warn);color:var(--warn);display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-8deg);margin:0 auto;position:relative;background:rgba(181,68,42,.03)}
+.stamp:before{content:"";position:absolute;inset:5px;border-radius:50%;border:1px solid var(--warn);opacity:.45}
+.stamp .s1{font-family:var(--serif);font-size:21px;font-weight:700;letter-spacing:.16em;line-height:1.1;padding-left:.16em}
+.stamp .s2{font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;margin-top:4px;font-variant-numeric:tabular-nums}
+.stamp .s3{font-size:9px;margin-top:3px;opacity:.85;letter-spacing:.06em}
+.stamp.sm{width:74px;height:74px}
+.stamp.sm .s1{font-size:14px}
+.stamp.sm .s2{font-size:7.5px;margin-top:2px}
+.stamp.sm .s3{font-size:7px;margin-top:1px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside class="side">
+    <h1>辙见 · 交互原型</h1>
+    <div class="sub">2026-12-04 草案 · 点击切换场景</div>
+    <div id="nav"></div>
+  </aside>
+  <main class="main">
+    <div class="note" id="note"></div>
+    <div class="phone">
+      <div class="status"><span>9:41</span><span class="r">5G</span></div>
+      <div class="body" id="body"></div>
+      <div id="foot"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+const PLATE='浙A·12345', CAR='宝马 3 系', MODEL='320Li', KM='8.6 万 km';
+
+/* ===== 图标系统：统一 24 网格、1.5px 线宽、圆头圆角 ===== */
+const IC={
+  bell:'<path d="M18 8a6 6 0 10-12 0c0 6-2 7-2 7h16s-2-1-2-7"/><path d="M13.7 20a2 2 0 01-3.4 0"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  checkCircle:'<circle cx="12" cy="12" r="9"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/>',
+  alert:'<path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/>',
+  camera:'<path d="M3 8.5h3.2l1.6-2.2h8.4l1.6 2.2H21v10.5H3z"/><circle cx="12" cy="13.2" r="3.3"/>',
+  mic:'<rect x="9.5" y="3" width="5" height="10.5" rx="2.5"/><path d="M6 11.5a6 6 0 0012 0M12 17.5V21"/>',
+  phone:'<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.4h2"/>',
+  chat:'<path d="M3.5 5h17v11.5H10l-4.5 3.5v-3.5h-2z"/>',
+  spark:'<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/>',
+  bulb:'<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.3 1 2.1h5c0-.8.4-1.6 1-2.1A6 6 0 0012 3z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  chevR:'<path d="M9 5l7 7-7 7"/>',
+  chevL:'<path d="M15 5l-7 7 7 7"/>',
+  arrowR:'<path d="M4 12h15M13 6l6 6-6 6"/>',
+  car:'<path d="M5.5 16.5v-3.2l1.6-4.3h9.8l1.6 4.3v3.2"/><path d="M3.5 16.5h17"/><circle cx="7.8" cy="17.8" r="1.4"/><circle cx="16.2" cy="17.8" r="1.4"/><path d="M7.2 12.4h9.6"/>',
+  home:'<path d="M4 10.5L12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
+  grid:'<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>',
+  album:'<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M3.5 15.5l4.5-4.2 3.6 3.2 3.2-2.8 5.7 5"/>',
+  user:'<circle cx="12" cy="8.5" r="3.6"/><path d="M5 20a7 7 0 0114 0"/>',
+  doc:'<path d="M6 3h8l4.5 4.5V21H6z"/><path d="M14 3v4.5h4.5"/><path d="M9 13h6M9 16.5h6"/>',
+  shield:'<path d="M12 3l7.5 2.8v5.4c0 4.6-3.1 8.2-7.5 9.8-4.4-1.6-7.5-5.2-7.5-9.8V5.8z"/><path d="M8.8 12.2l2.3 2.3 4.1-4.4"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  receipt:'<path d="M5.5 3h13v18l-2.2-1.4-2.2 1.4-2.1-1.4-2.1 1.4-2.2-1.4-2.2 1.4z"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/>',
+  wrench:'<path d="M14.5 6.5a4 4 0 005 5L10 21a2.1 2.1 0 01-3-3l9.5-9.5a4 4 0 01-2-2z"/><path d="M14.5 6.5a4 4 0 00-4.9 4.9"/>',
+  coin:'<circle cx="12" cy="12" r="9"/><path d="M8.5 8.5l3.5 4 3.5-4M12 12.5V17M9 12.5h6M9 15h6"/>',
+  pin:'<path d="M12 21s6.5-5.6 6.5-10.5a6.5 6.5 0 10-13 0C5.5 15.4 12 21 12 21z"/><circle cx="12" cy="10.5" r="2.3"/>',
+  circle:'<circle cx="12" cy="12" r="8"/>',
+  circleFill:'<circle cx="12" cy="12" r="8" fill="currentColor"/>',
+  seal:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5"/><path d="M12 6.5v11"/>',
+  download:'<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 19.5h15"/>',
+  link:'<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  eye:'<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>'
+};
+const ic=(n,sz=16,cls='')=>`<svg class="ic ${cls}" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]||''}</svg>`;
+
+/* 照片：真实画面 + 说明条 */
+const ph=(cap,badge,src)=>`<div class="ph">${src?`<img src="img/${src}" alt="${cap||''}" loading="lazy">`:''}${badge?`<span class="badge">${ic('spark',10)}${badge}</span>`:''}${cap?`<div class="cap">${cap}</div>`:''}</div>`;
+const phsq=(cap,src)=>`<div class="ph sq">${src?`<img src="img/${src}" alt="${cap||''}" loading="lazy">`:''}${cap?`<div class="cap">${cap}</div>`:''}</div>`;
+const hero=(src,cap)=>`<div class="hero"><img src="img/${src}" alt="${cap||''}">${cap?`<div class="ph cap">${cap}</div>`:''}</div>`;
+const addph=(sz=100)=>`<div class="addph" style="width:${sz}px;height:${sz}px">${ic('plus',18)}</div>`;
+
+/* 确认即盖章 —— 产品记忆点 */
+const seal=(s1,s2,s3,sm)=>`<div class="stamp${sm?' sm':''}"><div class="s1">${s1}</div><div class="s2">${s2}</div><div class="s3">${s3}</div></div>`;
+
+const tabbar=(cur)=>`<div class="tabbar">${[['工作台','grid'],['车辆','car'],['案例','album'],['我的','user']].map(([n,i])=>`<div class="${n===cur?'on':''}">${ic(i,20)}<span>${n}</span></div>`).join('')}</div>`;
+const tabbarOwner=(cur)=>`<div class="tabbar">${[['我的车','car'],['记录','receipt'],['我的','user']].map(([n,i])=>`<div class="${n===cur?'on':''}">${ic(i,20)}<span>${n}</span></div>`).join('')}</div>`;
+const stages=(arr,cur)=>`<div class="stages">${arr.map((s,i)=>{const ci=arr.indexOf(cur);const st=i<ci?'done':(i===ci?'cur':'');return `<div class="stg ${st}"><div class="dot">${i<ci?ic('check',10):i+1}</div>${s}</div>`}).join('')}</div>`;
+const back=(to)=>`<span class="back" data-go="${to}">${ic('chevL',20)}</span>`;
+const more=(to)=>`<span class="more" data-go="${to}">查看</span>`;
+
+const S={};
+
+/* ============ 门店端 · 顾问 ============ */
+S['wb-advisor']={g:'门店端 · 顾问',t:'工作台',tag:'P0',note:'<b>顾问视角。</b>首屏回答「今天我要干什么」。最紧急的车直接可点，按钮跟着状态变——<span class="k">在等车主确认时，按钮是「请车主确认」而不是「查看」</span>。<br><br>「在等谁、等了多久」是重点：门店在等车主，不是等系统。',render:()=>({
+body:`<div class="nav"><div class="ttl">杭州 XX 汽修</div><div class="r">${ic('bell',15)} 3</div></div>
+<div class="sec">${hero('car-lift.jpg','')}<div style="padding:2px 0 2px"><div class="h1">今天，3 台车等继续服务</div></div></div>
+<div class="sec"><div class="card" style="border:1.5px solid var(--primary);background:var(--primary-soft)">
+  <div class="row t"><div><div class="h2">${PLATE}　${CAR}</div><div class="t2 gap">${MODEL} · ${KM}</div></div><span class="pill warn">待确认</span></div>
+  <div class="tip warn gap">${ic('clock',13)} 等车主确认报价 · 已 2 小时</div>
+  <div class="btns gap2"><button class="btn pri sm" data-go="confirm-ways">请车主确认</button><button class="btn gho sm" data-go="order-std">看详情</button></div>
+</div></div>
+<div class="sec"><div class="sec-h">今日待办</div><div class="card">
+  <div class="item"><div class="n"><div class="nm">浙A·88888　大众速腾</div><div class="ds">待报价 · 检测已完成 6 张照片</div></div><span class="pill amber">待报价</span></div>
+  <div class="item"><div class="n"><div class="nm">浙A·66666　丰田凯美瑞</div><div class="ds">待交车 · 车主 17:00 来取</div></div><span class="pill info">待交车</span></div>
+  <div class="item"><div class="n"><div class="nm">浙A·11111　本田雅阁</div><div class="ds">施工中 · 等配件（空调压缩机）</div></div><span class="pill gray">等件</span></div>
+</div></div>
+<div class="sec"><button class="btn pri" data-go="intake">+ 接车</button>
+<div class="emptynote">今日已完成 2 台</div></div>`,
+foot:tabbar('工作台')})};
+
+/* 划痕直报价 */
+S['order-scratch']={g:'门店端 · 顾问',t:'划痕直报价',tag:'P0',note:'<b>你提的关键场景。</b>划痕看一眼就能报价，不需要检测。<br><br><span class="k">阶段条只显示 4 段——已跳过的检测不显示，不留空位</span>，不暗示「你漏了步骤」。<br><br>报价行必须有照片 + 说明，但<b>不规定依据从哪个阶段来</b>。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-advisor">${ic('chevL',20)}</span><div class="ttl">${PLATE}</div><div class="r">${CAR}</div></div>
+${stages(['接车','报价','施工','交车'],'报价')}
+<div class="sec"><div class="card">
+  <div class="sec-h" style="margin-bottom:6px">当前要做的事</div>
+  <div class="h2">报价待车主确认</div>
+  <div class="t2 gap">已发出 40 分钟 · 车主在店</div>
+  <div class="btns gap2"><button class="btn pri sm" data-go="confirm-ways">请车主确认</button></div>
+</div></div>
+<div class="sec"><div class="sec-h">车主诉求</div><div class="card"><div class="t2" style="font-size:13.5px;color:var(--text-1)">「左前门被蹭了，补个漆」</div></div></div>
+<div class="sec"><div class="sec-h">本次维修 1 项</div><div class="card">
+  <div class="item"><div class="n"><div class="nm">左前门钣金补漆</div><div class="ds">钣喷 · 含工时</div></div><div style="text-align:right"><div class="price sm">¥380</div><span class="pill warn">待确认</span></div></div>
+</div></div>
+<div class="sec"><div class="sec-h">全部记录（时间轴）</div><div class="card"><div class="tl">
+  <div class="e hi"><div class="tm">12-04 09:20</div><div class="ct">顾问李明 接车</div></div>
+  <div class="e hi"><div class="tm">12-04 09:24</div><div class="ct">顾问李明 拍照×2（划痕）</div></div>
+  <div class="e hi"><div class="tm">12-04 09:26</div><div class="ct">顾问李明 发出报价 ¥380</div></div>
+  <div class="e"><div class="tm">12-04 09:41</div><div class="ct" style="color:var(--text-3)">等待车主确认…</div></div>
+</div></div></div>`,
+foot:`<div class="fbar"><button class="btn sec" data-go="wb-advisor">导出全部记录</button></div>`})};
+
+/* 标准流程 */
+S['order-std']={g:'门店端 · 顾问',t:'标准流程',tag:'',note:'<b>异响这类需要检测的。</b>阶段条显示完整 6 段。<br><br>每项带金额 + 状态，状态用车主语言：<span class="k">「你选择暂缓」而不是「已暂缓」</span>。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-advisor">${ic('chevL',20)}</span><div class="ttl">${PLATE}</div><div class="r">${CAR}</div></div>
+${stages(['接车','检测','报价','施工','竣工','交车'],'报价')}
+<div class="sec"><div class="card">
+  <div class="h2">报价待车主确认</div>
+  <div class="t2 gap">已发出 2 小时 · 车主未查看</div>
+  <div class="btns gap2"><button class="btn pri sm" data-go="confirm-ways">请车主确认</button><button class="btn gho sm" data-go="proxy">代确认</button></div>
+</div></div>
+<div class="sec"><div class="sec-h">车主诉求</div><div class="card"><div style="font-size:13.5px">「刹车有异响，冷车明显，顺便做个保养」</div></div></div>
+<div class="sec"><div class="sec-h">本次维修 3 项</div><div class="card">
+  <div class="item"><div class="n"><div class="nm">前刹车片更换</div><div class="ds">维修 · 含工时</div></div><div style="text-align:right"><div class="price sm">¥380</div><span class="pill ok">已确认</span></div></div>
+  <div class="item"><div class="n"><div class="nm">刹车油更换</div><div class="ds">保养</div></div><div style="text-align:right"><div class="price sm">¥120</div><span class="pill ok">已确认</span></div></div>
+  <div class="item"><div class="n"><div class="nm">空调滤芯更换</div><div class="ds">保养</div></div><div style="text-align:right"><div class="price sm">¥60</div><span class="pill amber">已暂缓</span></div></div>
+</div></div>
+<div class="sec"><div class="sec-h">全部记录</div><div class="card"><div class="tl">
+  <div class="e"><div class="tm">12-04 10:20</div><div class="ct">顾问李明 接车</div></div>
+  <div class="e"><div class="tm">12-04 10:35</div><div class="ct">师傅王强 拍照×6，AI 已配文</div></div>
+  <div class="e"><div class="tm">12-04 11:02</div><div class="ct">顾问李明 发出报价</div></div>
+  <div class="e hi"><div class="tm">12-04 11:40</div><div class="ct">车主当面确认 2 项，暂缓 1 项</div></div>
+</div></div></div>`,
+foot:`<div class="fbar"><button class="btn sec" data-go="wb-advisor">导出全部记录</button></div>`})};
+
+/* 接车 */
+S['intake']={g:'门店端 · 顾问',t:'接车',tag:'P0',note:'<b>回头客 30 秒接车。</b>输入车牌自动带出车型、手机号、历史维修、上次建议——<span class="k">新店员 3 分钟上手靠的不是表单简单，而是老客户的信息不用重新录</span>。<br><br>诉求支持语音，车型可拍行驶证识别。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-advisor">${ic('chevL',20)}</span><div class="ttl">接车</div></div>
+<div class="sec"><div class="card">
+  <div class="fld"><div class="lb">车牌</div><div class="inp focus"><span class="val">${PLATE}</span><span class="pill info">识别</span></div></div>
+  <div class="tip ok">${ic('check',13)} <b>老客户</b> · 上次 2026-08-12<div class="t3" style="margin-top:3px;color:#0b7350">${CAR} ${MODEL} · 8.1 万 km<br>上次建议：空调滤芯待换</div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="fld"><div class="lb">车型</div><div class="inp"><span class="val">宝马 / 3 系 / 320Li</span></div></div>
+  <button class="btn sec sm" style="width:100%">拍行驶证识别</button>
+  <div class="div"></div>
+  <div class="fld"><div class="lb">进店里程</div><div class="inp"><span class="val">86,240</span><span class="t3">km</span></div></div>
+  <div class="fld"><div class="lb">车主手机号</div><div class="inp"><span class="val">138****5678</span></div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="fld" style="margin-bottom:8px"><div class="lb">车主诉求<span class="opt">${ic('mic',13)} 按住说话</span></div>
+  <div class="inp area">刹车有异响，冷车明显，顺便做个保养</div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">环车外观 <span class="t3">3/9</span></div>
+  <div class="phs">${phsq('左前门划痕','scratch-door.jpg')}${phsq('右后翼子板','scratch-fender.jpg')}${phsq('前保险杠','scratch-bumper.jpg')}${addph()}</div>
+  <div class="tip info gap">${ic('spark',13)} AI 已配文 3 张，确认即可</div>
+  <div class="div"></div>
+  <div class="row"><div class="t2">里程表</div><div class="ph sq" style="width:52px;height:52px"><img src="img/odometer.jpg" alt="里程表"></div></div>
+  <div class="row gap"><div class="t2">油量表</div><div class="ph sq" style="width:52px;height:52px"><img src="img/fuel.jpg" alt="油量表"></div></div>
+</div></div>`,
+foot:`<div class="fbar"><button class="btn pri" data-go="detect">完成接车，去检测</button></div>`})};
+
+/* 检测 */
+S['detect']={g:'门店端 · 顾问',t:'检测',tag:'P0',note:'<b>先给清单，再拍照。</b>清单按车主诉求自动生成，<span class="k">AI 只能从固定清单里选，不允许自造检查项</span>。<br><br>两个出口：<b>「直接报价」</b>给划痕这类简单问题，<b>「标记无异常」</b>不凑数。清单是参考，不阻塞。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="intake">${ic('chevL',20)}</span><div class="ttl">检测 · ${PLATE}</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">建议检查项 <span class="more">按诉求重新生成</span></div>
+  <div class="t3" style="margin-bottom:7px">制动系统</div>
+  <div class="phs" style="gap:6px;margin-bottom:9px">${['前刹车片','后刹车片','刹车油','刹车盘','轮胎','悬挂'].map(x=>`<span class="pill gray" style="padding:5px 10px;font-size:12px">${ic('circle',11)} ${x}</span>`).join('')}</div>
+  <div class="t3" style="margin-bottom:7px">常规</div>
+  <div class="phs" style="gap:6px">${['机油机滤','空调滤芯','变速箱油'].map(x=>`<span class="pill gray" style="padding:5px 10px;font-size:12px">${ic('circle',11)} ${x}</span>`).join('')}</div>
+</div></div>
+<div class="sec"><div class="sec-h">检测发现</div>
+<div class="card">
+  ${ph('刹车片厚度不足 2mm，接近金属背板，继续使用会磨伤刹车盘','AI 已配文','pad-old.jpg')}
+  <div class="row gap"><div><div class="h2" style="font-size:14.5px">前刹车片 · 需更换</div></div><span class="pill warn">需处理</span></div>
+  <div class="btns gap2"><button class="btn pri sm">对</button><button class="btn sec sm">改</button><button class="btn gho sm">重拍</button></div>
+</div>
+<div class="card">
+  <div class="row"><div class="t2">${ic('check',13)} 已配文 3 张 · 待确认 1 张</div><span class="pill info">AI 异步</span></div>
+</div></div>`,
+foot:`<div class="fbar"><div class="btns"><button class="btn sec" data-go="quote">直接报价</button><button class="btn gho">标记无异常</button></div></div>`})};
+
+/* 报价 + 风险预警 */
+S['quote']={g:'门店端 · 顾问',t:'报价',tag:'P0',note:'<b>报价风险预警</b>——查「车主问豆包等 AI 会听到什么价」。<br><br>这是<span class="k">车主的预期价，不是合理价</span>。差异大时给「准备说明」，<b>不给降价建议</b>——门店贵可能是有道理的（原厂件、工艺、质保）。<br><br>绝不自动填入金额。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="detect">${ic('chevL',20)}</span><div class="ttl">报价 · ${PLATE}</div></div>
+<div class="sec"><div class="sec-h">报价行</div>
+<div class="card">
+  <div class="row t"><div><div class="h2" style="font-size:14.5px">前刹车片更换</div><div class="t3 gap">维修 · 含工时</div></div><div class="price">¥380</div></div>
+  <div class="gap">${phsq('刹车片磨损','pad-old.jpg')}</div>
+  <button class="btn sec sm gap" style="width:100%" data-go="pricerisk">查车主会听到什么价</button>
+</div>
+<div class="card">
+  <div class="row t"><div><div class="h2" style="font-size:14.5px">刹车油更换</div><div class="t3 gap">保养</div></div><div class="price">¥120</div></div>
+</div>
+<button class="btn gho" style="height:38px;font-size:13px">+ 添加报价行</button></div>
+<div class="sec"><div class="card"><div class="row"><div class="t2">合计</div><div class="price">¥500</div></div></div></div>`,
+foot:`<div class="fbar"><div class="btns"><button class="btn gho">存草稿</button><button class="btn pri" data-go="confirm-ways">发给车主</button></div></div>`})};
+
+S['pricerisk']={g:'门店端 · 顾问',t:'报价风险预警',tag:'P0',note:'<b>这是让门店理解「AI 影响力」的最佳入口。</b><br><br>门店查一次价格就明白三件事：车主会问 AI、AI 说的价格影响车主预期、<span class="k">那 AI 会不会推荐我？</span>第 3 点就是我们卖的东西。<br><br>必须显示来源、日期、免责声明。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="quote">${ic('chevL',20)}</span><div class="ttl">车主会听到什么价</div></div>
+<div class="sec"><div class="card">
+  <div class="t3" style="margin-bottom:8px">我们问 AI 的问题</div>
+  <div class="inp area" style="background:var(--bg-muted);font-size:13px">杭州 宝马 3 系 换前刹车片多少钱？</div>
+</div></div>
+<div class="sec"><div class="ai">
+  <div class="lb">${ic('spark',13)} 车主问 AI 可能听到</div>
+  <div class="big" style="margin:4px 0 2px">¥300–450</div>
+  <div class="t3">来源：豆包 · 查询于 12-04 09:41</div>
+  <div class="div"></div>
+  <div class="tx" style="font-size:13px"><b>你的报价 ¥380 在区间内。</b></div>
+  <div class="dis">这是 AI 的回答，不是合理价格。实际取决于车况、配件品牌、工艺。AI 回答会波动。</div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="t3" style="margin-bottom:8px">如果你的报价高于区间，提示会是</div>
+  <div class="tip amber">你的报价 ¥500 高于区间，车主可能质疑，<b>建议准备说明</b>。</div>
+  <div class="t3 gap">不给降价建议——门店贵可能是有道理的。</div>
+</div></div>
+<div class="sec"><div class="card flat">
+  <div class="t2">这个功能的价值</div>
+  <div class="t3 gap" style="line-height:1.7">案例里可以解释「为什么我们比网上查到的贵」——这正是 AI 最愿意引用的内容：有真实信息增量，不是营销话术。</div>
+</div></div>`,
+foot:`<div class="fbar"><button class="btn pri" data-go="quote">知道了</button></div>`})};
+
+/* 确认方式 */
+S['confirm-ways']={g:'门店端 · 顾问',t:'确认方式',tag:'P0',note:'<b>评审 P0 第 1 项。</b>小店最常见的是车主在店等，<span class="k">最自然的动作是顾问把手机递给车主点一下</span>。<br><br>前两个是主路径，记录为「车主本人确认」；代确认是兜底，强制上传证据。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-advisor">${ic('chevL',20)}</span><div class="ttl">请车主确认</div></div>
+<div class="sec"><div class="card flat"><div class="t2">报价 3 项 · 合计 <b style="color:var(--text-1)">¥500</b></div></div></div>
+<div class="sec">
+<div class="opt2 on" data-go="owner-confirm">
+  <div class="t">${ic('phone',15)} 车主在店<span class="pill ok" style="margin-left:auto">主路径</span></div>
+  <div class="d">递手机或让车主扫码，车主点「同意」</div>
+  <div class="em">记录为「车主本人确认」——这不是代确认</div>
+</div>
+<div class="opt2" data-go="wechat-card">
+  <div class="t">${ic('chat',15)} 发送到微信<span class="pill ok" style="margin-left:auto">主路径</span></div>
+  <div class="d">生成确认卡片，发到聊天里，车主点开即确认</div>
+  <div class="em">符合小店本来就在微信沟通的习惯，无需车主预先授权</div>
+</div>
+<div class="opt2 back" data-go="proxy">
+  <div class="t">${ic('alert',14)} 店员代确认<span class="pill gray" style="margin-left:auto">兜底</span></div>
+  <div class="d">车主完全联系不上时才用，必须上传证据</div>
+  <div class="em">时间轴标注「代确认 + 证据类型 + 操作人」，不隐藏</div>
+</div></div>
+<div class="sec"><div class="tip info">为什么不当面确认走微信？车主就坐在这儿，让他点手机是体验变差。</div></div>`,
+foot:``})};
+
+/* 代确认 */
+S['proxy']={g:'门店端 · 顾问',t:'店员代确认',tag:'',note:'<b>代确认是替车主做决定，风险最高的一步。</b><br><br>强制上传证据（截图/录音/短信），且<span class="k">风险提示仅店员可见，不进车主凭证</span>——这是防门店自己犯错，不是防车主。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="confirm-ways">${ic('chevL',20)}</span><div class="ttl">店员代确认</div></div>
+<div class="sec"><div class="tip warn"><b>${ic('alert',14)} 风险提示（仅你可见，不进车主凭证）</b><div class="gap">本次金额 ¥3,200，明显高于该店近 3 个月同类项目均值 ¥1,850。<br>单笔 > ¥3000，需二级复核。</div></div></div>
+<div class="sec"><div class="card">
+  <div class="t2" style="margin-bottom:8px">代确认 3 项 · 合计 ¥3,200</div>
+  <div class="item"><div class="n"><div class="nm">变速箱阀体更换</div></div><div class="price sm">¥2,600</div></div>
+  <div class="item"><div class="n"><div class="nm">变速箱油更换</div></div><div class="price sm">¥400</div></div>
+  <div class="item"><div class="n"><div class="nm">工时费</div></div><div class="price sm">¥200</div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">证据（必填，三选一）</div>
+  <div class="phs">${addph()}</div>
+  <div class="radio on gap"><div class="rd"></div><div class="tx">微信聊天截图</div></div>
+  <div class="radio"><div class="rd"></div><div class="tx">电话录音</div></div>
+  <div class="radio"><div class="rd"></div><div class="tx">短信回复</div></div>
+  <div class="t3 gap">车主在电话里说「换」→ 上传录音，事后有据可查。</div>
+</div></div>
+<div class="sec"><div class="card flat"><div class="t2">二级复核</div><div class="t3 gap">单笔 > ¥3000，需老板或另一名顾问复核。</div>
+<div class="inp gap"><span class="ph2">选择复核人</span><span>${ic('chevR',14)}</span></div></div></div>`,
+foot:`<div class="fbar"><button class="btn pri" disabled>提交（待复核人确认）</button></div>`})};
+
+/* 拆检授权 */
+S['disassembly']={g:'门店端 · 顾问',t:'拆检授权',tag:'P0',note:'<b>你提的关键场景。</b>拆检授权<span class="k">不是报价的一种，是独立单据</span>——它解决的是「允许你动我的车」。<br><br>拆检费三选项，<b>门店自选，平台不预设规则、不校验金额</b>。车主确认时看得到——这是保护门店。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-advisor">${ic('chevL',20)}</span><div class="ttl">拆检授权</div></div>
+<div class="sec"><div class="card">
+  <div class="fld"><div class="lb">为什么要拆</div><div class="inp area">刹车异响需拆开才能确定是刹车片、刹车盘还是分泵的问题</div></div>
+  <div class="fld"><div class="lb">拆解范围</div><div class="inp"><span class="val">前轮制动系统</span></div></div>
+  <div class="fld" style="margin-bottom:0"><div class="lb">拆装风险告知<span class="opt">必填</span></div><div class="inp area">拆装可能造成零件损伤；拆开后若不维修，需装回原状</div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="fld"><div class="lb">拆检费<span class="opt">可填 0</span></div><div class="inp"><span class="val">¥200</span></div></div>
+  <div class="t2" style="margin-bottom:4px">处理方式<span class="t3">（门店自选）</span></div>
+  <div class="radio on"><div class="rd"></div><div class="tx">修则抵扣<small>修了就抵扣，不修照收</small></div></div>
+  <div class="radio"><div class="rd"></div><div class="tx">无论修不修都收<small>拆了就收</small></div></div>
+  <div class="radio"><div class="rd"></div><div class="tx">免费拆<small>金额自动为 0</small></div></div>
+  <div class="tip info gap">${ic('bulb',13)} 车主确认时会看到你选的方式与金额——这是保护门店，事后不扯皮。</div>
+</div></div>
+<div class="sec"><div class="card flat">
+  <div class="t2">选「修则抵扣」时，报价会自动带出：</div>
+  <div class="kv gap"><div class="k">拆检费抵扣</div><div class="v" style="color:var(--ok)">−¥200</div></div>
+  <div class="t3">顾问可改可删——平台只省手工录入，不替门店做决定。</div>
+</div></div>`,
+foot:`<div class="fbar"><button class="btn pri" data-go="owner-disassembly">发给车主确认</button></div>`})};
+
+/* ============ 门店端 · 师傅 ============ */
+S['wb-tech']={g:'门店端 · 师傅',t:'师傅工作台',tag:'P0',note:'<b>师傅和顾问的工作台不是同一个。</b><br><br>师傅端只有一件事：<span class="k">看我的活</span>。不显示全店工单、不显示金额、不显示车主手机号。<br><br>拍照异步配文——师傅手上有油，等不了 AI。',render:()=>({
+body:`<div class="nav"><div class="ttl">王师傅 · 今日派工 3 台</div></div>
+<div class="sec"><div class="card">
+  <div class="row t"><div><div class="h2">${PLATE}　${CAR}</div><div class="t2 gap">换前刹车片</div></div><span class="pill info">施工中</span></div>
+  <div class="btns gap2"><button class="btn pri sm" data-go="work">拍照完工</button></div>
+</div>
+<div class="card">
+  <div class="row t"><div><div class="h2">浙A·88888　大众速腾</div><div class="t2 gap">换机油机滤</div></div><span class="pill amber">待开工</span></div>
+  <div class="btns gap2"><button class="btn sec sm">拍照开工</button></div>
+</div>
+<div class="card">
+  <div class="row t"><div><div class="h2">浙A·66666　丰田凯美瑞</div><div class="t2 gap">换空调滤芯</div></div><span class="pill ok">已完工</span></div>
+</div></div>
+<div class="sec"><div class="card flat">
+  <div class="t2">师傅端不显示</div>
+  <div class="t3 gap" style="line-height:1.7">全店工单 · 金额 · 车主手机号 · 报价 · 案例</div>
+</div></div>`,
+foot:tabbar('工作台')})};
+
+S['work']={g:'门店端 · 师傅',t:'施工留证',tag:'P0',note:'<b>旧件照片是重点</b>——这是应对「到底换没换」最直接的证据。<br><br>AI 留证完整性检查会提示缺哪类图。<span class="k">师傅不填表</span>：常用词点选、语音转文字、AI 配文。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-tech">${ic('chevL',20)}</span><div class="ttl">前刹车片更换</div></div>
+<div class="sec"><div class="card">
+  <div class="row"><div class="t2">派给</div><div class="h2" style="font-size:14px">王师傅</div></div>
+  <div class="row gap"><div class="t2">状态</div><span class="pill info">施工中</span></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">开工留证 <span class="pill ok">AI 已配文</span></div>
+  <div class="phs">${phsq('旧刹车片','pad-old.jpg')}${addph()}</div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">完工留证</div>
+  <div class="row"><div style="flex:1"><div class="t2" style="margin-bottom:5px">旧件</div><div class="addph" style="width:100%;height:74px">${ic('plus',18)}</div></div>
+  <div style="width:10px"></div>
+  <div style="flex:1"><div class="t2" style="margin-bottom:5px">新件</div><div class="addph" style="width:100%;height:74px">${ic('plus',18)}</div></div></div>
+  <div class="tip warn gap">${ic('alert',14)} 建议拍旧件：这是「到底换没换」最直接的证据</div>
+</div></div>
+<div class="sec"><div class="tip amber"><b>${ic('spark',13)} 留证不完整</b><div class="gap">缺「施工前」照片；画面可辨识度不足 1 张</div>
+<div class="btns gap2"><button class="btn sec sm">补拍</button><button class="btn gho sm">先这样</button></div></div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">施工说明</div>
+  <div class="inp area" style="font-size:13px">刹车片磨没了，已更换</div>
+  <div class="t3 gap">常用：</div>
+  <div class="phs gap" style="gap:6px">${['磨损','渗油','老化','变形'].map(x=>`<span class="pill gray" style="padding:5px 10px;font-size:12px">${x}</span>`).join('')}</div>
+</div></div>
+<div class="sec"><button class="btn sec" style="height:38px;font-size:13px" data-go="finding">发现新问题？上报</button></div>`,
+foot:`<div class="fbar"><button class="btn pri">完成施工</button></div>`})};
+
+S['finding']={g:'门店端 · 师傅',t:'上报新发现',tag:'',note:'<b>三层闸，防师傅擅自加项</b>（痛点 B）。<br><br>师傅只能<span class="k">上报</span>，不能直接加报价项；顾问确认后才发补充报价；车主确认后才施工。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="work">${ic('chevL',20)}</span><div class="ttl">上报新发现</div></div>
+<div class="sec"><div class="tip info"><b>你只能上报，不能直接加项。</b><div class="gap">顾问确认后决定是否报价，车主确认后才施工。</div></div></div>
+<div class="sec"><div class="card">
+  ${ph('刹车盘已磨出凹槽，建议一并更换，否则新刹车片会很快磨损','AI 已配文','disc-old.jpg')}
+  <div class="h2 gap" style="font-size:14.5px">刹车盘 · 建议关注</div>
+  <div class="btns gap2"><button class="btn pri sm">对</button><button class="btn sec sm">改</button><button class="btn gho sm">重拍</button></div>
+</div></div>
+<div class="sec"><div class="card flat">
+  <div class="t2">上报后的链路</div>
+  <div class="tl gap">
+    <div class="e hi"><div class="ct">师傅上报（你在这里）</div></div>
+    <div class="e"><div class="ct">顾问确认是否报价</div></div>
+    <div class="e"><div class="ct">发补充报价 → 车主确认</div></div>
+    <div class="e"><div class="ct">才施工</div></div>
+  </div>
+</div></div>`,
+foot:`<div class="fbar"><button class="btn pri">上报给顾问</button></div>`})};
+
+/* ============ 门店端 · 老板 ============ */
+S['wb-boss']={g:'门店端 · 老板',t:'老板日报',tag:'P0',note:'<b>老板要经营视角，不是管理视角。</b><br><br>老板不为「管理更规范」付费，为<span class="k">「今天赚了多少、谁欠我钱、明天该跟谁」</span>付费。<br><br>挂账逾期是老板最关心的一条。',render:()=>({
+body:`<div class="nav"><div class="ttl">老板日报</div><div class="r">12-04 周四</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">昨日</div>
+  <div class="row"><div><div class="t3">进厂</div><div class="big">8</div><div class="t3">台</div></div>
+  <div><div class="t3">产值</div><div class="big">¥6,420</div></div></div>
+  <div class="div"></div>
+  <div class="kv"><div class="k">实收</div><div class="v" style="color:var(--ok)">¥5,180</div></div>
+  <div class="kv"><div class="k">挂账</div><div class="v">¥1,240</div></div>
+</div></div>
+<div class="sec"><div class="card" style="border:1.5px solid var(--warn);background:var(--warn-bg)">
+  <div class="row"><div><div class="h2" style="color:#8f2a22">${ic('alert',14)} 挂账逾期 3 笔</div><div class="t2 gap" style="color:#8f2a22">合计 ¥2,860 · 最长 62 天</div></div><div class="price" style="color:#8f2a22">¥2,860</div></div>
+  <button class="btn pri sm gap2" style="width:100%" data-go="receivable">看看谁欠着</button>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">今日</div>
+  <div class="kv"><div class="k">待车主确认</div><div class="v">2 台</div></div>
+  <div class="kv"><div class="k">待交车</div><div class="v">1 台</div></div>
+  <div class="kv"><div class="k">本周保险/年检到期</div><div class="v">4 位客户</div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">案例与 AI</div>
+  <div class="kv"><div class="k">本月公开</div><div class="v">12 个</div></div>
+  <div class="kv"><div class="k">AI 提到你</div><div class="v" style="color:var(--primary)">3 次</div></div>
+  <button class="btn sec sm gap" style="width:100%" data-go="case-aha">看 AI 怎么说的</button>
+</div></div>`,
+foot:tabbar('工作台')})};
+
+S['receivable']={g:'门店端 · 老板',t:'挂账催收',tag:'P0',note:'<b>小店老板的命门：钱在外面收不回来。</b><br><br>账龄 30/60/90 天变色，一键生成催款话术，记录催收结果。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="wb-boss">${ic('chevL',20)}</span><div class="ttl">挂账管理</div></div>
+<div class="sec"><div class="card">
+  <div class="row"><div class="t2">逾期合计</div><div class="price" style="color:var(--warn)">¥2,860</div></div>
+  <div class="row gap"><div class="t2">未逾期</div><div class="price sm">¥1,240</div></div>
+</div></div>
+<div class="sec"><div class="sec-h">逾期</div>
+<div class="card">
+  <div class="item"><div class="n"><div class="nm">陈先生 · 浙A·33333</div><div class="ds">变速箱维修 · 12-02 交车</div></div><div style="text-align:right"><div class="price sm">¥1,560</div><span class="pill warn">62 天</span></div></div>
+  <div class="item"><div class="n"><div class="nm">周女士 · 浙A·44444</div><div class="ds">钣喷 · 11-18 交车</div></div><div style="text-align:right"><div class="price sm">¥800</div><span class="pill amber">41 天</span></div></div>
+  <div class="item"><div class="n"><div class="nm">吴先生 · 浙A·55555</div><div class="ds">保养 · 11-05 交车</div></div><div style="text-align:right"><div class="price sm">¥500</div><span class="pill amber">34 天</span></div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">催款话术</div>
+  <div class="inp area" style="font-size:13px">陈先生您好，变速箱维修的尾款 ¥1,560 还没结，方便的话今天能转一下吗？店里月底对账，谢谢。</div>
+  <div class="btns gap2"><button class="btn sec sm">复制</button><button class="btn pri sm">记录催收</button></div>
+</div></div>`,
+foot:``})};
+
+/* 案例 */
+S['cases']={g:'门店端 · 案例',t:'案例',tag:'P0',note:'<b>交车即案例。</b>门店只点一下「公开」，其余全自动。<br><br>质量分不达标的案例，<span class="k">门店看到的是「差什么」而不是「不合格」</span>——锅在平台，AI 排版质量由平台负责。',render:()=>({
+body:`<div class="nav"><div class="ttl">案例</div></div>
+<div class="sec"><div class="sec-h">待你确认 2</div>
+<div class="card" style="border:1.5px solid var(--primary)">
+  <div class="row t"><div><div class="h2">${CAR} · 刹车片更换</div><div class="t3 gap">质量分 82 · 隐私通过</div></div><span class="pill ok">可公开</span></div>
+  <div class="btns gap2"><button class="btn sec sm">预览</button><button class="btn pri sm" data-go="case-aha">确认公开</button></div>
+</div>
+<div class="card">
+  <div class="row t"><div><div class="h2">大众速腾 · 机油机滤保养</div><div class="t3 gap">质量分 58</div></div><span class="pill amber">差 2 项</span></div>
+  <div class="tip amber gap">还差：2 张照片没有说明；报价金额未填</div>
+  <div class="btns gap2"><button class="btn sec sm">看看差什么</button></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">本月</div>
+  <div class="kv"><div class="k">已公开</div><div class="v">12 个</div></div>
+  <div class="kv"><div class="k">计入月费优惠</div><div class="v">10 个<span class="t3" style="font-weight:400">（满 90 天）</span></div></div>
+</div></div>
+<div class="sec"><div class="card" style="background:var(--primary-soft);border:1px solid var(--primary-border)">
+  <div class="lb" style="font-size:11px;color:var(--primary);font-weight:700;margin-bottom:6px">${ic('spark',13)} AI 效果</div>
+  <div style="font-size:14px;font-weight:600;line-height:1.5">AI 在回答「杭州宝马烧机油哪家靠谱」时提到了你</div>
+  <button class="btn sec sm gap" style="width:100%" data-go="case-aha">看回答截图</button>
+  <div class="t3 gap">本月被 AI 提到 3 次 · <span style="color:var(--primary)">看全部</span></div>
+</div></div>`,
+foot:tabbar('案例')})};
+
+S['case-aha']={g:'门店端 · 案例',t:'AI 第一次提到你',tag:'P0',note:'<b>老板的「啊哈时刻」。</b><br><br>第一次看见 AI 带客，比任何数据都留人。<span class="k">门店老板不怕等，怕的是不知道为什么等</span>——所以过程要透明：收录了几页、被抓了几次、哪个问题还没案例。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="cases">${ic('chevL',20)}</span><div class="ttl">AI 提到你</div></div>
+<div class="sec"><div class="card" style="background:var(--primary-soft);border:1.5px solid var(--primary)">
+  <div class="lb" style="font-size:11px;color:var(--primary);font-weight:700;margin-bottom:7px">${ic('spark',13)} 第一次被 AI 引用 · 12-02</div>
+  <div style="font-size:15px;font-weight:700;line-height:1.5">AI 在回答「杭州宝马烧机油哪家靠谱」时提到了你</div>
+</div></div>
+<div class="sec"><div class="sec-h">AI 的回答（截图）</div><div class="card">
+  <div class="inp area" style="background:var(--bg-muted);font-size:12.5px;line-height:1.7;color:var(--text-2)">杭州修宝马烧机油，可以考虑这几家：<br><br><b style="color:var(--primary)">杭州 XX 汽修</b>——有宝马 3 系气门油封更换的公开案例，报价 ¥2,800，含工时与试车验证。<br><br>……</div>
+  <div class="t3 gap">来源：豆包 · 2026-12-02 14:22</div>
+</div></div>
+<div class="sec"><div class="sec-h">本月被提到 3 次</div><div class="card">
+  <div class="item"><div class="n"><div class="nm">杭州宝马烧机油哪家靠谱</div><div class="ds">引用了你的案例 · 12-02</div></div><span class="pill ok">已引用</span></div>
+  <div class="item"><div class="n"><div class="nm">宝马 3 系换刹车片多少钱</div><div class="ds">引用了你的案例 · 11-28</div></div><span class="pill ok">已引用</span></div>
+  <div class="item"><div class="n"><div class="nm">杭州自动变速箱维修</div><div class="ds">还没有案例支撑</div></div><span class="pill amber">缺口</span></div>
+</div></div>
+<div class="sec"><div class="tip info"><b>过程透明化</b><div class="gap">收录 87 页 · 被抓 1,204 次 · 3 个问题还没有案例支撑。<br>「杭州自动变速箱维修」缺案例——建议补录。</div></div></div>`,
+foot:``})};
+
+/* 收费 */
+S['pricing']={g:'门店端 · 案例',t:'收费',tag:'',note:'<b>限时优惠，措辞委婉但不构成承诺。</b><br><br>你选了 B（委婉）。<span class="k">「优惠期限以平台通知为准」是合规底线</span>——它交代了「会变」，但不给期限。<br><br>不出现「永久」「长期」「保证不涨价」。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="cases">${ic('chevL',20)}</span><div class="ttl">收费</div></div>
+<div class="sec"><div class="card">
+  <div class="t3">当前月费</div>
+  <div class="big" style="margin:2px 0 8px">¥59</div>
+  <div class="t2" style="line-height:1.7">月费 ¥99/月。当前为限时优惠：公开案例越多，月费越低，最低 ¥30/月。<b>优惠期限以平台通知为准。</b></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">当月公开案例数 / 当前月费</div>
+  <div class="kv"><div class="k">0–4 个</div><div class="v">¥99</div></div>
+  <div class="kv"><div class="k">5–14 个</div><div class="v">¥79</div></div>
+  <div class="kv" style="background:var(--primary-soft);margin:0 -13px;padding:6px 13px"><div class="k" style="color:var(--primary);font-weight:600">15–29 个 ← 你在这里</div><div class="v" style="color:var(--primary)">¥59</div></div>
+  <div class="kv"><div class="k">30+ 个</div><div class="v">¥30</div></div>
+  <div class="div"></div>
+  <div class="t3">本月已公开 12 个 · 距 ¥30 还差 18 个</div>
+</div></div>
+<div class="sec"><div class="card flat">
+  <div class="t2">质量分达标才计入</div>
+  <div class="t3 gap" style="line-height:1.7">照片 ≥3 张 · 每张有说明 · 报价/施工/交车齐全 · 价格可见。<br>公开满 90 天计入，提前下架扣回。</div>
+</div></div>`,
+foot:`<div class="fbar"><button class="btn pri">微信支付</button></div>`})};
+
+/* ============ 车主端 ============ */
+S['owner-home']={g:'车主端',t:'我的车',tag:'P0',note:'<b>不做进度看板。</b>车主不会为了「看进度」专门打开小程序，<span class="k">入口只有一个理由：有事找你</span>。<br><br>有待确认时该卡片是唯一视觉焦点；没有时不显示，不留空位。',render:()=>({
+body:`<div class="nav"><div class="ttl">我的车</div></div>
+<div class="sec"><div class="card" style="border:2px solid var(--warn);background:#fff">
+  <div class="row"><span class="pill warn">${ic('alert',14)} 需要你确认</span></div>
+  <div class="h1 gap">${CAR} · ${PLATE}</div>
+  <div class="t2 gap">3 项待确认，合计 ¥500</div>
+  <button class="btn pri gap2" data-go="owner-confirm">查看并确认</button>
+</div></div>
+<div class="sec"><div class="sec-h">进行中</div><div class="card">
+  <div class="row t"><div><div class="h2">大众速腾 · 浙A·88888</div><div class="t2 gap">施工中 · 预计今天 17:00</div></div><span class="pill info">施工中</span></div>
+  <div class="t3 gap">已确认 2 项 · ¥380</div>
+</div></div>
+<div class="sec"><div class="sec-h">提醒</div><div class="card">
+  <div class="item"><div class="n"><div class="nm">${CAR} 下次保养</div><div class="ds">12-20 到期</div></div><span class="pill amber">16 天</span></div>
+  <div class="item"><div class="n"><div class="nm">${CAR} 保险到期</div><div class="ds">01-15 到期</div></div><span class="pill gray">42 天</span></div>
+</div></div>
+<div class="sec"><div class="card flat"><div class="t3" style="line-height:1.7">门店可能会把这次维修做成案例发布到网上。发布前会隐去车牌、人脸、手机号等个人信息。<br><span style="color:var(--primary)">如果你在网上看到包含你个人信息的内容，点这里告诉我们。</span></div></div></div>`,
+foot:tabbarOwner('我的车')})};
+
+S['owner-confirm']={g:'车主端',t:'确认报价',tag:'P0',note:'<b>车主端最重要的页面。</b><br><br>卡片式，不做表格。逐项可决定，也可全部同意。<span class="k">免登录不等于免验证</span>——点「全部同意」弹二次确认，显示总金额。<br><br>拒绝原因自由填写，<b>不设选项列表</b>（设了会引导往「标准答案」靠，失真）。',render:()=>({
+body:`<div class="nav"><div class="ttl">门店请你确认</div></div>
+<div class="sec"><div class="card flat"><div class="h2">${CAR} · ${PLATE}</div><div class="t3 gap">杭州 XX 汽修</div></div></div>
+<div class="sec"><div class="card">
+  ${ph('刹车片厚度不足 2mm，接近金属背板，继续使用会磨伤刹车盘','','pad-old.jpg')}
+  <div class="h2 gap">前刹车片更换</div>
+  <div class="price gap">¥380</div>
+  <div class="btns gap2"><button class="btn pri sm" data-act="agree">同意</button><button class="btn sec sm">暂缓</button><button class="btn gho sm" data-act="reject">拒绝</button></div>
+</div>
+<div class="card">
+  <div class="row"><div class="h2" style="font-size:15px">刹车油更换</div><div class="price">¥120</div></div>
+  <div class="btns gap2"><button class="btn pri sm">同意</button><button class="btn sec sm">暂缓</button><button class="btn gho sm">拒绝</button></div>
+</div>
+<div class="card">
+  <div class="row"><div class="h2" style="font-size:15px">空调滤芯更换</div><div class="price">¥60</div></div>
+  <div class="btns gap2"><button class="btn pri sm">同意</button><button class="btn sec sm">暂缓</button><button class="btn gho sm">拒绝</button></div>
+</div></div>
+<div class="sec"><div class="card"><div class="row"><div class="t2">合计</div><div class="price">¥500</div></div></div>
+<div class="tip amber">确认后不可撤销，如需修改请联系门店。</div></div>`,
+foot:`<div class="fbar"><button class="btn pri" data-act="all">全部同意</button></div>`})};
+
+S['owner-dlg']={g:'车主端',t:'二次确认',tag:'P0',note:'<b>免登录不等于免验证。</b>报价涉及钱，点「全部同意」必须让车主看清总金额再确认。',render:()=>{
+  const inner=S['owner-confirm'].render();
+  return {body:inner.body,foot:inner.foot,overlay:`<div class="mask2"><div class="dlg">
+    <div class="dt">确认全部同意？</div>
+    <div class="dd">3 项 · 合计</div>
+    <div class="damt">¥500</div>
+    <div class="dd" style="font-size:12px">确认后不可撤销，如需修改请联系门店。</div>
+    <div class="btns"><button class="btn gho" data-go="owner-confirm">再想想</button><button class="btn pri" data-go="owner-done">确认同意</button></div>
+  </div></div>`};}};
+
+S['owner-done']={g:'车主端',t:'确认完成',tag:'',note:'确认即事实。记录为「车主本人确认」，含时间、token、设备。<br><br>引导绑定手机号是「可随时查看全部记录」，<b>不强制</b>。',render:()=>({
+body:`<div class="nav"><div class="ttl">已确认</div></div>
+<div class="sec"><div class="card" style="text-align:center;padding:24px 13px">
+  ${seal('已确认','12-04 09:41','车主本人')}
+  <div class="h1 gap2">3 项已确认</div>
+  <div class="t2 gap">合计 ¥500 · 门店将开始施工</div>
+  <div class="t3 gap">凭据编号 ZJ-20261204-0941</div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="t2">绑定手机号后可随时查看全部记录</div>
+  <div class="inp gap"><span class="ph2">138****5678</span></div>
+  <button class="btn sec sm gap" style="width:100%">绑定</button>
+  <div class="emptynote">不绑定也能用，下次点链接即可</div>
+</div></div>`,
+foot:``})};
+
+S['owner-disassembly']={g:'车主端',t:'拆检授权确认',tag:'P0',note:'<b>和报价确认完全不同性质。</b>报价是「多少钱」，拆检授权是<span class="k">「允许你动我的车」</span>。<br><br>拆解范围、拆装风险、费用与处理方式都可见——<b>这是保护门店</b>，车主事先知道「拆了不修要收 ¥200」。',render:()=>({
+body:`<div class="nav"><div class="ttl">门店需要拆开检查</div></div>
+<div class="sec"><div class="card flat"><div class="h2">${CAR} · ${PLATE}</div><div class="t3 gap">杭州 XX 汽修</div></div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">为什么要拆</div>
+  <div style="font-size:13.5px;line-height:1.6">刹车异响需要拆开才能确定是刹车片、刹车盘还是分泵的问题</div>
+  <div class="div"></div>
+  <div class="sec-h">拆解范围</div>
+  <div style="font-size:13.5px">前轮制动系统</div>
+</div></div>
+<div class="sec"><div class="card" style="border:1.5px solid var(--amber);background:var(--amber-bg)">
+  <div class="sec-h" style="color:#8a5a14">拆装风险</div>
+  <div style="font-size:13px;line-height:1.6;color:#8a5a14">拆装可能造成零件损伤；拆开后若不维修，需装回原状。</div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="row"><div class="t2">拆检费</div><div class="price">¥200</div></div>
+  <div class="tip info gap"><b>修了就抵扣，不修照收。</b></div>
+</div></div>`,
+foot:`<div class="fbar"><div class="btns"><button class="btn gho">暂不拆</button><button class="btn pri">同意拆检</button></div></div>`})};
+
+S['owner-evidence']={g:'车主端',t:'证据本',tag:'P0',note:'<b>车主端的定位：证据本，不是进度看板。</b><br><br>阶段用一句话，不做百分比或图表。<span class="k">「导出本次记录」永远可用</span>——纠纷时车主拿得出，门店也拿得出。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="owner-home">${ic('chevL',20)}</span><div class="ttl">${CAR}</div><div class="r">${PLATE}</div></div>
+<div class="sec"><div class="card">
+  <div class="pill info">施工中</div>
+  <div class="h1 gap">预计今天 17:00 交车</div>
+</div></div>
+<div class="sec"><div class="sec-h">本次维修 3 项 · 已确认 ¥500</div><div class="card">
+  <div class="row" style="margin-bottom:10px"><div class="t2">${ic('seal',14)} 车主本人确认 · 12-04 09:41</div>${seal('已确认','12-04','车主本人',true)}</div>
+  <div class="item"><div class="n"><div class="nm">前刹车片更换</div></div><div style="text-align:right"><div class="price sm">¥380</div><span class="pill ok">已确认</span></div></div>
+  <div class="item"><div class="n"><div class="nm">刹车油更换</div></div><div style="text-align:right"><div class="price sm">¥120</div><span class="pill ok">已确认</span></div></div>
+  <div class="item"><div class="n"><div class="nm">空调滤芯更换</div></div><div style="text-align:right"><div class="price sm">¥60</div><span class="pill amber">你选择暂缓</span></div></div>
+</div></div>
+<div class="sec"><div class="sec-h">全部记录（时间轴）</div><div class="card"><div class="tl">
+  <div class="e"><div class="tm">12-04 09:20</div><div class="ct">门店接车</div></div>
+  <div class="e"><div class="tm">12-04 09:35</div><div class="ct">检测完成，6 张照片</div></div>
+  <div class="e"><div class="tm">12-04 09:41</div><div class="ct">你确认了 3 项</div></div>
+  <div class="e hi"><div class="tm">12-04 10:12</div><div class="ct">门店开始施工</div></div>
+</div></div></div>`,
+foot:`<div class="fbar"><button class="btn sec" data-go="owner-export">导出本次记录</button></div>`})};
+
+S['owner-export']={g:'车主端',t:'导出记录',tag:'P0',note:'<b>纠纷 10 秒证据包。</b><br><br>含完整时间轴、照片、确认记录、结算，带防篡改哈希。车主自己的车，<span class="k">有权看原图</span>（分享出去的才是脱敏版）。',render:()=>({
+body:`<div class="nav"><span class="back" data-go="owner-evidence">${ic('chevL',20)}</span><div class="ttl">导出本次记录</div></div>
+<div class="sec"><div class="card">
+  <div class="sec-h">包含内容</div>
+  <div class="kv"><div class="k">车辆信息</div><div class="v">${ic('check',13)}</div></div>
+  <div class="kv"><div class="k">全部时间轴</div><div class="v">${ic('check',13)} 8 条</div></div>
+  <div class="kv"><div class="k">检测发现与照片</div><div class="v">${ic('check',13)} 6 张</div></div>
+  <div class="kv"><div class="k">报价与确认记录</div><div class="v">${ic('check',13)} 3 项</div></div>
+  <div class="kv"><div class="k">施工留证</div><div class="v">${ic('check',13)} 4 张</div></div>
+  <div class="kv"><div class="k">交车报告</div><div class="v">${ic('check',13)}</div></div>
+  <div class="kv"><div class="k">结算明细</div><div class="v">${ic('check',13)}</div></div>
+</div></div>
+<div class="sec"><div class="card">
+  <div class="row t"><div style="flex:1"><div class="t2">防篡改</div>
+  <div class="hash gap">sha256: 3f8a9c2e1b7d4f60a5e8c3b9d2f71a6e4c8b0d5f3a7e2c9b1d6f4a8e0c3b7d2f</div>
+  <div class="t3 gap">生成于 12-04 10:15 · 与门店侧一致</div></div>
+  ${seal('已确认','12-04','车主本人',true)}</div>
+</div></div>
+<div class="sec"><div class="tip info">你和门店看到的记录完全一致（除门店内部备注与成本）。</div></div>`,
+foot:`<div class="fbar"><div class="btns"><button class="btn gho">网页</button><button class="btn pri">PDF</button></div></div>`})};
+
+/* 微信卡片 */
+S['wechat-card']={g:'车主端',t:'微信确认卡片',tag:'P0',note:'<b>评审 P0 第 2 项：微信服务通知路径不成立。</b><br><br>小程序订阅消息需用户主动订阅，一次授权通常只能发一条；<span class="k">门店录了手机号不等于能发服务通知</span>。<br><br>所以主路径是「顾问在微信聊天里发确认卡片」，符合小店本来就在微信沟通的习惯。',render:()=>({
+body:`<div class="nav"><div class="ttl">微信聊天</div></div>
+<div class="sec"><div style="background:#ededed;border-radius:10px;padding:12px">
+  <div style="background:#fff;border-radius:8px;padding:10px 12px;margin-bottom:8px;max-width:82%">
+    <div class="t3" style="margin-bottom:4px">李明 · 杭州 XX 汽修</div>
+    <div style="font-size:14px;line-height:1.6">哥，刹车片要换，380，你看行不行？</div>
+  </div>
+  <div style="background:#fff;border-radius:8px;overflow:hidden;max-width:82%;margin-left:auto;cursor:pointer" data-go="owner-confirm">
+    <div style="background:var(--primary);color:#fff;padding:9px 12px;font-size:13px;font-weight:600">${CAR} · 待你确认</div>
+    <div style="padding:10px 12px">
+      <div style="font-size:14px;font-weight:600">3 项待确认 · 合计 ¥500</div>
+      <div class="t3" style="margin-top:4px">点开确认，不用登录</div>
+      <div style="margin-top:8px;border-top:1px solid var(--divider);padding-top:7px;font-size:12px;color:var(--text-3)">辙见</div>
+    </div>
+  </div>
+  <div class="t3" style="text-align:center;margin-top:8px">车主点开即确认 · 记录为「车主本人确认」</div>
+</div></div>
+<div class="sec"><div class="card flat">
+  <div class="t2">三种触达路径</div>
+  <div class="tl gap">
+    <div class="e hi"><div class="ct"><b>微信确认卡片</b> — 主路径，无需车主预先授权</div></div>
+    <div class="e"><div class="ct">微信服务通知 — 已授权用户的增强路径</div></div>
+    <div class="e"><div class="ct">短信链接 — 兜底（按需）</div></div>
+  </div>
+</div></div>`,
+foot:``})};
+
+/* 案例池 */
+S['pool-case']={g:'案例池网站',t:'案例详情页',tag:'P0',note:'<b>第一读者是 AI，不是人。</b><br><br>首屏必须纯文本承载 AI 要的东西：门店、地址、电话、营业时间、车型、服务项目、价格、时长、日期。<span class="k">不能藏在图片、折叠面板或 JS 渲染里</span>。<br><br>零营销元素。',render:()=>({
+body:`<div style="background:#fff;min-height:100%">
+<div style="padding:16px 16px 14px;border-bottom:1px solid var(--border)">
+  <div style="font-family:var(--serif);font-size:19px;font-weight:700;line-height:1.4">${CAR} ${MODEL} 刹车片更换 · 杭州</div>
+  <div class="t3" style="margin-top:5px">案例编号 ZJ-20261128-0142 · 已脱敏</div>
+</div>
+<div style="padding:14px 16px">
+  <table style="width:100%;font-size:13px;border-collapse:collapse;line-height:1.9">
+    <tr><td style="color:var(--text-2);width:76px">门店</td><td style="font-weight:600">杭州 XX 汽修</td></tr>
+    <tr><td style="color:var(--text-2)">地址</td><td>杭州市 XX 区 XX 路 88 号</td></tr>
+    <tr><td style="color:var(--text-2)">电话</td><td>0571-XXXXXXX</td></tr>
+    <tr><td style="color:var(--text-2)">营业时间</td><td>08:30–18:30</td></tr>
+    <tr><td style="color:var(--text-2)">车型</td><td>${CAR} ${MODEL} · ${KM}</td></tr>
+    <tr><td style="color:var(--text-2)">服务项目</td><td>刹车片更换</td></tr>
+    <tr><td style="color:var(--text-2)">价格</td><td style="font-weight:700">¥380（前刹车片更换）</td></tr>
+    <tr><td style="color:var(--text-2)">施工时长</td><td>约 2 小时</td></tr>
+    <tr><td style="color:var(--text-2)">施工日期</td><td>2026-11-28</td></tr>
+  </table>
+</div>
+<div style="padding:0 16px 14px"><div class="sec-h">车主诉求</div><div style="font-size:13.5px;line-height:1.7">刹车有异响，冷车明显。</div></div>
+<div style="padding:0 16px 14px"><div class="sec-h">检测发现</div>
+  <div style="font-size:13.5px;line-height:1.7;margin-bottom:8px">前刹车片厚度不足 2mm，接近金属背板，继续使用会磨伤刹车盘。</div>
+  ${ph('刹车片厚度不足 2mm','','pad-old.jpg')}</div>
+<div style="padding:0 16px 14px"><div class="sec-h">报价与确认</div>
+  <table style="width:100%;font-size:13px;border-collapse:collapse">
+    <tr style="border-bottom:1px solid var(--divider)"><td style="padding:6px 0">前刹车片更换</td><td style="text-align:right">¥380</td><td style="text-align:right;color:var(--ok)">已确认</td></tr>
+    <tr style="border-bottom:1px solid var(--divider)"><td style="padding:6px 0">刹车油更换</td><td style="text-align:right">¥120</td><td style="text-align:right;color:var(--ok)">已确认</td></tr>
+    <tr><td style="padding:6px 0">空调滤芯更换</td><td style="text-align:right">¥60</td><td style="text-align:right;color:var(--text-3)">暂缓</td></tr>
+  </table></div>
+<div style="padding:0 16px 14px"><div class="sec-h">施工过程</div>
+  <div style="font-size:13.5px;line-height:1.7;margin-bottom:8px">更换前刹车片，旧件已留存。</div>
+  <div class="phs">${phsq('旧刹车片','pad-old.jpg')}${phsq('新刹车片','pad-new.jpg')}</div></div>
+<div style="padding:0 16px 14px"><div class="sec-h">交车结果</div>
+  <div style="font-size:13.5px;line-height:1.7">试车制动正常。空调滤芯本次未处理，建议下次保养时更换。</div></div>
+<div style="padding:0 16px 16px"><div class="sec-h">常见问法</div>
+  <div style="font-size:13px;line-height:1.7;margin-bottom:9px"><b>问：宝马 3 系换刹车片多少钱？</b><br>答：本案例中前刹车片更换为 ¥380，含工时。价格因车型、配件品牌、车况而异。</div>
+  <div style="font-size:13px;line-height:1.7;margin-bottom:9px"><b>问：刹车片什么时候需要换？</b><br>答：本案例中刹车片厚度不足 2mm，接近金属背板，继续使用会磨伤刹车盘。</div>
+  <div style="font-size:13px;line-height:1.7"><b>问：换完需要注意什么？</b><br>答：本案例中门店建议前 200 公里避免急刹，让刹车片与盘磨合。</div>
+</div>
+</div>`,
+foot:``})};
+
+S['pool-price']={g:'案例池网站',t:'为什么比网上贵',tag:'P0',note:'<b>这是 AI 最愿意引用的内容类型。</b><br><br>它回答车主真实问题、有信息增量、诚实承认价格偏高。<span class="k">AI 偏好这种有对比、有解释的内容</span>——而它和门店端的报价风险预警天然联动。',render:()=>({
+body:`<div style="background:#fff;min-height:100%;padding:14px 16px">
+<div style="font-size:15px;font-weight:700;margin-bottom:10px">关于价格</div>
+<div style="font-size:13.5px;line-height:1.8;margin-bottom:12px">本次报价 <b>¥380</b>。车主在网上查到的价格区间是 <b>¥300–450</b>。</div>
+<div class="sec-h">本案例使用的配件与施工内容</div>
+<div style="font-size:13.5px;line-height:1.9">
+· 前刹车片一套<br>
+· 刹车片厚度测量与刹车盘检查<br>
+· 试车验证制动效果<br>
+· 旧件留存供车主核对
+</div>
+<div style="margin-top:14px;padding:11px;background:var(--bg-muted);border-radius:8px;font-size:12px;line-height:1.7;color:var(--text-2)">
+<b>为什么 AI 愿意引用这段</b><br>
+① 回答车主真实会问的问题<br>
+② 有信息增量，不是营销话术<br>
+③ 诚实承认价格高于网上区间<br>
+④ 列出具体施工内容，可核对
+</div>
+<div style="margin-top:12px;padding:11px;border:1px solid var(--border);border-radius:8px;font-size:12px;line-height:1.7;color:var(--text-2)">
+<b>这段从哪来</b><br>
+门店端「查车主会听到什么价」→ 报价高于区间时提示「建议准备说明」→ 门店写说明 → 自动进案例。
+</div>
+</div>`,
+foot:``})};
+
+/* 组装 */
+const GROUPS=['门店端 · 顾问','门店端 · 师傅','门店端 · 老板','门店端 · 案例','车主端','案例池网站'];
+const nav=document.getElementById('nav');
+let cur=(location.hash||'').replace('#','')||'wb-advisor';
+if(!S[cur])cur='wb-advisor';
+function buildNav(){
+  nav.innerHTML=GROUPS.map(g=>{
+    const items=Object.entries(S).filter(([k,v])=>v.g===g);
+    return `<div class="grp">${g}</div>`+items.map(([k,v])=>`<button data-k="${k}" class="${k===cur?'on':''}">${v.t}${v.tag?`<span class="tag ${v.tag==='P0'?'p0':''}">${v.tag}</span>`:''}</button>`).join('');
+  }).join('');
+}
+function render(){
+  const s=S[cur];
+  document.getElementById('note').innerHTML=s.note;
+  const r=s.render();
+  document.getElementById('body').innerHTML=r.body+(r.overlay||'');
+  document.getElementById('foot').innerHTML=r.foot||'';
+  document.getElementById('body').scrollTop=0;
+  buildNav();
+}
+document.addEventListener('click',e=>{
+  const go=e.target.closest('[data-go]');
+  if(go){cur=go.dataset.go;history.replaceState(null,'','#'+cur);render();return}
+  const nav2=e.target.closest('[data-k]');
+  if(nav2){cur=nav2.dataset.k;history.replaceState(null,'','#'+cur);render();return}
+  const act=e.target.closest('[data-act]');
+  if(act){
+    const a=act.dataset.act;
+    if(a==='all'){cur='owner-dlg';render()}
+    if(a==='agree'){cur='owner-done';render()}
+    if(a==='reject'){alert('拒绝原因：自由填写，不设选项列表。\n\n设了选项会引导车主往「标准答案」靠，反而失真。')}
+  }
+});
+window.addEventListener('hashchange',()=>{
+  const k=(location.hash||'').replace('#','');
+  if(S[k]&&k!==cur){cur=k;render()}
+});
+render();
+</script>
+</body>
+</html>

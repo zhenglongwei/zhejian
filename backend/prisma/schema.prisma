@@ -7,1393 +7,467 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id          String          @id
-  openid      String?         @unique
-  unionid     String?
-  nickname    String          @default("")
-  avatarUrl   String          @default("") @map("avatar_url") @db.VarChar(512)
-  phone       String          @default("")
-  /// merchant | owner | 空（尚未选择）
-  preferredRole String        @default("") @map("preferred_role") @db.VarChar(16)
-  /// 最近一次更换手机号的时间；换绑只改联系方式，账号主键（openid/userId）不变
-  phoneChangedAt DateTime?    @map("phone_changed_at")
-  phoneChangeCount Int        @default(0) @map("phone_change_count")
-  status      String          @default("ACTIVE")
-  cancelledAt DateTime?       @map("cancelled_at")
-  createdAt   DateTime        @default(now()) @map("created_at")
-  updatedAt   DateTime        @updatedAt @map("updated_at")
-  orders    Order[]
-  leads     ConsultLead[]
-  staff     MerchantStaff[]
-  reports   ContentReport[]
-  searchHistory UserSearchHistory[]
-  albumFeedback ServiceAlbumFeedback[]
-  albumReviews  ServiceAlbumReview[]
-  partVerifications ServiceAlbumPartVerification[]
-  favorites   UserFavorite[]
-  vehicles    UserVehicle[]
-  authorizationLogs AuthorizationLog[]
-
-  @@index([unionid])
-  @@index([status])
-  @@map("users")
-}
-
-model Merchant {
-  id                String          @id
-  name              String          @default("")
-  status            String          @default("DRAFT")
-  /// merchant | personal（个人生产者预留，暂不开放注册）
-  accountType       String          @default("merchant") @map("account_type") @db.VarChar(16)
-  /// none | pending | verified | failed
-  authStatus        String          @default("none") @map("auth_status") @db.VarChar(16)
-  /// basic | enriched | complete
-  profileCompleteness String        @default("basic") @map("profile_completeness") @db.VarChar(16)
-  ownerUserId       String          @default("") @map("owner_user_id")
-  contactName       String          @default("") @map("contact_name")
-  contactPhone      String          @default("") @map("contact_phone")
-  legalName         String          @default("") @map("legal_name")
-  creditCode        String          @default("") @map("credit_code")
-  licensePhotoUrl   String          @default("") @map("license_photo_url") @db.VarChar(512)
-  /// 法人身份证人像面（认证用）
-  legalIdPhotoUrl   String          @default("") @map("legal_id_photo_url") @db.VarChar(512)
-  /// 法人身份证国徽面（认证用）
-  legalIdBackPhotoUrl String        @default("") @map("legal_id_back_photo_url") @db.VarChar(512)
-  /// 营业执照成立日期（用于经营年限展示；可空）
-  licenseEstablishedOn DateTime?    @map("license_established_on") @db.Date
-  authVerifiedAt    DateTime?       @map("auth_verified_at")
-  contactEmail      String          @default("") @map("contact_email")
-  qualificationJson Json            @default("{}") @map("qualification_json")
-  rejectReason      String          @default("") @map("reject_reason")
-  agreedAt          DateTime?       @map("agreed_at")
-  submittedAt       DateTime?       @map("submitted_at")
-  approvedAt        DateTime?       @map("approved_at")
-  createdAt         DateTime        @default(now()) @map("created_at")
-  updatedAt         DateTime        @updatedAt @map("updated_at")
-  stores            Store[]
-  staff             MerchantStaff[]
-  subscription      MerchantSubscription?
-  paymentOrders     MerchantPaymentOrder[]
-
-  @@index([ownerUserId])
-  @@index([status])
-  @@index([authStatus])
-  @@map("merchants")
-}
-
 model Store {
-  id            String   @id
-  merchantId    String   @map("merchant_id")
-  name          String   @default("")
-  address       String   @default("")
-  phone         String   @default("")
-  latitude      Float?
-  longitude     Float?
-  businessHours String   @default("") @map("business_hours")
-  intro         String   @default("") @db.Text
-  photosJson    Json     @default("{}") @map("photos_json")
-  capabilityJson Json    @default("{}") @map("capability_json")
-  /// 门店特价：{ taste: 分, micro: 分, ... }；缺省键用目录价
-  planPriceOverridesJson Json @default("{}") @map("plan_price_overrides_json")
-  servicesJson  Json     @default("[]") @map("services_json")
-  status        String   @default("DRAFT")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
-  merchant      Merchant @relation(fields: [merchantId], references: [id])
+  id        String   @id
+  name      String
+  address   String   @default("")
+  phone     String   @default("")
+  contactName String @default("")
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@index([merchantId])
-  @@map("stores")
+  certification StoreCertification?
+  registration StoreRegistration?
+  employees Employee[]
+  vehicles  Vehicle[]
+  orders    RepairOrder[]
+  cases     PublicCase[]
+  audits    AuditTrail[]
+  appointments Appointment[]
 }
 
-model MerchantStaff {
+model StoreRegistration {
+  id             String   @id @default(cuid())
+  idempotencyKey String   @unique @db.Char(64)
+  openid         String   @db.VarChar(64)
+  storeId        String   @unique
+  createdAt      DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@index([openid, createdAt])
+}
+
+model Employee {
   id          String   @id
-  merchantId  String   @map("merchant_id")
-  userId      String?  @map("user_id")
-  invitePhone String   @default("") @map("invite_phone")
-  storeId     String   @default("") @map("store_id")
-  role        String   @default("owner")
-  status      String   @default("ACTIVE")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  merchant    Merchant @relation(fields: [merchantId], references: [id])
-  user        User?    @relation(fields: [userId], references: [id])
+  storeId     String
+  name        String
+  phone       String?
+  roles       String   @default("advisor")
+  status      String   @default("active")
+  authEpoch   Int      @default(0)
+  wechatOpenId String? @db.VarChar(64)
+  wechatUnionId String? @db.VarChar(64)
+  wechatBoundAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  @@unique([merchantId, userId])
-  @@unique([merchantId, invitePhone])
-  @@index([userId])
-  @@index([invitePhone])
-  @@map("merchant_staff")
-}
+  store         Store         @relation(fields: [storeId], references: [id])
+  ordersCreated RepairOrder[] @relation("OrderCreator")
+  assignedOrders RepairOrder[] @relation("OrderAssignee")
+  completedWorks RepairWork[] @relation("WorkCompletedBy")
+  audits        AuditTrail[]
+  invites       EmployeeInvite[] @relation("EmployeeInviteTarget")
+  createdInvites EmployeeInvite[] @relation("EmployeeInviteCreator")
 
-model Order {
-  id          String   @id
-  userId      String   @map("user_id")
-  status      String
-  serviceName String   @default("") @map("service_name")
-  storeId     String   @default("") @map("store_id")
-  storeName   String   @default("") @map("store_name")
-  vehicleJson Json?    @map("vehicle_json")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-  user        User     @relation(fields: [userId], references: [id])
-  album       Album?
-
-  @@index([userId])
-  @@map("orders")
-}
-
-/// V2.0 统一服务相册：orderId 可选（遗留订单相册）；主路径不依赖 order
-model Album {
-  id                  String              @id
-  orderId             String?             @unique @map("order_id")
-  userId              String              @default("") @map("user_id")
-  merchantId          String              @default("") @map("merchant_id")
-  storeId             String              @default("") @map("store_id")
-  storeName           String              @default("") @map("store_name")
-  serviceId           String              @default("") @map("service_id")
-  serviceName         String              @default("") @map("service_name")
-  userPhone           String              @default("") @map("user_phone")
-  leadId              String              @default("") @map("lead_id")
-  complexityLevel     String              @default("L1") @map("complexity_level")
-  vehicleJson         Json?               @map("vehicle_json")
-  priceMode           String              @default("") @map("price_mode")
-  minAmount           Int?                @map("min_amount")
-  maxAmount           Int?                @map("max_amount")
-  partsJson           Json                @default("[]") @map("parts_json")
-  partVerifyGuideText String              @default("") @map("part_verify_guide_text") @db.Text
-  partVerifyGuideInformed Boolean         @default(false) @map("part_verify_guide_informed")
-  partVerifyGuideFeedback String          @default("") @map("part_verify_guide_feedback")
-  planPartsJson       Json                @default("[]") @map("plan_parts_json")
-  planQuoteImageIds   Json                @default("[]") @map("plan_quote_image_ids")
-  planPartsLockedAt   DateTime?           @map("plan_parts_locked_at")
-  evidenceItemsJson   Json                @default("[]") @map("evidence_items_json")
-  pendingConfirmsJson Json                @default("[]") @map("pending_confirms_json")
-  status              String              @default("draft")
-  templateId          String              @default("") @map("template_id")
-  templateName        String              @default("") @map("template_name")
-  storeNote           String              @default("") @map("store_note") @db.Text
-  fingerprint         String              @default("") @db.Text
-  publicCaseStatus    String              @default("private") @map("public_case_status")
-  authorizationTier   String              @default("private") @map("authorization_tier")
-  imageCount          Int                 @default(0) @map("image_count")
-  completedAt         DateTime?           @map("completed_at")
-  complianceStatus    String              @default("") @map("compliance_status") @db.VarChar(32)
-  compliancePassedAt  DateTime?           @map("compliance_passed_at")
-  complianceRejectReason String           @default("") @map("compliance_reject_reason") @db.Text
-  complianceReviewMode String             @default("") @map("compliance_review_mode") @db.VarChar(32)
-  complianceCheckedAt DateTime?           @map("compliance_checked_at")
-  contentOptimizeDraftJson Json?          @map("content_optimize_draft_json")
-  contentPackageJson  Json?               @map("content_package_json")
-  /// 卷十五 · 软清单运行时（项状态 / outcome / imageIds）
-  checklistJson       Json?               @map("checklist_json")
-  /// 本本相册对「门店答谢」的覆盖：inherit | custom | off
-  publishThankYouJson Json?               @map("publish_thank_you_json")
-  createdAt           DateTime            @default(now()) @map("created_at")
-  updatedAt           DateTime            @updatedAt @map("updated_at")
-  order               Order?              @relation(fields: [orderId], references: [id])
-  nodes               AlbumNode[]
-  authorization       AlbumAuthorization?
-  publicCase          PublicCase?
-  shareTokens         AlbumShareToken[]
-  inspectionReports   AlbumInspectionReport[]
-  repairOrder         RepairOrder?
-
-  @@index([merchantId, status])
-  @@index([userPhone])
-  @@index([storeId])
-  @@index([complianceStatus])
-  @@map("albums")
-}
-
-model AlbumNode {
-  albumId   String       @map("album_id")
-  nodeId    String       @map("node_id")
-  title     String
-  sortOrder Int          @default(0) @map("sort_order")
-  status    String       @default("pending")
-  note      String       @default("") @db.Text
-  comparePairRows Json   @default("[]") @map("compare_pair_rows")
-  updatedAt DateTime?    @map("updated_at")
-  album     Album        @relation(fields: [albumId], references: [id], onDelete: Cascade)
-
-  @@id([albumId, nodeId])
-  @@map("album_nodes")
-}
-
-/// PUB-GEO · 按图识图缓存（M2：上传不写；解读/生成案例才写）
-/// albumImageId 为历史键（曾对 album_images.id）；表 album_images 已废止，新写入可用 URL 指纹当 id。
-model AlbumImageVisionCache {
-  id                 String    @id
-  albumImageId       String    @map("album_image_id")
-  albumId            String    @map("album_id")
-  /** 脱敏图 URL / key 指纹；图变更则 miss */
-  contentFingerprint String    @map("content_fingerprint") @db.VarChar(64)
-  promptVersion      String    @map("prompt_version") @db.VarChar(64)
-  model              String    @default("") @db.VarChar(64)
-  resultJson         Json      @map("result_json")
-  hitCount           Int       @default(0) @map("hit_count")
-  lastHitAt          DateTime? @map("last_hit_at")
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
-
-  @@unique([albumImageId, promptVersion])
-  @@index([albumId])
-  @@index([contentFingerprint])
-  @@map("album_image_vision_caches")
-}
-
-/// HOST-PREVIEW · 托管预览缓存：大模型文案产物 + 商家人工覆盖稿
-/// 生命周期独立于托管开关（unhost / cancel-public 都不清），只在事实指纹变化时失效。
-/// 打码图不进这张表：结论只住 flowNodes 图槽（hosted-public-mask.service 现读现建索引）。
-model HostPreviewCache {
-  albumId    String   @id @map("album_id")
-  storeId    String   @default("") @map("store_id")
-  merchantId String   @default("") @map("merchant_id")
-  /// AI 产物：summary / faq / chapterNarratives / nodeStories / highlights
-  copyJson   Json?    @map("copy_json")
-  /// 交车补传图归属判定：{ deliveryPhotoRoles: [...] }（空数组也是有效判定）
-  photosJson Json?    @map("photos_json")
-  /// 商家人工覆盖：summary / faq / editedAt；优先于 copyJson 展示
-  editsJson  Json?    @map("edits_json")
-  /// 文案事实指纹：单据链变化才重跑模型
-  copyFingerprint  String   @default("") @map("copy_fingerprint") @db.VarChar(64)
-  /// 交车补传图集合指纹：空 = 从未判定；图变了才重判归属
-  photoFingerprint String   @default("") @map("photo_fingerprint") @db.VarChar(64)
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
-
-  @@index([storeId])
-  @@map("host_preview_caches")
-}
-
-model ConsultLead {
-  id              String          @id
-  userId          String          @map("user_id")
-  status          String          @default("SUBMITTED")
-  serviceId       String          @default("") @map("service_id")
-  serviceName     String          @default("") @map("service_name")
-  storeId         String          @map("store_id")
-  storeName       String          @default("") @map("store_name")
-  storePhone      String          @default("") @map("store_phone")
-  caseId          String          @default("") @map("case_id")
-  sourcePage      String          @default("") @map("source_page")
-  leadType        String          @default("message") @map("lead_type")
-  vehicleJson     Json?           @map("vehicle_json")
-  description     String          @default("") @db.Text
-  imagesJson      Json            @default("[]") @map("images_json")
-  appointmentJson Json?           @map("appointment_json")
-  contactJson     Json?           @map("contact_json")
-  isAccident      Boolean         @default(false) @map("is_accident")
-  priceMode       String          @default("") @map("price_mode")
-  platformConsent Boolean         @default(false) @map("platform_consent")
-  closeReason     String?         @map("close_reason")
-  closeNote       String          @default("") @map("close_note") @db.Text
-  createdAt       DateTime        @default(now()) @map("created_at")
-  updatedAt       DateTime        @updatedAt @map("updated_at")
-  user            User            @relation(fields: [userId], references: [id])
-  statusLogs      LeadStatusLog[]
-
-  @@index([userId, status])
+  @@unique([storeId, wechatOpenId])
   @@index([storeId, status])
-  @@map("consult_leads")
+  @@index([wechatOpenId])
 }
 
-model AuthorizationLog {
-  id               String    @id
-  userId           String    @map("user_id")
-  authType         String    @map("auth_type") @db.VarChar(64)
-  businessId       String    @default("") @map("business_id") @db.VarChar(64)
-  authStatus       String    @default("authorized") @map("auth_status") @db.VarChar(32)
-  authTextVersion  String    @map("auth_text_version") @db.VarChar(32)
-  authTextSnapshot String    @map("auth_text_snapshot") @db.Text
-  clientType       String    @default("miniprogram") @map("client_type") @db.VarChar(32)
-  ip               String    @default("") @db.VarChar(64)
-  deviceInfo       String    @default("") @map("device_info") @db.Text
-  remark           String    @default("") @db.VarChar(255)
-  authTime         DateTime  @default(now()) @map("auth_time")
-  revokeTime       DateTime? @map("revoke_time")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  user             User      @relation(fields: [userId], references: [id])
+model StoreCertification {
+  id              String    @id @default(cuid())
+  storeId         String    @unique
+  status          String    @default("none")
+  licenseKey      String?   @db.VarChar(500)
+  idFrontKey      String?   @db.VarChar(500)
+  idBackKey       String?   @db.VarChar(500)
+  licenseName     String?   @db.VarChar(200)
+  legalPerson     String?   @db.VarChar(80)
+  creditCode      String?   @db.VarChar(32)
+  idName          String?   @db.VarChar(80)
+  ocrConfidence   Float?
+  rejectReason    String?   @db.VarChar(500)
+  submittedAt     DateTime?
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  @@index([userId, authType])
-  @@index([businessId])
-  @@map("authorization_logs")
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@unique([creditCode])
+  @@index([status])
 }
 
-model LeadStatusLog {
-  id           String      @id @default(cuid())
-  leadId       String      @map("lead_id")
-  fromStatus   String?     @map("from_status")
-  toStatus     String      @map("to_status")
-  operatorType String      @map("operator_type")
-  operatorId   String      @default("") @map("operator_id")
-  reason       String      @default("") @db.Text
-  createdAt    DateTime    @default(now()) @map("created_at")
-  lead         ConsultLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+model EmployeeInvite {
+  id           String    @id @default(cuid())
+  storeId      String
+  employeeId   String
+  codeHash     String    @db.Char(64)
+  expiresAt    DateTime
+  usedAt       DateTime?
+  revokedAt    DateTime?
+  createdById  String?
+  createdAt    DateTime  @default(now())
 
-  @@index([leadId])
-  @@map("lead_status_logs")
+  employee     Employee  @relation("EmployeeInviteTarget", fields: [employeeId], references: [id], onDelete: Cascade)
+  createdBy    Employee? @relation("EmployeeInviteCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, createdAt])
+  @@index([codeHash, expiresAt])
+}
+
+model Vehicle {
+  id          String   @id @default(cuid())
+  storeId     String
+  plateNumber String
+  vin         String   @default("")
+  brand       String   @default("")
+  model       String   @default("")
+  modelYear   String   @default("") @db.VarChar(20)
+  engineModel String   @default("") @db.VarChar(80)
+  chassisCode String   @default("") @db.VarChar(80)
+  displacement String  @default("") @db.VarChar(40)
+  gearbox     String   @default("") @db.VarChar(80)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  store  Store         @relation(fields: [storeId], references: [id])
+  orders RepairOrder[]
+
+  @@unique([storeId, plateNumber])
+  @@index([storeId, vin])
+  @@index([storeId, updatedAt])
+}
+
+model RepairOrder {
+  id                 String    @id @default(cuid())
+  storeId            String
+  vehicleId          String
+  plateNumber        String
+  ownerName          String    @default("")
+  ownerPhone         String    @default("")
+  intakeMileage      Int       @default(0)
+  ownerRequest       String    @db.Text
+  inspectState       String    @default("none")
+  intakeLocked       Boolean   @default(false)
+  expectedDeliveryAt DateTime?
+  // 仅保留历史数据库列，不进入 Prisma Client，也不参与当前流程。
+  completedAt        DateTime? @ignore
+  deliveredAt        DateTime?
+  createdById        String
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  store           Store            @relation(fields: [storeId], references: [id])
+  vehicle         Vehicle          @relation(fields: [vehicleId], references: [id])
+  createdBy       Employee         @relation("OrderCreator", fields: [createdById], references: [id])
+  inspectionItems InspectionItem[]
+  photos          Photo[]
+  repairWorks     RepairWork[]
+  quotes          RepairQuote[]
+  report          DeliveryReport?
+  cases           PublicCase[]
+  audits          AuditTrail[]
+  appointments    Appointment[]
+  diagnosticAuthorizations DiagnosticAuthorization[]
+  settlement      Settlement?
+
+  precheckCompletedAt DateTime?
+  precheckMode        String    @default("quick") @db.VarChar(20)
+  quotePath           String    @default("") @db.VarChar(30)
+  symptomCondition    String    @default("") @db.VarChar(300)
+  liftDone            Boolean   @default(false)
+  fuelLevel           String    @default("")
+  belongings          String    @default("") @db.VarChar(500)
+  assignedToId        String?
+  startedAt           DateTime?
+  repairCompletedAt   DateTime?
+  qualityStatus       String    @default("")
+  qualityNote         String?   @db.Text
+  qualityChecks       Json?
+  qualityCheckedAt    DateTime?
+  reworkReason        String?   @db.Text
+  reworkCount         Int       @default(0)
+  cancelledAt         DateTime?
+  cancelReason        String?   @db.Text
+  endType             String    @default("")
+
+  assignedTo Employee? @relation("OrderAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, createdAt])
+  @@index([storeId, plateNumber])
+  @@index([storeId, inspectState])
+}
+
+model Appointment {
+  id          String    @id @default(cuid())
+  storeId     String
+  orderId     String?   @unique
+  plateNumber String
+  ownerName   String    @default("")
+  ownerPhone  String    @default("")
+  scheduledAt DateTime
+  request     String    @db.Text
+  status      String    @default("booked")
+  cancelledReason String? @db.Text
+  arrivedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  order RepairOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, scheduledAt, status])
+}
+
+model DiagnosticAuthorization {
+  id              String    @id @default(cuid())
+  orderId         String
+  kind            String    @default("deep_diagnosis")
+  amountCents     Int
+  feeTerms        String    @db.VarChar(120)
+  status          String    @default("confirmed")
+  confirmedAt     DateTime?
+  confirmedByName String    @default("车主本人")
+  confirmChannel  String    @default("face")
+  createdAt       DateTime  @default(now())
+
+  order  RepairOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  quotes RepairQuote[]
+  settlement Settlement?
+
+  @@index([orderId, createdAt])
+}
+
+model Settlement {
+  id                    String    @id @default(cuid())
+  orderId               String    @unique
+  diagnosticAuthorizationId String? @unique
+  kind                  String    @default("repair")
+  quoteTotalCents       Int       @default(0)
+  inspectionDiscountCents Int     @default(0)
+  otherDiscountCents    Int       @default(0)
+  discountReason        String?   @db.Text
+  dueCents              Int       @default(0)
+  paidCents             Int       @default(0)
+  paymentMethod         String    @default("")
+  differenceReason      String?   @db.Text
+  status                String    @default("pending")
+  settledAt             DateTime?
+  receivedByName        String    @default("")
+  note                  String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  diagnosticAuthorization DiagnosticAuthorization? @relation(fields: [diagnosticAuthorizationId], references: [id], onDelete: SetNull)
+
+}
+
+model InspectionItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  name      String
+  groupName String   @default("")
+  state     String   @default("")
+  disposition String @default("")
+  // 预检清单：checklistKey 对应清单项 key（自由发现项为空）；result 四态；handling 处理结论
+  checklistKey String @default("") @db.VarChar(80)
+  result       String @default("") @db.VarChar(20)
+  handling     String @default("") @db.VarChar(20)
+  photoId   String?
+  note      String?  @db.Text
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, name])
+  @@index([orderId, sortOrder])
+}
+
+model Photo {
+  id                    String   @id @default(cuid())
+  orderId               String
+  url                   String   @db.Text
+  caption               String?  @db.Text
+  captionStatus         String   @default("pending")
+  // auto=由检查项部位与现象拼接；manual=店员单独编辑或采用图片说明建议。
+  captionSource         String   @default("") @db.VarChar(20)
+  stage                 String   @default("intake")
+  sortOrder             Int      @default(0)
+  maskStatus            String   @default("pending")
+  isWholeCar            Boolean  @default(false)
+  upperBodyDetected     Boolean  @default(false)
+  personSubjectDetected Boolean  @default(false)
+  exifStripped          Boolean  @default(false)
+  publicEligible        Boolean  @default(false)
+  // 检查照片绑定检查项（纯字符串关联，不建外键）与异常部位
+  inspectionItemId      String?  @db.VarChar(191)
+  bodyPart              String   @default("") @db.VarChar(120)
+  workId                String?  @db.VarChar(191)
+  evidenceKind          String   @default("") @db.VarChar(30)
+  createdAt             DateTime @default(now())
+
+  order         RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  work          RepairWork? @relation(fields: [workId], references: [id], onDelete: SetNull)
+  evidenceLines QuoteLine[]
+
+  @@index([orderId, stage])
+  @@index([workId, evidenceKind])
+  @@index([captionStatus])
+  @@index([publicEligible])
+}
+
+model RepairWork {
+  id              String    @id @default(cuid())
+  orderId         String
+  quoteLineId     String    @unique
+  name            String
+  qty             Int       @default(1)
+  partInfo        Json?
+  note            String?   @db.Text
+  oldPartsStatus  String    @default("") @db.VarChar(30)
+  oldPartsNote    String    @default("") @db.VarChar(300)
+  completedAt     DateTime?
+  completedById   String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  order       RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  quoteLine   QuoteLine   @relation(fields: [quoteLineId], references: [id], onDelete: Cascade)
+  completedBy Employee?   @relation("WorkCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  photos      Photo[]
+
+  @@index([orderId, completedAt])
+}
+
+model RepairQuote {
+  id              String    @id @default(cuid())
+  orderId         String
+  status          String    @default("draft")
+  totalCents      Int       @default(0)
+  version         Int       @default(1)
+  issuedAt        DateTime?
+  confirmedAt     DateTime?
+  confirmedByName String?
+  confirmChannel  String?
+  kind            String    @default("main")
+  rejectionReason String?   @db.Text
+  rejectedAt      DateTime?
+  diagnosticAuthorizationId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lines QuoteLine[]
+  diagnosticAuthorization DiagnosticAuthorization? @relation(fields: [diagnosticAuthorizationId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, status])
+  @@index([orderId, createdAt])
+}
+
+model QuoteLine {
+  id              String  @id @default(cuid())
+  quoteId         String
+  evidencePhotoId String?
+  kind            String  @default("repair")
+  name            String
+  qty             Int
+  priceCents      Int
+  evidenceNote    String? @db.Text
+  feeTerms        String? @db.VarChar(120)
+  supplyType      String  @default("service") @db.VarChar(20)
+  partBrand       String  @default("") @db.VarChar(80)
+  partModel       String  @default("") @db.VarChar(120)
+  partSource      String  @default("") @db.VarChar(30)
+  warranty        String  @default("") @db.VarChar(120)
+  sortOrder       Int     @default(0)
+
+  quote         RepairQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  evidencePhoto Photo?      @relation(fields: [evidencePhotoId], references: [id], onDelete: SetNull)
+  work          RepairWork?
+
+  @@index([quoteId, sortOrder])
+  @@index([evidencePhotoId])
+  @@index([quoteId, kind])
+}
+
+model DeliveryReport {
+  id              String   @id @default(cuid())
+  orderId         String   @unique
+  oldParts        String
+  cleaned         Boolean  @default(false)
+  settled         Boolean  @default(false)
+  note            String   @db.Text
+  finalMileage    Int      @default(0)
+  fuelLevel       String   @default("") @db.VarChar(30)
+  pendingConfirmed Boolean @default(false)
+  warrantyConfirmed Boolean @default(false)
+  ownerConfirmed   Boolean  @default(false)
+  warrantyNote    String   @default("") @db.VarChar(500)
+  // 交车时逐段核对并随记录一次性归档的报告正文；历史单据为空。
+  completedItems  String?  @db.Text
+  reworkQuality   String?  @db.Text
+  unprocessed     String?  @db.Text
+  settlementNote  String?  @db.Text
+  aiSectionsUsed  Json?
+  recordedByName  String   @default("") @db.VarChar(80)
+  deliveredAt     DateTime
+  createdAt       DateTime @default(now())
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
 model PublicCase {
-  id                  String    @id
-  albumId             String    @unique @map("album_id")
-  status              String    @default("pending_review")
-  authorizationTier   String    @default("named") @map("authorization_tier")
-  title               String    @default("")
-  summary             String    @default("") @db.Text
-  coverImage          String    @default("") @map("cover_image") @db.VarChar(512)
-  contentJson         Json?     @map("content_json")
-  storeId             String    @default("") @map("store_id")
-  storeName           String    @default("") @map("store_name")
-  serviceName         String    @default("") @map("service_name")
-  city                String    @default("")
-  minAmount           Int?      @map("min_amount")
-  maxAmount           Int?      @map("max_amount")
-  priceMode           String    @default("") @map("price_mode")
-  publishedAt         DateTime? @map("published_at")
-  slug                String?   @unique @db.VarChar(255)
-  seoTitle            String    @default("") @map("seo_title") @db.VarChar(160)
-  seoDescription      String    @default("") @map("seo_description") @db.VarChar(300)
-  aiSummary           String    @default("") @map("ai_summary") @db.Text
-  articleBody         String    @default("") @map("article_body") @db.Text
-  articleStatus       String    @default("pending") @map("article_status") @db.VarChar(32)
-  articleVersion      Int       @default(0) @map("article_version")
-  articleGeneratedAt  DateTime? @map("article_generated_at")
-  seoNoindex          Boolean   @default(false) @map("seo_noindex")
-  canonicalPath       String    @default("") @map("canonical_path") @db.VarChar(512)
-  gateBRejectType     String    @default("") @map("gate_b_reject_type") @db.VarChar(32)
-  gateBRejectReason   String    @default("") @map("gate_b_reject_reason") @db.Text
-  gateBRisk           String    @default("") @map("gate_b_risk") @db.VarChar(16)
-  spotCheckStatus     String    @default("") @map("spot_check_status") @db.VarChar(32)
-  enrichmentJson      Json?     @map("enrichment_json")
-  enrichmentVersion   Int       @default(0) @map("enrichment_version")
-  notifyWindowEndsAt  DateTime? @map("notify_window_ends_at")
-  notifySmsSentAt     DateTime? @map("notify_sms_sent_at")
-  ownerBlockedAt      DateTime? @map("owner_blocked_at")
-  storefrontHidden    Boolean   @default(false) @map("storefront_hidden")
-  merchantAttestedAt  DateTime? @map("merchant_attested_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
-  album               Album     @relation(fields: [albumId], references: [id], onDelete: Cascade)
+  id                  String    @id @default(cuid())
+  orderId             String
+  storeId             String
+  title               String
+  vehicle             String
+  symptom             String    @db.Text
+  solution            String    @db.Text
+  priceCents          Int       @default(0)
+  status              String    @default("draft")
+  qualityScore        Int       @default(0)
+  privacyPassed       Boolean   @default(false)
+  privacyBlockReasons Json?
+  publishedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
-  @@index([status])
-  @@index([status, notifyWindowEndsAt])
-  @@index([articleStatus])
-  @@index([enrichmentVersion])
-  @@index([gateBRisk])
-  @@index([spotCheckStatus])
-  @@map("public_cases")
-}
+  order    RepairOrder   @relation(fields: [orderId], references: [id])
+  store    Store         @relation(fields: [storeId], references: [id])
+  sections CaseSection[]
 
-model CaseReviewLog {
-  id             String   @id
-  caseId         String   @map("case_id")
-  reviewerId     String   @default("system") @map("reviewer_id")
-  reviewAction   String   @map("review_action")
-  reviewComment  String   @default("") @map("review_comment") @db.Text
-  beforeStatus   String   @default("") @map("before_status")
-  afterStatus    String   @default("") @map("after_status")
-  riskLevel      String   @default("") @map("risk_level")
-  createdAt      DateTime @default(now()) @map("created_at")
-
-  @@index([caseId])
-  @@map("case_review_log")
-}
-
-model ContentReport {
-  id           String   @id
-  userId       String   @map("user_id")
-  targetType   String   @map("target_type")
-  targetId     String   @map("target_id")
-  targetTitle  String   @default("") @map("target_title")
-  reportType   String   @map("report_type")
-  description  String   @db.Text
-  imagesJson   Json     @default("[]") @map("images_json")
-  contactPhone String   @default("") @map("contact_phone")
-  status       String   @default("pending")
-  resolution   String   @default("") @db.Text
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-  user         User     @relation(fields: [userId], references: [id])
-  handleLogs   ReportHandleLog[]
-
-  @@index([userId, targetType, targetId])
-  @@index([status, createdAt])
-  @@map("content_reports")
-}
-
-model ReportHandleLog {
-  id           String        @id
-  reportId     String        @map("report_id")
-  reviewerId   String        @default("admin_system") @map("reviewer_id")
-  handleAction String        @map("handle_action")
-  handleComment String       @default("") @map("handle_comment") @db.Text
-  beforeStatus String        @default("") @map("before_status")
-  afterStatus  String        @default("") @map("after_status")
-  createdAt    DateTime      @default(now()) @map("created_at")
-  report       ContentReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
-
-  @@index([reportId])
-  @@map("report_handle_log")
-}
-
-model UserSearchHistory {
-  id        String   @id
-  userId    String   @map("user_id")
-  keyword   String   @db.VarChar(128)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, keyword])
-  @@index([userId, updatedAt])
-  @@map("user_search_history")
-}
-
-model UserFavorite {
-  id         String   @id
-  userId     String   @map("user_id")
-  targetType String   @map("target_type") @db.VarChar(16)
-  targetId   String   @map("target_id") @db.VarChar(64)
-  createdAt  DateTime @default(now()) @map("created_at")
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, targetType, targetId])
-  @@index([userId, targetType, createdAt])
-  @@map("user_favorites")
-}
-
-model UserVehicle {
-  id           String    @id
-  userId       String    @map("user_id")
-  brand        String    @default("") @db.VarChar(64)
-  series       String    @default("") @db.VarChar(64)
-  modelYear    String    @default("") @map("model_year") @db.VarChar(16)
-  plateDisplay String    @default("") @map("plate_display") @db.VarChar(32)
-  isDefault    Boolean   @default(false) @map("is_default")
-  deletedAt    DateTime? @map("deleted_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, deletedAt])
-  @@map("user_vehicles")
-}
-
-model ServiceAlbumFeedback {
-  id           String   @id
-  userId       String   @map("user_id")
-  albumId      String   @map("album_id")
-  storeId      String   @default("") @map("store_id")
-  nodeId       String   @default("") @map("node_id")
-  nodeTitle    String   @default("") @map("node_title")
-  feedbackType String   @map("feedback_type")
-  description  String   @db.Text
-  imagesJson   Json     @default("[]") @map("images_json")
-  contactPhone String   @default("") @map("contact_phone")
-  status       String   @default("pending")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-  user         User     @relation(fields: [userId], references: [id])
-
-  @@index([albumId])
-  @@index([userId, albumId, nodeId])
-  @@index([status, createdAt])
-  @@map("service_album_feedback")
-}
-
-model ServiceAlbumReview {
-  id                String    @id
-  albumId           String    @map("album_id")
-  userId            String    @map("user_id")
-  storeId           String    @default("") @map("store_id")
-  merchantId        String    @default("") @map("merchant_id")
-  scoresJson        Json      @map("scores_json")
-  repairScore       Float     @default(0) @map("repair_score")
-  albumScore        Float     @default(0) @map("album_score")
-  overallScore      Float     @default(0) @map("overall_score")
-  content           String    @default("") @db.Text
-  tagsJson          Json      @default("[]") @map("tags_json")
-  imagesJson        Json      @default("[]") @map("images_json")
-  imagesMaskedJson  Json      @default("[]") @map("images_masked_json")
-  imagesMaskStatus        String    @default("none") @map("images_mask_status")
-  imagesPreviewConfirmed  Boolean   @default(false) @map("images_preview_confirmed")
-  authorizePublic         Boolean   @default(false) @map("authorize_public")
-  consent           Boolean   @default(false)
-  status            String    @default("submitted")
-  merchantReply     String    @default("") @map("merchant_reply") @db.Text
-  merchantReplyAt   DateTime? @map("merchant_reply_at")
-  merchantReplierId String    @default("") @map("merchant_replier_id")
-  followUpContent         String    @default("") @map("follow_up_content") @db.VarChar(300)
-  followUpImagesJson      Json      @default("[]") @map("follow_up_images_json")
-  followUpImagesMaskedJson Json     @default("[]") @map("follow_up_images_masked_json")
-  followUpImagesMaskStatus String   @default("none") @map("follow_up_images_mask_status")
-  followUpAt              DateTime? @map("follow_up_at")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
-  user              User      @relation(fields: [userId], references: [id])
-
-  @@unique([albumId, userId])
-  @@index([merchantId, createdAt])
   @@index([storeId, status])
-  @@map("service_album_reviews")
+  @@index([status, publishedAt])
+  @@index([orderId])
 }
 
-model ServiceAlbumPartVerification {
-  id           String   @id
-  albumId      String   @map("album_id")
-  userId       String   @map("user_id")
-  storeId      String   @default("") @map("store_id")
-  merchantId   String   @default("") @map("merchant_id")
-  partKey      String   @map("part_key")
-  partName     String   @default("") @map("part_name")
-  partType     String   @default("") @map("part_type")
-  status       String   @default("skipped")
-  note         String   @default("") @db.Text
-  imagesJson   Json     @default("[]") @map("images_json")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-  user         User     @relation(fields: [userId], references: [id])
+model CaseSection {
+  id         String   @id @default(cuid())
+  caseId     String
+  sectionKey String
+  title      String
+  body       String   @db.Text
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
 
-  @@unique([albumId, userId, partKey])
-  @@index([storeId, status])
-  @@index([albumId])
-  @@map("service_album_part_verifications")
+  case PublicCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@unique([caseId, sectionKey])
+  @@index([caseId, sortOrder])
 }
 
-model MerchantReviewLog {
-  id            String   @id
-  merchantId    String   @map("merchant_id")
-  storeId       String   @default("") @map("store_id")
-  reviewerId    String   @default("system") @map("reviewer_id")
-  reviewAction  String   @map("review_action")
-  reviewComment String   @default("") @map("review_comment") @db.Text
-  beforeStatus  String   @default("") @map("before_status")
-  afterStatus   String   @default("") @map("after_status")
-  createdAt     DateTime @default(now()) @map("created_at")
-
-  @@index([merchantId])
-  @@map("merchant_review_log")
-}
-
-/// 商家服务方案（卷二 B-SVC-01）
-model MerchantServicePlan {
-  id                String   @id
-  merchantId        String   @map("merchant_id")
-  storeId           String   @map("store_id")
-  serviceItemId     String   @map("service_item_id")
-  categoryId        String   @default("") @map("category_id")
-  name              String   @default("")
-  summary           String   @default("") @db.Text
-  detail            String   @default("") @db.Text
-  priceMode         String   @map("price_mode")
-  amount            Int?
-  minAmount         Int?     @map("min_amount")
-  maxAmount         Int?     @map("max_amount")
-  priceFactors      Json     @default("[]") @map("price_factors")
-  includedItems     Json     @default("[]") @map("included_items")
-  excludedItems     Json     @default("[]") @map("excluded_items")
-  appointmentJson   Json     @default("{}") @map("appointment_json")
-  coverUrl          String   @default("") @map("cover_url") @db.VarChar(512)
-  auditStatus       String   @default("DRAFT") @map("audit_status")
-  saleStatus        String   @default("OFFLINE") @map("sale_status")
-  acceptAppointment Boolean  @default(true) @map("accept_appointment")
-  rejectReason      String   @default("") @map("reject_reason") @db.Text
-  submittedAt       DateTime? @map("submitted_at")
-  approvedAt        DateTime? @map("approved_at")
-  publishedAt       DateTime? @map("published_at")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
-
-  @@index([merchantId])
-  @@index([storeId])
-  @@index([auditStatus])
-  @@index([saleStatus])
-  @@map("merchant_service_plans")
-}
-
-model ServiceReviewLog {
-  id            String   @id
-  planId        String   @map("plan_id")
-  merchantId    String   @default("") @map("merchant_id")
-  storeId       String   @default("") @map("store_id")
-  reviewerId    String   @default("system") @map("reviewer_id")
-  reviewAction  String   @map("review_action")
-  reviewComment String   @default("") @map("review_comment") @db.Text
-  beforeStatus  String   @default("") @map("before_status")
-  afterStatus   String   @default("") @map("after_status")
-  createdAt     DateTime @default(now()) @map("created_at")
-
-  @@index([planId])
-  @@map("service_review_log")
-}
-
-model DesensitizeTask {
-  taskId             String             @id @map("task_id")
-  bizType            String             @map("biz_type")
-  bizId              String             @map("biz_id")
-  orderId            String?            @map("order_id")
-  operatorRole       String             @map("operator_role")
-  liabilityType      String             @map("liability_type")
-  preMaskStatus      String?            @map("pre_mask_status")
-  preMaskVersion     Int                @default(0) @map("pre_mask_version")
-  preMaskTaskId      String?            @map("pre_mask_task_id")
-  fingerprint        String             @default("") @db.Text
-  fromPreMask        Boolean            @default(false) @map("from_pre_mask")
-  maskingConfirmed   Boolean            @default(false) @map("masking_confirmed")
-  maskingConfirmedAt DateTime?          @map("masking_confirmed_at")
-  preMaskedAt        DateTime?          @map("pre_masked_at")
-  createdAt          DateTime           @default(now()) @map("created_at")
-  updatedAt          DateTime           @updatedAt @map("updated_at")
-  assets             DesensitizeAsset[]
-
-  @@index([bizId, bizType])
-  @@map("desensitize_tasks")
-}
-
-model DesensitizeAsset {
-  taskId       String          @map("task_id")
-  assetId      String          @map("asset_id")
-  mediaId      String          @default("") @map("media_id")
-  nodeId       String          @map("node_id")
-  nodeTitle    String          @map("node_title")
-  idx          Int             @default(0)
-  rawUrl       String          @map("raw_url") @db.VarChar(512)
-  maskedUrl    String          @default("") @map("masked_url") @db.VarChar(512)
-  preMaskedUrl String          @default("") @map("pre_masked_url") @db.VarChar(512)
-  status       String
-  previewed    Boolean         @default(false)
-  riskTags     Json            @default("[]") @map("risk_tags")
-  riskLevel    String          @default("") @map("risk_level")
-  task         DesensitizeTask @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
-
-  @@id([taskId, assetId])
-  @@index([mediaId])
-  @@map("desensitize_assets")
-}
-
-model MediaAsset {
-  id                String   @id
-  objectKey         String   @map("object_key") @db.VarChar(512)
-  url               String   @db.VarChar(512)
-  desensitizedKey   String   @default("") @map("desensitized_key") @db.VarChar(512)
-  desensitizedUrl   String   @default("") @map("desensitized_url") @db.VarChar(512)
-  desensitizeStatus String   @default("pending") @map("desensitize_status")
-  privacyRiskLevel  String   @default("") @map("privacy_risk_level")
-  riskTags          Json     @default("[]") @map("risk_tags")
-  engineVersion     String   @default("") @map("engine_version")
-  privacyDetectedAt DateTime? @map("privacy_detected_at")
-  uploaderId        String   @default("") @map("uploader_id")
-  createdAt         DateTime @default(now()) @map("created_at")
-  updatedAt         DateTime @updatedAt @map("updated_at")
-
-  @@index([objectKey])
-  @@map("media_assets")
-}
-
-/// PRD 06 §17.3：单图隐私检测记录（按 detect_type 分行）
-model PrivacyDetectionResult {
-  id          String   @id
-  imageId     String   @map("image_id")
-  caseId      String   @default("") @map("case_id")
-  detectType  String   @map("detect_type")
-  resultJson  Json     @map("result_json")
-  riskLevel   String   @default("") @map("risk_level")
-  maskedPath  String   @default("") @map("masked_path") @db.VarChar(512)
-  status      String   @default("success")
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  @@unique([imageId, caseId, detectType])
-  @@index([imageId])
-  @@index([caseId])
-  @@map("privacy_detection_result")
-}
-
-model AlbumAuthorization {
-  albumId   String   @id @map("album_id")
-  agreed    Boolean
-  status    String
-  tier      String   @default("named")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-  album     Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
-
-  @@map("album_authorizations")
-}
-
-model AlbumShareToken {
-  id        String   @id
-  albumId   String   @map("album_id")
-  userId    String   @map("user_id")
-  mode      String   @default("desensitized")
-  channel   String   @default("")
-  createdAt DateTime @default(now()) @map("created_at")
-  album     Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
-
-  @@index([albumId])
-  @@index([userId])
-  @@map("album_share_tokens")
-}
-
-model AlbumInspectionReport {
-  id          String   @id
-  albumId     String   @map("album_id")
-  userId      String   @map("user_id")
-  source      String   @default("rule")
-  payloadJson Json     @map("payload_json")
-  createdAt   DateTime @default(now()) @map("created_at")
-  album       Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
-
-  @@index([albumId, userId])
-  @@map("album_inspection_reports")
-}
-
-/// 卷二 B-STATS：商家门店日指标（T+1 聚合）
-model MerchantDailyStats {
-  id                  String   @id
-  merchantId          String   @map("merchant_id")
-  storeId             String   @map("store_id")
-  statDate            DateTime @map("stat_date") @db.Date
-  storeViewCount      Int      @default(0) @map("store_view_count")
-  serviceViewCount    Int      @default(0) @map("service_view_count")
-  caseViewCount       Int      @default(0) @map("case_view_count")
-  h5CaseViewCount     Int      @default(0) @map("h5_case_view_count")
-  mpCaseViewCount     Int      @default(0) @map("mp_case_view_count")
-  geoViewCount        Int      @default(0) @map("geo_view_count")
-  crawlerViewCount    Int      @default(0) @map("crawler_view_count")
-  phoneClickCount     Int      @default(0) @map("phone_click_count")
-  leadSubmitCount     Int      @default(0) @map("lead_submit_count")
-  leadContactedCount  Int      @default(0) @map("lead_contacted_count")
-  leadClosedCount     Int      @default(0) @map("lead_closed_count")
-  caseConsultCount    Int      @default(0) @map("case_consult_count")
-  albumCreatedCount   Int      @default(0) @map("album_created_count")
-  albumCompletedCount Int      @default(0) @map("album_completed_count")
-  albumCompleteRate   Float?   @map("album_complete_rate")
-  transparencyScore   Int      @default(0) @map("transparency_score")
-  createdAt           DateTime @default(now()) @map("created_at")
-  updatedAt           DateTime @updatedAt @map("updated_at")
-
-  @@unique([merchantId, storeId, statDate])
-  @@index([merchantId, statDate])
-  @@index([storeId, statDate])
-  @@map("merchant_daily_stats")
-}
-
-/// 卷五 B-TRACK：站外/H5 行为埋点（浏览、电话、咨询点击等）
-model EventTrackingLog {
-  id          String   @id
-  eventId     String   @unique @map("event_id")
-  eventName   String   @map("event_name")
-  userId      String   @default("") @map("user_id")
-  role        String   @default("user")
-  sessionId   String   @default("") @map("session_id")
-  pagePath    String   @default("") @map("page_path") @db.VarChar(512)
-  referrer    String   @default("") @db.VarChar(512)
-  source      String   @default("") @db.VarChar(128)
-  channel     String   @default("") @db.VarChar(64)
-  city        String   @default("") @db.VarChar(64)
-  eventParams Json     @default("{}") @map("event_params")
-  createdAt   DateTime @default(now()) @map("created_at")
-
-  @@index([eventName, createdAt])
-  @@index([createdAt])
-  @@map("event_tracking_log")
-}
-
-model NotificationMessage {
-  id           String    @id
-  receiverType String    @map("receiver_type")
-  receiverId   String    @map("receiver_id")
-  messageType  String    @map("message_type")
-  title        String    @default("")
-  content      String    @default("") @db.Text
-  refType      String    @default("") @map("ref_type")
-  refId        String    @default("") @map("ref_id")
-  jumpPath     String    @default("") @map("jump_path") @db.VarChar(256)
-  channel      String    @default("in_app")
-  status       String    @default("sent")
-  readAt       DateTime? @map("read_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  sendLogs     NotificationSendLog[]
-
-  @@index([receiverType, receiverId, readAt])
-  @@index([receiverType, receiverId, createdAt])
-  @@index([refType, refId, messageType])
-  @@map("notification_messages")
-}
-
-model NotificationSendLog {
-  id         String              @id
-  messageId  String              @map("message_id")
-  channel    String              @default("wechat")
-  templateId String              @default("") @map("template_id")
-  sendStatus String              @default("pending") @map("send_status")
-  failReason String              @default("") @map("fail_reason") @db.VarChar(512)
-  retryCount Int                 @default(0) @map("retry_count")
-  sentAt     DateTime?           @map("sent_at")
-  createdAt  DateTime            @default(now()) @map("created_at")
-  message    NotificationMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
-
-  @@index([messageId])
-  @@map("notification_send_logs")
-}
-
-model NotificationSubscription {
-  id           String   @id
-  userId       String   @map("user_id")
-  templateKey  String   @map("template_key")
-  templateId   String   @default("") @map("template_id")
-  status       String   @default("accept")
-  subscribedAt DateTime @default(now()) @map("subscribed_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-
-  @@unique([userId, templateKey])
-  @@index([userId])
-  @@map("notification_subscriptions")
-}
-
-/// GEO-TOPIC-A01 · 意图专题页（替代 mock/geo-pages）
-model GeoPage {
-  id                  String    @id
-  slug                String    @unique @db.VarChar(128)
-  title               String    @default("")
-  summary             String    @default("") @db.Text
-  coverImage          String    @default("") @map("cover_image") @db.VarChar(512)
-  pageType            String    @default("city_service") @map("page_type") @db.VarChar(32)
-  city                String    @default("")
-  serviceId           String    @default("") @map("service_id")
-  faultTag            String    @default("") @map("fault_tag")
-  vehicleSeries       String    @default("") @map("vehicle_series")
-  keywordsJson        Json      @default("[]") @map("keywords_json")
-  scenariosJson       Json      @default("[]") @map("scenarios_json")
-  priceFactorsJson    Json      @default("[]") @map("price_factors_json")
-  faqJson             Json      @default("[]") @map("faq_json")
-  faqLinksJson        Json      @default("[]") @map("faq_links_json")
-  relatedCaseIdsJson  Json      @default("[]") @map("related_case_ids_json")
-  relatedStoreIdsJson Json      @default("[]") @map("related_store_ids_json")
-  primaryStoreId      String    @default("") @map("primary_store_id")
-  relatedServiceId    String    @default("") @map("related_service_id")
-  seoTitle            String    @default("") @map("seo_title") @db.VarChar(160)
-  seoDescription      String    @default("") @map("seo_description") @db.VarChar(300)
-  aiSummary           String    @default("") @map("ai_summary") @db.Text
-  serviceMetaJson     Json      @default("{}") @map("service_meta_json")
-  status              String    @default("draft") @db.VarChar(32)
-  publishedAt         DateTime? @map("published_at")
-  createdAt           DateTime  @default(now()) @map("created_at")
-  updatedAt           DateTime  @updatedAt @map("updated_at")
-
-  @@index([status])
-  @@index([city])
-  @@index([pageType])
-  @@map("geo_pages")
-}
-
-/// GEO-OBS-A01 · 爬虫 URL 日聚合
-model CrawlerUrlDaily {
-  id        String   @id
-  statDate  DateTime @map("stat_date") @db.Date
-  url       String   @db.VarChar(512)
-  pageType  String   @default("") @map("page_type") @db.VarChar(32)
-  botType   String   @default("") @map("bot_type") @db.VarChar(64)
-  hitCount  Int      @default(0) @map("hit_count")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  @@unique([statDate, url, botType])
-  @@index([statDate])
-  @@index([pageType, statDate])
-  @@map("crawler_url_daily")
-}
-
-/// GEO-IGAIN-E02 · 品牌词/Direct 隐形归因日聚合（平台级）
-model BrandSearchDaily {
-  id                     String   @id
-  statDate               DateTime @unique @map("stat_date") @db.Date
-  brandAttributedViews   Int      @default(0) @map("brand_attributed_views")
-  directViews            Int      @default(0) @map("direct_views")
-  brandSourceViews       Int      @default(0) @map("brand_source_views")
-  brandSearchSubmitViews Int      @default(0) @map("brand_search_submit_views")
-  createdAt              DateTime @default(now()) @map("created_at")
-  updatedAt              DateTime @updatedAt @map("updated_at")
-
-  @@index([statDate])
-  @@map("brand_search_daily")
-}
-
-/// GEO-OBS-B01 · Prompt 探测词库
-model GeoPromptProbe {
-  id         String   @id
-  promptId   String   @unique @map("prompt_id") @db.VarChar(64)
-  prompt     String   @db.Text
-  city       String   @default("")
-  service    String   @default("")
-  fault      String   @default("")
-  topicSlug  String   @default("") @map("topic_slug") @db.VarChar(128)
-  pageType   String   @default("") @map("page_type") @db.VarChar(32)
-  promptType String   @default("B") @map("prompt_type") @db.VarChar(8)
-  source     String   @default("seed") @db.VarChar(32)
-  active     Boolean  @default(true)
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
-
-  @@index([active])
-  @@index([topicSlug])
-  @@map("geo_prompt_probe")
-}
-
-/// GEO-OBS-B05 · Prompt 探测结果
-model GeoPromptProbeResult {
-  id                  String   @id
-  promptId            String   @map("prompt_id") @db.VarChar(64)
-  engine              String   @default("default") @db.VarChar(32)
-  mentioned           Boolean  @default(false)
-  citedUrl            String   @default("") @map("cited_url") @db.VarChar(512)
-  citedUrlsJson       Json     @default("[]") @map("cited_urls_json")
-  externalDomainsJson Json     @default("[]") @map("external_domains_json")
-  rawHash             String   @default("") @map("raw_hash") @db.VarChar(64)
-  status              String   @default("ok") @db.VarChar(32)
-  errorMessage        String   @default("") @map("error_message") @db.VarChar(512)
-  probedAt            DateTime @default(now()) @map("probed_at")
-
-  @@index([promptId, probedAt])
-  @@index([probedAt])
-  @@index([engine, probedAt])
-  @@map("geo_prompt_probe_result")
-}
-
-/// GEO-OBS-C01 · 体检对象（门店 / 企业）
-/// 一个 target 对应榜单上的一行。SELF=官网主动提交；BATCH=我们公开抽样扫描。
-model GeoCheckTarget {
-  id          String   @id
-  name        String   @db.VarChar(120)
-  city        String   @default("") @db.VarChar(40)
-  industry    String   @default("") @db.VarChar(40)
-  source      String   @default("SELF") @db.VarChar(16)
-  /// 榜单是否露出。BATCH 来源未取得授权前 visible=true 但 authorized=false：只露名字与分数，不露联系方式
-  visible     Boolean  @default(true)
-  authorized  Boolean  @default(false)
-  contactJson Json     @default("{}") @map("contact_json")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  @@unique([name, city])
-  @@index([source, visible])
-  @@index([industry, city])
-  @@map("geo_check_target")
-}
-
-/// GEO-OBS-C02 · 一次巡检批次
-/// channel: API=接口联网（不含浏览器）/ BROWSER=浏览器网页版实测 / MIXED=两者都有
-model GeoCheckRun {
-  id            String    @id
-  targetId      String    @map("target_id") @db.VarChar(64)
-  channel       String    @default("API") @db.VarChar(16)
-  /// pending / running / done / partial / failed / aborted
-  status        String    @default("pending") @db.VarChar(24)
-  /// 本次的平台顺序与问题列表快照，保证事后可复算
-  configJson    Json      @default("{}") @map("config_json")
-  questionCount Int       @default(0) @map("question_count")
-  answerCount   Int       @default(0) @map("answer_count")
-  errorCount    Int       @default(0) @map("error_count")
-  startedAt     DateTime  @default(now()) @map("started_at")
-  finishedAt    DateTime? @map("finished_at")
-
-  @@index([targetId, startedAt])
-  @@index([channel, status])
-  @@map("geo_check_run")
-}
-
-/// GEO-OBS-C03 · 单次提问的原始回执
-/// 关键约定：抓不到就是抓不到。mentioned 为 null 表示「未知」，
-/// 严禁把 selector_broken / timeout / captcha 当成「未被提及」计入评分。
-model GeoCheckAnswer {
-  id             String   @id
-  runId          String   @map("run_id") @db.VarChar(64)
-  targetId       String   @map("target_id") @db.VarChar(64)
-  channel        String   @default("API") @db.VarChar(16)
-  platform       String   @db.VarChar(32)
-  platformLabel  String   @default("") @map("platform_label") @db.VarChar(64)
-  question       String   @db.Text
-  /// ok / error / login_required / captcha / selector_broken / timeout / skipped / dry_run
-  status         String   @default("ok") @db.VarChar(24)
-  errorMessage   String   @default("") @map("error_message") @db.VarChar(512)
-  answerText     String   @default("") @map("answer_text") @db.Text
-  /// true=提到 / false=没提到 / null=不知道（禁止当 false 用）
-  mentioned      Boolean?
-  /// 首次被提到的字符位次，-1 表示未出现
-  mentionOffset  Int      @default(-1) @map("mention_offset")
-  /// positive / neutral / negative / unknown
-  sentiment      String   @default("unknown") @db.VarChar(16)
-  citedUrlsJson  Json     @default("[]") @map("cited_urls_json")
-  /// alibaba / tencent / bytedance / baidu / other
-  ecosystemsJson Json     @default("[]") @map("ecosystems_json")
-  /// 浏览器通道留证截图（相对路径）
-  screenshotPath String   @default("") @map("screenshot_path") @db.VarChar(255)
-  probedAt       DateTime @default(now()) @map("probed_at")
-
-  @@index([runId])
-  @@index([targetId, platform, probedAt])
-  @@index([channel, status])
-  @@map("geo_check_answer")
-}
-
-/// GEO-OBS-C04 · 评分快照（每次巡检算一次，可复算、可审计）
-model GeoCheckScore {
-  id               String   @id
-  runId            String   @unique @map("run_id") @db.VarChar(64)
-  targetId         String   @map("target_id") @db.VarChar(64)
-  channel          String   @default("API") @db.VarChar(16)
-  /// 总分 0-100
-  score            Int      @default(0)
-  /// 五维明细 { mention, position, accuracy, foundation, asset }，每项含 raw/max/note
-  dimensionsJson   Json     @default("{}") @map("dimensions_json")
-  /// AI 收录覆盖率 0-100：大模型平台的有效回执里，被主动提及过的比例
-  coverageRate     Int      @default(0) @map("coverage_rate")
-  /// 可见性分 0-100：大模型平台（问不带店名的业务题）测出「AI 会不会主动想到你」。null=本轮未测
-  visibilityScore  Int?     @map("visibility_score")
-  /// 地基承接分 0-100：搜索引擎（问带店名的查询）测出「被搜到时呈现什么样」。null=本轮未测
-  foundationScore  Int?     @map("foundation_score")
-  /// both / visibility / foundation / none：本轮实际测到了哪一块
-  measuredScope    String   @default("none") @map("measured_scope") @db.VarChar(16)
-  /// 命中的生态列表
-  ecosystemsJson   Json     @default("[]") @map("ecosystems_json")
-  /// 有效回执平台数 / 计划平台数；置信度不足时榜单须标注「样本不足」
-  validPlatforms   Int      @default(0) @map("valid_platforms")
-  plannedPlatforms Int      @default(0) @map("planned_platforms")
-  confidence       Int      @default(0)
-  computedAt       DateTime @default(now()) @map("computed_at")
-
-  @@index([targetId, computedAt])
-  @@index([channel, score])
-  @@map("geo_check_score")
-}
-
-/// 商家 SaaS 套餐（免费 / 标准版）
-model MerchantSubscription {
-  id                    String    @id
-  merchantId            String    @unique @map("merchant_id")
-  plan                  String    @default("free")
-  status                String    @default("active")
-  startedAt             DateTime? @map("started_at")
-  expiresAt             DateTime? @map("expires_at")
-  founderFlag           Boolean   @default(false) @map("founder_flag")
-  founderRenewDiscount  Float?    @map("founder_renew_discount")
-  indexingSlaDeadline   DateTime? @map("indexing_sla_deadline")
-  indexingSlaMet        Boolean   @default(false) @map("indexing_sla_met")
-  pendingPlan           String?   @map("pending_plan")
-  standardTrialUsed     Boolean   @default(false) @map("standard_trial_used")
-  createdAt             DateTime  @default(now()) @map("created_at")
-  updatedAt             DateTime  @updatedAt @map("updated_at")
-  merchant              Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-
-  @@index([plan])
-  @@index([status])
-  @@index([expiresAt])
-  @@map("merchant_subscriptions")
-}
-
-/// VIN 解析结果缓存（全平台共用；车架号→车型，不缓存车牌）
-model VinDecodeCache {
-  vin         String   @id @db.VarChar(17)
-  vehicleJson Json     @map("vehicle_json")
-  source      String   @default("aliyun") @db.VarChar(32)
-  hitCount    Int      @default(0) @map("hit_count")
-  lastHitAt   DateTime? @map("last_hit_at")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  @@index([lastHitAt])
-  @@map("vin_decode_caches")
-}
-
-/// 商家套餐支付单（微信 JSAPI）
-model MerchantPaymentOrder {
-  id                String    @id
-  merchantId        String    @map("merchant_id")
-  userId            String    @map("user_id")
-  plan              String
-  amount            Int
-  status            String    @default("created")
-  wxPrepayId        String    @default("") @map("wx_prepay_id") @db.VarChar(128)
-  wxTransactionId   String    @default("") @map("wx_transaction_id") @db.VarChar(64)
-  paidAt            DateTime? @map("paid_at")
-  orderExpiresAt    DateTime? @map("order_expires_at")
-  notifyPayloadJson Json?     @map("notify_payload_json")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
-  merchant          Merchant  @relation(fields: [merchantId], references: [id], onDelete: Cascade)
-
-  @@index([merchantId, createdAt])
-  @@index([status])
-  @@index([wxTransactionId])
-  @@map("merchant_payment_orders")
-}
-
-/// 平台级配置（如商家四档目录价）
-model PlatformSetting {
-  key       String   @id @db.VarChar(64)
-  valueJson Json     @default("{}") @map("value_json")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  @@map("platform_settings")
-}
-
-
-/// 维修主线领域模型（真源）：一车一次服务一张维修单
-/// flowNodes 不再参与本模块读写，旧流程页与本套数据互不干扰
-model RepairOrder {
-  id              String    @id
-  albumId         String    @unique @map("album_id")
-  storeId         String    @default("") @map("store_id")
-  status          String    @default("open") // open | working | delivered | closed
-  mileageKm       Int?      @map("mileage_km")
-  advisorName     String    @default("") @map("advisor_name")
-  etaText         String    @default("") @map("eta_text")
-  /// 精确报价后的改价次数（含变更单），车主端展示「第 N 次改价」
-  priceChangeCount Int      @default(0) @map("price_change_count")
-  initialStateJson Json     @default("{}") @map("initial_state_json") // 接车初始状态：外观/内饰/油量/随车物品/照片
-  openedAt        DateTime  @default(now()) @map("opened_at")
-  deliveredAt     DateTime? @map("delivered_at")
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-  album           Album     @relation(fields: [albumId], references: [id], onDelete: Cascade)
-  issues          RepairIssue[]
-  quotes          RepairQuote[]
-  works           RepairWork[]
-  reworks         RepairRework[]
-  events          RepairEvent[]
-  report          RepairReport?
-  aiSuggestions   RepairAiSuggestion[]
-
-  @@map("repair_orders")
-}
-
-/// 维修问题/事项：第一张 source=owner_request，后续来自检测/施工/交车发现
-model RepairIssue {
-  id             String   @id
-  orderId        String   @map("order_id")
-  albumId        String   @map("album_id")
-  title          String
-  summary        String   @default("") @db.Text // 问题卡片一行结论
-  source         String   @default("detection") // owner_request | detection | work_finding | delivery_finding
-  ownerRequest   String   @default("") @map("owner_request") @db.Text
-  diagnosis      String   @default("") @db.Text
-  plan           String   @default("") @db.Text // 维修方案：修/换、配件等
-  status         String   @default("open") // open | quoted | working | rework | done | deferred | rejected
-  evidenceJson   Json     @default("[]") @map("evidence_json") // [{url,label}]
-  /// 拆检实测值：[{label,value,unit}]
-  measuredJson   Json     @default("[]") @map("measured_json")
-  sortOrder      Int      @default(0) @map("sort_order")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
-  repairOrder    RepairOrder       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  quotes         RepairQuote[]
-  quoteLines     RepairQuoteLine[]
-  works          RepairWork[]
-  reworks        RepairRework[]
-  events         RepairEvent[]
-
-  @@index([orderId, sortOrder])
-  @@map("repair_issues")
-}
-
-/// 报价版本：V1/V2 授权/正式，S1/S2 补充；已发出版本不可改行，只能新增
-model RepairQuote {
-  id           String    @id
-  orderId      String    @map("order_id")
-  albumId      String    @map("album_id")
-  issueId      String?   @map("issue_id") // 新报价必填；历史跨问题报价保留为空
-  code         String                       // 每个问题独立 V1 / S1 / S2
-  versionNo    Int       @default(1) @map("version_no")
-  stage        String    @default("prequote") // prequote | disassembly | addon | delivery
-  baseVersionId String   @default("") @map("base_version_id")
-  kind         String    @default("formal") // authorization | formal | addon
-  status       String    @default("draft")  // draft | issued | confirmed | cancelled
-  confirmCopy  String    @default("") @map("confirm_copy") @db.Text
-  scopeText    String    @default("") @map("scope_text") @db.Text // 授权/施工范围
-  boundaryText String    @default("") @map("boundary_text") @db.Text // 不包含事项/边界
-  discovery    String    @default("") @db.Text
-  impact       String    @default("") @db.Text
-  issuedAt     DateTime? @map("issued_at")
-  confirmedAt  DateTime? @map("confirmed_at")
-  confirmedBy  String    @default("") @map("confirmed_by") // owner | merchant_proxy
-  channelNote  String    @default("") @map("channel_note")
-  processingFee Int      @default(0) @map("processing_fee") // 报价单级加工费
-  entrustConfirmed Boolean @default(false) @map("entrust_confirmed") // 车主勾选维修委托书
-  entrustConfirmedAt DateTime? @map("entrust_confirmed_at")
-  sortOrder    Int       @default(0) @map("sort_order")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-  repairOrder  RepairOrder      @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  issue        RepairIssue?     @relation(fields: [issueId], references: [id], onDelete: SetNull)
-  lines        RepairQuoteLine[]
-
-  @@unique([orderId, issueId, code])
-  @@index([orderId, sortOrder])
-  @@map("repair_quotes")
-}
-
-/// 报价行：同时归属一个报价版本和一个问题；原型里的“项目”即此
-model RepairQuoteLine {
-  id           String    @id
-  orderId      String    @map("order_id")
-  albumId      String    @map("album_id")
-  quoteId      String    @map("quote_id")
-  issueId      String?   @map("issue_id")
-  sourceIssueId String   @default("") @map("source_issue_id") // 快捷列表选用的检测发现；主项目仍取 issueId
-  name         String
-  note         String    @default("") @db.Text
-  lineType     String    @default("repair") @map("line_type") // repair | labor | part | material | fee
-  isDismantleFee Boolean @default(false) @map("is_dismantle_fee") // 确认维修后自动免收
-  amount       Int       @default(0) // 总价：工时费+配件费（配件费默认 0）
-  /// v4 三档价格：fixed 定值 / range 区间（amount 为下限、amountMax 为上限）/ tbd 待拆检
-  priceMode    String    @default("fixed") @map("price_mode")
-  amountMax    Int       @default(0) @map("amount_max")
-  priceNote    String    @default("") @map("price_note")
-  plan         String    @default("") @db.Text // 维修方案：换配件/修复
-  partBrand    String    @default("") @map("part_brand")
-  partType     String    @default("") @map("part_type") // 原厂件/副厂件/修复件
-  partFee      Int       @default(0) @map("part_fee")
-  laborFee     Int       @default(0) @map("labor_fee")
-  isFree       Boolean   @default(false) @map("is_free") // 免费项目：金额固定为 0，区别于未定价
-  createsWork  Boolean   @default(true) @map("creates_work") // 拆检/检测授权行=false
-  businessType String    @default("") @map("business_type") // 业务类型分组：保养/维修/钣喷/美容/其他，空串归其他
-  decision     String    @default("pending") // pending | agree | defer | reject
-  decisionNote String    @default("") @map("decision_note")
-  decidedAt    DateTime? @map("decided_at")
-  decidedBy    String    @default("") @map("decided_by") // owner | merchant_proxy
-  workId       String    @default("") @map("work_id")
-  originLineId String    @default("") @map("origin_line_id") // 重新报价时的复制来源行，用于关联原施工记录
-  sortOrder    Int       @default(0) @map("sort_order")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-  quote        RepairQuote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
-  issue        RepairIssue?  @relation(fields: [issueId], references: [id], onDelete: SetNull)
-
-  @@index([orderId, quoteId, sortOrder])
-  @@map("repair_quote_lines")
-}
-
-/// 施工项：由已确认报价行（agree && createsWork）生成
-model RepairWork {
-  id             String    @id
-  orderId        String    @map("order_id")
-  albumId        String    @map("album_id")
-  issueId        String?   @map("issue_id")
-  quoteLineId    String    @default("") @map("quote_line_id")
-  parentWorkId   String    @default("") @map("parent_work_id") // 重新报价后挂在原施工项下的子施工项
-  name           String
-  amount         Int       @default(0)
-  status         String    @default("pending") // pending_auth | pending | working | recheck | rework | done | deferred | rejected
-  evidenceNote   String    @default("") @map("evidence_note") @db.Text
-  authNote       String    @default("") @map("auth_note") // 授权凭证展示，如“A-02 · 王师傅”
-  assignee       String    @default("") // 主修技师
-  assigneeGroup  String    @default("") @map("assignee_group")
-  stall          String    @default("")
-  plannedHours   Float     @default(0) @map("planned_hours")
-  startedAt      DateTime? @map("started_at")
-  torqueJson     Json      @default("[]") @map("torque_json")
-  evidenceJson   Json      @default("{}") @map("evidence_json")
-  acceptance     String    @default("") // '' | pass | observe | rework
-  acceptanceNote String    @default("") @map("acceptance_note") @db.Text
-  imagesJson     Json      @default("[]") @map("images_json")
-  completedAt    DateTime? @map("completed_at")
-  sortOrder      Int       @default(0) @map("sort_order")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
-  repairOrder    RepairOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  issue          RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
-
-  @@index([orderId, status])
-  @@map("repair_works")
-}
-
-/// 返工记录
-model RepairRework {
-  id        String    @id
-  orderId   String    @map("order_id")
-  albumId   String    @map("album_id")
-  workId    String    @default("") @map("work_id")
-  issueId   String?   @map("issue_id")
-  itemNames Json      @default("[]") @map("item_names")
-  reason    String    @default("") @db.Text
-  note      String    @default("") @db.Text // 交车报告 AI 起草的返工说明（采纳后写入）
-  amount    Int       @default(0)
-  status    String    @default("open") // open | done
-  doneAt    DateTime? @map("done_at")
-  createdAt DateTime  @default(now()) @map("created_at")
-  repairOrder RepairOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  issue       RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
-
-  @@index([orderId, status])
-  @@map("repair_reworks")
-}
-
-/// 事件时间线
-model RepairEvent {
-  id        String   @id
-  orderId   String   @map("order_id")
-  albumId   String   @map("album_id")
-  issueId   String?  @map("issue_id")
-  kind      String   @default("") // issue | quote_issued | quote_confirmed | work | rework | report
-  title     String
-  text      String   @default("") @db.Text
-  note      String   @default("") @db.Text
-  actorRole String   @default("") @map("actor_role") // merchant | owner | system
-  actorName String   @default("") @map("actor_name")
-  createdAt DateTime @default(now()) @map("created_at")
-  repairOrder RepairOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  issue       RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
-
+model AuditTrail {
+  id        String   @id @default(cuid())
+  storeId   String
+  orderId   String?
+  actorId   String?
+  actorName String
+  action    String
+  text      String   @db.Text
+  channel   String   @default("merchant")
+  createdAt DateTime @default(now())
+
+  store Store        @relation(fields: [storeId], references: [id])
+  order RepairOrder? @relation(fields: [orderId], references: [id])
+  actor Employee?    @relation(fields: [actorId], references: [id])
+
+  @@index([storeId, createdAt])
   @@index([orderId, createdAt])
-  @@map("repair_events")
-}
-
-/// 交车报告快照
-model RepairReport {
-  id             String    @id
-  orderId        String    @unique @map("order_id")
-  albumId        String    @map("album_id")
-  reportNo       String    @default("") @map("report_no")
-  status         String    @default("draft") // draft | generated | delivered | confirmed
-  snapshotJson   Json?     @map("snapshot_json")
-  warrantyPeriod String    @default("") @map("warranty_period")
-  warrantyNotes  String    @default("") @map("warranty_notes") @db.Text
-  conclusion     String    @default("") @db.Text
-  generatedAt    DateTime? @map("generated_at")
-  deliveredAt    DateTime? @map("delivered_at")
-  confirmedAt    DateTime? @map("confirmed_at")
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
-  repairOrder    RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@map("repair_reports")
-}
-
-/// 维修主线 AI 建议留痕：只建议不决定；只有 action=accept 才写业务表
-model RepairAiSuggestion {
-  id           String    @id
-  orderId      String    @map("order_id")
-  albumId      String    @map("album_id")
-  issueId      String?   @map("issue_id")
-  quoteId      String?   @map("quote_id")
-  workId       String?   @map("work_id")
-  reworkId     String?   @map("rework_id")
-  stage        String    // quote | work | delivery
-  kind         String    // quote_name | quote_missing | quote_split | work_instruction | work_evidence | delivery_*
-  payloadJson  Json      @map("payload_json")
-  status       String    @default("suggested") // suggested | accepted | ignored | stale
-  inputHash    String    @default("") @map("input_hash")
-  model        String    @default("")
-  modelVersion String    @default("") @map("model_version")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  acceptedAt   DateTime? @map("accepted_at")
-  acceptedBy   String    @default("") @map("accepted_by")
-  repairOrder  RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
-
-  @@index([albumId, stage, createdAt])
-  @@index([orderId, status])
-  @@map("repair_ai_suggestions")
 }

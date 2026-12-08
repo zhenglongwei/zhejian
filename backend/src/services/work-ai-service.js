@@ -1,0 +1,339 @@
+const config = require('../config');
+const prisma = require('../lib/prisma');
+const { badRequest, conflict, HttpError } = require('../lib/http-error');
+const {
+  confirmedRepairLines,
+  linePartInfo,
+  workMissingEvidence,
+  WORK_PHOTO_KINDS
+} = require('../domain/evidence');
+const storage = require('./storage-service');
+
+const KIND_LABELS = {
+  before: '施工前',
+  old_part: '旧件',
+  new_part: '新件 / 配件身份',
+  assembly: '装配过程',
+  torque: '扭矩 / 标记',
+  finish: '完工效果'
+};
+
+function cleanText(value, max = 600) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function parseJson(content) {
+  const text = String(content || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const match = text.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]);
+    } catch (parseError) {
+      return null;
+    }
+  }
+}
+
+function partDescription(line) {
+  const part = linePartInfo(line);
+  if (part.supplyType !== 'parts') return '纯服务 / 工时项目';
+  return [
+    '含配件',
+    { store: '门店提供', customer: '车主自带', other: '其他来源' }[part.partSource || part.source] || '',
+    part.brand || '',
+    part.model || '',
+    part.warranty ? `质保：${part.warranty}` : ''
+  ].filter(Boolean).join('；');
+}
+
+function findingForLine(order, line) {
+  const evidenceNote = line.evidence && line.evidence.note;
+  if (evidenceNote) return evidenceNote;
+  const name = String(line.name || '');
+  const finding = (order.inspectionItems || []).find((item) => {
+    return item.note && (name.includes(item.name) || item.name.includes(name));
+  });
+  return finding ? [finding.name, finding.note].filter(Boolean).join('：') : '';
+}
+
+function assertMutableTarget(order, payload) {
+  if (order.deliveredAt || order.report || order.cancelledAt) {
+    throw conflict('工单已结束，施工记录为只读');
+  }
+  if (!order.startedAt) throw conflict('请先开始施工，再使用施工助手');
+  if (order.qualityStatus === 'passed' || order.settlement?.status === 'settled') {
+    throw conflict('质检已通过或已结算，施工证据已锁定');
+  }
+  const target = confirmedRepairLines(order).find(({ line }) => line.id === payload.quoteLineId);
+  if (!target) throw badRequest('该项目不在已确认报价或已同意增项中');
+  const work = (order.repairWorks || []).find((item) => item.quoteLineId === target.line.id);
+  const reworkAllowed = order.qualityStatus === 'rework' && !order.repairCompletedAt;
+  if (work && work.completedAt && !reworkAllowed) {
+    throw conflict('该项目已完工；返工前不能改写施工记录');
+  }
+  return { line: target.line, quote: target.quote, work: work || null };
+}
+
+function normalizeRequestedPhotos(order, payload, target) {
+  const work = target.work;
+  const seen = new Set();
+  return (payload.photos || []).map((input, index) => {
+    const kind = input.evidenceKind || 'finish';
+    if (!WORK_PHOTO_KINDS.includes(kind)) throw badRequest('照片用途不正确');
+    const ref = cleanText(input.clientId || input.id || `photo_${index + 1}`, 100);
+    if (seen.has(ref)) throw badRequest('照片标识重复，请刷新后重试');
+    seen.add(ref);
+
+    const saved = input.id
+      ? order.photos.find((photo) => photo.id === input.id)
+      : order.photos.find((photo) => photo.url === input.url);
+    if (input.saved || saved) {
+      if (!saved) throw badRequest('照片不存在或不属于本维修单');
+      if (saved.orderId && saved.orderId !== order.id) throw badRequest('照片不属于本维修单');
+      if (saved.stage !== 'repair' || !work || saved.workId !== work.id) {
+        throw badRequest('只能检查当前施工项目已保存的照片，不能借用预检或其他项目图片');
+      }
+    }
+
+    if (!storage.isManagedKey(input.url)) throw badRequest('有图片尚未上传成功，请等待上传后再检查');
+    const key = storage.keyFromUrl(input.url);
+    storage.signDownloadUrl(key, order.storeId);
+    return { ref, id: input.id || '', url: input.url, key, kind };
+  });
+}
+
+async function assertUnknownUrlsAvailable(photos, order, options = {}) {
+  const findByUrl = options.findPhotoByUrl
+    || prisma.photo.findFirst.bind(prisma.photo);
+  for (const photo of photos) {
+    // 已在当前工单照片列表中出现的 URL 已完成归属校验。
+    if (order.photos.some((entry) => entry.url === photo.url)) continue;
+    const existing = await findByUrl({
+      where: { url: photo.url, order: { storeId: order.storeId } },
+      select: { id: true, orderId: true, stage: true, workId: true }
+    });
+    if (!existing) continue;
+    if (existing.orderId !== order.id) throw badRequest('不能使用其他维修单的图片，请重新上传');
+    if (existing.stage !== 'repair' || existing.workId !== options.expectedWorkId) {
+      throw badRequest('只能检查当前施工项目的照片，不能借用其他节点或项目图片');
+    }
+  }
+}
+
+function buildNotePrompt({ order, line, work, payload }) {
+  const note = payload.note !== undefined ? payload.note : work?.note;
+  const oldPartsStatus = payload.oldPartsStatus || work?.oldPartsStatus || '';
+  const oldPartsNote = payload.oldPartsNote || work?.oldPartsNote;
+  return [
+    '你是汽车维修门店的施工记录助手。只把店员提供的事实整理成简洁、可核对的施工说明。',
+    '严禁编造已经更换、修复、拆装、测试、路试或验收合格等未提供的事实；不确定的内容写成“请补充……”，不要自行补全。',
+    '不判断故障原因，不下安全结论，不写价格，不承诺质保。输出 80 到 160 个汉字，可分“实际处理 / 验证情况”两行；没有验证事实时只列“验证结果：待店员补充”。',
+    '只输出 JSON：{"note":"施工说明草稿"}。不要 Markdown。',
+    `项目名称：${line.name}`,
+    `数量：${line.qty}`,
+    `报价与配件信息：${partDescription(line)}`,
+    `检测或报价依据：${findingForLine(order, line) || '未提供'}`,
+    `车主诉求：${cleanText(order.ownerRequest, 300) || '未提供'}`,
+    `店员已填写的施工记录：${cleanText(note, 1000) || '未填写'}`,
+    `旧件处理：${oldPartsStatus || '未选择'}；${cleanText(oldPartsNote, 300) || '无补充'}`
+  ].join('\n');
+}
+
+function parseNote(content) {
+  const parsed = parseJson(content);
+  const note = cleanText(parsed && parsed.note, 500);
+  if (!note) throw new HttpError(502, '暂时无法整理施工说明，请直接手工填写', 'AI_INVALID_RESPONSE');
+  return { note };
+}
+
+function localEvidenceAudit(line, work, payload, photos) {
+  const candidate = {
+    ...(work || {}),
+    note: payload.note !== undefined ? payload.note : work?.note,
+    oldPartsStatus: payload.oldPartsStatus !== undefined ? payload.oldPartsStatus : work?.oldPartsStatus,
+    oldPartsNote: payload.oldPartsNote !== undefined ? payload.oldPartsNote : work?.oldPartsNote
+  };
+  const missing = workMissingEvidence(line, candidate, photos.map((photo) => ({
+    url: photo.url,
+    evidenceKind: photo.kind,
+    captionStatus: 'confirmed'
+  }))).filter((entry) => entry !== '逐项完工确认');
+  return {
+    missing,
+    completionPending: !work || !work.completedAt,
+    requiredLabels: missing.map((entry) => entry)
+  };
+}
+
+function buildVisionPrompt(batch) {
+  return [
+    '你是维修门店内部施工留证检查助手。逐张判断照片是否清晰、完整，并能否支持所选用途。',
+    '只评价可见画面和用途匹配，不判断维修质量、故障原因或安全性能，不猜测看不清的品牌、数值和零件。',
+    '完工照应能看出项目部位或完成状态；新件照应尽量能看出配件或包装身份；旧件照应能看出旧件；施工前/装配/扭矩照按用途核对。',
+    '如果图片模糊、过暗、主体太小、被遮挡或无法确认用途，clear=false，并给出一句具体补拍建议；无法确认时不要硬判合格。',
+    '必须覆盖输入中的每一张图，photoId 原样返回。只输出 JSON：{"checks":[{"photoId":"原图ID","clear":true,"advice":"无需补拍时为空，否则写具体建议"}]}。',
+    `本批图片：\n${batch.map((photo) => `- photoId=${photo.ref}；用途=${KIND_LABELS[photo.kind] || photo.kind}`).join('\n')}`
+  ].join('\n');
+}
+
+function parseVisionChecks(content, batch) {
+  const parsed = parseJson(content);
+  const rows = parsed && Array.isArray(parsed.checks) ? parsed.checks : [];
+  const byId = new Map(rows.map((row) => [String(row.photoId || ''), row]));
+  return batch.map((photo) => {
+    const row = byId.get(photo.ref);
+    if (!row) {
+      return { clientId: photo.ref, kind: photo.kind, label: KIND_LABELS[photo.kind], clear: null, advice: '本次未获得可靠画面判断，请人工核对' };
+    }
+    return {
+      clientId: photo.ref,
+      kind: photo.kind,
+      label: KIND_LABELS[photo.kind],
+      clear: row.clear === true ? true : (row.clear === false ? false : null),
+      advice: cleanText(row.advice, 180) || (row.clear === false ? '请补拍清晰、主体完整的照片' : '')
+    };
+  });
+}
+
+async function requestJson(messages, options = {}) {
+  const vision = options.config || config.workAi;
+  if (vision.enabled === false || !vision.baseUrl || (!vision.apiKey && options.requireApiKey !== false)) {
+    throw new HttpError(503, 'AI 助手尚未配置，可继续手工填写和保存', 'AI_NOT_CONFIGURED');
+  }
+  const fetchImpl = options.fetchImpl || fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), vision.timeoutMs || 30000);
+  try {
+    const response = await fetchImpl(`${vision.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(vision.apiKey ? { Authorization: `Bearer ${vision.apiKey}` } : {})
+      },
+      body: JSON.stringify({
+        model: vision.model,
+        temperature: 0,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content: messages }]
+      }),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new HttpError(502, 'AI 助手暂时不可用，请手工操作', 'AI_UPSTREAM_ERROR');
+    const body = await response.json();
+    return body.choices?.[0]?.message?.content || '';
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (error.name === 'AbortError') {
+      throw new HttpError(504, 'AI 处理超时，请重试或手工操作', 'AI_TIMEOUT');
+    }
+    throw new HttpError(502, 'AI 助手暂时不可用，请手工操作', 'AI_UPSTREAM_ERROR');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function analyzeNote(context, options = {}) {
+  const prompt = buildNotePrompt(context);
+  const noteConfig = options.noteConfig || options.config
+    || (config.workAi.enabled ? config.workAi : config.quoteAi);
+  const content = await requestJson([{ type: 'text', text: prompt }], { ...options, config: noteConfig });
+  return parseNote(content);
+}
+
+async function analyzePhotoBatches(photos, options = {}) {
+  const vision = options.visionConfig || config.workVision;
+  if (!vision.enabled || !vision.baseUrl) {
+    return { checks: [], visionMessage: '必补资料已检查；照片清晰度识别尚未启用' };
+  }
+  const checks = [];
+  const failures = [];
+  const batchSize = 4;
+  for (let index = 0; index < photos.length; index += batchSize) {
+    const batch = photos.slice(index, index + batchSize);
+    try {
+      const content = await requestJson([
+        { type: 'text', text: buildVisionPrompt(batch) },
+        ...batch.map((photo) => ({
+          type: 'image_url',
+          image_url: {
+            url: `data:${storage.contentTypeFor(photo.key)};base64,${photo.buffer.toString('base64')}`
+          }
+        }))
+      ], { ...options, config: vision, requireApiKey: false });
+      checks.push(...parseVisionChecks(content, batch));
+    } catch (error) {
+      failures.push(...batch.map((photo) => photo.ref));
+      checks.push(...batch.map((photo) => ({
+        clientId: photo.ref,
+        kind: photo.kind,
+        label: KIND_LABELS[photo.kind],
+        clear: null,
+        advice: '本次画面检查失败，请人工核对或稍后重试'
+      })));
+    }
+  }
+  return {
+    checks,
+    visionMessage: failures.length ? '部分照片未能完成画面检查，请人工核对；不影响保存' : ''
+  };
+}
+
+async function handleWorkAi(orderId, payload, auth, options = {}) {
+  const order = options.order || await require('./order-service').loadOrder(orderId, auth.storeId);
+  const target = assertMutableTarget(order, payload);
+  if (payload.action === 'note') {
+    return analyzeNote({ order, ...target, payload }, options);
+  }
+
+  const photos = normalizeRequestedPhotos(order, payload, target);
+  await assertUnknownUrlsAvailable(photos, order, { ...options, expectedWorkId: target.work && target.work.id });
+  const local = localEvidenceAudit(target.line, target.work, payload, photos);
+  const vision = options.visionConfig || config.workVision;
+  if (!vision.enabled || !vision.baseUrl || !photos.length) {
+    return {
+      ...local,
+      photoChecks: [],
+      visionMessage: photos.length ? '必补资料已检查；照片清晰度识别尚未启用' : '尚未上传可检查的施工照片'
+    };
+  }
+
+  const reader = options.readImageBuffer || storage.readImageBuffer;
+  const loaded = [];
+  for (const photo of photos) {
+    try {
+      const file = await reader(photo.key);
+      loaded.push({ ...photo, buffer: file.buffer });
+    } catch (error) {
+      loaded.push({ ...photo, buffer: null, readError: true });
+    }
+  }
+  const readable = loaded.filter((photo) => photo.buffer);
+  const unreadable = loaded.filter((photo) => !photo.buffer).map((photo) => ({
+    clientId: photo.ref,
+    kind: photo.kind,
+    label: KIND_LABELS[photo.kind],
+    clear: false,
+    advice: '图片读取失败，请删除后重新上传或人工核对'
+  }));
+  const result = await analyzePhotoBatches(readable, options);
+  return {
+    ...local,
+    photoChecks: result.checks.concat(unreadable),
+    visionMessage: result.visionMessage
+  };
+}
+
+module.exports = {
+  handleWorkAi,
+  assertMutableTarget,
+  normalizeRequestedPhotos,
+  localEvidenceAudit,
+  buildNotePrompt,
+  parseNote,
+  parseVisionChecks,
+  assertUnknownUrlsAvailable,
+  KIND_LABELS
+};

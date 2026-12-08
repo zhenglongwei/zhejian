@@ -1,20 +1,4 @@
 {
   "navigationStyle": "custom",
-  "navigationBarTextStyle": "white",
-  "backgroundColor": "#0c3f83",
-  "enablePullDownRefresh": true,
-  "usingComponents": {
-    "ui-empty": "/components/empty/index",
-    "ui-skeleton": "/components/skeleton/index",
-    "ui-tag": "/components/tag/index",
-    "ui-cell": "/components/cell/index",
-    "ui-album-card": "/components/album-card/index",
-    "ui-mine-user-header": "/components/mine-user-header/index",
-    "ui-tool-page-shell": "/components/tool-page-shell/index",
-    "ui-login-sheet": "/components/login-sheet/index",
-    "ui-bottom-sheet": "/components/bottom-sheet/index",
-    "ui-album-authorize-section": "/components/album-authorize-section/index",
-    "ui-share-sheet": "/components/share-sheet/index",
-    "ui-button": "/components/button/index"
-  }
+  "navigationBarTitleText": "我的"
 }

@@ -1,0 +1,226 @@
+const api = require('../../services/api');
+const { refreshPermissions, ensurePermission, PERMISSIONS, roleLabels } = require('../../constants/permissions');
+
+const ROLE_OPTIONS = [
+  { key: 'owner', label: '老板', desc: '全部权限与员工管理' },
+  { key: 'advisor', label: '服务顾问', desc: '接车、报价、结算、交车与案例公开' },
+  { key: 'technician', label: '师傅', desc: '接车预检、施工、质检与交车' }
+];
+
+function roleOptions(selected) {
+  return ROLE_OPTIONS.map((role) => Object.assign({}, role, { selected: selected.includes(role.key) }));
+}
+
+Page({
+  data: {
+    hasAccess: false,
+    loading: true,
+    employees: [],
+    showEditor: false,
+    editingId: '',
+    form: { name: '', phone: '' },
+    roleOptions: roleOptions(['technician']),
+    saving: false,
+    invite: null
+  },
+
+  onShow() {
+    const perm = refreshPermissions(this);
+    const hasAccess = perm.employeeManage;
+    this.setData({
+      hasAccess,
+      showEditor: hasAccess ? this.data.showEditor : false,
+      invite: hasAccess ? this.data.invite : null
+    });
+    if (hasAccess) this.loadEmployees();
+    else this.setData({ loading: false, employees: [] });
+  },
+
+  onBack() {
+    if (this.data.showEditor || this.data.invite) {
+      this.closePanels();
+      return;
+    }
+    wx.navigateBack();
+  },
+
+  async loadEmployees() {
+    const perm = refreshPermissions(this);
+    if (!perm.employeeManage) {
+      this.setData({ hasAccess: false, loading: false, employees: [] });
+      return;
+    }
+    this.setData({ hasAccess: true, loading: true });
+    try {
+      const result = await api.listEmployeesForManage();
+      const employees = (result.employees || []).map((employee) => Object.assign({}, employee, {
+        roleText: roleLabels(employee.roles),
+        statusText: employee.status === 'active' ? '启用中' : '已停用',
+        bindText: employee.wechatBound ? '微信已绑定' : '未绑定微信'
+      }));
+      this.setData({ employees, loading: false });
+    } catch (error) {
+      this.setData({ loading: false });
+      wx.showToast({ title: error.message || '员工列表加载失败', icon: 'none' });
+    }
+  },
+
+  ensureManage() {
+    const allowed = ensurePermission(this, PERMISSIONS.EMPLOYEE_MANAGE);
+    if (!allowed) {
+      this.setData({ hasAccess: false, employees: [], showEditor: false, invite: null });
+    }
+    return allowed;
+  },
+
+  closePanels() {
+    this.setData({ showEditor: false, invite: null });
+  },
+
+  openCreate() {
+    if (!this.ensureManage()) return;
+    this.setData({
+      showEditor: true,
+      editingId: '',
+      form: { name: '', phone: '' },
+      roleOptions: roleOptions(['technician'])
+    });
+  },
+
+  openEdit(event) {
+    if (!this.ensureManage()) return;
+    const id = event.currentTarget.dataset.id;
+    const employee = this.data.employees.find((item) => item.id === id);
+    if (!employee) return;
+    this.setData({
+      showEditor: true,
+      editingId: id,
+      form: { name: employee.name || '', phone: employee.phone || '' },
+      roleOptions: roleOptions(employee.roles || [])
+    });
+  },
+
+  onFormInput(event) {
+    const field = event.currentTarget.dataset.field;
+    this.setData({ [`form.${field}`]: event.detail.value });
+  },
+
+  toggleRole(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const options = this.data.roleOptions.slice();
+    if (!options[index]) return;
+    options[index] = Object.assign({}, options[index], { selected: !options[index].selected });
+    this.setData({ roleOptions: options });
+  },
+
+  async saveEmployee() {
+    if (this.data.saving || !this.ensureManage()) return;
+    const name = String(this.data.form.name || '').trim();
+    const roles = this.data.roleOptions.filter((role) => role.selected).map((role) => role.key);
+    if (!name) {
+      wx.showToast({ title: '请填写员工姓名', icon: 'none' });
+      return;
+    }
+    if (!roles.length) {
+      wx.showToast({ title: '请至少选择一个角色', icon: 'none' });
+      return;
+    }
+    this.setData({ saving: true });
+    try {
+      const payload = { name, phone: String(this.data.form.phone || '').trim(), roles };
+      if (this.data.editingId) await api.updateEmployee(this.data.editingId, payload);
+      else await api.createEmployee(payload);
+      wx.showToast({ title: this.data.editingId ? '资料已更新' : '员工已新增', icon: 'success' });
+      this.setData({ showEditor: false, saving: false });
+      await this.loadEmployees();
+    } catch (error) {
+      this.setData({ saving: false });
+      wx.showModal({ title: '保存未完成', content: error.message || '请稍后重试', showCancel: false });
+    }
+  },
+
+  toggleStatus(event) {
+    if (!this.ensureManage()) return;
+    const id = event.currentTarget.dataset.id;
+    const employee = this.data.employees.find((item) => item.id === id);
+    if (!employee) return;
+    const disabling = employee.status === 'active';
+    wx.showModal({
+      title: disabling ? '停用该员工？' : '重新启用？',
+      content: disabling
+        ? '停用后其微信会话立即失效，历史工单和操作记录会保留。'
+        : '启用后该员工可重新使用原有微信登录。',
+      confirmText: disabling ? '确认停用' : '确认启用',
+      success: async (res) => {
+        if (!res.confirm) return;
+        try {
+          await api.updateEmployee(id, { status: disabling ? 'disabled' : 'active' });
+          wx.showToast({ title: '状态已更新', icon: 'success' });
+          this.loadEmployees();
+        } catch (error) {
+          wx.showModal({ title: '操作未完成', content: error.message || '请稍后重试', showCancel: false });
+        }
+      }
+    });
+  },
+
+  unbind(event) {
+    if (!this.ensureManage()) return;
+    const id = event.currentTarget.dataset.id;
+    const employee = this.data.employees.find((item) => item.id === id);
+    if (!employee) return;
+    wx.showModal({
+      title: '解除微信绑定？',
+      content: `解除后 ${employee.name} 需要重新使用一次性绑定码绑定；历史记录不受影响。`,
+      confirmText: '确认解绑',
+      success: async (res) => {
+        if (!res.confirm) return;
+        try {
+          await api.unbindEmployee(id);
+          wx.showToast({ title: '已解绑', icon: 'success' });
+          this.loadEmployees();
+        } catch (error) {
+          wx.showModal({ title: '解绑未完成', content: error.message || '请稍后重试', showCancel: false });
+        }
+      }
+    });
+  },
+
+  createInvite(event) {
+    if (!this.ensureManage()) return;
+    const id = event.currentTarget.dataset.id;
+    const employee = this.data.employees.find((item) => item.id === id);
+    if (!employee) return;
+    const hasBound = employee.wechatBound;
+    wx.showModal({
+      title: hasBound ? '重新生成绑定码？' : '生成一次性绑定码？',
+      content: hasBound ? '新码会使旧的未使用邀请码失效；不会解除当前微信绑定。' : '绑定码 24 小时内有效，仅可使用一次。',
+      confirmText: '生成绑定码',
+      success: async (res) => {
+        if (!res.confirm) return;
+        try {
+          const result = await api.createEmployeeInvite(id);
+          this.setData({ invite: Object.assign({}, result.invite, { employeeName: employee.name }) });
+          this.loadEmployees();
+        } catch (error) {
+          wx.showModal({ title: '生成失败', content: error.message || '请稍后重试', showCancel: false });
+        }
+      }
+    });
+  },
+
+  copyInvite() {
+    if (!this.data.invite) return;
+    const invite = this.data.invite;
+    wx.setClipboardData({
+      data: `员工编号：${invite.employeeId}\n一次性绑定码：${invite.bindCode}\n请在 24 小时内使用，绑定后立即失效。`,
+      success: () => wx.showToast({ title: '账号与绑定码已复制', icon: 'none' })
+    });
+  },
+
+  closeInvite() {
+    this.setData({ invite: null });
+  },
+
+  noop() {}
+});

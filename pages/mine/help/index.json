@@ -1,7 +1,0 @@
-{
-  "navigationBarTitleText": "使用说明与帮助",
-  "usingComponents": {
-    "ui-tool-page-shell": "/components/tool-page-shell/index",
-    "ui-button": "/components/button/index"
-  }
-}

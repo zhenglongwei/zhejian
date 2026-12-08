@@ -1,8 +1,0 @@
-{
-  "navigationStyle": "custom",
-  "usingComponents": {
-    "ui-button": "/components/button/index",
-    "merchant-tab-bar": "/components/merchant-tab-bar/index",
-    "merchant-create-sheet": "/components/merchant-create-sheet/index"
-  }
-}

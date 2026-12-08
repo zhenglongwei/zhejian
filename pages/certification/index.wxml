@@ -1,0 +1,36 @@
+<nav-bar title="门店资质认证" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<empty-state wx:if="{{!hasAccess}}" title="仅老板可管理认证" desc="你可以查看工单和案例；营业执照、法人身份证等敏感资料仅老板可见。"></empty-state>
+
+<view wx:else class="page certification-page">
+  <view class="cert-head">
+    <view class="cert-kicker">STORE VERIFICATION</view>
+    <view class="cert-title">{{statusText}}</view>
+    <view class="cert-desc">{{statusDesc}}</view>
+  </view>
+
+  <view wx:if="{{certification && certification.licenseName}}" class="card cert-result">
+    <view class="cert-result__row"><text>主体名称</text><text>{{certification.licenseName}}</text></view>
+    <view class="cert-result__row"><text>法人 / 姓名</text><text>{{certification.legalPerson}} / {{certification.idName}}</text></view>
+    <view class="cert-result__row"><text>统一社会信用代码</text><text>{{certification.creditCode}}</text></view>
+  </view>
+
+  <view class="card cert-upload-card">
+    <view wx:for="{{fields}}" wx:key="key" class="cert-field">
+      <view class="cert-field__head">
+        <view>
+          <view class="cert-field__title">{{item.label}}</view>
+          <view class="cert-field__hint">{{item.hint}}</view>
+        </view>
+        <text class="cert-field__action" data-index="{{index}}" bindtap="chooseImage">{{item.key ? '重新上传' : '上传'}}</text>
+      </view>
+      <view class="cert-image" data-index="{{index}}" bindtap="chooseImage">
+        <image wx:if="{{item.previewUrl}}" src="{{item.previewUrl}}" mode="aspectFill" />
+        <view wx:else class="cert-image__empty">＋ 选择清晰证件照</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="cert-privacy">证件仅用于主体与法人一致性校验，仅老板可见；不会进入案例或公开网站。请避免上传无关页面。</view>
+  <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || loading}}" bindtap="submit">{{certification.status === 'rejected' ? '重新提交认证' : '保存并提交认证'}}</button>
+</view>

@@ -1,6 +1,0 @@
-{
-  "navigationBarTitleText": "新建服务相册",
-  "usingComponents": {
-    "merchant-create-sheet": "/components/merchant-create-sheet/index"
-  }
-}

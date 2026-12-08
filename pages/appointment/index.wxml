@@ -1,0 +1,65 @@
+<nav-bar title="预约登记" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page appointment-page">
+  <view class="card appointment-head">
+    <view>
+      <view class="card-title">预约到店</view>
+      <view class="tiny">到店后直接转为预检工单，不做工位预留和提醒。</view>
+    </view>
+    <view wx:if="{{perm.appointmentWrite}}" class="btn btn--sm" bindtap="toggleForm">{{showForm ? '收起' : '新建预约'}}</view>
+  </view>
+
+  <view wx:if="{{showForm}}" class="card appointment-form">
+    <view class="form-row">
+      <text class="form-label">车牌 *</text>
+      <input class="input" value="{{form.plate}}" data-field="plate" bindinput="onInput" placeholder="如：浙A·12345" />
+    </view>
+    <view class="form-row form-row--2">
+      <view>
+        <text class="form-label">车主称呼</text>
+        <input class="input" value="{{form.ownerName}}" data-field="ownerName" bindinput="onInput" placeholder="选填" />
+      </view>
+      <view>
+        <text class="form-label">联系电话</text>
+        <input class="input" type="number" value="{{form.ownerPhone}}" data-field="ownerPhone" bindinput="onInput" placeholder="选填" />
+      </view>
+    </view>
+    <view class="form-row form-row--2">
+      <view>
+        <text class="form-label">预约日期 *</text>
+        <picker mode="date" start="{{minDate}}" value="{{form.date}}" data-field="date" bindchange="onInput">
+          <view class="input picker-value">{{form.date || '选择日期'}}</view>
+        </picker>
+      </view>
+      <view>
+        <text class="form-label">到店时间</text>
+        <picker mode="time" value="{{form.time}}" data-field="time" bindchange="onInput">
+          <view class="input picker-value">{{form.time}}</view>
+        </picker>
+      </view>
+    </view>
+    <view class="form-row form-row--col">
+      <text class="form-label">车主诉求</text>
+      <textarea class="input input--area" value="{{form.request}}" data-field="request" bindinput="onInput" placeholder="预约时了解到的故障或保养需求" maxlength="300" />
+    </view>
+    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '保存中…' : '保存预约'}}</view>
+  </view>
+
+  <view class="appointment-list">
+    <empty-state wx:if="{{!appointments.length}}" text="暂无预约，可直接新建预检工单" />
+    <view wx:for="{{appointments}}" wx:key="id" class="card appointment-item">
+      <view class="between">
+        <view class="appointment-item__plate">{{item.plate}}</view>
+        <text class="pill {{item.status === 'booked' ? 'pill--warning' : (item.status === 'arrived' ? 'pill--success' : 'pill--gray')}}">{{item.statusText}}</text>
+      </view>
+      <view class="appointment-item__time">{{item.timeText}}</view>
+      <view wx:if="{{item.request}}" class="t2">{{item.request}}</view>
+      <view wx:if="{{item.ownerName || item.ownerPhone}}" class="tiny">{{item.ownerName}} {{item.ownerPhone}}</view>
+      <view wx:if="{{item.status === 'booked' && perm.appointmentWrite}}" class="appointment-item__actions">
+        <view class="btn btn--sm" data-id="{{item.id}}" bindtap="arrive">已到店，转预检</view>
+        <view class="btn btn--ghost btn--sm" data-id="{{item.id}}" bindtap="cancel">取消预约</view>
+      </view>
+      <view wx:elif="{{item.orderId}}" class="appointment-item__link" data-id="{{item.orderId}}" bindtap="openOrder">查看预检工单</view>
+    </view>
+  </view>
+</view>

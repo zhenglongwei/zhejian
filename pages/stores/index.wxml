@@ -1,0 +1,22 @@
+<nav-bar title="切换门店" show-back="{{true}}" bind:back="onBack"></nav-bar>
+<view class="page stores-page">
+  <view class="stores-head">
+    <view class="stores-kicker">MY STORES</view>
+    <view class="stores-title">我参与的门店</view>
+    <view class="stores-desc">每个门店的角色、工单和员工数据相互独立。</view>
+  </view>
+
+  <view wx:for="{{stores}}" wx:key="employeeId" class="store-card {{item.current ? 'is-current' : ''}}" data-id="{{item.employeeId}}" bindtap="switchStore">
+    <view class="between">
+      <view class="store-name">{{item.name}}</view>
+      <text wx:if="{{item.current}}" class="store-current">当前门店</text>
+      <text wx:elif="{{switching === item.employeeId}}" class="tiny">切换中…</text>
+      <text wx:else class="store-enter">进入 ›</text>
+    </view>
+    <view class="store-role">{{item.roleText}}</view>
+    <view class="store-address">{{item.address || '地址待补充'}}</view>
+  </view>
+
+  <view wx:if="{{!stores.length}}" class="stores-empty">还没有可进入的门店，请先创建或使用员工邀请码加入。</view>
+  <button class="btn btn--primary btn--block stores-create" disabled="{{isMock}}" bindtap="createStore">+ 创建新门店</button>
+</view>

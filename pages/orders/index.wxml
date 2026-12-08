@@ -1,0 +1,57 @@
+<nav-bar title="车辆"></nav-bar>
+
+<view class="page orders">
+  <view class="page-head orders-head">
+    <view class="page-head__eyebrow">VEHICLE LEDGER / 车辆台账</view>
+    <view class="page-head__row">
+      <view class="page-head__title">在店车辆</view>
+      <view class="page-head__aside">
+        <view class="page-head__number">{{orders.length}}</view>
+        <view class="tiny">当前列表</view>
+      </view>
+    </view>
+    <view class="page-head__desc">按眼下要做的事筛选，点进卡片继续处理。</view>
+  </view>
+
+  <scroll-view scroll-x class="tabs" enhanced show-scrollbar="{{false}}">
+    <view class="tabs__inner">
+      <view
+        wx:for="{{tabs}}"
+        wx:key="key"
+        class="tab {{active === item.key ? 'tab--active' : ''}}"
+        bindtap="onTab"
+        data-key="{{item.key}}"
+      >{{item.label}}</view>
+    </view>
+  </scroll-view>
+
+  <empty-state wx:if="{{!loading && orders.length === 0}}" text="这里还没有车辆" />
+
+  <view
+    wx:for="{{orders}}"
+    wx:key="id"
+    class="card order-card"
+    bindtap="goOrder"
+    data-id="{{item.id}}"
+  >
+    <view class="order-card__folio">
+      <text>维修工单 / {{index + 1}}</text>
+      <text>{{item.stageLabel}}</text>
+    </view>
+    <view class="between order-card__main">
+      <view class="row">
+        <text class="order-card__plate">{{item.plate}}</text>
+        <text class="order-card__model">{{item.model}}</text>
+      </view>
+      <text class="pill {{item.statusClass}}">{{item.statusText}}</text>
+    </view>
+    <view class="order-card__meta">
+      <text>{{item.ownerName}} · {{item.mileage}}</text>
+      <text>{{item.timeText}}</text>
+    </view>
+    <view class="order-card__bottom">
+      <text class="label">预计交车 {{item.expectedText}}</text>
+      <text class="amount amount--sm">{{item.amountText}}</text>
+    </view>
+  </view>
+</view>

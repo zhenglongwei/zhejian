@@ -1,30 +1,54 @@
-/**
- * 金额格式（项目统一：元，保留 2 位小数；整数可不显示 .00）
- * @param {number} yuan
- * @param {object} [opts]
- * @param {boolean} [opts.forceDecimal]
- */
-function formatYuan(yuan, opts = {}) {
-  if (yuan === null || yuan === undefined || Number.isNaN(Number(yuan))) {
-    return '--'
-  }
-  const n = Number(yuan)
-  if (!opts.forceDecimal && Number.isInteger(n)) {
-    return String(n)
-  }
-  return n.toFixed(2)
+function pad2(value) {
+  return value < 10 ? '0' + value : '' + value;
 }
 
-function formatPriceRange(min, max, currency = '¥') {
-  if (min == null && max == null) return `${currency}--`
-  if (min != null && max != null && min !== max) {
-    return `${currency}${formatYuan(min)}-${formatYuan(max)}`
-  }
-  const v = min != null ? min : max
-  return `${currency}${formatYuan(v)}`
+function formatMoney(cents) {
+  const value = Math.round(Number(cents) || 0) / 100;
+  const rounded = Math.round(value);
+  const hasDecimals = Math.abs(value - rounded) > 0.001;
+  const parts = (hasDecimals ? value.toFixed(2) : String(rounded)).split('.');
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return '¥' + parts.join('.');
+}
+
+function formatDate(timestamp, withTime) {
+  if (!timestamp) return '';
+  const d = new Date(timestamp);
+  const date = pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  if (!withTime) return date;
+  return date + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+
+function formatRelative(timestamp) {
+  if (!timestamp) return '';
+  const diff = Date.now() - timestamp;
+  if (diff < 60 * 1000) return '刚刚';
+  if (diff < 60 * 60 * 1000) return Math.floor(diff / 60000) + ' 分钟前';
+  if (diff < 24 * 60 * 60 * 1000) return Math.floor(diff / 3600000) + ' 小时前';
+  if (diff < 48 * 60 * 60 * 1000) return '昨天';
+  return formatDate(timestamp);
+}
+
+function maskPhone(phone) {
+  if (!phone) return '';
+  const value = String(phone);
+  if (value.length < 7) return value;
+  return value.slice(0, 3) + '****' + value.slice(-4);
+}
+
+function sumLines(lines) {
+  return (lines || []).reduce((total, line) => {
+    const qty = Number(line.qty) || 0;
+    const price = Number(line.price) || 0;
+    return total + qty * price;
+  }, 0);
 }
 
 module.exports = {
-  formatYuan,
-  formatPriceRange,
-}
+  pad2,
+  formatMoney,
+  formatDate,
+  formatRelative,
+  maskPhone,
+  sumLines
+};

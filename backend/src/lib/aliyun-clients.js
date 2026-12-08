@@ -1,131 +1,114 @@
-/**
- * 阿里云 OCR / 人脸客户端（ECS RAM 角色优先，本地 AccessKey 兜底）
- */
-const fs = require('fs')
-const { Readable } = require('stream')
-const Credential = require('@alicloud/credentials').default
-const { Config } = require('@alicloud/openapi-client')
-const OcrClient = require('@alicloud/ocr-api20210707').default
-const ViapiOcrClient = require('@alicloud/ocr20191230').default
-const FacebodyClient = require('@alicloud/facebody20191230').default
-const { config } = require('../config')
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Credential = require('@alicloud/credentials').default;
+const { Config } = require('@alicloud/openapi-client');
+const OcrClient = require('@alicloud/ocr-api20210707').default;
+const ViapiOcrClient = require('@alicloud/ocr20191230').default;
+const config = require('../config');
 
-let credential
-let ocrClient
-let viapiOcrClient
-let faceClient
+let credential;
+let ocrClient;
+let viapiOcrClient;
+
+function fileExists(filePath) {
+  try {
+    return fs.existsSync(filePath);
+  } catch {
+    return false;
+  }
+}
+
+function hasOcrCredentialConfiguration(options = {}) {
+  const env = options.env || process.env;
+  const aliyun = options.aliyun || config.aliyun;
+  const exists = options.fileExists || fileExists;
+
+  if (aliyun.accessKeyId && aliyun.accessKeySecret) return true;
+  if (aliyun.ecsRamRoleName || env.ALIBABA_CLOUD_ECS_METADATA || env.OSS_ENABLED === 'true') return true;
+  if (env.ALIBABA_CLOUD_CREDENTIALS_URI) return true;
+  if (env.ALIYUN_OCR_USE_DEFAULT_CREDENTIAL_CHAIN === 'true') return true;
+  if (env.ALIBABA_CLOUD_ROLE_ARN
+    && env.ALIBABA_CLOUD_OIDC_PROVIDER_ARN
+    && env.ALIBABA_CLOUD_OIDC_TOKEN_FILE) return true;
+
+  if (env.ALIBABA_CLOUD_CREDENTIALS_FILE && exists(env.ALIBABA_CLOUD_CREDENTIALS_FILE)) {
+    return true;
+  }
+
+  const home = options.homeDir || os.homedir();
+  if (exists(path.join(home, '.alibabacloud', 'credentials'))) return true;
+  if (env.ALIBABA_CLOUD_CLI_PROFILE_DISABLED !== 'true'
+    && exists(path.join(home, '.aliyun', 'config.json'))) return true;
+
+  return false;
+}
 
 function getCredential() {
   if (!credential) {
-    const accessKeyId = process.env.ALIBABA_CLOUD_ACCESS_KEY_ID || process.env.ALIYUN_ACCESS_KEY_ID
-    const accessKeySecret =
-      process.env.ALIBABA_CLOUD_ACCESS_KEY_SECRET || process.env.ALIYUN_ACCESS_KEY_SECRET
+    const { accessKeyId, accessKeySecret, securityToken, ecsRamRoleName } = config.aliyun;
     if (accessKeyId && accessKeySecret) {
-      credential = new Credential({
-        type: 'access_key',
+      credential = new Credential(securityToken ? {
+        type: 'sts',
         accessKeyId,
         accessKeySecret,
-      })
-    } else {
-      const roleName =
-        process.env.ALIBABA_CLOUD_ECS_METADATA_ROLE_NAME || process.env.ECS_RAM_ROLE_NAME || ''
-      // 必须显式 ecs_ram_role；裸 new Credential() 会先读 ~/.aliyun/config.json 导致 ECS 上 ENOENT
+        securityToken
+      } : {
+        type: 'access_key',
+        accessKeyId,
+        accessKeySecret
+      });
+    } else if (ecsRamRoleName || process.env.ALIBABA_CLOUD_ECS_METADATA || process.env.OSS_ENABLED === 'true') {
       credential = new Credential({
         type: 'ecs_ram_role',
-        ...(roleName ? { roleName } : {}),
-      })
+        ...(ecsRamRoleName || process.env.ALIBABA_CLOUD_ECS_METADATA
+          ? { roleName: ecsRamRoleName || process.env.ALIBABA_CLOUD_ECS_METADATA }
+          : {}),
+        connectTimeout: 1500,
+        timeout: 1500
+      });
+    } else {
+      // 已确认存在 Profile/OIDC/Credentials URI 等配置时，使用 SDK 默认链。
+      credential = new Credential();
     }
   }
-  return credential
+  return credential;
 }
 
 function ocrApiEndpoint() {
-  if (config.aliyun.ocrApiEndpoint) return config.aliyun.ocrApiEndpoint
-  // OCR API 2021-07-07 官方只公布杭州接入点；按 ALIYUN_REGION=cn-shanghai 拼出的
-  // ocr-api.cn-shanghai.aliyuncs.com 在阿里云权威 DNS 为 NXDOMAIN。
-  return 'ocr-api.cn-hangzhou.aliyuncs.com'
-}
-
-function ocrApiRegionId() {
-  return process.env.ALIYUN_OCR_API_REGION || 'cn-hangzhou'
+  return config.aliyun.ocrApiEndpoint || 'ocr-api.cn-hangzhou.aliyuncs.com';
 }
 
 function viapiOcrEndpoint() {
-  if (config.aliyun.viapiOcrEndpoint) return config.aliyun.viapiOcrEndpoint
-  const region = config.aliyun.region || 'cn-shanghai'
-  return `ocr.${region}.aliyuncs.com`
-}
-
-function faceEndpoint() {
-  const region = config.aliyun.region || 'cn-shanghai'
-  return `facebody.${region}.aliyuncs.com`
+  return config.aliyun.viapiOcrEndpoint || `ocr.${config.aliyun.region || 'cn-shanghai'}.aliyuncs.com`;
 }
 
 function getOcrClient() {
   if (!ocrClient) {
-    ocrClient = new OcrClient(
-      new Config({
-        credential: getCredential(),
-        endpoint: ocrApiEndpoint(),
-        regionId: ocrApiRegionId(),
-      })
-    )
-    console.info('[aliyun-clients] ocr-api', {
+    ocrClient = new OcrClient(new Config({
+      credential: getCredential(),
       endpoint: ocrApiEndpoint(),
-      regionId: ocrApiRegionId(),
-    })
+      regionId: config.aliyun.ocrApiRegion || 'cn-hangzhou'
+    }));
   }
-  return ocrClient
+  return ocrClient;
 }
 
 function getViapiOcrClient() {
   if (!viapiOcrClient) {
-    viapiOcrClient = new ViapiOcrClient(
-      new Config({
-        credential: getCredential(),
-        endpoint: viapiOcrEndpoint(),
-        regionId: config.aliyun.region,
-      })
-    )
+    viapiOcrClient = new ViapiOcrClient(new Config({
+      credential: getCredential(),
+      endpoint: viapiOcrEndpoint(),
+      regionId: config.aliyun.region || 'cn-shanghai'
+    }));
   }
-  return viapiOcrClient
-}
-
-function getFaceClient() {
-  if (!faceClient) {
-    faceClient = new FacebodyClient(
-      new Config({
-        credential: getCredential(),
-        endpoint: faceEndpoint(),
-        regionId: config.aliyun.region,
-      })
-    )
-  }
-  return faceClient
-}
-
-function readImageBody(filePath) {
-  return fs.readFileSync(filePath)
-}
-
-/** OCR SDK 要求 body 为 Readable；用 Buffer 包装避免 createReadStream 在部分环境报错 */
-function openImageReadable(filePath) {
-  return Readable.from(readImageBody(filePath))
-}
-
-function openImageStream(filePath) {
-  return openImageReadable(filePath)
+  return viapiOcrClient;
 }
 
 module.exports = {
-  getCredential,
   getOcrClient,
   getViapiOcrClient,
-  getFaceClient,
-  readImageBody,
-  openImageStream,
-  openImageReadable,
+  hasOcrCredentialConfiguration,
   ocrApiEndpoint,
-  ocrApiRegionId,
-  viapiOcrEndpoint,
-}
+  viapiOcrEndpoint
+};

@@ -1,6 +1,11 @@
-/**app.wxss**/
 @import "./styles/tokens.wxss";
-@import "./styles/repair-flow.wxss";
-@import "./styles/v4-flow.wxss";
-@import "./styles/record-card.wxss";
-@import "./styles/record-detail.wxss";
+@import "./styles/global.wxss";
+
+page {
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--font-body);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}

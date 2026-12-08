@@ -1,0 +1,67 @@
+.appointment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.appointment-head .card-title {
+  margin-bottom: 4px;
+}
+
+.appointment-head .tiny {
+  line-height: 1.5;
+}
+
+.appointment-form {
+  margin-top: 16px;
+}
+
+.form-row--2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.picker-value {
+  display: flex;
+  align-items: center;
+}
+
+.appointment-list {
+  margin-top: 16px;
+}
+
+.appointment-item {
+  margin-bottom: 12px;
+}
+
+.appointment-item__plate {
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.appointment-item__time {
+  margin: 10px 0 6px;
+  color: var(--color-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.appointment-item .tiny {
+  margin-top: 6px;
+}
+
+.appointment-item__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.appointment-item__link {
+  margin-top: 12px;
+  color: var(--color-primary);
+  font-size: 13px;
+}

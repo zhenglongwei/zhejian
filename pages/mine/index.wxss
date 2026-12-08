@@ -1,160 +1,243 @@
-@import '../../styles/own-craft.wxss';
-
-.mine__pad {
-  padding-top: var(--space-md);
+.mine-page {
+  padding-bottom: calc(54px + env(safe-area-inset-bottom) + 16px);
 }
 
-/* V3 深蓝 hero：自定义导航下渐变铺到屏幕顶，padding-top 由行内状态栏高度接管 */
-.mine__hero {
+.mine-profile {
   position: relative;
   overflow: hidden;
-  box-sizing: border-box;
-  margin: calc(-1 * var(--space-sm)) calc(-1 * var(--page-padding-x)) 0;
-  padding: 24rpx calc(var(--page-padding-x) + 8rpx) 132rpx;
-  background: var(--gradient-brand-hero);
+  padding: 17px 18px 18px;
+  border: none;
+  color: #F8F5EB;
+  background-color: var(--color-ink-green);
+  background-image: linear-gradient(120deg, rgba(255, 255, 255, .06), transparent 52%);
+  box-shadow: 0 7px 18px rgba(23, 63, 50, .14);
 }
 
-.mine__hero-ring {
+.mine-profile::after {
+  content: '';
   position: absolute;
-  top: -100rpx;
-  right: -140rpx;
-  width: 500rpx;
-  height: 500rpx;
-  border: 56rpx solid var(--color-on-primary-faint);
+  right: -52px;
+  top: -74px;
+  width: 180px;
+  height: 180px;
+  border: 1px solid rgba(248, 245, 235, .12);
   border-radius: 50%;
 }
 
-.mine__who {
+.mine-profile__kicker {
   position: relative;
-  display: block;
-  margin-top: 24rpx;
-  color: var(--color-on-primary-muted);
-  font-size: var(--font-h3);
-  line-height: 1.5;
+  z-index: 1;
+  font-size: 10px;
+  letter-spacing: .14em;
+  color: rgba(248, 245, 235, .58);
 }
 
-.mine__name {
+.mine-profile__main {
   position: relative;
-  display: block;
-  margin-top: 10rpx;
-  color: var(--color-text-inverse);
-  font-size: var(--own-font-hero-name);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.25;
-}
-
-.mine__odo {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: 18rpx;
-  margin-top: 40rpx;
-}
-
-.mine__odo-num {
-  color: var(--color-text-inverse);
-  font-family: 'DIN Alternate', 'Roboto Mono', 'Menlo', 'Consolas', monospace;
-  font-size: var(--own-font-hero-figure);
-  font-weight: var(--font-weight-semibold);
-  line-height: 1.1;
-  letter-spacing: -2rpx;
-  font-variant-numeric: tabular-nums;
-}
-
-.mine__odo-unit {
-  color: var(--color-on-primary-muted);
-  font-size: var(--font-body);
-  line-height: 1.4;
-}
-
-/* 白卡叠压 hero 底缘 */
-.mine__lift {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 28rpx;
-  margin-top: -94rpx;
-  padding-bottom: var(--space-md);
-}
-
-.mine__album-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 28rpx;
-}
-
-.mine__phone-hint {
+  z-index: 1;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  padding: 20rpx 28rpx;
-  border-radius: var(--own-radius);
-  background: var(--color-bg-card);
-  box-shadow: var(--own-shadow-card);
+  margin-top: 15px;
 }
 
-.mine__phone-hint__text {
-  flex: 1;
-  font-size: var(--font-caption);
-  color: var(--color-text-secondary);
-}
-
-.mine__phone-hint__action {
-  flex-shrink: 0;
-  font-size: var(--font-caption);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-primary);
-}
-
-.mine__links {
-  padding: 0 42rpx;
-  border-radius: 36rpx;
-  background: var(--color-bg-card);
-  box-shadow: var(--shadow-card);
-}
-
-.mine__link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 30rpx 0;
-  border-bottom: 1rpx solid var(--color-border);
-  color: var(--color-text-primary);
-  font-size: var(--own-font-row);
-  line-height: 1.4;
-}
-
-.mine__link:last-child {
-  border-bottom: none;
-}
-
-.mine__link-icon {
-  width: 32rpx;
-  height: 32rpx;
-  flex-shrink: 0;
-}
-
-.mine__empty-card {
-  padding: var(--space-md);
-  border-radius: 36rpx;
-  background: var(--color-bg-card);
-  box-shadow: var(--own-shadow-card);
-}
-
-.mine__empty-alt {
-  min-height: 44rpx;
+.mine-avatar {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  margin-right: 13px;
+  border: 1px solid rgba(248, 245, 235, .35);
+  border-radius: 50%;
+  background: rgba(248, 245, 235, .1);
+  color: #F8F5EB;
+  font-family: var(--font-serif);
+  font-size: 25px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.mine__h5-outlet {
-  padding: var(--space-sm) var(--space-md);
-  text-align: center;
-  box-sizing: border-box;
+.mine-info {
+  flex: 1;
+  min-width: 0;
 }
 
-.mine__h5-outlet:active {
-  opacity: 0.72;
+.mine-name {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: var(--weight-semibold);
+  letter-spacing: .03em;
+  color: #F8F5EB;
+}
+
+.mine-profile__store {
+  margin-top: 3px;
+  font-size: var(--font-caption);
+  color: rgba(248, 245, 235, .65);
+}
+
+.mine-profile__role {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  padding: 3px 8px;
+  border: 1px solid rgba(248, 245, 235, .24);
+  border-radius: 3px;
+  font-size: var(--font-micro);
+  color: rgba(248, 245, 235, .82);
+}
+
+.mine-env .card-title {
+  margin-bottom: 7px;
+}
+
+.mine-env .muted {
+  display: block;
+  line-height: 1.6;
+}
+
+.mine-env__badge {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: #EEF2EC;
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+}
+
+.mine-env--staging .mine-env__badge {
+  background: #FFF3D9;
+  color: #8A5A12;
+}
+
+.mine-env--production .mine-env__badge {
+  background: #FCEAE6;
+  color: #A13B2D;
+}
+
+.mine-env__notice {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid #ECE6DA;
+  color: #A13B2D;
+  font-size: var(--font-caption);
+  line-height: 1.6;
+}
+
+.mine-demo {
+  background: #F6F2E9;
+  box-shadow: none;
+}
+
+.mine-input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid #E4DED2;
+  border-radius: 5px;
+  background: #FFFEFB;
+  font-size: var(--font-body);
+}
+
+.mine-login .btn {
+  margin-top: 16px;
+}
+
+.mine-login-error {
+  margin-top: 10px;
+  color: #A13B2D;
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
+
+.mine-session .muted {
+  display: block;
+  margin-top: 7px;
+  line-height: 1.6;
+}
+
+.mine-demo > .muted {
+  display: block;
+  margin-top: 7px;
+  line-height: 1.6;
+}
+
+.role-row {
+  display: flex;
+  margin-top: 14px;
+  padding: 3px;
+  border: 1px solid #E4DED2;
+  border-radius: 6px;
+  background: rgba(255, 254, 251, .72);
+}
+
+.role {
+  flex: 1;
+  margin: 0 3px 0 0;
+  padding: 8px 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+  font-size: var(--font-body-sm);
+  color: var(--color-text-secondary);
+}
+
+.role:last-child {
+  margin-right: 0;
+}
+
+.role--active {
+  border: none;
+  background: var(--color-primary);
+  color: #FFFEFB;
+  font-weight: var(--weight-semibold);
+  box-shadow: 0 2px 6px rgba(23, 63, 50, .12);
+}
+
+.mine-store__head {
+  margin-bottom: 4px;
+}
+
+.mine-store__edit {
+  padding: 6px 12px;
+  border: 1px solid rgba(31, 78, 61, .24);
+  border-radius: 999rpx;
+  color: var(--color-ink-green);
+  font-size: var(--font-caption);
+}
+
+.mine-store__form .field {
+  margin-top: 16rpx;
+}
+
+.mine-store__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16rpx;
+  margin-top: 24rpx;
+}
+
+.mine-store__actions .btn {
+  min-width: 168rpx;
+  margin: 0;
+}
+
+.mine-store .list-item {
+  padding: 13px 0;
+}
+
+.mine-store .list-item-name {
+  font-family: var(--font-serif);
+}
+
+.mine-about {
+  padding-top: 15px;
+  padding-bottom: 15px;
+  font-size: var(--font-body);
+}
+
+.mine-about__arrow {
+  margin-left: 10px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--color-text-tertiary);
 }

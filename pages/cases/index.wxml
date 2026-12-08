@@ -1,0 +1,65 @@
+<nav-bar title="案例"></nav-bar>
+
+<view class="page cases-page">
+  <view class="page-head cases-head">
+    <view class="page-head__eyebrow">FIELD NOTES / 维修经验</view>
+    <view class="page-head__row">
+      <view class="page-head__title">案例档案</view>
+      <view class="page-head__aside">
+        <view class="page-head__number">{{cases.length}}</view>
+        <view class="tiny">当前列表</view>
+      </view>
+    </view>
+    <view class="page-head__desc">把一次维修整理成后来人看得懂、查得着的经验。</view>
+  </view>
+
+  <scroll-view scroll-x class="tabs" enhanced show-scrollbar="{{false}}">
+    <view class="tabs__inner">
+      <view
+        wx:for="{{tabs}}"
+        wx:key="key"
+        class="tab {{active === item.key ? 'tab--active' : ''}}"
+        bindtap="onTab"
+        data-key="{{item.key}}"
+      >{{item.label}}</view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{!certificationApproved}}" class="card case-cert-gate">
+    <view class="card-title">案例暂不能公开</view>
+    <view class="muted">门店资质认证{{certificationStatus === 'rejected' ? '未通过' : '尚未完成'}}。内部施工与私密案例不受影响。</view>
+    <view wx:if="{{perm.employeeManage}}" class="btn btn--secondary btn--sm" bindtap="goCertification">去完成认证</view>
+  </view>
+
+  <empty-state wx:if="{{!loading && cases.length === 0}}" text="这里还没有案例" />
+
+  <view
+    wx:for="{{cases}}"
+    wx:key="id"
+    class="card case-card"
+    bindtap="goCase"
+    data-id="{{item.id}}"
+  >
+    <view class="case-cover">
+      <view class="case-cover__top">
+        <text>ZHEJIAN / CASE FILE</text>
+        <text>NO. {{index + 1}}</text>
+      </view>
+      <view class="case-cover__body">
+        <text class="case-cover__vehicle">{{item.vehicle}}</text>
+        <text class="case-cover__hint">故障部位 · 检测证据 · 处理方法</text>
+      </view>
+    </view>
+    <view class="case-title">{{item.title}}</view>
+    <view class="case-meta">
+      <text class="pill {{item.statusClass}}">{{item.statusText}}</text>
+      <text class="tiny">质量分 {{item.scoreText}}</text>
+    </view>
+    <view class="between case-bottom">
+      <text class="muted">{{item.priceText}}</text>
+      <view wx:if="{{item.status === 'draft' && perm.casePublish && certificationApproved}}" class="btn btn--sm" catchtap="publish" data-id="{{item.id}}">公开</view>
+      <text wx:elif="{{item.status === 'draft' && !certificationApproved}}" class="tiny">认证后可公开</text>
+      <text wx:else class="tiny">{{item.publishedText}}</text>
+    </view>
+  </view>
+</view>

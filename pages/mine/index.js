@@ -1,448 +1,223 @@
-const { fetchMineSummary } = require('../../services/user')
-const { fetchUserServiceAlbums, fetchUserAuthorizations } = require('../../services/service-album')
-const { isLoggedIn, checkAuth, syncAppSession } = require('../../utils/auth')
-const { buildMineMenuSections, buildMineHubDock, buildOwnerHubLinks } = require('../../constants/mine-menu')
-const { enrichServiceAlbumListItem } = require('../../utils/service-album-display')
-const { compareOwnerAlbums } = require('../../utils/owner-album-rank')
-const { openPlatformSupportContact } = require('../../utils/support-contact')
-const { buildMineEarningsPreview } = require('../../constants/mine-earnings')
-const {
-  MINE_ALBUM_EMPTY_TITLE,
-  MINE_ALBUM_EMPTY_DESC,
-  MINE_ALBUM_EMPTY_H5_LINK,
-  MINE_SHARE_INCENTIVE_TITLE,
-  MINE_SHARE_INCENTIVE_ENABLED,
-  MINE_H5_OUTLET_TEXT,
-  summarizeAuthorizationTodos,
-  buildMineTodoSummary,
-} = require('../../constants/mine-hub')
-const { TOOL_GUEST_LOGIN_TITLE } = require('../../constants/tool-login-copy')
-const { shouldShowH5PublicCaseLink } = require('../../utils/tool-entry-context')
-const { openH5Url, buildCaseListH5Url, buildStoreListH5Url } = require('../../constants/h5-links')
-
-function quietHubAlbumTags(item = {}) {
-  return {
-    ...item,
-    visibilityLabel: '',
-    visibilityVariant: 'default',
-  }
-}
-
-function enrichRecentAlbums(albums = []) {
-  return (albums || []).map((item) =>
-    quietHubAlbumTags(enrichServiceAlbumListItem(item, { audience: 'user', listTab: 'all' })),
-  )
-}
-
-function buildHeroOdo(albums = []) {
-  const count = (albums || []).length
-  if (!count) return null
-  let mileage = 0
-  for (const album of albums) {
-    const raw = Number(album && album.vehicle && album.vehicle.mileage)
-    if (Number.isFinite(raw) && raw > mileage) mileage = raw
-  }
-  if (mileage > 0) {
-    const grouped = String(mileage).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-    return { num: grouped, unit: `km 总里程 · ${count} 次服务` }
-  }
-  return { num: String(count), unit: '次服务留档' }
-}
-
-const {
-  albumAuthShareData,
-  createAlbumAuthShareHandlers,
-} = require('../../utils/album-auth-share-handlers')
-
-const authShareHandlers = createAlbumAuthShareHandlers({
-  onAuthChanged() {
-    return this.loadPage({ silent: true })
-  },
-  syncWithdrawingState(withdrawingId) {
-    const cards = enrichRecentAlbums(
-      (this.data.albumHeroCards || []).map((item) => ({
-        ...item,
-        withdrawing: withdrawingId === item.albumId,
-      }))
-    )
-    this.setData({ albumHeroCards: cards })
-  },
-})
+const { syncTabBar } = require('../../utils/tabbar');
+const auth = require('../../services/auth');
+const api = require('../../services/api');
+const { refreshPermissions } = require('../../constants/permissions');
 
 Page({
   data: {
-    status: 'loading',
-    errorMessage: '',
-    statusBarHeight: 20,
-    isLoggedIn: false,
-    user: null,
-    welcomeWho: '',
-    heroOdo: null,
-    albumHeroCards: [],
-    pendingAuthBadge: '',
-    hubDock: buildMineHubDock(),
-    hubLinks: buildOwnerHubLinks(),
-    needPhoneHint: false,
-    todoSummary: null,
-    shareIncentivePreview: buildMineEarningsPreview({ loggedIn: false }),
-    showShareIncentive: false,
-    showGuestH5Link: false,
-    loginSheetVisible: false,
-    loginSheetMode: 'auto',
-    loginSheetBindContext: 'album',
-    menuSections: buildMineMenuSections({}),
-    albumEmptyTitle: MINE_ALBUM_EMPTY_TITLE,
-    albumEmptyDesc: MINE_ALBUM_EMPTY_DESC,
-    albumEmptyH5Link: MINE_ALBUM_EMPTY_H5_LINK,
-    shareIncentiveTitle: MINE_SHARE_INCENTIVE_TITLE,
-    h5OutletText: MINE_H5_OUTLET_TEXT,
-    ...albumAuthShareData(),
-  },
-
-  ...authShareHandlers,
-
-  onLoad() {
-    syncAppSession()
-    const sys = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
-    this.setData({ statusBarHeight: sys.statusBarHeight || 20 })
+    user: {},
+    store: {},
+    roles: [
+      { key: 'owner', label: '老板' },
+      { key: 'advisor', label: '服务顾问' },
+      { key: 'technician', label: '师傅' }
+    ],
+    roleLabel: '',
+    isMock: true,
+    authState: 'mock',
+    envName: 'local',
+    envLabel: '本地数据库',
+    envNotice: '',
+    dataScope: '',
+    environmentBlocked: false,
+    loginError: '',
+    employeeId: 'u_001',
+    bindCode: '',
+    binding: false,
+    canManageEmployees: false,
+    canManageStore: false,
+    certificationStatus: 'none',
+    storeCount: 0,
+    currentRoles: [],
+    editingStore: false,
+    savingStore: false,
+    storeForm: { name: '', address: '', contactName: '', phone: '' }
   },
 
   onShow() {
-    const { hideLaunchHomeButton } = require('../../utils/app-role')
-    hideLaunchHomeButton()
-    this.loadPage({ silent: this.data.isLoggedIn && this.data.status === 'normal' })
+    syncTabBar(3);
+    this.refreshView();
   },
 
-  onPullDownRefresh() {
-    this.loadPage().finally(() => wx.stopPullDownRefresh())
-  },
-
-  buildBadges(summary, albumUnread) {
-    const source = summary || {}
-    const format = (n) => {
-      const count = Number(n) || 0
-      if (count <= 0) return ''
-      return count > 99 ? '99+' : String(count)
-    }
-    const pendingAuth = Number(source.albumPendingAuth) || 0
-    const pendingOwnerReview = Number(source.albumPendingOwnerReview) || 0
-    return {
-      unreadNotification: format(source.unreadNotificationCount),
-      albumUnread: Boolean(albumUnread),
-      albumPendingAuth: format(pendingAuth),
-      albumPendingOwnerReview: format(pendingOwnerReview),
-    }
-  },
-
-  syncHubView(badges, albums = [], loggedIn = false, summary = null, authList = [], heroOdo = null) {
-    const authSummary = summarizeAuthorizationTodos(authList, {
-      albumPendingAuth: summary && summary.albumPendingAuth,
-      albumPendingOwnerReview: summary && summary.albumPendingOwnerReview,
-    })
-    const todoSummary = buildMineTodoSummary(badges, authSummary)
-    const hasAlbumBindings = Boolean(
-      (summary && summary.hasAlbumBindings) || (albums && albums.length)
-    )
-    const showGuestH5Link =
-      !loggedIn && shouldShowH5PublicCaseLink({ hasAlbumBindings: false })
+  refreshView() {
+    const app = getApp();
+    const state = app.globalData.authState || 'mock';
+    const perm = refreshPermissions(this);
     this.setData({
-      menuSections: buildMineMenuSections(badges),
-      albumHeroCards: (albums || []).slice(0, 2),
-      hubLinks: buildOwnerHubLinks(),
-      pendingAuthBadge: '',
-      todoSummary,
-      heroOdo: loggedIn ? heroOdo : null,
-      shareIncentivePreview: buildMineEarningsPreview({ loggedIn }),
-      showShareIncentive:
-        MINE_SHARE_INCENTIVE_ENABLED && loggedIn && hasAlbumBindings,
-      showGuestH5Link,
-    })
+      user: app.globalData.user || {},
+      store: app.globalData.store || {},
+      roleLabel: perm.roleLabel,
+      currentRoles: perm.roles,
+      canManageEmployees: perm.employeeManage,
+      canManageStore: perm.employeeManage,
+      certificationStatus: (app.globalData.store && app.globalData.store.certificationStatus) || 'none',
+      storeCount: (app.globalData.stores || []).length || 1,
+      isMock: app.globalData.authMode === 'mock',
+      authState: state,
+      envName: app.globalData.envName,
+      envLabel: app.globalData.envLabel,
+      envNotice: app.globalData.envNotice || '',
+      dataScope: app.globalData.dataScope || '',
+      environmentBlocked: !!app.globalData.environmentBlocked,
+      loginError: app.globalData.authError || ''
+    });
+    if (!this.data.editingStore) this.fillStoreForm(app.globalData.store || {});
   },
 
-  async loadAuthList() {
-    try {
-      const auth = checkAuth({ needPhone: true })
-      if (!auth.ok) return []
-      return (await fetchUserAuthorizations()) || []
-    } catch (e) {
-      return []
-    }
-  },
-
-  async loadHubAlbums() {
-    try {
-      const merged = await fetchUserServiceAlbums({ tab: 'all' })
-      const sorted = (merged || []).slice()
-      return {
-        recent: sorted,
-        albumUnread: false,
-      }
-    } catch (e) {
-      return { recent: [], albumUnread: false }
-    }
-  },
-
-  async loadPage(options = {}) {
-    const loggedIn = isLoggedIn()
-    if (!loggedIn) {
-      this.syncHubView({}, [], false, null)
-      this.setData({
-        status: 'normal',
-        isLoggedIn: false,
-        user: null,
-        errorMessage: '',
-        needPhoneHint: false,
-        welcomeWho: TOOL_GUEST_LOGIN_TITLE,
-      })
-      return
-    }
-
-    const silent = Boolean(options.silent)
-    if (!silent) {
-      this.setData({ status: 'loading', errorMessage: '' })
-    }
-    try {
-      const summary = await fetchMineSummary()
-      if (!summary) {
-        this.syncHubView({}, [], false, null)
-        this.setData({
-          status: 'normal',
-          isLoggedIn: false,
-          user: null,
-          errorMessage: '',
-          welcomeWho: TOOL_GUEST_LOGIN_TITLE,
-        })
-        return
-      }
-
-      const auth = checkAuth({ needPhone: false })
-      let recentRaw = []
-      let albumUnread = false
-      let authList = []
-      if (auth.ok) {
-        const hub = await this.loadHubAlbums()
-        recentRaw = hub.recent
-        albumUnread = hub.albumUnread
-        authList = await this.loadAuthList()
-      } else if (Array.isArray(summary.recentAlbums)) {
-        recentRaw = summary.recentAlbums
-      }
-
-      const recentAlbums = enrichRecentAlbums(recentRaw).slice().sort(compareOwnerAlbums)
-      if (!albumUnread) {
-        albumUnread = recentAlbums.some((item) => item.hasUnreadUpdate)
-      }
-
-      const badges = this.buildBadges(summary, albumUnread)
-      this.syncHubView(badges, recentAlbums, true, summary, authList, buildHeroOdo(recentAlbums))
-      const whoName = String(
-        (summary.user && (summary.user.nickname || summary.user.phoneDisplay)) || '你好',
-      )
-      this.setData({
-        status: 'normal',
-        isLoggedIn: true,
-        user: summary.user,
-        welcomeWho: `${whoName}，欢迎回来`,
-        needPhoneHint: !auth.ok || !checkAuth({ needPhone: true }).ok,
-      })
-    } catch (e) {
-      this.setData({
-        status: 'error',
-        errorMessage: (e && e.message) || '数据加载失败，请下拉刷新或稍后重试。',
-      })
-    }
-  },
-
-  onRetry() {
-    this.loadPage()
-  },
-
-  openLoginSheet(mode = 'auto', bindContext = 'album') {
+  fillStoreForm(store) {
     this.setData({
-      loginSheetVisible: true,
-      loginSheetMode: mode,
-      loginSheetBindContext: bindContext,
-    })
-  },
-
-  closeLoginSheet() {
-    this.setData({ loginSheetVisible: false })
-  },
-
-  onBindPhoneHintTap() {
-    this.openLoginSheet('bindPhone')
-  },
-
-  onLoginSheetSuccess() {
-    this.closeLoginSheet()
-    this.loadPage()
-  },
-
-  onLoginTap() {
-    this.openLoginSheet('login')
-  },
-
-  onHelloTap() {
-    if (this.data.isLoggedIn) {
-      this.onProfileTap()
-      return
-    }
-    this.onLoginTap()
-  },
-
-  onProfileTap() {
-    if (!this.guardProtectedEntry(false)) return
-    wx.navigateTo({ url: '/pages/mine/profile/index' })
-  },
-
-  guardProtectedEntry(needPhone = false) {
-    const auth = checkAuth({ needPhone })
-    if (!auth.ok) {
-      this.openLoginSheet(auth.reason === 'bindPhone' ? 'bindPhone' : 'login')
-      return false
-    }
-    return true
-  },
-
-  findMenuItem(key) {
-    for (const section of this.data.menuSections) {
-      const item = section.items.find((entry) => entry.key === key)
-      if (item) return { section: section.key, item }
-    }
-    return null
-  },
-
-  onShareIncentiveTap() {
-    if (!this.guardProtectedEntry(false)) return
-    wx.navigateTo({ url: '/pages/mine/earnings/index' })
-  },
-
-  onH5OutletTap() {
-    openH5Url(buildStoreListH5Url())
-  },
-
-  onEmptyH5Tap() {
-    openH5Url(buildCaseListH5Url())
-  },
-
-  onConsultListTap() {
-    this.openMenuEntry('consult', true)
-  },
-
-  onAlbumListTap() {
-    this.openAlbumListTab('all')
-  },
-
-  onAlbumActiveTap() {
-    this.openAlbumListTab('active')
-  },
-
-  onAlbumDoneTap() {
-    this.openAlbumListTab('done')
-  },
-
-  openAlbumListTab(tab) {
-    if (!this.guardProtectedEntry(true)) return
-    wx.navigateTo({ url: `/pages/album/list/index?tab=${tab}` })
-  },
-
-  onAuthorizeTap() {
-    this.openAlbumListTab('done')
-  },
-
-  onAlbumCardTap(e) {
-    const id = (e.detail && e.detail.id) || ''
-    if (!id || !this.guardProtectedEntry(true)) return
-    wx.navigateTo({ url: `/pages/album/detail/index?albumId=${id}` })
-  },
-
-  onAlbumOwnerShare(e) {
-    const id = (e.detail && e.detail.id) || ''
-    if (!id || !this.guardProtectedEntry(true)) return
-    wx.navigateTo({ url: `/pages/album/owner-share/index?albumId=${id}` })
-  },
-
-  onAlbumOwnerReview(e) {
-    const id = (e.detail && e.detail.id) || ''
-    if (!id || !this.guardProtectedEntry(true)) return
-    const title = (e.detail && e.detail.title) || ''
-    let url = `/pages/album/engage/index?albumId=${encodeURIComponent(id)}`
-    if (title) {
-      url += `&albumTitle=${encodeURIComponent(title)}`
-    }
-    wx.navigateTo({ url })
-  },
-
-  onShareAppMessage() {
-    return this.buildShareAppMessagePayload()
-  },
-
-  onTodoItemTap(e) {
-    const { action } = e.currentTarget.dataset
-    if (action === 'albumPendingOwnerReview') {
-      const pending = (this.data.albumHeroCards || []).find(
-        (item) => item && item.pendingOwnerReview && item.albumId
-      )
-      if (pending) {
-        this.onAlbumOwnerReview({
-          detail: { id: pending.albumId, title: pending.serviceName || '' },
-        })
-        return
+      storeForm: {
+        name: store.name || '',
+        address: store.address || '',
+        contactName: store.contactName || '',
+        phone: store.phone || ''
       }
-      this.openAlbumListTab('all')
-      return
+    });
+  },
+
+  startEditStore() {
+    if (!this.data.canManageStore || this.data.isMock) return;
+    this.fillStoreForm(this.data.store);
+    this.setData({ editingStore: true });
+  },
+
+  cancelEditStore() {
+    this.setData({ editingStore: false });
+    this.fillStoreForm(this.data.store);
+  },
+
+  onStoreInput(event) {
+    const field = event.currentTarget.dataset.field;
+    this.setData({ [`storeForm.${field}`]: event.detail.value });
+  },
+
+  async saveStore() {
+    if (!this.data.canManageStore || this.data.savingStore) return;
+    const form = this.data.storeForm;
+    if (!String(form.name || '').trim() || !String(form.address || '').trim()
+      || !String(form.contactName || '').trim()) {
+      wx.showToast({ title: '请填写门店名称、地址和联系人', icon: 'none' });
+      return;
     }
-    if (action === 'authorize' || action === 'albumDone' || action === 'albumPublishable') {
-      this.openAlbumListTab('done')
-      return
-    }
-    if (action === 'albumActive' || action === 'albumPublished') {
-      this.openAlbumListTab('active')
+    const scope = {
+      storeId: getApp().globalData.store.id,
+      employeeId: getApp().globalData.user.id
+    };
+    this.setData({ savingStore: true });
+    try {
+      const result = await api.updateStore({
+        name: form.name.trim(),
+        address: form.address.trim(),
+        contactName: form.contactName.trim(),
+        phone: String(form.phone || '').trim()
+      });
+      const app = getApp();
+      if (app.globalData.store.id !== scope.storeId || app.globalData.user.id !== scope.employeeId) return;
+      const updated = Object.assign({}, app.globalData.store, result.store);
+      app.setStore(updated);
+      app.globalData.stores = (app.globalData.stores || []).map((item) => item.store.id === updated.id
+        ? Object.assign({}, item, { store: Object.assign({}, item.store, result.store) })
+        : item);
+      this.setData({ store: updated, editingStore: false });
+      this.fillStoreForm(updated);
+      wx.showToast({ title: '门店资料已保存', icon: 'success' });
+    } catch (error) {
+      wx.showModal({ title: '保存失败', content: error.message || '请稍后重试', showCancel: false });
+    } finally {
+      this.setData({ savingStore: false });
     }
   },
 
-  openMenuEntry(key, needPhoneFallback = false) {
-    const found = this.findMenuItem(key)
-    if (!found) return
-    const { section, item } = found
-    if (section === 'public') {
-      if (key === 'merchant') {
-        this.switchToMerchant()
+  onEmployeeInput(event) {
+    this.setData({ employeeId: event.detail.value.trim() });
+  },
+
+  onBindCodeInput(event) {
+    this.setData({ bindCode: event.detail.value.trim() });
+  },
+
+  async retryLogin() {
+    this.setData({ loginError: '' });
+    try {
+      const result = await auth.loginWithWechat({ force: true });
+      if (result && result.bound) {
+        wx.showToast({ title: '登录成功', icon: 'success' });
       }
-      return
+    } catch (error) {
+      getApp().globalData.authError = error.message;
+      this.setData({ loginError: error.message });
     }
-    const needPhone = item.needPhone !== undefined ? item.needPhone : needPhoneFallback
-    if (!this.guardProtectedEntry(needPhone)) return
-    if (item.url) {
-      wx.navigateTo({ url: item.url })
+    this.refreshView();
+  },
+
+  async bindWechat() {
+    if (this.data.binding) return;
+    if (!this.data.employeeId || !this.data.bindCode) {
+      wx.showToast({ title: '请填写员工编号和绑定码', icon: 'none' });
+      return;
+    }
+    this.setData({ binding: true });
+    try {
+      await auth.bindWechat(this.data.employeeId, this.data.bindCode);
+      this.setData({ bindCode: '' });
+      wx.showToast({ title: '绑定成功', icon: 'success' });
+      setTimeout(() => wx.switchTab({ url: '/pages/workbench/index' }), 500);
+    } catch (error) {
+      wx.showModal({
+        title: '绑定未完成',
+        content: error.message || '请检查员工编号和绑定码',
+        showCancel: false
+      });
+      if (error.statusCode === 401 && /凭证|过期/.test(error.message || '')) {
+        await auth.loginWithWechat({ force: true }).catch(() => {});
+      }
+    } finally {
+      this.setData({ binding: false });
+      this.refreshView();
     }
   },
 
-  onHubLinkTap(e) {
-    const key = e.currentTarget.dataset.key
-    const item = (this.data.hubLinks || []).find((row) => row.key === key)
-    if (!item) return
-    if (item.needPhone && !this.guardProtectedEntry(true)) return
-    if (item.url) wx.navigateTo({ url: item.url })
-  },
-
-  onDockTap(e) {
-    const { key } = e.currentTarget.dataset
-    if (key === 'settings') {
-      wx.navigateTo({ url: '/pages/mine/settings/index' })
-      return
-    }
-    if (key === 'support') {
-      openPlatformSupportContact()
-      return
-    }
-    if (key === 'merchant') {
-      this.switchToMerchant()
+  switchRole(event) {
+    if (!this.data.isMock) return;
+    const key = event.currentTarget.dataset.key;
+    try {
+      const user = getApp().switchMockRole(key);
+      this.refreshView();
+      wx.showToast({ title: '已切换为' + user.roleLabel + '（仅本地）', icon: 'none' });
+    } catch (error) {
+      wx.showToast({ title: error.message || '切换失败', icon: 'none' });
     }
   },
 
-  switchToMerchant() {
-    const { persistRole, reLaunchRoleHome, ROLE_MERCHANT } = require('../../utils/app-role')
-    persistRole(ROLE_MERCHANT).then(() => reLaunchRoleHome(ROLE_MERCHANT))
+  goOnboarding() {
+    wx.navigateTo({ url: '/pages/onboarding/index?mode=register' });
   },
-})
+
+  goStores() {
+    wx.navigateTo({ url: '/pages/stores/index' });
+  },
+
+  goCertification() {
+    if (!this.data.canManageStore) {
+      wx.showToast({ title: '仅老板可维护资质认证', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: '/pages/certification/index' });
+  },
+
+  goEmployees() {
+    if (!this.data.canManageEmployees) {
+      wx.showToast({ title: '仅老板可管理员工', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: '/pages/employees/index' });
+  },
+
+  goAbout() {
+    wx.showModal({
+      title: '关于辙见',
+      content: `${this.data.envLabel}：${this.data.dataScope}`,
+      showCancel: false
+    });
+  }
+});

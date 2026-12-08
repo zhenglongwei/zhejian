@@ -1,0 +1,93 @@
+<nav-bar title="{{store.name}}">
+  <view slot="right" class="bell">
+    <view class="bell__icon"></view>
+    <text class="bell__count">3</text>
+  </view>
+</nav-bar>
+
+<view class="workbench">
+  <view class="sec sec--hero">
+    <view class="wb-hero">
+      <view class="wb-hero__top">
+        <text class="wb-hero__eyebrow">今日工单 / TODAY</text>
+        <text class="wb-hero__date">{{dateText}}</text>
+      </view>
+      <view class="wb-hero__main">
+        <text class="wb-hero__number">{{heroCount}}</text>
+        <view class="wb-hero__statement">
+          <view class="wb-hero__unit">台车</view>
+          <view class="wb-hero__line">等继续服务</view>
+        </view>
+      </view>
+      <view class="wb-hero__meta">
+        <view class="wb-hero__pulse"></view>
+        <text>{{heroMeta}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="sec sec--focus" wx:if="{{focus}}">
+    <view class="card wb-focus">
+      <view class="wb-focus__kicker">
+        <text>优先处理</text>
+        <text class="wb-focus__kicker-no">01</text>
+      </view>
+      <view class="wb-focus__top">
+        <view class="wb-focus__main">
+          <view class="h2"><text class="wb-focus__plate">{{focus.plate}}</text><text class="wb-focus__brand">{{focus.brand}}</text></view>
+          <view class="t2 wb-focus__sub">{{focus.model}} · {{focus.mileage}}</view>
+        </view>
+        <text class="pill {{focus.statusClass}}">{{focus.statusText}}</text>
+      </view>
+
+      <view class="tip tip--warn wb-focus__tip">
+        <view class="clock"></view>
+        <text>{{focus.tipText}}</text>
+      </view>
+
+      <view class="btns">
+        <view class="btn btn--sm" bindtap="goFocus" data-id="{{focus.id}}">{{focus.primaryText}}</view>
+        <view class="btn btn--ghost btn--sm" bindtap="goOrder" data-id="{{focus.id}}">看详情</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="sec" wx:if="{{appointments.length}}">
+    <view class="sec-h">
+      <view class="sec-h__title">待到店预约</view>
+      <text class="sec-h__link" bindtap="goAppointments">全部预约 ›</text>
+    </view>
+    <view class="card wb-appointments">
+      <view wx:for="{{appointments}}" wx:key="id" class="wb-appointment">
+        <text class="wb-appointment__time">{{item.timeText}}</text>
+        <text class="wb-appointment__plate">{{item.plate}}</text>
+        <text class="tiny">{{item.request || item.ownerName || '预约到店'}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="sec sec--todo">
+    <view class="sec-h">
+      <view class="sec-h__title">今日待办</view>
+      <text class="sec-h__count">{{todo.length}} 项</text>
+    </view>
+    <view class="card wb-list">
+      <empty-state wx:if="{{!loading && todo.length === 0}}" text="今天没有待办，接一台车吧" />
+      <view wx:for="{{todo}}" wx:key="id" class="item" bindtap="goOrder" data-id="{{item.id}}">
+        <view class="item__main">
+          <view class="item__name"><text class="item__plate">{{item.plate}}</text><text class="item__car">{{item.name}}</text></view>
+          <view class="item__desc">{{item.desc}}</view>
+        </view>
+        <text class="pill {{item.statusClass}}">{{item.statusText}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="sec sec--last">
+    <view class="wb-actions">
+      <view wx:if="{{perm.orderCreate}}" class="btn btn--block wb-intake" bindtap="goNewOrder"><text class="wb-intake__plus">+</text> 直接到店</view>
+      <view wx:if="{{perm.appointmentWrite}}" class="btn btn--secondary wb-appointment-btn" bindtap="goAppointments">预约</view>
+    </view>
+    <view class="emptynote wb-done"><text class="wb-done__check">✓</text> 今日已完成 {{doneCount}} 台</view>
+  </view>
+</view>

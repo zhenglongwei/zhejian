@@ -1,0 +1,65 @@
+<nav-bar title="请车主确认" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page confirm-page" wx:if="{{order}}">
+  <view class="document-head confirm-head">
+    <view class="document-head__kicker">CUSTOMER CONFIRMATION / {{modeLabel}}</view>
+    <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
+    <view class="document-head__desc">{{quoteKind === 'supplement' ? '这是施工过程中发现的新增项目，不包含在原报价内。车主同意后才会计入施工和结算。' : '请车主逐项确认项目、金额及费用约定。确认后主报价锁定，新增项目需另行发起增项确认。'}}</view>
+    <view class="confirm-total">
+      <text class="confirm-total__label">{{quoteKind === 'supplement' ? '增项合计' : '报价合计'}}</text>
+      <text class="confirm-total__amount">{{totalText}}</text>
+    </view>
+  </view>
+
+  <view class="card confirm-lines">
+    <view class="card-title">报价明细</view>
+    <view wx:for="{{lines}}" wx:key="id" class="confirm-line-wrap">
+      <view class="between confirm-line">
+        <text>{{item.displayName}} × {{item.qty}}</text>
+        <text>{{item.amountText}}</text>
+      </view>
+      <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="confirm-fee-terms">
+        <text class="confirm-fee-terms__label">诊断/拆检费事前约定</text>
+        <text>{{item.feeTerms}}</text>
+      </view>
+      <view wx:if="{{item.kind !== 'inspection' && item.supplyType === 'parts'}}" class="confirm-part-info">
+        <text>配件来源：{{item.partSourceText}}</text>
+        <text>品牌：{{item.partBrand}}</text>
+        <text>型号 / 规格：{{item.partModel}}</text>
+        <text wx:if="{{item.warranty}}">质保：{{item.warranty}}</text>
+      </view>
+      <view wx:if="{{item.evidence && item.evidence.note}}" class="confirm-line-note">{{item.evidence.note}}</view>
+    </view>
+    <view class="divider"></view>
+    <view class="between confirm-lines__total">
+      <text class="label">报价合计</text>
+      <text class="amount">{{totalText}}</text>
+    </view>
+    <view wx:if="{{hasInspectionFee}}" class="confirm-settlement-note">本项是深度诊断/拆检费，不是普通预检费。车主不修时，可仅按已确认授权结算该费用；维修时的抵扣或免收按上述约定处理。</view>
+  </view>
+
+  <view class="card confirm-note">
+    <view class="card-title">确认即事实</view>
+    <view class="muted">主报价确认后不可直接覆盖；施工中新增项目必须单独发起增项。诊断/拆检费的抵扣、减免或收取按上述约定由门店结算，确认记录包含时间、操作人和渠道。</view>
+  </view>
+
+  <view class="confirm-stamp" wx:if="{{confirmed}}">
+    <stamp text="车主已确认" />
+    <view class="tiny">确认时间：{{confirmedText}}</view>
+  </view>
+
+  <view wx:if="{{rejected}}" class="card">
+    <view class="card-title">本次未接受报价</view>
+    <view class="muted">该报价不会计入结算。{{quoteKind === 'supplement' ? '可记录为遗留/观察项，继续原维修流程。' : '如已发生经确认的深度诊断/拆检费，可单独结算；否则可结束工单。'}}</view>
+    <view wx:if="{{quoteKind === 'main' && hasInspectionFee && perm.settlementWrite}}" class="btn btn--block btn--sm" bindtap="goSettlement">仅结算诊断/拆检费</view>
+  </view>
+
+  <block wx:if="{{!confirmed && !rejected && canConfirm}}">
+    <view class="btn btn--block" bindtap="confirm">
+      {{submitting ? '确认中…' : (quoteKind === 'supplement' ? '同意增项并继续施工' : '确认报价并委托施工')}}
+    </view>
+    <view class="btn btn--ghost btn--block" bindtap="reject">{{quoteKind === 'supplement' ? '本次不处理该增项' : '不接受报价'}}</view>
+  </block>
+  <view wx:elif="{{!confirmed && !rejected}}" class="confirm-settlement-note">当前角色可查看报价与依据；同意或拒绝报价由老板或服务顾问记录。</view>
+  <view wx:else class="btn btn--secondary btn--block" bindtap="back">返回维修单</view>
+</view>

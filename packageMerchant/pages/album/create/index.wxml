@@ -1,1 +1,0 @@
-<merchant-create-sheet show="{{true}}" bind:close="onClose" />

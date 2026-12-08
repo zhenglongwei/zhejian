@@ -1,0 +1,141 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { toOrderView } = require('../src/domain/view');
+const { createCaseData } = require('../src/services/delivery-service');
+const storage = require('../src/services/storage-service');
+const config = require('../src/config');
+
+test('前端视图保留检测状态、诉求、照片说明和金额分', () => {
+  const view = toOrderView({
+    id: 'o1',
+    plateNumber: '浙A·TEST1',
+    ownerRequest: '刹车异响',
+    inspectState: 'done',
+    precheckCompletedAt: new Date('2026-12-06T08:00:00Z'),
+    ownerName: '',
+    ownerPhone: '',
+    intakeMileage: 42300,
+    intakeLocked: false,
+    createdAt: new Date('2026-12-05T08:00:00Z'),
+    vehicle: { brand: '宝马', model: '3系' },
+    photos: [{ id: 'p1', url: 'mock://p1', caption: '磨损接近下限', captionStatus: 'confirmed', stage: 'inspect' }],
+    inspectionItems: [{ id: 'i1', name: '前刹车片', state: 'fix', photoId: 'p1', note: '厚度不足' }],
+    quotes: [],
+    audits: [],
+    cases: []
+  });
+
+  assert.equal(view.demand, '刹车异响');
+  assert.equal(view.mileage, '42,300 km');
+  assert.equal(view.inspectState, 'done');
+  assert.equal(view.findings[0].photoId, 'p1');
+  assert.equal(view.stage, 'quote');
+  assert.equal(view.precheckCompleted, true);
+  assert.equal(view.workflowStatus, 'quote_ready');
+});
+
+test('受管照片保留稳定键，预览使用限时签名且不污染 url', () => {
+  const key = 'merchant-photos/s1/intake/2026/12/06/photo.jpg';
+  const view = toOrderView({
+    id: 'o1',
+    storeId: 's1',
+    plateNumber: '浙A·TEST1',
+    ownerRequest: '保养',
+    inspectState: 'done',
+    createdAt: new Date(),
+    vehicle: {},
+    photos: [{ id: 'p1', url: `storage://${key}`, caption: '外观', captionStatus: 'confirmed', stage: 'intake' }],
+    inspectionItems: [],
+    quotes: [],
+    audits: [],
+    cases: []
+  });
+  assert.equal(view.photos[0].url, `storage://${key}`);
+  assert.match(view.photos[0].previewUrl, /signature=/);
+  assert.notEqual(view.photos[0].previewUrl, view.photos[0].url);
+  assert.equal(storage.isManagedKey(view.photos[0].url), true);
+  assert.equal(storage.keyFromUrl(view.photos[0].url), key);
+});
+
+test('存储键拒绝目录穿越和非图片路径字符', () => {
+  assert.throws(() => storage.keyFromUrl('storage://merchant-photos/s1/../../.env'), /路径不正确/);
+  assert.throws(() => storage.keyFromUrl('storage://merchant-photos/s1/a.jpg?x=1'), /路径不正确/);
+});
+
+test('OSS ECS 角色返回临时凭据，并在临近过期时重新获取', async () => {
+  const original = { ...config.storage.oss };
+  const originalNodeEnv = config.nodeEnv;
+  try {
+    config.storage.oss.accessKeyId = '';
+    config.storage.oss.accessKeySecret = '';
+    config.storage.oss.securityToken = '';
+    config.storage.oss.ecsRamRoleName = 'test-role';
+    let calls = 0;
+    storage.__testing.resetCredentials();
+    storage.__testing.setCredentialFactory((options) => {
+      assert.equal(options.type, 'ecs_ram_role');
+      assert.equal(options.roleName, 'test-role');
+      return {
+        async getCredential() {
+          calls += 1;
+          return {
+            accessKeyId: `tmp-ak-${calls}`,
+            accessKeySecret: `tmp-sk-${calls}`,
+            securityToken: `tmp-token-${calls}`,
+            expiration: new Date(Date.now() + 3600000).toISOString()
+          };
+        }
+      };
+    });
+    const first = await storage.resolveOssCredentials();
+    const cached = await storage.resolveOssCredentials();
+    assert.equal(first.accessKeyId, 'tmp-ak-1');
+    assert.equal(first.securityToken, 'tmp-token-1');
+    assert.equal(cached.accessKeyId, 'tmp-ak-1');
+    assert.equal(calls, 1);
+    storage.__testing.expireCachedCredentials();
+    const refreshed = await storage.resolveOssCredentials();
+    assert.equal(refreshed.accessKeyId, 'tmp-ak-2');
+    assert.equal(calls, 2);
+  } finally {
+    Object.assign(config.storage.oss, original);
+    config.nodeEnv = originalNodeEnv;
+    storage.__testing.resetCredentials();
+  }
+});
+
+test('交车生成案例草稿，但绝不默认通过隐私机审', () => {
+  const data = createCaseData({
+    id: 'o1',
+    storeId: 's1',
+    plateNumber: '浙A·TEST1',
+    ownerRequest: '冷车刹车异响',
+    vehicle: { brand: '丰田', model: '凯美瑞' },
+    inspectionItems: [{ name: '前刹车片', state: 'fix', note: '磨损接近下限' }],
+    quotes: [{
+      status: 'confirmed',
+      kind: 'main',
+      createdAt: new Date(),
+      totalCents: 38000,
+      lines: [{ id: 'l1', kind: 'repair', name: '前刹车片更换', supplyType: 'parts', partBrand: '博世', partModel: '0986AB1195' }]
+    }, {
+      status: 'confirmed',
+      kind: 'supplement',
+      createdAt: new Date(),
+      totalCents: 12000,
+      lines: [{ id: 'l2', kind: 'repair', name: '刹车油更换', supplyType: 'service' }]
+    }],
+    repairWorks: [{ name: '前刹车片更换', note: '已更换并完成路试', completedAt: new Date() }],
+    qualityNote: '复检合格'
+  }, 'c1', { warrantyNote: '按实际配件质保' });
+
+  assert.equal(data.status, 'draft');
+  assert.equal(data.privacyPassed, false);
+  assert.equal(data.priceCents, 50000);
+  assert.match(data.title, /前刹车片更换/);
+  assert.doesNotMatch(data.title, /深度诊断/);
+  assert.match(data.sections.create.find((section) => section.sectionKey === 'quote').body, /博世/);
+  assert.match(data.sections.create.find((section) => section.sectionKey === 'repair').body, /已更换并完成路试/);
+  assert.equal(data.sections.create.length, 5);
+  assert.match(data.privacyBlockReasons[0], /机审/);
+});

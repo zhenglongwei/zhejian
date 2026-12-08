@@ -1,0 +1,3 @@
+<view wx:if="{{visible}}" class="stamp {{size === 'sm' ? 'stamp--sm' : ''}}">
+  <text class="stamp__text">{{text}}</text>
+</view>

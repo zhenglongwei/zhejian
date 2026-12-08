@@ -1,274 +1,156 @@
-# 辙见平台 · 后端 API
+# 辙见门店端 API（M0 纵向切片）
 
-主业务 API（V2.0 Phase 1），对齐 `docs/10_技术架构与接口/04_接口规范.md` 与服务相册/咨询线索 PRD。
+基于 Express 4 + Prisma 5 + MySQL 8。当前实现支撑小程序已有页面与 `services/api.js`，不是完整 46 表版本。
 
-## 技术栈
+## 已实现
 
-- Node.js 20 + Express
-- **MySQL 8** + Prisma
-- 部署：`geo.simplewin.cn`（Nginx 反代）
+- 门店、员工、车辆与维修单数据模型；所有业务查询按 `storeId` 隔离。
+- 接车单创建、读取、列表、今日待办、接车信息及接车照片一起保存，正式报价后锁定。
+- 检测状态 `none / doing / done / normal / skipped`；完整保存检查项三态；检测照片与接车照片分区管理。
+- 照片说明确认状态；普通报价行可以不关联照片，一旦关联则必须是同单且已确认说明的照片。
+- 普通预检免费且可快速完成；油量/电量、随车物品、检查分组及“报价/观察”处置随预检保存，接车照片与预检照片分区管理。
+- 深度诊断/拆检费独立事前授权，报价金额和费用条款必须与授权一致；维修项目自由填写或使用 AI 候选建议。
+- 主报价与多次增项独立版本；主报价确认后锁定，增项可分别确认或拒绝，未确认不计入结算。
+- 简单预约登记、取消、到店幂等转预检工单；员工列表与派工、开工、完工、质检、返工。
+- 简版维修结算和仅诊断/拆检结算，记录减免、应收实收、支付方式与差异原因；无费用放弃可结束，诊断未修可复原提车后归档。
+- 车主当面确认报价/增项、交车核验、交车记录、案例草稿和全程操作留痕；维修单须质检通过且结清，诊断未修不生成案例。
+- 案例公开闸门：`privacyPassed = false` 时后端拒绝公开，不用前端演示代替机审。
+- Mock / JWT 两种鉴权模式；生产环境禁止 Mock 鉴权。
+- 统一响应、`request_id`、错误格式、Helmet 与 CORS 基础配置。
 
-## 本地开发
+## 目录
 
-```bash
-cd backend
-cp .env.example .env
-docker compose up -d
+```text
+backend/
+├── prisma/
+│   ├── schema.prisma
+│   ├── seed.js
+│   └── migrations/20261206120000_unified_quote_intake_photos/migration.sql
+├── src/
+│   ├── domain/       # 阶段推导、校验、前端视图，纯逻辑优先
+│   ├── middleware/   # 鉴权、请求 ID、错误处理
+│   ├── routes/       # 参数解析与 HTTP 状态
+│   ├── services/     # 数据库写入、事务与操作留痕
+│   ├── app.js
+│   ├── config.js
+│   └── index.js
+└── tests/            # Node 内置测试，不依赖真实数据库
+```
+
+## 本机启动
+
+1. 创建 MySQL 数据库和独立账号（以下名称与密码均为示例）：
+
+```sql
+CREATE DATABASE zhejian_m0 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'zhejian'@'localhost' IDENTIFIED BY '请替换为独立强密码';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES, DROP ON zhejian_m0.* TO 'zhejian'@'localhost';
+FLUSH PRIVILEGES;
+```
+
+2. 编辑 `backend/.env`，填入真实 `DATABASE_URL`。不要提交 `.env`。
+
+```env
+DATABASE_URL=mysql://zhejian:请替换为独立强密码@127.0.0.1:3306/zhejian_m0
+AUTH_MODE=mock
+MOCK_STORE_ID=s_001
+MOCK_EMPLOYEE_ID=u_001
+```
+
+3. 安装、迁移和写入演示数据：
+
+```powershell
 npm install
-npm run db:setup
+npm run db:deploy
+npm run db:seed
 npm run dev
 ```
 
-健康检查：<http://127.0.0.1:3000/api/v1/health>
+健康检查：
 
-**本地商家/用户跨端读图**：`backend/.env` 设置 `PUBLIC_BASE_URL=http://127.0.0.1:3000`（与小程序 `services/config.js` 的 `local.baseUrl` 一致）。未设置时 development 环境会自动使用该地址，避免上传落本地盘但 URL 指向生产域名。
-
-## 鉴权（B-AUTH）
-
-### 用户端 · 微信登录
-
-1. 小程序 `wx.login` → `code`
-2. `POST /api/v1/user/auth/wechat-login` `{ code }`
-3. 后端 `code2session` → 按 `openid` 查找/创建用户 → 返回 **JWT**
-
-### 用户端 · 绑定手机号
-
-1. 按钮 `open-type="getPhoneNumber"` → `detail.code`
-2. `POST /api/v1/user/auth/bind-phone` `{ code }`（须带用户 JWT）
-3. 后端调用微信 `getuserphonenumber` 写入手机号
-
-### 环境变量
-
-| 变量 | 说明 |
-|---|---|
-| `JWT_SECRET` | JWT 签名密钥（真机登录必填） |
-| `WECHAT_APP_ID` | 小程序 AppID |
-| `WECHAT_APP_SECRET` | 小程序 AppSecret（[微信公众平台](https://mp.weixin.qq.com) → 开发管理 → 开发设置） |
-| `DEV_AUTH_ENABLED` | `true` 时保留 dev 固定 token；无 `code` 时可走演示登录 |
-| `MERCHANT_AUTO_APPROVE` | `false`（推荐 staging/prod）；`true` 仅本地快速联调，提交后自动通过 |
-
-### 商家入驻
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/v1/merchant/onboarding` | 查询当前用户入驻进度（无记录返回 `null`） |
-| PUT | `/api/v1/merchant/onboarding/draft` | 保存草稿 |
-| POST | `/api/v1/merchant/onboarding/submit` | 提交审核；`MERCHANT_AUTO_APPROVE=true` 时返回 `session`；否则 `pending` 待运营审核 |
-| POST | `/api/v1/merchant/auth/refresh-session` | 审核通过后刷新 JWT 中的 merchant 角色 |
-
-提交体（MVP 与入驻页字段一致）：`storeName`、`contactName`、`phone`、`address`、`services[]`、`agreed`（提交时须为 true）。
-
-### 运营后台 · 商家入驻审核（B-MERCH-04）
-
-鉴权：`Authorization: Bearer <admin_token>` + `X-Client-Type: admin`
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/v1/admin/merchants` | 列表（`tab=pending\|approved\|rejected\|need_modify`） |
-| GET | `/api/v1/admin/merchants/:merchantId` | 详情（手机号脱敏） |
-| POST | `/api/v1/admin/merchants/:merchantId/approve` | 通过并开通 |
-| POST | `/api/v1/admin/merchants/:merchantId/reject` | 驳回 |
-| POST | `/api/v1/admin/merchants/:merchantId/request-modify` | 要求修改 |
-
-审核留痕表：`merchant_review_log`。
-
-### 联调期 dev token
-
-| Header | 用户端 | 商家端 |
-|---|---|---|
-| `Authorization` | `Bearer dev_user_token_change_me` | `Bearer dev_merchant_token_change_me` |
-
-### 同小程序 · 双角色 JWT
-
-一个微信用户登录后签发 **同一份 JWT**，可同时携带：
-
-| 字段 | 说明 |
-|---|---|
-| `sub` | 用户 ID |
-| `roles` | `['user']` 或 `['user','merchant']` |
-| `merchantId` | 入驻审核通过且存在 `merchant_staff` 时有值 |
-| `storeId` | 默认门店 |
-
-- 用户 API：`requireAuth(['user'])`
-- 商家 API：`requireAuth(['merchant'])` — 同一 token，须 `roles` 含 `merchant` 且 `merchantId` 非空
-- 入驻审核通过后：`POST /api/v1/merchant/auth/refresh-session` 刷新 token
-
-**数据隔离**仍按资源归属：用户只能看自己的相册/线索；商家只能操作本店数据（与角色模型无关）。
-
-### 生产部署 checklist
-
-```bash
-# backend/.env
-JWT_SECRET=<强随机串>
-WECHAT_APP_ID=wx54cc6c18cc01b815
-WECHAT_APP_SECRET=<从公众平台复制>
-DEV_AUTH_ENABLED=false   # 上线后关闭 dev 桩
-
-npm run db:migrate
-pm2 restart zhejian-api
+```text
+GET http://127.0.0.1:3000/api/v1/health
 ```
 
-## 开发鉴权（联调期）
+已在独立数据库 `zhejian_m0` 完成真实迁移和 seed，并通过 JWT 鉴权的 11 步 HTTP 主链路测试与小程序页面联调。原有 `zhejian` 业务库未修改。
 
-| Header | 用户端 | 商家端 |
-|---|---|---|
-| `Authorization` | `Bearer dev_user_token_change_me` | `Bearer dev_merchant_token_change_me` |
-| `X-Client-Type` | `weapp_user` / `user-miniapp` | `merchant` |
+## 小程序接入
 
-**同小程序联调**：用户端登录后拿到的 `dev_user_token_change_me` 也可访问 `/api/v1/merchant/*`（映射 seed 中的 `merchant_demo_1`），无需单独换商家 token。
+根目录 `app.js` 默认仍为：
 
-**线索 prod 冒烟（M-LEAD-07）**：
-
-```bash
-npm run leads:smoke
-# 生产：SMOKE_BASE_URL=https://geo.simplewin.cn npm run leads:smoke
+```js
+env: 'mock'
 ```
 
-或 Windows：`powershell -File ../scripts/verify-prod-api.ps1`（health + 线索链）
+本地接口联调时改为：
 
-演示数据（seed）：
-
-- 用户：`user_demo_1`，手机 `13812345678`
-- 服务相册：`alb_svc_demo_completed`
-- 咨询线索：`lead_demo_submitted`、`lead_demo_contacted`
-- 遗留订单相册（仅 seed，API 已 410）：`ord_demo_completed_album`
-
-## 已实现的 API（v1 · V2.0）
-
-### 数据埋点（站外 / H5）
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/v1/track/events` | 行为上报（匿名可调用）；body `{ events: [...] }` 或单条；`event_id` 幂等去重 |
-
-冒烟：`node scripts/track-events-smoke.js http://127.0.0.1:3000`
-
-### 本地 H5 埋点联调（不动生产静态站）
-
-`NODE_ENV` 非 `production` 时，dev API 会托管仓库内 `h5/`（与 `/api` 同域）：
-
-1. `npm run dev`（看 `.env` 的 `PORT`，如 `3002`）
-2. 浏览器打开：`http://127.0.0.1:PORT/case/case_003.html`
-3. F12 网络应看到 `POST /api/v1/track/events`；库内应有 `h5_case_view`（`caseId: case_003`）
-
-### 商家数据看板（日聚合）
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/v1/merchant/stats` | 区间汇总 + 日序列；query：`storeId?`、`period`（`7d`/`30d`/`yesterday`/`today`/`month`/`custom`）、`from`/`to` |
-
-日 job：`npm run stats:aggregate`（默认聚合上海时区「昨日」）
-
-爬虫访问入库：`npm run crawler:ingest`（读 Nginx `crawler-access.log`，默认只处理昨日与前日两天）。已排在 `stats-aggregate-cron.sh` 的日聚合之前——日聚合的 `crawler_view_count` 只数已入库的事件，顺序反了昨日爬虫就记成 0。
-
-**生产定时（北京时间每天 0:00）**：在 ECS 上为 **root 或跑 API 的同一用户** 配置 crontab（路径改成你服务器上的 `backend` 绝对路径，例如 `/www/zhejian/backend`）：
-
-```cron
-# 辙见 · 商家日统计：北京时间 0:00 汇总昨日 → merchant_daily_stats
-TZ=Asia/Shanghai
-0 0 * * * /www/zhejian/backend/scripts/stats-aggregate-cron.sh
+```js
+env: 'api',
+authMode: 'mock',
+apiBase: 'http://127.0.0.1:3000/api/v1'
 ```
 
-安装步骤：
+`utils/request.js` 会自动解包 `{ code, message, data, request_id }`。Mock 鉴权模式下自动带当前演示门店与员工请求头；JWT 模式下读取 `zj:token`。
 
-```bash
-chmod +x /www/zhejian/backend/scripts/stats-aggregate-cron.sh
-mkdir -p /www/zhejian/backend/logs
-crontab -e   # 粘贴上面两行（改路径）
-# 手动试跑（应写入 backend/logs/stats-aggregate.log）
-/www/zhejian/backend/scripts/stats-aggregate-cron.sh
-tail -5 /www/zhejian/backend/logs/stats-aggregate.log
+- 开发者工具可使用本机地址，并按本地开发配置处理非 HTTPS 请求。
+- 真机不能使用电脑的 `127.0.0.1`；应改用电脑局域网地址做受控联调，生产必须使用已配置且 HTTPS 校验通过的合法域名。
+- 在真实上传完成前，不要切到 API 模式验收拍照链路：当前页面中的临时图片路径不是持久媒体 URL。
+
+## 接口
+
+统一前缀：`/api/v1/merchant`。
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/orders?filter=all` | 维修单列表；支持 `quote / confirm / progress / done` |
+| GET | `/orders/todo` | 今日待办 |
+| POST | `/orders` | 新建空白接车单 |
+| GET | `/orders/:id` | 维修单详情 |
+| PATCH | `/orders/:id/intake` | 保存接车信息 |
+| PATCH | `/orders/:id/inspection` | 保存检测状态、检查项三态、照片与说明 |
+| POST | `/orders/:id/quote/suggestions` | 可选 AI 报价项目建议；不自动填价 |
+| POST | `/orders/:id/quote` | 发出报价；已发报价重新编辑时新增版本 |
+| POST | `/orders/:id/confirm` | 车主当面确认报价 |
+| POST | `/orders/:id/handover` | 交车并生成案例草稿 |
+| GET | `/cases?filter=all` | 案例列表；支持 `draft / published` |
+| GET | `/cases/:id` | 案例详情 |
+| POST | `/cases/:id/publish` | 公开案例；未通过脱敏机审返回 409 |
+
+成功响应：
+
+```json
+{ "code": 0, "message": "success", "data": {}, "request_id": "req_..." }
 ```
 
-说明：`TZ=Asia/Shanghai` 保证在**服务器系统时区为 UTC** 时也在北京时间 0 点触发；job 内日期口径与看板一致（`Asia/Shanghai` 的「昨天」）。默认日志目录为 **`backend/logs`**；可用环境变量 `STATS_AGGREGATE_LOG_DIR` 改为 `/var/log/zhejian` 等。
+## 关键规则
 
-冒烟：`npm run stats:smoke`（需先 `npm run dev`；或 `node scripts/merchant-stats-smoke.js --no-http`）
+- 不接受客户端直接写 `stage`；后端根据检测、报价、竣工时间和交车记录推导。
+- 报价不再要求先检测；新操作不主动写入 `skipped`，旧状态仅作历史兼容。
+- 报价金额只接受「分」单位的正整数；普通维修行可不关联照片，选作依据的照片必须属于同单且说明已确认。
+- 检测费为可选收费行；启用时固定首行、数量 1、金额大于 0，并至少保存一项收取约定。
+- 车主确认后报价不可直接修改；重新发报价保留历史版本。
+- 当前报价确认后才允许交车；重复交车返回状态冲突。
+- 交车生成的是案例草稿，不是公开案例，更不默认通过隐私机审。
+- 跨门店读取与操作统一按不存在处理。
 
-### 咨询线索
+## 验证
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/v1/user/auth/wechat-login` | 微信登录（联调期返回 dev token） |
-| POST | `/api/v1/user/auth/bind-phone` | 绑定手机号（联调期演示） |
-| POST | `/api/v1/user/auth/logout` | 退出登录 |
-| GET | `/api/v1/user/account/deactivate-check` | 账号注销前置检查 |
-| POST | `/api/v1/user/account/deactivate` | 申请账号注销 |
-| GET | `/api/v1/user/mine/summary` | 我的页摘要（含角标 + 最近相册预览） |
+```powershell
+npm run prisma:validate
+npm test
 
-**`GET /api/v1/user/mine/summary` 响应字段（节选）**
-
-| 字段 | 说明 |
-| --- | --- |
-| `user` | 昵称、头像、手机号展示等 |
-| `consultPending` / `albumPendingAuth` / `unreadNotificationCount` | 菜单角标 |
-| `recentAlbums` | 最近 3 条私密服务相册（轻量，无 nodes/images） |
-| `hasAlbumBindings` | 用户是否绑定至少 1 个相册（首页 H5 出口条件等） |
-| GET | `/api/v1/user/leads/confirm` | 咨询确认页数据 |
-| GET | `/api/v1/user/leads` | 用户咨询列表 |
-| POST | `/api/v1/user/leads` | 提交咨询 |
-| GET | `/api/v1/user/leads/:leadId` | 咨询详情 |
-| POST | `/api/v1/user/leads/:leadId/cancel` | 取消咨询 |
-| GET | `/api/v1/merchant/leads` | 商家线索列表 |
-| GET | `/api/v1/merchant/leads/stats` | 线索统计 |
-| GET | `/api/v1/merchant/leads/:leadId` | 线索详情 |
-| POST | `/api/v1/merchant/leads/:leadId/view` | 标记已查看 |
-| POST | `/api/v1/merchant/leads/:leadId/contact` | 标记已联系 |
-| POST | `/api/v1/merchant/leads/:leadId/close` | 关闭线索 |
-
-### 服务相册
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/v1/user/service-albums` | 用户相册列表 |
-| GET | `/api/v1/user/service-albums/:albumId` | 用户相册详情 |
-| POST | `/api/v1/user/albums/:albumId/authorize-preview` | 授权脱敏预览 |
-| POST | `/api/v1/user/service-albums/:albumId/authorization` | 用户授权公开 |
-| POST | `/api/v1/user/service-albums/:albumId/public-case` | 提交公开案例 |
-| GET | `/api/v1/user/service-albums/authorizations` | 授权记录 |
-| POST | `/api/v1/user/service-albums/:albumId/withdraw-authorization` | 撤回授权 |
-| GET | `/api/v1/merchant/service-albums` | 商家相册列表 |
-| POST | `/api/v1/merchant/service-albums` | 创建留档 |
-| GET | `/api/v1/merchant/service-albums/:albumId` | 商家相册详情 |
-| POST | `/api/v1/merchant/service-albums/:albumId` | 保存留档 |
-| POST | `/api/v1/merchant/service-albums/:albumId/complete` | 完工 + pre-mask |
-
-### 媒体上传（B-MEDIA）
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/api/v1/media/upload` | 小程序 `wx.uploadFile`，字段名 `file`；需登录（user/merchant） |
-| GET | `/api/v1/media/files/uploads/{yyyy}/{mm}/{file}` | 读图（走 `/api/` 反代，**推荐**） |
-| GET | `/media/uploads/{yyyy}/{mm}/{file}` | 兼容；须 Nginx 配 `location /media/` |
-
-存储目录默认 `backend/data/media`（`MEDIA_STORAGE_DIR` 可改）。生产部署须同步 Nginx `location /media/`（见 `deploy/nginx-geo.simplewin.cn.conf`）。
-
-### 脱敏 / 系统
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/v1/desensitize/tasks/:taskId` | 脱敏任务详情 |
-| POST | `/api/v1/desensitize/tasks/:taskId/auto-mask` | 一键脱敏 |
-| POST | `/api/v1/desensitize/tasks/:taskId/confirm` | 确认脱敏任务 |
-| POST | `/api/v1/system/albums/:albumId/pre-mask` | 系统触发 pre-mask |
-
-### 已冻结（410）
-
-| 方法 | 路径 |
-|---|---|
-| GET | `/api/v1/user/orders/:orderId/album` |
-| POST | `/api/v1/user/orders/:orderId/album/authorize-preview` |
-
-## 小程序联调
-
-`services/config.js`：`mode: 'dev'`，`baseUrl: 'https://geo.simplewin.cn'`（或本地 `http://127.0.0.1:3000`，**不要**带 `/api/v1`）
-
-## 目录结构
-
+# 先启动 npm run dev，再运行真实 HTTP 集成测试：
+npm run test:http
 ```
-backend/
-├── prisma/          # schema、migrations、seed
-├── src/
-│   ├── routes/      # HTTP 路由
-│   ├── services/    # 业务逻辑
-│   └── middleware/  # 鉴权、错误处理
-```
+
+当前 29 个单元测试全部通过，覆盖阶段推导、筛选、检测费约定、可选报价依据、金额、交车前置条件、前端视图和案例隐私闸门。真实 HTTP 集成测试 16 组全部通过，覆盖接车照片同存、检测照片隔离、报价及证据锁定、确认、交车、公开拦截、跨门店隔离和未检测报价。
+
+## 尚未实现
+
+- 微信登录、手机号授权、JWT 签发/刷新和完整角色权限。
+- 真实上传、STS/OSS、EXIF 剥离、人物/整车照打码与机审任务。
+- AI 配文、检查项生成接口、漏项检查、报价风险提示。
+- 拆检授权、施工项目级状态、增项、回访、质保和结算明细。
+- 列表游标分页、统一幂等键、Webhook、部署脚本与生产迁移演练。
+
+这些边界不能用 Mock 成功代替真实能力。

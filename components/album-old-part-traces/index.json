@@ -1,7 +1,0 @@
-{
-  "component": true,
-  "usingComponents": {
-    "ui-tag": "/components/tag/index",
-    "ui-image-uploader": "/components/image-uploader/index"
-  }
-}

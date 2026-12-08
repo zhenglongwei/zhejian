@@ -1,8 +1,0 @@
-{
-  "component": true,
-  "usingComponents": {
-    "ui-tag-row": "/components/tag-row/index",
-    "ui-price-display": "/components/price-display/index"
-  },
-  "styleIsolation": "apply-shared"
-}

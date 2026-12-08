@@ -1,8 +1,0 @@
-{
-  "navigationBarTitleText": "查询相册",
-  "usingComponents": {
-    "ui-card": "/components/card/index",
-    "ui-button": "/components/button/index",
-    "ui-cell": "/components/cell/index"
-  }
-}

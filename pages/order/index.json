@@ -1,6 +1,0 @@
-{
-  "navigationBarTitleText": "订单",
-  "usingComponents": {
-    "ui-skeleton": "/components/skeleton/index"
-  }
-}

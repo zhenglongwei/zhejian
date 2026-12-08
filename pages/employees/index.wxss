@@ -1,0 +1,275 @@
+.employees-page {
+  padding-bottom: 48px;
+}
+
+.employees-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 10px 0 18px;
+}
+
+.employees-kicker,
+.invite-kicker {
+  color: #9A7B45;
+  font-size: 9px;
+  letter-spacing: 1.6px;
+}
+
+.employees-title {
+  margin-top: 5px;
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.employees-sub {
+  margin-top: 6px;
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.employees-add {
+  flex: 0 0 auto;
+  min-width: 76px;
+  margin-top: 12px;
+}
+
+.employee-card {
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid #E5DED1;
+  border-radius: 10px;
+  background: #FFFCF6;
+}
+
+.employee-card__main {
+  display: flex;
+  gap: 12px;
+}
+
+.employee-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #D8E2D8;
+  border-radius: 50%;
+  background: #EDF2EB;
+  color: #1F4E3D;
+  font-family: var(--font-serif);
+  font-size: 17px;
+}
+
+.employee-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.employee-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.employee-name {
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.employee-status {
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 9px;
+}
+
+.employee-status.is-active {
+  background: #EDF2EB;
+  color: #315C45;
+}
+
+.employee-status.is-disabled {
+  background: #F0EEE8;
+  color: #8A8F87;
+}
+
+.employee-roles {
+  margin-top: 5px;
+  color: #315C45;
+  font-size: 11px;
+}
+
+.employee-meta {
+  margin-top: 4px;
+  color: var(--color-text-tertiary);
+  font-size: 9.5px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.employee-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 1px dashed #E5DED1;
+}
+
+.employee-action {
+  color: #315C45;
+  font-size: 11px;
+}
+
+.employee-action--warn,
+.employee-action--danger {
+  color: #9A5B45;
+}
+
+.employees-loading,
+.employees-empty {
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+
+.sheet-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(28, 31, 27, 0.46);
+}
+
+.employee-sheet,
+.invite-dialog {
+  width: 100%;
+  max-height: 86vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 24px 22px calc(24px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  background: #FAF8F2;
+}
+
+.sheet-title {
+  margin-top: 5px;
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.sheet-sub {
+  margin: 7px 0 18px;
+  color: var(--color-text-tertiary);
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+.sheet-field {
+  margin-bottom: 15px;
+}
+
+.sheet-field .form-label {
+  display: block;
+  margin-bottom: 7px;
+}
+
+.role-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.role-option {
+  padding: 11px 13px;
+  border: 1px solid #E2DCCD;
+  border-radius: 7px;
+  background: #FFFCF6;
+}
+
+.role-option.is-on {
+  border-color: #789582;
+  background: #EDF2EB;
+}
+
+.role-option__title {
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.role-option__desc {
+  margin-top: 4px;
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+}
+
+.sheet-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.invite-dialog {
+  margin: auto 16px;
+  width: calc(100% - 32px);
+  border-radius: 14px;
+}
+
+.invite-credential {
+  margin: 16px 0 12px;
+  padding: 16px;
+  border: 1px dashed #B8C6B8;
+  border-radius: 8px;
+  background: #F1F5EE;
+}
+
+.invite-label {
+  display: block;
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+}
+
+.invite-id {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.invite-label--code {
+  margin-top: 15px;
+}
+
+.invite-code {
+  display: block;
+  margin-top: 5px;
+  color: #1F4E3D;
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  text-align: center;
+}
+
+.invite-note {
+  margin-bottom: 18px;
+  color: #8A6A35;
+  font-size: 10px;
+  line-height: 1.7;
+}
+
+.invite-close {
+  margin-top: 9px;
+}

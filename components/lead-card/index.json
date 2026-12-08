@@ -1,7 +1,0 @@
-{
-  "component": true,
-  "usingComponents": {
-    "ui-lead-status-badge": "/components/lead-status-badge/index",
-    "ui-button": "/components/button/index"
-  }
-}

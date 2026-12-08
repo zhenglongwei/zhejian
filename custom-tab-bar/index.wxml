@@ -1,0 +1,41 @@
+<view class="tabbar">
+  <view
+    wx:for="{{list}}"
+    wx:key="pagePath"
+    class="tabbar__item {{selected === index ? 'tabbar__item--on' : ''}}"
+    data-index="{{index}}"
+    bindtap="onTap"
+  >
+    <view class="tabbar__icon">
+      <block wx:if="{{item.icon === 'grid'}}">
+        <view class="icon-grid">
+          <view class="icon-grid__cell"></view>
+          <view class="icon-grid__cell"></view>
+          <view class="icon-grid__cell"></view>
+          <view class="icon-grid__cell"></view>
+        </view>
+      </block>
+      <block wx:elif="{{item.icon === 'car'}}">
+        <view class="icon-car">
+          <view class="icon-car__roof"></view>
+          <view class="icon-car__body"></view>
+          <view class="icon-car__wheel icon-car__wheel--l"></view>
+          <view class="icon-car__wheel icon-car__wheel--r"></view>
+        </view>
+      </block>
+      <block wx:elif="{{item.icon === 'album'}}">
+        <view class="icon-album">
+          <view class="icon-album__sun"></view>
+          <view class="icon-album__mountain"></view>
+        </view>
+      </block>
+      <block wx:elif="{{item.icon === 'user'}}">
+        <view class="icon-user">
+          <view class="icon-user__head"></view>
+          <view class="icon-user__body"></view>
+        </view>
+      </block>
+    </view>
+    <text class="tabbar__text">{{item.text}}</text>
+  </view>
+</view>

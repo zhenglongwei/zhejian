@@ -1,7 +1,0 @@
-{
-  "navigationBarTitleText": "专题",
-  "usingComponents": {
-    "ui-skeleton": "/components/skeleton/index",
-    "ui-empty": "/components/empty/index"
-  }
-}

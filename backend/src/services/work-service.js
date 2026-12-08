@@ -1,0 +1,114 @@
+const crypto = require('crypto');
+const prisma = require('../lib/prisma');
+const { badRequest, conflict, notFound } = require('../lib/http-error');
+const { toOrderView } = require('../domain/view');
+const {
+  confirmedRepairLines,
+  linePartInfo,
+  workMissingEvidence,
+  assertAllWorkEvidence
+} = require('../domain/evidence');
+const { loadOrder } = require('./order-service');
+const { recordAudit } = require('./audit-service');
+const { appendNodePhotos } = require('./evidence-service');
+
+async function saveWorkEvidence(orderId, payload, auth) {
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(orderId, auth.storeId, tx, true);
+    if (order.deliveredAt || order.report || order.cancelledAt) throw conflict('工单已结束，施工记录不能再修改');
+    if (!order.startedAt) throw conflict('请先开始施工，再上传施工留证');
+    if (order.qualityStatus === 'passed' || order.settlement?.status === 'settled') {
+      throw conflict('质检已通过或已结算，施工证据已锁定；如需返工请由质检打回');
+    }
+
+    const confirmedLines = confirmedRepairLines(order);
+    const target = confirmedLines.find(({ line }) => line.id === payload.quoteLineId);
+    if (!target) throw notFound('该项目不在已确认报价或已同意增项中');
+
+    let work = order.repairWorks.find((item) => item.quoteLineId === target.line.id);
+    const reworkAllowed = order.qualityStatus === 'rework' && !!order.repairCompletedAt === false;
+    if (work && work.completedAt && !reworkAllowed) {
+      throw conflict('该项目已完工；质检打回返工前不能覆盖原完工记录');
+    }
+    if (!work) {
+      work = await tx.repairWork.create({
+        data: {
+          id: `w_${crypto.randomUUID()}`,
+          orderId,
+          quoteLineId: target.line.id,
+          name: target.line.name,
+          qty: target.line.qty,
+          partInfo: linePartInfo(target.line)
+        }
+      });
+      order.repairWorks.push(work);
+    }
+
+    const photos = payload.photos.map((photo) => {
+      const evidenceKind = photo.evidenceKind || 'finish';
+      if (!['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'].includes(evidenceKind)) {
+        throw badRequest('施工照片用途不正确');
+      }
+      return { ...photo, evidenceKind };
+    });
+    await appendNodePhotos(tx, order, photos, {
+      stage: 'repair',
+      workId: work.id
+    });
+
+    const note = payload.note !== undefined ? payload.note : work.note;
+    const oldPartsStatus = payload.oldPartsStatus !== undefined ? payload.oldPartsStatus : work.oldPartsStatus;
+    const oldPartsNote = payload.oldPartsNote !== undefined ? payload.oldPartsNote : work.oldPartsNote;
+    if (oldPartsStatus === 'not_applicable' && !String(oldPartsNote || '').trim()) {
+      throw badRequest('选择“无旧件/不适用”时，请说明原因');
+    }
+
+    let completedAt = reworkAllowed ? null : work.completedAt;
+    let completedById = reworkAllowed ? null : work.completedById;
+    if (payload.complete) {
+      const candidate = {
+        ...work,
+        note,
+        oldPartsStatus,
+        oldPartsNote,
+        completedAt: new Date(),
+        completedById: auth.employeeId
+      };
+      const photos = order.photos.filter((photo) => photo.workId === work.id);
+      const missing = workMissingEvidence(target.line, candidate, photos);
+      if (missing.length) throw conflict(`还缺${missing.join('、')}，请补齐后再确认本项完工`);
+      completedAt = new Date();
+      completedById = auth.employeeId;
+    }
+
+    work = await tx.repairWork.update({
+      where: { id: work.id },
+      data: {
+        note,
+        oldPartsStatus,
+        oldPartsNote,
+        completedAt,
+        completedById
+      }
+    });
+    const index = order.repairWorks.findIndex((item) => item.id === work.id);
+    if (index >= 0) order.repairWorks[index] = work;
+
+    await recordAudit(tx, {
+      auth,
+      orderId,
+      action: payload.complete ? 'work.completed' : 'work.evidence_saved',
+      text: payload.complete
+        ? `「${target.line.name}」已完成并保存施工证据`
+        : `保存「${target.line.name}」施工记录与照片`
+    });
+  });
+
+  return toOrderView(await loadOrder(orderId, auth.storeId));
+}
+
+async function assertRepairCompletionReady(order) {
+  assertAllWorkEvidence(order);
+}
+
+module.exports = { saveWorkEvidence, assertRepairCompletionReady };

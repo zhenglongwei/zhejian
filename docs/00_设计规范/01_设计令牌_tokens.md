@@ -1,1079 +1,370 @@
-```
-# 辙见平台 · 设计令牌 Tokens
+# 设计令牌（Design Tokens）
 
 > 状态：生效
-> 生效：2026-10-14
-
-> 源码副本：`styles/tokens.wxss`  
-> 已在 `app.wxss` 全局引入。  
-> 修改时请同步维护本文档与 `styles/tokens.wxss`。  
-> 设计规范详见：`docs/00_设计规范/00_辙见平台设计体系.md`
+> 生效：2026-12-04
+> 上位文档：`00_辙见平台设计体系.md`
+> 取值真源：`prototype/index.html` 的 `:root` 段（原型是唯一事实来源，本表与其一致）
+> 适用：门店端小程序、车主端小程序、案例池网站、运营后台
 
 ---
 
-## 1. 使用原则
+## 1. 使用方式
 
-所有页面、组件、业务模块样式应优先使用本文件定义的设计令牌。
+### 1.1 小程序
 
-### 1.1 基本要求
+新工程 M0 时按本表创建 `styles/tokens.wxss`，在 `app.wxss` 全局引入。
 
-- 颜色必须优先使用 `--color-*` 或 `--tag-*`。
-- 字号必须优先使用 `--font-*`。
-- 间距必须优先使用 `--space-*`。
-- 圆角必须优先使用 `--radius-*`。
-- 阴影必须优先使用 `--shadow-*`。
-- 固定层级必须优先使用 `--z-*`。
-- 组件高度必须优先使用组件尺寸 token。
-- 不允许在页面 WXSS 中散落硬编码色值。
+> **当前 `styles/tokens.wxss`（1261 行，旧蓝白体系）属于推倒重来前的旧工程，本次不动。** 新工程按本表重建。
 
-### 1.2 允许的例外
+### 1.2 Web（案例池 / 运营后台）
 
-以下值可以在局部场景中直接使用：
+在全局 CSS 的 `:root` 声明同名变量，值与本表一致。
 
-```css
-#fff
-#ffffff
-transparent
-currentColor
-inherit
+### 1.3 硬规则
 
-```
-
-除此之外，如确实需要新增颜色、间距、圆角或阴影，应先补充 token，再在页面或组件中引用。
+1. **禁止硬编码色值**。例外仅限 `#fff` / `#000` / `transparent` / `inherit` / `currentColor`。
+2. **禁止在组件内重新定义 token**。组件样式用 `var(--token)`，不改值。
+3. 新增 token 必须先改本表，再改实现（`docs-before-code`）。
+4. token 命名用 `--类别-语义-档位`，如 `--color-danger-light`。
 
 ---
 
-## **2. Token 源码**
-
-以下内容应与 `styles/tokens.wxss` 保持一致。
-
-```
-/**
- * 辙见平台 · 设计令牌
- * 源码副本：styles/tokens.wxss
- * 已在 app.wxss 全局引入
- *
- * 修改时请同步：
- * 1. docs/00_设计规范/01_设计令牌_tokens.md
- * 2. styles/tokens.wxss
- *
- * 设计规范详见：
- * docs/00_设计规范/00_辙见平台设计体系.md
- */
-
-page {
-  /**
-   * 品牌色
-   * 用于主按钮、链接、选中态、关键入口。
-   */
-  --color-primary: #1269f2;
-  --color-primary-light: #eaf2ff;
-  --color-primary-dark: #074bb8;
-
-  /**
-   * 中性色
-   * 用于文字、边框、背景、弱提示。
-   */
-  --color-text-primary: #1f2329;
-  --color-text-secondary: #718096;
-  --color-text-tertiary: #8f959e;
-  --color-text-disabled: #c9cdd4;
-  --color-text-inverse: #ffffff;
-
-  --color-border: #e7ebf2;
-  --color-border-strong: #d1d5db;
-
-  --color-bg-page: #f5f7fb;
-  --color-bg-card: #ffffff;
-  --color-bg-muted: #f7f8fa;
-  --color-bg-active: #f2f3f5;
-
-  /**
-   * 工具相册域（卷七 UI-ALB · UI-ALB-G 清档案配色 2026-06-24）
-   */
-  --color-bg-album: #f8fafc;
-  --color-bg-band: #f0f4fa;
-  --color-album-active: #1269f2;
-  --color-album-active-light: #eaf2ff;
-  --color-album-frame: #eef2f8;
-  --color-album-frame-line: #e5eaf0;
-  --color-album-frame-corner: #1269f2;
-  --color-album-frame-inner: #ffffff;
-  --color-nav-icon-well: #f2f3f5;
-  --color-album-toolbar-bg: rgba(248, 250, 252, 0.92);
-  --color-album-caption-bar: rgba(255, 255, 255, 0.96);
-
-  /**
-   * 商家端壳层（2026-10-11 · 工作台原型）
-   * 主色、文字、页面底与全站同一套。这里只保留头图、门店卡、玻璃按钮。
-   */
-  --color-mch-blue: var(--color-primary);
-  --color-mch-blue-dark: var(--color-primary-dark);
-  --color-mch-blue-soft: var(--color-primary-light);
-  --color-mch-ink: var(--color-text-primary);
-  --color-mch-muted: var(--color-text-secondary);
-  --color-mch-line: var(--color-border);
-  --color-mch-bg: var(--color-bg-page);
-  --color-mch-green: #14a879;
-  --color-mch-green-deep: #0b6c59;
-  --color-mch-green-soft: #e7f8f1;
-  --color-mch-amber: #b66b00;
-  --color-mch-amber-deep: #9a5b00;
-  --color-mch-amber-soft: #fff3d9;
-  --color-mch-hero-start: #0b55ca;
-  --color-mch-hero-mid: #087ced;
-  --color-mch-hero-end: #12a2f3;
-  --color-mch-card-start: #0e458c;
-  --color-mch-card-end: #165eae;
-  /* 相册列表留证块：完成/待确认统一中性灰，进行中用蓝。不要用门店卡的蓝。 */
-  --color-mch-thumb-gray: #6a6e74;
-  --color-mch-thumb-badge: rgba(22, 24, 28, 0.42);
-  --color-mch-glass: rgba(255, 255, 255, 0.16);
-  --color-mch-on-card: #d7e6f8;
-  /* 蓝底卡片上的次级字，比白字沉一档 */
-  --color-mch-hero-sub: #758cb8;
-  /* 时间线说明、单据状态，比正文灰更浅 */
-  --color-mch-caption: #a1aab9;
-  --color-mch-meta: #8290a3;
-  --color-mch-copy: #53677f;
-  --color-mch-rail: #dce2ea;
-  /* AI 意见标题。主色只给左侧圆标和页眉；标题比主色深一档 */
-  --color-mch-advice: #1a5baa;
-  /* AI 助手页头图，取自原型 .ai-overview */
-  --color-mch-ai-start: #062f76;
-  --color-mch-ai-end: #0c6ede;
-  --color-mch-ai-sub: #9cc7fa;
-  --color-mch-ai-note: rgba(255, 255, 255, 0.65);
-  /* AI 助手卡片眉题，取自原型 .insight-head */
-  --color-mch-insight: #2266bd;
-  /* 时间线还没到的圆标，取自原型 .timeline-rail span */
-  --color-mch-dot: #e9edf3;
-  --color-mch-dot-ink: #8995a7;
-  --color-mch-on-card-green: #c8f6e2;
-  --color-mch-on-card-amber: #ffe3ad;
-  --radius-mch-card: 40rpx;
-  --radius-mch-hero: 48rpx;
-  --shadow-mch-card: 0 16rpx 48rpx rgba(35, 61, 99, 0.06);
-  --shadow-mch-hero: 0 28rpx 70rpx rgba(7, 93, 208, 0.25);
-
-  /**
-   * 功能色
-   * 全站功能主语义控制在 success / warning / danger / info 四类。
-   */
-  --color-success: #00b42a;
-  --color-success-light: #e8ffea;
-
-  --color-warning: #ff7d00;
-  --color-warning-light: #fff7e8;
-
-  --color-danger: #f53f3f;
-  --color-danger-light: #fff1f0;
-
-  --color-info: #14c9c9;
-  --color-info-light: #e8fffb;
-
-  /**
-   * 标签业务色
-   * 用于案例来源、脱敏、审核、到店检测、复杂度等业务标签。
-   */
-  --tag-order-fg: #074bb8;
-  --tag-order-bg: #eaf2ff;
-
-  --tag-history-fg: #718096;
-  --tag-history-bg: #f2f3f5;
-
-  --tag-desensitized-fg: #0e7b8b;
-  --tag-desensitized-bg: #e8fffb;
-
-  --tag-audited-fg: #00b42a;
-  --tag-audited-bg: #e8ffea;
-
-  --tag-onsite-fg: #ff7d00;
-  --tag-onsite-bg: #fff7e8;
-
-  --tag-reference-fg: #ff7d00;
-  --tag-reference-bg: #fff7e8;
-
-  --tag-complex-fg: #722ed1;
-  --tag-complex-bg: #f9f0ff;
-
-  --tag-accident-fg: #722ed1;
-  --tag-accident-bg: #f9f0ff;
-
-  /**
-   * 字体字号
-   * 微信小程序以 rpx 为基准，设计稿宽度 750rpx。
-   */
-  --font-h1: 40rpx;
-  --font-h1-lh: 56rpx;
-
-  --font-h2: 34rpx;
-  --font-h2-lh: 48rpx;
-
-  --font-h3: 30rpx;
-  --font-h3-lh: 42rpx;
-
-  --font-body: 28rpx;
-  --font-body-lh: 40rpx;
-
-  --font-caption: 24rpx;
-  --font-caption-lh: 34rpx;
-
-  --font-sub: 26rpx;
-  --font-sub-lh: 36rpx;
-
-  --font-status: 24rpx;
-  --font-status-lh: 34rpx;
-
-  --font-price: 36rpx;
-  --font-price-lh: 44rpx;
-
-  --font-price-sm: 28rpx;
-  --font-price-sm-lh: 36rpx;
-
-  --font-mch-figure: 62rpx;
-  --font-mch-figure-lh: 70rpx;
-
-  --font-mch-micro: 24rpx;
-  --font-mch-micro-lh: 34rpx;
-
-  --font-mch-kicker: 24rpx;
-  --font-mch-kicker-lh: 34rpx;
-
-  --font-mch-row: 28rpx;
-  --font-mch-row-lh: 40rpx;
-
-  --font-mch-hero-title: 32rpx;
-  --font-mch-hero-title-lh: 44rpx;
-
-  --font-mch-page: 36rpx;
-  --font-mch-page-lh: 48rpx;
-
-  /**
-   * 字重止于 600。标题和数字用 semibold，不要写 700 / 800。
-   * 关键数字用 --color-primary。
-   */
-  --font-weight-regular: 400;
-  --font-weight-medium: 500;
-  --font-weight-semibold: 600;
-
-  /**
-   * 间距
-   */
-  --space-xs: 8rpx;
-  --space-star-gap: 2rpx;
-  --space-sm: 16rpx;
-  --space-md: 24rpx;
-  --space-lg: 32rpx;
-  --space-xl: 48rpx;
-
-  /**
-   * 页面安全边距
-   */
-  --page-padding-x: 32rpx;
-
-  /**
-   * 圆角
-   */
-  --radius-sm: 8rpx;
-  --radius-md: 16rpx;
-  --radius-lg: 24rpx;
-  --radius-full: 999rpx;
-
-  /**
-   * 阴影
-   */
-  --shadow-card: 0 4rpx 24rpx rgba(0, 0, 0, 0.06);
-  --shadow-card-soft: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
-  --shadow-popup: 0 8rpx 40rpx rgba(0, 0, 0, 0.12);
-  --shadow-album-frame: 0 8rpx 32rpx rgba(22, 45, 90, 0.1),
-    0 2rpx 8rpx rgba(22, 45, 90, 0.05);
-  --shadow-album-list-thumb: 0 2rpx 12rpx rgba(22, 45, 90, 0.06);
-  --shadow-album-compare-handle: 0 0 8rpx rgba(0, 0, 0, 0.35);
-
-  /**
-   * 层级
-   */
-  --z-content: 10;
-  --z-fixed: 100;
-  --z-popup: 500;
-  --z-toast: 1000;
-
-  /**
-   * 透明度
-   */
-  --opacity-disabled: 0.4;
-  --opacity-muted: 0.6;
-
-  /**
-   * 遮罩
-   */
-  --color-mask: rgba(0, 0, 0, 0.45);
-
-  /**
-   * 组件尺寸
-   */
-  --button-height: 88rpx;
-  --button-height-sm: 64rpx;
-  --page-fixed-clearance: calc(
-    var(--button-height) + var(--space-md) * 2 + env(safe-area-inset-bottom)
-  );
-  --fixed-bottom-bar-height: calc(
-    var(--button-height) + var(--space-sm) * 2 + env(safe-area-inset-bottom)
-  );
-
-  --tag-height: 40rpx;
-
-  --tool-band-height: 88rpx;
-  --size-nav-icon-well: 64rpx;
-  --size-nav-icon: 40rpx;
-  --size-album-cover: 128rpx;
-  --size-album-list-thumb: 176rpx;
-  --size-album-list-card-min-height: 220rpx;
-  --size-album-frame-border: 24rpx;
-  --size-album-frame-corner: 32rpx;
-  --size-album-frame-topbar: 64rpx;
-  --size-album-caption-bar: 72rpx;
-  --size-album-immersive-nav: 88rpx;
-  --size-album-toolbar-height: 80rpx;
-  --size-album-compare-stage: 960rpx;
-  --size-album-page-footer-min: 120rpx;
-  --font-album-display: 26rpx;
-  --font-album-display-lh: 36rpx;
-  --font-album-frame-page: 24rpx;
-  --font-album-frame-page-lh: 34rpx;
-  --radius-album-frame-inner: 8rpx;
-  --radius-album-list-thumb: var(--radius-md);
-  --size-rating-star: 40rpx;
-  --size-service-entry-icon: 88rpx;
-  --size-service-entry-well: 108rpx;
-  --size-service-entry-cell-min: 220rpx;
-  --size-store-card-thumb: 128rpx;
-  --size-geo-card-cover: 160rpx;
-  --size-geo-card-width: 520rpx;
-  --size-part-verify-thumb: 120rpx;
-  --size-part-verify-quote-height: 120rpx;
-  --size-flow-step: var(--tag-height);
-
-  --tabbar-height: 100rpx;
-
-  --input-height: 88rpx;
-
-  --cell-height: 104rpx;
-
-  /**
-   * 图片比例辅助
-   * 实际比例由组件内部控制。
-   */
-  --image-radius: var(--radius-md);
-  --thumb-height-lg: 200rpx;
-
-  /**
-   * 全局页面默认样式
-   */
-  background-color: var(--color-bg-page);
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-}
-
-```
-
----
-
-## 2.1.1 工具相册扩展 Token（UI-ALB-A-07 · UI-ALB-G 清档案 2026-06-24）
-
-> 真源：`11_工具相册UI线框.md` §2.2 / §2.5 · 设计体系 §10.1.1  
-> 用途：相框翻页详情、加高列表卡、沉浸导航、节点底栏、页脚。  
-> **配色定调（UI-ALB-G）**：**清档案 Fresh Folio** — 冷白底 + 淡蓝空气感 + 主色蓝角饰；**禁止**回退暖褐 sepia（`#e8e4df` / `#c4beb6` 旧值已废弃）。
-
-| Token | 值 / 引用 | 用途 |
-| --- | --- | --- |
-| `--color-bg-album` | `#f8fafc` | 工具页页面底（冷白） |
-| `--color-album-frame` | `#eef2f8` | 相框外 mat / folio 辅色 |
-| `--color-album-frame-line` | `#e5eaf0` | 相框描边、panel 分割线 |
-| `--color-album-frame-corner` | `#1269f2` | 相框 L 形角饰（主色蓝） |
-| `--color-album-frame-inner` | `#ffffff` | 相框内衬 / panel 白底 |
-| `--color-nav-icon-well` | `#f2f3f5` | 我的/设置菜单图标底块 |
-| `--color-album-toolbar-bg` | `rgba(248,250,252,0.92)` | 节点 Tab 底栏半透明底 |
-| `--color-album-caption-bar` | `rgba(255,255,255,0.96)` | 框内短文案条底 |
-| `--color-mch-blue` | `var(--color-primary)` | 与全站主色同一套 |
-| `--color-mch-bg` | `var(--color-bg-page)` | 与全站页面底同一套 |
-| `--color-mch-hero-start` / `mid` / `end` | `#0b55ca` / `#087ced` / `#12a2f3` | 工作台头图渐变 |
-| `--color-mch-ai-start` / `end` | `#062f76` / `#0c6ede` | AI 助手头图 |
-| `--color-mch-ai-sub` | `#9cc7fa` | AI 助手头图上的小字 |
-| `--color-mch-ai-note` | `rgba(255,255,255,0.65)` | AI 助手头图上的说明 |
-| `--color-mch-insight` | `#2266bd` | AI 助手卡片眉题 |
-| `--color-mch-dot` / `--color-mch-dot-ink` | `#e9edf3` / `#8995a7` | 时间线还没到的圆标：浅底、深色数字 |
-| `--color-album-immersive-caption-bg` | `rgba(22,20,18,0.88)` | 沉浸大图门店说明底条（高对比） |
-| `--color-bg-immersive` | `#000` | 沉浸翻页全屏底 |
-| `--color-album-immersive-border` | `rgba(255,255,255,0.14)` | 沉浸面板描边 |
-| `--color-album-immersive-note` | `rgba(255,255,255,0.88)` | 沉浸说明正文 |
-| `--color-album-progress-track` | `rgba(255,255,255,0.18)` | 沉浸顶栏细进度轨 |
-| `--color-album-segment-idle` / `--filled` | `rgba(255,255,255,0.28/0.55)` | 六段进度条 |
-| `--color-album-overlay-chip` | `rgba(255,255,255,0.9)` | overlay 节点 chip 底 |
-| `--color-album-nav-fade-strong` / `--weak` | `rgba(0,0,0,0.42/0.08)` | 沉浸导航渐变 |
-| `--color-album-nav-back` / `--back-pressed` | `rgba(0,0,0,0.28/0.42)` | 沉浸返回按钮底 |
-| `--shadow-album-immersive-panel` | `0 8rpx 28rpx rgba(0,0,0,0.28)` | 沉浸说明面板阴影 |
-| `--shadow-album-overlay-chip` | `0 4rpx 20rpx rgba(0,0,0,0.14)` | overlay chip 阴影 |
-| `--shadow-album-segment-active` | `0 0 12rpx rgba(18,105,242,0.45)` | 当前阶段进度光晕 |
-| `--shadow-album-compare-handle` | `0 0 8rpx rgba(0,0,0,0.35)` | 前后对比滑块中线/手柄阴影 |
-| `--color-album-end-finish` | `#94bfff` | 尾页「本册已阅」装饰线（淡蓝，非褐灰） |
-| `--shadow-album-frame` | 双层冷色阴影 `rgba(22,45,90,…)` | 详情全屏相框立体感 |
-| `--shadow-album-list-thumb` | 轻冷色阴影 | 列表缩略图 / raised 卡轻相框感 |
-| `--size-album-list-thumb` | `176rpx` | 列表卡左缩略图边长（160～200 取中） |
-| `--size-album-list-card-min-height` | `220rpx` | 加高列表卡内容区最小高度 |
-| `--size-album-frame-border` | `24rpx` | 相框 mat 边宽 |
-| `--size-album-frame-corner` | `32rpx` | 角饰 L 形臂长 |
-| `--size-album-frame-topbar` | `64rpx` | 框内顶栏（页码 + 信息） |
-| `--size-album-caption-bar` | `72rpx` | 框内底短文案条高度 |
-| `--size-album-immersive-nav` | `88rpx` | 沉浸导航内容区（不含 statusBar） |
-| `--size-album-toolbar-height` | `80rpx` | 节点 Tab 底栏 |
-| `--size-album-compare-stage` | `960rpx` | 前后对比滑块可视区高度 |
-| `--size-album-page-footer-min` | `120rpx` | 页脚（联系门店 + 合规）最小高度 |
-| `--font-album-frame-page` | `24rpx` | 框内页码字号 |
-| `--radius-album-frame-inner` | `8rpx` | 框内大图圆角 |
-| `--radius-album-list-thumb` | `var(--radius-md)` | 列表缩略图圆角 |
-
-**工具类（B-01）**：`.bg-album` · `.bg-band` · `.text-album-display` · `.text-album-archival-date` · `.text-album-frame-page`（见 `tokens.wxss`）
-
-**工具页表面（UI-SURFACE · 2026-06-24）**：同一屏最多一张主 panel；内嵌卡片用 `--color-album-frame-inner` + `--shadow-album-list-thumb`，禁止叠多层 `#fff` + `--shadow-card`。
-
-| 工具类 | 用途 |
-| --- | --- |
-| `.surface-album-panel` | 工具页主内容区（我的/工作台单卡） |
-| `.surface-album-catalog` | 相册列表档案目录 folio 壳（淡蓝渐变 + 目录阴影） |
-| `.surface-album-folio` | 扉页淡蓝空气感渐变（白 → `--color-album-active-light` → 白） |
-| `.surface-album-well` | Dock / 快捷入口浅蓝纸感 icon 底（`--color-album-active-light`）；禁分色圆底 |
-| `.surface-album-section-accent` | 工具台区头主色竖条（与档案目录同款） |
-| `.surface-album-section-title-row` | 区头标题行（竖条 + 标题） |
-| `.surface-album-todo` | 待办浅蓝底块 |
-| `.surface-album-todo-dot` | 待办列表主色圆点 |
-| `.surface-album-hint-strip` | GEO 等弱提示条（浅底 + 左主色细条） |
-| `.surface-album-inset-divider` | panel 内分区线 |
-| `.nav-icon-tone-album` | Dock 彩色 PNG 冷灰统一（过渡；终态为单色线稿资源） |
-| `.surface-record-card` | 授权/消息/线索列表卡纸感壳 |
-| `.surface-album-metric-grid` / `.surface-album-metric-cell` | 工具页 KPI 内嵌格（无彩色底） |
-
----
-
-## **3. 常用工具类**
-
-以下工具类可以放在 `styles/tokens.wxss` 中，供全局复用。
-
-```
-/**
- * 文本颜色
- */
-
-.text-primary {
-  color: var(--color-text-primary);
-}
-
-.text-secondary {
-  color: var(--color-text-secondary);
-}
-
-.text-tertiary {
-  color: var(--color-text-tertiary);
-}
-
-.text-disabled {
-  color: var(--color-text-disabled);
-}
-
-.text-inverse {
-  color: var(--color-text-inverse);
-}
-
-.text-success {
-  color: var(--color-success);
-}
-
-.text-warning {
-  color: var(--color-warning);
-}
-
-.text-danger {
-  color: var(--color-danger);
-}
-
-.text-info {
-  color: var(--color-info);
-}
-
-.text-link {
-  color: var(--color-primary);
-}
-
-/**
- * 字号层级
- */
-
-.text-h1 {
-  font-size: var(--font-h1);
-  line-height: var(--font-h1-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.text-h2 {
-  font-size: var(--font-h2);
-  line-height: var(--font-h2-lh);
-  font-weight: var(--font-weight-semibold);
-}
-
-.text-h3 {
-  font-size: var(--font-h3);
-  line-height: var(--font-h3-lh);
-  font-weight: var(--font-weight-medium);
-}
-
-.text-body {
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  font-weight: var(--font-weight-regular);
-}
-
-.text-caption {
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-secondary);
-}
-
-.text-price {
-  font-size: var(--font-price);
-  line-height: var(--font-price-lh);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-}
-
-.text-price-sm {
-  font-size: var(--font-price-sm);
-  line-height: var(--font-price-sm-lh);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-}
-
-/**
- * 数字对齐
- * 用于价格、里程、评分、订单金额等。
- */
-
-.text-numeric {
-  font-variant-numeric: tabular-nums;
-}
-
-/**
- * 页面容器
- */
-
-.page {
-  min-height: 100vh;
-  background-color: var(--color-bg-page);
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-}
-
-.page-content {
-  padding-left: var(--page-padding-x);
-  padding-right: var(--page-padding-x);
-}
-
-/**
- * 卡片
- */
-
-.card {
-  background-color: var(--color-bg-card);
-  border-radius: var(--radius-md);
-  padding: var(--space-md);
-}
-
-.card--bordered {
-  border: 1rpx solid var(--color-border);
-}
-
-.card--shadow {
-  box-shadow: var(--shadow-card);
-}
-
-/**
- * 信息条
- */
-
-.notice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  color: var(--color-text-secondary);
-  background-color: var(--color-bg-muted);
-}
-
-.notice--primary {
-  color: var(--color-primary-dark);
-  background-color: var(--color-primary-light);
-}
-
-.notice--success {
-  color: var(--color-success);
-  background-color: var(--color-success-light);
-}
-
-.notice--warning {
-  color: var(--color-warning);
-  background-color: var(--color-warning-light);
-}
-
-.notice--danger {
-  color: var(--color-danger);
-  background-color: var(--color-danger-light);
-}
-
-.notice--info {
-  color: var(--color-info);
-  background-color: var(--color-info-light);
-}
-
-/**
- * 标签基础样式
- * 业务组件 Tag 应优先复用这些 token。
- */
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--tag-height);
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-  white-space: nowrap;
-}
-
-.tag--order {
-  color: var(--tag-order-fg);
-  background-color: var(--tag-order-bg);
-}
-
-.tag--history {
-  color: var(--tag-history-fg);
-  background-color: var(--tag-history-bg);
-}
-
-.tag--desensitized {
-  color: var(--tag-desensitized-fg);
-  background-color: var(--tag-desensitized-bg);
-}
-
-.tag--audited {
-  color: var(--tag-audited-fg);
-  background-color: var(--tag-audited-bg);
-}
-
-.tag--onsite {
-  color: var(--tag-onsite-fg);
-  background-color: var(--tag-onsite-bg);
-}
-
-.tag--reference {
-  color: var(--tag-reference-fg);
-  background-color: var(--tag-reference-bg);
-}
-
-.tag--complex {
-  color: var(--tag-complex-fg);
-  background-color: var(--tag-complex-bg);
-}
-
-.tag--accident {
-  color: var(--tag-accident-fg);
-  background-color: var(--tag-accident-bg);
-}
-
-.tag--success {
-  color: var(--color-success);
-  background-color: var(--color-success-light);
-}
-
-.tag--warning {
-  color: var(--color-warning);
-  background-color: var(--color-warning-light);
-}
-
-.tag--danger {
-  color: var(--color-danger);
-  background-color: var(--color-danger-light);
-}
-
-.tag--info {
-  color: var(--color-info);
-  background-color: var(--color-info-light);
-}
-
-/**
- * 按钮基础样式
- * 页面不应直接复制按钮样式，优先使用 Button 组件。
- * 这里保留基础类，供 Button 组件内部复用。
- */
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: var(--button-height);
-  padding: 0 var(--space-lg);
-  border-radius: var(--radius-md);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  font-weight: var(--font-weight-medium);
-  box-sizing: border-box;
-}
-
-.btn--sm {
-  height: var(--button-height-sm);
-  padding: 0 var(--space-md);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.btn--primary {
-  color: var(--color-text-inverse);
-  background-color: var(--color-primary);
-}
-
-.btn--secondary {
-  color: var(--color-primary);
-  background-color: var(--color-primary-light);
-}
-
-.btn--ghost {
-  color: var(--color-text-primary);
-  background-color: transparent;
-}
-
-.btn--danger {
-  color: var(--color-text-inverse);
-  background-color: var(--color-danger);
-}
-
-.btn--disabled,
-.is-disabled {
-  opacity: var(--opacity-disabled);
-  pointer-events: none;
-}
-
-/**
- * 表单基础样式
- */
-
-.input {
-  min-height: var(--input-height);
-  padding: 0 var(--space-md);
-  border-radius: var(--radius-md);
-  border: 1rpx solid var(--color-border);
-  background-color: var(--color-bg-card);
-  color: var(--color-text-primary);
-  font-size: var(--font-body);
-  line-height: var(--font-body-lh);
-  box-sizing: border-box;
-}
-
-.input--disabled {
-  color: var(--color-text-disabled);
-  background-color: var(--color-bg-muted);
-}
-
-.input-placeholder {
-  color: var(--color-text-tertiary);
-}
-
-/**
- * 列表 Cell
- */
-
-.cell {
-  min-height: var(--cell-height);
-  padding: 0 var(--space-md);
-  background-color: var(--color-bg-card);
-  border-bottom: 1rpx solid var(--color-border);
-  box-sizing: border-box;
-}
-
-.cell--active {
-  background-color: var(--color-bg-active);
-}
-
-/**
- * 分割线
- */
-
-.divider {
-  height: 1rpx;
-  background-color: var(--color-border);
-}
-
-/**
- * 文本省略
- */
-
-.ellipsis {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.ellipsis-2 {
-  display: -webkit-box;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.ellipsis-3 {
-  display: -webkit-box;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-}
-
-/**
- * 图片占位
- */
-
-.image-placeholder {
-  background-color: var(--color-bg-muted);
-  border-radius: var(--image-radius);
-}
-
-/**
- * 通用布局
- */
-
-.tag-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-}
-
-.bullet-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-}
-
-.bullet-list__item {
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-/**
- * 安全区
- */
-
-.safe-bottom {
-  padding-bottom: constant(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-.fixed-bottom {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: var(--z-fixed);
-  padding-bottom: constant(safe-area-inset-bottom);
-  padding-bottom: env(safe-area-inset-bottom);
-  background-color: var(--color-bg-card);
-}
-
-/**
- * 骨架屏基础色
- */
-
-.skeleton-block {
-  background: linear-gradient(
-    90deg,
-    var(--color-bg-muted) 25%,
-    #eef0f3 37%,
-    var(--color-bg-muted) 63%
-  );
-  background-size: 400% 100%;
-  border-radius: var(--radius-sm);
-}
-
-/**
- * 遮罩
- */
-
-.mask {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  bottom: 0;
-  z-index: var(--z-popup);
-  background-color: var(--color-mask);
-}
-
-/**
- * 弹层
- */
-
-.popup {
-  background-color: var(--color-bg-card);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-popup);
-  z-index: var(--z-popup);
-}
-
-/**
- * 辙见业务专用块
- */
-
-.ai-summary-block {
-  padding: var(--space-md);
-  border-radius: var(--radius-md);
-  border-left: 4rpx solid var(--color-info);
-  background-color: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.privacy-banner {
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  color: var(--color-info);
-  background-color: var(--color-info-light);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.compliance-notice {
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  color: var(--color-warning);
-  background-color: var(--color-warning-light);
-  font-size: var(--font-caption);
-  line-height: var(--font-caption-lh);
-}
-
-.compliance-notice--prewrap {
-  white-space: pre-wrap;
-  line-height: 1.6;
-  color: var(--color-text-primary);
-}
-
-.note-block {
-  display: block;
-  margin-top: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-muted);
-  color: var(--color-text-secondary);
-}
-
-```
-
----
-
-## **4. 业务语义映射**
-
-### **4.1 价格展示**
-
-
-| 价格模式      | 推荐 Token / Class                      | 说明              |
-| --------- | ------------------------------------- | --------------- |
-| 一口价 / 套餐价 | `text-price` / `text-price-sm`        | 可展示明确金额；无参考价类提示 |
-| 到店检测后确定   | `tag--onsite`                         | 参考价选填；不填则不展示金额  |
-
-
-### **4.2 案例来源标签**
-
-
-| 场景        | Class                   |
-| --------- | ----------------------- |
-| 门店发布      | `tag tag--order`（类名遗留；新单语义为门店发布） |
-| 已发布（存量） | `tag tag--order` |
-| 商家历史案例    | `tag tag--history`      |
-| 已脱敏       | `tag tag--desensitized` |
-| 已审核       | `tag tag--audited`      |
-| 价格仅供参考    | `tag tag--reference`    |
-| 到店检测后确认   | `tag tag--onsite`       |
-| 事故车维修     | `tag tag--accident`     |
-| 复杂度 L3/L4 | `tag tag--complex`      |
-
-
-### **4.3 咨询线索 / 相册状态**（V2.0；无订单/支付状态 token）
-
-
-| 状态组          | 推荐颜色              |
-| ------------ | ----------------- |
-| 待处理          | `--color-warning` |
-| 进行中          | `--color-primary` |
-| 已完成          | `--color-success` |
-| 异常 / 已关闭 / 驳回 | `--color-danger`  |
-
-
----
-
-## **2.2 H5 公开内容站令牌（`h5/shared/tokens.css`）**
-
-> 设计细则：**§10.8** · 与小程序语义对齐，单位为 **px**。修改时同步 `h5/shared/tokens.css` 与本文档。
+## 2. 色彩
+
+### 2.1 品牌 / 确认色（墨绿）
+
+**品牌色即状态色**：墨绿不代表品牌，它代表**事实与确认**。
+
+| Token | 色值 | RGB | 用途 |
+| --- | --- | --- | --- |
+| `--color-primary` | `#1F4E3D` | 31, 78, 61 | 主按钮、链接、选中态、已确认状态 |
+| `--color-primary-light` | `#E7EFEA` | 231, 239, 234 | 主色浅底、标签背景 |
+| `--color-primary-soft` | `#F2F6F3` | 242, 246, 243 | 选中/悬停浅底、信息提示条底 |
+| `--color-primary-border` | `#C3D6CA` | 195, 214, 202 | 描边型次按钮、选中描边 |
+| `--color-success` | `#2F6B4F` | 47, 107, 79 | 勾选、已完成（比品牌色略亮，区分「动作」与「状态」） |
+| `--color-success-light` | `#E9F1EC` | 233, 241, 236 | 成功态浅底 |
+| `--color-success-border` | `#CFE0D6` | 207, 224, 214 | 成功态描边 |
+
+### 2.2 风险色（朱砂）
+
+| Token | 色值 | RGB | 用途 |
+| --- | --- | --- | --- |
+| `--color-danger` | `#B5442A` | 181, 68, 42 | 待确认、风险、逾期、**印章** |
+| `--color-danger-light` | `#FBEFEA` | 251, 239, 234 | 风险态浅底 |
+| `--color-danger-deep` | `#8E3520` | 142, 53, 32 | 浅底上的文字 |
+| `--color-danger-border` | `#EFD3C8` | 239, 211, 200 | 风险态描边 |
+
+### 2.3 提醒色（琥珀）
+
+| Token | 色值 | RGB | 用途 |
+| --- | --- | --- | --- |
+| `--color-warning` | `#9A6B12` | 154, 107, 18 | 提醒、暂缓、等件 |
+| `--color-warning-light` | `#FAF2E0` | 250, 242, 224 | 提醒态浅底 |
+| `--color-warning-deep` | `#7A5510` | 122, 85, 16 | 浅底上的文字 |
+| `--color-warning-border` | `#EADBB8` | 234, 219, 184 | 提醒态描边 |
+
+### 2.4 中性色（暖调）
+
+| Token | 色值 | RGB | 用途 |
+| --- | --- | --- | --- |
+| `--color-text-primary` | `#1A1D1A` | 26, 29, 26 | 标题、正文主色 |
+| `--color-text-secondary` | `#5A5F58` | 90, 95, 88 | 次要说明、元信息 |
+| `--color-text-tertiary` | `#8A8F87` | 138, 143, 135 | 占位、辅助时间 |
+| `--color-text-disabled` | `#B0B4AC` | 176, 180, 172 | 禁用文字 |
+| `--color-border` | `#E6E2D9` | 230, 226, 217 | 卡片描边、输入框描边 |
+| `--color-border-soft` | `#EDE9E1` | 237, 233, 225 | 导航栏、底栏分隔 |
+| `--color-divider` | `#F2EFE8` | 242, 239, 232 | 行内分隔线 |
+| `--color-bg-page` | `#FAF8F4` | 250, 248, 244 | 页面背景（暖纸白） |
+| `--color-bg-card` | `#FFFFFF` | 255, 255, 255 | 卡片、模块背景 |
+| `--color-bg-muted` | `#F6F4EE` | 246, 244, 238 | 信息条、次级区块底 |
+| `--color-bg-disabled` | `#F6F4EE` | 246, 244, 238 | 禁用按钮底 |
+| `--color-paper` | `#FFFEFB` | 255, 254, 251 | 值班簿卡片纸面 |
+| `--color-paper-warm` | `#FAF7F0` | 250, 247, 240 | 暖纸层次与次级区块 |
+| `--color-ink-green` | `#173F32` | 23, 63, 50 | 首页刊头、案例封面、责任单据刊头 |
+
+### 2.5 遮罩
 
 | Token | 值 | 用途 |
 | --- | --- | --- |
-| `--color-bg-surface` | `#ffffff` | 输入框、搜索框表面 |
-| `--color-danger` | `#f53f3f` | 表单错误 |
-| `--color-danger-light` | `#fff1f0` | 错误浅底 |
-| `--color-mask` | `rgba(0,0,0,0.45)` | 咨询 sheet 遮罩 |
-| `--color-border-strong` | `#d1d5db` | 卡片经过边框 |
-| `--font-h1` | `28px` | 大标题 |
-| `--font-h2` | `20px` | 小标题 |
-| `--font-h3` | `18px` | 区块标题 |
-| `--font-body` | `16px` | 正文 |
-| `--font-caption` | `13px` | 说明 |
-| `--line-height-body` | `1.6` | 正文默认 |
-| `--line-height-article` | `1.7` | 文章/免责/合规 |
-| `--size-h5-process-img-min` | `240px` | 手机过程图最小高度 |
-| `--size-h5-process-img` | `280px` | 手机过程图典型高度 |
-| `--size-h5-process-img-desktop` | `180px` | 电脑档案页网格图统一高度 |
-| `--size-h5-list-thumb` | `80px` | 列表封面缩略图（行布局） |
-| `--size-h5-footer-spacer` | `88px` | 固定底栏正文留白 |
-| `--radius-full` | `999px` | 搜索 chip |
-| `--max-width` | `720px` | 单篇阅读栏 |
-| `--max-width-list` | `1120px` | 电脑列表 / 搜索 / 城市 / 首页案例区 |
-| `--max-width-archive` | `1120px` | 电脑档案页（正文+侧栏） |
-| `--max-width-library` | `1012px` | 电脑「我的」案例库 |
-| `--z-h5-footer` | `100` | 固定底栏 |
-| `--z-h5-sheet` | `1000` | 咨询 sheet |
-| `--z-h5-lightbox` | `1100` | 过程图全图预览 |
+| `--color-mask` | `rgba(26, 29, 26, .45)` | 底部弹层遮罩 |
+| `--color-mask-strong` | `rgba(26, 29, 26, .5)` | 居中对话框遮罩 |
+| `--color-photo-scrim` | `linear-gradient(transparent, rgba(20, 22, 20, .78))` | 照片说明条遮罩 |
 
-**CSS 引用顺序**：`tokens.css` → `base-page.css` → 页专属 CSS。
+### 2.6 印章专用
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--color-stamp` | `#B5442A` | 印章描边与文字（同 `--color-danger`） |
+| `--color-stamp-bg` | `rgba(181, 68, 42, .03)` | 印章底色 |
+| `--color-stamp-inner` | `rgba(181, 68, 42, .45)` | 印章内圈描边透明度 |
+
+### 2.7 色彩硬规则
+
+1. **全站只用三种语义色**（墨绿 / 朱砂 / 琥珀），不得新增第四种主语义色。
+2. **状态不只靠颜色**：必须同时有形状 + 文字 + 描边。
+3. **浅底上不用 main 色当文字**，用 `deep` 档（对比度不足）。
+4. **不做彩色渐变头图**；墨绿刊头仅允许同色系的低对比度材质渐变，不得影响文字对比度。
+5. 促销不用纯红铺底；危险动作用白底 + 危险色描边。
 
 ---
 
-## **5. Cursor / AI 使用约束**
+## 3. 字体
 
-使用 Cursor 或其他 AI 工具开发 UI 时，必须遵守以下规则：
+### 3.1 字体族
 
-1. 新增页面前先阅读本文件和整体设计体系。
-2. 页面 WXSS 中不得随意新增硬编码颜色。
-3. 卡片、按钮、标签、价格、状态等高频样式必须优先复用组件或工具类。
-4. 若现有 token 不满足需求，先说明新增 token 的语义，再补充到本文件和 `styles/tokens.wxss`。
-5. 不允许为了单个页面引入新的视觉体系。
-6. 不允许使用促销红、大面积强刺激颜色、金币红包类视觉样式。
-7. 固定底栏必须使用 safe-area 适配。
-8. 首屏加载应使用 Skeleton。
-9. 空状态、错误状态、隐私提示、合规提示必须使用统一语义样式。
-10. H5 端使用 **`h5/shared/tokens.css`** + **`base-page.css`**（§2.2、设计体系 §10.8），不直接复制 rpx。
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--font-serif` | `Songti SC, STSong, Noto Serif SC, Source Han Serif SC, SimSun, serif` | 页面标题、单据抬头、金额大字、印章 |
+| `--font-sans` | `-apple-system, BlinkMacSystemFont, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif` | 正文、按钮、标签、表单 |
+| `--font-mono` | `ui-monospace, SF Mono, Menlo, Consolas, Cascadia Mono, monospace` | 时间、哈希、凭据编号 |
 
+**衬线使用边界**：
+
+- 衬线**只用于标题与档案类页面**（单据标题、案例标题、确认页、印章）。
+- **操作密集页正文必须用黑体**（工作台、施工、报价、检测），保证车间强光下可读。
+- 原因：衬线在小程序真机上依赖系统字体，iOS 与 Android 各家不完全一致。
+
+### 3.2 字号
+
+级差不小于 2px。2026-12-05 起整体上调一档（内测观感偏小），下表为现行值，`styles/tokens.wxss` 为准。
+
+| Token | 值 | 行高 | 用途 |
+| --- | --- | --- | --- |
+| `--font-display` | `35px` | 1.2 | 老板日报大数字、收费页月费（衬线） |
+| `--font-h1` | `24px` | 1.45 | 页面主标题（衬线） |
+| `--font-h2` | `16.5px` | 1.45 | 卡片标题、列表项名 |
+| `--font-body` | `15px` | 1.55 | 正文 |
+| `--font-body-sm` | `13.5px` | 1.6 | 次级正文、列表说明 |
+| `--font-caption` | `13px` | 1.55 | 辅助说明 |
+| `--font-label` | `12px` | 1.5 | 分区标题、标签、表单标签 |
+| `--font-micro` | `11.5px` | 1.4 | 时间、状态 Pill、元信息 |
+| `--font-price` | `22px` | 1.3 | 金额（加粗） |
+| `--font-price-sm` | `16px` | 1.3 | 列表内金额 |
+
+### 3.3 字重与字距
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--weight-regular` | `400` | 正文 |
+| `--weight-medium` | `500` | 次级强调 |
+| `--weight-semibold` | `600` | 按钮、标签、列表项名 |
+| `--weight-bold` | `700` | 标题、金额 |
+| `--tracking-tight` | `-.01em` | 大数字、金额 |
+| `--tracking-normal` | `0` | 正文 |
+| `--tracking-wide` | `.04em` | 分区标题 |
+| `--tracking-wider` | `.12em` | 导航分组标题 |
+| `--tracking-stamp` | `.16em` | 印章状态文字 |
+
+### 3.4 数字
+
+| 规则 | 说明 |
+| --- | --- |
+| `font-variant-numeric: tabular-nums` | **所有数字必用**，保证金额、里程、工时纵向对齐 |
+| 金额加粗 | 不用颜色区分金额大小（颜色只表达状态） |
+| 大数字用衬线 | `--font-display` 呈现档案感 |
+
+---
+
+## 4. 间距
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--space-2xs` | `4px` | 标签内边距、微调 |
+| `--space-xs` | `6px` | 图标与文字、照片缩略图间距 |
+| `--space-sm` | `8px` | 按钮组间距、元素间距 |
+| `--space-md` | `12px` | 卡片间垂直间距、列表项内边距 |
+| `--space-lg` | `15px` | 卡片内边距 |
+| `--space-xl` | `16px` | 分区上下内边距 |
+| `--space-2xl` | `18px` | 页面底部留白 |
+| `--space-3xl` | `22px` | 弹层内边距 |
+
+### 页面级间距
+
+| 项 | 值 |
+| --- | --- |
+| 页面左右边距 | `14px` |
+| 分区顶部内边距 | `16px` |
+| 分区底部内边距（最后一个） | `18px` |
+| 卡片内边距 | `15px` |
+| 卡片间垂直间距 | `12px` |
+| 底栏内边距 | `10px 14px 14px` |
+
+---
+
+## 5. 圆角
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--radius-xs` | `3px` | 状态 Pill、标签 |
+| `--radius-sm` | `4px` | 照片、输入框、提示条 |
+| `--radius-md` | `6px` | 卡片、按钮、对话框 |
+| `--radius-lg` | `12px` | 底部弹层顶部 |
+| `--radius-full` | `50%` | 印章、头像、圆形图标底 |
+
+> V3.0 变更：圆角从旧版 13px 收到 6px。档案感需要克制，工具需要精确。
+
+---
+
+## 6. 描边与阴影
+
+### 6.1 描边
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--border-width` | `1px` | 卡片、输入框、按钮描边 |
+| `--border-width-strong` | `1.5px` | 选中态、选项卡片 |
+| `--border-width-stamp` | `2px` | 印章外圈 |
+| `--border-style-dashed` | `dashed` | 空态占位、兜底选项 |
+
+### 6.2 阴影
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--shadow-none` | `none` | **界面内所有元素** |
+| `--shadow-focus` | `0 0 0 3px var(--color-primary-light)` | 输入框聚焦环 |
+| `--shadow-prototype` | `0 18px 48px rgba(26, 29, 26, .18)` | **仅原型手机外框**，实现时不得使用 |
+| `--shadow-card` | `0 4px 16px rgba(48, 42, 32, .045)` | 值班簿纸卡的极轻分层，真机评审后启用 |
+
+> 2026-12-05 视觉评审更新：界面仍不得使用高耸、浮夸阴影；允许 `--shadow-card` 与刊头极低对比度材质渐变。正文卡片默认保持平面，重点刊头和纸卡才使用轻微层次。
+
+> **现行规则：默认不用阴影。** 需要纸卡层次时仅使用 `--shadow-card`；输入框聚焦仍使用 `--shadow-focus`。
+
+---
+
+## 7. 尺寸
+
+### 7.1 控件高度
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--height-button` | `46px` | 主按钮 |
+| `--height-button-sm` | `36px` | 次级按钮 |
+| `--height-button-xs` | `30px` | 极小按钮 |
+| `--height-input` | `44px` | 输入框（单行） |
+| `--height-input-area` | `70px` | 多行输入框 |
+| `--height-nav` | `48px` | 顶部导航栏 |
+| `--height-tabbar` | `54px` | 底部标签栏 |
+| `--height-status` | `36px` | 状态栏（原型） |
+
+### 7.2 图标尺寸
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--icon-xs` | `10px` | 照片角标、印章内图标 |
+| `--icon-sm` | `11px` | 圆形勾选、列表前缀 |
+| `--icon-md` | `13px` | 行内图标、提示条 |
+| `--icon-lg` | `15px` | 按钮内图标、选项标题 |
+| `--icon-xl` | `18px` | 空态占位、大按钮 |
+| `--icon-2xl` | `20px` | 底部标签栏、导航返回 |
+
+### 7.3 照片尺寸
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--photo-ratio-main` | `4 / 3` | 检测发现、施工留证主图 |
+| `--photo-ratio-square` | `1 / 1` | 缩略图 |
+| `--photo-size-thumb` | `100px` | 缩略图边长 |
+| `--photo-size-thumb-sm` | `52px` | 里程表、油量表 |
+| `--photo-size-add` | `100px` | 添加照片占位框 |
+
+### 7.4 印章尺寸
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--stamp-size` | `112px` | 大章（确认完成页） |
+| `--stamp-size-sm` | `74px` | 小章（证据本、导出记录） |
+| `--stamp-rotate` | `-8deg` | 倾斜角度 |
+| `--stamp-inset` | `5px` | 内圈描边内缩 |
+
+### 7.5 其他
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--width-phone` | `375px` | 原型手机框宽度 |
+| `--height-phone` | `760px` | 原型手机框高度 |
+| `--width-sidebar` | `252px` | 原型左侧导航宽度 |
+| `--z-nav` | `5` | 吸顶导航 |
+| `--z-sheet` | `20` | 底部弹层 |
+| `--z-dialog` | `25` | 居中对话框 |
+
+---
+
+## 8. 动效
+
+**克制。** 工具要快，不要表演。
+
+| Token | 值 | 用途 |
+| --- | --- | --- |
+| `--duration-fast` | `120ms` | 按钮按下、状态切换 |
+| `--duration-base` | `200ms` | 弹层出现、页面切换 |
+| `--ease-out` | `cubic-bezier(.2, .8, .2, 1)` | 进场 |
+| `--ease-in-out` | `cubic-bezier(.4, 0, .2, 1)` | 位移 |
+
+**禁止**：飞入、弹跳、粒子、循环闪烁、视差滚动。
+
+---
+
+## 9. 令牌命名规范
+
+```
+--{类别}-{语义}-{档位}
+```
+
+| 类别 | 说明 | 示例 |
+| --- | --- | --- |
+| `color` | 颜色 | `--color-primary-light` |
+| `font` | 字体族与字号 | `--font-h1` |
+| `weight` | 字重 | `--weight-semibold` |
+| `tracking` | 字距 | `--tracking-wide` |
+| `space` | 间距 | `--space-md` |
+| `radius` | 圆角 | `--radius-md` |
+| `border` | 描边 | `--border-width-strong` |
+| `shadow` | 阴影 | `--shadow-focus` |
+| `height` | 控件高度 | `--height-button` |
+| `icon` | 图标尺寸 | `--icon-md` |
+| `photo` | 照片尺寸 | `--photo-size-thumb` |
+| `stamp` | 印章 | `--stamp-size` |
+| `z` | 层级 | `--z-sheet` |
+| `duration` | 动效时长 | `--duration-base` |
+
+**档位约定**：`light`（浅底）/ `deep`（浅底上的文字）/ `border`（描边）/ `soft`（更浅的底）/ `strong`（加强）。
+
+---
+
+## 10. 与旧体系的对照
+
+新工程按本表建 token；旧工程的 `styles/tokens.wxss` **不动**。
+
+| 旧 token（已弃用） | 旧值 | 新 token | 新值 |
+| --- | --- | --- | --- |
+| `--color-primary` | `#2f6bff` | `--color-primary` | `#1F4E3D` |
+| `--color-primary-light` | `#e8f0ff` | `--color-primary-light` | `#E7EFEA` |
+| `--color-primary-dark` | `#1d4ed8` | （移除，用 `--color-primary`） | — |
+| `--color-primary-soft` | `#f5f8ff` | `--color-primary-soft` | `#F2F6F3` |
+| `--color-primary-border` | `#c9daff` | `--color-primary-border` | `#C3D6CA` |
+| `--color-text-primary` | `#1b2433` | `--color-text-primary` | `#1A1D1A` |
+| `--color-text-secondary` | `#7c8798` | `--color-text-secondary` | `#5A5F58` |
+| `--color-text-tertiary` | `#98a2b3` | `--color-text-tertiary` | `#8A8F87` |
+| `--color-border` | `#e7ecf4` | `--color-border` | `#E6E2D9` |
+| `--color-border-soft` | `#eef2f8` | `--color-border-soft` | `#EDE9E1` |
+| `--color-divider` | `#f3f5f9` | `--color-divider` | `#F2EFE8` |
+| `--color-bg-page` | `#eef2f8` | `--color-bg-page` | `#FAF8F4` |
+| `--color-bg-muted` | `#f7f9fd` | `--color-bg-muted` | `#F6F4EE` |
+| `--color-success` | `#12b76a` | `--color-success` | `#2F6B4F` |
+| `--color-warning` | `#f79009` | `--color-warning` | `#9A6B12` |
+| `--color-danger` | `#f04438` | `--color-danger` | `#B5442A` |
+| `--color-info` | `#14c9c9` | **移除**（信息态用 `--color-primary`） | — |
+| `--radius-*`（13px 系） | 13px | `--radius-md` | 6px |
+| `--shadow-*`（卡片阴影） | 有 | **移除**（改描边） | — |
+| `--color-grad-*`（渐变） | 有 | **移除**（不做渐变头图） | — |
+
+**移除的 token**：`--color-info`、`--color-grad-*`、`--shadow-*`（除 focus）、`--color-mch-*`（旧工程商家端别名）。
+
+---
+
+## 11. 变更记录
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| V3.0 | 2026-12-04 | 全表重建：墨绿品牌色、暖纸白底、衬线字体栈、圆角收到 6px、移除阴影与渐变、新增印章与照片 token |
+| V2.x | 2026-12-01 | （已归档）维修主线 v3 蓝白 token |

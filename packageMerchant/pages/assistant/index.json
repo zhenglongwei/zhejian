@@ -1,8 +1,0 @@
-{
-  "navigationStyle": "custom",
-  "usingComponents": {
-    "merchant-tab-bar": "/components/merchant-tab-bar/index",
-    "ui-empty": "/components/empty/index",
-    "ui-skeleton": "/components/skeleton/index"
-  }
-}
