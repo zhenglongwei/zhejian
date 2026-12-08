@@ -20,6 +20,7 @@ const { recordAudit } = require('./audit-service');
 
 const orderInclude = {
   vehicle: true,
+  store: { select: { name: true } },
   inspectionItems: { orderBy: { sortOrder: 'asc' } },
   photos: { orderBy: { sortOrder: 'asc' } },
   quotes: {

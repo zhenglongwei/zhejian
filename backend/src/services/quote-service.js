@@ -6,6 +6,7 @@ const { toOrderView } = require('../domain/view');
 const { confirmedMainQuote, isPrecheckCompleted } = require('../domain/workflow');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
+const { DECISIONS } = require('../domain/owner-decisions');
 
 function quotesOfKind(order, kind) {
   return order.quotes
@@ -121,7 +122,76 @@ async function saveAndIssue(orderId, payload, auth) {
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }
 
-async function confirmQuoteById(orderId, quoteId, auth) {
+function normalizeDecisions(quote, decisions, { requireAll = true } = {}) {
+  if (decisions === undefined || decisions === null) return null;
+  if (!Array.isArray(decisions)) throw badRequest('逐项确认结果不正确');
+  const byLine = new Map();
+  decisions.forEach((entry) => {
+    const lineId = String(entry && entry.lineId || entry.id || '');
+    const decision = String(entry && entry.decision || '');
+    if (!lineId || !DECISIONS.includes(decision)) throw badRequest('请为每个项目选择同意、暂缓或不做');
+    if (byLine.has(lineId)) throw badRequest('报价项目选择重复，请刷新后重试');
+    byLine.set(lineId, {
+      decision,
+      note: String(entry.note || entry.decisionNote || '').trim().slice(0, 200)
+    });
+  });
+
+  const unknown = [...byLine.keys()].find((id) => !(quote.lines || []).some((line) => line.id === id));
+  if (unknown) throw badRequest('报价项目已变化，请刷新后重新确认');
+
+  const result = new Map();
+  for (const line of quote.lines || []) {
+    const decision = byLine.get(line.id);
+    if (!decision) {
+      if (requireAll) throw badRequest('还有报价项目未选择，请逐项确认后再提交');
+      continue;
+    }
+    result.set(line.id, decision);
+  }
+  return result;
+}
+
+async function saveLineDecisions(tx, quote, decisions, decidedBy, now) {
+  if (!decisions) return;
+  for (const line of quote.lines || []) {
+    const decision = decisions.get(line.id);
+    if (!decision) continue;
+    await tx.quoteLine.update({
+      where: { id: line.id },
+      data: {
+        decision: decision.decision,
+        decisionNote: decision.note,
+        decidedAt: now,
+        decidedBy
+      }
+    });
+    line.decision = decision.decision;
+    line.decisionNote = decision.note;
+    line.decidedAt = now;
+    line.decidedBy = decidedBy;
+  }
+}
+
+function assertCanConfirmDecisions(quote, decisions) {
+  if (!decisions) return;
+  const repairLines = (quote.lines || []).filter((line) => (line.kind || 'repair') === 'repair');
+  const agreedRepair = repairLines.some((line) => decisions.get(line.id)?.decision === 'agree');
+  if (repairLines.length && !agreedRepair) {
+    throw badRequest('请至少同意一个施工项目；本次都不做时请选择不接受报价');
+  }
+  const inspection = (quote.lines || []).find((line) => line.kind === 'inspection');
+  if (inspection && decisions.get(inspection.id)?.decision !== 'agree') {
+    throw badRequest('深度诊断/拆检费已按事前授权单列；如不维修，请走不接受报价与仅结算该费用');
+  }
+}
+
+async function confirmQuoteById(orderId, quoteId, auth, options = {}) {
+  const hasDecisions = options.decisions !== undefined && options.decisions !== null;
+  const channel = options.channel === 'owner_link' ? 'owner_link' : 'face';
+  const actorName = options.actorName || auth.actorName || auth.name || '';
+  const decidedBy = channel === 'owner_link' ? '车主本人（专属链接）' : `店员${actorName}代录`;
+
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     assertOrderNotDelivered(order);
@@ -131,24 +201,35 @@ async function confirmQuoteById(orderId, quoteId, auth) {
     if (quote.status === 'confirmed') return;
     if (quote.status !== 'sent') throw conflict('当前报价不在待确认状态');
 
+    const decisions = hasDecisions
+      ? normalizeDecisions(quote, options.decisions)
+      : new Map((quote.lines || []).map((line) => [line.id, { decision: 'agree', note: '' }]));
+    assertCanConfirmDecisions(quote, decisions);
+    const now = new Date();
+    await saveLineDecisions(tx, quote, decisions, decidedBy, now);
+
     await tx.repairQuote.update({
       where: { id: quote.id },
       data: {
         status: 'confirmed',
-        confirmedAt: new Date(),
-        confirmedByName: '车主本人',
-        confirmChannel: 'face'
+        confirmedAt: now,
+        confirmedByName: decidedBy,
+        confirmChannel: channel
       }
     });
 
+    const auditAuth = channel === 'owner_link'
+      ? { storeId: auth.storeId, actorName: decidedBy }
+      : auth;
     await recordAudit(tx, {
-      auth,
+      auth: auditAuth,
+      ...(channel === 'owner_link' ? { actorId: null } : {}),
       orderId,
       action: quote.kind === 'supplement' ? 'quote.supplement_confirmed' : 'quote.confirmed',
-      text: quote.kind === 'supplement'
-        ? `店员${auth.actorName || auth.name}当面记录车主同意追加项目及补充报价`
-        : `店员${auth.actorName || auth.name}当面记录车主确认报价`,
-      channel: 'merchant_proxy'
+      text: channel === 'owner_link'
+        ? `车主通过专属链接逐项确认${quote.kind === 'supplement' ? '追加项目及补充报价' : '报价'}；仅同意项目进入施工与结算`
+        : `店员${actorName}当面记录车主逐项确认${quote.kind === 'supplement' ? '追加项目及补充报价' : '报价'}`,
+      channel: channel === 'owner_link' ? 'owner_link' : 'merchant_proxy'
     });
   });
 
@@ -162,7 +243,9 @@ async function confirm(orderId, auth) {
   return confirmQuoteById(orderId, quote.id, auth);
 }
 
-async function rejectQuote(orderId, quoteId, reason, auth) {
+async function rejectQuote(orderId, quoteId, reason, auth, options = {}) {
+  const channel = options.channel === 'owner_link' ? 'owner_link' : 'face';
+  const actorName = options.actorName || auth.actorName || auth.name || '';
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     const quote = order.quotes.find((item) => item.id === quoteId && item.status === 'sent');
@@ -172,14 +255,25 @@ async function rejectQuote(orderId, quoteId, reason, auth) {
       data: { status: 'rejected', rejectedAt: new Date(), rejectionReason: reason }
     });
     await recordAudit(tx, {
-      auth,
+      auth: channel === 'owner_link' ? { storeId: auth.storeId, actorName: '车主本人（专属链接）' } : auth,
+      ...(channel === 'owner_link' ? { actorId: null } : {}),
       orderId,
       action: quote.kind === 'supplement' ? 'quote.supplement_rejected' : 'quote.rejected',
-      text: `店员${auth.actorName || auth.name}记录：${quote.kind === 'supplement' ? '车主本次不处理增项' : '车主未接受报价'}；原因：${reason}`,
-      channel: 'merchant_proxy'
+      text: channel === 'owner_link'
+        ? `车主通过专属链接反馈：${quote.kind === 'supplement' ? '本次不处理增项' : '不接受报价'}；原因：${reason}`
+        : `店员${actorName}记录：${quote.kind === 'supplement' ? '车主本次不处理增项' : '车主未接受报价'}；原因：${reason}`,
+      channel: channel === 'owner_link' ? 'owner_link' : 'merchant_proxy'
     });
   });
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }
 
-module.exports = { saveAndIssue, confirm, confirmQuoteById, rejectQuote, currentOfKind };
+module.exports = {
+  saveAndIssue,
+  confirm,
+  confirmQuoteById,
+  rejectQuote,
+  currentOfKind,
+  normalizeDecisions,
+  assertCanConfirmDecisions
+};

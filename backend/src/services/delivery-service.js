@@ -8,6 +8,7 @@ const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const { appendNodePhotos } = require('./evidence-service');
 const { localDraft, assertSettlementTextConsistent } = require('./delivery-report-ai-service');
+const { lineDecision, agreedQuoteTotal } = require('../domain/owner-decisions');
 
 function diagnosisOnlyFor(order) {
   return !!(order.settlement && order.settlement.kind === 'diagnosis_only');
@@ -15,10 +16,11 @@ function diagnosisOnlyFor(order) {
 
 function createCaseData(order, caseId, payload) {
   const confirmedQuotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
-  const lines = confirmedQuotes.flatMap((quote) => quote.lines || []);
+  const lines = confirmedQuotes.flatMap((quote) => (quote.lines || [])
+    .filter((line) => lineDecision(line, quote) === 'agree'));
   const repairLines = lines.filter((line) => (line.kind || 'repair') === 'repair');
   const firstLine = repairLines[0];
-  const quoteTotal = confirmedQuotes.reduce((sum, quote) => sum + (quote.totalCents || 0), 0);
+  const quoteTotal = confirmedQuotes.reduce((sum, quote) => sum + agreedQuoteTotal(quote), 0);
   const firstFinding = order.inspectionItems.find((item) => item.state === 'fix' || item.state === 'watch');
   const vehicle = `${order.vehicle.brand} ${order.vehicle.model}`.trim();
   const title = `${vehicle || order.plateNumber}：${firstLine ? firstLine.name : '维修记录'}`;

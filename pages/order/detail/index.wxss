@@ -143,6 +143,21 @@
   gap: 20rpx;
 }
 
+.supplement-row__right {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.supplement-share {
+  padding: 2rpx 12rpx;
+  border: 1rpx solid var(--color-primary-border);
+  border-radius: 5rpx;
+  color: var(--color-primary);
+  font-size: 22rpx;
+}
+
 .sheet-mask {
   position: fixed;
   inset: 0;
@@ -159,6 +174,25 @@
   padding: 32rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
   border-radius: 24rpx 24rpx 0 0;
   background: var(--color-paper);
+}
+
+.owner-link-tip {
+  display: block;
+  margin: 16rpx 0 26rpx;
+  line-height: 1.7;
+}
+
+.owner-link-sheet .btn {
+  margin-top: 16rpx;
+}
+
+.owner-link-share {
+  border: none;
+  line-height: normal;
+}
+
+.owner-link-share::after {
+  border: none;
 }
 
 .employee-option {
@@ -413,6 +447,22 @@
   display: block;
   margin-top: 4px;
   line-height: 1.5;
+}
+
+.quote-decision-pill {
+  color: var(--color-warning-deep);
+  font-size: var(--font-micro);
+}
+
+.quote-agreed-row {
+  margin-top: 10rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 6rpx;
+  background: var(--color-primary-soft);
+}
+
+.quote-agreed-row .amount {
+  color: var(--color-primary);
 }
 
 .quote-total-row {

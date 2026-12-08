@@ -1,0 +1,123 @@
+<nav-bar title="交车报告" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-report page">
+  <view wx:if="{{loading}}" class="owner-state">正在读取报告…</view>
+  <view wx:elif="{{error}}" class="owner-state">
+    <view class="owner-state__title">暂时无法打开</view>
+    <view class="owner-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+  </view>
+
+  <block wx:elif="{{!report}}">
+    <view class="owner-pending">
+      <view class="owner-pending__mark">报告尚未生成</view>
+      <view class="owner-pending__title">{{detail.workflowLabel || '车辆仍在服务中'}}</view>
+      <view class="owner-pending__text">交车报告生成后，可通过原链接查看最终施工、费用、未处理项目和质保说明。</view>
+      <button class="owner-btn owner-btn--secondary" bindtap="onRetry">刷新状态</button>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="report-hero">
+      <view class="report-hero__eyebrow">{{detail.storeName || '辙见服务门店'}}</view>
+      <view class="report-hero__title">交车确认单</view>
+      <view class="report-hero__plate">{{detail.plate}} · {{detail.vehicle}}</view>
+      <view class="report-hero__meta" wx:if="{{deliveredText}}">交车时间 {{deliveredText}}</view>
+      <view wx:if="{{report.ownerSignedAt}}" class="report-hero__signed">车主已核对并签名 · {{signedText}}</view>
+    </view>
+
+    <view class="report-amount">
+      <view class="report-amount__label">{{amounts.diagnosisOnly ? '本次诊断/拆检费用' : '本次结算应收'}}</view>
+      <view class="report-amount__value">{{amounts.dueText}}</view>
+      <view class="report-amount__foot">
+        <text>{{amounts.settled ? '门店已登记结清' : '待门店确认收款'}}</text>
+        <text wx:if="{{settledText}}">{{settledText}}</text>
+      </view>
+    </view>
+
+    <view class="report-card">
+      <view class="report-card__title">费用明细</view>
+      <view class="report-kv"><text>已同意项目金额</text><text>{{amounts.quoteTotalText}}</text></view>
+      <view wx:if="{{amounts.inspectionDiscount > 0}}" class="report-kv"><text>诊断费抵扣</text><text class="is-deduct">−{{amounts.inspectionDiscountText}}</text></view>
+      <view wx:if="{{amounts.otherDiscount > 0}}" class="report-kv"><text>其他减免</text><text class="is-deduct">−{{amounts.otherDiscountText}}</text></view>
+      <view class="report-kv report-kv--total"><text>应收合计</text><text>{{amounts.dueText}}</text></view>
+      <view class="report-kv"><text>实收</text><text>{{amounts.paidText}}</text></view>
+      <view wx:if="{{paymentText}}" class="report-card__note">收款方式：{{paymentText}}。平台不代收费用，发票由门店开具。</view>
+      <view wx:else class="report-card__note">费用由门店直接收取，平台不代收。</view>
+    </view>
+
+    <view wx:if="{{completed.length}}" class="report-card">
+      <view class="report-card__head">
+        <text class="report-card__title">本次已完成</text>
+        <text class="report-card__count">{{completed.length}} 项</text>
+      </view>
+      <view wx:for="{{completed}}" wx:key="id" class="report-work">
+        <view class="report-work__name">{{item.name}}</view>
+        <view wx:if="{{item.note}}" class="report-work__note">{{item.note}}</view>
+      </view>
+    </view>
+
+    <view wx:if="{{unprocessed.length}}" class="report-card">
+      <view class="report-card__head">
+        <text class="report-card__title">本次未处理</text>
+        <text class="report-card__count">{{unprocessed.length}} 项</text>
+      </view>
+      <view wx:for="{{unprocessed}}" wx:key="id" class="report-work">
+        <view class="report-work__top">
+          <text class="report-work__name">{{item.name}}</text>
+          <text class="report-tag">{{item.decisionText}}</text>
+        </view>
+        <view wx:if="{{item.reason}}" class="report-work__note">{{item.reason}}</view>
+      </view>
+    </view>
+
+    <view class="report-card report-card--sections">
+      <view wx:for="{{sections}}" wx:key="key" class="report-section">
+        <view class="report-section__title">{{item.title}}</view>
+        <view wx:if="{{item.body}}" class="report-section__body">{{item.body}}</view>
+        <view wx:else class="report-section__empty">历史记录未单列本段</view>
+      </view>
+    </view>
+
+    <view class="report-card">
+      <view class="report-card__title">交接与里程</view>
+      <view class="report-kv"><text>接车里程</text><text>{{report.intakeMileage}} km</text></view>
+      <view class="report-kv"><text>交车里程</text><text>{{report.finalMileage}} km</text></view>
+      <view wx:if="{{report.fuelLevel}}" class="report-kv"><text>油量 / 电量</text><text>{{report.fuelLevel}}</text></view>
+      <view class="report-kv"><text>旧件去向</text><text>{{oldPartsText}}</text></view>
+      <view wx:if="{{report.note}}" class="report-card__note">{{report.note}}</view>
+      <scroll-view wx:if="{{photos.length}}" scroll-x class="report-photos" enhanced show-scrollbar="{{false}}">
+        <image wx:for="{{photos}}" wx:key="id" class="report-photo" src="{{item.url}}" mode="aspectFill" data-url="{{item.url}}" bindtap="previewPhoto" />
+      </scroll-view>
+    </view>
+
+    <view wx:if="{{report.ownerSignedAt}}" class="report-card report-sign-result">
+      <view class="report-card__title">车主确认</view>
+      <image wx:if="{{report.ownerSignatureUrl}}" class="report-sign-image" src="{{report.ownerSignatureUrl}}" mode="widthFix" bindtap="previewSignature" />
+      <view class="report-card__note">{{report.ownerSignName || '车主'}} · {{signedText}} · 已确认车况、费用、未处理项目及质保说明。</view>
+    </view>
+
+    <view wx:if="{{report.canSign && !report.ownerSignedAt}}" class="report-sign-confirm">
+      <view class="report-check {{agreedRead ? 'is-on' : ''}}" bindtap="toggleAgreed">
+        <view class="report-check__box">{{agreedRead ? '✓' : ''}}</view>
+        <text>我已阅读并确认上述车况、费用、未处理项目和质保说明</text>
+      </view>
+      <button class="owner-btn owner-btn--primary" bindtap="openSign">签字确认接车</button>
+      <view class="report-sign-note">签名与确认时间将保存在本单交车记录中。</view>
+    </view>
+    <view wx:elif="{{!report.ownerSignedAt}}" class="report-sign-note report-sign-note--center">门店完成收款与交车登记后，可在此签字确认。</view>
+  </block>
+</view>
+
+<view wx:if="{{signing}}" class="sign-mask" catchtap="closeSign">
+  <view class="sign-panel" catchtap="noop">
+    <view class="sign-panel__title">手写签名</view>
+    <view class="sign-panel__sub">请在下方签名，确认本单交车内容</view>
+    <canvas type="2d" id="signatureCanvas" class="sign-canvas" disable-scroll="true" bindtouchstart="startDraw" bindtouchmove="moveDraw" bindtouchend="endDraw" bindtouchcancel="endDraw"></canvas>
+    <view class="sign-panel__actions">
+      <button class="owner-btn owner-btn--secondary" bindtap="clearSignature">重签</button>
+      <button class="owner-btn owner-btn--primary" disabled="{{!hasSignature || submitting}}" loading="{{submitting}}" bindtap="submitSignature">确认签名</button>
+    </view>
+    <view class="sign-panel__close" bindtap="closeSign">取消</view>
+  </view>
+</view>

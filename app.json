@@ -16,7 +16,9 @@
     "pages/handover/index",
     "pages/cases/index",
     "pages/case/detail/index",
-    "pages/mine/index"
+    "pages/mine/index",
+    "pages/owner/quote/index",
+    "pages/owner/report/index"
   ],
   "window": {
     "navigationBarTitleText": "辙见",

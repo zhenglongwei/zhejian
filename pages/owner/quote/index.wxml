@@ -1,0 +1,97 @@
+<nav-bar title="报价确认" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-quote page">
+  <view wx:if="{{loading}}" class="owner-state">正在读取报价…</view>
+  <view wx:elif="{{error}}" class="owner-state">
+    <view class="owner-state__title">暂时无法打开</view>
+    <view class="owner-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+  </view>
+
+  <block wx:elif="{{detail}}">
+    <view class="owner-hero">
+      <view class="owner-hero__eyebrow">{{detail.storeName || '辙见服务门店'}}</view>
+      <view class="owner-hero__plate">{{detail.plate}}</view>
+      <view class="owner-hero__meta">{{detail.vehicle}}</view>
+      <view class="owner-hero__row">
+        <text>{{detail.quote.kind === 'supplement' ? '增项报价 V' + detail.quote.version : '维修报价 V' + detail.quote.version}}</text>
+        <text class="owner-status owner-status--{{detail.quote.status}}">{{detail.quote.status === 'confirmed' ? '已确认' : (detail.quote.status === 'rejected' ? '未接受' : '待确认')}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{detail.quote.status === 'rejected'}}" class="owner-banner owner-banner--warn">
+      <text class="owner-banner__title">本次未接受报价</text>
+      <text class="owner-banner__text">{{detail.quote.rejectionReason}}</text>
+    </view>
+    <view wx:elif="{{detail.quote.status === 'confirmed'}}" class="owner-banner owner-banner--ok">
+      <text class="owner-banner__title">报价已确认{{confirmedText ? ' · ' + confirmedText : ''}}</text>
+      <text class="owner-banner__text">以下为您当时的逐项选择，未同意项目不会进入施工和结算。</text>
+    </view>
+
+    <view class="owner-card">
+      <view class="owner-card__head">
+        <text class="owner-card__title">报价明细</text>
+        <text class="owner-card__aside">原价合计 {{totalText}}</text>
+      </view>
+
+      <view wx:for="{{lines}}" wx:key="id" class="quote-line">
+        <view class="quote-line__top">
+          <view class="quote-line__name-wrap">
+            <text class="quote-line__name">{{item.name}}</text>
+            <text wx:if="{{item.kind === 'inspection'}}" class="quote-line__tag">事前授权</text>
+          </view>
+          <text class="quote-line__amount">{{item.amountText}}</text>
+        </view>
+        <view class="quote-line__meta">{{item.qty}} × {{item.kind === 'inspection' ? '单项费用' : '报价数量'}}</view>
+
+        <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="quote-fee-terms">
+          <text>费用约定</text>
+          <text>{{item.feeTerms}}</text>
+        </view>
+        <view wx:if="{{item.kind !== 'inspection' && item.supplyType === 'parts'}}" class="quote-part">
+          <text>{{item.partSourceText}} · {{item.partBrand || '品牌未填'}}</text>
+          <text>{{item.partModel || '型号未填'}}</text>
+          <text wx:if="{{item.warranty}}">{{item.warranty}}</text>
+        </view>
+        <view wx:if="{{item.evidenceNote}}" class="quote-line__evidence">{{item.evidenceNote}}</view>
+
+        <view wx:if="{{canDecide}}" class="decision-row">
+          <view class="decision-btn decision-btn--agree {{item.decision === 'agree' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="agree" bindtap="chooseDecision">同意</view>
+          <view class="decision-btn decision-btn--defer {{item.decision === 'defer' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="defer" bindtap="chooseDecision">暂缓</view>
+          <view class="decision-btn decision-btn--reject {{item.decision === 'reject' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="reject" bindtap="chooseDecision">不做</view>
+        </view>
+        <view wx:if="{{canDecide && item.decision !== 'agree'}}" class="reason-entry" data-index="{{index}}" bindtap="openReason">
+          <text class="{{item.decisionNote ? '' : 'reason-entry--placeholder'}}">{{item.decisionNote || '补充原因（选填）'}}</text>
+          <text class="reason-entry__edit">{{item.decisionNote ? '修改' : '填写'}}</text>
+        </view>
+        <view wx:elif="{{item.decision && item.decision !== 'agree'}}" class="quote-decision-record">
+          {{item.decision === 'defer' ? '暂缓' : '不做'}}<block wx:if="{{item.decisionNote}}"> · {{item.decisionNote}}</block>
+        </view>
+      </view>
+
+      <view class="quote-total-box">
+        <view class="quote-total-box__label">本次同意施工金额</view>
+        <view class="quote-total-box__value">{{agreedText}}</view>
+      </view>
+      <view class="quote-total-note">最终费用以门店结算单为准；诊断费抵扣、减免按已确认约定另行计算。</view>
+    </view>
+
+    <view wx:if="{{detail.quote.status === 'sent' && canDecide}}" class="owner-actions">
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">确认报价 · {{agreedText}}</button>
+      <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="reject">不接受本次报价</button>
+    </view>
+    <view wx:else class="owner-footer-note">如有疑问，请联系门店服务顾问。</view>
+  </block>
+</view>
+
+<view wx:if="{{reasonIndex >= 0}}" class="owner-sheet-mask" bindtap="closeReason">
+  <view class="owner-sheet" catchtap="noop">
+    <view class="owner-sheet__title">填写原因</view>
+    <textarea class="owner-sheet__input" value="{{reasonDraft}}" bindinput="onReasonInput" maxlength="200" focus="{{reasonIndex >= 0}}" placeholder="如：本次先观察，下次保养再处理" />
+    <view class="owner-sheet__count">{{reasonDraft.length}}/200</view>
+    <view class="owner-sheet__actions">
+      <button class="owner-btn owner-btn--secondary" bindtap="closeReason">取消</button>
+      <button class="owner-btn owner-btn--primary" bindtap="saveReason">保存原因</button>
+    </view>
+  </view>
+</view>

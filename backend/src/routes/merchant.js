@@ -21,6 +21,7 @@ const employees = require('../services/employee-service');
 const stores = require('../services/store-service');
 const wechatAuth = require('../services/wechat-auth-service');
 const certification = require('../services/certification-service');
+const ownerAccess = require('../services/owner-access-service');
 const { submitCertificationSchema } = require('../schemas/certification');
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
 const { registerStoreSchema, updateStoreSchema } = require('../schemas/store');
@@ -227,12 +228,27 @@ router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(a
   sendData(res, await quotes.saveAndIssue(req.params.id, payload, req.auth));
 }));
 
+router.post('/orders/:id/owner-link', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  const scope = String(req.body && req.body.scope || 'quote');
+  if (!['quote', 'report'].includes(scope)) throw badRequest('链接类型不正确');
+  const order = await orders.loadOrder(req.params.id, req.auth.storeId);
+  const quoteId = String(req.body && req.body.quoteId || '');
+  if (scope === 'quote') {
+    const quote = quoteId
+      ? order.quotes.find((item) => item.id === quoteId && ['sent', 'confirmed'].includes(item.status))
+      : order.quotes.some((item) => item.status === 'sent');
+    if (!quote) throw badRequest('当前没有可分享的报价');
+  }
+  sendData(res, ownerAccess.createOwnerToken(order, scope, quoteId));
+}));
+
 router.post('/orders/:id/confirm', permit(PERMISSIONS.QUOTE_CONFIRM), asyncHandler(async (req, res) => {
   sendData(res, await quotes.confirm(req.params.id, req.auth));
 }));
 
 router.post('/orders/:id/quotes/:quoteId/confirm', permit(PERMISSIONS.QUOTE_CONFIRM), asyncHandler(async (req, res) => {
-  sendData(res, await quotes.confirmQuoteById(req.params.id, req.params.quoteId, req.auth));
+  const decisions = req.body && req.body.decisions;
+  sendData(res, await quotes.confirmQuoteById(req.params.id, req.params.quoteId, req.auth, { decisions }));
 }));
 
 router.post('/orders/:id/quotes/:quoteId/reject', permit(PERMISSIONS.QUOTE_CONFIRM), asyncHandler(async (req, res) => {

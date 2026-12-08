@@ -1,3 +1,5 @@
+const { agreedQuoteTotal } = require('./owner-decisions');
+
 function money(value) {
   return Number(value || 0);
 }
@@ -29,7 +31,8 @@ function quoteTotal(quote) {
 function settlementAmounts(order) {
   const main = confirmedMainQuote(order);
   const supplements = confirmedSupplements(order);
-  const confirmedQuoteTotal = quoteTotal(main) + supplements.reduce((sum, quote) => sum + quoteTotal(quote), 0);
+  const confirmedQuoteTotal = agreedQuoteTotal(main)
+    + supplements.reduce((sum, quote) => sum + agreedQuoteTotal(quote), 0);
   const settlement = order.settlement;
   const inspectionDiscount = settlement ? money(settlement.inspectionDiscountCents) : 0;
   const otherDiscount = settlement ? money(settlement.otherDiscountCents) : 0;
@@ -43,7 +46,7 @@ function settlementAmounts(order) {
     : Math.max(0, effectiveQuoteTotal - inspectionDiscount - otherDiscount);
   return {
     quoteTotal: effectiveQuoteTotal,
-    supplementTotal: supplements.reduce((sum, quote) => sum + quoteTotal(quote), 0),
+    supplementTotal: supplements.reduce((sum, quote) => sum + agreedQuoteTotal(quote), 0),
     inspectionDiscount,
     otherDiscount,
     due,

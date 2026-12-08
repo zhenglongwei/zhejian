@@ -176,7 +176,11 @@
     <view class="muted" wx:if="{{report.finalMileage}}">交车里程：{{report.finalMileage}} km<block wx:if="{{fuelLevel}}"> · {{fuelLevel}}</block></view>
     <view class="muted" wx:else>交车里程：历史记录未单独登记<block wx:if="{{fuelLevel}}"> · {{fuelLevel}}</block></view>
     <view class="muted">{{diagnosisOnly ? '车辆复原与物品交接' : '车辆清洁与随车物品'}}：{{cleaned ? '已确认' : '未确认'}} · 结算：{{settled ? '已完成' : '未完成'}}</view>
-    <view wx:if="{{report.recordedByName}}" class="tiny">现场记录：{{report.recordedByName}} · {{report.ownerConfirmed ? '已记录车主现场确认（店员代录，非电子签名）' : '历史记录未留存车主确认方式'}}</view>
+    <view wx:if="{{report.ownerSignedAt}}" class="owner-sign-result">
+      <view class="muted">车主已通过专属链接核对并在线签名{{report.ownerSignedAt ? ' · 签名时间已归档' : ''}}</view>
+      <image wx:if="{{report.ownerSignatureUrl}}" class="owner-sign-result__image" src="{{report.ownerSignatureUrl}}" mode="widthFix" bindtap="previewOwnerSignature" />
+    </view>
+    <view wx:if="{{report.recordedByName}}" class="tiny">现场记录：{{report.recordedByName}} · {{report.ownerConfirmed ? (report.ownerSignedAt ? '车主在线签名与门店现场记录均已留存' : '已记录车主现场确认（店员代录，非电子签名）') : '历史记录未留存车主确认方式'}}</view>
     <view wx:if="{{note}}" class="handover-note-text">{{note}}</view>
     <view wx:if="{{!diagnosisOnly}}" class="btn btn--secondary btn--block" bindtap="goCase">查看案例草稿</view>
   </view>

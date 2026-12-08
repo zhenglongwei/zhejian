@@ -66,6 +66,9 @@ Page({
     qualityCheckViews: [],
     showEnd: false,
     endReason: '',
+    ownerLink: null,
+    ownerLinkTitle: '',
+    ownerLinkScope: 'quote',
     perm: {},
     roles: [],
     roleLabel: ''
@@ -145,9 +148,11 @@ Page({
 
     const photos = (order.photos || []).map((photo) => Object.assign({}, photo));
     const inspectionItems = (order.inspectionItems || []).map((item) => Object.assign({}, item));
+    const decisionLabels = { agree: '已同意', defer: '暂缓', reject: '不做' };
     const quoteLines = order.mainQuote && order.mainQuote.lines
       ? order.mainQuote.lines.map((line) => Object.assign({}, line, {
-          amountText: formatMoney(line.qty * line.price)
+          amountText: formatMoney(line.qty * line.price),
+          decisionText: order.mainQuote.status === 'confirmed' ? (decisionLabels[line.decision] || '已同意') : ''
         }))
       : [];
     const showFindings = INSPECT_VISIBLE.indexOf(inspectState) > -1;
@@ -219,7 +224,8 @@ Page({
       .slice()
       .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
       .reduce((result, quote) => result.concat((quote.lines || [])
-        .filter((line) => (line.kind || 'repair') === 'repair')), []);
+        .filter((line) => (line.kind || 'repair') === 'repair')
+        .filter((line) => (line.decision || 'agree') === 'agree')), []);
     const photos = order.photos || [];
     const workItems = lines.map((line) => {
       const work = (order.works || []).find((item) => item.quoteLineId === line.id);
@@ -600,6 +606,43 @@ Page({
   },
 
   noop() {},
+
+  openOwnerLink(event) {
+    const scope = event.currentTarget.dataset.scope === 'report' ? 'report' : 'quote';
+    wx.showLoading({ title: '生成分享入口', mask: true });
+    const quoteId = event.currentTarget.dataset.quoteId || '';
+    api.createOwnerLink(this.orderId, scope, quoteId).then((link) => {
+      this.setData({
+        ownerLink: link,
+        ownerLinkScope: scope,
+        ownerLinkTitle: scope === 'report' ? '发送交车报告' : '发送报价给车主'
+      });
+    }).catch((error) => wx.showToast({ title: error.message || '暂时无法生成', icon: 'none' }))
+      .finally(() => wx.hideLoading());
+  },
+
+  closeOwnerLink() {
+    this.setData({ ownerLink: null });
+  },
+
+  copyOwnerPath() {
+    if (!this.data.ownerLink) return;
+    wx.setClipboardData({
+      data: this.data.ownerLink.path,
+      success: () => wx.showToast({ title: '页面路径已复制', icon: 'none' })
+    });
+  },
+
+  onShareAppMessage() {
+    const link = this.data.ownerLink;
+    if (link) {
+      return {
+        title: link.scope === 'report' ? `交车报告 · ${this.data.order.plate}` : `报价确认 · ${this.data.order.plate}`,
+        path: link.path
+      };
+    }
+    return { title: `维修工单 · ${this.data.order ? this.data.order.plate : '辙见'}`, path: '/pages/workbench/index' };
+  },
 
   goInspect() {
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;

@@ -8,6 +8,7 @@ const { notFoundHandler, errorHandler } = require('./middleware/error');
 const { asyncHandler, sendData } = require('./lib/response');
 const merchantRoutes = require('./routes/merchant');
 const merchantAuthRoutes = require('./routes/merchant-auth');
+const ownerRoutes = require('./routes/owner');
 const storage = require('./services/storage-service');
 const { HttpError } = require('./lib/http-error');
 
@@ -61,6 +62,7 @@ app.get('/api/v1/files/certification/:storeId/:kind', asyncHandler(async (req, r
 }));
 
 app.use('/api/v1/merchant/auth', merchantAuthRoutes);
+app.use('/api/v1/owner', ownerRoutes);
 app.use('/api/v1/merchant', requireMerchant, merchantRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -1,4 +1,5 @@
 const { badRequest, conflict } = require('../lib/http-error');
+const { lineDecision } = require('./owner-decisions');
 
 const WORK_PHOTO_KINDS = ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'];
 const QUALITY_CHECK_LABELS = {
@@ -14,6 +15,7 @@ function confirmedRepairLines(order) {
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
     .flatMap((quote) => (quote.lines || [])
       .filter((line) => (line.kind || 'repair') === 'repair')
+      .filter((line) => lineDecision(line, quote) === 'agree')
       .map((line) => ({ quote, line })));
 }
 

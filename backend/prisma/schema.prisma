@@ -369,6 +369,11 @@ model QuoteLine {
   qty             Int
   priceCents      Int
   evidenceNote    String? @db.Text
+  // 车主逐项授权：agree / defer / reject；历史已确认报价为空时按全部 agree 兼容。
+  decision        String  @default("") @db.VarChar(20)
+  decisionNote    String  @default("") @db.VarChar(200)
+  decidedAt       DateTime?
+  decidedBy       String  @default("") @db.VarChar(80)
   feeTerms        String? @db.VarChar(120)
   supplyType      String  @default("service") @db.VarChar(20)
   partBrand       String  @default("") @db.VarChar(80)
@@ -398,6 +403,9 @@ model DeliveryReport {
   pendingConfirmed Boolean @default(false)
   warrantyConfirmed Boolean @default(false)
   ownerConfirmed   Boolean  @default(false)
+  ownerSignatureUrl String? @db.Text
+  ownerSignedAt    DateTime?
+  ownerSignName    String   @default("") @db.VarChar(40)
   warrantyNote    String   @default("") @db.VarChar(500)
   // 交车时逐段核对并随记录一次性归档的报告正文；历史单据为空。
   completedItems  String?  @db.Text

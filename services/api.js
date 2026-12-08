@@ -154,6 +154,67 @@ function listTodo() {
   });
 }
 
+function ownerRequest(path, options) {
+  return rawRequest(Object.assign({
+    url: '/owner' + path,
+    skipAuth: true,
+    skipPermissionRefresh: true
+  }, options || {}));
+}
+
+function getOwnerQuote(token, quoteId) {
+  const suffix = quoteId ? '/' + encodeURIComponent(quoteId) : '';
+  return ownerRequest('/quotes' + suffix + '?token=' + encodeURIComponent(token));
+}
+
+function decideOwnerQuote(token, quoteId, payload) {
+  return ownerRequest('/quotes/' + encodeURIComponent(quoteId) + '/decision', {
+    method: 'POST',
+    data: Object.assign({ token }, payload || {})
+  });
+}
+
+function getOwnerReport(token) {
+  return ownerRequest('/report?token=' + encodeURIComponent(token));
+}
+
+function signOwnerReport(token, signatureFilePath, confirmed) {
+  const app = getApp();
+  return new Promise((resolve, reject) => {
+    wx.uploadFile({
+      url: app.globalData.apiBase + '/owner/report/sign',
+      filePath: signatureFilePath,
+      name: 'signature',
+      header: {},
+      formData: { token, confirmed: String(confirmed), name: '车主' },
+      success(res) {
+        let body = {};
+        try { body = JSON.parse(res.data || '{}'); } catch (error) {
+          reject(new Error('签名提交失败，请重试'));
+          return;
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300 && body.code === 0) {
+          resolve(body.data);
+        } else {
+          const error = new Error(body.message || '签名提交失败，请重试');
+          error.statusCode = res.statusCode;
+          error.code = body.code;
+          reject(error);
+        }
+      },
+      fail() { reject(new Error('网络异常，签名尚未提交')); }
+    });
+  });
+}
+
+function createOwnerLink(orderId, scope, quoteId) {
+  return request({
+    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/owner-link',
+    method: 'POST',
+    data: { scope, quoteId: quoteId || '' }
+  });
+}
+
 function getOrder(id) {
   if (!useMock()) return request({ url: '/merchant/orders/' + encodeURIComponent(id) });
   return delay(60).then(() => {
@@ -813,6 +874,11 @@ module.exports = {
   listOrders,
   listTodo,
   getOrder,
+  getOwnerQuote,
+  decideOwnerQuote,
+  getOwnerReport,
+  signOwnerReport,
+  createOwnerLink,
   createOrder,
   updateOrder,
   uploadImage,

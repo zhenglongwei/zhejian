@@ -67,7 +67,8 @@ Page({
         .slice()
         .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
         .reduce((result, quote) => result.concat((quote.lines || [])
-          .filter((line) => (line.kind || 'repair') === 'repair')), []);
+          .filter((line) => (line.kind || 'repair') === 'repair')
+          .filter((line) => (line.decision || 'agree') === 'agree')), []);
       const items = lines.map((line) => this.makeItem(order, line, perm.repairWrite && !locked));
       this.setData({ order, items, locked, loading: false });
     }).catch((error) => {

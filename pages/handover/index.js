@@ -253,6 +253,7 @@ Page({
     const partsLineIds = new Set();
     confirmedQuotes.forEach((quote) => (quote.lines || []).forEach((line) => {
       if ((line.kind || 'repair') !== 'repair') return;
+      if ((line.decision || 'agree') !== 'agree') return;
       allRepairLines.push(line);
       if (line.supplyType === 'parts') partsLineIds.add(line.id);
     }));
@@ -274,6 +275,17 @@ Page({
       if (item.result === 'abnormal' && item.handling === 'observe') {
         items.push({ key: 'observe_' + item.id, name: item.name, statusText: '遗留观察', reason: item.note || '' });
       }
+    });
+    (order.quotes || []).filter((quote) => quote.status === 'confirmed').forEach((quote) => {
+      (quote.lines || []).forEach((line) => {
+        if (!['defer', 'reject'].includes(line.decision)) return;
+        items.push({
+          key: 'decision_' + line.id,
+          name: line.name,
+          statusText: line.decision === 'defer' ? '车主暂缓' : '车主选择不做',
+          reason: line.decisionNote || ''
+        });
+      });
     });
     (order.supplements || []).filter((quote) => quote.status === 'rejected').forEach((quote) => {
       (quote.lines || []).forEach((line) => {
@@ -396,6 +408,11 @@ Page({
     if (photo && photo.saved) return;
     if (this._photoQueue) this._photoQueue.cancel(clientId);
     this.setData({ photos: this.data.photos.filter((item) => item.clientId !== clientId) });
+  },
+
+  previewOwnerSignature() {
+    const url = this.data.report && this.data.report.ownerSignatureUrl;
+    if (url) wx.previewImage({ urls: [url] });
   },
 
   previewPhoto(event) {

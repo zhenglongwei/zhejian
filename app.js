@@ -89,6 +89,7 @@ App({
     const selectedEnv = ['local', 'staging', 'production'].includes(launchEnv)
       ? launchEnv
       : ACTIVE_ENV;
+    this._ownerEntry = /^pages\/owner\//.test(String(launchOptions.path || ''));
     this.applyEnvironment(selectedEnv, runtime);
   },
 
@@ -148,6 +149,12 @@ App({
       return;
     }
 
+    if (this._ownerEntry) {
+      this.globalData.authState = 'owner-link';
+      this.globalData.authReady = Promise.resolve(null);
+      return;
+    }
+
     if (environment.authMode === 'jwt') {
       this.globalData.authState = 'logging-in';
       setUnauthorizedHandler(async () => {
@@ -182,6 +189,15 @@ App({
         });
     } else {
       this.globalData.authState = 'mock';
+      this.globalData.authReady = Promise.resolve(null);
+    }
+  },
+
+  onShow(options = {}) {
+    const path = String(options.path || '');
+    if (/^pages\/owner\//.test(path) && !this.globalData.environmentBlocked) {
+      this._ownerEntry = true;
+      this.globalData.authState = 'owner-link';
       this.globalData.authReady = Promise.resolve(null);
     }
   },

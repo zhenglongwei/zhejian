@@ -2,6 +2,7 @@ const { deriveStage } = require('./order-stage');
 const { hasIssuedQuote } = require('./rules');
 const { workflowOf, settlementAmounts } = require('./workflow');
 const storage = require('../services/storage-service');
+const { lineDecision, agreedQuoteTotal, quoteDecisionSummary } = require('./owner-decisions');
 
 function millis(value) {
   if (!value) return null;
@@ -21,6 +22,8 @@ function quoteView(quote) {
     kind: quote.kind,
     status: quote.status,
     total: quote.totalCents,
+    agreedTotal: agreedQuoteTotal(quote),
+    decisionSummary: quoteDecisionSummary(quote),
     version: quote.version,
     reason: quote.rejectionReason || '',
     issuedAt: millis(quote.issuedAt),
@@ -34,6 +37,10 @@ function quoteView(quote) {
       qty: line.qty,
       price: line.priceCents,
       feeTerms: line.feeTerms || '',
+      decision: lineDecision(line, quote),
+      rawDecision: line.decision || '',
+      decisionNote: line.decisionNote || '',
+      decidedAt: millis(line.decidedAt),
       supplyType: line.supplyType || 'service',
       partSource: line.partSource || '',
       partBrand: line.partBrand || '',
@@ -205,6 +212,11 @@ function toOrderView(order) {
       pendingConfirmed: !!order.report.pendingConfirmed,
       warrantyConfirmed: !!order.report.warrantyConfirmed,
       ownerConfirmed: !!order.report.ownerConfirmed,
+      ownerSignatureUrl: order.report.ownerSignatureUrl
+        ? storage.displayUrl(order.report.ownerSignatureUrl, order.storeId)
+        : '',
+      ownerSignedAt: millis(order.report.ownerSignedAt),
+      ownerSignName: order.report.ownerSignName || '',
       warrantyNote: order.report.warrantyNote || '',
       completedItems: order.report.completedItems || '',
       reworkQuality: order.report.reworkQuality || '',

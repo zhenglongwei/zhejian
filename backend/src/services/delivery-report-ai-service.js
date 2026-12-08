@@ -1,6 +1,7 @@
 const config = require('../config');
 const { conflict, badRequest, HttpError } = require('../lib/http-error');
 const { confirmedRepairLines, linePartInfo } = require('../domain/evidence');
+const { lineDecision } = require('../domain/owner-decisions');
 
 const SECTIONS = {
   completed: { title: '已完成项目', max: 1200 },
@@ -41,7 +42,8 @@ function confirmedQuotes(order) {
 
 function repairLines(order) {
   return confirmedQuotes(order).flatMap((quote) => (quote.lines || [])
-    .filter((line) => (line.kind || 'repair') === 'repair'));
+    .filter((line) => (line.kind || 'repair') === 'repair')
+    .filter((line) => lineDecision(line, quote) === 'agree'));
 }
 
 function completedFacts(order) {
@@ -70,6 +72,17 @@ function unprocessedFacts(order) {
       facts.push({ name: item.name, status: '遗留观察', reason: clean(item.note, 500) });
     }
   });
+  (order.quotes || [])
+    .filter((quote) => quote.status === 'confirmed')
+    .forEach((quote) => (quote.lines || []).forEach((line) => {
+      const decision = lineDecision(line, quote);
+      if (decision === 'agree') return;
+      facts.push({
+        name: line.name,
+        status: decision === 'defer' ? '车主同意报价但暂缓本项' : '车主选择不做本项',
+        reason: clean(line.decisionNote, 500)
+      });
+    }));
   const rejectedSupplements = (order.quotes || [])
     .filter((quote) => quote.status === 'rejected' && quote.kind === 'supplement')
     .concat((order.supplements || []).filter((quote) => quote.status === 'rejected'));
@@ -96,7 +109,9 @@ function settlementFacts(order) {
   const quotes = confirmedQuotes(order);
   return {
     kind: settlement.kind,
-    quoteTotal: money(quotes.reduce((sum, quote) => sum + (quote.totalCents || 0), 0)),
+    quoteTotal: money(quotes.reduce((sum, quote) => sum
+      + (quote.lines || []).filter((line) => lineDecision(line, quote) === 'agree')
+        .reduce((lineSum, line) => lineSum + (line.qty || 0) * (line.priceCents || 0), 0), 0)),
     inspectionDiscount: money(settlement.inspectionDiscountCents),
     otherDiscount: money(settlement.otherDiscountCents),
     discountReason: clean(settlement.discountReason, 300),

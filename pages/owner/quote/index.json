@@ -1,0 +1,7 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "报价确认",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}
