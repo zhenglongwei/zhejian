@@ -292,14 +292,18 @@ function filesBaseUrl() {
   return `http://127.0.0.1:${config.port}/api/v1/files`;
 }
 
-function signCertificationUrl(storeId, kind) {
+function signCertificationUrl(storeId, kind, imageKey = '') {
   assertStoreId(storeId);
   if (!['license', 'idFront', 'idBack'].includes(kind)) {
     throw new HttpError(400, '证件类型不正确', 'INVALID_CERTIFICATE_KIND');
   }
-  const expires = Math.floor(Date.now() / 1000) + config.storage.signedUrlTtlSeconds;
+  // 时间对齐到 TTL 窗口，同一窗口内重复打开页面得到同一个 URL，浏览器/微信 WebView 才能命中缓存。
+  const ttl = Math.max(300, Number(config.storage.signedUrlTtlSeconds) || 7200);
+  const expires = (Math.floor(Date.now() / 1000 / ttl) + 1) * ttl;
   const signature = signLocalKey(`certification:${storeId}:${kind}`, expires);
-  return `${filesBaseUrl()}/certification/${encodeURIComponent(storeId)}/${kind}?expires=${expires}&signature=${signature}`;
+  // 换图后 key 变化，v 随之变化，避免命中旧图缓存。
+  const version = crypto.createHash('sha1').update(String(imageKey || '')).digest('hex').slice(0, 8);
+  return `${filesBaseUrl()}/certification/${encodeURIComponent(storeId)}/${kind}?expires=${expires}&signature=${signature}&v=${version}`;
 }
 
 function verifyCertificationSignature(storeId, kind, expires, signature) {
@@ -311,7 +315,11 @@ function verifyCertificationSignature(storeId, kind, expires, signature) {
   return actual.length === wanted.length && crypto.timingSafeEqual(actual, wanted);
 }
 
-async function readCertificationImage(storeId, kind, expires, signature) {
+// 证件预览图只用于页面回显（约 150px 高），按 1080 宽转 JPEG 后传输量约为原图 1/20。
+const CERT_PREVIEW_PROCESS = 'image/resize,w_1080/format,jpg/quality,q_80';
+const CERT_PREVIEW_CACHE = 'private, max-age=3600';
+
+async function readCertificationImage(storeId, kind, expires, signature, options = {}) {
   if (!verifyCertificationSignature(storeId, kind, expires, signature)) {
     throw new HttpError(403, '证件访问地址已失效', 'IMAGE_URL_EXPIRED');
   }
@@ -320,7 +328,8 @@ async function readCertificationImage(storeId, kind, expires, signature) {
   const columns = { license: 'licenseKey', idFront: 'idFrontKey', idBack: 'idBackKey' };
   const key = certification && certification[columns[kind]];
   if (!key) throw new HttpError(404, '证件图片不存在', 'IMAGE_NOT_FOUND');
-  return readImageBuffer(key);
+  const image = await readImageBuffer(key, options.preview ? { process: CERT_PREVIEW_PROCESS } : {});
+  return options.preview ? { ...image, cacheControl: CERT_PREVIEW_CACHE } : image;
 }
 
 function isCertificationKey(key) {
@@ -364,10 +373,10 @@ function verifySignedUrl(key, expires, signature) {
   return actual.length === wanted.length && crypto.timingSafeEqual(actual, wanted);
 }
 
-async function readImageBuffer(key) {
+async function readImageBuffer(key, options = {}) {
   const normalized = normalizeKey(key);
   if (configuredDriver() === 'oss') {
-    if (config.storage.oss.readMode === 'redirect') {
+    if (config.storage.oss.readMode === 'redirect' && !options.process) {
       const client = await getOssClient();
       return {
         redirect: client.signatureUrl(normalized, {
@@ -377,10 +386,16 @@ async function readImageBuffer(key) {
       };
     }
     try {
-      const result = await withOssFailover((client) => client.get(normalized));
+      const result = await withOssFailover((client) => client.get(
+        normalized,
+        options.process ? { process: options.process } : undefined
+      ));
       return {
         buffer: Buffer.isBuffer(result.content) ? result.content : Buffer.from(result.content),
-        contentType: contentTypeFor(normalized)
+        // OSS 图片处理转了格式（format,jpg）时，响应类型必须跟着变，不能沿用 key 的扩展名。
+        contentType: /format,jpg/i.test(String(options.process || ''))
+          ? 'image/jpeg'
+          : contentTypeFor(normalized)
       };
     } catch (error) {
       if (error.code === 'NoSuchKey' || error.status === 404) {

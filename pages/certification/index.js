@@ -102,6 +102,8 @@ Page({
       count: 1,
       mediaType: ['image'],
       sourceType: ['album', 'camera'],
+      // 原图动辄 3MB+，上传慢且容易超时；证件识别 1080 宽足够，选压缩图。
+      sizeType: ['compressed'],
       success: (res) => {
         const file = res.tempFiles && res.tempFiles[0];
         if (!file) return;

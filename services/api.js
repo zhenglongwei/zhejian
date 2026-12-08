@@ -445,7 +445,10 @@ function getCertification() {
 }
 
 function submitCertification(payload) {
-  if (!useMock()) return request({ url: '/merchant/certification', method: 'POST', data: payload });
+  if (!useMock()) {
+    // 提交要在服务端跑两次 OCR，默认 15s 容易误报网络问题。
+    return request({ url: '/merchant/certification', method: 'POST', data: payload, timeout: 60000 });
+  }
   return Promise.reject(new Error('本地 mock 不执行资质认证'));
 }
 

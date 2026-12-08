@@ -40,7 +40,13 @@ function publicView(certification) {
   };
   if (certification) {
     for (const field of CERT_FIELDS) {
-      if (certification[field.column]) view.images[field.kind] = storage.signCertificationUrl(certification.storeId, field.kind);
+      if (certification[field.column]) {
+        view.images[field.kind] = storage.signCertificationUrl(
+          certification.storeId,
+          field.kind,
+          certification[field.column]
+        );
+      }
     }
   }
   return view;

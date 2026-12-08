@@ -32,7 +32,7 @@ function sendImage(res, image) {
   if (image.redirect) return res.redirect(302, image.redirect);
   res.set({
     'Content-Type': image.contentType,
-    'Cache-Control': 'private, max-age=300',
+    'Cache-Control': image.cacheControl || 'private, max-age=300',
     'X-Content-Type-Options': 'nosniff',
     // <image> 由微信 WebView 直接加载，页面源为 servicewechat.com；
     // helmet 默认的 same-origin 会导致部分真机有 200 响应但拒绝渲染。
@@ -54,7 +54,8 @@ app.get('/api/v1/files/certification/:storeId/:kind', asyncHandler(async (req, r
     req.params.storeId,
     req.params.kind,
     String(req.query.expires || ''),
-    String(req.query.signature || '')
+    String(req.query.signature || ''),
+    { preview: true }
   ));
 }));
 
