@@ -304,7 +304,8 @@ async function handleWorkAi(orderId, payload, auth, options = {}) {
   const loaded = [];
   for (const photo of photos) {
     try {
-      const file = await reader(photo.key);
+      // 视觉模型只看 1600 宽 JPEG，原图 base64 会显著拖慢批量识别。
+      const file = await reader(photo.key, { process: storage.AI_INPUT_PROCESS });
       loaded.push({ ...photo, buffer: file.buffer });
     } catch (error) {
       loaded.push({ ...photo, buffer: null, readError: true });

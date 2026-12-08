@@ -171,7 +171,8 @@ async function suggestCaption(orderId, payload, auth, options = {}) {
     await assertUrlAvailableForOrder(order, image.url, findPhotoByUrl);
   }
   const reader = options.readImageBuffer || storage.readImageBuffer;
-  const imageFile = await reader(image.key);
+  // AI 只看 1600 宽 JPEG 就够，原图 base64 会让请求变大、模型变慢。
+  const imageFile = await reader(image.key, { process: storage.AI_INPUT_PROCESS });
   return requestCaption(imageFile.buffer, image.key, payload.context || {}, options);
 }
 

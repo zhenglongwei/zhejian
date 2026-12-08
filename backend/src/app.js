@@ -45,7 +45,8 @@ app.get('/api/v1/files/image', asyncHandler(async (req, res) => {
   sendImage(res, await storage.readImage(
     String(req.query.key || ''),
     String(req.query.expires || ''),
-    String(req.query.signature || '')
+    String(req.query.signature || ''),
+    { preview: true }
   ));
 }));
 

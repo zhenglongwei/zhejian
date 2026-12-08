@@ -318,6 +318,11 @@ function verifyCertificationSignature(storeId, kind, expires, signature) {
 // 证件预览图只用于页面回显（约 150px 高），按 1080 宽转 JPEG 后传输量约为原图 1/20。
 const CERT_PREVIEW_PROCESS = 'image/resize,w_1080/format,jpg/quality,q_80';
 const CERT_PREVIEW_CACHE = 'private, max-age=3600';
+// 普通业务图（接车/施工/交车照片）同样按 1080 宽预览，原图只给 AI 识别用。
+const IMAGE_PREVIEW_PROCESS = 'image/resize,w_1080/format,jpg/quality,q_80';
+const IMAGE_PREVIEW_CACHE = 'private, max-age=3600';
+// AI 识别入参：1600 宽 JPEG，base64 体积约为原图 1/10，识别质量无损。
+const AI_INPUT_PROCESS = 'image/resize,w_1600/format,jpg/quality,q_85';
 
 async function readCertificationImage(storeId, kind, expires, signature, options = {}) {
   if (!verifyCertificationSignature(storeId, kind, expires, signature)) {
@@ -354,10 +359,12 @@ function signDownloadUrl(key, storeId) {
     throw new HttpError(404, '图片不存在', 'IMAGE_NOT_FOUND');
   }
 
-  const ttl = config.storage.signedUrlTtlSeconds;
-  const expires = Math.floor(Date.now() / 1000) + ttl;
+  // 时间对齐到 TTL 窗口：同一窗口内同一张图 URL 不变，微信 WebView 才能命中缓存。
+  const ttl = Math.max(300, Number(config.storage.signedUrlTtlSeconds) || 7200);
+  const expires = (Math.floor(Date.now() / 1000 / ttl) + 1) * ttl;
   const signature = signLocalKey(normalized, expires);
-  return `${filesBaseUrl()}/image?key=${encodeURIComponent(normalized)}&expires=${expires}&signature=${signature}`;
+  const version = crypto.createHash('sha1').update(normalized).digest('hex').slice(0, 8);
+  return `${filesBaseUrl()}/image?key=${encodeURIComponent(normalized)}&expires=${expires}&signature=${signature}&v=${version}`;
 }
 
 function signLocalKey(key, expires) {
@@ -416,13 +423,17 @@ async function readImageBuffer(key, options = {}) {
   return { buffer, contentType: contentTypeFor(normalized) };
 }
 
-async function readImage(key, expires, signature) {
+async function readImage(key, expires, signature, options = {}) {
   const normalized = normalizeKey(key);
   assertNonCertificationKey(normalized);
   if (!verifySignedUrl(normalized, expires, signature)) {
     throw new HttpError(403, '图片访问地址已失效', 'IMAGE_URL_EXPIRED');
   }
-  return readImageBuffer(normalized);
+  const image = await readImageBuffer(
+    normalized,
+    options.preview ? { process: IMAGE_PREVIEW_PROCESS } : {}
+  );
+  return options.preview ? { ...image, cacheControl: IMAGE_PREVIEW_CACHE } : image;
 }
 
 function isExternalDisplayUrl(url) {
@@ -461,6 +472,7 @@ module.exports = {
   },
   validateConfiguration,
   saveImage,
+  AI_INPUT_PROCESS,
   signDownloadUrl,
   isCertificationKey,
   assertNonCertificationKey,
