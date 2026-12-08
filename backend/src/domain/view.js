@@ -25,6 +25,7 @@ function quoteView(quote) {
     agreedTotal: agreedQuoteTotal(quote),
     decisionSummary: quoteDecisionSummary(quote),
     version: quote.version,
+    changeReason: quote.changeReason || '',
     reason: quote.rejectionReason || '',
     issuedAt: millis(quote.issuedAt),
     confirmedAt: millis(quote.confirmedAt),

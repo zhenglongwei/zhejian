@@ -397,30 +397,65 @@ async function cleanup() {
     method: 'POST',
     body: {
       kind: 'supplement',
-      lines: [{ name: '补充：刹车油更换', qty: 1, price: 12000, supplyType: 'service' }]
+      changeReason: '施工前检查发现刹车油含水量偏高，建议本次一起更换',
+      lines: [{ name: '补充：刹车油更换', qty: 1, price: 12000, supplyType: 'service', evidence: { photoId: originalPhoto.id, note: '检测照片与增项原因对应' } }]
     }
   }));
   const firstSupplementQuote = firstSupplement.supplements[0];
   assert.equal(firstSupplementQuote.status, 'sent');
-  const rejectedSupplement = expectSuccess(await request(`/merchant/orders/${orderId}/quotes/${firstSupplementQuote.id}/reject`, {
-    method: 'POST', body: { reason: '本次不处理，后续观察' }
+  assert.match(firstSupplementQuote.changeReason, /刹车油/);
+  const progressLink = expectSuccess(await request(`/merchant/orders/${orderId}/owner-link`, {
+    method: 'POST', body: { scope: 'progress' }
+  }));
+  assert.match(progressLink.path, /^\/pages\/owner\/progress\/index\?token=/);
+  const ownerHeaders = { 'content-type': 'application/json' };
+  const progressBefore = expectSuccess(await request(`/owner/progress`, {
+    method: 'GET', headers: { 'x-owner-token': progressLink.token }
+  }));
+  assert.equal(progressBefore.pendingSupplement.id, firstSupplementQuote.id);
+  assert.equal(progressBefore.pendingSupplement.changeNo, 1);
+  assert.equal(progressBefore.pendingSupplement.evidence.length, 1);
+  assert.equal(progressBefore.items.length, 1);
+  assert.equal(progressBefore.items[0].status, 'waiting');
+  const rejectedSupplement = expectSuccess(await request(`/owner/progress/supplements/${firstSupplementQuote.id}/decision`, {
+    method: 'POST',
+    headers: { ...ownerHeaders, 'x-owner-token': progressLink.token },
+    body: { action: 'reject', reason: '本次不处理，后续观察' }
   }));
   assert.equal(rejectedSupplement.supplements[0].status, 'rejected');
+  const quoteTokenOnly = await request(`/owner/progress`, {
+    method: 'GET', headers: { 'x-owner-token': 'invalid' }
+  });
+  assert.equal(quoteTokenOnly.status, 401);
 
   const secondSupplement = expectSuccess(await request(`/merchant/orders/${orderId}/quote`, {
     method: 'POST',
     body: {
       kind: 'supplement',
-      lines: [{ name: '再次增项：空调滤芯', qty: 1, price: 18000, supplyType: 'service' }]
+      changeReason: '拆检后发现空调滤芯污染，需同步更换',
+      lines: [{ name: '再次增项：空调滤芯', qty: 1, price: 18000, supplyType: 'service', evidence: { photoId: originalPhoto.id, note: '现场照片已确认说明' } }]
     }
   }));
   const secondSupplementQuote = secondSupplement.supplements
     .slice().sort((a, b) => b.version - a.version)[0];
   assert.equal(secondSupplementQuote.version, 2);
-  const supplementConfirmed = expectSuccess(await request(`/merchant/orders/${orderId}/quotes/${secondSupplementQuote.id}/confirm`, {
-    method: 'POST', body: {}
+  const progressSecond = expectSuccess(await request(`/owner/progress`, {
+    method: 'GET', headers: { 'x-owner-token': progressLink.token }
   }));
-  assert.equal(supplementConfirmed.amounts.supplementTotal, 18000);
+  assert.equal(progressSecond.pendingSupplement.changeNo, 2);
+  const supplementConfirmed = expectSuccess(await request(`/owner/progress/supplements/${secondSupplementQuote.id}/decision`, {
+    method: 'POST',
+    headers: { ...ownerHeaders, 'x-owner-token': progressLink.token },
+    body: {
+      action: 'confirm',
+      decisions: secondSupplementQuote.lines.map((line) => ({ lineId: line.id, decision: 'agree', note: '' }))
+    }
+  }));
+  assert.equal(supplementConfirmed.supplements.find((item) => item.id === secondSupplementQuote.id).status, 'confirmed');
+  assert.equal(supplementConfirmed.items.length, 2);
+  assert.equal(supplementConfirmed.amounts, undefined);
+  const merchantAfterOwnerDecision = expectSuccess(await request(`/merchant/orders/${orderId}`));
+  assert.equal(merchantAfterOwnerDecision.amounts.supplementTotal, 18000);
 
   const earlyCompletion = await request(`/merchant/orders/${orderId}/complete-repair`, { method: 'POST', body: {} });
   assert.equal(earlyCompletion.status, 409);

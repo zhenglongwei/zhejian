@@ -346,6 +346,8 @@ model RepairQuote {
   confirmedByName String?
   confirmChannel  String?
   kind            String    @default("main")
+  // 增项变更单的原因与施工影响；主报价为空。
+  changeReason    String    @default("") @db.VarChar(500)
   rejectionReason String?   @db.Text
   rejectedAt      DateTime?
   diagnosticAuthorizationId String?

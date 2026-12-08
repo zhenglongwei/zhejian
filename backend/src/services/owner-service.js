@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
 const { toOrderView } = require('../domain/view');
 const { settlementAmounts } = require('../domain/workflow');
+const { deriveStage } = require('../domain/order-stage');
 const { lineDecision } = require('../domain/owner-decisions');
 const { loadOrder } = require('./order-service');
 const quotes = require('./quote-service');
@@ -113,6 +114,157 @@ async function decideQuote(token, quoteId, body) {
     }
   }
   return getQuote(token, quote.id);
+}
+
+const WORK_PHOTO_LABELS = {
+  before: '施工前', old_part: '旧件记录', new_part: '新件记录',
+  assembly: '装配记录', torque: '扭矩标记', finish: '完工照片',
+  quality: '质检验证'
+};
+
+function publicPhoto(photo, storeId) {
+  return {
+    id: photo.id,
+    url: storage.displayUrl(photo.url, storeId),
+    caption: photo.caption && photo.caption !== '待配文' ? photo.caption : '',
+    kind: photo.evidenceKind || '',
+    label: WORK_PHOTO_LABELS[photo.evidenceKind] || '现场记录',
+    createdAt: photo.createdAt || null
+  };
+}
+
+function progressFacts(order) {
+  const orderView = toOrderView(order);
+  const stage = deriveStage(order);
+  const confirmedQuotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
+  const agreedLines = confirmedQuotes.flatMap((quote) => (quote.lines || [])
+    .filter((line) => lineDecision(line, quote) === 'agree')
+    .map((line) => ({ quote, line })));
+  const workByLine = new Map((order.repairWorks || []).map((work) => [work.quoteLineId, work]));
+  const photosByWork = new Map();
+  (order.photos || []).filter((photo) => photo.workId).forEach((photo) => {
+    if (!photosByWork.has(photo.workId)) photosByWork.set(photo.workId, []);
+    photosByWork.get(photo.workId).push(photo);
+  });
+  let doneCount = 0;
+  const items = agreedLines.map(({ quote, line }) => {
+    const work = workByLine.get(line.id);
+    const completed = !!(work && work.completedAt);
+    const working = !!order.startedAt && !completed && !!work;
+    if (completed) doneCount += 1;
+    const status = completed ? 'done' : (working ? 'working' : 'waiting');
+    const photos = (work ? photosByWork.get(work.id) || [] : [])
+      .slice()
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+      .map((photo) => publicPhoto(photo, order.storeId));
+    return {
+      id: line.id,
+      workId: work ? work.id : '',
+      name: line.name,
+      qty: line.qty,
+      fromSupplement: quote.kind === 'supplement',
+      status,
+      statusLabel: completed ? '已完成' : (working ? '施工中' : '待开工'),
+      note: work && work.note || line.evidenceNote || '',
+      completedAt: work && work.completedAt || null,
+      photos
+    };
+  });
+
+  const supplements = (order.quotes || [])
+    .filter((quote) => quote.kind === 'supplement' && quote.status !== 'draft' && quote.status !== 'void')
+    .sort((a, b) => (a.version || 0) - (b.version || 0))
+    .map((quote, index) => {
+      const evidence = [];
+      const evidenceIds = new Set();
+      (quote.lines || []).forEach((line) => {
+        if (line.evidencePhotoId && !evidenceIds.has(line.evidencePhotoId)) {
+          const photo = (order.photos || []).find((item) => item.id === line.evidencePhotoId);
+          if (photo) {
+            evidence.push(publicPhoto(photo, order.storeId));
+            evidenceIds.add(line.evidencePhotoId);
+          }
+        }
+      });
+      return {
+        id: quote.id,
+        changeNo: quote.version || index + 1,
+        version: quote.version || index + 1,
+        status: quote.status,
+        statusLabel: { sent: '待车主确认', confirmed: '车主已同意', rejected: '本次不处理' }[quote.status] || quote.status,
+        reason: quote.changeReason || '',
+        reasonMissing: !quote.changeReason,
+        rejectionReason: quote.rejectionReason || '',
+        issuedAt: quote.issuedAt || quote.createdAt,
+        confirmedAt: quote.confirmedAt || null,
+        total: quote.totalCents,
+        canDecide: quote.status === 'sent' && !order.deliveredAt && !order.report && !order.cancelledAt,
+        lines: (quote.lines || []).map((line) => publicLine(line, quote)),
+        evidence
+      };
+    });
+
+  const nodes = [
+    { key: 'confirmed', label: '报价已确认', at: confirmedQuotes[0] && confirmedQuotes[0].confirmedAt || null, done: confirmedQuotes.some((quote) => !!quote.confirmedAt) },
+    { key: 'started', label: '开始施工', at: order.startedAt || null, done: !!order.startedAt },
+    { key: 'repair', label: '逐项施工与留证', at: doneCount ? (order.repairWorks || []).filter((work) => work.completedAt).slice(-1)[0]?.completedAt : null, done: doneCount > 0, detail: `${doneCount}/${items.length} 项完成` },
+    { key: 'quality', label: '质检复核', at: order.qualityCheckedAt || null, done: order.qualityStatus === 'passed', active: order.qualityStatus === 'pending' || order.qualityStatus === 'rework', status: order.qualityStatus || '' },
+    { key: 'settled', label: '费用结清', at: order.settlement && order.settlement.settledAt || null, done: !!(order.settlement && order.settlement.status === 'settled') },
+    { key: 'delivered', label: '已交车', at: order.deliveredAt || null, done: !!order.deliveredAt }
+  ];
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    vehicle: `${order.vehicle.brand || ''} ${order.vehicle.model || ''}`.trim(),
+    storeName: order.store?.name || '',
+    stage,
+    workflowLabel: orderView.workflowLabel,
+    assignedToName: order.assignedTo?.name || '',
+    startedAt: order.startedAt || null,
+    repairCompletedAt: order.repairCompletedAt || null,
+    qualityStatus: order.qualityStatus || '',
+    reworkReason: order.qualityStatus === 'rework' ? (order.reworkReason || '质检复核未通过，门店正在返工处理') : '',
+    expectedDeliveryAt: order.expectedDeliveryAt || null,
+    totalItems: items.length,
+    doneCount,
+    workingCount: items.filter((item) => item.status === 'working').length,
+    items,
+    supplements,
+    pendingSupplement: supplements.filter((quote) => quote.canDecide).slice(-1)[0] || null,
+    nodes,
+    canDecideSupplement: supplements.some((quote) => quote.canDecide),
+    latestReportAvailable: !!order.report
+  };
+}
+
+async function getProgress(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'progress');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  return progressFacts(order);
+}
+
+async function decideProgressSupplement(token, quoteId, body) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'progress');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  if (order.deliveredAt || order.report || order.cancelledAt) throw conflict('工单已结束，不能再修改增项决定');
+  const quote = order.quotes.find((item) => item.id === quoteId && item.kind === 'supplement');
+  if (!quote) throw notFound('增项单不存在');
+  if (body.action === 'reject') {
+    const reason = String(body.reason || '').trim().slice(0, 500);
+    await quotes.rejectQuote(order.id, quote.id, reason || '车主本次暂不处理该增项', ownerAuth(order), { channel: 'owner_link' });
+  } else if (body.action === 'confirm') {
+    await quotes.confirmQuoteById(order.id, quote.id, ownerAuth(order), {
+      channel: 'owner_link',
+      decisions: body.decisions
+    });
+  } else {
+    throw badRequest('请选择同意增项或暂不处理');
+  }
+  return getProgress(token);
 }
 
 function reportFacts(order) {
@@ -296,4 +448,13 @@ async function signReport(token, body, signatureFile) {
   return getReport(token);
 }
 
-module.exports = { getQuote, decideQuote, getReport, signReport, reportFacts };
+module.exports = {
+  getQuote,
+  decideQuote,
+  getProgress,
+  decideProgressSupplement,
+  progressFacts,
+  getReport,
+  signReport,
+  reportFacts
+};

@@ -108,6 +108,8 @@ async function saveWorkEvidence(orderId, payload, auth) {
 }
 
 async function assertRepairCompletionReady(order) {
+  // 待确认增项尚未进入 confirmedRepairLines，不会被误纳入必做项目；
+  // 已同意增项则必须逐项完成并留证，才能提交整车完工。
   assertAllWorkEvidence(order);
 }
 

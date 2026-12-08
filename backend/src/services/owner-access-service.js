@@ -15,8 +15,8 @@ function ownerSecret() {
 }
 
 function createOwnerToken(order, scope, quoteId = '') {
-  const allowedScope = scope === 'report' ? 'report' : 'quote';
-  const expiresIn = allowedScope === 'report' ? REPORT_TTL_SECONDS : QUOTE_TTL_SECONDS;
+  const allowedScope = ['report', 'progress'].includes(scope) ? scope : 'quote';
+  const expiresIn = allowedScope === 'quote' ? QUOTE_TTL_SECONDS : REPORT_TTL_SECONDS;
   const token = jwt.sign(
     {
       storeId: order.storeId,
@@ -28,7 +28,7 @@ function createOwnerToken(order, scope, quoteId = '') {
     ownerSecret(),
     { issuer: ISSUER, audience: AUDIENCE, expiresIn, algorithm: 'HS256' }
   );
-  const page = allowedScope === 'report' ? 'report' : 'quote';
+  const page = { report: 'report', progress: 'progress', quote: 'quote' }[allowedScope];
   return {
     token,
     scope: allowedScope,
@@ -45,7 +45,7 @@ function verifyOwnerToken(token) {
       algorithms: ['HS256']
     });
     if (payload.tokenType !== 'owner_order'
-      || !['quote', 'report'].includes(payload.scope)
+      || !['quote', 'report', 'progress'].includes(payload.scope)
       || !payload.orderId || !payload.storeId) {
       throw new Error('invalid owner token');
     }

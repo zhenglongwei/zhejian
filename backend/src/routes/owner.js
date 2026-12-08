@@ -29,6 +29,14 @@ router.post('/quotes/:quoteId/decision', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.decideQuote(tokenOf(req), req.params.quoteId, req.body || {}));
 }));
 
+router.get('/progress', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getProgress(tokenOf(req)));
+}));
+
+router.post('/progress/supplements/:quoteId/decision', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.decideProgressSupplement(tokenOf(req), req.params.quoteId, req.body || {}));
+}));
+
 router.get('/report', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getReport(tokenOf(req)));
 }));

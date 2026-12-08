@@ -615,7 +615,7 @@ Page({
       this.setData({
         ownerLink: link,
         ownerLinkScope: scope,
-        ownerLinkTitle: scope === 'report' ? '发送交车报告' : '发送报价给车主'
+        ownerLinkTitle: scope === 'report' ? '发送交车报告' : (scope === 'progress' ? '发送施工进度' : '发送报价给车主')
       });
     }).catch((error) => wx.showToast({ title: error.message || '暂时无法生成', icon: 'none' }))
       .finally(() => wx.hideLoading());
@@ -637,7 +637,9 @@ Page({
     const link = this.data.ownerLink;
     if (link) {
       return {
-        title: link.scope === 'report' ? `交车报告 · ${this.data.order.plate}` : `报价确认 · ${this.data.order.plate}`,
+        title: link.scope === 'report'
+          ? `交车报告 · ${this.data.order.plate}`
+          : (link.scope === 'progress' ? `施工进度 · ${this.data.order.plate}` : `报价确认 · ${this.data.order.plate}`),
         path: link.path
       };
     }

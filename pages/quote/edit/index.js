@@ -53,6 +53,7 @@ Page({
     orderId: '',
     quoteKind: 'main',
     isSupplement: false,
+    changeReason: '',
     order: null,
     authorizations: [],
     selectedAuthorizationId: '',
@@ -99,9 +100,13 @@ Page({
     wx.navigateBack();
   },
 
+  onChangeReasonInput(event) {
+    this.setData({ changeReason: event.detail.value });
+  },
+
   onLoad(options) {
     const isSupplement = options.kind === 'supplement';
-    this.setData({ orderId: options.id, quoteKind: isSupplement ? 'supplement' : 'main', isSupplement });
+    this.setData({ orderId: options.id, quoteKind: isSupplement ? 'supplement' : 'main', isSupplement, changeReason: '' });
     const perm = refreshPermissions(this);
     if (!perm.quoteWrite) {
       this.setData({ readOnly: true, canWrite: false, canAuthorize: false });
@@ -113,8 +118,13 @@ Page({
         return photo.caption && photo.caption !== '待配文' && photo.captionStatus === 'confirmed';
       });
       const mainQuote = order.mainQuote;
+      const currentSupplement = isSupplement
+        ? (order.supplements || []).filter((quote) => quote.status !== 'void').slice(-1)[0]
+        : null;
       // 已确认报价仍需在只读页展示真实明细，不能用空白草稿替代。
-      const quoteLines = !isSupplement && mainQuote && mainQuote.lines ? mainQuote.lines : [];
+      const quoteLines = isSupplement
+        ? (currentSupplement && currentSupplement.lines ? currentSupplement.lines : [])
+        : (mainQuote && mainQuote.lines ? mainQuote.lines : []);
       const detection = quoteLines.find((line) => line.kind === 'inspection');
       const repairQuoteLines = quoteLines.filter((line) => line.kind !== 'inspection');
       let lines;
@@ -147,6 +157,8 @@ Page({
         || authorizations[0];
       this.setData({
         order,
+        changeReason: currentSupplement ? (currentSupplement.changeReason || '') : '',
+        changeReasonMissing: !!currentSupplement && !currentSupplement.changeReason,
         authorizations,
         selectedAuthorizationId: selectedAuthorization ? selectedAuthorization.id : '',
         detectionEnabled: !isSupplement && !!detection,
@@ -511,9 +523,20 @@ Page({
       });
     }
 
+    const changeReason = this.data.changeReason.trim();
+    if (this.data.isSupplement && changeReason.length < 2) {
+      wx.showToast({ title: '请填写增项原因，便于车主核对', icon: 'none', duration: 2200 });
+      return;
+    }
+    if (this.data.isSupplement && !repairCandidates.some((line) => line.photoId)) {
+      wx.showToast({ title: '请至少关联一张已确认说明的现场照片', icon: 'none', duration: 2200 });
+      return;
+    }
+
     this.setData({ submitting: true });
     api.saveQuote(this.data.orderId, lines, {
       kind: this.data.quoteKind,
+      changeReason,
       diagnosticAuthorizationId: this.data.detectionEnabled ? this.data.selectedAuthorizationId : ''
     }).then(() => {
       wx.showToast({ title: this.data.isSupplement ? '增项报价已发出' : '报价已发出', icon: 'success' });

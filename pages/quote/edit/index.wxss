@@ -54,6 +54,41 @@
   line-height: 1.55;
 }
 
+.supplement-reason-card {
+  margin-bottom: 16px;
+}
+
+.supplement-reason-tip {
+  display: block;
+  margin: 8px 0 14px;
+  line-height: 1.65;
+}
+
+.supplement-reason-input {
+  width: 100%;
+  min-height: 150rpx;
+  padding: 18rpx;
+  line-height: 1.65;
+  box-sizing: border-box;
+}
+
+.supplement-reason-missing {
+  margin: 8rpx 0 14rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 6rpx;
+  background: var(--color-warning-light);
+  color: var(--color-warning-deep);
+  font-size: 22rpx;
+  line-height: 1.6;
+}
+
+.supplement-reason-count {
+  margin-top: 6rpx;
+  color: var(--color-text-tertiary);
+  font-size: 20rpx;
+  text-align: right;
+}
+
 .auth-form {
   margin-top: 18px;
   padding-top: 18px;

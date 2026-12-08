@@ -7,6 +7,14 @@
     <view class="quote-head__request" wx:if="{{order.demand}}">{{order.demand}}</view>
   </view>
 
+  <view wx:if="{{isSupplement}}" class="card supplement-reason-card">
+    <view class="card-title">为什么需要增项</view>
+    <view wx:if="{{changeReasonMissing && readOnly}}" class="supplement-reason-missing">历史单据未留存增项原因，请结合下方项目依据与车主沟通记录核对。</view>
+    <view wx:else class="tiny supplement-reason-tip">写清拆检或施工中发现的新问题、不处理的影响；至少关联一张已确认说明的现场照片，车主才能核对。</view>
+    <textarea class="input supplement-reason-input" value="{{changeReason}}" bindinput="onChangeReasonInput" maxlength="500" disabled="{{readOnly}}" placeholder="如：拆下刹车片后发现刹车盘磨损超差，建议同步更换，避免异响和制动抖动" />
+    <view class="supplement-reason-count">{{changeReason.length}}/500</view>
+  </view>
+
   <view wx:if="{{isSupplement}}" class="tip quote-supplement-tip">主报价保持不变；这里的新项目经车主同意后，才计入施工和结算。</view>
 
   <view wx:if="{{!isSupplement}}" class="card detection-fee">

@@ -90,6 +90,7 @@ const inspectionSchema = z.object({
 
 const quoteSchema = z.object({
   kind: z.enum(['main', 'supplement']).optional().default('main'),
+  changeReason: z.string().trim().max(500).optional().default(''),
   diagnosticAuthorizationId: z.string().max(80).optional().default(''),
   lines: z.array(z.object({
     kind: z.enum(['repair', 'inspection']).optional().default('repair'),

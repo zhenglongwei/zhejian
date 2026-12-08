@@ -1,0 +1,173 @@
+const api = require('../../../services/api');
+const { formatMoney, formatDate } = require('../../../utils/format');
+
+const STATUS_LABELS = { sent: '待确认', confirmed: '已同意', rejected: '暂不处理' };
+
+Page({
+  data: {
+    token: '',
+    loading: true,
+    refreshing: false,
+    error: '',
+    progress: null,
+    items: [],
+    nodes: [],
+    supplements: [],
+    pending: null,
+    pendingLines: [],
+    pendingTotalText: '¥0',
+    activeSupplementId: '',
+    submitting: false,
+    lastUpdatedText: ''
+  },
+
+  onLoad(options = {}) {
+    this.setData({ token: options.token || '' });
+    this.load();
+  },
+
+  onBack() {
+    const pages = getCurrentPages();
+    if (pages.length > 1) wx.navigateBack();
+  },
+
+  onRetry() {
+    this.load();
+  },
+
+  onRefresh() {
+    this.setData({ refreshing: true });
+    this.load(true);
+  },
+
+  load(silent) {
+    if (!this.data.token) {
+      this.setData({ loading: false, error: '链接缺少访问凭证，请联系门店重新发送' });
+      return;
+    }
+    if (!silent) this.setData({ loading: true, error: '' });
+    api.getOwnerProgress(this.data.token).then((progress) => {
+      const items = (progress.items || []).map((item) => ({
+        ...item,
+        completedAtText: item.completedAt ? formatDate(new Date(item.completedAt).getTime(), true) : ''
+      }));
+      const supplements = (progress.supplements || []).map((quote) => ({
+        ...quote,
+        totalText: formatMoney(quote.total),
+        issuedAtText: quote.issuedAt ? formatDate(new Date(quote.issuedAt).getTime(), true) : '',
+        statusText: STATUS_LABELS[quote.status] || quote.statusLabel,
+        evidence: quote.evidence || [],
+        lines: (quote.lines || []).map((line) => ({
+          ...line,
+          amountText: formatMoney(line.amount)
+        }))
+      }));
+      const pending = supplements.filter((quote) => quote.canDecide).slice(-1)[0] || null;
+      let pendingLines = [];
+      if (pending) {
+        const oldPending = this.data.activeSupplementId === pending.id ? this.data.pendingLines : [];
+        pendingLines = pending.lines.map((line) => {
+          const previous = oldPending.find((item) => item.id === line.id);
+          return { ...line, draftDecision: previous ? previous.draftDecision : 'agree' };
+        });
+      }
+      this.setData({
+        progress,
+        items,
+        supplements,
+        pending,
+        pendingLines,
+        activeSupplementId: pending ? pending.id : '',
+        nodes: (progress.nodes || []).map((node) => ({
+          ...node,
+          atText: node.at ? formatDate(new Date(node.at).getTime(), true) : ''
+        })),
+        loading: false,
+        refreshing: false,
+        error: '',
+        lastUpdatedText: formatDate(Date.now(), true)
+      }, () => this.recalculatePending());
+    }).catch((error) => {
+      this.setData({ loading: false, refreshing: false, error: error.message || '进度加载失败' });
+    });
+  },
+
+  recalculatePending() {
+    const total = this.data.pendingLines
+      .filter((line) => line.draftDecision === 'agree')
+      .reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
+    this.setData({ pendingTotalText: formatMoney(total) });
+  },
+
+  chooseLine(event) {
+    if (this.data.submitting) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const decision = event.currentTarget.dataset.decision;
+    if (!['agree', 'reject'].includes(decision)) return;
+    this.setData({ [`pendingLines[${index}].draftDecision`]: decision }, () => this.recalculatePending());
+  },
+
+  previewPhoto(event) {
+    const current = event.currentTarget.dataset.url;
+    const urls = event.currentTarget.dataset.urls || [current];
+    if (current) wx.previewImage({ current, urls });
+  },
+
+  confirmSupplement() {
+    const pending = this.data.pending;
+    if (!pending || this.data.submitting) return;
+    const hasAgreed = this.data.pendingLines.some((line) => line.draftDecision === 'agree' && line.kind !== 'inspection');
+    if (!hasAgreed) {
+      wx.showToast({ title: '请至少同意一项；都不处理可点下方“暂不处理”', icon: 'none', duration: 2400 });
+      return;
+    }
+    wx.showModal({
+      title: '同意本次增项？',
+      content: `本次同意金额 ${this.data.pendingTotalText}。确认后，仅同意项目进入施工和结算。`,
+      confirmText: '同意增项',
+      success: (result) => {
+        if (!result.confirm) return;
+        this.submitDecision(pending, {
+          action: 'confirm',
+          decisions: this.data.pendingLines.map((line) => ({
+            lineId: line.id,
+            decision: line.draftDecision,
+            note: ''
+          }))
+        });
+      }
+    });
+  },
+
+  deferSupplement() {
+    const pending = this.data.pending;
+    if (!pending || this.data.submitting) return;
+    wx.showModal({
+      title: '本次暂不处理？',
+      content: '整张增项将标记为暂不处理，不进入施工和结算；之后需要时可联系门店重新报价。',
+      editable: true,
+      placeholderText: '可填写原因（选填）',
+      confirmText: '暂不处理',
+      success: (result) => {
+        if (!result.confirm) return;
+        this.submitDecision(pending, { action: 'reject', reason: String(result.content || '').trim() });
+      }
+    });
+  },
+
+  submitDecision(pending, payload) {
+    this.setData({ submitting: true });
+    api.decideOwnerSupplement(this.data.token, pending.id, payload).then(() => {
+      wx.showToast({ title: payload.action === 'confirm' ? '增项已确认' : '已记录暂不处理', icon: 'success' });
+      this.load(true);
+    }).catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 }))
+      .finally(() => this.setData({ submitting: false }));
+  },
+
+  onShareAppMessage() {
+    return {
+      title: `施工进度 · ${this.data.progress ? this.data.progress.plate : '辙见'}`,
+      path: `/pages/owner/progress/index?token=${encodeURIComponent(this.data.token)}`
+    };
+  }
+});

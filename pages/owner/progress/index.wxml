@@ -1,0 +1,148 @@
+<nav-bar title="施工进度" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-progress page">
+  <view wx:if="{{loading}}" class="progress-state">正在读取施工进度…</view>
+  <view wx:elif="{{error}}" class="progress-state">
+    <view class="progress-state__title">暂时无法打开</view>
+    <view class="progress-state__text">{{error}}</view>
+    <button class="owner-btn owner-btn--secondary" bindtap="onRetry">重新加载</button>
+  </view>
+
+  <block wx:else>
+    <view class="progress-hero">
+      <view class="progress-hero__top">
+        <view>
+          <view class="progress-hero__eyebrow">{{progress.storeName || '辙见服务门店'}}</view>
+          <view class="progress-hero__plate">{{progress.plate}}</view>
+          <view class="progress-hero__vehicle">{{progress.vehicle}}</view>
+        </view>
+        <view class="progress-live"><text class="progress-live__dot"></text>{{progress.workflowLabel}}</view>
+      </view>
+      <view class="progress-overview">
+        <view class="progress-overview__num">{{progress.doneCount}}<text>/{{progress.totalItems}}</text></view>
+        <view class="progress-overview__label">项已完成</view>
+        <view class="progress-overview__meta" wx:if="{{progress.workingCount}}">{{progress.workingCount}} 项正在施工</view>
+        <view class="progress-overview__meta" wx:elif="{{progress.pendingSupplement}}">有增项等待您确认</view>
+        <view class="progress-overview__meta" wx:else>门店会按实际节点更新</view>
+      </view>
+    </view>
+
+    <view wx:if="{{progress.reworkReason}}" class="progress-notice">
+      <text class="progress-notice__title">质检复核中</text>
+      <text class="progress-notice__text">{{progress.reworkReason}}</text>
+    </view>
+
+    <view wx:if="{{pending}}" class="change-card">
+      <view class="change-card__head">
+        <view>
+          <view class="change-card__kicker">变更单 · 第 {{pending.changeNo}} 次改价</view>
+          <view class="change-card__title">施工中发现新问题</view>
+        </view>
+        <text class="change-card__badge">待确认</text>
+      </view>
+
+      <view class="change-reason">
+        <text class="change-reason__label">增项原因</text>
+        <text wx:if="{{pending.reason}}" class="change-reason__body">{{pending.reason}}</text>
+        <text wx:else class="change-reason__missing">历史增项未留存原因，请联系门店说明具体情况后再确认。</text>
+      </view>
+
+      <view wx:if="{{pending.evidence.length}}" class="change-evidence">
+        <view class="change-evidence__title">现场依据</view>
+        <scroll-view scroll-x enhanced show-scrollbar="{{false}}" class="photo-scroll">
+          <view class="photo-scroll__inner">
+            <view wx:for="{{pending.evidence}}" wx:for-item="photo" wx:key="id" class="evidence-item" data-url="{{photo.url}}" data-urls="{{pending.evidence}}" bindtap="previewPhoto">
+              <image src="{{photo.url}}" mode="aspectFill" />
+              <text>{{photo.label}}</text>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+
+      <view class="change-lines">
+        <view wx:for="{{pendingLines}}" wx:key="id" class="change-line">
+          <view class="change-line__top">
+            <view class="change-line__name">{{item.name}}</view>
+            <view class="change-line__amount">{{item.amountText}}</view>
+          </view>
+          <view class="change-line__meta">{{item.qty}} 项 · {{item.partBrand || (item.supplyType === 'parts' ? '含配件/材料' : '施工服务')}}</view>
+          <view class="change-line__choices">
+            <view class="line-choice {{item.draftDecision === 'agree' ? 'is-agree' : ''}}" data-index="{{index}}" data-decision="agree" bindtap="chooseLine">同意施工</view>
+            <view class="line-choice {{item.draftDecision === 'reject' ? 'is-reject' : ''}}" data-index="{{index}}" data-decision="reject" bindtap="chooseLine">本次不做</view>
+          </view>
+        </view>
+      </view>
+
+      <view class="change-total"><text>本次同意金额</text><text>{{pendingTotalText}}</text></view>
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmSupplement">同意所选增项</button>
+      <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="deferSupplement">整张暂不处理</button>
+      <view class="change-footnote">未同意的项目不会施工或计入结算；如涉及安全事项，请与门店确认处理建议。</view>
+    </view>
+
+    <view class="progress-card">
+      <view class="section-head">
+        <text class="section-title">车辆到哪一步</text>
+        <text class="section-updated">更新于 {{lastUpdatedText}}</text>
+      </view>
+      <view class="node-list">
+        <view wx:for="{{nodes}}" wx:key="key" class="node {{item.done ? 'is-done' : ''}} {{item.active ? 'is-active' : ''}}">
+          <view class="node__rail"><view class="node__dot"></view></view>
+          <view class="node__body">
+            <view class="node__title-row">
+              <text class="node__title">{{item.label}}</text>
+              <text wx:if="{{item.detail}}" class="node__detail">{{item.detail}}</text>
+            </view>
+            <view wx:if="{{item.atText}}" class="node__time">{{item.atText}}</view>
+            <view wx:elif="{{item.active}}" class="node__time">当前处理中</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="progress-card">
+      <view class="section-head">
+        <text class="section-title">施工项目</text>
+        <text class="section-updated">{{progress.doneCount}}/{{progress.totalItems}} 已完成</text>
+      </view>
+      <view wx:if="{{!items.length}}" class="progress-empty">报价确认后，这里会逐项显示施工状态和现场照片。</view>
+      <view wx:for="{{items}}" wx:key="id" class="work-item">
+        <view class="work-item__head">
+          <view class="work-item__name">{{item.name}}<text wx:if="{{item.fromSupplement}}" class="work-item__addon">增项</text></view>
+          <text class="work-status work-status--{{item.status}}">{{item.statusLabel}}</text>
+        </view>
+        <view wx:if="{{item.completedAtText}}" class="work-item__time">完成于 {{item.completedAtText}}</view>
+        <view wx:if="{{item.note}}" class="work-item__note">{{item.note}}</view>
+        <view wx:if="{{item.photos.length}}" class="work-photos">
+          <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="work-photo" data-url="{{photo.url}}" data-urls="{{item.photos}}" bindtap="previewPhoto">
+            <image src="{{photo.url}}" mode="aspectFill" />
+            <text>{{photo.label}}</text>
+          </view>
+        </view>
+        <view wx:elif="{{item.status === 'done'}}" class="work-item__no-photo">本项历史记录未留存照片</view>
+      </view>
+    </view>
+
+    <view wx:if="{{supplements.length}}" class="progress-card">
+      <view class="section-head">
+        <text class="section-title">变更记录</text>
+        <text class="section-updated">共 {{supplements.length}} 次</text>
+      </view>
+      <view wx:for="{{supplements}}" wx:key="id" class="change-history">
+        <view class="change-history__head">
+          <text class="change-history__no">第 {{item.changeNo}} 次改价</text>
+          <text class="change-history__status">{{item.statusText}}</text>
+          <text class="change-history__total">{{item.totalText}}</text>
+        </view>
+        <view class="change-history__reason">{{item.reason || '历史单据未留存增项原因'}}</view>
+        <view wx:if="{{item.rejectionReason}}" class="change-history__reason">反馈：{{item.rejectionReason}}</view>
+        <view wx:if="{{item.issuedAtText}}" class="change-history__time">{{item.issuedAtText}}</view>
+      </view>
+    </view>
+
+    <view class="progress-footer">
+      <view class="progress-footer__wait">{{pending ? '请先核对待确认增项，门店收到您的选择后再继续相关施工。' : '车辆施工期间如需调整项目，门店会通过变更单与您确认。'}}</view>
+      <button class="owner-btn owner-btn--secondary" loading="{{refreshing}}" bindtap="onRefresh">刷新进度</button>
+      <view class="progress-footer__tip">照片为维修过程留档，具体车况以门店现场交接为准。</view>
+    </view>
+  </block>
+</view>

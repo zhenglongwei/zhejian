@@ -1,0 +1,7 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "施工进度",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

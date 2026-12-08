@@ -44,6 +44,13 @@ async function saveAndIssue(orderId, payload, auth) {
     }
     assertQuoteLines(payload.lines, order.photos);
 
+    const changeReason = kind === 'supplement' ? String(payload.changeReason || '').trim() : '';
+    if (kind === 'supplement') {
+      if (changeReason.length < 2) throw badRequest('请填写增项原因，便于车主核对');
+      const hasEvidence = payload.lines.some((line) => line.evidence && line.evidence.photoId);
+      if (!hasEvidence) throw badRequest('增项请至少关联一张已确认说明的检测或施工照片');
+    }
+
     const hasInspectionFee = payload.lines.some((line) => line.kind === 'inspection');
     if (kind === 'supplement' && hasInspectionFee) {
       throw badRequest('增项报价不能新增深度诊断/拆检费；该费用须在施工前单独授权');
@@ -86,6 +93,7 @@ async function saveAndIssue(orderId, payload, auth) {
         kind,
         status: 'sent',
         totalCents,
+        changeReason,
         version,
         diagnosticAuthorizationId: authorization ? authorization.id : null,
         issuedAt: new Date(),
@@ -178,7 +186,9 @@ function assertCanConfirmDecisions(quote, decisions) {
   const repairLines = (quote.lines || []).filter((line) => (line.kind || 'repair') === 'repair');
   const agreedRepair = repairLines.some((line) => decisions.get(line.id)?.decision === 'agree');
   if (repairLines.length && !agreedRepair) {
-    throw badRequest('请至少同意一个施工项目；本次都不做时请选择不接受报价');
+    throw badRequest(quote.kind === 'supplement'
+      ? '请至少同意一个施工项目；本次都不处理请选择“暂不处理”'
+      : '请至少同意一个施工项目；本次都不做时请选择不接受报价');
   }
   const inspection = (quote.lines || []).find((line) => line.kind === 'inspection');
   if (inspection && decisions.get(inspection.id)?.decision !== 'agree') {
