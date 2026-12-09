@@ -44,6 +44,7 @@ const {
   appointmentSchema,
   assignmentSchema,
   qualitySchema,
+  completionSchema,
   rejectionSchema,
   settlementSchema,
   endOrderSchema,
@@ -230,7 +231,7 @@ router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(a
 
 router.post('/orders/:id/owner-link', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   const scope = String(req.body && req.body.scope || 'quote');
-  if (!['quote', 'report', 'progress', 'settlement'].includes(scope)) throw badRequest('链接类型不正确');
+  if (!['quote', 'report', 'progress', 'settlement', 'completion'].includes(scope)) throw badRequest('链接类型不正确');
   const order = await orders.loadOrder(req.params.id, req.auth.storeId);
   const quoteId = String(req.body && req.body.quoteId || '');
   if (scope === 'quote') {
@@ -286,6 +287,10 @@ router.post('/orders/:id/complete-repair', permit(PERMISSIONS.REPAIR_WRITE), asy
 
 router.post('/orders/:id/quality-check', permit(PERMISSIONS.QUALITY_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await workflow.qualityCheck(req.params.id, parse(qualitySchema, req.body), req.auth));
+}));
+
+router.post('/orders/:id/completion', permit(PERMISSIONS.QUALITY_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await workflow.saveCompletion(req.params.id, parse(completionSchema, req.body), req.auth));
 }));
 
 router.post('/orders/:id/settlement', permit(PERMISSIONS.SETTLEMENT_WRITE), asyncHandler(async (req, res) => {

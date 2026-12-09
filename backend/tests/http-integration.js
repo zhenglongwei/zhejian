@@ -625,6 +625,120 @@ async function cleanup() {
   });
   assert.equal(noticeAfterSettled.status, 409);
 
+  const completionLink = expectSuccess(await request(`/merchant/orders/${orderId}/owner-link`, {
+    method: 'POST', body: { scope: 'completion' }
+  }));
+  assert.match(completionLink.path, /^\/pages\/owner\/completion\/index\?token=/);
+  const completionOwnerHeaders = { 'x-owner-token': completionLink.token };
+  const completionBefore = expectSuccess(await request('/owner/completion', {
+    method: 'GET', headers: completionOwnerHeaders
+  }));
+  assert.equal(completionBefore.declared, false);
+  assert.equal(completionBefore.passCount, 0);
+  assert.equal(completionBefore.certificate.issued, null);
+
+  const handoverPayload = {
+    oldParts: 'keep',
+    cleaned: true,
+    settled: true,
+    note: '集成测试交车记录',
+    finalMileage: '42680 km',
+    fuelLevel: '半箱油',
+    pendingConfirmed: true,
+    warrantyConfirmed: true,
+    ownerConfirmed: true,
+    warrantyNote: '配件按门店登记质保；刹车系统如有异响及时回店检查',
+    completedItems: '前刹车片项目已按施工记录完成，具体以施工档案为准。',
+    reworkQuality: '本单返工与质量检查已按记录复核。',
+    unprocessed: '拒绝的增项与遗留观察项已向车主逐项说明。',
+    settlementNote: '应收与实收一致，微信支付，无差额。',
+    sectionsConfirmed: true,
+    aiSectionsUsed: ['completed'],
+    photos: [
+      { url: 'test-image://最终车况.jpg', evidenceKind: 'delivery' },
+      { url: 'test-image://交车里程.jpg', evidenceKind: 'dashboard' }
+    ]
+  };
+  const handoverWithoutCompletion = await request(`/merchant/orders/${orderId}/handover`, {
+    method: 'POST', body: handoverPayload
+  });
+  assert.equal(handoverWithoutCompletion.status, 409);
+  assert.match(handoverWithoutCompletion.body.message, /竣工自检/);
+
+  const invalidCompletion = await request(`/merchant/orders/${orderId}/completion`, {
+    method: 'POST',
+    body: {
+      checks: { torque: true, roadTest: true, cleaning: true },
+      roadTestDistanceKm: 0,
+      roadTestResult: '',
+      certificateIssued: false,
+      certificateNote: '本店未签发'
+    }
+  });
+  assert.equal(invalidCompletion.status, 400);
+
+  const completionSaved = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
+    method: 'POST',
+    body: {
+      checks: { torque: true, roadTest: true, cleaning: true },
+      roadTestDistanceKm: 3.5,
+      roadTestResult: '返工后路试无异响、不跑偏，制动正常',
+      inspector: '陈师傅',
+      certificateIssued: false,
+      certificateNo: '',
+      certificateNote: '本店暂无二类以上维修资质，未签发纸质合格证',
+      certificatePhoto: null
+    }
+  }));
+  assert.equal(completionSaved.finalInspection.declared, true);
+  assert.equal(completionSaved.finalInspection.certificateIssued, false);
+  const ownerCompletion = expectSuccess(await request('/owner/completion', {
+    method: 'GET', headers: completionOwnerHeaders
+  }));
+  assert.equal(ownerCompletion.declared, true);
+  assert.equal(ownerCompletion.passCount, 3);
+  assert.equal(ownerCompletion.roadTest.distanceKm, 3.5);
+  assert.match(ownerCompletion.certificate.note, /二类以上/);
+  assert.equal(ownerCompletion.qualityChecks[0].result, 'passed');
+  const progressTokenOnCompletion = await request('/owner/completion', {
+    method: 'GET', headers: { 'x-owner-token': progressLink.token }
+  });
+  assert.equal(progressTokenOnCompletion.status, 403);
+
+  const completionIssued = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
+    method: 'POST',
+    body: {
+      checks: { torque: true, roadTest: true, cleaning: true },
+      roadTestDistanceKm: 3.5,
+      roadTestResult: '返工后路试无异响、不跑偏，制动正常',
+      inspector: '陈师傅',
+      certificateIssued: true,
+      certificateNo: 'HG-TEST-20261209-001',
+      certificateNote: '',
+      certificatePhoto: { url: 'test-image://竣工出厂合格证.jpg', caption: '纸质合格证' }
+    }
+  }));
+  assert.equal(completionIssued.finalInspection.certificateNo, 'HG-TEST-20261209-001');
+  assert.ok(completionIssued.finalInspection.certificatePhotoUrl);
+  const ownerIssued = expectSuccess(await request('/owner/completion', {
+    method: 'GET', headers: completionOwnerHeaders
+  }));
+  assert.equal(ownerIssued.certificate.issued, true);
+  assert.equal(ownerIssued.certificate.no, 'HG-TEST-20261209-001');
+  const changeCertificateNo = await request(`/merchant/orders/${orderId}/completion`, {
+    method: 'POST',
+    body: {
+      checks: { torque: true, roadTest: true, cleaning: true },
+      roadTestDistanceKm: 3.5,
+      roadTestResult: '返工后路试无异响、不跑偏，制动正常',
+      inspector: '陈师傅',
+      certificateIssued: true,
+      certificateNo: 'HG-CHANGED',
+      certificateNote: ''
+    }
+  });
+  assert.equal(changeCertificateNo.status, 409);
+
   const delivered = expectSuccess(await request(`/merchant/orders/${orderId}/handover`, {
     method: 'POST',
     body: {

@@ -40,12 +40,24 @@ Page({
     submitting: false,
     delivered: false,
     caseId: '',
-    canHandover: false
+    canHandover: false,
+    canQuality: false
   },
 
   onShow() {
     const perm = refreshPermissions(this);
-    this.setData({ canHandover: perm.handoverWrite });
+    this.setData({ canHandover: perm.handoverWrite, canQuality: perm.qualityWrite });
+    // 从竣工补录页返回时只刷新声明摘要，不覆盖顾问尚未提交的交车表单。
+    if (this.data.order && this.data.orderId && !this.data.delivered) {
+      api.getOrder(this.data.orderId).then((latest) => {
+        this.setData({
+          order: Object.assign({}, this.data.order, {
+            qualityStatus: latest.qualityStatus,
+            finalInspection: latest.finalInspection
+          })
+        });
+      }).catch(() => {});
+    }
   },
 
   onUnload() {
@@ -512,6 +524,11 @@ Page({
       this.setData({ submitting: false });
       wx.showToast({ title: error.message || '交车失败', icon: 'none', duration: 2600 });
     });
+  },
+
+  goCompletion() {
+    if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    wx.navigateTo({ url: '/pages/completion/index?id=' + this.orderId });
   },
 
   goCase() {

@@ -199,6 +199,25 @@ const qualitySchema = z.object({
   photos: z.array(evidencePhotoSchema).max(100).optional().default([])
 });
 
+const completionSchema = z.object({
+  checks: z.object({
+    torque: z.boolean().optional().default(false),
+    roadTest: z.boolean().optional().default(false),
+    cleaning: z.boolean().optional().default(false)
+  }),
+  roadTestDistanceKm: z.number().finite().min(0).max(1000),
+  roadTestResult: z.string().trim().min(1, '请填写路试结论').max(300),
+  inspector: z.string().trim().max(40).optional().default(''),
+  certificateIssued: z.boolean(),
+  certificateNo: z.string().trim().max(80).optional().default(''),
+  certificateNote: z.string().trim().max(200).optional().default(''),
+  certificatePhoto: z.object({
+    id: z.string().max(80).optional(),
+    url: z.string().max(2000).min(1),
+    caption: z.string().trim().max(200).optional().default('')
+  }).nullable().optional().default(null)
+});
+
 const rejectionSchema = z.object({
   reason: z.string().trim().min(1, '请填写拒绝原因').max(500)
 });
@@ -265,6 +284,7 @@ module.exports = {
   appointmentSchema,
   assignmentSchema,
   qualitySchema,
+  completionSchema,
   rejectionSchema,
   settlementSchema,
   endOrderSchema,

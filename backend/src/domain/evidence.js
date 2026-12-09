@@ -7,6 +7,11 @@ const QUALITY_CHECK_LABELS = {
   safety: '安全部位复紧',
   leak: '油液与渗漏检查'
 };
+const FINAL_CHECK_LABELS = {
+  torque: '扭矩复紧并做标记',
+  roadTest: '路试并记录真实结论',
+  cleaning: '车内清洁、工具无遗留'
+};
 
 function confirmedRepairLines(order) {
   const quotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
@@ -106,6 +111,53 @@ function assertQualityEvidence(payload) {
   }
 }
 
+function normalizeFinalChecks(checks) {
+  const result = {};
+  for (const key of Object.keys(FINAL_CHECK_LABELS)) {
+    result[key] = !!(checks && checks[key] === true);
+  }
+  return result;
+}
+
+function assertCompletionPayload(payload) {
+  const checks = normalizeFinalChecks(payload.checks);
+  for (const [key, label] of Object.entries(FINAL_CHECK_LABELS)) {
+    if (!checks[key]) throw badRequest(`请确认「${label}」`);
+  }
+  const rawDistance = payload.roadTestDistanceKm;
+  const distance = Number(rawDistance);
+  if (rawDistance === '' || rawDistance === null || rawDistance === undefined
+    || !Number.isFinite(distance) || distance < 0 || distance > 1000) {
+    throw badRequest('路试里程应为 0–1000 公里；未路试请不要勾选该项');
+  }
+  if (!String(payload.roadTestResult || '').trim()) {
+    throw badRequest('请填写真实路试结论');
+  }
+  if (payload.certificateIssued !== true && payload.certificateIssued !== false) {
+    throw badRequest('请声明本店是否签发竣工出厂合格证');
+  }
+  if (payload.certificateIssued) {
+    if (!String(payload.certificateNo || '').trim()) {
+      throw badRequest('已签发合格证请填写纸质证号');
+    }
+    if (!String(payload.inspector || '').trim()) {
+      throw badRequest('请填写质检员姓名');
+    }
+  } else if (!String(payload.certificateNote || '').trim()) {
+    throw badRequest('未签发合格证请填写实际情况说明');
+  }
+}
+
+function completionDeclared(order) {
+  return !!(order.completionDeclaredAt && order.certificateIssued !== null && order.certificateIssued !== undefined);
+}
+
+function assertCompletionReady(order) {
+  if (!completionDeclared(order)) {
+    throw conflict('请先完成竣工自检并声明合格证有/无，再办理交车');
+  }
+}
+
 function derivedOldParts(order) {
   const repairLines = confirmedRepairLines(order);
   const allWorks = order.repairWorks || [];
@@ -135,6 +187,11 @@ function parseFinalMileage(value, intakeMileage) {
 module.exports = {
   WORK_PHOTO_KINDS,
   QUALITY_CHECK_LABELS,
+  FINAL_CHECK_LABELS,
+  normalizeFinalChecks,
+  assertCompletionPayload,
+  completionDeclared,
+  assertCompletionReady,
   confirmedRepairLines,
   linePartInfo,
   photosForWork,

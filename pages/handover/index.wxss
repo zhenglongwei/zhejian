@@ -392,9 +392,14 @@
   margin-top: 4px;
 }
 
-.handover-pending {
+.handover-pending,
+.handover-completion-warning {
   border-color: #E4D7C2;
   background: #FBF7EF;
+}
+
+.handover-completion-warning .btn {
+  margin-top: 24rpx;
 }
 
 .pending-line {

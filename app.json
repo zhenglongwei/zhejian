@@ -12,6 +12,7 @@
     "pages/quote/edit/index",
     "pages/settlement/index",
     "pages/work-evidence/index",
+    "pages/completion/index",
     "pages/confirm/index",
     "pages/handover/index",
     "pages/cases/index",
@@ -19,6 +20,7 @@
     "pages/mine/index",
     "pages/owner/quote/index",
     "pages/owner/progress/index",
+    "pages/owner/completion/index",
     "pages/owner/settlement/index",
     "pages/owner/report/index"
   ],

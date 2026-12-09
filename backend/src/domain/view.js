@@ -101,6 +101,22 @@ function toOrderView(order) {
     qualityNote: order.qualityNote || '',
     qualityChecks: order.qualityChecks || null,
     qualityCheckedAt: millis(order.qualityCheckedAt),
+    finalInspection: {
+      declared: !!(order.completionDeclaredAt && order.certificateIssued !== null && order.certificateIssued !== undefined),
+      checks: order.finalChecks || null,
+      roadTestDistanceKm: order.roadTestDistanceKm === undefined ? null : order.roadTestDistanceKm,
+      roadTestResult: order.roadTestResult || '',
+      inspector: order.completionInspector || '',
+      declaredAt: millis(order.completionDeclaredAt),
+      certificateIssued: order.certificateIssued === null || order.certificateIssued === undefined ? null : !!order.certificateIssued,
+      certificateNo: order.certificateNo || '',
+      certificateNote: order.certificateNote || '',
+      certificateIssuedAt: millis(order.certificateIssuedAt),
+      certificatePhotoUrl: (() => {
+        const photo = (order.photos || []).find((item) => item.id === order.certificatePhotoId);
+        return photo ? storage.displayUrl(photo.url, order.storeId) : '';
+      })()
+    },
     reworkReason: order.reworkReason || '',
     reworkCount: order.reworkCount || 0,
     cancelledAt: millis(order.cancelledAt),

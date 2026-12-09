@@ -7,6 +7,13 @@
     <view class="document-head__desc">{{diagnosisOnly ? '确认车辆复原、物品交接、最终车况和费用结清后提车。本单不生成维修案例。' : '核对最终里程与车况、旧件、未施工项目和质保告知，提交后生成交车记录与案例草稿。'}}</view>
   </view>
 
+  <view wx:if="{{!diagnosisOnly && order.qualityStatus === 'passed' && !order.finalInspection.declared}}" class="card handover-completion-warning">
+    <view class="card-title">竣工自检与合格证声明尚未完成</view>
+    <view class="tiny">请先确认扭矩复紧、真实路试、车内清洁，并声明合格证有/无；完成后才能办理维修交车。</view>
+    <view wx:if="{{canQuality}}" class="btn btn--secondary btn--block" bindtap="goCompletion">去补录竣工记录</view>
+    <view wx:else class="tiny">请由具备质检权限的人员补录竣工记录。</view>
+  </view>
+
   <view wx:if="{{!diagnosisOnly && pendingItems.length}}" class="card handover-pending">
     <view class="card-title">本次未施工 / 暂缓项目</view>
     <view wx:for="{{pendingItems}}" wx:key="key" class="pending-line">

@@ -14,6 +14,7 @@ const ACTION_PERMISSIONS = {
   workEvidence: PERMISSIONS.REPAIR_WRITE,
   complete: PERMISSIONS.REPAIR_WRITE,
   quality: PERMISSIONS.QUALITY_WRITE,
+  completion: PERMISSIONS.QUALITY_WRITE,
   settlement: PERMISSIONS.SETTLEMENT_WRITE,
   handover: PERMISSIONS.HANDOVER_WRITE,
   end: PERMISSIONS.SETTLEMENT_WRITE
@@ -46,6 +47,10 @@ const OWNER_SCOPE_LABELS = {
   progress: {
     title: '发送施工进度', shareTitle: '施工进度',
     tip: '车主可查看逐项施工状态、现场照片和增项变更原因，并直接确认或暂不处理增项。链接 30 天内有效。'
+  },
+  completion: {
+    title: '发送完工验收', shareTitle: '完工验收',
+    tip: '车主可查看三项完工自检、真实路试结论、质检验证和合格证有/无声明。链接 30 天内有效。'
   },
   settlement: {
     title: '发送结算单', shareTitle: '结算确认',
@@ -379,10 +384,16 @@ Page({
       return [{ key: 'quality', label: '质检', style: 'primary' }];
     }
     if (status === 'settlement_pending') {
-      return [{ key: 'settlement', label: '结算收款', style: 'primary' }];
+      const declared = !!(order.finalInspection && order.finalInspection.declared);
+      return [
+        { key: 'settlement', label: '结算收款', style: declared ? 'primary' : 'secondary' },
+        { key: 'completion', label: declared ? '查看竣工记录' : '竣工自检 / 合格证', style: declared ? 'secondary' : 'primary' }
+      ];
     }
     if (status === 'paid' || status === 'diagnosis_delivery') {
-      return [{ key: 'handover', label: status === 'diagnosis_delivery' ? '确认复原并提车' : '办理交车', style: 'primary' }];
+      const actions = [{ key: 'handover', label: status === 'diagnosis_delivery' ? '确认复原并提车' : '办理交车', style: 'primary' }];
+      if (order.qualityStatus === 'passed') actions.push({ key: 'completion', label: '竣工记录', style: 'secondary' });
+      return actions;
     }
     return [];
   },
@@ -406,6 +417,7 @@ Page({
     if (key === 'workEvidence') return this.goWorkEvidence();
     if (key === 'complete') return this.runWorkflowAction('completeRepair', '已提交质检');
     if (key === 'quality') return this.openQuality(true);
+    if (key === 'completion') return wx.navigateTo({ url: '/pages/completion/index?id=' + this.orderId });
     if (key === 'settlement') return wx.navigateTo({ url: '/pages/settlement/index?id=' + this.orderId });
     if (key === 'handover') return this.goHandover();
     if (key === 'end') this.setData({ showEnd: true });

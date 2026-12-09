@@ -1,0 +1,145 @@
+.completion-page {
+  padding-bottom: calc(50rpx + env(safe-area-inset-bottom));
+}
+
+.completion-blocked,
+.completion-done {
+  border-color: #DCC9A7;
+  background: #FFFCF5;
+}
+
+.completion-checks {
+  margin-top: 10rpx;
+}
+
+.completion-check {
+  display: flex;
+  gap: 18rpx;
+  padding: 22rpx 0;
+  border-top: 1rpx solid var(--color-divider);
+}
+
+.completion-check__box {
+  display: flex;
+  flex: 0 0 42rpx;
+  align-items: center;
+  justify-content: center;
+  width: 42rpx;
+  height: 42rpx;
+  margin-top: 4rpx;
+  border: 2rpx solid #CFC7B9;
+  border-radius: 8rpx;
+  color: #fff;
+  font-size: 28rpx;
+}
+
+.completion-check.is-checked .completion-check__box {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.completion-check__title {
+  color: var(--color-text-primary);
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.completion-check__hint {
+  margin-top: 6rpx;
+  color: var(--color-text-tertiary);
+  font-size: 23rpx;
+  line-height: 1.6;
+}
+
+.completion-field {
+  margin-top: 20rpx;
+}
+
+.completion-field .form-label {
+  display: block;
+  margin-bottom: 10rpx;
+}
+
+.completion-cert-tip {
+  line-height: 1.7;
+}
+
+.cert-modes {
+  display: flex;
+  gap: 14rpx;
+  margin: 20rpx 0 6rpx;
+}
+
+.cert-mode {
+  flex: 1;
+  padding: 20rpx 18rpx;
+  border: 1rpx solid #DDD5C8;
+  border-radius: 10rpx;
+  background: #FFFEFB;
+}
+
+.cert-mode.is-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.cert-mode__title {
+  color: var(--color-text-primary);
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
+.cert-mode__desc {
+  margin-top: 7rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  line-height: 1.55;
+}
+
+.completion-photo {
+  margin-top: 20rpx;
+}
+
+.completion-photo__add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  min-height: 170rpx;
+  border: 1rpx dashed #C9BFAE;
+  border-radius: 10rpx;
+  color: var(--color-primary);
+  font-size: 26rpx;
+}
+
+.completion-photo__preview {
+  position: relative;
+  width: 260rpx;
+  height: 190rpx;
+}
+
+.completion-photo__preview image {
+  width: 100%;
+  height: 100%;
+  border-radius: 10rpx;
+}
+
+.completion-photo__remove {
+  position: absolute;
+  top: -14rpx;
+  right: -14rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42rpx;
+  height: 42rpx;
+  border-radius: 50%;
+  background: rgba(40, 38, 33, .78);
+  color: #fff;
+  font-size: 30rpx;
+}
+
+.completion-page .btn {
+  margin-top: 24rpx;
+}

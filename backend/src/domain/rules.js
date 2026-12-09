@@ -142,6 +142,8 @@ function assertQuoteLines(lines, photos) {
   }
 }
 
+const { assertCompletionReady } = require('./evidence');
+
 function assertHandover(order, payload) {
   if (order.deliveredAt || order.report) throw conflict('本单已经交车');
   if (order.cancelledAt) throw conflict('工单已结束，不能重复交车');
@@ -150,6 +152,7 @@ function assertHandover(order, payload) {
   if (!diagnosisOnly) {
     if (!currentConfirmedQuote(order)) throw conflict('车主确认主报价后才能交车');
     if (order.qualityStatus !== 'passed') throw conflict('质检合格后才能交车');
+    assertCompletionReady(order);
   }
   if (!settlement || settlement.status !== 'settled') throw conflict('收款结清后才能交车');
   if (!payload.cleaned || !payload.settled) {

@@ -9,6 +9,7 @@ const {
 } = require('../domain/workflow');
 const { deriveStage } = require('../domain/order-stage');
 const { lineDecision } = require('../domain/owner-decisions');
+const { FINAL_CHECK_LABELS, completionDeclared } = require('../domain/evidence');
 const { loadOrder } = require('./order-service');
 const quotes = require('./quote-service');
 const { recordAudit } = require('./audit-service');
@@ -270,6 +271,80 @@ async function decideProgressSupplement(token, quoteId, body) {
     throw badRequest('请选择同意增项或暂不处理');
   }
   return getProgress(token);
+}
+
+function completionFacts(order) {
+  const view = toOrderView(order);
+  const declared = completionDeclared(order);
+  const checks = Object.entries(FINAL_CHECK_LABELS).map(([key, label]) => ({
+    key,
+    label,
+    passed: declared && !!(order.finalChecks && order.finalChecks[key]),
+    value: declared && order.finalChecks && order.finalChecks[key] ? '已确认' : '未记录'
+  }));
+  const qualityChecks = ['function', 'safety', 'leak'].map((key) => {
+    const saved = order.qualityChecks && order.qualityChecks[key];
+    return {
+      key,
+      label: { function: '功能与路试验证', safety: '安全部位复紧', leak: '油液与渗漏检查' }[key],
+      result: saved ? (saved.result === 'na' ? 'na' : 'passed') : '',
+      resultLabel: saved ? (saved.result === 'na' ? '不适用（已说明）' : '核验合格') : '未记录',
+      note: saved && saved.note || ''
+    };
+  });
+  const photos = (order.qualityStatus === 'passed' ? (order.photos || []) : [])
+    .filter((photo) => photo.stage === 'quality' || (declared && photo.stage === 'completion'))
+    .map((photo) => ({
+      id: photo.id,
+      url: storage.displayUrl(photo.url, order.storeId),
+      label: photo.evidenceKind === 'certificate' ? '合格证留档' : (photo.evidenceKind === 'quality' ? '质检验证' : '竣工记录'),
+      createdAt: photo.createdAt || null
+    }));
+  const completedWorks = (order.repairWorks || []).filter((work) => work.completedAt);
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    vehicle: `${order.vehicle.brand || ''} ${order.vehicle.model || ''}`.trim(),
+    storeName: order.store?.name || '',
+    workflowLabel: view.workflowLabel,
+    stage: deriveStage(order),
+    declared,
+    status: declared ? 'declared' : (order.qualityStatus === 'passed' ? 'pending_declaration' : (order.qualityStatus === 'rework' ? 'rework' : 'pending_quality')),
+    statusLabel: declared
+      ? '竣工自检与合格证声明已留档'
+      : (order.qualityStatus === 'passed' ? '质检已通过，待门店完成竣工声明' : (order.qualityStatus === 'rework' ? '返工处理中' : '施工与质检尚未完成')),
+    repairCompletedAt: order.repairCompletedAt || null,
+    qualityStatus: order.qualityStatus || '',
+    qualityCheckedAt: order.qualityStatus === 'passed' ? (order.qualityCheckedAt || null) : null,
+    qualityNote: order.qualityNote || '',
+    qualityChecks,
+    reworkReason: order.qualityStatus === 'rework' ? (order.reworkReason || '') : '',
+    checks,
+    passCount: checks.filter((item) => item.passed).length,
+    roadTest: {
+      distanceKm: order.roadTestDistanceKm === undefined ? null : order.roadTestDistanceKm,
+      result: order.roadTestResult || ''
+    },
+    inspector: order.completionInspector || '',
+    declaredAt: order.completionDeclaredAt || null,
+    certificate: {
+      issued: order.certificateIssued === null || order.certificateIssued === undefined ? null : !!order.certificateIssued,
+      no: order.certificateNo || '',
+      note: order.certificateNote || '',
+      issuedAt: order.certificateIssuedAt || null,
+      photoUrl: view.finalInspection.certificatePhotoUrl
+    },
+    completedWorkCount: completedWorks.length,
+    photos
+  };
+}
+
+async function getCompletion(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'completion');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  return completionFacts(order);
 }
 
 const PAYMENT_METHOD_LABELS = {
@@ -698,6 +773,8 @@ module.exports = {
   getProgress,
   decideProgressSupplement,
   progressFacts,
+  getCompletion,
+  completionFacts,
   getSettlement,
   notifyOwnerPayment,
   settlementFacts,

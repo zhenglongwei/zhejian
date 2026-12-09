@@ -187,6 +187,10 @@ function decideOwnerSupplement(token, quoteId, payload) {
   });
 }
 
+function getOwnerCompletion(token) {
+  return ownerRequest('/completion', { header: { 'x-owner-token': token } });
+}
+
 function getOwnerSettlement(token) {
   return ownerRequest('/settlement', { header: { 'x-owner-token': token } });
 }
@@ -844,6 +848,10 @@ function qualityCheck(orderId, payload) {
   return merchantPost('/orders/' + encodeURIComponent(orderId) + '/quality-check', payload);
 }
 
+function saveCompletion(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/completion', payload);
+}
+
 function settleOrder(orderId, payload) {
   return merchantPost('/orders/' + encodeURIComponent(orderId) + '/settlement', payload);
 }
@@ -903,6 +911,7 @@ module.exports = {
   decideOwnerQuote,
   getOwnerProgress,
   decideOwnerSupplement,
+  getOwnerCompletion,
   getOwnerSettlement,
   notifyOwnerPayment,
   getOwnerReport,
@@ -942,6 +951,7 @@ module.exports = {
   workAi,
   suggestDeliveryReport,
   qualityCheck,
+  saveCompletion,
   settleOrder,
   endOrder,
   handover,

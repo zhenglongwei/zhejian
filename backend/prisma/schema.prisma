@@ -178,6 +178,17 @@ model RepairOrder {
   qualityNote         String?   @db.Text
   qualityChecks       Json?
   qualityCheckedAt    DateTime?
+  // O3 竣工自检与合格证有/无声明；只在质检通过后按实际情况留档。
+  finalChecks         Json?
+  roadTestDistanceKm  Float?
+  roadTestResult      String?   @db.VarChar(300)
+  completionDeclaredAt DateTime?
+  completionInspector String    @default("") @db.VarChar(40)
+  certificateIssued   Boolean?
+  certificateNo       String    @default("") @db.VarChar(80)
+  certificateNote     String    @default("") @db.VarChar(200)
+  certificatePhotoId  String?   @db.VarChar(191)
+  certificateIssuedAt DateTime?
   reworkReason        String?   @db.Text
   reworkCount         Int       @default(0)
   cancelledAt         DateTime?

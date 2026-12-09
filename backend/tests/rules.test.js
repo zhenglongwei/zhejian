@@ -118,6 +118,8 @@ test('交车要求当前报价已确认且清洁、结算均已确认', () => {
     cancelledAt: null,
     report: null,
     qualityStatus: 'passed',
+    completionDeclaredAt: new Date('2026-12-09T06:00:00Z'),
+    certificateIssued: false,
     intakeMileage: 42300,
     repairWorks: [],
     settlement: { kind: 'repair', status: 'settled' },
@@ -130,6 +132,8 @@ test('交车要求当前报价已确认且清洁、结算均已确认', () => {
     /确认主报价/
   );
   assert.throws(() => assertHandover({ ...order, qualityStatus: 'pending' }, handoverPayload()), /质检合格/);
+  assert.throws(() => assertHandover({ ...order, completionDeclaredAt: null }, handoverPayload()), /竣工自检.*合格证/);
+  assert.throws(() => assertHandover({ ...order, certificateIssued: null }, handoverPayload()), /竣工自检.*合格证/);
   assert.throws(() => assertHandover({ ...order, settlement: null }, handoverPayload()), /收款结清/);
   assert.throws(() => assertHandover(order, handoverPayload({ finalMileage: '41000' })), /不能小于进店里程/);
   assert.throws(() => assertHandover(order, handoverPayload({ photos: [] })), /最终车况/);

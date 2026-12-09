@@ -37,6 +37,10 @@ router.post('/progress/supplements/:quoteId/decision', asyncHandler(async (req, 
   sendData(res, await ownerService.decideProgressSupplement(tokenOf(req), req.params.quoteId, req.body || {}));
 }));
 
+router.get('/completion', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getCompletion(tokenOf(req)));
+}));
+
 router.get('/settlement', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getSettlement(tokenOf(req)));
 }));

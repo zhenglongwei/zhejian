@@ -1,0 +1,91 @@
+<nav-bar title="竣工核验" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page completion-page" wx:if="{{order}}">
+  <view class="document-head">
+    <view class="document-head__kicker">FINAL CHECK / 竣工留档</view>
+    <view class="document-head__title">{{order.plate}}</view>
+    <view class="document-head__desc">三项自检和合格证声明按实际情况填写。记录会提供给车主核对；未完成声明不能办理维修交车。</view>
+  </view>
+
+  <view wx:if="{{order.qualityStatus !== 'passed'}}" class="card completion-blocked">
+    <view class="card-title">尚未进入竣工声明</view>
+    <view class="muted">{{order.qualityStatus === 'rework' ? '质检已打回，请先完成返工并重新通过质检。' : '请先完成施工和质检验证，合格后再填写本页。'}}</view>
+  </view>
+
+  <block wx:else>
+    <view wx:if="{{declared}}" class="card completion-done">
+      <view class="card-title">竣工记录已留档</view>
+      <view class="tiny">声明时间以首次提交为准；合格证已签发后，证号和有/无状态不能直接覆盖。</view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">完工自检</view>
+      <view class="completion-checks">
+        <view wx:for="{{checks}}" wx:key="key" class="completion-check {{item.checked ? 'is-checked' : ''}}" data-index="{{index}}" bindtap="toggleCheck">
+          <view class="completion-check__box">{{item.checked ? '✓' : ''}}</view>
+          <view class="completion-check__body">
+            <view class="completion-check__title">{{item.label}}</view>
+            <view class="completion-check__hint">{{item.hint}}</view>
+          </view>
+        </view>
+      </view>
+
+      <view class="completion-field">
+        <text class="form-label">路试里程（km）</text>
+        <input class="input" type="digit" value="{{roadTestDistance}}" data-field="roadTestDistance" bindinput="onInput" placeholder="如 3.5；未路试请如实填 0" maxlength="8" disabled="{{readOnly || !canWrite}}" />
+      </view>
+      <view class="completion-field">
+        <text class="form-label">路试结论</text>
+        <textarea class="input input--area" value="{{roadTestResult}}" data-field="roadTestResult" bindinput="onInput" placeholder="记录异响、跑偏、制动等真实结果；未路试请说明原因" maxlength="300" disabled="{{readOnly || !canWrite}}" />
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="card-title">竣工出厂合格证</view>
+      <view class="tiny completion-cert-tip">请按门店真实资质和实际签发情况选择，系统不自动生成证号。</view>
+      <view class="cert-modes">
+        <view class="cert-mode {{certificateMode === 'yes' ? 'is-active' : ''}}" data-value="yes" bindtap="selectCertificateMode">
+          <view class="cert-mode__title">本店已签发</view>
+          <view class="cert-mode__desc">填写纸质合格证真实证号与质检员</view>
+        </view>
+        <view class="cert-mode {{certificateMode === 'no' ? 'is-active' : ''}}" data-value="no" bindtap="selectCertificateMode">
+          <view class="cert-mode__title">本店未签发</view>
+          <view class="cert-mode__desc">如实填写未签发原因，不作虚假承诺</view>
+        </view>
+      </view>
+
+      <block wx:if="{{certificateMode === 'yes'}}">
+        <view class="completion-field">
+          <text class="form-label">合格证证号 *</text>
+          <input class="input" value="{{certificateNo}}" data-field="certificateNo" bindinput="onInput" placeholder="按纸质证件填写" maxlength="80" disabled="{{readOnly || !canWrite}}" />
+        </view>
+        <view class="completion-field">
+          <text class="form-label">质检员 *</text>
+          <input class="input" value="{{inspector}}" data-field="inspector" bindinput="onInput" placeholder="实际签发/质检人姓名" maxlength="40" disabled="{{readOnly || !canWrite}}" />
+        </view>
+        <view class="completion-photo">
+          <view wx:if="{{certificatePhoto}}" class="completion-photo__preview" bindtap="previewCertificatePhoto">
+            <image src="{{certificatePhoto.previewUrl || certificatePhoto.url}}" mode="aspectFill" />
+            <view wx:if="{{!readOnly}}" class="completion-photo__remove" catchtap="removeCertificatePhoto">×</view>
+          </view>
+          <view wx:elif="{{!readOnly}}" class="completion-photo__add" bindtap="chooseCertificatePhoto">
+            <text>＋ 拍合格证（选填）</text>
+            <text class="tiny">证号、签字和日期拍清</text>
+          </view>
+        </view>
+        <view wx:if="{{uploading}}" class="tiny">照片上传中…</view>
+      </block>
+
+      <block wx:if="{{certificateMode === 'no'}}">
+        <view class="completion-field">
+          <text class="form-label">未签发说明 *</text>
+          <textarea class="input input--area" value="{{certificateNote}}" data-field="certificateNote" bindinput="onInput" placeholder="如：本店暂无二类以上维修资质，未签发竣工出厂合格证" maxlength="200" disabled="{{readOnly || !canWrite}}" />
+        </view>
+      </block>
+    </view>
+
+    <view wx:if="{{!canWrite}}" class="tip">当前角色可查看竣工记录；自检和合格证声明由质检员或服务顾问维护。</view>
+    <view wx:elif="{{!readOnly}}" class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '保存中…' : '确认并留档'}}</view>
+    <view wx:if="{{declared && order.settlement}}" class="btn btn--secondary btn--block" bindtap="goSettlement">查看结算</view>
+  </block>
+</view>

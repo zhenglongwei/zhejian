@@ -129,6 +129,12 @@
       <view wx:if="{{item.note}}" class="tiny">{{item.note}}</view>
     </view>
     <view wx:if="{{order.qualityNote}}" class="tiny">质检备注：{{order.qualityNote}}</view>
+    <view wx:if="{{order.finalInspection.declared}}" class="completion-summary">
+      <view class="completion-summary__title">竣工自检与合格证声明已留档</view>
+      <view class="tiny">路试 {{order.finalInspection.roadTestDistanceKm}} km · {{order.finalInspection.roadTestResult}}</view>
+      <view class="tiny">{{order.finalInspection.certificateIssued ? ('合格证 ' + order.finalInspection.certificateNo + ' · ' + order.finalInspection.inspector) : ('未签发：' + order.finalInspection.certificateNote)}}</view>
+    </view>
+    <view wx:elif="{{order.qualityStatus === 'passed'}}" class="completion-summary completion-summary--missing">尚待完成扭矩复紧、路试、清洁自检和合格证有/无声明。</view>
   </view>
 
   <view class="card" wx:for="{{nodePhotoGroups}}" wx:for-item="group" wx:key="key">
@@ -221,6 +227,7 @@
     <view class="muted">{{order.deliveredAt ? '交车记录已归档。' : '施工完成后，在交车页确认旧件去向、车辆清洁和结算。'}}</view>
     <view wx:if="{{order.deliveredAt || (canHandover && order.mainQuote && order.mainQuote.status === 'confirmed')}}" class="btn btn--block" bindtap="goHandover">{{order.deliveredAt ? '查看交车记录' : '去交车'}}</view>
     <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.cancelledAt}}" class="btn btn--secondary btn--block" data-scope="progress" bindtap="openOwnerLink">发送施工进度与增项确认</view>
+    <view wx:if="{{order.qualityStatus === 'passed'}}" class="btn btn--secondary btn--block" data-scope="completion" bindtap="openOwnerLink">发送完工验收给车主</view>
     <view wx:if="{{order.settlement && perm.settlementWrite}}" class="btn btn--secondary btn--block" data-scope="settlement" bindtap="openOwnerLink">发送结算单给车主</view>
     <view wx:if="{{order.report}}" class="btn btn--secondary btn--block" data-scope="report" bindtap="openOwnerLink">发送交车报告给车主</view>
     <view wx:if="{{order.caseDraftId}}" class="btn btn--secondary btn--block" bindtap="goCaseDraft">查看案例草稿</view>

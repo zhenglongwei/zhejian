@@ -158,6 +158,24 @@
   font-size: 22rpx;
 }
 
+.completion-summary {
+  margin-top: 14rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx dashed var(--color-border);
+  line-height: 1.7;
+}
+
+.completion-summary__title {
+  color: var(--color-success);
+  font-size: 25rpx;
+  font-weight: 600;
+}
+
+.completion-summary--missing {
+  color: var(--color-warning-deep);
+  font-size: 24rpx;
+}
+
 .owner-payment-notice {
   margin-top: 12rpx;
   padding: 14rpx 18rpx;
