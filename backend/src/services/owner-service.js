@@ -309,10 +309,14 @@ function completionFacts(order) {
     workflowLabel: view.workflowLabel,
     stage: deriveStage(order),
     declared,
-    status: declared ? 'declared' : (order.qualityStatus === 'passed' ? 'pending_declaration' : (order.qualityStatus === 'rework' ? 'rework' : 'pending_quality')),
+    status: declared
+      ? 'declared'
+      : (order.deliveredAt ? 'historical_missing' : (order.qualityStatus === 'passed' ? 'pending_declaration' : (order.qualityStatus === 'rework' ? 'rework' : 'pending_quality'))),
     statusLabel: declared
       ? '竣工自检与合格证声明已留档'
-      : (order.qualityStatus === 'passed' ? '质检已通过，待门店完成竣工声明' : (order.qualityStatus === 'rework' ? '返工处理中' : '施工与质检尚未完成')),
+      : (order.deliveredAt
+        ? '该历史交车工单未留存新版竣工声明'
+        : (order.qualityStatus === 'passed' ? '质检已通过，待门店完成竣工声明' : (order.qualityStatus === 'rework' ? '返工处理中' : '施工与质检尚未完成'))),
     repairCompletedAt: order.repairCompletedAt || null,
     qualityStatus: order.qualityStatus || '',
     qualityCheckedAt: order.qualityStatus === 'passed' ? (order.qualityCheckedAt || null) : null,

@@ -13,6 +13,11 @@
   </view>
 
   <block wx:else>
+    <view wx:if="{{order.deliveredAt && !declared}}" class="card completion-done">
+      <view class="card-title">历史交车工单</view>
+      <view class="tiny">本单在新版竣工声明功能上线前已交车，未留存三项自检和合格证有/无声明；归档后不能补写，请以原有质检、交车记录和纸质证件为准。</view>
+    </view>
+
     <view wx:if="{{declared}}" class="card completion-done">
       <view class="card-title">竣工记录已留档</view>
       <view class="tiny">声明时间以首次提交为准；合格证已签发后，证号和有/无状态不能直接覆盖。</view>

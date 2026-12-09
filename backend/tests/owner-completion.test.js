@@ -67,6 +67,16 @@ test('O3 未声明时不伪造通过项和合格证状态', () => {
   assert.throws(() => assertCompletionReady(order), /竣工自检/);
 });
 
+test('历史已交车但没有新版声明时明确标识为历史缺失', () => {
+  const result = completionFacts(orderFixture({
+    deliveredAt: new Date('2026-12-09T07:00:00Z'),
+    completionDeclaredAt: null, finalChecks: null, certificateIssued: null
+  }));
+  assert.equal(result.status, 'historical_missing');
+  assert.match(result.statusLabel, /历史交车工单/);
+  assert.equal(result.declared, false);
+});
+
 test('O3 返工状态展示真实原因，不显示已有合格声明', () => {
   const order = orderFixture({
     qualityStatus: 'rework', reworkReason: '路试仍有轻微异响',

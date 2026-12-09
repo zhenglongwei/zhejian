@@ -44,7 +44,7 @@
           </view>
           <view wx:if="{{item.key === 'roadTest' && completion.roadTest.result}}" class="check-row__note">{{completion.roadTest.result}}</view>
           <view wx:elif="{{item.passed}}" class="check-row__note">{{item.key === 'torque' ? '门店已按维修要求完成复紧与标记核对' : '门店已确认车内清洁、工具无遗留'}}</view>
-          <view wx:else class="check-row__pending">门店尚未记录该项最终自检</view>
+          <view wx:else class="check-row__pending">{{completion.status === 'historical_missing' ? '历史交车记录未包含该项' : '门店尚未记录该项最终自检'}}</view>
         </view>
       </view>
       <view wx:if="{{completion.inspector}}" class="completion-record-by">记录人：{{completion.inspector}}</view>
@@ -84,7 +84,7 @@
         <view class="cert-tip">未签发原因由门店如实填写。提车前请核对维修项目、质检结果和质保说明。</view>
       </block>
 
-      <view wx:else class="completion-empty">门店尚未声明合格证有/无，请勿把本页视为已签发或已完成出厂验收。</view>
+      <view wx:else class="completion-empty">{{completion.status === 'historical_missing' ? '该历史工单早于本功能上线，未留存合格证有/无声明；如需核对纸质证件，请联系门店。' : '门店尚未声明合格证有/无，请勿把本页视为已签发或已完成出厂验收。'}}</view>
     </view>
 
     <view wx:if="{{photos.length}}" class="completion-card">
