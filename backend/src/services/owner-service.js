@@ -1,7 +1,12 @@
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
 const { toOrderView } = require('../domain/view');
-const { settlementAmounts } = require('../domain/workflow');
+const {
+  settlementAmounts,
+  workflowOf,
+  confirmedMainQuote,
+  confirmedSupplements
+} = require('../domain/workflow');
 const { deriveStage } = require('../domain/order-stage');
 const { lineDecision } = require('../domain/owner-decisions');
 const { loadOrder } = require('./order-service');
@@ -267,6 +272,245 @@ async function decideProgressSupplement(token, quoteId, body) {
   return getProgress(token);
 }
 
+const PAYMENT_METHOD_LABELS = {
+  wechat: '微信支付', alipay: '支付宝', cash: '现金', card: '银行卡', other: '其他方式'
+};
+const PART_SOURCE_LABELS = { store: '门店提供', customer: '车主自带', other: '其他来源' };
+
+function settlementFacts(order) {
+  const amounts = settlementAmounts(order);
+  const settlement = order.settlement || null;
+  const quoteTotal = settlement && settlement.quoteTotalCents !== undefined && settlement.quoteTotalCents !== null
+    ? Number(settlement.quoteTotalCents) || 0
+    : amounts.quoteTotal;
+  const workflow = workflowOf(order);
+  const confirmedQuotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
+  const billableQuotes = [confirmedMainQuote(order), ...confirmedSupplements(order)].filter(Boolean);
+  // 仅诊断/拆检结束时，即使此前确认过维修方案，也不能把未施工维修项目带入应付。
+  const agreedEntries = amounts.diagnosisOnly ? [] : billableQuotes.flatMap((quote) => (quote.lines || [])
+    .filter((line) => lineDecision(line, quote) === 'agree')
+    .map((line) => ({ quote, line })));
+  const workByLine = new Map((order.repairWorks || []).map((work) => [work.quoteLineId, work]));
+  const items = agreedEntries.map(({ quote, line }) => {
+    const work = workByLine.get(line.id);
+    return {
+      id: line.id,
+      name: line.kind === 'inspection' ? '深度诊断/拆检费' : line.name,
+      kind: line.kind || 'repair',
+      qty: line.qty,
+      price: line.priceCents,
+      amount: line.qty * line.priceCents,
+      fromSupplement: quote.kind === 'supplement',
+      partSource: line.supplyType === 'parts' ? (PART_SOURCE_LABELS[line.partSource] || line.partSource || '') : '',
+      partBrand: line.partBrand || '',
+      partModel: line.partModel || '',
+      warranty: line.warranty || '',
+      completed: !!(work && work.completedAt),
+      completedAt: work && work.completedAt || null
+    };
+  });
+  if (amounts.diagnosisOnly && !items.some((item) => item.kind === 'inspection')) {
+    const authorization = (order.diagnosticAuthorizations || [])
+      .find((item) => item.id === settlement?.diagnosticAuthorizationId)
+      || (order.diagnosticAuthorizations || []).find((item) => item.status === 'confirmed');
+    if (authorization) {
+      items.push({
+        id: authorization.id,
+        name: authorization.kind === 'disassembly' ? '拆检费' : '深度诊断费',
+        kind: 'inspection',
+        qty: 1,
+        price: authorization.amountCents,
+        amount: authorization.amountCents,
+        fromSupplement: false,
+        partSource: '', partBrand: '', partModel: '', warranty: '',
+        completed: true, completedAt: authorization.confirmedAt || null,
+        feeTerms: authorization.feeTerms || ''
+      });
+    }
+  }
+  const supplementTotal = amounts.diagnosisOnly ? 0 : amounts.supplementTotal;
+  const mainItemsTotal = agreedEntries
+    .filter(({ quote, line }) => quote.kind !== 'supplement' && line.kind !== 'inspection')
+    .reduce((sum, { line }) => sum + line.qty * line.priceCents, 0);
+  const inspectionFeeTotal = amounts.diagnosisOnly
+    ? amounts.quoteTotal
+    : agreedEntries
+      .filter(({ line }) => line.kind === 'inspection')
+      .reduce((sum, { line }) => sum + line.qty * line.priceCents, 0);
+  const feeGroups = [
+    {
+      key: 'main',
+      label: '维修项目综合费用',
+      hint: '配件、工时等按报价行合并，未拆分',
+      amount: mainItemsTotal
+    },
+    {
+      key: 'supplement',
+      label: '已同意增项',
+      hint: '仅计入您已同意的增项',
+      amount: supplementTotal
+    },
+    {
+      key: 'inspection',
+      label: '深度诊断/拆检费',
+      hint: amounts.diagnosisOnly ? '按事前确认的授权费用结算' : '按事前授权并确认的金额',
+      amount: inspectionFeeTotal
+    }
+  ].filter((group) => group.amount > 0);
+  const itemBasedTotal = mainItemsTotal + supplementTotal + inspectionFeeTotal;
+  const unitemizedTotal = quoteTotal - itemBasedTotal;
+  if (unitemizedTotal > 0) {
+    feeGroups.push({
+      key: 'other_confirmed',
+      label: '其他已确认费用',
+      hint: '历史单据未保留逐项明细，以门店结算单为准',
+      amount: unitemizedTotal
+    });
+  } else if (unitemizedTotal < 0) {
+    feeGroups.push({
+      key: 'reconciliation',
+      label: '结算核对差额',
+      hint: '逐项汇总与结算单存在差额，请与门店核对；应收以门店结算单为准',
+      amount: unitemizedTotal
+    });
+  }
+  feeGroups.push(
+    {
+      key: 'inspection_discount',
+      label: '诊断费抵扣 / 免收',
+      hint: '',
+      amount: -amounts.inspectionDiscount
+    },
+    {
+      key: 'other_discount',
+      label: '其他减免',
+      hint: '',
+      amount: -amounts.otherDiscount
+    }
+  );
+  const visibleFeeGroups = feeGroups.filter((group) => group.amount !== 0);
+
+  const unprocessed = [];
+  const addUnprocessed = (quote, line, statusLabel) => {
+    const decision = lineDecision(line, quote);
+    unprocessed.push({
+      id: line.id,
+      name: line.kind === 'inspection' ? '深度诊断/拆检费' : line.name,
+      decision,
+      statusLabel,
+      reason: line.decisionNote || quote.rejectionReason || '',
+      fromSupplement: quote.kind === 'supplement'
+    });
+  };
+  if (!amounts.diagnosisOnly) confirmedQuotes.forEach((quote) => {
+    (quote.lines || []).forEach((line) => {
+      const decision = lineDecision(line, quote);
+      if (decision === 'defer') addUnprocessed(quote, line, '本次暂缓，不计费');
+      if (decision === 'reject') addUnprocessed(quote, line, '本次不做，不计费');
+    });
+  });
+  const confirmedMain = !!confirmedMainQuote(order);
+  (order.quotes || []).filter((quote) => quote.status === 'rejected').forEach((quote) => {
+    if (amounts.diagnosisOnly) return;
+    if (quote.kind !== 'supplement' && confirmedMain) return;
+    (quote.lines || []).forEach((line) => addUnprocessed(
+      quote,
+      line,
+      quote.kind === 'supplement' ? '增项未接受，不计费' : '报价未接受，不计费'
+    ));
+  });
+  const pendingItems = amounts.diagnosisOnly ? [] : (order.quotes || [])
+    .filter((quote) => quote.status === 'sent')
+    .flatMap((quote) => (quote.lines || []).map((line) => ({
+      id: line.id,
+      name: line.name,
+      amount: line.qty * line.priceCents,
+      fromSupplement: quote.kind === 'supplement'
+    })));
+  const paymentMethod = settlement ? settlement.paymentMethod || '' : '';
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    vehicle: `${order.vehicle.brand || ''} ${order.vehicle.model || ''}`.trim(),
+    storeName: order.store?.name || '',
+    storeAddress: order.store?.address || '',
+    storePhone: order.store?.phone || '',
+    stage: deriveStage(order),
+    workflowLabel: workflow.label,
+    diagnosisOnly: !!amounts.diagnosisOnly,
+    settlementStatus: amounts.settled ? 'settled' : (settlement ? 'pending' : 'not_created'),
+    settlementStatusLabel: amounts.settled ? '门店已确认结清' : (settlement ? '待门店核对收款' : '结算单待生成'),
+    amounts: {
+      quoteTotal,
+      mainItemsTotal,
+      supplementTotal,
+      inspectionFeeTotal,
+      inspectionDiscount: amounts.inspectionDiscount,
+      otherDiscount: amounts.otherDiscount,
+      discountTotal: amounts.inspectionDiscount + amounts.otherDiscount,
+      due: amounts.due,
+      paid: amounts.paid,
+      settled: amounts.settled
+    },
+    feeGroups: visibleFeeGroups,
+    items,
+    unprocessed,
+    pendingItems,
+    payment: settlement ? {
+      method: paymentMethod,
+      methodLabel: PAYMENT_METHOD_LABELS[paymentMethod] || paymentMethod || '',
+      status: settlement.status,
+      settledAt: settlement.settledAt || null,
+      receivedByName: settlement.receivedByName || '',
+      differenceReason: settlement.differenceReason || '',
+      discountReason: settlement.discountReason || ''
+    } : null,
+    notifiedAt: settlement && settlement.ownerPaymentNotifiedAt || null,
+    notifiedNote: settlement && settlement.ownerPaymentNote || '',
+    canNotify: !!settlement && settlement.status !== 'settled' && !settlement.ownerPaymentNotifiedAt,
+    directCollection: {
+      title: '费用由门店直接收取',
+      body: '平台不代收、不经手维修款。请在门店前台通过微信、支付宝、现金或银行卡付款，发票与退款由门店办理。'
+    }
+  };
+}
+
+async function getSettlement(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'settlement');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  return settlementFacts(order);
+}
+
+async function notifyOwnerPayment(token, body) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'settlement');
+  const note = String(body.note || '').trim();
+  if (note.length > 200) throw badRequest('付款备注不能超过 200 个字');
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    ownerAccess.assertOwnerOrder(payload, order);
+    const settlement = order.settlement;
+    if (!settlement) throw conflict('结算单尚未生成，请联系门店核对');
+    if (settlement.status === 'settled') throw conflict('门店已确认结清，无需重复告知');
+    if (settlement.ownerPaymentNotifiedAt) return;
+    await tx.settlement.update({
+      where: { id: settlement.id },
+      data: { ownerPaymentNotifiedAt: new Date(), ownerPaymentNote: note }
+    });
+    await recordAudit(tx, {
+      auth: { storeId: order.storeId, actorName: '车主本人（专属链接）' },
+      actorId: null,
+      orderId: order.id,
+      action: 'settlement.owner_paid_notice',
+      text: `车主通过专属链接告知已在门店付款，请门店核对收款；未修改实收金额与结清状态${note ? `；车主备注：${note}` : ''}`,
+      channel: 'owner_link'
+    });
+  });
+  return getSettlement(token);
+}
+
 function reportFacts(order) {
   const report = order.report;
   if (!report) return null;
@@ -454,6 +698,9 @@ module.exports = {
   getProgress,
   decideProgressSupplement,
   progressFacts,
+  getSettlement,
+  notifyOwnerPayment,
+  settlementFacts,
   getReport,
   signReport,
   reportFacts

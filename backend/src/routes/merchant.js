@@ -230,7 +230,7 @@ router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(a
 
 router.post('/orders/:id/owner-link', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   const scope = String(req.body && req.body.scope || 'quote');
-  if (!['quote', 'report', 'progress'].includes(scope)) throw badRequest('链接类型不正确');
+  if (!['quote', 'report', 'progress', 'settlement'].includes(scope)) throw badRequest('链接类型不正确');
   const order = await orders.loadOrder(req.params.id, req.auth.storeId);
   const quoteId = String(req.body && req.body.quoteId || '');
   if (scope === 'quote') {

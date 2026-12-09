@@ -539,6 +539,61 @@ async function cleanup() {
   }));
   assert.equal(qualityPassed.workflowStatus, 'settlement_pending');
 
+  const settlementLink = expectSuccess(await request(`/merchant/orders/${orderId}/owner-link`, {
+    method: 'POST', body: { scope: 'settlement' }
+  }));
+  assert.match(settlementLink.path, /^\/pages\/owner\/settlement\/index\?token=/);
+  const settlementOwnerHeaders = { 'content-type': 'application/json', 'x-owner-token': settlementLink.token };
+  const noSettlementYet = expectSuccess(await request('/owner/settlement', {
+    method: 'GET', headers: settlementOwnerHeaders
+  }));
+  assert.equal(noSettlementYet.settlementStatus, 'not_created');
+  assert.equal(noSettlementYet.canNotify, false);
+  assert.equal(noSettlementYet.amounts.due, 56000);
+  const notifyBeforeSettlement = await request('/owner/settlement/payment-notice', {
+    method: 'POST', headers: settlementOwnerHeaders, body: { note: '已在前台付款' }
+  });
+  assert.equal(notifyBeforeSettlement.status, 409);
+
+  const pendingSettlement = expectSuccess(await request(`/merchant/orders/${orderId}/settlement`, {
+    method: 'POST',
+    body: {
+      kind: 'repair', paid: 0, paymentMethod: 'wechat',
+      differenceReason: '门店尚未核到实际收款，暂记待核对', confirmSettled: false
+    }
+  }));
+  assert.equal(pendingSettlement.settlement.status, 'pending');
+  const ownerBill = expectSuccess(await request('/owner/settlement', {
+    method: 'GET', headers: settlementOwnerHeaders
+  }));
+  assert.equal(ownerBill.amounts.quoteTotal, 56000);
+  assert.equal(ownerBill.amounts.supplementTotal, 18000);
+  assert.equal(ownerBill.amounts.due, 56000);
+  assert.equal(ownerBill.items.length, 2);
+  assert.equal(ownerBill.canNotify, true);
+  const paidNotice = expectSuccess(await request('/owner/settlement/payment-notice', {
+    method: 'POST',
+    headers: settlementOwnerHeaders,
+    body: { note: '微信付款，请核对' }
+  }));
+  assert.equal(paidNotice.notifiedNote, '微信付款，请核对');
+  assert.ok(paidNotice.notifiedAt);
+  assert.equal(paidNotice.canNotify, false);
+  assert.equal(paidNotice.amounts.settled, false);
+  const merchantAfterNotice = expectSuccess(await request(`/merchant/orders/${orderId}`));
+  assert.equal(merchantAfterNotice.settlement.paid, 0);
+  assert.equal(merchantAfterNotice.settlement.status, 'pending');
+  assert.equal(merchantAfterNotice.settlement.ownerPaymentNote, '微信付款，请核对');
+  assert.ok(merchantAfterNotice.settlement.ownerPaymentNotifiedAt);
+  const duplicateNotice = expectSuccess(await request('/owner/settlement/payment-notice', {
+    method: 'POST', headers: settlementOwnerHeaders, body: { note: '重复告知' }
+  }));
+  assert.equal(duplicateNotice.notifiedNote, '微信付款，请核对', '重复告知不覆盖首次备注');
+  const quoteTokenOnSettlement = await request('/owner/settlement', {
+    method: 'GET', headers: { 'x-owner-token': progressLink.token }
+  });
+  assert.equal(quoteTokenOnSettlement.status, 403);
+
   const settlement = expectSuccess(await request(`/merchant/orders/${orderId}/settlement`, {
     method: 'POST',
     body: {
@@ -559,6 +614,16 @@ async function cleanup() {
   });
   assert.equal(duplicateSettlement.status, 409);
   assert.match(duplicateSettlement.body.message, /已结清/);
+  const ownerSettled = expectSuccess(await request('/owner/settlement', {
+    method: 'GET', headers: settlementOwnerHeaders
+  }));
+  assert.equal(ownerSettled.amounts.settled, true);
+  assert.equal(ownerSettled.canNotify, false);
+  assert.equal(ownerSettled.payment.methodLabel, '微信支付');
+  const noticeAfterSettled = await request('/owner/settlement/payment-notice', {
+    method: 'POST', headers: settlementOwnerHeaders, body: {}
+  });
+  assert.equal(noticeAfterSettled.status, 409);
 
   const delivered = expectSuccess(await request(`/merchant/orders/${orderId}/handover`, {
     method: 'POST',

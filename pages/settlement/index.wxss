@@ -6,6 +6,24 @@
   margin-top: 20rpx;
 }
 
+.owner-payment-alert {
+  border-color: #DCC9A7;
+  background: #FFFCF5;
+}
+
+.owner-payment-alert__title {
+  margin-bottom: 10rpx;
+  color: var(--color-warning-deep);
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.owner-payment-alert .tiny {
+  margin-top: 6rpx;
+  line-height: 1.65;
+}
+
 .settlement-row {
   padding: 6rpx 0 16rpx;
 }

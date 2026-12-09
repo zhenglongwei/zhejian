@@ -38,6 +38,24 @@ const QUALITY_CHECK_LABELS = {
   leak: '油液与渗漏检查'
 };
 const PART_SOURCE_LABELS = { store: '门店提供', customer: '车主自带', other: '其他来源' };
+const OWNER_SCOPE_LABELS = {
+  quote: {
+    title: '发送报价给车主', shareTitle: '报价确认',
+    tip: '车主可逐项选择同意、暂缓或不做；仅同意项目进入施工与结算。链接 7 天内有效。'
+  },
+  progress: {
+    title: '发送施工进度', shareTitle: '施工进度',
+    tip: '车主可查看逐项施工状态、现场照片和增项变更原因，并直接确认或暂不处理增项。链接 30 天内有效。'
+  },
+  settlement: {
+    title: '发送结算单', shareTitle: '结算确认',
+    tip: '车主可核对应收、已同意项目、未做项目、减免和门店直收说明，并可告知已在前台付款。告知只提醒门店核账，不会自动改为已结清。链接 30 天内有效。'
+  },
+  report: {
+    title: '发送交车报告', shareTitle: '交车报告',
+    tip: '车主可查看本单费用、施工、未处理项目和质保说明，并在线签字确认。链接 30 天内有效。'
+  }
+};
 
 Page({
   data: {
@@ -68,7 +86,9 @@ Page({
     endReason: '',
     ownerLink: null,
     ownerLinkTitle: '',
+    ownerLinkTip: '',
     ownerLinkScope: 'quote',
+    ownerPaymentNotice: null,
     perm: {},
     roles: [],
     roleLabel: ''
@@ -169,6 +189,12 @@ Page({
     const supplements = (order.supplements || []).map((quote) => Object.assign({}, quote, {
       totalText: quote.total ? formatMoney(quote.total) : ''
     }));
+    const settlement = order.settlement || null;
+    const ownerPaymentNotice = settlement && settlement.ownerPaymentNotifiedAt ? {
+      atText: formatDate(settlement.ownerPaymentNotifiedAt, true),
+      note: settlement.ownerPaymentNote || '',
+      pendingVerify: !order.amounts.settled
+    } : null;
     const evidence = this.buildEvidenceViews(order);
     const canDiagnosisEnd = !!perm.settlementWrite
       && !!(order.diagnosticAuthorizations || []).length
@@ -177,6 +203,7 @@ Page({
       workflowActions,
       canDiagnosisEnd,
       supplements,
+      ownerPaymentNotice,
       formattedAmounts,
       workItems: evidence.workItems,
       workSummary: evidence.workSummary,
@@ -608,14 +635,16 @@ Page({
   noop() {},
 
   openOwnerLink(event) {
-    const scope = event.currentTarget.dataset.scope === 'report' ? 'report' : 'quote';
+    const requestedScope = event.currentTarget.dataset.scope;
+    const scope = OWNER_SCOPE_LABELS[requestedScope] ? requestedScope : 'quote';
     wx.showLoading({ title: '生成分享入口', mask: true });
     const quoteId = event.currentTarget.dataset.quoteId || '';
     api.createOwnerLink(this.orderId, scope, quoteId).then((link) => {
       this.setData({
         ownerLink: link,
         ownerLinkScope: scope,
-        ownerLinkTitle: scope === 'report' ? '发送交车报告' : (scope === 'progress' ? '发送施工进度' : '发送报价给车主')
+        ownerLinkTitle: OWNER_SCOPE_LABELS[scope].title,
+        ownerLinkTip: OWNER_SCOPE_LABELS[scope].tip
       });
     }).catch((error) => wx.showToast({ title: error.message || '暂时无法生成', icon: 'none' }))
       .finally(() => wx.hideLoading());
@@ -637,9 +666,7 @@ Page({
     const link = this.data.ownerLink;
     if (link) {
       return {
-        title: link.scope === 'report'
-          ? `交车报告 · ${this.data.order.plate}`
-          : (link.scope === 'progress' ? `施工进度 · ${this.data.order.plate}` : `报价确认 · ${this.data.order.plate}`),
+        title: `${(OWNER_SCOPE_LABELS[link.scope] || OWNER_SCOPE_LABELS.quote).shareTitle} · ${this.data.order.plate}`,
         path: link.path
       };
     }

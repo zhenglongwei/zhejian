@@ -187,6 +187,18 @@ function decideOwnerSupplement(token, quoteId, payload) {
   });
 }
 
+function getOwnerSettlement(token) {
+  return ownerRequest('/settlement', { header: { 'x-owner-token': token } });
+}
+
+function notifyOwnerPayment(token, payload) {
+  return ownerRequest('/settlement/payment-notice', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || {}
+  });
+}
+
 function getOwnerReport(token) {
   return ownerRequest('/report', { header: { 'x-owner-token': token } });
 }
@@ -891,6 +903,8 @@ module.exports = {
   decideOwnerQuote,
   getOwnerProgress,
   decideOwnerSupplement,
+  getOwnerSettlement,
+  notifyOwnerPayment,
   getOwnerReport,
   signOwnerReport,
   createOwnerLink,

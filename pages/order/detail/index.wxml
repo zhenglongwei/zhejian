@@ -201,6 +201,12 @@
       <view>已确认报价合计：{{formattedAmounts.quoteTotalText}}</view>
       <view>减免/抵扣：{{formattedAmounts.discountTotalText}}</view>
       <view>实收：{{formattedAmounts.paidText}} · {{order.amounts.settled ? '已结清' : '待收款'}}</view>
+      <view wx:if="{{ownerPaymentNotice}}" class="owner-payment-notice {{ownerPaymentNotice.pendingVerify ? 'is-pending' : ''}}">
+        <block wx:if="{{ownerPaymentNotice.pendingVerify}}">车主于 {{ownerPaymentNotice.atText}} 告知已在前台付款，请核对实际到账后确认结清。</block>
+        <block wx:else>车主曾于 {{ownerPaymentNotice.atText}} 告知付款，本店已确认结清。</block>
+        <view wx:if="{{ownerPaymentNotice.note}}" class="owner-payment-notice__note">车主备注：{{ownerPaymentNotice.note}}</view>
+      </view>
+      <view wx:if="{{order.settlement}}" class="owner-settlement-share" data-scope="settlement" bindtap="openOwnerLink">发送结算单 / 付款说明给车主</view>
     </view>
     <view wx:if="{{!order.deliveredAt && !order.cancelledAt && !(order.mainQuote && order.mainQuote.status === 'confirmed') && (canWriteQuote || canConfirmQuote)}}" class="od-actions">
       <view wx:if="{{canWriteQuote}}" class="btn btn--secondary btn--sm" bindtap="goQuote">{{order.mainQuote ? '修改报价' : '新建报价'}}</view>
@@ -215,6 +221,7 @@
     <view class="muted">{{order.deliveredAt ? '交车记录已归档。' : '施工完成后，在交车页确认旧件去向、车辆清洁和结算。'}}</view>
     <view wx:if="{{order.deliveredAt || (canHandover && order.mainQuote && order.mainQuote.status === 'confirmed')}}" class="btn btn--block" bindtap="goHandover">{{order.deliveredAt ? '查看交车记录' : '去交车'}}</view>
     <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.cancelledAt}}" class="btn btn--secondary btn--block" data-scope="progress" bindtap="openOwnerLink">发送施工进度与增项确认</view>
+    <view wx:if="{{order.settlement && perm.settlementWrite}}" class="btn btn--secondary btn--block" data-scope="settlement" bindtap="openOwnerLink">发送结算单给车主</view>
     <view wx:if="{{order.report}}" class="btn btn--secondary btn--block" data-scope="report" bindtap="openOwnerLink">发送交车报告给车主</view>
     <view wx:if="{{order.caseDraftId}}" class="btn btn--secondary btn--block" bindtap="goCaseDraft">查看案例草稿</view>
   </view>
@@ -237,7 +244,7 @@
   <view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeOwnerLink">
     <view class="action-sheet owner-link-sheet" catchtap="noop">
       <view class="card-title">{{ownerLinkTitle}}</view>
-      <view class="muted owner-link-tip">{{ownerLinkScope === 'report' ? '车主可查看本单费用、施工、未处理项目和质保说明，并在线签字确认。链接 30 天内有效。' : (ownerLinkScope === 'progress' ? '车主可查看逐项施工状态、现场照片和增项变更原因，并直接确认或暂不处理增项。链接 30 天内有效。' : '车主可逐项选择同意、暂缓或不做；仅同意项目进入施工与结算。链接 7 天内有效。')}}</view>
+      <view class="muted owner-link-tip">{{ownerLinkTip}}</view>
       <button class="btn btn--block owner-link-share" open-type="share">发送给微信车主</button>
       <view class="btn btn--secondary btn--block" bindtap="copyOwnerPath">复制小程序页面路径</view>
       <view class="btn btn--secondary btn--block" bindtap="closeOwnerLink">关闭</view>

@@ -158,6 +158,34 @@
   font-size: 22rpx;
 }
 
+.owner-payment-notice {
+  margin-top: 12rpx;
+  padding: 14rpx 18rpx;
+  border-radius: 8rpx;
+  background: #EEF3ED;
+  color: var(--color-success);
+  font-size: 23rpx;
+  line-height: 1.65;
+}
+
+.owner-payment-notice.is-pending {
+  background: var(--color-warning-light);
+  color: var(--color-warning-deep);
+}
+
+.owner-payment-notice__note {
+  margin-top: 5rpx;
+  color: inherit;
+  white-space: pre-wrap;
+}
+
+.owner-settlement-share {
+  margin-top: 12rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+  font-weight: 500;
+}
+
 .sheet-mask {
   position: fixed;
   inset: 0;

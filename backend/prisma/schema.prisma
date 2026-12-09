@@ -247,6 +247,9 @@ model Settlement {
   status                String    @default("pending")
   settledAt             DateTime?
   receivedByName        String    @default("")
+  // 车主通过链接主动告知已在门店付款；只提醒门店核账，不代表平台确认到账。
+  ownerPaymentNotifiedAt DateTime?
+  ownerPaymentNote      String    @default("") @db.VarChar(200)
   note                  String?   @db.Text
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt

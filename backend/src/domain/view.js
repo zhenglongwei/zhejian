@@ -190,6 +190,9 @@ function toOrderView(order) {
       differenceReason: order.settlement.differenceReason || '',
       status: order.settlement.status,
       settledAt: millis(order.settlement.settledAt),
+      receivedByName: order.settlement.receivedByName || '',
+      ownerPaymentNotifiedAt: millis(order.settlement.ownerPaymentNotifiedAt),
+      ownerPaymentNote: order.settlement.ownerPaymentNote || '',
       note: order.settlement.note || ''
     } : null,
     amounts: {

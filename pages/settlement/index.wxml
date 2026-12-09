@@ -7,6 +7,12 @@
     <view class="document-head__desc">{{diagnosisOnly ? '车主不维修，仅结算已事前确认的深度诊断/拆检费。收款结清后工单结束。' : '应收来自已确认主报价和车主已同意的增项。报价合计不等于最终应付。'}}</view>
   </view>
 
+  <view wx:if="{{order.settlement && order.settlement.ownerPaymentNotifiedAt && !order.amounts.settled}}" class="card owner-payment-alert">
+    <view class="owner-payment-alert__title">车主已告知在前台付款，请核对实际到账</view>
+    <view wx:if="{{order.settlement.ownerPaymentNote}}" class="tiny">车主备注：{{order.settlement.ownerPaymentNote}}</view>
+    <view class="tiny">该告知不会自动修改实收或结清状态；核对无误后，请在下方录入实际收款并确认结清。</view>
+  </view>
+
   <view wx:if="{{diagnosisOnly && authorizations.length > 1}}" class="card">
     <text class="form-label">选择诊断/拆检授权</text>
     <picker mode="selector" range="{{authorizations}}" range-key="feeTerms" value="{{authorizationIndex}}" bindchange="selectAuthorization">

@@ -19,6 +19,7 @@
     "pages/mine/index",
     "pages/owner/quote/index",
     "pages/owner/progress/index",
+    "pages/owner/settlement/index",
     "pages/owner/report/index"
   ],
   "window": {
