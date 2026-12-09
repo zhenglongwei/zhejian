@@ -154,6 +154,7 @@ model RepairOrder {
   vehicle         Vehicle          @relation(fields: [vehicleId], references: [id])
   createdBy       Employee         @relation("OrderCreator", fields: [createdById], references: [id])
   inspectionItems InspectionItem[]
+  intakeConfirmations OwnerIntakeConfirmation[]
   photos          Photo[]
   repairWorks     RepairWork[]
   quotes          RepairQuote[]
@@ -268,6 +269,22 @@ model Settlement {
   order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   diagnosticAuthorization DiagnosticAuthorization? @relation(fields: [diagnosticAuthorizationId], references: [id], onDelete: SetNull)
 
+}
+
+model OwnerIntakeConfirmation {
+  id              String   @id @default(cuid())
+  orderId         String
+  revision        Int      @default(1)
+  snapshot        Json
+  snapshotHash    String   @db.Char(64)
+  confirmedByName String   @default("车主本人（专属链接）") @db.VarChar(80)
+  channel         String   @default("owner_link") @db.VarChar(30)
+  createdAt       DateTime @default(now())
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, revision])
+  @@index([orderId, createdAt])
 }
 
 model InspectionItem {

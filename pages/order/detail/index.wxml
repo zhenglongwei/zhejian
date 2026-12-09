@@ -49,6 +49,13 @@
       >{{item.label}}</view>
     </view>
     <view wx:if="{{canDiagnosisEnd}}" class="diagnosis-end-link" bindtap="goDiagnosisSettlement">车主不修？仅结算深度诊断/拆检费并结束</view>
+    <view wx:if="{{!order.startedAt && !order.deliveredAt && !order.cancelledAt}}" class="owner-intake-entry">
+      <view wx:if="{{intakeConfirmation}}" class="owner-intake-status {{intakeConfirmation.changed ? 'is-changed' : 'is-confirmed'}}">
+        {{intakeConfirmation.changed ? '接车资料有更新，需车主重新核对' : ('车主已于 ' + intakeConfirmation.confirmedAtText + ' 确认接车资料（第 ' + intakeConfirmation.revision + ' 次）')}}
+      </view>
+      <view wx:else class="owner-intake-status">尚未留存车主接车确认</view>
+      <view class="owner-intake-share" data-scope="intake" bindtap="openOwnerLink">{{intakeConfirmation && !intakeConfirmation.changed ? '查看 / 重发接车确认' : '发送接车确认给车主'}}</view>
+    </view>
     <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.deliveredAt}}" class="owner-progress-entry" data-scope="progress" bindtap="openOwnerLink">发送施工进度 / 增项确认给车主</view>
   </view>
 

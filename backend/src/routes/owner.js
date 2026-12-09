@@ -21,6 +21,14 @@ function tokenOf(req) {
   return String(req.get('x-owner-token') || req.body?.token || req.query.token || '');
 }
 
+router.get('/intake', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getIntake(tokenOf(req)));
+}));
+
+router.post('/intake/confirm', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.confirmIntake(tokenOf(req), req.body || {}));
+}));
+
 router.get('/quotes/:quoteId?', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getQuote(tokenOf(req), req.params.quoteId));
 }));

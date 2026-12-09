@@ -1,0 +1,117 @@
+<nav-bar title="接车确认" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-intake page">
+  <view wx:if="{{loading}}" class="intake-state">正在读取接车资料…</view>
+  <view wx:elif="{{error}}" class="intake-state">
+    <view class="intake-state__title">暂时无法打开</view>
+    <view class="intake-state__text">{{error}}</view>
+    <button class="owner-btn owner-btn--secondary" bindtap="onRetry">重新加载</button>
+  </view>
+
+  <block wx:else>
+    <view class="intake-hero">
+      <view class="intake-hero__top">
+        <view>
+          <view class="intake-hero__eyebrow">{{detail.storeName || '辙见服务门店'}}</view>
+          <view class="intake-hero__plate">{{detail.plate || '待登记车牌'}}</view>
+          <view class="intake-hero__vehicle">{{detail.vehicle}}</view>
+        </view>
+        <view class="intake-pill {{detail.status === 'confirmed' ? 'is-confirmed' : ''}}">{{detail.statusLabel}}</view>
+      </view>
+      <view class="intake-hero__meta">
+        <text>到店 {{detail.intake.intakeAt ? '已登记' : ''}}</text>
+        <text>预计交车 {{expectedText}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{detail.status === 'confirmed'}}" class="intake-banner intake-banner--ok">
+      <view class="intake-banner__title">已于 {{confirmedAtText}} 完成核对</view>
+      <view class="intake-banner__text">{{detail.confirmedByName}} · 第 {{detail.revision}} 次确认。若门店修改接车资料，会在这里提示重新核对。</view>
+    </view>
+    <view wx:elif="{{detail.status === 'changed'}}" class="intake-banner intake-banner--warn">
+      <view class="intake-banner__title">接车资料有更新，请重新核对</view>
+      <view wx:if="{{detail.changed.coreChanged}}" class="intake-banner__text">车辆里程、油量、物品或诉求等核心资料发生变化。</view>
+      <view wx:if="{{detail.changed.authorizationChanged}}" class="intake-banner__text">诊断 / 拆检费用授权记录有新增或变更，请重新核对。</view>
+      <view wx:if="{{detail.changed.changedPhotoIds.length}}" class="intake-banner__text">原有车况照片或说明有变更。</view>
+      <view wx:if="{{detail.changed.addedPhotoCount}}" class="intake-banner__text">新增 {{detail.changed.addedPhotoCount}} 张接车照片。</view>
+    </view>
+    <view wx:elif="{{detail.status === 'incomplete'}}" class="intake-banner intake-banner--warn">
+      <view class="intake-banner__title">接车资料尚未补齐</view>
+      <view class="intake-banner__text">还缺：{{detail.missingFields.length ? detail.missingFields.join('、') : '必要资料'}}。请联系门店补充后再确认。</view>
+      <view wx:if="{{detail.storePhone}}" class="intake-call" bindtap="callStore">联系门店 {{detail.storePhone}}</view>
+    </view>
+    <view wx:elif="{{detail.status === 'historical_missing'}}" class="intake-banner">
+      <view class="intake-banner__title">历史工单未留存车主接车确认</view>
+      <view class="intake-banner__text">本单已进入施工或已结束，不能倒签补做。以下为当前可查的接车资料，仅作查看。</view>
+    </view>
+
+    <view class="intake-card">
+      <view class="section-head">
+        <text class="section-title">车况照片</text>
+        <text class="section-updated">{{photos.length}} 张</text>
+      </view>
+      <view wx:if="{{photos.length}}" class="intake-photo-grid">
+        <view wx:for="{{photos}}" wx:key="id" class="intake-photo" data-url="{{item.url}}" bindtap="previewPhoto">
+          <image src="{{item.url}}" mode="aspectFill" />
+          <text>{{item.label}}<text wx:if="{{item.addedAfterConfirmation}}"> · 新增</text></text>
+        </view>
+      </view>
+      <view wx:else class="intake-empty">门店尚未上传接车照片；如现场已有损伤或随车物品，请要求门店补拍后再确认。</view>
+    </view>
+
+    <view class="intake-card">
+      <view class="section-head"><text class="section-title">车辆与里程</text></view>
+      <view class="info-row"><text class="info-row__label">车牌</text><text class="info-row__value">{{detail.intake.plate || '待登记'}}</text></view>
+      <view wx:if="{{detail.intake.vin}}" class="info-row"><text class="info-row__label">车架号</text><text class="info-row__value">{{detail.intake.vin}}</text></view>
+      <view class="info-row"><text class="info-row__label">进店里程</text><text class="info-row__value">{{mileageText}}</text></view>
+      <view class="info-row"><text class="info-row__label">油量 / 电量</text><text class="info-row__value">{{detail.intake.fuelLevel || '未登记'}}</text></view>
+      <view class="info-row info-row--column">
+        <text class="info-row__label">随车物品</text>
+        <text class="info-row__body">{{detail.intake.belongings || '未登记，请与门店现场核对'}}</text>
+      </view>
+      <view class="info-row info-row--column">
+        <text class="info-row__label">本次诉求</text>
+        <text class="info-row__body">{{detail.intake.demand || '未登记'}}</text>
+      </view>
+    </view>
+
+    <view class="intake-card">
+      <view class="section-head">
+        <text class="section-title">诊断 / 拆检费用约定</text>
+        <text class="section-updated">已有记录</text>
+      </view>
+      <block wx:if="{{authorizations.length}}">
+        <view wx:for="{{authorizations}}" wx:key="id" class="auth-item">
+          <view class="auth-item__top">
+            <text class="auth-item__title">{{item.kindLabel}}</text>
+            <text class="auth-item__amount">{{item.amountText}}</text>
+          </view>
+          <view class="auth-item__terms">{{item.feeTerms}}</view>
+          <view class="auth-item__meta">{{item.channelText}}<text wx:if="{{item.confirmedAtText}}"> · {{item.confirmedAtText}}</text></view>
+        </view>
+      </block>
+      <view wx:else class="intake-empty">本单暂无深度诊断 / 拆检费用授权。普通预检不收费；如后续发生该费用，门店需另行取得您的确认。</view>
+    </view>
+
+    <view class="intake-scope-note">{{detail.notice}}</view>
+
+    <view wx:if="{{detail.canConfirm}}" class="confirm-panel">
+      <view class="confirm-check {{agreed ? 'is-checked' : ''}}" bindtap="toggleAgree">
+        <view class="confirm-check__box">{{agreed ? '✓' : ''}}</view>
+        <text>我已核对上述车况照片、里程油量、随车物品和费用约定，确认与现场一致。</text>
+      </view>
+      <input class="input confirm-name" value="{{name}}" bindinput="onNameInput" placeholder="称呼（选填，如：王先生）" maxlength="40" />
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting || !agreed}}" bindtap="submit">确认接车资料</button>
+      <view class="confirm-panel__tip">如照片或物品有遗漏，请先联系门店补充，不要直接确认。</view>
+    </view>
+
+    <view wx:elif="{{detail.status === 'confirmed'}}" class="confirmed-actions">
+      <button class="owner-btn owner-btn--secondary" loading="{{refreshing}}" bindtap="onRefresh">检查资料是否有更新</button>
+    </view>
+
+    <view class="intake-footer">
+      <button wx:if="{{detail.status !== 'confirmed'}}" class="owner-btn owner-btn--secondary" loading="{{refreshing}}" bindtap="onRefresh">刷新资料</button>
+      <view class="intake-footer__tip">专属链接仅用于查看和确认本车接车资料，不等同于微信实名身份核验。</view>
+    </view>
+  </block>
+</view>

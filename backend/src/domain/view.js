@@ -3,6 +3,7 @@ const { hasIssuedQuote } = require('./rules');
 const { workflowOf, settlementAmounts } = require('./workflow');
 const storage = require('../services/storage-service');
 const { lineDecision, agreedQuoteTotal, quoteDecisionSummary } = require('./owner-decisions');
+const { compareConfirmedIntake } = require('./intake-confirmation');
 
 function millis(value) {
   if (!value) return null;
@@ -67,6 +68,11 @@ function toOrderView(order) {
   const workflow = workflowOf(order);
   const settlement = settlementAmounts(order);
   const quotes = order.quotes;
+  const intakeConfirmations = (order.intakeConfirmations || []).slice().sort((a, b) => b.revision - a.revision);
+  const latestIntakeConfirmation = intakeConfirmations[0] || null;
+  const intakeComparison = latestIntakeConfirmation
+    ? compareConfirmedIntake(order, latestIntakeConfirmation.snapshot)
+    : null;
 
   return {
     id: order.id,
@@ -128,6 +134,17 @@ function toOrderView(order) {
     expectedDeliveryAt: millis(order.expectedDeliveryAt),
     deliveredAt: millis(order.deliveredAt),
     intakeLocked: order.intakeLocked,
+    ownerIntakeConfirmation: latestIntakeConfirmation ? {
+      revision: latestIntakeConfirmation.revision,
+      confirmedAt: millis(latestIntakeConfirmation.createdAt),
+      confirmedByName: latestIntakeConfirmation.confirmedByName || '',
+      hash: latestIntakeConfirmation.snapshotHash,
+      changed: !!intakeComparison.changed,
+      coreChanged: !!intakeComparison.coreChanged,
+      authorizationChanged: !!intakeComparison.authorizationChanged,
+      changedPhotoIds: intakeComparison.changedPhotoIds,
+      addedPhotoCount: intakeComparison.addedPhotoCount
+    } : null,
     recordsLocked: hasIssuedQuote(order),
     deliveredLocked: !!(order.deliveredAt || order.report),
     photos: (order.photos || []).map((photo) => ({

@@ -162,6 +162,18 @@ function ownerRequest(path, options) {
   }, options || {}));
 }
 
+function getOwnerIntake(token) {
+  return ownerRequest('/intake', { header: { 'x-owner-token': token } });
+}
+
+function confirmOwnerIntake(token, payload) {
+  return ownerRequest('/intake/confirm', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || {}
+  });
+}
+
 function getOwnerQuote(token, quoteId) {
   const suffix = quoteId ? '/' + encodeURIComponent(quoteId) : '';
   return ownerRequest('/quotes' + suffix, { header: { 'x-owner-token': token } });
@@ -907,6 +919,8 @@ module.exports = {
   listOrders,
   listTodo,
   getOrder,
+  getOwnerIntake,
+  confirmOwnerIntake,
   getOwnerQuote,
   decideOwnerQuote,
   getOwnerProgress,

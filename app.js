@@ -89,7 +89,7 @@ App({
     const selectedEnv = ['local', 'staging', 'production'].includes(launchEnv)
       ? launchEnv
       : ACTIVE_ENV;
-    this._ownerEntry = /^pages\/owner\/(quote|progress|completion|settlement|report)\//.test(String(launchOptions.path || ''));
+    this._ownerEntry = /^pages\/owner\/(intake|quote|progress|completion|settlement|report)\//.test(String(launchOptions.path || ''));
     this.applyEnvironment(selectedEnv, runtime);
   },
 
@@ -195,7 +195,7 @@ App({
 
   onShow(options = {}) {
     const path = String(options.path || '');
-    if (/^pages\/owner\/(quote|progress|completion|settlement|report)\//.test(path) && !this.globalData.environmentBlocked) {
+    if (/^pages\/owner\/(intake|quote|progress|completion|settlement|report)\//.test(path) && !this.globalData.environmentBlocked) {
       this._ownerEntry = true;
       this.globalData.authState = 'owner-link';
       this.globalData.authReady = Promise.resolve(null);

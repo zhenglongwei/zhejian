@@ -40,6 +40,10 @@ const QUALITY_CHECK_LABELS = {
 };
 const PART_SOURCE_LABELS = { store: '门店提供', customer: '车主自带', other: '其他来源' };
 const OWNER_SCOPE_LABELS = {
+  intake: {
+    title: '发送接车确认', shareTitle: '接车确认',
+    tip: '车主可核对车况照片、里程油量、随车物品、诉求和已有诊断/拆检费用约定，并保存确认快照。该操作不替代后续维修报价确认。链接 30 天内有效。'
+  },
   quote: {
     title: '发送报价给车主', shareTitle: '报价确认',
     tip: '车主可逐项选择同意、暂缓或不做；仅同意项目进入施工与结算。链接 7 天内有效。'
@@ -94,6 +98,7 @@ Page({
     ownerLinkTip: '',
     ownerLinkScope: 'quote',
     ownerPaymentNotice: null,
+    intakeConfirmation: null,
     perm: {},
     roles: [],
     roleLabel: ''
@@ -194,6 +199,10 @@ Page({
     const supplements = (order.supplements || []).map((quote) => Object.assign({}, quote, {
       totalText: quote.total ? formatMoney(quote.total) : ''
     }));
+    const intakeConfirmation = order.ownerIntakeConfirmation ? {
+      ...order.ownerIntakeConfirmation,
+      confirmedAtText: formatDate(order.ownerIntakeConfirmation.confirmedAt, true)
+    } : null;
     const settlement = order.settlement || null;
     const ownerPaymentNotice = settlement && settlement.ownerPaymentNotifiedAt ? {
       atText: formatDate(settlement.ownerPaymentNotifiedAt, true),
@@ -208,6 +217,7 @@ Page({
       workflowActions,
       canDiagnosisEnd,
       supplements,
+      intakeConfirmation,
       ownerPaymentNotice,
       formattedAmounts,
       workItems: evidence.workItems,

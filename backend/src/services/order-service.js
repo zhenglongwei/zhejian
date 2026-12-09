@@ -22,6 +22,7 @@ const orderInclude = {
   vehicle: true,
   store: { select: { name: true, address: true, phone: true } },
   inspectionItems: { orderBy: { sortOrder: 'asc' } },
+  intakeConfirmations: { orderBy: { revision: 'desc' } },
   photos: { orderBy: { sortOrder: 'asc' } },
   quotes: {
     orderBy: { createdAt: 'asc' },

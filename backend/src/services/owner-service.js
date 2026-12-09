@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
 const { toOrderView } = require('../domain/view');
@@ -10,6 +11,12 @@ const {
 const { deriveStage } = require('../domain/order-stage');
 const { lineDecision } = require('../domain/owner-decisions');
 const { FINAL_CHECK_LABELS, completionDeclared } = require('../domain/evidence');
+const {
+  buildIntakeSnapshot,
+  hashSnapshot,
+  intakeReadiness,
+  compareConfirmedIntake
+} = require('../domain/intake-confirmation');
 const { loadOrder } = require('./order-service');
 const quotes = require('./quote-service');
 const { recordAudit } = require('./audit-service');
@@ -27,6 +34,150 @@ function ownerAuth(order) {
     actorName: '车主',
     name: '车主'
   };
+}
+
+function intakeFacts(order) {
+  const readiness = intakeReadiness(order);
+  const confirmations = order.intakeConfirmations || [];
+  const latest = confirmations.slice().sort((a, b) => b.revision - a.revision)[0] || null;
+  const comparison = latest ? compareConfirmedIntake(order, latest.snapshot) : null;
+  const locked = !!(order.startedAt || order.assignedToId || order.repairCompletedAt
+    || order.qualityStatus === 'passed' || order.deliveredAt || order.report || order.cancelledAt);
+  const status = latest
+    ? (comparison.changed ? 'changed' : 'confirmed')
+    : (locked ? 'historical_missing' : (readiness.ready ? 'pending' : 'incomplete'));
+  const snapshot = latest && latest.snapshot;
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    vehicle: `${order.vehicle.brand || ''} ${order.vehicle.model || ''}`.trim(),
+    storeName: order.store?.name || '',
+    storePhone: order.store?.phone || '',
+    workflowLabel: toOrderView(order).workflowLabel,
+    status,
+    statusLabel: {
+      confirmed: '接车资料已核对确认',
+      changed: '接车资料有更新，请重新核对',
+      pending: '请核对接车资料',
+      incomplete: '门店尚未补齐接车资料',
+      historical_missing: '该历史工单未留存车主接车确认'
+    }[status],
+    canConfirm: !locked && !['delivered', 'ended'].includes(deriveStage(order))
+      && readiness.ready && (!latest || comparison.changed),
+    readOnly: locked,
+    missingFields: readiness.missing,
+    revision: latest ? latest.revision : 0,
+    currentHash: hashSnapshot(buildIntakeSnapshot(order)),
+    confirmedAt: latest ? latest.createdAt || null : null,
+    confirmedByName: latest ? latest.confirmedByName || '' : '',
+    confirmationHistory: confirmations.slice().sort((a, b) => b.revision - a.revision).map((item) => ({
+      revision: item.revision,
+      confirmedAt: item.createdAt || null,
+      confirmedByName: item.confirmedByName || ''
+    })),
+    changed: comparison ? {
+      coreChanged: comparison.coreChanged,
+      authorizationChanged: comparison.authorizationChanged,
+      changedPhotoIds: comparison.changedPhotoIds,
+      addedPhotoCount: comparison.addedPhotoCount
+    } : null,
+    intake: {
+      plate: order.plateNumber || '',
+      vin: order.vehicle.vin || '',
+      brand: order.vehicle.brand || '',
+      model: order.vehicle.model || '',
+      mileage: Number(order.intakeMileage) || 0,
+      fuelLevel: order.fuelLevel || '',
+      belongings: order.belongings || '',
+      demand: order.ownerRequest || '',
+      expectedDeliveryAt: order.expectedDeliveryAt || null,
+      intakeAt: order.createdAt || null
+    },
+    photos: (order.photos || [])
+      .filter((photo) => photo.stage === 'intake')
+      .map((photo) => ({
+        id: photo.id,
+        url: storage.displayUrl(photo.url, order.storeId),
+        caption: photo.caption && photo.caption !== '待配文' ? photo.caption : '',
+        bodyPart: photo.bodyPart || '',
+        evidenceKind: photo.evidenceKind || '',
+        label: photo.evidenceKind === 'dashboard'
+          ? '里程 / 油量'
+          : (photo.evidenceKind === 'belongings' ? '随车物品' : (photo.bodyPart || '车况照片')),
+        addedAfterConfirmation: !!(latest && !(latest.snapshot.photos || []).some((item) => item.id === photo.id))
+      })),
+    authorizations: (order.diagnosticAuthorizations || []).map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      kindLabel: item.kind === 'disassembly' ? '拆检费授权' : '深度诊断费授权',
+      amount: item.amountCents,
+      feeTerms: item.feeTerms || '',
+      status: item.status,
+      confirmedAt: item.confirmedAt || null,
+      confirmedByName: item.confirmedByName || '',
+      confirmChannel: item.confirmChannel || 'face'
+    })),
+    latestSnapshot: snapshot ? {
+      intake: snapshot.core,
+      photoCount: (snapshot.photos || []).length,
+      authorizationCount: (snapshot.authorizations || []).length,
+      hash: latest.snapshotHash
+    } : null,
+    notice: '本次确认只针对当前车况基线、里程油量、随车物品和已登记的诊断/拆检费用约定；后续维修项目与增项仍会单独报价，经您确认后才施工。'
+  };
+}
+
+async function getIntake(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'intake');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  return intakeFacts(order);
+}
+
+async function confirmIntake(token, body) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'intake');
+  const confirmed = body.confirmed === true || body.confirmed === 'true';
+  if (!confirmed) throw badRequest('请先阅读并确认接车资料');
+  const expectedHash = String(body.expectedHash || '');
+  if (!/^[a-f0-9]{64}$/i.test(expectedHash)) throw badRequest('接车资料已更新，请刷新后重试');
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    ownerAccess.assertOwnerOrder(payload, order);
+    const facts = intakeFacts(order);
+    if (facts.readOnly || ['delivered', 'ended'].includes(deriveStage(order))) {
+      throw conflict('工单已进入施工或已结束，不能补做接车确认');
+    }
+    if (!intakeReadiness(order).ready) throw conflict(`接车资料不完整，请门店补充${intakeReadiness(order).missing.join('、')}`);
+    const snapshot = buildIntakeSnapshot(order);
+    const snapshotHash = hashSnapshot(snapshot);
+    if (expectedHash.toLowerCase() !== snapshotHash) throw conflict('接车资料在核对期间有更新，请重新查看后再确认');
+    const latest = (order.intakeConfirmations || []).slice().sort((a, b) => b.revision - a.revision)[0];
+    if (latest && !compareConfirmedIntake(order, latest.snapshot).changed) return;
+    const revision = latest ? latest.revision + 1 : 1;
+    const name = String(body.name || '').trim().slice(0, 40);
+    await tx.ownerIntakeConfirmation.create({
+      data: {
+        id: `ic_${crypto.randomUUID()}`,
+        orderId: order.id,
+        revision,
+        snapshot,
+        snapshotHash,
+        confirmedByName: name ? `${name}（车主专属链接）` : '车主本人（专属链接）',
+        channel: 'owner_link'
+      }
+    });
+    await recordAudit(tx, {
+      auth: { storeId: order.storeId, actorName: '车主本人（专属链接）' },
+      actorId: null,
+      orderId: order.id,
+      action: 'intake.owner_confirmed',
+      text: `车主通过专属链接核对并确认接车资料（第 ${revision} 次）：${order.plateNumber}，进店里程 ${order.intakeMileage || 0}，照片 ${snapshot.photos.length} 张，诊断/拆检授权 ${snapshot.authorizations.length} 条`,
+      channel: 'owner_link'
+    });
+  });
+  return getIntake(token);
 }
 
 function quoteForOwner(order, quoteId) {
@@ -772,6 +923,9 @@ async function signReport(token, body, signatureFile) {
 }
 
 module.exports = {
+  getIntake,
+  confirmIntake,
+  intakeFacts,
   getQuote,
   decideQuote,
   getProgress,

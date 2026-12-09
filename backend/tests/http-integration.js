@@ -140,6 +140,8 @@ async function cleanup() {
       demand: '集成测试：冷车刹车异响',
       ownerName: '测试车主',
       ownerPhone: '13800000000',
+      fuelLevel: '62%',
+      belongings: '随车工具、脚垫已确认',
       photos: [{ id: 'p_intake', url: 'test-image://灯光.jpg', caption: '', stage: 'intake' }]
     }
   }));
@@ -153,6 +155,44 @@ async function cleanup() {
   assert.equal(intake.inspectState, 'none');
   assert.equal(intake.photos[0].stage, 'intake');
   assert.equal(intake.photos[0].captionStatus, 'pending');
+
+  const intakeLink = expectSuccess(await request(`/merchant/orders/${orderId}/owner-link`, {
+    method: 'POST', body: { scope: 'intake' }
+  }));
+  assert.match(intakeLink.path, /^\/pages\/owner\/intake\/index\?token=/);
+  const intakeHeaders = { 'content-type': 'application/json', 'x-owner-token': intakeLink.token };
+  const ownerIntake = expectSuccess(await request('/owner/intake', { method: 'GET', headers: intakeHeaders }));
+  assert.equal(ownerIntake.status, 'pending');
+  assert.equal(ownerIntake.canConfirm, true);
+  assert.equal(ownerIntake.photos.length, 1);
+  const intakeWithoutCheck = await request('/owner/intake/confirm', {
+    method: 'POST', headers: intakeHeaders, body: { confirmed: false, expectedHash: ownerIntake.currentHash }
+  });
+  assert.equal(intakeWithoutCheck.status, 400);
+  const intakeConfirmed = expectSuccess(await request('/owner/intake/confirm', {
+    method: 'POST',
+    headers: intakeHeaders,
+    body: { confirmed: true, expectedHash: ownerIntake.currentHash, name: '测试车主' }
+  }));
+  assert.equal(intakeConfirmed.status, 'confirmed');
+  assert.equal(intakeConfirmed.revision, 1);
+  assert.equal(intakeConfirmed.confirmedByName, '测试车主（车主专属链接）');
+  const duplicateIntakeConfirm = expectSuccess(await request('/owner/intake/confirm', {
+    method: 'POST',
+    headers: intakeHeaders,
+    body: { confirmed: true, expectedHash: ownerIntake.currentHash, name: '重复提交' }
+  }));
+  assert.equal(duplicateIntakeConfirm.revision, 1);
+  assert.equal(await prisma.ownerIntakeConfirmation.count({ where: { orderId } }), 1);
+  const staleHashConfirm = await request('/owner/intake/confirm', {
+    method: 'POST',
+    headers: intakeHeaders,
+    body: { confirmed: true, expectedHash: 'a'.repeat(64) }
+  });
+  assert.equal(staleHashConfirm.status, 409);
+  const merchantIntakeConfirmed = expectSuccess(await request(`/merchant/orders/${orderId}`));
+  assert.equal(merchantIntakeConfirmed.ownerIntakeConfirmation.revision, 1);
+  assert.equal(merchantIntakeConfirmed.ownerIntakeConfirmation.changed, false);
   console.log('4. intake and optional photos save together: ok');
 
   const doing = expectSuccess(await request(`/merchant/orders/${orderId}/inspection`, {
@@ -201,6 +241,31 @@ async function cleanup() {
   assert.equal(done.photos.find((photo) => photo.id === 'p_chassis').caption, '底盘悬挂与轮胎内侧检查');
   assert.equal(done.photos.find((photo) => photo.id === 'p_chassis').captionSource, 'manual');
   assert.ok(done.photos.some((photo) => photo.id === 'p_intake'));
+  const intakeAfterInspection = expectSuccess(await request('/owner/intake', {
+    method: 'GET', headers: intakeHeaders
+  }));
+  assert.equal(intakeAfterInspection.status, 'confirmed', '检测阶段新增照片不影响接车确认');
+
+  const updatedIntake = expectSuccess(await request(`/merchant/orders/${orderId}/intake`, {
+    method: 'PATCH',
+    body: {
+      plate: '浙A·M0TEST', mileage: '12345 km', demand: '集成测试：冷车刹车异响',
+      fuelLevel: '62%', belongings: '随车工具、脚垫、行车记录仪存储卡'
+    }
+  }));
+  assert.ok(updatedIntake.ownerIntakeConfirmation.changed);
+  const intakeChanged = expectSuccess(await request('/owner/intake', {
+    method: 'GET', headers: intakeHeaders
+  }));
+  assert.equal(intakeChanged.status, 'changed');
+  assert.equal(intakeChanged.canConfirm, true);
+  const intakeReconfirmed = expectSuccess(await request('/owner/intake/confirm', {
+    method: 'POST',
+    headers: intakeHeaders,
+    body: { confirmed: true, expectedHash: intakeChanged.currentHash }
+  }));
+  assert.equal(intakeReconfirmed.revision, 2);
+  assert.equal(await prisma.ownerIntakeConfirmation.count({ where: { orderId } }), 2);
   console.log('6. checklist-based inspection and confirmed caption: ok');
 
   const quoted = expectSuccess(await request(`/merchant/orders/${orderId}/quote`, {
@@ -229,7 +294,7 @@ async function cleanup() {
   assert.ok(persistedImages.photos.some((photo) => photo.url === 'test-image://机油.jpg'));
   assert.equal(persistedImages.mainQuote.lines[0].evidence.photoId, 'p_chassis');
   assert.equal(persistedImages.fuelLevel, '62%');
-  assert.equal(persistedImages.belongings, '随车工具、脚垫已确认');
+  assert.equal(persistedImages.belongings, '随车工具、脚垫、行车记录仪存储卡');
   console.log('7. quote and real-image metadata with evidence persisted: ok');
 
   const originalPhoto = done.photos.find((photo) => photo.id === 'p_chassis');
@@ -392,6 +457,12 @@ async function cleanup() {
   assert.equal(assigned.workflowStatus, 'ready_to_start');
   const started = expectSuccess(await request(`/merchant/orders/${orderId}/start`, { method: 'POST', body: {} }));
   assert.equal(started.workflowStatus, 'repairing');
+  const intakeAfterStart = await request('/owner/intake/confirm', {
+    method: 'POST',
+    headers: intakeHeaders,
+    body: { confirmed: true, expectedHash: intakeReconfirmed.currentHash }
+  });
+  assert.equal(intakeAfterStart.status, 409, '开工后不能重新或补做接车确认');
 
   const firstSupplement = expectSuccess(await request(`/merchant/orders/${orderId}/quote`, {
     method: 'POST',

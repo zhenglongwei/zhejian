@@ -18,6 +18,7 @@
     "pages/cases/index",
     "pages/case/detail/index",
     "pages/mine/index",
+    "pages/owner/intake/index",
     "pages/owner/quote/index",
     "pages/owner/progress/index",
     "pages/owner/completion/index",

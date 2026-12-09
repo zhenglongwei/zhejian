@@ -222,6 +222,33 @@
   background: var(--color-paper);
 }
 
+.owner-intake-entry {
+  margin-top: 18rpx;
+  padding-top: 14rpx;
+  border-top: 1rpx dashed var(--color-border);
+  text-align: center;
+}
+
+.owner-intake-status {
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  line-height: 1.65;
+}
+
+.owner-intake-status.is-confirmed {
+  color: var(--color-success);
+}
+
+.owner-intake-status.is-changed {
+  color: var(--color-warning-deep);
+}
+
+.owner-intake-share {
+  margin-top: 6rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+}
+
 .owner-progress-entry {
   margin-top: 18rpx;
   padding-top: 16rpx;
