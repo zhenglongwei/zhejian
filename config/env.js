@@ -8,7 +8,7 @@
  * 修改下面这一行后，在微信开发者工具中重新编译即可。
  * 真机预览/体验版选择 local 时会自动使用 staging；正式版只能使用 production。
  */
-const ACTIVE_ENV = 'local';
+const ACTIVE_ENV = 'staging';
 
 const ENVIRONMENTS = {
   local: {
