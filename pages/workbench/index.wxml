@@ -90,4 +90,22 @@
     </view>
     <view class="emptynote wb-done"><text class="wb-done__check">✓</text> 今日已完成 {{doneCount}} 台</view>
   </view>
+
+  <view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeOwnerLink">
+    <view class="action-sheet owner-link-sheet" catchtap="noop">
+      <view class="card-title">{{ownerLinkTitle}}</view>
+      <view class="muted owner-link-tip">{{ownerLinkTip}}</view>
+      <view wx:if="{{availableReports.length}}" class="owner-link-report">
+        <text class="owner-link-report__label">将附带检查报告</text>
+        <picker mode="selector" range="{{availableReports}}" range-key="scopeLabel" value="{{selectedReportIndex}}" bindchange="onReportChange">
+          <view class="owner-link-report__picker">{{selectedReportLabel || '检查报告'}} ▾</view>
+        </picker>
+        <text wx:if="{{selectedReportPublishedAtText}}" class="owner-link-report__meta">发布于 {{selectedReportPublishedAtText}}</text>
+      </view>
+      <button class="btn btn--block owner-link-share" open-type="share">发送给微信车主</button>
+      <view class="btn btn--secondary btn--block" bindtap="copyOwnerPath">复制车主页面路径</view>
+      <view wx:if="{{ownerLinkCanFaceConfirm}}" class="owner-face-entry" bindtap="goFaceConfirm">车主就在店里？由门店当面确认（代车主操作）</view>
+      <view class="btn btn--ghost btn--block" bindtap="closeOwnerLink">关闭</view>
+    </view>
+  </view>
 </view>

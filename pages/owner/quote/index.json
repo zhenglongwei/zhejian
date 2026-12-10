@@ -2,6 +2,7 @@
   "navigationStyle": "custom",
   "navigationBarTitleText": "报价确认",
   "usingComponents": {
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "precheck-report": "/components/precheck-report/index"
   }
 }

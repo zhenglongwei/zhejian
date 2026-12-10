@@ -35,12 +35,18 @@ test('报价提交必须明确项目是否含配件，并携带配件身份', as
   const page = loadPage('pages/quote/edit/index.js');
   let savedPayload = null;
   const originalSave = api.saveQuote;
+  const originalOwnerLink = api.createOwnerLink;
   const originalSetTimeout = global.setTimeout;
   global.setTimeout = (fn) => { fn(); return 0; };
   api.saveQuote = (orderId, lines) => {
     savedPayload = lines;
-    return Promise.resolve({});
+    return Promise.resolve({
+      mainQuote: { id: 'q1', kind: 'main', status: 'sent' },
+      quotes: [],
+      precheckReports: [{ id: 'r1', scope: 'precheck', scopeLabel: '预检报告', publishedAt: 1700000000000 }]
+    });
   };
+  api.createOwnerLink = () => Promise.resolve({ path: '/pages/owner/quote/index?token=test', scope: 'quote' });
   try {
     page.setData({
       orderId: 'o1',
@@ -71,6 +77,7 @@ test('报价提交必须明确项目是否含配件，并携带配件身份', as
     assert.equal(savedPayload[0].partModel, 'UI-001');
   } finally {
     api.saveQuote = originalSave;
+    api.createOwnerLink = originalOwnerLink;
     global.setTimeout = originalSetTimeout;
     delete global.Page;
     delete global.wx;

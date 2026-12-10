@@ -8,34 +8,36 @@
 //   safety          安全项：不能通过“一键全部正常”批量标记，必须逐项手动勾选
 //   quantified      磨损/读数类：异常说明建议带数值或档位（如“前片剩 3mm”）
 //   liftRequired    需举升才能检查：无举升条件时只能记“未检查/无法举升”，不得记正常
-//   defaultAction   异常后默认处理结论：now 本次要做 / suggest 建议做 / observe 遗留观察
+//   defaultAction   异常后默认处理结论：now 现在必须做 / suggest 可以再等等 / observe 暂时不用管
+//   bodyPartExample 异常证据“具体部位”示例
+//   noteExample     异常证据“现象说明”示例
 const PRECHECK_CHECKLIST = [
   {
     group: 'exterior',
     groupName: '车外环检',
     items: [
-      { key: 'light_low_high', name: '远近光', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'light_turn', name: '转向灯', quick: 'required', full: 'required', safety: true, defaultAction: 'suggest' },
-      { key: 'light_brake', name: '刹车灯', quick: 'required', full: 'required', safety: true, defaultAction: 'now' },
-      { key: 'light_fog', name: '雾灯', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'tire_pressure', name: '四轮胎压', quick: 'required', full: 'required', safety: true, defaultAction: 'now' },
-      { key: 'tire_tread', name: '胎纹深度、鼓包与偏磨', quick: 'required', full: 'required', safety: true, quantified: true, defaultAction: 'now' },
-      { key: 'tire_spare', name: '备胎与随车工具', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe' },
-      { key: 'wiper', name: '雨刮与玻璃水', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'body_doors', name: '四门、机盖、后备箱开合', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'body_parts', name: '车身划痕、漆面与外观件', quick: 'required', full: 'required', safety: false, photoOptional: true, defaultAction: 'suggest' }
+      { key: 'light_low_high', name: '远近光', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '左前大灯', noteExample: '左前近光灯不亮，远光正常' },
+      { key: 'light_turn', name: '转向灯', quick: 'required', full: 'required', safety: true, defaultAction: 'suggest', bodyPartExample: '右前转向灯', noteExample: '右前转向灯闪烁频率明显加快' },
+      { key: 'light_brake', name: '刹车灯', quick: 'required', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '左后刹车灯', noteExample: '踩下制动踏板时左后刹车灯不亮' },
+      { key: 'light_fog', name: '雾灯', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '右前雾灯', noteExample: '开启雾灯后右前雾灯不亮' },
+      { key: 'tire_pressure', name: '四轮胎压', quick: 'required', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '左前轮', noteExample: '左前轮胎压 1.6 bar，低于标准值' },
+      { key: 'tire_tread', name: '胎纹深度、鼓包与偏磨', quick: 'required', full: 'required', safety: true, quantified: true, defaultAction: 'now', bodyPartExample: '右前轮', noteExample: '右前轮胎纹剩 1.5mm，内侧偏磨' },
+      { key: 'tire_spare', name: '备胎与随车工具', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe', bodyPartExample: '后备箱备胎槽', noteExample: '备胎老化开裂，随车千斤顶缺失' },
+      { key: 'wiper', name: '雨刮与玻璃水', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '主驾侧雨刮片', noteExample: '雨刮刮拭后前挡风玻璃留有明显水痕' },
+      { key: 'body_doors', name: '四门、机盖、后备箱开合', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '左后车门', noteExample: '左后车门开启卡滞，关闭需用力' },
+      { key: 'body_parts', name: '车身划痕、漆面与外观件', quick: 'required', full: 'required', safety: false, photoOptional: true, defaultAction: 'suggest', bodyPartExample: '右前翼子板', noteExample: '右前翼子板约 10cm 划痕，局部掉漆' }
     ]
   },
   {
     group: 'cabin',
     groupName: '舱内/机舱',
     items: [
-      { key: 'fluid_oil', name: '机油液位', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'fluid_brake', name: '刹车油液位', quick: 'required', full: 'required', safety: true, defaultAction: 'now' },
-      { key: 'fluid_coolant', name: '防冻液液位', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'fluid_steering', name: '转向油液位', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'battery', name: '电瓶状态', quick: 'optional', full: 'required', safety: false, quantified: true, defaultAction: 'suggest' },
-      { key: 'fault_light', name: '仪表故障灯', quick: 'required', full: 'required', safety: true, defaultAction: 'now' }
+      { key: 'fluid_oil', name: '机油液位', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '发动机机油尺', noteExample: '机油液位低于下限刻度，油液偏黑' },
+      { key: 'fluid_brake', name: '刹车油液位', quick: 'required', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '刹车油壶', noteExample: '刹车油液位低于 MIN 刻度' },
+      { key: 'fluid_coolant', name: '防冻液液位', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '防冻液膨胀壶', noteExample: '液位低于 MIN 刻度，壶底有少量水迹' },
+      { key: 'fluid_steering', name: '转向油液位', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '转向助力油壶', noteExample: '转向油液位低于下限，油液发黑' },
+      { key: 'battery', name: '电瓶状态', quick: 'optional', full: 'required', safety: false, quantified: true, defaultAction: 'suggest', bodyPartExample: '蓄电池', noteExample: '实测电压 11.8V，冷启动能力偏弱' },
+      { key: 'fault_light', name: '仪表故障灯', quick: 'required', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '仪表盘', noteExample: '启动后发动机故障灯常亮' }
     ]
   },
   {
@@ -43,25 +45,25 @@ const PRECHECK_CHECKLIST = [
     groupName: '举升底盘',
     liftRequired: true,
     items: [
-      { key: 'brake_thickness', name: '刹车片/刹车盘厚度', quick: 'required', full: 'required', safety: true, quantified: true, defaultAction: 'now' },
-      { key: 'leak_engine', name: '发动机渗油', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'leak_gearbox', name: '变速箱渗油', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'leak_shock', name: '减震器渗油', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest' },
-      { key: 'suspension', name: '悬挂、球头、摆臂胶套', quick: 'optional', full: 'required', safety: true, defaultAction: 'suggest' },
-      { key: 'tire_inner', name: '轮胎内侧', quick: 'optional', full: 'required', safety: true, defaultAction: 'suggest' },
-      { key: 'drive_boot', name: '传动轴护套', quick: 'optional', full: 'required', safety: true, defaultAction: 'suggest' },
-      { key: 'exhaust', name: '排气管', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe' },
-      { key: 'oil_pan', name: '油底壳', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe' }
+      { key: 'brake_thickness', name: '刹车片/刹车盘厚度', quick: 'required', full: 'required', safety: true, quantified: true, defaultAction: 'now', bodyPartExample: '左前刹车片', noteExample: '左前刹车片剩余约 3mm，磨损不均' },
+      { key: 'leak_engine', name: '发动机渗油', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '发动机气门室盖后部', noteExample: '气门室盖后部有新鲜油迹，沿缸盖向下渗漏' },
+      { key: 'leak_gearbox', name: '变速箱渗油', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '变速箱油底壳接缝', noteExample: '油底壳接缝处渗油，护板有明显油迹' },
+      { key: 'leak_shock', name: '减震器渗油', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '右后减震器', noteExample: '右后减震器筒身有油迹，防尘套湿润' },
+      { key: 'suspension', name: '悬挂、球头、摆臂胶套', quick: 'optional', full: 'required', safety: true, defaultAction: 'suggest', bodyPartExample: '左前下摆臂胶套', noteExample: '左前下摆臂胶套开裂，晃动车轮有松旷' },
+      { key: 'tire_inner', name: '轮胎内侧', quick: 'optional', full: 'required', safety: true, defaultAction: 'suggest', bodyPartExample: '右后轮内侧', noteExample: '右后轮内侧偏磨，局部胎纹已磨平' },
+      { key: 'drive_boot', name: '传动轴护套', quick: 'optional', full: 'required', safety: true, defaultAction: 'suggest', bodyPartExample: '左前半轴外球笼护套', noteExample: '外球笼护套破裂，润滑脂甩出' },
+      { key: 'exhaust', name: '排气管', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe', bodyPartExample: '排气管中段', noteExample: '排气管中段锈蚀穿孔，怠速有明显漏气声' },
+      { key: 'oil_pan', name: '油底壳', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe', bodyPartExample: '发动机油底壳', noteExample: '油底壳前部有托底凹陷，接缝处渗油' }
     ]
   },
   {
     group: 'road',
     groupName: '路试（按需）',
     items: [
-      { key: 'road_noise', name: '异响', quick: 'conditional', full: 'conditional', safety: false, defaultAction: 'now' },
-      { key: 'road_pull', name: '跑偏', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now' },
-      { key: 'road_shake', name: '抖动', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now' },
-      { key: 'road_brake', name: '制动效果', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now' }
+      { key: 'road_noise', name: '异响', quick: 'conditional', full: 'conditional', safety: false, defaultAction: 'now', bodyPartExample: '左前悬挂', noteExample: '低速通过减速带时左前悬挂有咯噔异响' },
+      { key: 'road_pull', name: '跑偏', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', bodyPartExample: '方向盘', noteExample: '平直路面直行时方向盘偏右，车辆向右跑偏' },
+      { key: 'road_shake', name: '抖动', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', bodyPartExample: '方向盘', noteExample: '车速 80km/h 时方向盘明显抖动' },
+      { key: 'road_brake', name: '制动效果', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', bodyPartExample: '制动踏板', noteExample: '60km/h 制动时踏板偏软，车辆减速迟缓' }
     ]
   }
 ];

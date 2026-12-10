@@ -15,6 +15,7 @@
       { "type": "folder", "value": ".vscode" },
       { "type": "folder", "value": ".cursor" },
       { "type": "folder", "value": ".githooks" },
+      { "type": "folder", "value": ".trae" },
       { "type": "suffix", "value": ".md" },
       { "type": "suffix", "value": ".html" },
       { "type": "suffix", "value": ".log" },

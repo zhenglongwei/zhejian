@@ -1,4 +1,5 @@
 const api = require('../../services/api');
+const orderDraft = require('../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 
 const CHECK_DEFS = [
@@ -34,7 +35,17 @@ Page({
 
   onLoad(options) {
     this.setData({ orderId: options.id });
+    this.draft = orderDraft.create(this, {
+      node: 'completion',
+      keys: ['checks', 'roadTestDistance', 'roadTestResult', 'inspector', 'certificateMode', 'certificateNo', 'certificateNote', 'certificatePhoto'],
+      getOrder: () => this.data.order,
+      isLocked: () => this.data.readOnly
+    });
     this.load();
+  },
+
+  onUnload() {
+    if (this.draft) this.draft.flush();
   },
 
   onBack() {
@@ -67,6 +78,10 @@ Page({
           saved: true
         } : null,
         loading: false
+      }, () => {
+        if (this.draft && this.draft.apply()) {
+          wx.showToast({ title: '已恢复上次未保存的竣工内容', icon: 'none', duration: 2000 });
+        }
       });
     }).catch((error) => {
       this.setData({ loading: false });
@@ -80,6 +95,7 @@ Page({
     const key = this.data.checks[index] && this.data.checks[index].key;
     if (!key) return;
     this.setData({ [`checks[${index}].checked`]: !this.data.checks[index].checked });
+    if (this.draft) this.draft.schedule();
   },
 
   onInput(event) {
@@ -87,6 +103,7 @@ Page({
     const field = event.currentTarget.dataset.field;
     if (!['roadTestDistance', 'roadTestResult', 'inspector', 'certificateNo', 'certificateNote'].includes(field)) return;
     this.setData({ [field]: event.detail.value });
+    if (this.draft) this.draft.schedule();
   },
 
   selectCertificateMode(event) {
@@ -94,6 +111,7 @@ Page({
     const mode = event.currentTarget.dataset.value;
     if (!['yes', 'no'].includes(mode)) return;
     this.setData({ certificateMode: mode });
+    if (this.draft) this.draft.schedule();
   },
 
   chooseCertificatePhoto() {
@@ -115,6 +133,7 @@ Page({
               saved: false
             }
           });
+          if (this.draft) this.draft.schedule();
         }).catch((error) => wx.showToast({ title: error.message || '照片上传失败', icon: 'none' }))
           .finally(() => this.setData({ uploading: false }));
       }
@@ -131,6 +150,7 @@ Page({
   removeCertificatePhoto() {
     if (this.data.readOnly) return;
     this.setData({ certificatePhoto: null });
+    if (this.draft) this.draft.schedule();
   },
 
   submit() {
@@ -189,6 +209,7 @@ Page({
         caption: '竣工出厂合格证留档'
       } : null
     }).then(() => {
+      if (this.draft) this.draft.clear();
       wx.showToast({ title: '竣工记录已留档', icon: 'success' });
       setTimeout(() => wx.navigateBack(), 650);
     }).catch((error) => {

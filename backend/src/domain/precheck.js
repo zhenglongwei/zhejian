@@ -2,6 +2,7 @@
 // 前端与后端共用 constants/precheck-checklist.js 中的清单定义。
 const { PRECHECK_CHECKLIST } = require('../../../constants/precheck-checklist');
 const { badRequest } = require('../lib/http-error');
+const { handlingLabel } = require('../../../constants/precheck-report');
 
 const RESULT_NORMAL = 'normal';
 const RESULT_ABNORMAL = 'abnormal';
@@ -89,7 +90,7 @@ function assertPrecheckComplete(order, payload) {
 
     if (result === RESULT_ABNORMAL) {
       if (!item.handling) {
-        throw badRequest(`异常项「${name}」请选择处理结论（本次要做/建议做/遗留观察）`);
+        throw badRequest(`异常项「${name}」请选择处理结论（${['now', 'suggest', 'observe'].map(handlingLabel).join('/')}）`);
       }
       const bound = photos.filter((photo) => isBoundPhoto(photo, item));
       if (!bound.some((photo) => String(photo.url || '').trim())) {

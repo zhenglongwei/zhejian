@@ -6,6 +6,86 @@ page {
   padding: 0 28rpx 220rpx;
 }
 
+.quote-report-card {
+  margin-bottom: 24rpx;
+}
+
+.quote-report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.quote-report-head > view {
+  min-width: 0;
+  flex: 1;
+}
+
+.quote-report-head__toggle {
+  flex: none;
+  padding-top: 6rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.quote-report-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6rpx 16rpx;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.55;
+}
+
+.quote-report-preview {
+  margin-top: 20rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--color-border);
+}
+
+.quote-report-preview__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding: 10rpx 0;
+  font-size: 27rpx;
+}
+
+.quote-report-preview__name {
+  color: var(--color-text-primary);
+}
+
+.quote-report-preview__level {
+  flex: none;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.quote-report-preview__level.pcr-tone-danger {
+  color: var(--color-danger-deep);
+}
+
+.quote-report-preview__level.pcr-tone-warning {
+  color: var(--color-warning-deep);
+}
+
+.quote-report-preview__level.pcr-tone-neutral {
+  color: #52665A;
+}
+
+.quote-report-empty .tiny {
+  margin-top: 12rpx;
+  line-height: 1.7;
+}
+
+.quote-report-card precheck-report {
+  display: block;
+  margin-top: 20rpx;
+}
+
 .owner-state {
   margin-top: 80rpx;
   padding: 48rpx 32rpx;
@@ -110,6 +190,155 @@ page {
 
 .owner-banner__title {
   font-weight: 600;
+}
+
+.quote-precheck {
+  margin-bottom: 20rpx;
+  padding: 24rpx;
+  border: 1rpx solid #D8E1D8;
+  border-radius: 14rpx;
+  background: #F7F9F4;
+}
+
+.quote-precheck__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.quote-precheck__heading {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.quote-precheck__title {
+  color: var(--color-primary);
+  font-family: var(--font-serif);
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.quote-precheck__version {
+  margin-top: 3rpx;
+  color: var(--color-text-tertiary);
+  font-size: 21rpx;
+}
+
+.quote-precheck__toggle {
+  flex: 0 0 auto;
+  padding-top: 8rpx;
+  color: var(--color-primary);
+  font-size: 23rpx;
+}
+
+.quote-precheck__levels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx 16rpx;
+  margin-top: 16rpx;
+  font-size: 23rpx;
+}
+
+.quote-precheck__level.is-danger {
+  color: var(--color-danger-deep);
+}
+
+.quote-precheck__level.is-warning {
+  color: var(--color-warning-deep);
+}
+
+.quote-precheck__level.is-neutral {
+  color: #52665A;
+}
+
+.quote-precheck__demand {
+  margin-top: 12rpx;
+  color: var(--color-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quote-precheck__issue {
+  margin-top: 12rpx;
+  padding: 14rpx 16rpx;
+  border: 1rpx solid #E4E5DC;
+  border-radius: 9rpx;
+  background: var(--color-paper);
+}
+
+.quote-precheck__issue-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14rpx;
+}
+
+.quote-precheck__issue-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.quote-precheck__issue-tag {
+  flex: 0 0 auto;
+  font-size: 21rpx;
+}
+
+.quote-precheck__issue-tag.is-danger {
+  color: var(--color-danger-deep);
+}
+
+.quote-precheck__issue-tag.is-warning {
+  color: var(--color-warning-deep);
+}
+
+.quote-precheck__issue-tag.is-neutral {
+  color: #52665A;
+}
+
+.quote-precheck__issue-fact {
+  display: block;
+  margin-top: 5rpx;
+  color: var(--color-text-secondary);
+  font-size: 23rpx;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quote-precheck__summary-foot,
+.quote-precheck__empty {
+  margin-top: 14rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  line-height: 1.65;
+}
+
+.quote-precheck__empty {
+  display: block;
+}
+
+.quote-precheck--empty {
+  color: var(--color-text-tertiary);
+  font-size: 23rpx;
+  line-height: 1.7;
+}
+
+.quote-precheck .pcr {
+  margin-top: 18rpx;
+}
+
+.quote-precheck .pcr-card:first-child {
+  display: none;
 }
 
 .owner-card {

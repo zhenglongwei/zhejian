@@ -51,7 +51,9 @@ Page({
           ...item,
           amountText: formatMoney(item.amount),
           confirmedAtText: item.confirmedAt ? formatDate(new Date(item.confirmedAt).getTime(), true) : '',
-          channelText: item.confirmChannel === 'owner_link' ? '车主链接确认' : '门店记录车主当面确认'
+          channelText: item.channelLabel || (item.confirmChannel === 'owner_link'
+            ? '车主通过专属链接确认'
+            : (item.confirmChannel === 'staff_recorded' ? '店员已核对线下确认' : '历史线下记录 / 原始记录待核'))
         })),
         mileageText: detail.intake.mileage ? Number(detail.intake.mileage).toLocaleString('en-US') + ' km' : '未登记',
         expectedText: detail.intake.expectedDeliveryAt ? formatDate(new Date(detail.intake.expectedDeliveryAt).getTime(), true) : '待定',

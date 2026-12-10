@@ -10,6 +10,12 @@ const {
 } = require('../domain/workflow');
 const { deriveStage } = require('../domain/order-stage');
 const { lineDecision } = require('../domain/owner-decisions');
+const {
+  findAuthorization,
+  authorizationView,
+  diagnosisFeeBasis,
+  matchesInspectionLine
+} = require('../domain/diagnostic-authorization');
 const { FINAL_CHECK_LABELS, completionDeclared } = require('../domain/evidence');
 const {
   buildIntakeSnapshot,
@@ -22,6 +28,7 @@ const quotes = require('./quote-service');
 const { recordAudit } = require('./audit-service');
 const ownerAccess = require('./owner-access-service');
 const storage = require('./storage-service');
+const precheckReports = require('./precheck-report-service');
 
 function requireScope(payload, scope) {
   if (payload.scope !== scope) throw new HttpError(403, '该链接不能打开此内容', 'OWNER_SCOPE_FORBIDDEN');
@@ -107,15 +114,9 @@ function intakeFacts(order) {
         addedAfterConfirmation: !!(latest && !(latest.snapshot.photos || []).some((item) => item.id === photo.id))
       })),
     authorizations: (order.diagnosticAuthorizations || []).map((item) => ({
-      id: item.id,
-      kind: item.kind,
-      kindLabel: item.kind === 'disassembly' ? '拆检费授权' : '深度诊断费授权',
-      amount: item.amountCents,
-      feeTerms: item.feeTerms || '',
-      status: item.status,
-      confirmedAt: item.confirmedAt || null,
-      confirmedByName: item.confirmedByName || '',
-      confirmChannel: item.confirmChannel || 'face'
+      ...authorizationView(item),
+      kindLabel: item.kind === 'disassembly' ? '拆检费告知' : '深度诊断费告知',
+      confirmedAt: item.confirmedAt || null
     })),
     latestSnapshot: snapshot ? {
       intake: snapshot.core,
@@ -180,6 +181,92 @@ async function confirmIntake(token, body) {
   return getIntake(token);
 }
 
+function diagnosisFacts(order, authorizationId) {
+  const authorization = findAuthorization(order, authorizationId);
+  if (!authorization) throw notFound('诊断/拆检告知不存在');
+  const view = authorizationView(authorization);
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    vehicle: `${order.vehicle.brand || ''} ${order.vehicle.model || ''}`.trim(),
+    storeName: order.store?.name || '',
+    storePhone: order.store?.phone || '',
+    authorization: {
+      id: view.id,
+      kind: view.kind,
+      kindLabel: view.kind === 'disassembly' ? '拆检费事前告知' : '深度诊断费事前告知',
+      amount: view.amount,
+      feeTerms: view.feeTerms,
+      scopeReason: view.scopeReason,
+      risks: view.risks,
+      status: view.status,
+      confirmedAt: view.confirmedAt || null,
+      confirmedByName: view.confirmedByName,
+      confirmChannel: view.confirmChannel,
+      channelLabel: view.channelLabel
+    },
+    canConfirm: authorization.status === 'pending' && !order.deliveredAt && !order.cancelledAt,
+    notice: '本次确认只针对上述诊断/拆检范围、费用及可预见风险；后续维修项目和费用仍会另行报价，经您确认后才施工。',
+    confirmationStatement: '我已阅读并理解本次诊断/拆检范围、费用约定和可预见风险，明确同意按上述内容执行。'
+  };
+}
+
+function diagnosisAuthorizationId(payload) {
+  if (!payload.authorizationId) throw new HttpError(403, '该链接缺少诊断/拆检告知编号', 'OWNER_DIAGNOSIS_SCOPE_FORBIDDEN');
+  return payload.authorizationId;
+}
+
+async function getDiagnosis(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'diagnosis');
+  const authorizationId = diagnosisAuthorizationId(payload);
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  return diagnosisFacts(order, authorizationId);
+}
+
+async function confirmDiagnosis(token, body) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'diagnosis');
+  const authorizationId = diagnosisAuthorizationId(payload);
+  if (body.confirmed !== true && body.confirmed !== 'true') {
+    throw badRequest('请明确勾选并确认费用告知');
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    ownerAccess.assertOwnerOrder(payload, order);
+    const authorization = findAuthorization(order, authorizationId);
+    if (!authorization) throw notFound('诊断/拆检告知不存在');
+    if (authorization.status !== 'pending') {
+      throw conflict('该告知已确认或已失效，请勿重复提交；如费用或范围有变化，请让门店重新发起');
+    }
+    if (order.deliveredAt || order.cancelledAt) throw conflict('工单已结束，不能补做诊断/拆检确认');
+
+    const now = new Date();
+    const confirmedByName = '车主本人（专属链接）';
+    const result = await tx.diagnosticAuthorization.updateMany({
+      where: { id: authorization.id, orderId: order.id, status: 'pending' },
+      data: {
+        status: 'confirmed',
+        confirmedAt: now,
+        confirmedByName,
+        confirmChannel: 'owner_link'
+      }
+    });
+    if (result.count !== 1) throw conflict('该告知已被确认，请勿重复提交');
+    await recordAudit(tx, {
+      auth: { storeId: order.storeId, actorName: confirmedByName },
+      actorId: null,
+      orderId: order.id,
+      action: 'diagnostic.owner_confirmed',
+      text: `车主通过专属链接阅读并明确勾选确认${authorization.kind === 'disassembly' ? '拆检' : '深度诊断'}费 ${(authorization.amountCents / 100).toFixed(2)} 元；范围/原因：${authorization.scopeReason || '未填写'}；条款：${authorization.feeTerms}；确认时间已记录`,
+      channel: 'owner_link'
+    });
+  });
+  return getDiagnosis(token);
+}
+
 function quoteForOwner(order, quoteId) {
   const candidates = (order.quotes || [])
     .filter((quote) => ['sent', 'confirmed', 'rejected'].includes(quote.status))
@@ -192,7 +279,18 @@ function quoteForOwner(order, quoteId) {
   return quote;
 }
 
-function publicLine(line, quote) {
+// 历史报价 precheckReportId 为空时，回退取「发布时间不晚于报价发出时间」的最近一份已发布报告，
+// 而不是全局最新——避免报价发出后新发布的报告静默替换车主当时看到的检查依据。
+function fallbackReportIdForQuote(order, quote) {
+  const issuedAt = quote.issuedAt ? new Date(quote.issuedAt).getTime() : null;
+  const eligible = (order.precheckReports || [])
+    .filter((r) => r.publishedAt)
+    .filter((r) => issuedAt === null || new Date(r.publishedAt).getTime() <= issuedAt)
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  return eligible[0] ? eligible[0].id : '';
+}
+
+function publicLine(line, quote, order) {
   return {
     id: line.id,
     kind: line.kind || 'repair',
@@ -208,6 +306,10 @@ function publicLine(line, quote) {
     warranty: line.warranty || '',
     evidenceNote: line.evidenceNote || '',
     decision: lineDecision(line, quote),
+    preauthorized: line.kind === 'inspection' && (() => {
+      const authorization = findAuthorization(order, quote.diagnosticAuthorizationId);
+      return matchesInspectionLine(authorization, line);
+    })(),
     decisionNote: line.decisionNote || '',
     decidedAt: line.decidedAt || null
   };
@@ -223,6 +325,7 @@ async function getQuote(token, quoteId) {
     throw new HttpError(403, '该链接只能查看对应的报价单', 'OWNER_QUOTE_SCOPE_FORBIDDEN');
   }
   const quote = quoteForOwner(order, selectedQuoteId);
+  const reportId = quote.precheckReportId || fallbackReportIdForQuote(order, quote);
   return {
     orderId: order.id,
     plate: order.plateNumber,
@@ -237,9 +340,29 @@ async function getQuote(token, quoteId) {
       confirmedAt: quote.confirmedAt || null,
       rejectedAt: quote.rejectedAt || null,
       rejectionReason: quote.rejectionReason || '',
-      lines: (quote.lines || []).map((line) => publicLine(line, quote))
+      lines: (quote.lines || []).map((line) => publicLine(line, quote, order))
     },
-    canDecide: quote.status === 'sent' && !order.deliveredAt && !order.cancelledAt
+    canDecide: quote.status === 'sent' && !order.deliveredAt && !order.cancelledAt,
+    precheckReport: reportId
+      ? await precheckReports.getReportForOwner(order, reportId)
+      : null
+  };
+}
+
+async function getPrecheckReport(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'precheck');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  const report = await precheckReports.getReportForOwner(order);
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    storePhone: order.store?.phone || '',
+    report,
+    quote: order.quotes.some((quote) => ['sent', 'confirmed'].includes(quote.status))
+      ? { available: true }
+      : { available: false, text: '维修方案和费用以门店另行提供的报价单为准。' }
   };
 }
 
@@ -356,7 +479,7 @@ function progressFacts(order) {
         confirmedAt: quote.confirmedAt || null,
         total: quote.totalCents,
         canDecide: quote.status === 'sent' && !order.deliveredAt && !order.report && !order.cancelledAt,
-        lines: (quote.lines || []).map((line) => publicLine(line, quote)),
+        lines: (quote.lines || []).map((line) => publicLine(line, quote, order)),
         evidence
       };
     });
@@ -540,10 +663,30 @@ function settlementFacts(order) {
     };
   });
   if (amounts.diagnosisOnly && !items.some((item) => item.kind === 'inspection')) {
-    const authorization = (order.diagnosticAuthorizations || [])
-      .find((item) => item.id === settlement?.diagnosticAuthorizationId)
-      || (order.diagnosticAuthorizations || []).find((item) => item.status === 'confirmed');
-    if (authorization) {
+    const basis = diagnosisFeeBasis(
+      order,
+      settlement?.diagnosticAuthorizationId || '',
+      settlement?.diagnosisQuoteId || '',
+      settlement?.diagnosisQuoteLineId || ''
+    );
+    if (basis.source === 'quote') {
+      const { quote, line } = basis;
+      items.push({
+        id: line.id,
+        name: line.name || '深度诊断/拆检费',
+        kind: 'inspection',
+        qty: line.qty,
+        price: line.priceCents,
+        amount: basis.amountCents,
+        fromSupplement: quote.kind === 'supplement',
+        partSource: '', partBrand: '', partModel: '', warranty: '',
+        completed: true, completedAt: quote.confirmedAt || null,
+        feeTerms: line.feeTerms || '',
+        confirmationSource: 'quote',
+        quoteId: quote.id
+      });
+    } else if (basis.authorization) {
+      const authorization = basis.authorization;
       items.push({
         id: authorization.id,
         name: authorization.kind === 'disassembly' ? '拆检费' : '深度诊断费',
@@ -554,7 +697,8 @@ function settlementFacts(order) {
         fromSupplement: false,
         partSource: '', partBrand: '', partModel: '', warranty: '',
         completed: true, completedAt: authorization.confirmedAt || null,
-        feeTerms: authorization.feeTerms || ''
+        feeTerms: authorization.feeTerms || '',
+        confirmationSource: 'authorization'
       });
     }
   }
@@ -775,7 +919,7 @@ function reportFacts(order) {
       name: item.name,
       decision: 'observe',
       reason: item.note || '',
-      source: '遗留观察'
+      source: '暂时不用管'
     }));
   const rejected = (order.quotes || [])
     .filter((quote) => quote.status === 'rejected')
@@ -926,7 +1070,12 @@ module.exports = {
   getIntake,
   confirmIntake,
   intakeFacts,
+  diagnosisFacts,
+  getDiagnosis,
+  confirmDiagnosis,
   getQuote,
+  getPrecheckReport,
+  fallbackReportIdForQuote,
   decideQuote,
   getProgress,
   decideProgressSupplement,

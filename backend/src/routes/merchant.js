@@ -22,6 +22,7 @@ const stores = require('../services/store-service');
 const wechatAuth = require('../services/wechat-auth-service');
 const certification = require('../services/certification-service');
 const ownerAccess = require('../services/owner-access-service');
+const precheckReports = require('../services/precheck-report-service');
 const { submitCertificationSchema } = require('../schemas/certification');
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
 const { registerStoreSchema, updateStoreSchema } = require('../schemas/store');
@@ -213,6 +214,22 @@ router.patch('/orders/:id/inspection', permit(PERMISSIONS.PRECHECK_WRITE), async
   sendData(res, await orders.updateInspection(req.params.id, payload, req.auth));
 }));
 
+router.get('/orders/:id/precheck-report', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await precheckReports.preview(req.params.id, req.auth.storeId));
+}));
+
+router.post('/orders/:id/precheck-report/publish', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await precheckReports.publish(req.params.id, req.auth, req.body && req.body.scope));
+}));
+
+router.post('/orders/:id/inspection-items/:itemId/owner-advice/draft', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await precheckReports.draftAdvice(req.params.id, req.params.itemId, req.auth));
+}));
+
+router.patch('/orders/:id/inspection-items/:itemId/owner-advice', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await precheckReports.saveAdvice(req.params.id, req.params.itemId, req.body || {}, req.auth));
+}));
+
 router.post('/orders/:id/quote/suggestions', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
   const order = await orders.loadOrder(req.params.id, req.auth.storeId);
   sendData(res, await quoteAi.suggestLines(order));
@@ -231,16 +248,26 @@ router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(a
 
 router.post('/orders/:id/owner-link', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   const scope = String(req.body && req.body.scope || 'quote');
-  if (!['quote', 'report', 'progress', 'settlement', 'completion', 'intake'].includes(scope)) throw badRequest('链接类型不正确');
+  if (!['quote', 'report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis'].includes(scope)) throw badRequest('链接类型不正确');
   const order = await orders.loadOrder(req.params.id, req.auth.storeId);
   const quoteId = String(req.body && req.body.quoteId || '');
-  if (scope === 'quote') {
-    const quote = quoteId
-      ? order.quotes.find((item) => item.id === quoteId && ['sent', 'confirmed'].includes(item.status))
-      : order.quotes.some((item) => item.status === 'sent');
-    if (!quote) throw badRequest('当前没有可分享的报价');
+  const authorizationId = String(req.body && (req.body.authorizationId || req.body.diagnosticAuthorizationId) || '');
+  if (scope === 'precheck' && !(order.precheckReports || []).length) {
+    throw badRequest('请先核对异常项理由并生成检查报告');
   }
-  sendData(res, ownerAccess.createOwnerToken(order, scope, quoteId));
+  if (scope === 'diagnosis') {
+    const authorization = (order.diagnosticAuthorizations || []).find((item) => item.id === authorizationId);
+    if (!authorization) throw badRequest('请选择本单的诊断/拆检事前告知');
+    if (authorization.status !== 'pending') throw badRequest('该告知已确认或已失效，无需重复发送确认链接');
+  }
+  if (scope === 'quote') {
+    const requestedReportId = String(req.body && req.body.reportId || '');
+    const { quote, reportId: targetReportId } = quotes.resolveQuoteReportPairing(order, { quoteId, reportId: requestedReportId });
+    if (targetReportId && targetReportId !== quote.precheckReportId) {
+      await quotes.pinReportToQuote(order.id, quote.id, targetReportId);
+    }
+  }
+  sendData(res, ownerAccess.createOwnerToken(order, scope, quoteId, authorizationId));
 }));
 
 router.post('/orders/:id/confirm', permit(PERMISSIONS.QUOTE_CONFIRM), asyncHandler(async (req, res) => {

@@ -1,5 +1,7 @@
 const api = require('../../../services/api');
 const { formatMoney } = require('../../../utils/format');
+const { buildReportPicker } = require('../../../utils/quote-report');
+const orderDraft = require('../../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
 
 const DETECTION_TERMS = ['后续抵扣维修费', '维修后免收', '不修也要付', '查不出原因不付', '其他'];
@@ -27,6 +29,26 @@ function blankLine(name) {
     partBrand: '',
     partModel: '',
     warranty: ''
+  };
+}
+
+function detectionTermsState(feeTerms) {
+  const terms = [];
+  const customParts = [];
+  String(feeTerms || '').split('；').filter(Boolean).forEach((term) => {
+    if (DETECTION_TERMS.includes(term)) {
+      terms.push(term);
+    } else {
+      terms.push('其他');
+      customParts.push(term.replace(/^其他：/, ''));
+    }
+  });
+  const uniqueTerms = terms.filter((term, index) => terms.indexOf(term) === index);
+  return {
+    detectionTerms: uniqueTerms,
+    detectionTermsOptions: detectionTermOptions(uniqueTerms),
+    detectionCustomTerms: customParts.join('；'),
+    showCustomTerms: uniqueTerms.includes('其他')
   };
 }
 
@@ -58,7 +80,7 @@ Page({
     authorizations: [],
     selectedAuthorizationId: '',
     showAuthorization: false,
-    authForm: { kind: 'deep_diagnosis', amountText: '', feeTerms: DETECTION_TERMS[0] },
+    authForm: { kind: 'deep_diagnosis', amountText: '', feeTerms: DETECTION_TERMS[0], scopeReason: '', risks: '', confirmChannel: 'pending' },
     lines: [],
     photos: [],
     detectionEnabled: false,
@@ -73,6 +95,16 @@ Page({
     ],
     detectionCustomTerms: '',
     showCustomTerms: false,
+    diagnosisLink: null,
+    diagnosisAuthorization: null,
+    quoteOwnerLink: null,
+    quoteOwnerLinkTitle: '',
+    quoteOwnerLinkTip: '',
+    availableReports: [],
+    selectedReportId: '',
+    selectedReportLabel: '',
+    selectedReportPublishedAtText: '',
+    selectedReportIndex: 0,
     totalText: '¥0',
     readOnly: false,
     quoteLocked: false,
@@ -100,13 +132,94 @@ Page({
     wx.navigateBack();
   },
 
+  noop() {},
+
+  closeDiagnosisLink() {
+    this.setData({ diagnosisLink: null, diagnosisAuthorization: null });
+  },
+
+  closeQuoteOwnerLink() {
+    this.setData({ quoteOwnerLink: null });
+    wx.navigateBack();
+  },
+
+  copyQuoteOwnerPath() {
+    if (!this.data.quoteOwnerLink) return;
+    wx.setClipboardData({
+      data: this.data.quoteOwnerLink.path,
+      success: () => wx.showToast({ title: '车主页面路径已复制', icon: 'none' })
+    });
+  },
+
+  onReportChange(event) {
+    const index = Number(event.detail.value);
+    const report = this.data.availableReports[index];
+    if (!report) return;
+    this.setData({
+      selectedReportIndex: index,
+      selectedReportId: report.id,
+      selectedReportLabel: report.scopeLabel || '',
+      selectedReportPublishedAtText: report.publishedAtText || ''
+    });
+    const quoteId = (this.data.quoteOwnerLink && this.data.quoteOwnerLink.quoteId) || '';
+    if (!quoteId) return;
+    api.createOwnerLink(this.data.orderId, 'quote', quoteId, '', report.id).then((link) => {
+      this.setData({ quoteOwnerLink: Object.assign({}, link, { quoteId }) });
+    }).catch(() => {
+      wx.showToast({ title: '附带报告切换失败，请重试', icon: 'none' });
+    });
+  },
+
+  goFaceConfirmAfterIssue() {
+    if (!this.data.quoteOwnerLink || !ensurePermission(this, PERMISSIONS.QUOTE_CONFIRM)) return;
+    const quoteId = this.data.quoteOwnerLink.quoteId || '';
+    const orderId = this.data.orderId;
+    this.setData({ quoteOwnerLink: null });
+    wx.redirectTo({
+      url: '/pages/confirm/index?id=' + encodeURIComponent(orderId) + '&mode=face'
+        + (quoteId ? '&quoteId=' + encodeURIComponent(quoteId) : '')
+    });
+  },
+
+  copyDiagnosisPath() {
+    if (!this.data.diagnosisLink) return;
+    wx.setClipboardData({ data: this.data.diagnosisLink.path });
+  },
+
+  onShareAppMessage() {
+    const link = this.data.diagnosisLink || this.data.quoteOwnerLink;
+    if (link) {
+      return {
+        title: this.data.quoteOwnerLink && !this.data.diagnosisLink
+          ? (this.data.quoteOwnerLinkTitle || '请车主本人确认报价')
+          : '请确认诊断 / 拆检范围与费用',
+        path: link.path
+      };
+    }
+    return {
+      title: '辙见维修报价',
+      path: '/pages/workbench/index'
+    };
+  },
+
+  onUnload() {
+    if (this.draft) this.draft.flush();
+  },
+
   onChangeReasonInput(event) {
     this.setData({ changeReason: event.detail.value });
+    if (this.draft) this.draft.schedule();
   },
 
   onLoad(options) {
     const isSupplement = options.kind === 'supplement';
     this.setData({ orderId: options.id, quoteKind: isSupplement ? 'supplement' : 'main', isSupplement, changeReason: '' });
+    this.draft = orderDraft.create(this, {
+      node: 'quote',
+      keys: ['changeReason', 'lines', 'detectionEnabled', 'selectedAuthorizationId', 'detectionPrice', 'detectionPriceText', 'detectionTerms', 'detectionTermsOptions', 'detectionCustomTerms', 'showCustomTerms'],
+      getOrder: () => this.data.order,
+      isLocked: () => this.data.readOnly || this.data.quoteLocked
+    });
     const perm = refreshPermissions(this);
     if (!perm.quoteWrite) {
       this.setData({ readOnly: true, canWrite: false, canAuthorize: false });
@@ -143,18 +256,15 @@ Page({
         lines = [blankLine()];
       }
 
+      const hasConfirmedSupplement = isSupplement && (order.supplements || []).some((quote) => quote.status === 'confirmed');
       const quoteLocked = !!order.deliveredAt || !!order.cancelledAt
-        || (!isSupplement && !!mainQuote && mainQuote.status === 'confirmed');
+        || (!isSupplement && !!mainQuote && mainQuote.status === 'confirmed')
+        || hasConfirmedSupplement;
       const readOnly = quoteLocked || !latestPerm.quoteWrite;
-      const rawSavedTerms = detection
-        ? String(detection.feeTerms || '').split('；').filter(Boolean)
-        : [];
-      const savedTerms = detection ? rawSavedTerms.map((term) => {
-        return DETECTION_TERMS.includes(term) ? term : '其他';
-      }).filter((term, index, terms) => terms.indexOf(term) === index) : [];
+      const savedTermsState = detectionTermsState(detection ? detection.feeTerms : '');
       const authorizations = order.diagnosticAuthorizations || [];
-      const selectedAuthorization = authorizations.find((item) => item.id === (detection && mainQuote.diagnosticAuthorizationId))
-        || authorizations[0];
+      const linkedAuthorizationId = detection && mainQuote ? mainQuote.diagnosticAuthorizationId : '';
+      const selectedAuthorization = authorizations.find((item) => item.id === linkedAuthorizationId && item.status === 'confirmed');
       this.setData({
         order,
         changeReason: currentSupplement ? (currentSupplement.changeReason || '') : '',
@@ -168,14 +278,20 @@ Page({
         readOnly,
         detectionPrice: detection ? detection.price : 0,
         detectionPriceText: detection ? (detection.price / 100).toFixed(2) : '',
-        detectionTerms: savedTerms,
-        detectionTermsOptions: detectionTermOptions(savedTerms),
-        detectionCustomTerms: rawSavedTerms.filter((term) => term.indexOf('其他：') === 0)
-          .map((term) => term.slice(3)).join('；'),
-        showCustomTerms: savedTerms.includes('其他'),
+        detectionTerms: savedTermsState.detectionTerms,
+        detectionCustomTerms: savedTermsState.detectionCustomTerms,
+        lockedAuthorizationTerms: selectedAuthorization ? String(selectedAuthorization.feeTerms || '') : '',
+        detectionTermsOptions: savedTermsState.detectionTermsOptions,
+        showCustomTerms: savedTermsState.showCustomTerms,
         canWrite: latestPerm.quoteWrite && !readOnly,
         canAuthorize: latestPerm.diagnosticAuthorize && !readOnly
-      }, () => this.recalc());
+      }, () => {
+        this.recalc();
+        if (this.draft.apply()) {
+          this.recalc();
+          wx.showToast({ title: '已恢复上次未保存的报价内容', icon: 'none', duration: 2000 });
+        }
+      });
     }).catch((error) => {
       wx.showToast({ title: error.message || '报价单加载失败', icon: 'none' });
     });
@@ -195,25 +311,20 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
     if (this.data.readOnly || this.data.isSupplement) return;
     const enabled = event.detail.value;
-    if (enabled && !this.data.authorizations.length) {
-      this.setData({ showAuthorization: true });
-      wx.showToast({ title: '请先完成诊断/拆检费事前确认', icon: 'none' });
-      return;
-    }
-    const authorization = this.data.authorizations.find((item) => item.id === this.data.selectedAuthorizationId)
-      || this.data.authorizations[0];
+    const authorization = this.data.authorizations.find((item) => item.id === this.data.selectedAuthorizationId && item.status === 'confirmed')
+      || this.data.authorizations.find((item) => item.status === 'confirmed');
     if (enabled && authorization) {
-      const terms = String(authorization.feeTerms || '').split('；').filter(Boolean);
+      const termsState = detectionTermsState(authorization.feeTerms);
       this.setData({
         selectedAuthorizationId: authorization.id,
+        lockedAuthorizationTerms: String(authorization.feeTerms || ''),
         detectionPrice: authorization.amount,
         detectionPriceText: (authorization.amount / 100).toFixed(2),
-        detectionTerms: terms,
-        detectionTermsOptions: detectionTermOptions(terms),
-        showCustomTerms: terms.includes('其他')
+        ...termsState
       });
+      if (this.draft) this.draft.schedule();
     }
-    this.setData({ detectionEnabled: enabled }, () => this.recalc());
+    this.setData({ detectionEnabled: enabled }, () => { this.recalc(); if (this.draft) this.draft.schedule(); });
   },
 
   toggleAuthorizationForm() {
@@ -232,38 +343,51 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.DIAGNOSTIC_AUTHORIZE)) return;
     const form = this.data.authForm;
     const amount = Math.round((Number(form.amountText) || 0) * 100);
-    if (!amount) {
+    if (!amount || amount <= 0) {
       wx.showToast({ title: '请填写诊断/拆检费金额', icon: 'none' });
       return;
     }
+    if (!String(form.scopeReason || '').trim()) {
+      wx.showToast({ title: '请填写诊断/拆检范围和原因', icon: 'none' });
+      return;
+    }
+    const channel = form.confirmChannel === 'staff_recorded' ? 'staff_recorded' : 'pending';
     api.diagnose(this.data.orderId, {
       kind: form.kind,
       amount,
       feeTerms: form.feeTerms || '按事前告知约定结算',
-      confirmedByName: '车主本人',
-      confirmChannel: 'face'
+      scopeReason: String(form.scopeReason).trim(),
+      risks: String(form.risks || '').trim(),
+      confirmChannel: channel
     }).then((order) => {
       const authorizations = order.diagnosticAuthorizations || [];
       const authorization = authorizations.slice().sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))[0];
-      if (!authorization) throw new Error('授权记录未返回');
-      const terms = String(authorization.feeTerms || '').split('；').filter(Boolean);
+      if (!authorization) throw new Error('告知记录未返回');
+      this.setData({ order, authorizations, showAuthorization: false });
+      if (authorization.status === 'pending') {
+        return api.createOwnerLink(this.data.orderId, 'diagnosis', '', authorization.id).then((link) => {
+          this.setData({ diagnosisLink: link, diagnosisAuthorization: authorization });
+          wx.showToast({ title: '告知已创建，请发送给车主确认', icon: 'none', duration: 2400 });
+        });
+      }
+      const termsState = detectionTermsState(authorization.feeTerms);
       this.setData({
-        order,
-        authorizations,
         selectedAuthorizationId: authorization.id,
-        showAuthorization: false,
+        lockedAuthorizationTerms: String(authorization.feeTerms || ''),
         detectionEnabled: true,
         detectionPrice: authorization.amount,
         detectionPriceText: (authorization.amount / 100).toFixed(2),
-        detectionTerms: terms,
-        detectionTermsOptions: detectionTermOptions(terms)
+        ...termsState
       }, () => this.recalc());
-      wx.showToast({ title: '已记录车主确认', icon: 'success' });
-    }).catch((error) => wx.showToast({ title: error.message || '授权保存失败', icon: 'none' }));
+      wx.showToast({ title: '已记录店员核对的线下确认', icon: 'success' });
+    }).catch((error) => wx.showToast({ title: error.message || '告知保存失败', icon: 'none' }));
   },
 
-  onDetectionPriceInput() {
-    wx.showToast({ title: '金额来自车主已确认授权；变更请重新授权', icon: 'none' });
+  onDetectionPriceInput(event) {
+    if (this.data.readOnly || this.data.selectedAuthorizationId) return;
+    const price = Math.round((Number(event.detail.value) || 0) * 100);
+    this.setData({ detectionPrice: price, detectionPriceText: event.detail.value }, () => this.recalc());
+    if (this.draft) this.draft.schedule();
   },
 
   reauthorizeDiagnosis() {
@@ -272,12 +396,23 @@ Page({
   },
 
   toggleDetectionTerm(event) {
-    if (this.data.readOnly) return;
-    wx.showToast({ title: '条款来自车主已确认授权；变更请重新授权', icon: 'none' });
+    if (this.data.readOnly || this.data.selectedAuthorizationId) return;
+    const name = event.currentTarget.dataset.terms;
+    const selected = this.data.detectionTerms.filter((term) => term !== name);
+    if (this.data.detectionTerms.includes(name)) {
+      this.setData({ detectionTerms: selected });
+    } else {
+      selected.push(name);
+      this.setData({ detectionTerms: selected });
+    }
+    this.setData({ detectionTermsOptions: detectionTermOptions(selected) });
+    if (this.draft) this.draft.schedule();
   },
 
-  onDetectionCustomInput() {
-    wx.showToast({ title: '条款来自车主已确认授权；变更请重新授权', icon: 'none' });
+  onDetectionCustomInput(event) {
+    if (this.data.readOnly || this.data.selectedAuthorizationId) return;
+    this.setData({ detectionCustomTerms: event.detail.value });
+    if (this.draft) this.draft.schedule();
   },
 
   onLineInput(event) {
@@ -303,7 +438,7 @@ Page({
 
     line.amountText = formatMoney((Number(line.qty) || 0) * (Number(line.price) || 0));
     lines[index] = line;
-    this.setData({ lines }, () => this.recalc());
+    this.setData({ lines }, () => { this.recalc(); if (this.draft) this.draft.schedule(); });
   },
 
   setLineSupply(event) {
@@ -314,6 +449,7 @@ Page({
     if (!lines[index] || !['service', 'parts'].includes(supplyType)) return;
     lines[index] = Object.assign({}, lines[index], { supplyType });
     this.setData({ lines });
+    if (this.draft) this.draft.schedule();
   },
 
   setPartSource(event) {
@@ -324,11 +460,13 @@ Page({
     if (!lines[index]) return;
     lines[index] = Object.assign({}, lines[index], { partSource });
     this.setData({ lines });
+    if (this.draft) this.draft.schedule();
   },
 
   addLine() {
     if (this.data.readOnly) return;
     this.setData({ lines: this.data.lines.concat([blankLine()]) });
+    if (this.draft) this.draft.schedule();
   },
 
   useFindings() {
@@ -346,6 +484,7 @@ Page({
       photoId: finding.photoId || ''
     }));
     this.setData({ lines: this.data.lines.concat(appended) });
+    if (this.draft) this.draft.schedule();
   },
 
   async generateAiSuggestions() {
@@ -387,7 +526,7 @@ Page({
       lines.push(line);
     }
     const aiSuggestions = this.data.aiSuggestions.filter((item, itemIndex) => itemIndex !== index);
-    this.setData({ lines, aiSuggestions }, () => this.recalc());
+    this.setData({ lines, aiSuggestions }, () => { this.recalc(); if (this.draft) this.draft.schedule(); });
   },
 
   selectPhoto(event) {
@@ -397,6 +536,7 @@ Page({
     const lines = this.data.lines.slice();
     lines[index] = Object.assign({}, lines[index], { photoId });
     this.setData({ lines });
+    if (this.draft) this.draft.schedule();
   },
 
   previewEvidencePhoto(event) {
@@ -415,11 +555,12 @@ Page({
     if (this.data.lines.length <= 1) {
       this.setData({ lines: [blankLine()] });
       this.recalc();
+      if (this.draft) this.draft.schedule();
       return;
     }
     const lines = this.data.lines.slice();
     lines.splice(index, 1);
-    this.setData({ lines }, () => this.recalc());
+    this.setData({ lines }, () => { this.recalc(); if (this.draft) this.draft.schedule(); });
   },
 
   submit() {
@@ -429,10 +570,6 @@ Page({
     const detectionEnabled = this.data.detectionEnabled;
 
     if (detectionEnabled) {
-      if (!this.data.selectedAuthorizationId) {
-        wx.showToast({ title: '请先确认诊断/拆检费及车主授权', icon: 'none' });
-        return;
-      }
       if (!this.data.detectionPrice || this.data.detectionPrice <= 0) {
         wx.showToast({ title: '请填写深度诊断/拆检费金额', icon: 'none' });
         return;
@@ -442,8 +579,13 @@ Page({
         wx.showToast({ title: '请至少选择一项费用约定', icon: 'none' });
         return;
       }
-      const feeTermParts = selectedTerms.filter((term) => term !== '其他');
-      if (selectedTerms.includes('其他')) {
+      const selectedAuthorization = this.data.authorizations.find((item) => item.id === this.data.selectedAuthorizationId && item.status === 'confirmed');
+      const lockedAuthorizationTerms = selectedAuthorization ? String(selectedAuthorization.feeTerms || '') : '';
+      const feeTermParts = selectedTerms.filter((term) => term !== '其他' && !term.startsWith('其他：'));
+      if (lockedAuthorizationTerms) {
+        // 必须原样提交事前确认的完整条款，不能只提交勾选项而丢掉自由文本。
+        feeTermParts.splice(0, feeTermParts.length, lockedAuthorizationTerms);
+      } else if (selectedTerms.includes('其他')) {
         const custom = this.data.detectionCustomTerms.trim();
         if (!custom) {
           wx.showToast({ title: '请填写其他检测费约定', icon: 'none' });
@@ -534,16 +676,54 @@ Page({
     }
 
     this.setData({ submitting: true });
+    let quoteIssued = false;
     api.saveQuote(this.data.orderId, lines, {
       kind: this.data.quoteKind,
       changeReason,
-      diagnosticAuthorizationId: this.data.detectionEnabled ? this.data.selectedAuthorizationId : ''
-    }).then(() => {
-      wx.showToast({ title: this.data.isSupplement ? '增项报价已发出' : '报价已发出', icon: 'success' });
-      setTimeout(() => wx.navigateBack(), 600);
+      diagnosticAuthorizationId: this.data.detectionEnabled && this.data.selectedAuthorizationId ? this.data.selectedAuthorizationId : ''
+    }).then((order) => {
+      quoteIssued = true;
+      if (this.draft) this.draft.clear();
+      const issuedQuote = (order && order.quotes || []).find((quote) => quote.kind === this.data.quoteKind && quote.status === 'sent')
+        || (this.data.isSupplement ? (order && order.supplements || [])[0] : (order && order.mainQuote));
+      const quoteId = issuedQuote && issuedQuote.id ? issuedQuote.id : '';
+      const reports = (order && order.precheckReports || []).slice();
+      if (!reports.length) {
+        this.setData({ submitting: false });
+        wx.showModal({
+          title: '请先发布检查报告',
+          content: '请先发布车辆检查报告，再将报价发给车主。报价已保存，可在发布报告后重新发送。',
+          showCancel: false,
+          confirmText: '去发布报告',
+          success: () => wx.redirectTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(this.data.orderId) })
+        });
+        return;
+      }
+      const picker = buildReportPicker(order, issuedQuote);
+      const availableReports = picker.availableReports;
+      this.setData(picker);
+      const defaultReportId = picker.selectedReportId;
+      return api.createOwnerLink(this.data.orderId, 'quote', quoteId, '', defaultReportId).then((link) => {
+        this.setData({
+          quoteOwnerLink: Object.assign({}, link, { quoteId }),
+          quoteOwnerLinkTitle: this.data.isSupplement ? '增项已发出，发送给车主本人确认' : '报价已发出，发送给车主本人确认',
+          quoteOwnerLinkTip: '请通过微信把页面发给车主，由车主本人逐项确认。链接 7 天内有效；车主就在店里时，也可选择下方“门店当面代确认”。',
+          submitting: false
+        });
+      });
     }).catch((error) => {
-      this.setData({ submitting: false });
-      wx.showToast({ title: error.message || '保存失败', icon: 'none' });
+      if (quoteIssued) {
+        wx.showModal({
+          title: '报价已发出',
+          content: '车主分享入口暂时生成失败。请返回工单详情，在“报价”区域点“发送车主本人确认”重试。',
+          showCancel: false,
+          confirmText: '返回工单',
+          success: () => wx.navigateBack()
+        });
+      } else {
+        this.setData({ submitting: false });
+        wx.showToast({ title: error.message || '保存失败', icon: 'none' });
+      }
     });
   }
 });

@@ -2,6 +2,20 @@ const api = require('../../services/api');
 const { formatDate } = require('../../utils/format');
 const { syncTabBar } = require('../../utils/tabbar');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const { buildReportPicker } = require('../../utils/quote-report');
+
+const OWNER_LINK_TIPS = {
+  quote: '车主打开后可逐项同意、暂缓或不做，并由本人确认。链接 7 天内有效。',
+  supplement: '车主可核对新增项目、照片和增项原因，并由本人确认。链接 7 天内有效。'
+};
+
+function pendingQuoteOf(order) {
+  if (!order) return null;
+  if (order.workflowStatus === 'supplement_pending') {
+    return (order.supplements || []).find((quote) => quote.status === 'sent') || null;
+  }
+  return order.mainQuote && order.mainQuote.status === 'sent' ? order.mainQuote : null;
+}
 
 function statusFor(order) {
   if (order.cancelledAt) return { text: '已结束', cls: 'pill--gray' };
@@ -49,7 +63,19 @@ Page({
     todo: [],
     appointments: [],
     doneCount: 0,
-    loading: true
+    loading: true,
+    ownerLink: null,
+    ownerLinkTitle: '',
+    ownerLinkTip: '',
+    ownerLinkOrderId: '',
+    ownerLinkQuoteId: '',
+    ownerLinkCanFaceConfirm: false,
+    ownerLinkSubmitting: false,
+    availableReports: [],
+    selectedReportIndex: 0,
+    selectedReportId: '',
+    selectedReportLabel: '',
+    selectedReportPublishedAtText: ''
   },
 
   onLoad() {
@@ -85,7 +111,7 @@ Page({
       if (focusOrder) {
         const status = statusFor(focusOrder);
         const quotePending = ['quote_pending', 'supplement_pending'].includes(focusOrder.workflowStatus);
-        const canConfirmFocus = !!this.data.perm.quoteConfirm;
+        const pendingQuote = pendingQuoteOf(focusOrder);
         focus = {
           id: focusOrder.id,
           workflowStatus: focusOrder.workflowStatus,
@@ -96,7 +122,10 @@ Page({
           statusText: status.text,
           statusClass: status.cls,
           tipText: descFor(focusOrder),
-          primaryText: quotePending ? (canConfirmFocus ? '请车主确认' : '查看报价') : '处理工单'
+          quoteId: pendingQuote ? pendingQuote.id : '',
+          precheckReports: focusOrder.precheckReports || [],
+          quotes: focusOrder.quotes || [],
+          primaryText: quotePending ? '发送给车主确认' : '处理工单'
         };
       }
 
@@ -150,10 +179,114 @@ Page({
 
   goFocus() {
     if (!this.data.focus) return;
-    if (['quote_pending', 'supplement_pending'].includes(this.data.focus.workflowStatus) && this.data.perm.quoteConfirm) {
-      wx.navigateTo({ url: '/pages/confirm/index?id=' + this.data.focus.id + '&mode=face' });
+    const focus = this.data.focus;
+    if (['quote_pending', 'supplement_pending'].includes(focus.workflowStatus)) {
+      this.openOwnerQuoteLink(focus.id, focus.quoteId, focus.workflowStatus === 'supplement_pending');
       return;
     }
-    this.goOrder({ currentTarget: { dataset: { id: this.data.focus.id } } });
+    this.goOrder({ currentTarget: { dataset: { id: focus.id } } });
+  },
+
+  openOwnerQuoteLink(orderId, quoteId, isSupplement) {
+    if (!orderId || this.data.ownerLinkSubmitting) return;
+    if (!ensurePermission(this, PERMISSIONS.QUOTE_READ)) return;
+    const focus = this.data.focus || {};
+    if (!(focus.precheckReports || []).length) {
+      this.promptPublishReport(orderId);
+      return;
+    }
+    const quote = (focus.quotes || []).find((item) => item.id === quoteId) || null;
+    const picker = buildReportPicker({ precheckReports: focus.precheckReports, quotes: focus.quotes }, quote);
+    const reportId = picker.selectedReportId || '';
+    this.setData({ ownerLinkSubmitting: true });
+    wx.showLoading({ title: '生成分享入口', mask: true });
+    api.createOwnerLink(orderId, 'quote', quoteId || '', '', reportId).then((link) => {
+      this.setData(Object.assign({
+        ownerLink: link,
+        ownerLinkTitle: isSupplement ? '发送增项给车主本人确认' : '发送报价给车主本人确认',
+        ownerLinkTip: OWNER_LINK_TIPS[isSupplement ? 'supplement' : 'quote'],
+        ownerLinkOrderId: orderId,
+        ownerLinkQuoteId: quoteId || '',
+        ownerLinkCanFaceConfirm: !!this.data.perm.quoteConfirm
+      }, picker));
+    }).catch((error) => {
+      if (this.isReportRequiredError(error)) this.promptPublishReport(orderId);
+      else wx.showToast({ title: error.message || '暂时无法生成分享入口', icon: 'none', duration: 2600 });
+    }).finally(() => {
+      wx.hideLoading();
+      this.setData({ ownerLinkSubmitting: false });
+    });
+  },
+
+  isReportRequiredError(error) {
+    return !!error && (error.code === 'REPORT_REQUIRED_FOR_QUOTE'
+      || /请先发布车辆检查报告/.test(error.message || ''));
+  },
+
+  promptPublishReport(orderId) {
+    wx.showModal({
+      title: '请先发布检查报告',
+      content: '报价需要附带一份已发布的检查报告，车主才能看到报价依据。',
+      confirmText: '去发布报告',
+      cancelText: '稍后',
+      success: (res) => {
+        if (res.confirm) {
+          wx.navigateTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(orderId) });
+        }
+      }
+    });
+  },
+
+  onReportChange(event) {
+    const index = Number(event.detail.value);
+    const report = this.data.availableReports[index];
+    const orderId = this.data.ownerLinkOrderId;
+    if (!report || !orderId) return;
+    const quoteId = this.data.ownerLinkQuoteId || '';
+    this.setData({
+      selectedReportIndex: index,
+      selectedReportId: report.id,
+      selectedReportLabel: report.scopeLabel || '',
+      selectedReportPublishedAtText: report.publishedAtText || ''
+    });
+    api.createOwnerLink(orderId, 'quote', quoteId, '', report.id).then((link) => {
+      this.setData({ ownerLink: link });
+    }).catch((error) => {
+      wx.showToast({ title: error.message || '附带报告切换失败，请重试', icon: 'none' });
+    });
+  },
+
+  closeOwnerLink() {
+    this.setData({ ownerLink: null });
+  },
+
+  copyOwnerPath() {
+    if (!this.data.ownerLink || !this.data.ownerLink.path) return;
+    wx.setClipboardData({
+      data: this.data.ownerLink.path,
+      success: () => wx.showToast({ title: '车主页面路径已复制', icon: 'none' })
+    });
+  },
+
+  goFaceConfirm() {
+    if (!this.data.ownerLinkOrderId || !ensurePermission(this, PERMISSIONS.QUOTE_CONFIRM)) return;
+    const query = this.data.ownerLinkQuoteId ? '&quoteId=' + encodeURIComponent(this.data.ownerLinkQuoteId) : '';
+    this.setData({ ownerLink: null });
+    wx.navigateTo({
+      url: '/pages/confirm/index?id=' + encodeURIComponent(this.data.ownerLinkOrderId) + '&mode=face' + query
+    });
+  },
+
+  noop() {},
+
+  onShareAppMessage() {
+    const link = this.data.ownerLink;
+    if (link && link.path) {
+      return {
+        title: this.data.ownerLinkTitle || '请车主确认报价',
+        path: link.path
+      };
+    }
+    return { title: '辙见门店工作台', path: '/pages/workbench/index' };
   }
 });

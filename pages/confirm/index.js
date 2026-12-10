@@ -79,6 +79,23 @@ Page({
   confirm() {
     if (!ensurePermission(this, PERMISSIONS.QUOTE_CONFIRM)) return;
     if (this.data.submitting || this.data.confirmed) return;
+    if (this.data.mode === 'face') {
+      wx.showModal({
+        title: '确认由门店代车主操作？',
+        content: '请确认车主已到店，或已通过电话/微信明确同意。提交后将记录为“门店当面确认”，报价随即锁定。',
+        confirmText: '已核实，确认',
+        cancelText: '返回核对',
+        success: (result) => {
+          if (result.confirm) this.submitConfirm();
+        }
+      });
+      return;
+    }
+    this.submitConfirm();
+  },
+
+  submitConfirm() {
+    if (this.data.submitting || this.data.confirmed) return;
     this.setData({ submitting: true });
     const request = this.data.quoteId || this.data.quote.id
       ? api.confirmQuoteById(this.data.orderId, this.data.quote.id)

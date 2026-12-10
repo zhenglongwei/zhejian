@@ -29,6 +29,18 @@ router.post('/intake/confirm', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.confirmIntake(tokenOf(req), req.body || {}));
 }));
 
+router.get('/precheck', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getPrecheckReport(tokenOf(req)));
+}));
+
+router.get('/diagnosis', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getDiagnosis(tokenOf(req)));
+}));
+
+router.post('/diagnosis/confirm', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.confirmDiagnosis(tokenOf(req), req.body || {}));
+}));
+
 router.get('/quotes/:quoteId?', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getQuote(tokenOf(req), req.params.quoteId));
 }));

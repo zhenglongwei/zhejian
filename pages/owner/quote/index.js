@@ -1,5 +1,6 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
+const { decorateReport } = require('../../../utils/precheck-report');
 
 const DECISION_LABELS = { agree: '同意', defer: '暂缓', reject: '不做' };
 const SOURCE_LABELS = { store: '门店提供', customer: '车主自带', other: '其他来源' };
@@ -11,6 +12,8 @@ Page({
     loading: true,
     error: '',
     detail: null,
+    precheckReport: null,
+    reportExpanded: false,
     lines: [],
     canDecide: false,
     submitting: false,
@@ -47,13 +50,14 @@ Page({
       const lines = (quote.lines || []).map((line) => ({
         ...line,
         amountText: formatMoney(line.amount),
-        decision: line.decision || 'agree',
+        decision: line.decision || (quote.status === 'confirmed' ? 'agree' : ''),
         decisionLabel: DECISION_LABELS[line.decision] || '',
         partSourceText: SOURCE_LABELS[line.partSource] || '',
         decidedAtText: line.decidedAt ? formatDate(new Date(line.decidedAt).getTime(), true) : ''
       }));
       this.setData({
         detail,
+        precheckReport: decorateReport(detail.precheckReport),
         lines,
         canDecide: !!detail.canDecide,
         totalText: formatMoney(quote.total || 0),
@@ -62,6 +66,10 @@ Page({
     }).catch((error) => {
       this.setData({ loading: false, error: error.message || '报价加载失败' });
     });
+  },
+
+  togglePrecheckReport() {
+    this.setData({ reportExpanded: !this.data.reportExpanded });
   },
 
   recalculate() {
@@ -113,19 +121,20 @@ Page({
 
   submit() {
     if (!this.data.canDecide || this.data.submitting) return;
-    const missing = this.data.lines.find((line) => !line.decision);
+    const missing = this.data.lines.find((line) => !line.decision && !line.preauthorized);
     if (missing) {
       wx.showToast({ title: '请逐项选择同意、暂缓或不做', icon: 'none' });
       return;
     }
+    const inspection = this.data.lines.find((line) => line.kind === 'inspection');
+    const inspectionAccepted = inspection && (inspection.decision === 'agree' || inspection.preauthorized);
     const hasRepairAgree = this.data.lines.some((line) => line.kind !== 'inspection' && line.decision === 'agree');
-    if (!hasRepairAgree) {
-      wx.showToast({ title: '都不做请选择“不接受报价”', icon: 'none' });
+    if (!hasRepairAgree && !inspectionAccepted) {
+      wx.showToast({ title: '维修项目都不做时，请选择不接受报价', icon: 'none' });
       return;
     }
-    const inspection = this.data.lines.find((line) => line.kind === 'inspection');
-    if (inspection && inspection.decision !== 'agree') {
-      wx.showToast({ title: '诊断/拆检费按事前授权单列，请保留同意', icon: 'none', duration: 2400 });
+    if (inspection && !inspectionAccepted) {
+      wx.showToast({ title: '如接受诊断/拆检费，请将该费用选为同意', icon: 'none', duration: 2400 });
       return;
     }
     wx.showModal({
@@ -135,11 +144,14 @@ Page({
       success: (res) => {
         if (!res.confirm) return;
         this.setData({ submitting: true });
-        const decisions = this.data.lines.map((line) => ({
-          lineId: line.id,
-          decision: line.decision,
-          note: line.decisionNote || ''
-        }));
+        // 已匹配事前告知的费用由后端沿用原确认，不提交空决定覆盖或造成缺行。
+        const decisions = this.data.lines
+          .filter((line) => !line.preauthorized)
+          .map((line) => ({
+            lineId: line.id,
+            decision: line.decision,
+            note: line.decisionNote || ''
+          }));
         api.decideOwnerQuote(this.data.token, this.data.detail.quote.id, {
           action: 'confirm',
           decisions

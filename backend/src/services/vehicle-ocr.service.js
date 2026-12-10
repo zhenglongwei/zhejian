@@ -1,15 +1,9 @@
-const { Readable } = require('stream');
-const { RuntimeOptions } = require('@darabonba/typescript');
-const ViapiOcr = require('@alicloud/ocr20191230');
 const config = require('../config');
 const { HttpError } = require('../lib/http-error');
-const {
-  getViapiOcrClient,
-  hasOcrCredentialConfiguration
-} = require('../lib/aliyun-clients');
 
 const PLATE_RE = /[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领][A-Z][A-Z0-9]{4,6}/;
 const VIN_TEXT_RE = /(?:^|[^A-Z0-9])([A-HJ-NPR-Z0-9]{17})(?![A-Z0-9])/;
+const VIN_CHARS_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 
 function normalizePlate(value) {
   return String(value || '').trim().replace(/[\s·.]/g, '').toUpperCase();
@@ -22,7 +16,15 @@ function compactOcrText(value) {
 function normalizeVin(value) {
   const compact = compactOcrText(value);
   const match = compact.match(VIN_TEXT_RE);
-  return match ? match[1] : '';
+  if (match) return match[1];
+
+  // 兜底：模型可能把 0/1 写成 O/I/Q，或在 VIN 中混入点号等分隔符，按连续字母数字段纠正后再校验一次。
+  const runs = compact.replace(/[.·]/g, '').split(/[^A-Z0-9]+/).filter(Boolean);
+  for (const run of runs) {
+    const corrected = run.replace(/O/g, '0').replace(/Q/g, '0').replace(/I/g, '1');
+    if (VIN_CHARS_RE.test(corrected)) return corrected;
+  }
+  return '';
 }
 
 function parseJsonLike(value, depth = 0) {
@@ -86,51 +88,24 @@ function extractVin(data) {
   return normalizeVin(texts.join(' '));
 }
 
-function runtimeOptions() {
-  const timeout = Number(config.aliyun.ocrTimeoutMs || 15000);
-  return new RuntimeOptions({ connectTimeout: timeout, readTimeout: timeout });
+function cleanOwnerName(value) {
+  let name = String(value == null ? '' : value).replace(/\s+/g, '').trim();
+  name = name.replace(/^(所有人|车主姓名|车主|姓名)[:：]?/, '');
+  if (!name || name.length < 2 || name.length > 40) return '';
+  if (/^[A-Z0-9]{6,}$/i.test(name)) return '';
+  return name;
 }
 
-function responseData(response) {
-  const body = response && response.body;
-  if (body && body.code != null && String(body.code) !== '200') {
-    const error = new Error(body.message || 'OCR provider returned an error');
-    error.code = String(body.code);
-    throw error;
+// 行驶证上的“所有人”，可能是个人姓名也可能是单位名称；识别不到就返回空串。
+function extractOwnerName(data) {
+  const parsed = parseJsonLike(data);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!/^(owner|ownerName|owner_name|所有人|车主|车主姓名)$/i.test(key)) continue;
+    const name = cleanOwnerName(value);
+    if (name) return name;
   }
-  return body && body.data != null ? body.data : (body && body.Data != null ? body.Data : body);
-}
-
-async function recognizePlateWithViapi(buffer) {
-  const RequestClass = ViapiOcr.RecognizeLicensePlateAdvanceRequest;
-  if (!RequestClass || typeof getViapiOcrClient().recognizeLicensePlateAdvance !== 'function') {
-    throw Object.assign(new Error('VIAPI plate method unavailable'), { code: 'OCR_METHOD_MISSING' });
-  }
-  const request = new RequestClass();
-  request.imageURLObject = Readable.from(buffer);
-  const response = await getViapiOcrClient().recognizeLicensePlateAdvance(request, runtimeOptions());
-  return responseData(response);
-}
-
-async function recognizeVinWithViapi(buffer) {
-  const RequestClass = ViapiOcr.RecognizeVINCodeAdvanceRequest;
-  if (!RequestClass || typeof getViapiOcrClient().recognizeVINCodeAdvance !== 'function') {
-    throw Object.assign(new Error('VIAPI VIN method unavailable'), { code: 'OCR_METHOD_MISSING' });
-  }
-  const request = new RequestClass();
-  request.imageURLObject = Readable.from(buffer);
-  const response = await getViapiOcrClient().recognizeVINCodeAdvance(request, runtimeOptions());
-  return responseData(response);
-}
-
-function isCredentialError(error) {
-  const text = `${error && error.code || ''} ${error && error.message || ''}`;
-  return /InvalidCredentials|InvalidAccessKey|SignatureDoesNotMatch|NoPermission|Unauthorized|Forbidden| RAM |授权|权限/i.test(text);
-}
-
-function isNoContentError(error) {
-  const text = `${error && error.code || ''} ${error && error.message || ''}`;
-  return /InvalidImage\.Content|NoContent|NoRecognized|未识别|未检测到|没有识别|无车牌/i.test(text);
+  return '';
 }
 
 function hasSupportedImageSignature(buffer) {
@@ -140,66 +115,6 @@ function hasSupportedImageSignature(buffer) {
   const webp = buffer.subarray(0, 4).toString('ascii') === 'RIFF'
     && buffer.subarray(8, 12).toString('ascii') === 'WEBP';
   return jpeg || png || webp;
-}
-
-function providerFailure(errors, type) {
-  errors.forEach((error) => {
-    console.warn(`[vehicle-ocr] ${type} provider failed`, error && error.code ? error.code : 'UNKNOWN');
-  });
-  if (errors.some(isCredentialError)) {
-    return new HttpError(503, 'OCR 服务授权失败或尚未配置，请联系管理员或手工填写', 'OCR_NOT_CONFIGURED');
-  }
-  return new HttpError(502, '识别服务暂时不可用，请稍后重试或手工填写', 'OCR_UNAVAILABLE');
-}
-
-async function recognizePlate(buffer) {
-  const attempts = [
-    () => recognizePlateWithViapi(buffer)
-  ];
-  const errors = [];
-  let successful = 0;
-
-  for (const attempt of attempts) {
-    try {
-      const data = await attempt();
-      successful += 1;
-      const plate = extractPlate(data);
-      if (plate) return plate;
-    } catch (error) {
-      errors.push(error);
-      if (isNoContentError(error)) successful += 1;
-    }
-  }
-
-  if (successful > 0) {
-    throw new HttpError(422, '未识别到车牌，请换一张更清晰的车牌照片或手工填写', 'PLATE_NOT_RECOGNIZED');
-  }
-  throw providerFailure(errors, 'plate');
-}
-
-async function recognizeVin(buffer) {
-  const attempts = [
-    () => recognizeVinWithViapi(buffer)
-  ];
-  const errors = [];
-  let successful = 0;
-
-  for (const attempt of attempts) {
-    try {
-      const data = await attempt();
-      successful += 1;
-      const vin = extractVin(data);
-      if (vin) return vin;
-    } catch (error) {
-      errors.push(error);
-      if (isNoContentError(error)) successful += 1;
-    }
-  }
-
-  if (successful > 0) {
-    throw new HttpError(422, '未识别到车架号，请换一张更清晰的铭牌照片或手工填写', 'VIN_NOT_RECOGNIZED');
-  }
-  throw providerFailure(errors, 'vin');
 }
 
 function extractVisionJson(content) {
@@ -217,14 +132,21 @@ function extractVisionJson(content) {
   }
 }
 
-async function recognizeWithVision(type, buffer, options = {}) {
+// 用一次视觉模型调用同时识别车牌、车架号和车主姓名，识别到什么就返回什么；识别不到返回空串，不猜测。
+async function recognizeWithVision(buffer, options = {}) {
   const vision = options.config || config.vehicleVision;
   const fetchImpl = options.fetchImpl || fetch;
-  if (!vision.enabled || !vision.apiKey) return '';
-  const field = type === 'plate' ? 'plate' : 'vin';
-  const instruction = type === 'plate'
-    ? '只识别图片中清晰可见的中国机动车号牌。返回 JSON：{"plate":"号牌"}；无法确认则返回 {"plate":""}。不要猜测。'
-    : '只识别图片中清晰完整的17位车辆识别代号VIN。忽略I、O、Q。返回 JSON：{"vin":"17位VIN"}；无法确认则返回 {"vin":""}。不要猜测。';
+  const empty = { plate: '', vin: '', ownerName: '' };
+  if (!vision.enabled || !vision.apiKey) return empty;
+  const instruction = [
+    '识别图片中的车辆信息。图片可能是机动车行驶证、车牌特写或车辆铭牌。',
+    '请一次性同时提取以下字段：',
+    '1）中国机动车号牌，即行驶证上的“号牌号码”，如“浙A12345”；',
+    '2）17 位车辆识别代号 VIN，即行驶证上的“车辆识别代号”，忽略 I、O、Q；',
+    '3）车主姓名，即行驶证上的“所有人”，个人姓名或单位名称都照抄，不要带“所有人”等标签。',
+    '行驶证的车辆识别代号通常是小字印刷，请放大仔细逐字抄录这 17 位字符，注意区分 0/O、1/I、5/S、8/B、2/Z。',
+    '返回 JSON：{"plate":"号牌","vin":"17位VIN","owner":"车主姓名"}；确实看不清的字段返回空字符串，不要猜测。'
+  ].join('');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), vision.timeoutMs);
   try {
@@ -253,17 +175,24 @@ async function recognizeWithVision(type, buffer, options = {}) {
     });
     if (!response.ok) {
       console.warn('[vehicle-ocr] vision provider HTTP', response.status);
-      return '';
+      return empty;
     }
     const body = await response.json();
     const content = body.choices && body.choices[0] && body.choices[0].message
       && body.choices[0].message.content;
     const parsed = extractVisionJson(content);
-    if (!parsed) return '';
-    return type === 'plate' ? normalizePlate(parsed[field]) : normalizeVin(parsed[field]);
+    if (!parsed) return empty;
+    const plate = extractPlate(parsed);
+    const vin = extractVin(parsed);
+    const ownerName = extractOwnerName(parsed);
+    if (!plate || !vin) {
+      // 识别不全时留下原始返回，便于排查是模型没给出还是字符校验未通过。
+      console.warn('[vehicle-ocr] vision result incomplete', JSON.stringify(parsed).slice(0, 500));
+    }
+    return { plate, vin, ownerName };
   } catch (error) {
-    console.warn('[vehicle-ocr] vision fallback failed', error.name === 'AbortError' ? 'TIMEOUT' : 'UNAVAILABLE');
-    return '';
+    console.warn('[vehicle-ocr] vision failed', error.name === 'AbortError' ? 'TIMEOUT' : 'UNAVAILABLE');
+    return empty;
   } finally {
     clearTimeout(timer);
   }
@@ -276,37 +205,23 @@ async function recognizeVehicleImage(type, buffer, options = {}) {
   if (!hasSupportedImageSignature(buffer)) {
     throw new HttpError(400, '图片内容不是有效的 JPG、PNG 或 WebP 文件', 'INVALID_IMAGE_CONTENT');
   }
-  const hasAliyunOcr = hasOcrCredentialConfiguration(options.credentialOptions);
   const visionConfig = options.visionConfig || config.vehicleVision;
-  const hasVision = !!(visionConfig.enabled && visionConfig.apiKey);
-  if (!hasAliyunOcr && !hasVision) {
+  if (!visionConfig.enabled || !visionConfig.apiKey) {
     throw new HttpError(503, 'OCR 服务尚未配置，请手工填写', 'OCR_NOT_CONFIGURED');
   }
 
-  let providerError = null;
-  if (hasAliyunOcr) {
-    try {
-      const recognizePlateProvider = options.recognizePlate || recognizePlate;
-      const recognizeVinProvider = options.recognizeVin || recognizeVin;
-      if (type === 'plate') return { type, plate: await recognizePlateProvider(buffer), provider: 'aliyun-ocr' };
-      return { type, vin: await recognizeVinProvider(buffer), provider: 'aliyun-ocr' };
-    } catch (error) {
-      providerError = error;
-      // 专用 OCR 无结果、授权或网络失败时，视觉通道仍可尝试；最终失败返回原错误。
-    }
-  }
-
-  const visionValue = await recognizeWithVision(type, buffer, {
+  const { plate, vin, ownerName } = await recognizeWithVision(buffer, {
     config: visionConfig,
     fetchImpl: options.visionFetch
   });
-  if (visionValue) {
-    return type === 'plate'
-      ? { type, plate: visionValue, provider: 'dashscope-vision' }
-      : { type, vin: visionValue, provider: 'dashscope-vision' };
+  if (!plate && !vin) {
+    throw new HttpError(422, '未识别到有效信息，请换清晰照片或手工填写', 'OCR_NOT_RECOGNIZED');
   }
-  if (providerError) throw providerError;
-  throw new HttpError(422, '未识别到有效信息，请换清晰照片或手工填写', 'OCR_NOT_RECOGNIZED');
+  const result = { type, provider: 'dashscope-vision' };
+  if (plate) result.plate = plate;
+  if (vin) result.vin = vin;
+  if (ownerName) result.ownerName = ownerName;
+  return result;
 }
 
 module.exports = {
@@ -316,5 +231,6 @@ module.exports = {
   normalizeVin,
   extractPlate,
   extractVin,
+  extractOwnerName,
   collectTexts
 };

@@ -3,7 +3,7 @@ const { formatMoney, formatDate } = require('../../../utils/format');
 
 const OLD_PARTS = { take: '车主带走', keep: '门店留存', mixed: '按各项目登记', not_applicable: '无旧件 / 不适用', none: '无旧件 / 不涉及' };
 const PAYMENTS = { cash: '现金', wechat: '微信', alipay: '支付宝', card: '银行卡', other: '其他方式' };
-const DECISION_TEXT = { defer: '暂缓', reject: '不做', observe: '遗留观察' };
+const DECISION_TEXT = { defer: '暂缓', reject: '不做', observe: '暂时不用管' };
 
 Page({
   data: {

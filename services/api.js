@@ -1,7 +1,7 @@
 const mock = require('./mock');
 const { sumLines } = require('../utils/format');
 
-const { request, upload } = require('../utils/request');
+const { request, rawRequest, upload } = require('../utils/request');
 
 function useMock() {
   const app = getApp();
@@ -174,6 +174,50 @@ function confirmOwnerIntake(token, payload) {
   });
 }
 
+function getOwnerPrecheckReport(token) {
+  return ownerRequest('/precheck', { header: { 'x-owner-token': token } });
+}
+
+function getPrecheckReport(orderId) {
+  return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-report' });
+}
+
+function publishPrecheckReport(orderId, scope) {
+  return request({
+    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-report/publish',
+    method: 'POST',
+    data: scope ? { scope } : {}
+  });
+}
+
+function draftOwnerAdvice(orderId, itemId) {
+  return request({
+    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/inspection-items/' + encodeURIComponent(itemId) + '/owner-advice/draft',
+    method: 'POST',
+    data: {}
+  });
+}
+
+function saveOwnerAdvice(orderId, itemId, payload) {
+  return request({
+    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/inspection-items/' + encodeURIComponent(itemId) + '/owner-advice',
+    method: 'PATCH',
+    data: payload || {}
+  });
+}
+
+function getOwnerDiagnosis(token) {
+  return ownerRequest('/diagnosis', { header: { 'x-owner-token': token } });
+}
+
+function confirmOwnerDiagnosis(token, payload) {
+  return ownerRequest('/diagnosis/confirm', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || { confirmed: true }
+  });
+}
+
 function getOwnerQuote(token, quoteId) {
   const suffix = quoteId ? '/' + encodeURIComponent(quoteId) : '';
   return ownerRequest('/quotes' + suffix, { header: { 'x-owner-token': token } });
@@ -248,11 +292,11 @@ function signOwnerReport(token, signatureFilePath, confirmed) {
   });
 }
 
-function createOwnerLink(orderId, scope, quoteId) {
+function createOwnerLink(orderId, scope, quoteId, authorizationId, reportId) {
   return request({
     url: '/merchant/orders/' + encodeURIComponent(orderId) + '/owner-link',
     method: 'POST',
-    data: { scope, quoteId: quoteId || '' }
+    data: { scope, quoteId: quoteId || '', authorizationId: authorizationId || '', reportId: reportId || '' }
   });
 }
 
@@ -395,8 +439,11 @@ function suggestPhotoCaption(orderId, payload) {
     });
   }
   return delay(500).then(() => ({
+    bodyPart: '',
+    note: '',
     caption: '照片中可见检查部位的实际状态，具体现象请店员核对后补充',
-    unclear: false
+    unclear: false,
+    cached: false
   }));
 }
 
@@ -562,10 +609,12 @@ function recognizeVehicleImage(filePath, type) {
       formData: { type }
     });
   }
-  return delay(500).then(() => {
-    if (type === 'plate') return { type, plate: '浙A12345' };
-    return { type, vin: 'LSVAM4187C2184840' };
-  });
+  return delay(500).then(() => ({
+    type,
+    plate: '浙A12345',
+    vin: 'LSVAM4187C2184840',
+    ownerName: '张三'
+  }));
 }
 
 function decodeVin(vin) {
@@ -921,8 +970,15 @@ module.exports = {
   getOrder,
   getOwnerIntake,
   confirmOwnerIntake,
+  getOwnerPrecheckReport,
+  getPrecheckReport,
+  publishPrecheckReport,
+  draftOwnerAdvice,
+  saveOwnerAdvice,
   getOwnerQuote,
   decideOwnerQuote,
+  getOwnerDiagnosis,
+  confirmOwnerDiagnosis,
   getOwnerProgress,
   decideOwnerSupplement,
   getOwnerCompletion,

@@ -45,6 +45,7 @@
         class="btn btn--sm workflow-btn btn--{{item.style}}"
         data-key="{{item.key}}"
         data-quote-id="{{item.quoteId}}"
+        data-scope="{{item.scope}}"
         bindtap="onWorkflowAction"
       >{{item.label}}</view>
     </view>
@@ -108,6 +109,13 @@
         <view wx:else class="photo-placeholder">{{item.caption}}</view>
       </view>
       <view wx:if="{{!precheckPhotos.length}}" class="tiny">暂无预检照片；异常检查项仍需按清单补充现场证据。</view>
+      <view wx:if="{{order.precheckCompletedAt}}" class="precheck-report-entry" bindtap="goPrecheckReport">
+        <view class="precheck-report-entry__main">
+          <text class="precheck-report-entry__title">车主检查报告</text>
+          <text class="precheck-report-entry__desc">三级问题、车主理由、证据照片与未检查范围</text>
+        </view>
+        <text class="precheck-report-entry__action">预览 / 分享</text>
+      </view>
     </view>
   </view>
 
@@ -164,7 +172,7 @@
     <empty-state wx:elif="{{order.inspectionItems.length === 0}}" text="尚未标记检查结果" />
     <view wx:for="{{order.inspectionItems}}" wx:key="id" class="list-item">
       <view class="list-item-name">{{item.name}}</view>
-      <view class="list-item-desc">{{item.state === 'fix' ? '需处理' : (item.state === 'watch' ? '建议关注' : (item.state === 'ok' ? '正常' : '未标记'))}}{{item.note ? ' · ' + item.note : ''}}</view>
+      <view class="list-item-desc">{{item.resultLabel}}<text wx:if="{{item.handlingLabel}}"> · {{item.handlingLabel}}</text>{{item.bodyPart ? ' · ' + item.bodyPart : ''}}{{item.note ? ' · ' + item.note : ''}}</view>
     </view>
   </view>
 
@@ -200,7 +208,7 @@
         <text class="amount amount--sm">{{formattedAmounts.quoteTotalText}}</text>
       </view>
     </view>
-    <view wx:else class="muted">还没有报价；普通预检免费，深度诊断/拆检费需事前授权。</view>
+    <view wx:else class="muted">还没有报价；普通预检免费。诊断/拆检费可随报价由车主确认，必须先拆检才能报价时再做事前告知。</view>
     <view wx:if="{{supplements.length}}" class="supplement-list">
       <view wx:for="{{supplements}}" wx:key="id" class="supplement-row">
         <text>增项 v{{item.version}} · {{item.status === 'confirmed' ? '车主已同意' : (item.status === 'rejected' ? '本次不处理' : '待确认')}}</text>
@@ -223,8 +231,8 @@
     </view>
     <view wx:if="{{!order.deliveredAt && !order.cancelledAt && !(order.mainQuote && order.mainQuote.status === 'confirmed') && (canWriteQuote || canConfirmQuote)}}" class="od-actions">
       <view wx:if="{{canWriteQuote}}" class="btn btn--secondary btn--sm" bindtap="goQuote">{{order.mainQuote ? '修改报价' : '新建报价'}}</view>
-      <view wx:if="{{order.mainQuote && order.mainQuote.status === 'sent'}}" class="btn btn--secondary btn--sm" data-scope="quote" bindtap="openOwnerLink">发车主确认</view>
-      <view wx:if="{{canConfirmQuote && order.mainQuote && order.mainQuote.status === 'sent'}}" class="btn btn--sm" bindtap="goConfirm">当面确认</view>
+      <view wx:if="{{order.mainQuote && order.mainQuote.status === 'sent'}}" class="btn btn--secondary btn--sm" data-scope="quote" bindtap="openOwnerLink">发送车主本人确认</view>
+      <view wx:if="{{canConfirmQuote && order.mainQuote && order.mainQuote.status === 'sent'}}" class="btn btn--sm" bindtap="goConfirm">当面代确认</view>
     </view>
     </block>
   </view>
@@ -259,6 +267,13 @@
     <view class="action-sheet owner-link-sheet" catchtap="noop">
       <view class="card-title">{{ownerLinkTitle}}</view>
       <view class="muted owner-link-tip">{{ownerLinkTip}}</view>
+      <view wx:if="{{ownerLinkScope === 'quote' && availableReports.length}}" class="owner-link-report">
+        <text class="owner-link-report__label">将附带检查报告</text>
+        <picker mode="selector" range="{{availableReports}}" range-key="scopeLabel" value="{{selectedReportIndex}}" bindchange="onReportChange">
+          <view class="owner-link-report__picker">{{selectedReportLabel || '检查报告'}} ▾</view>
+        </picker>
+        <text wx:if="{{selectedReportPublishedAtText}}" class="owner-link-report__meta">发布于 {{selectedReportPublishedAtText}}</text>
+      </view>
       <button class="btn btn--block owner-link-share" open-type="share">发送给微信车主</button>
       <view class="btn btn--secondary btn--block" bindtap="copyOwnerPath">复制小程序页面路径</view>
       <view class="btn btn--secondary btn--block" bindtap="closeOwnerLink">关闭</view>
@@ -313,7 +328,7 @@
       <view class="tiny">适用于拒绝报价或放弃维修。无费用可直接结束；有深度诊断/拆检费请先单独结算。</view>
       <textarea class="input input--area quality-input" value="{{endReason}}" bindinput="onEndReasonInput" placeholder="请填写拒绝或放弃原因" maxlength="500" />
       <view class="btn btn--block" bindtap="submitEnd">确认结束并归档</view>
-      <view wx:if="{{order.diagnosticAuthorizations.length}}" class="btn btn--secondary btn--block" bindtap="goDiagnosisSettlement">去结算诊断/拆检费</view>
+      <view wx:if="{{canDiagnosisEnd}}" class="btn btn--secondary btn--block" bindtap="goDiagnosisSettlement">去结算诊断/拆检费</view>
       <view class="btn btn--ghost btn--block" bindtap="closeEnd">取消</view>
     </view>
   </view>

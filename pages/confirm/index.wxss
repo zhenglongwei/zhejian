@@ -6,6 +6,11 @@
   padding: 18px 18px 16px;
 }
 
+.confirm-assisted-tip {
+  margin: 12px 0 4px;
+  line-height: 1.65;
+}
+
 .confirm-total {
   display: flex;
   align-items: flex-end;

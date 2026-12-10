@@ -1,0 +1,8 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "车辆检查报告",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index",
+    "precheck-report": "/components/precheck-report/index"
+  }
+}

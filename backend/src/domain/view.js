@@ -4,6 +4,9 @@ const { workflowOf, settlementAmounts } = require('./workflow');
 const storage = require('../services/storage-service');
 const { lineDecision, agreedQuoteTotal, quoteDecisionSummary } = require('./owner-decisions');
 const { compareConfirmedIntake } = require('./intake-confirmation');
+const { adviceHashOf } = require('./precheck-advice');
+const { authorizationView } = require('./diagnostic-authorization');
+const { handlingLabel, scopeLabel } = require('../../../constants/precheck-report');
 
 function millis(value) {
   if (!value) return null;
@@ -32,6 +35,7 @@ function quoteView(quote) {
     confirmedAt: millis(quote.confirmedAt),
     rejectedAt: millis(quote.rejectedAt),
     diagnosticAuthorizationId: quote.diagnosticAuthorizationId || '',
+    precheckReportId: quote.precheckReportId || '',
     lines: (quote.lines || []).map((line) => ({
       id: line.id,
       kind: line.kind,
@@ -39,6 +43,7 @@ function quoteView(quote) {
       qty: line.qty,
       price: line.priceCents,
       feeTerms: line.feeTerms || '',
+      authorizationSnapshot: line.authorizationSnapshot || null,
       decision: lineDecision(line, quote),
       rawDecision: line.decision || '',
       decisionNote: line.decisionNote || '',
@@ -181,6 +186,14 @@ function toOrderView(order) {
       checklistKey: item.checklistKey || '',
       result: item.result || '',
       handling: item.handling || '',
+      handlingLabel: handlingLabel(item.handling),
+      bodyPart: item.bodyPart || '',
+      ownerAdvice: item.ownerAdvice || '',
+      ownerAdviceStatus: item.ownerAdviceStatus || '',
+      ownerAdviceSource: item.ownerAdviceSource || '',
+      ownerAdviceNeedsReview: item.ownerAdviceStatus === 'confirmed'
+        && item.ownerAdviceHash !== adviceHashOf(item),
+      ownerAdviceConfirmedAt: millis(item.ownerAdviceConfirmedAt),
       state: item.state,
       disposition: item.disposition || '',
       photoId: item.photoId || '',
@@ -199,20 +212,26 @@ function toOrderView(order) {
     quotes: quotes.map(quoteView),
     mainQuote: quoteView(quotes.filter((item) => item.kind !== 'supplement').slice(-1)[0]),
     supplements: quotes.filter((item) => item.kind === 'supplement').map(quoteView),
-    diagnosticAuthorizations: (order.diagnosticAuthorizations || []).map((item) => ({
+    precheckReports: (order.precheckReports || []).map((item) => ({
       id: item.id,
-      kind: item.kind,
-      amount: item.amountCents,
-      feeTerms: item.feeTerms,
-      status: item.status,
+      version: item.version,
+      scope: item.scope || 'precheck',
+      scopeLabel: scopeLabel(item.scope || 'precheck'),
+      publishedAt: millis(item.publishedAt),
+      publishedByName: item.publishedByName || '',
+      summary: item.summary || null
+    })),
+    diagnosticAuthorizations: (order.diagnosticAuthorizations || []).map((item) => ({
+      ...authorizationView(item),
       confirmedAt: millis(item.confirmedAt),
-      confirmedByName: item.confirmedByName,
-      confirmChannel: item.confirmChannel
+      createdAt: millis(item.createdAt)
     })),
     settlement: order.settlement ? {
       id: order.settlement.id,
       kind: order.settlement.kind,
       diagnosticAuthorizationId: order.settlement.diagnosticAuthorizationId || '',
+      diagnosisQuoteId: order.settlement.diagnosisQuoteId || '',
+      diagnosisQuoteLineId: order.settlement.diagnosisQuoteLineId || '',
       quoteTotal: order.settlement.quoteTotalCents,
       inspectionDiscount: order.settlement.inspectionDiscountCents,
       otherDiscount: order.settlement.otherDiscountCents,

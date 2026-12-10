@@ -1,0 +1,7 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "诊断 / 拆检告知",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

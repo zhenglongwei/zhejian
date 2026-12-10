@@ -82,7 +82,7 @@ const INSPECTION_FEE_TERMS = new Set([
   '查不出原因不付'
 ]);
 
-function assertQuoteLines(lines, photos) {
+function assertQuoteLines(lines, photos, options = {}) {
   if (!Array.isArray(lines) || !lines.length) {
     throw badRequest('至少填写一条有效报价');
   }
@@ -123,6 +123,7 @@ function assertQuoteLines(lines, photos) {
       const termParts = feeTerms.split('；').map((term) => term.trim()).filter(Boolean);
       if (!termParts.length) throw badRequest('请选择检测费的收取约定');
       const validTerms = termParts.every((term) => {
+        if (options.authorizedInspection && feeTerms === options.authorizedInspection.feeTerms) return true;
         return INSPECTION_FEE_TERMS.has(term)
           || (term.startsWith('其他：') && term.slice(3).trim());
       });

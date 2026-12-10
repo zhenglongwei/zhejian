@@ -13,6 +13,11 @@ const {
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const { appendNodePhotos } = require('./evidence-service');
+const {
+  diagnosisFeeBasis,
+  confirmedQuoteInspection,
+  confirmedAuthorizations
+} = require('../domain/diagnostic-authorization');
 
 function ensureActive(order) {
   if (order.cancelledAt) throw conflict('工单已结束，不能继续操作');
@@ -23,6 +28,14 @@ async function authorizeDiagnostic(orderId, payload, auth) {
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
+    // face/proxy 只作为旧客户端兼容入口，语义同样是店员核对线下确认，绝不写成车主本人小程序操作。
+    if (payload.confirmChannel === 'owner_link') {
+      throw badRequest('车主链接确认只能由车主本人提交，门店不能代填该渠道');
+    }
+    const staffRecorded = ['staff_recorded', 'face', 'proxy'].includes(payload.confirmChannel);
+    const status = staffRecorded ? 'confirmed' : 'pending';
+    const actorName = auth.actorName || auth.name || '门店员工';
+    const confirmedByName = staffRecorded ? actorName : '';
     const authorization = await tx.diagnosticAuthorization.create({
       data: {
         id: `da_${crypto.randomUUID()}`,
@@ -30,16 +43,26 @@ async function authorizeDiagnostic(orderId, payload, auth) {
         kind: payload.kind,
         amountCents: payload.amount,
         feeTerms: payload.feeTerms,
-        confirmedAt: new Date(),
-        confirmedByName: payload.confirmedByName || '车主本人',
-        confirmChannel: payload.confirmChannel || 'face'
+        scopeReason: payload.scopeReason,
+        risks: payload.risks || '',
+        status,
+        confirmedAt: status === 'confirmed' ? new Date() : null,
+        confirmedByName,
+        confirmChannel: staffRecorded ? 'staff_recorded' : 'pending',
+        createdById: auth.employeeId || '',
+        createdByName: actorName
       }
     });
+    const kindLabel = payload.kind === 'disassembly' ? '拆检' : '深度诊断';
+    const amountText = (payload.amount / 100).toFixed(2);
     await recordAudit(tx, {
       auth,
       orderId,
-      action: 'diagnostic.authorized',
-      text: `车主确认${payload.kind === 'disassembly' ? '拆检' : '深度诊断'}费 ${(payload.amount / 100).toFixed(2)} 元；${payload.feeTerms}`
+      action: status === 'pending' ? 'diagnostic.notice_created' : 'diagnostic.staff_recorded',
+      text: status === 'pending'
+        ? `创建${kindLabel}费事前告知：范围/原因「${payload.scopeReason}」，金额 ${amountText} 元；${payload.feeTerms}${payload.risks ? `；可预见风险：${payload.risks}` : ''}。等待车主本人链接确认，尚未授权`
+        : `店员${actorName}已核对线下确认并代录${kindLabel}费 ${amountText} 元；${payload.feeTerms}。记录渠道：店员核对线下确认（staff_recorded），非车主小程序操作`,
+      channel: status === 'pending' ? 'merchant' : 'merchant_proxy'
     });
     return authorization;
   });
@@ -243,17 +266,18 @@ async function settle(orderId, payload, auth) {
       }
     }
 
-    let authorizedFee = 0;
-    let authorization = null;
+    let diagnosisBasis = null;
     if (diagnosisOnly) {
-      authorization = order.diagnosticAuthorizations.find((item) => item.id === payload.diagnosticAuthorizationId);
-      if (!authorization || authorization.status !== 'confirmed') {
-        throw badRequest('请选择已确认的深度诊断/拆检授权');
-      }
-      authorizedFee = authorization.amountCents;
+      diagnosisBasis = diagnosisFeeBasis(
+        order,
+        payload.diagnosticAuthorizationId,
+        payload.diagnosisQuoteId,
+        payload.diagnosisQuoteLineId
+      );
+      if (diagnosisBasis.error) throw badRequest(diagnosisBasis.error);
     }
 
-    const quoteTotal = diagnosisOnly ? authorizedFee : amounts.quoteTotal;
+    const quoteTotal = diagnosisOnly ? diagnosisBasis.amountCents : amounts.quoteTotal;
     const due = Math.max(0, quoteTotal - payload.inspectionDiscount - payload.otherDiscount);
     if (payload.inspectionDiscount + payload.otherDiscount > quoteTotal) {
       throw badRequest('减免金额不能超过应收金额');
@@ -270,7 +294,11 @@ async function settle(orderId, payload, auth) {
 
     const data = {
       kind: diagnosisOnly ? 'diagnosis_only' : 'repair',
-      diagnosticAuthorizationId: diagnosisOnly && authorization ? authorization.id : null,
+      diagnosticAuthorizationId: diagnosisOnly && diagnosisBasis.source === 'authorization'
+        ? diagnosisBasis.authorization.id
+        : null,
+      diagnosisQuoteId: diagnosisOnly && diagnosisBasis.source === 'quote' ? diagnosisBasis.quote.id : null,
+      diagnosisQuoteLineId: diagnosisOnly && diagnosisBasis.source === 'quote' ? diagnosisBasis.line.id : null,
       quoteTotalCents: quoteTotal,
       inspectionDiscountCents: payload.inspectionDiscount,
       otherDiscountCents: payload.otherDiscount,
@@ -293,7 +321,7 @@ async function settle(orderId, payload, auth) {
       auth,
       orderId,
       action: diagnosisOnly ? 'settlement.diagnosis_only' : 'settlement.repair',
-      text: `${diagnosisOnly ? '诊断/拆检费' : '维修费'}结算：应收 ${(due / 100).toFixed(2)}，实收 ${(payload.paid / 100).toFixed(2)}，${payload.confirmSettled ? '已结清' : '待收款'}`
+      text: `${diagnosisOnly ? '诊断/拆检费' : '维修费'}结算：应收 ${(due / 100).toFixed(2)}，实收 ${(payload.paid / 100).toFixed(2)}，${payload.confirmSettled ? '已结清' : '待收款'}${diagnosisOnly ? `；依据：${diagnosisBasis.source === 'quote' ? `已确认报价 ${diagnosisBasis.quote.id} 的诊断费行 ${diagnosisBasis.line.id}` : `事前授权 ${diagnosisBasis.authorization.id}`}` : ''}`
     });
   });
   return toOrderView(await loadOrder(orderId, auth.storeId));
@@ -304,8 +332,8 @@ async function endWithoutRepair(orderId, payload, auth) {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
     if (payload.settlementMode === 'diagnosis_only') {
-      const authorization = order.diagnosticAuthorizations.find((item) => item.status === 'confirmed');
-      if (!authorization) throw conflict('没有可单独结算的深度诊断/拆检授权');
+      const hasConfirmedFee = !!confirmedQuoteInspection(order) || confirmedAuthorizations(order).length > 0;
+      if (!hasConfirmedFee) throw conflict('没有可单独结算的已确认深度诊断/拆检费');
       throw conflict('请在结算页完成诊断/拆检费收款后结束工单');
     }
     if (payload.settlementMode === 'settled_repair') {
@@ -314,11 +342,11 @@ async function endWithoutRepair(orderId, payload, auth) {
     if (order.settlement && order.settlement.kind === 'diagnosis_only' && order.settlement.status === 'settled') {
       throw conflict('费用已结清，请在详情页办理复原提车，不要直接结束工单');
     }
-    const confirmedAuthorizations = order.diagnosticAuthorizations.filter((item) => item.status === 'confirmed');
+    const hasUnsettledConfirmedFee = !!confirmedQuoteInspection(order) || confirmedAuthorizations(order).length > 0;
     if (order.startedAt || order.repairCompletedAt || order.qualityStatus === 'passed') {
       throw conflict('车辆已开始施工；不能按未维修工单直接结束，请按实际项目报价、质检和结算');
     }
-    if (confirmedAuthorizations.length) {
+    if (hasUnsettledConfirmedFee) {
       throw conflict('本单有已确认的深度诊断/拆检费，请先在结算页记录收取、减免或免收，再办理提车结束');
     }
     await tx.repairOrder.update({

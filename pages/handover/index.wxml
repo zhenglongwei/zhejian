@@ -30,7 +30,7 @@
   </view>
   <view wx:elif="{{!diagnosisOnly && !delivered}}" class="card">
     <view class="card-title">未施工项目核对</view>
-    <view class="muted">本单没有待确认增项或遗留观察项。</view>
+    <view class="muted">本单没有待确认增项或暂时不用管项目。</view>
     <view class="check-row" bindtap="togglePendingConfirmed">
       <view class="check {{pendingConfirmed ? 'check--active' : ''}}"></view>
       <text>已确认本次报价内项目均已处理，无遗漏</text>

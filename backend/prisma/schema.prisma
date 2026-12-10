@@ -156,6 +156,7 @@ model RepairOrder {
   inspectionItems InspectionItem[]
   intakeConfirmations OwnerIntakeConfirmation[]
   photos          Photo[]
+  photoAiSuggestions PhotoAiSuggestion[]
   repairWorks     RepairWork[]
   quotes          RepairQuote[]
   report          DeliveryReport?
@@ -163,6 +164,7 @@ model RepairOrder {
   audits          AuditTrail[]
   appointments    Appointment[]
   diagnosticAuthorizations DiagnosticAuthorization[]
+  precheckReports  PrecheckReport[]
   settlement      Settlement?
 
   precheckCompletedAt DateTime?
@@ -230,10 +232,15 @@ model DiagnosticAuthorization {
   kind            String    @default("deep_diagnosis")
   amountCents     Int
   feeTerms        String    @db.VarChar(120)
-  status          String    @default("confirmed")
+  status          String    @default("pending")
   confirmedAt     DateTime?
-  confirmedByName String    @default("车主本人")
-  confirmChannel  String    @default("face")
+  confirmedByName String    @default("")
+  confirmChannel  String    @default("pending")
+  // 先诊断/拆检的事前告知：范围原因、可预见风险及创建店员。
+  scopeReason     String    @default("") @db.VarChar(500)
+  risks           String    @default("") @db.VarChar(500)
+  createdById     String    @default("") @db.VarChar(191)
+  createdByName   String    @default("") @db.VarChar(80)
   createdAt       DateTime  @default(now())
 
   order  RepairOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -247,6 +254,8 @@ model Settlement {
   id                    String    @id @default(cuid())
   orderId               String    @unique
   diagnosticAuthorizationId String? @unique
+  diagnosisQuoteId      String?   @db.VarChar(191)
+  diagnosisQuoteLineId  String?   @db.VarChar(191)
   kind                  String    @default("repair")
   quoteTotalCents       Int       @default(0)
   inspectionDiscountCents Int     @default(0)
@@ -298,6 +307,13 @@ model InspectionItem {
   checklistKey String @default("") @db.VarChar(80)
   result       String @default("") @db.VarChar(20)
   handling     String @default("") @db.VarChar(20)
+  bodyPart     String @default("") @db.VarChar(120)
+  // 车主报告理由：草稿可自动生成，正式发布前必须由店员核对确认。
+  ownerAdvice       String?  @db.VarChar(300)
+  ownerAdviceStatus String   @default("") @db.VarChar(20)
+  ownerAdviceSource String   @default("") @db.VarChar(20)
+  ownerAdviceHash   String   @default("") @db.Char(64)
+  ownerAdviceConfirmedAt DateTime?
   photoId   String?
   note      String?  @db.Text
   sortOrder Int      @default(0)
@@ -343,6 +359,25 @@ model Photo {
   @@index([publicEligible])
 }
 
+model PhotoAiSuggestion {
+  id           String   @id @default(cuid())
+  orderId      String
+  photoKeyHash String   @db.VarChar(64)
+  bodyPart     String   @default("") @db.VarChar(120)
+  note         String   @db.Text
+  caption      String   @db.Text
+  unclear      Boolean  @default(false)
+  message      String   @db.Text
+  model        String   @default("") @db.VarChar(120)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, photoKeyHash])
+  @@index([orderId])
+}
+
 model RepairWork {
   id              String    @id @default(cuid())
   orderId         String
@@ -382,15 +417,40 @@ model RepairQuote {
   rejectionReason String?   @db.Text
   rejectedAt      DateTime?
   diagnosticAuthorizationId String?
+  // 报价发出时绑定的预检报告版本，保证车主看到的依据不被后续编辑静默改变。
+  precheckReportId String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   lines QuoteLine[]
   diagnosticAuthorization DiagnosticAuthorization? @relation(fields: [diagnosticAuthorizationId], references: [id], onDelete: SetNull)
+  precheckReport PrecheckReport? @relation(fields: [precheckReportId], references: [id], onDelete: SetNull)
 
   @@index([orderId, status])
   @@index([orderId, createdAt])
+  @@index([precheckReportId])
+}
+
+model PrecheckReport {
+  id          String   @id @default(cuid())
+  orderId     String
+  storeId     String
+  version     Int      @default(1)
+  status      String   @default("published") @db.VarChar(20)
+  scope       String   @default("precheck") @db.VarChar(20)
+  snapshot    Json
+  summary     Json?
+  publishedById String @default("") @db.VarChar(191)
+  publishedByName String @default("") @db.VarChar(80)
+  publishedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  order  RepairOrder  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  quotes RepairQuote[]
+
+  @@unique([orderId, version])
+  @@index([orderId, publishedAt])
 }
 
 model QuoteLine {
@@ -408,6 +468,7 @@ model QuoteLine {
   decidedAt       DateTime?
   decidedBy       String  @default("") @db.VarChar(80)
   feeTerms        String? @db.VarChar(120)
+  authorizationSnapshot Json?
   supplyType      String  @default("service") @db.VarChar(20)
   partBrand       String  @default("") @db.VarChar(80)
   partModel       String  @default("") @db.VarChar(120)

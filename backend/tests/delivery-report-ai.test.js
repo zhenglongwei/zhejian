@@ -50,7 +50,7 @@ test('未处理段保留拒绝增项和遗留观察，不丢弃原因', () => {
   const facts = unprocessedFacts(makeOrder());
   assert.equal(facts.length, 2);
   assert.ok(facts.some((item) => item.name === '空调滤芯' && item.reason === '本次不处理'));
-  assert.ok(facts.some((item) => item.name === '轮胎' && item.status === '遗留观察'));
+  assert.ok(facts.some((item) => item.name === '轮胎' && item.status === '暂时不用管'));
   const empty = localDraft(makeOrder({ inspectionItems: [], supplements: [] }), 'unprocessed');
   assert.match(empty, /无已确认的暂缓或拒绝项目/);
 });

@@ -17,6 +17,7 @@ const {
   legacyToResultHandling
 } = require('../domain/precheck');
 const { recordAudit } = require('./audit-service');
+const { adviceHashOf, isItemLockedByQuoteReport } = require('../domain/precheck-advice');
 
 const orderInclude = {
   vehicle: true,
@@ -32,6 +33,7 @@ const orderInclude = {
   report: true,
   assignedTo: { select: { id: true, name: true } },
   diagnosticAuthorizations: { orderBy: { createdAt: 'desc' } },
+  precheckReports: { orderBy: { version: 'desc' } },
   settlement: true,
   cases: { orderBy: { createdAt: 'desc' } },
   audits: { orderBy: { createdAt: 'asc' } }
@@ -318,6 +320,9 @@ function normalizeItems(payload, photos, existingItems, locked) {
             ? (existing ? existing.photoId : null)
             : (existing ? existing.photoId : firstPhotoId))),
       note: lockedExisting ? (item.note || existing.note || null) : (item.note || null),
+      bodyPart: lockedExisting
+        ? (existing.bodyPart || '')
+        : String(item.bodyPart !== undefined ? item.bodyPart : (existing?.bodyPart || '')).trim().slice(0, 120),
       sortOrder: existing ? existing.sortOrder : null
     };
   });
@@ -338,7 +343,7 @@ function itemSignature(item) {
   // groupName/checklistKey 仅用于分组展示与清单关联，不参与锁定比较
   return JSON.stringify([
     item.name, item.result || '', item.handling || '',
-    item.state, item.disposition || '', item.photoId || '', item.note || ''
+    item.state, item.disposition || '', item.photoId || '', item.note || '', item.bodyPart || ''
   ]);
 }
 
@@ -488,6 +493,7 @@ async function saveItems(tx, order, payload, photos, locked) {
   let appendedItems = 0;
   for (let index = 0; index < items.length; index += 1) {
     const item = items[index];
+    const existing = existingByName.get(item.name);
     const data = {
       name: item.name,
       groupName: item.groupName || '',
@@ -498,12 +504,31 @@ async function saveItems(tx, order, payload, photos, locked) {
       state: item.state || '',
       photoId: item.photoId,
       note: item.note,
+      bodyPart: item.bodyPart || '',
       sortOrder: locked
         ? (item.sortOrder !== null ? item.sortOrder : maxItemSort + (++appendedItems))
         : index
     };
+    const advicePayload = payload.items.find((entry) => {
+      return (item.id && entry.id === item.id) || entry.name === item.name;
+    });
+    if (advicePayload && advicePayload.ownerAdvice !== undefined) {
+      const advice = String(advicePayload.ownerAdvice || '').trim();
+      const status = advicePayload.ownerAdviceStatus === 'confirmed' && advice ? 'confirmed' : (advice ? 'draft' : '');
+      const adviceChanged = existing && (String(existing.ownerAdvice || '') !== advice || (existing.ownerAdviceStatus || '') !== status);
+      if (existing && adviceChanged && isItemLockedByQuoteReport(order, existing)) {
+        throw conflict('该理由已随报价报告发给车主，不能改写；新发现请追加检查项');
+      }
+      const nextFacts = { ...item, ownerAdvice: advice };
+      Object.assign(data, {
+        ownerAdvice: advice || null,
+        ownerAdviceStatus: status,
+        ownerAdviceSource: advicePayload.ownerAdviceSource === 'manual' ? 'manual' : (existing?.ownerAdviceSource || (advice ? 'manual' : '')),
+        ownerAdviceHash: status === 'confirmed' ? adviceHashOf(nextFacts) : (existing?.ownerAdviceHash || ''),
+        ownerAdviceConfirmedAt: status === 'confirmed' ? (existing?.ownerAdviceConfirmedAt || new Date()) : null
+      });
+    }
 
-    const existing = existingByName.get(item.name);
     if (locked && item.id && existing && existing.id === item.id) {
       const unchanged = itemSignature(order.inspectionItems.find((entry) => entry.id === item.id))
         === itemSignature(item);

@@ -1,10 +1,11 @@
-<nav-bar title="请车主确认" show-back="{{true}}" bind:back="onBack"></nav-bar>
+<nav-bar title="门店当面代确认" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
 <view class="page confirm-page" wx:if="{{order}}">
   <view class="document-head confirm-head">
-    <view class="document-head__kicker">CUSTOMER CONFIRMATION / {{modeLabel}}</view>
+    <view class="document-head__kicker">MERCHANT ASSISTED CONFIRMATION / {{modeLabel}}</view>
     <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
-    <view class="document-head__desc">{{quoteKind === 'supplement' ? '这是施工过程中发现的新增项目，不包含在原报价内。车主同意后才会计入施工和结算。' : '请车主逐项确认项目、金额及费用约定。确认后主报价锁定，新增项目需另行发起增项确认。'}}</view>
+    <view class="tip tip--warn confirm-assisted-tip">此页面由门店员工操作，不是车主本人链接。仅限车主已到店，并已明确同意或由门店按真实沟通结果代确认；操作记录会标记为“门店当面确认”。车主本人远程确认请返回工单，使用“发送给车主本人确认”。</view>
+    <view class="document-head__desc">{{quoteKind === 'supplement' ? '这是施工过程中发现的新增项目，不包含在原报价内。车主同意后才会计入施工和结算。' : '请与车主逐项核对项目、金额及费用约定。确认后主报价锁定，新增项目需另行发起增项确认。'}}</view>
     <view class="confirm-total">
       <text class="confirm-total__label">{{quoteKind === 'supplement' ? '增项合计' : '报价合计'}}</text>
       <text class="confirm-total__amount">{{totalText}}</text>
@@ -50,13 +51,13 @@
 
   <view wx:if="{{rejected}}" class="card">
     <view class="card-title">本次未接受报价</view>
-    <view class="muted">该报价不会计入结算。{{quoteKind === 'supplement' ? '可记录为遗留/观察项，继续原维修流程。' : '如已发生经确认的深度诊断/拆检费，可单独结算；否则可结束工单。'}}</view>
+    <view class="muted">该报价不会计入结算。{{quoteKind === 'supplement' ? '可记录为本次暂不处理，继续原维修流程。' : '如已发生经确认的深度诊断/拆检费，可单独结算；否则可结束工单。'}}</view>
     <view wx:if="{{quoteKind === 'main' && hasInspectionFee && perm.settlementWrite}}" class="btn btn--block btn--sm" bindtap="goSettlement">仅结算诊断/拆检费</view>
   </view>
 
   <block wx:if="{{!confirmed && !rejected && canConfirm}}">
     <view class="btn btn--block" bindtap="confirm">
-      {{submitting ? '确认中…' : (quoteKind === 'supplement' ? '同意增项并继续施工' : '确认报价并委托施工')}}
+      {{submitting ? '确认中…' : (mode === 'face' ? '已核实车主同意，门店代确认' : (quoteKind === 'supplement' ? '同意增项并继续施工' : '确认报价并委托施工'))}}
     </view>
     <view class="btn btn--ghost btn--block" bindtap="reject">{{quoteKind === 'supplement' ? '本次不处理该增项' : '不接受报价'}}</view>
   </block>

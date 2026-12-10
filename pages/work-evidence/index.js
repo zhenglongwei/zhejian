@@ -1,4 +1,5 @@
 const api = require('../../services/api');
+const orderDraft = require('../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 
@@ -33,12 +34,19 @@ Page({
   onLoad(options) {
     this._photoQueue = createPhotoUploadQueue((job) => this.runUpload(job), 3);
     this.setData({ orderId: options.id });
+    this.draft = orderDraft.create(this, {
+      node: 'work',
+      getOrder: () => this.data.order,
+      isLocked: () => this.data.locked,
+      customSnapshot: () => this.serializeDraftItems()
+    });
     this.loadOrder();
   },
 
   onUnload() {
     this._unloaded = true;
     if (this._photoQueue) this._photoQueue.clear();
+    if (this.draft) this.draft.flush();
   },
 
   nextWorkAiToken(quoteLineId) {
@@ -70,7 +78,12 @@ Page({
           .filter((line) => (line.kind || 'repair') === 'repair')
           .filter((line) => (line.decision || 'agree') === 'agree')), []);
       const items = lines.map((line) => this.makeItem(order, line, perm.repairWrite && !locked));
-      this.setData({ order, items, locked, loading: false });
+      this.setData({ order, items, locked, loading: false }, () => {
+        const draft = this.draft && this.draft.read();
+        if (draft && !locked && !order.deliveredAt && !order.cancelledAt && this.applyDraftItems(draft)) {
+          wx.showToast({ title: '已恢复上次未保存的施工记录', icon: 'none', duration: 2000 });
+        }
+      });
     }).catch((error) => {
       wx.showToast({ title: error.message || '施工记录加载失败', icon: 'none' });
     });
@@ -139,12 +152,83 @@ Page({
     };
   },
 
+  // 序列化需要缓存的施工项内容：仅用户填写的说明/旧件信息 + 已上传但未保存的照片 url
+  serializeDraftItems() {
+    const result = [];
+    this.data.items.forEach((item) => {
+      const unsavedPhotos = (item.groups || []).reduce((acc, group) => acc.concat(
+        (group.photos || [])
+          .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
+          .map((photo) => ({ kind: group.kind, url: photo.url, previewUrl: photo.previewUrl, clientId: photo.clientId }))
+      ), []);
+      const hasContent = unsavedPhotos.length
+        || String(item.note || '').trim()
+        || String(item.oldPartsNote || '').trim()
+        || item.oldPartsStatus;
+      if (hasContent) {
+        result.push({
+          quoteLineId: item.quoteLineId,
+          note: item.note || '',
+          oldPartsStatus: item.oldPartsStatus || '',
+          oldPartsNote: item.oldPartsNote || '',
+          photos: unsavedPhotos
+        });
+      }
+    });
+    return { items: result };
+  },
+
+  // 按 quoteLineId 把本地未保存内容合并回服务端生成的 items（不覆盖已保存项）
+  applyDraftItems(draft) {
+    const list = (draft && draft.payload && draft.payload.items) || [];
+    if (!list.length) return false;
+    const byId = new Map(list.map((entry) => [entry.quoteLineId, entry]));
+    let changed = false;
+    const nextItems = this.data.items.map((item) => {
+      const saved = byId.get(item.quoteLineId);
+      if (!saved) return item;
+      const patch = {};
+      if (saved.note !== undefined && saved.note !== item.note) { patch.note = saved.note; changed = true; }
+      if (saved.oldPartsStatus !== undefined && saved.oldPartsStatus !== item.oldPartsStatus) { patch.oldPartsStatus = saved.oldPartsStatus; changed = true; }
+      if (saved.oldPartsNote !== undefined && saved.oldPartsNote !== item.oldPartsNote) { patch.oldPartsNote = saved.oldPartsNote; changed = true; }
+      const draftPhotos = saved.photos || [];
+      if (draftPhotos.length) {
+        const groups = (item.groups || []).map((group) => {
+          const toAdd = draftPhotos.filter((ph) => ph.kind === group.kind)
+            .filter((ph) => !group.photos.some((p) => p.url === ph.url || (ph.clientId && p.clientId === ph.clientId)));
+          if (!toAdd.length) return group;
+          changed = true;
+          return Object.assign({}, group, {
+            photos: group.photos.concat(toAdd.map((ph) => ({
+              clientId: ph.clientId || ('draft_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+              url: ph.url,
+              previewUrl: ph.previewUrl || ph.url,
+              localPath: '',
+              evidenceKind: group.kind,
+              isNew: true,
+              saved: false,
+              uploading: false,
+              uploadError: false
+            })))
+          });
+        });
+        patch.groups = groups;
+      }
+      return Object.keys(patch).length ? Object.assign({}, item, patch) : item;
+    });
+    const anyChanged = nextItems.some((it, index) => it !== this.data.items[index]);
+    if (anyChanged) this.setData({ items: nextItems });
+    if (this.draft) this.draft.markApplied();
+    return anyChanged;
+  },
+
   updateItem(index, patch, callback) {
     this.setData(Object.keys(patch).reduce((result, key) => {
       result[`items[${index}].${key}`] = patch[key];
       return result;
     }, {}), () => {
       this.refreshLocalAudit(index);
+      if (this.draft) this.draft.schedule();
       if (callback) callback();
     });
   },
@@ -328,6 +412,7 @@ Page({
         // 必须读取回调时的最新列表，连续两次选图也不能覆盖前一批。
         const currentPhotos = this.data.items[index].groups[groupIndex].photos;
         this.setData({ [`items[${index}].groups[${groupIndex}].photos`]: currentPhotos.concat(queued) });
+        if (this.draft) this.draft.schedule();
         queued.forEach((photo) => this.enqueueUpload(index, kind, photo));
       }
     });
@@ -348,6 +433,7 @@ Page({
     const nextPhotos = photos.map((entry) => entry.clientId === photoId ? Object.assign({}, entry, patch) : entry);
     this.setData({ [`items[${itemIndex}].groups[${groupIndex}].photos`]: nextPhotos }, () => {
       this.refreshLocalAudit(itemIndex);
+      if (this.draft) this.draft.schedule();
     });
     return true;
   },
@@ -396,6 +482,7 @@ Page({
     const photos = group.photos.filter((entry) => entry.clientId !== photoId);
     this.setData({ [`items[${itemIndex}].groups[${groupIndex}].photos`]: photos }, () => {
       this.refreshLocalAudit(itemIndex);
+      if (this.draft) this.draft.schedule();
     });
   },
 
@@ -459,7 +546,9 @@ Page({
       const refreshed = this.makeItem(order, this.findLine(order, item.quoteLineId), true);
       const items = this.data.items.slice();
       items[index] = refreshed;
-      this.setData({ order, items });
+      this.setData({ order, items }, () => {
+        if (this.draft) this.draft.flush();
+      });
       wx.showToast({ title: complete ? '本项已完工' : '记录已保存', icon: 'success' });
     }).catch((error) => {
       this.updateItem(index, { saving: false });

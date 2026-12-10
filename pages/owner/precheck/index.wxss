@@ -1,0 +1,94 @@
+page {
+  background: #F6F4EE;
+}
+
+.owner-precheck {
+  padding: 0 28rpx 56rpx;
+}
+
+.owner-precheck__state {
+  margin-top: 72rpx;
+  padding: 44rpx 30rpx;
+  border: 1rpx solid var(--color-border);
+  border-radius: 16rpx;
+  background: var(--color-paper);
+  color: var(--color-text-secondary);
+  font-size: 27rpx;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.owner-precheck__state-title {
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+  font-size: 36rpx;
+  font-weight: 600;
+}
+
+.owner-precheck__state-text {
+  margin: 12rpx 0 26rpx;
+}
+
+.owner-precheck__state-tip {
+  margin-top: 20rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+}
+
+.owner-precheck__intro {
+  display: flex;
+  flex-direction: column;
+  padding: 24rpx 6rpx 26rpx;
+}
+
+.owner-precheck__eyebrow {
+  color: #9A8B72;
+  font-size: 20rpx;
+  letter-spacing: 3rpx;
+}
+
+.owner-precheck__title {
+  margin-top: 10rpx;
+  color: #233D31;
+  font-family: var(--font-serif);
+  font-size: 44rpx;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.owner-precheck__sub {
+  margin-top: 12rpx;
+  color: #7A8077;
+  font-size: 24rpx;
+  line-height: 1.75;
+}
+
+.owner-precheck__quote {
+  margin: 4rpx 0 20rpx;
+  padding: 24rpx;
+  border: 1rpx solid #D8E1D8;
+  border-radius: 14rpx;
+  background: #F1F5EF;
+}
+
+.owner-precheck__quote-title {
+  display: block;
+  color: var(--color-primary);
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
+.owner-precheck__quote-text {
+  display: block;
+  margin-top: 7rpx;
+  color: #626C62;
+  font-size: 24rpx;
+  line-height: 1.75;
+}
+
+.owner-precheck__footer {
+  padding: 12rpx 0;
+  color: #A09D93;
+  font-size: 21rpx;
+  text-align: center;
+}

@@ -165,6 +165,34 @@ test('仅诊断/拆检结算展示事前授权费用，不混入维修项目', (
   assert.equal(diagnosisAfterQuote.unprocessed.length, 0, '改走诊断结束时不再展示原维修报价的未做决定');
 });
 
+test('仅诊断报价结算按 settlement 保存的报价和行生成凭证，多版本时不串单', () => {
+  const q1 = {
+    id: 'q1', kind: 'main', status: 'confirmed', version: 1,
+    lines: [line('l1', 'q1', { kind: 'inspection', priceCents: 10000 })]
+  };
+  const q2 = {
+    id: 'q2', kind: 'main', status: 'confirmed', version: 2,
+    lines: [line('l2', 'q2', { kind: 'inspection', priceCents: 20000, feeTerms: '查不出原因不付' })]
+  };
+  const order = baseOrder({
+    quotes: [q1, q2],
+    settlement: {
+      id: 'st_q', kind: 'diagnosis_only', status: 'pending',
+      diagnosticAuthorizationId: null, diagnosisQuoteId: 'q1', diagnosisQuoteLineId: 'l1',
+      quoteTotalCents: 10000, inspectionDiscountCents: 0, otherDiscountCents: 0,
+      dueCents: 10000, paidCents: 0, paymentMethod: 'wechat', ownerPaymentNotifiedAt: null
+    }
+  });
+  const result = settlementFacts(order);
+  assert.equal(result.diagnosisOnly, true);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].id, 'l1');
+  assert.equal(result.items[0].amount, 10000);
+  assert.equal(result.items[0].quoteId, 'q1');
+  assert.equal(result.items[0].confirmationSource, 'quote');
+  assert.equal(result.amounts.quoteTotal, 10000);
+});
+
 test('settlement 凭证独立映射到车主结算页，不能替代其他 scope', () => {
   const order = { id: 'o1', storeId: 's1' };
   const link = createOwnerToken(order, 'settlement');

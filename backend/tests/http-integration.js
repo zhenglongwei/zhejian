@@ -28,7 +28,7 @@ async function request(path, options) {
   const config = options || {};
   const response = await fetch(baseUrl + path, {
     method: config.method || 'GET',
-    headers: config.headers || mainHeaders,
+    headers: { 'content-type': 'application/json', ...(config.headers || mainHeaders) },
     body: config.body ? JSON.stringify(config.body) : undefined
   });
   const body = await response.json();
@@ -895,20 +895,40 @@ async function cleanup() {
   assert.equal(invalidFeeTerms.status, 400);
   assert.match(invalidFeeTerms.body.message, /收取约定/);
 
-  const unauthorizedFee = await request(`/merchant/orders/${quickCreated.id}/quote`, {
+  const quoteWithoutPreauthorization = expectSuccess(await request(`/merchant/orders/${quickCreated.id}/quote`, {
     method: 'POST',
     body: {
       lines: [{ kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, feeTerms: '后续抵扣维修费' }]
     }
-  });
-  assert.equal(unauthorizedFee.status, 400);
-  assert.match(unauthorizedFee.body.message, /事前告知与车主确认/);
+  }));
+  assert.equal(quoteWithoutPreauthorization.mainQuote.diagnosticAuthorizationId, '');
 
   const authorized = expectSuccess(await request(`/merchant/orders/${quickCreated.id}/diagnostic-authorizations`, {
     method: 'POST',
-    body: { kind: 'deep_diagnosis', amount: 10000, feeTerms: '后续抵扣维修费', confirmChannel: 'face' }
+    body: {
+      kind: 'deep_diagnosis', amount: 10000, feeTerms: '后续抵扣维修费',
+      scopeReason: '检查间歇性漏电位置', risks: '可能需要拆卸部分内饰板', confirmChannel: 'pending'
+    }
   }));
   const authorizationId = authorized.diagnosticAuthorizations[0].id;
+  assert.equal(authorized.diagnosticAuthorizations[0].status, 'pending');
+  const diagnosisLink = expectSuccess(await request(`/merchant/orders/${quickCreated.id}/owner-link`, {
+    method: 'POST',
+    body: { scope: 'diagnosis', authorizationId }
+  }));
+  const diagnosisToken = decodeURIComponent(diagnosisLink.path.split('token=')[1].split('&')[0]);
+  const diagnosisHeaders = { 'x-owner-token': diagnosisToken };
+  const diagnosisFacts = expectSuccess(await request('/owner/diagnosis', { headers: diagnosisHeaders }));
+  assert.equal(diagnosisFacts.authorization.scopeReason, '检查间歇性漏电位置');
+  const diagnosisConfirmed = expectSuccess(await request('/owner/diagnosis/confirm', {
+    method: 'POST', headers: diagnosisHeaders, body: { confirmed: true }
+  }));
+  assert.equal(diagnosisConfirmed.authorization.status, 'confirmed');
+  assert.equal(diagnosisConfirmed.authorization.confirmChannel, 'owner_link');
+  const repeatedDiagnosisConfirm = await request('/owner/diagnosis/confirm', {
+    method: 'POST', headers: diagnosisHeaders, body: { confirmed: true }
+  });
+  assert.equal(repeatedDiagnosisConfirm.status, 409);
 
   const mismatchedTerms = await request(`/merchant/orders/${quickCreated.id}/quote`, {
     method: 'POST',
@@ -1059,7 +1079,10 @@ async function cleanup() {
   await completeQuickPrecheck(diagnosisOrder.id);
   const diagnosisAuthorized = expectSuccess(await request(`/merchant/orders/${diagnosisOrder.id}/diagnostic-authorizations`, {
     method: 'POST',
-    body: { kind: 'disassembly', amount: 30000, feeTerms: '不修也要付', confirmChannel: 'face' }
+    body: {
+      kind: 'disassembly', amount: 30000, feeTerms: '不修也要付',
+      scopeReason: '拆解检查漏电部位', risks: '拆装件可能产生正常卡扣损耗', confirmChannel: 'staff_recorded'
+    }
   }));
   const diagnosisAuthId = diagnosisAuthorized.diagnosticAuthorizations[0].id;
   const blockedFreeEnd = await request(`/merchant/orders/${diagnosisOrder.id}/end`, {
@@ -1144,7 +1167,35 @@ async function cleanup() {
   const busyQuote = expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/quote`, {
     method: 'POST', body: { lines: [{ name: '常规维修', qty: 1, price: 10000, supplyType: 'service' }] }
   }));
-  expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/quotes/${busyQuote.mainQuote.id}/confirm`, { method: 'POST', body: {} }));
+  const ownerQuoteLink = expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/owner-link`, {
+    method: 'POST', body: { scope: 'quote', quoteId: busyQuote.mainQuote.id }
+  }));
+  const ownerQuoteHeaders = { 'x-owner-token': ownerQuoteLink.token };
+  const ownerQuoteBefore = expectSuccess(await request(`/owner/quotes/${busyQuote.mainQuote.id}`, { headers: ownerQuoteHeaders }));
+  assert.equal(ownerQuoteBefore.canDecide, true);
+  const ownerQuoteDecisions = ownerQuoteBefore.quote.lines.map((line) => ({ lineId: line.id, decision: 'agree', note: '' }));
+  const ownerQuoteConfirmed = expectSuccess(await request(`/owner/quotes/${busyQuote.mainQuote.id}/decision`, {
+    method: 'POST',
+    headers: ownerQuoteHeaders,
+    body: { action: 'confirm', decisions: ownerQuoteDecisions }
+  }));
+  assert.equal(ownerQuoteConfirmed.quote.status, 'confirmed');
+  const ownerDecidedLine = await prisma.quoteLine.findFirst({ where: { quoteId: busyQuote.mainQuote.id } });
+  assert.equal(ownerDecidedLine.decidedBy, '车主本人（专属链接）');
+  const confirmedAuditCount = await prisma.auditTrail.count({
+    where: { orderId: startedAbandon.id, action: 'quote.confirmed' }
+  });
+  const ownerQuoteReplay = await request(`/owner/quotes/${busyQuote.mainQuote.id}/decision`, {
+    method: 'POST',
+    headers: ownerQuoteHeaders,
+    body: { action: 'confirm', decisions: ownerQuoteDecisions }
+  });
+  const ownerQuoteReplayResult = expectSuccess(ownerQuoteReplay);
+  assert.equal(ownerQuoteReplayResult.quote.status, 'confirmed');
+  const replayAuditCount = await prisma.auditTrail.count({
+    where: { orderId: startedAbandon.id, action: 'quote.confirmed' }
+  });
+  assert.equal(replayAuditCount, confirmedAuditCount, '重复提交应幂等，不得重复写确认审计');
   expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/assign`, { method: 'POST', body: { assignedToId: technician.id } }));
   expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/start`, { method: 'POST', body: {} }));
   const blockedStartedEnd = await request(`/merchant/orders/${startedAbandon.id}/end`, {

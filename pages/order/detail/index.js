@@ -1,12 +1,16 @@
 const api = require('../../../services/api');
 const { STAGES, STAGE_LABELS } = require('../../../constants/enums');
 const { formatMoney, formatDate, maskPhone } = require('../../../utils/format');
+const { handlingLabel } = require('../../../constants/precheck-report');
+const { buildReportPicker } = require('../../../utils/quote-report');
 const { refreshPermissions, ensurePermission, can, PERMISSIONS } = require('../../../constants/permissions');
 
 const ACTION_PERMISSIONS = {
   inspect: PERMISSIONS.PRECHECK_WRITE,
   quote: PERMISSIONS.QUOTE_WRITE,
+  ownerQuote: PERMISSIONS.QUOTE_READ,
   confirm: PERMISSIONS.QUOTE_CONFIRM,
+  confirmFace: PERMISSIONS.QUOTE_CONFIRM,
   rejectSupplement: PERMISSIONS.QUOTE_CONFIRM,
   supplement: PERMISSIONS.QUOTE_WRITE,
   assign: PERMISSIONS.ASSIGNMENT_WRITE,
@@ -47,6 +51,10 @@ const OWNER_SCOPE_LABELS = {
   quote: {
     title: '发送报价给车主', shareTitle: '报价确认',
     tip: '车主可逐项选择同意、暂缓或不做；仅同意项目进入施工与结算。链接 7 天内有效。'
+  },
+  precheck: {
+    title: '发送车辆检查报告', shareTitle: '车辆检查报告',
+    tip: '车主可只读查看车辆检查情况、问题理由、证据照片和未检查范围，不能在报告中确认施工。链接 30 天内有效。'
   },
   progress: {
     title: '发送施工进度', shareTitle: '施工进度',
@@ -97,6 +105,11 @@ Page({
     ownerLinkTitle: '',
     ownerLinkTip: '',
     ownerLinkScope: 'quote',
+    availableReports: [],
+    selectedReportIndex: 0,
+    selectedReportId: '',
+    selectedReportLabel: '',
+    selectedReportPublishedAtText: '',
     ownerPaymentNotice: null,
     intakeConfirmation: null,
     perm: {},
@@ -177,7 +190,19 @@ Page({
     }
 
     const photos = (order.photos || []).map((photo) => Object.assign({}, photo));
-    const inspectionItems = (order.inspectionItems || []).map((item) => Object.assign({}, item));
+    const inspectionItems = (order.inspectionItems || []).map((item) => {
+      const result = item.result
+        || (['fix', 'watch'].includes(item.state) ? 'abnormal' : (item.state === 'ok' ? 'normal' : ''));
+      const handling = item.handling || (item.state === 'fix' ? 'now' : (item.state === 'watch' ? 'suggest' : ''));
+      return Object.assign({}, item, {
+        resultLabel: result === 'normal'
+          ? '正常'
+          : (result === 'na' ? '不适用' : (result === 'abnormal' ? '异常' : '未检查')),
+        handlingLabel: result === 'abnormal'
+          ? (item.handlingLabel || handlingLabel(handling))
+          : ''
+      });
+    });
     const decisionLabels = { agree: '已同意', defer: '暂缓', reject: '不做' };
     const quoteLines = order.mainQuote && order.mainQuote.lines
       ? order.mainQuote.lines.map((line) => Object.assign({}, line, {
@@ -210,9 +235,17 @@ Page({
       pendingVerify: !order.amounts.settled
     } : null;
     const evidence = this.buildEvidenceViews(order);
-    const canDiagnosisEnd = !!perm.settlementWrite
-      && !!(order.diagnosticAuthorizations || []).length
-      && ['quote_rejected', 'quote_pending', 'assignment_pending'].indexOf(order.workflowStatus) > -1;
+    const hasQuoteDiagnosisFee = (order.quotes || []).some((quote) => quote.status === 'confirmed'
+      && (quote.lines || []).some((line) => line.kind === 'inspection' && (line.decision || 'agree') === 'agree'));
+    const hasDiagnosisBasis = hasQuoteDiagnosisFee
+      || (order.diagnosticAuthorizations || []).some((item) => item.status === 'confirmed')
+      || !!(order.settlement && order.settlement.kind === 'diagnosis_only');
+    // 是否可仅诊断结束只取决于车辆是否已进入施工/质检及工单是否结清，
+    // 不再按报价流程状态设第二套白名单，避免派工、增项等状态出现入口断点。
+    const canDiagnosisEnd = !!perm.settlementWrite && hasDiagnosisBasis
+      && !order.startedAt && !order.repairCompletedAt && order.qualityStatus !== 'passed'
+      && !order.deliveredAt && !order.cancelledAt
+      && !(settlement && settlement.status === 'settled');
     this.setData({
       workflowActions,
       canDiagnosisEnd,
@@ -352,14 +385,17 @@ Page({
     }
     if (status === 'quote_pending') {
       return [
-        { key: 'confirm', label: '请车主确认', style: 'primary' },
+        { key: 'ownerQuote', label: '发送给车主本人确认', style: 'primary', scope: 'quote' },
+        { key: 'confirmFace', label: '车主在店，当面代确认', style: 'secondary' },
         { key: 'quote', label: '修改报价', style: 'ghost' },
         { key: 'end', label: '车主不接受 / 结束', style: 'ghost' }
       ];
     }
     if (status === 'supplement_pending') {
+      const supplement = (order.supplements || []).find((q) => q.status === 'sent');
       return [
-        { key: 'confirm', label: '确认增项', style: 'primary', quoteId: (order.supplements || []).find((q) => q.status === 'sent')?.id || '' },
+        { key: 'ownerQuote', label: '发送增项给车主本人确认', style: 'primary', scope: 'quote', quoteId: supplement?.id || '' },
+        { key: 'confirmFace', label: '车主在店，当面代确认', style: 'secondary', quoteId: supplement?.id || '' },
         { key: 'rejectSupplement', label: '本次不处理', style: 'ghost' }
       ];
     }
@@ -415,7 +451,11 @@ Page({
     if (required && !ensurePermission(this, required)) return;
     if (key === 'inspect') return this.goInspect();
     if (key === 'quote') return this.goQuote();
-    if (key === 'confirm') {
+    if (key === 'ownerQuote') {
+      this.openOwnerLink({ currentTarget: { dataset: { scope: 'quote', quoteId: quoteId || '' } } });
+      return;
+    }
+    if (key === 'confirm' || key === 'confirmFace') {
       const query = quoteId ? '&quoteId=' + quoteId : '';
       wx.navigateTo({ url: '/pages/confirm/index?id=' + this.orderId + '&mode=face' + query });
       return;
@@ -659,17 +699,79 @@ Page({
   openOwnerLink(event) {
     const requestedScope = event.currentTarget.dataset.scope;
     const scope = OWNER_SCOPE_LABELS[requestedScope] ? requestedScope : 'quote';
+    if (scope === 'quote' && !(this.data.order.precheckReports || []).length) {
+      this.promptPublishReport();
+      return;
+    }
     wx.showLoading({ title: '生成分享入口', mask: true });
-    const quoteId = event.currentTarget.dataset.quoteId || '';
-    api.createOwnerLink(this.orderId, scope, quoteId).then((link) => {
-      this.setData({
-        ownerLink: link,
+    const order = this.data.order || {};
+    const datasetQuoteId = event.currentTarget.dataset.quoteId || '';
+    const quoteId = datasetQuoteId || (scope === 'quote' && order.mainQuote && order.mainQuote.status === 'sent'
+      ? order.mainQuote.id : '');
+    const picker = scope === 'quote' ? this.reportPickerForQuote(quoteId) : {};
+    const reportId = picker.selectedReportId || '';
+    api.createOwnerLink(this.orderId, scope, quoteId, '', reportId).then((link) => {
+      if (scope === 'precheck' && link.token) {
+        link = Object.assign({}, link, {
+          path: `/pages/owner/precheck/index?token=${encodeURIComponent(link.token)}`
+        });
+      }
+      this.setData(Object.assign({
+        ownerLink: Object.assign({}, link, { quoteId }),
         ownerLinkScope: scope,
+        ownerLinkQuoteId: quoteId,
         ownerLinkTitle: OWNER_SCOPE_LABELS[scope].title,
         ownerLinkTip: OWNER_SCOPE_LABELS[scope].tip
-      });
-    }).catch((error) => wx.showToast({ title: error.message || '暂时无法生成', icon: 'none' }))
+      }, picker));
+    }).catch((error) => {
+      if (scope === 'quote' && this.isReportRequiredError(error)) this.promptPublishReport();
+      else wx.showToast({ title: error.message || '暂时无法生成', icon: 'none' });
+    })
       .finally(() => wx.hideLoading());
+  },
+
+  reportPickerForQuote(quoteId) {
+    const order = this.data.order || {};
+    const quote = (order.quotes || []).find((item) => item.id === quoteId)
+      || (quoteId ? null : (order.mainQuote || null));
+    return buildReportPicker(order, quote);
+  },
+
+  isReportRequiredError(error) {
+    return !!error && (error.code === 'REPORT_REQUIRED_FOR_QUOTE'
+      || /请先发布车辆检查报告/.test(error.message || ''));
+  },
+
+  promptPublishReport() {
+    wx.showModal({
+      title: '请先发布检查报告',
+      content: '报价需要附带一份已发布的检查报告，车主才能看到报价依据。',
+      confirmText: '去发布报告',
+      cancelText: '稍后',
+      success: (res) => {
+        if (res.confirm) {
+          wx.navigateTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(this.orderId) });
+        }
+      }
+    });
+  },
+
+  onReportChange(event) {
+    const index = Number(event.detail.value);
+    const report = this.data.availableReports[index];
+    if (!report || this.data.ownerLinkScope !== 'quote') return;
+    const quoteId = (this.data.ownerLink && this.data.ownerLink.quoteId) || this.data.ownerLinkQuoteId || '';
+    this.setData({
+      selectedReportIndex: index,
+      selectedReportId: report.id,
+      selectedReportLabel: report.scopeLabel || '',
+      selectedReportPublishedAtText: report.publishedAtText || ''
+    });
+    api.createOwnerLink(this.orderId, 'quote', quoteId, '', report.id).then((link) => {
+      this.setData({ ownerLink: Object.assign({}, link, { quoteId }) });
+    }).catch((error) => {
+      wx.showToast({ title: error.message || '附带报告切换失败，请重试', icon: 'none' });
+    });
   },
 
   closeOwnerLink() {
@@ -699,6 +801,11 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
     if (this.data.order.deliveredAt || this.data.order.cancelledAt) return;
     wx.navigateTo({ url: '/pages/inspect/index?id=' + this.orderId });
+  },
+
+  goPrecheckReport() {
+    if (!this.data.order) return;
+    wx.navigateTo({ url: '/pages/precheck-report/index?id=' + this.orderId });
   },
 
   // 普通报价和增项使用同一个编辑页，确认后主报价不可覆盖。

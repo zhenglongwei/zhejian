@@ -1,12 +1,14 @@
 const api = require('../../services/api');
+const orderDraft = require('../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const { handlingLabel } = require('../../constants/precheck-report');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 
 const OLD_PART_LABELS = { take: '全部车主带走', keep: '全部门店留存', not_applicable: '无旧件 / 不适用', mixed: '按各项目登记（混合）' };
 const REPORT_SECTION_DEFS = [
   { key: 'completed', field: 'completedItems', title: '已完成项目', hint: '按实际施工记录说明完成内容和待核对项', required: true, max: 2000 },
   { key: 'quality', field: 'reworkQuality', title: '返工与质量记录', hint: '如实保留返工、质检和未解决事项', required: true, max: 2000 },
-  { key: 'unprocessed', field: 'unprocessed', title: '本次未处理', hint: '暂缓、拒绝和遗留观察项需逐项列明', required: true, max: 2000 },
+  { key: 'unprocessed', field: 'unprocessed', title: '本次未处理', hint: '暂缓、拒绝和暂时不用管项目需逐项列明', required: true, max: 2000 },
   { key: 'warranty', field: 'warrantyNote', title: '质保与后续', hint: '只写实际已告知车主的质保和注意事项', required: true, max: 500 },
   { key: 'settlement', field: 'settlementNote', title: '费用与结算说明', hint: '金额以结算单为准，这里只补充说明', required: true, max: 2000 }
 ];
@@ -63,6 +65,7 @@ Page({
   onUnload() {
     this._unloaded = true;
     if (this._photoQueue) this._photoQueue.clear();
+    if (this.draft) this.draft.flush();
   },
 
   nextReportAiToken(sectionKey) {
@@ -83,6 +86,12 @@ Page({
   onLoad(options) {
     this._photoQueue = createPhotoUploadQueue((job) => this.runUpload(job), 3);
     this.setData({ orderId: options.id });
+    this.draft = orderDraft.create(this, {
+      node: 'handover',
+      getOrder: () => this.data.order,
+      isLocked: () => this.data.delivered,
+      customSnapshot: () => this.serializeDraftData()
+    });
     api.getOrder(options.id).then((order) => {
       const diagnosisOnly = !!(order.settlement && order.settlement.kind === 'diagnosis_only');
       const report = order.report || null;
@@ -121,8 +130,96 @@ Page({
         pendingItems,
         delivered,
         caseId: order.caseDraftId || ''
+      }, () => {
+        const draft = this.draft && this.draft.read();
+        if (draft && !delivered && !order.cancelledAt && this.applyDraftData(draft)) {
+          wx.showToast({ title: '已恢复上次未提交的交车信息', icon: 'none', duration: 2000 });
+        }
       });
     }).catch((error) => wx.showToast({ title: error.message || '交车信息加载失败', icon: 'none' }));
+  },
+
+  // 序列化需要缓存的交车表单内容
+  serializeDraftData() {
+    const photos = (this.data.photos || [])
+      .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
+      .map((photo) => ({ url: photo.url, previewUrl: photo.previewUrl, evidenceKind: photo.evidenceKind, clientId: photo.clientId }));
+    const sections = (this.data.reportSections || []).map((section) => ({
+      key: section.key,
+      value: section.value,
+      confirmed: section.confirmed,
+      usedAi: section.usedAi,
+      draft: section.draft,
+      draftReason: section.draftReason,
+      draftIsLocal: section.draftIsLocal
+    }));
+    return {
+      oldParts: this.data.oldParts,
+      cleaned: this.data.cleaned,
+      settled: this.data.settled,
+      pendingConfirmed: this.data.pendingConfirmed,
+      warrantyConfirmed: this.data.warrantyConfirmed,
+      ownerConfirmed: this.data.ownerConfirmed,
+      warrantyNote: this.data.warrantyNote,
+      finalMileage: this.data.finalMileage,
+      fuelLevel: this.data.fuelLevel,
+      note: this.data.note,
+      sections,
+      photos
+    };
+  },
+
+  // 把本地未提交内容合并回页面（不覆盖已交车的服务端数据）
+  applyDraftData(draft) {
+    const payload = draft && draft.payload;
+    if (!payload) return false;
+    const patch = {};
+    ['oldParts', 'cleaned', 'settled', 'pendingConfirmed', 'warrantyConfirmed', 'ownerConfirmed', 'warrantyNote', 'finalMileage', 'fuelLevel', 'note'].forEach((key) => {
+      if (payload[key] !== undefined && payload[key] !== this.data[key]) patch[key] = payload[key];
+    });
+    const draftSections = payload.sections || [];
+    if (draftSections.length) {
+      const byKey = new Map(draftSections.map((section) => [section.key, section]));
+      const nextSections = this.data.reportSections.map((section) => {
+        const saved = byKey.get(section.key);
+        if (!saved) return section;
+        const next = Object.assign({}, section);
+        if (saved.value !== undefined) next.value = saved.value;
+        if (saved.confirmed !== undefined) next.confirmed = saved.confirmed;
+        if (saved.usedAi !== undefined) next.usedAi = saved.usedAi;
+        if (saved.draft !== undefined) next.draft = saved.draft;
+        if (saved.draftReason !== undefined) next.draftReason = saved.draftReason;
+        if (saved.draftIsLocal !== undefined) next.draftIsLocal = saved.draftIsLocal;
+        return next;
+      });
+      const summary = this.syncReportSummary(nextSections);
+      patch.reportSections = summary.reportSections;
+      patch.reportRequiredCount = summary.reportRequiredCount;
+      patch.reportConfirmedCount = summary.reportConfirmedCount;
+    }
+    const draftPhotos = payload.photos || [];
+    if (draftPhotos.length) {
+      const toAdd = draftPhotos.filter((photo) => !this.data.photos.some((item) => item.url === photo.url || (photo.clientId && item.clientId === photo.clientId)));
+      if (toAdd.length) {
+        patch.photos = this.data.photos.concat(toAdd.map((photo) => ({
+          clientId: photo.clientId || ('hd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+          url: photo.url,
+          previewUrl: photo.previewUrl || photo.url,
+          localPath: '',
+          evidenceKind: photo.evidenceKind || 'delivery',
+          saved: false,
+          uploading: false,
+          uploadError: false
+        })));
+      }
+    }
+    if (!Object.keys(patch).length) {
+      if (this.draft) this.draft.markApplied();
+      return false;
+    }
+    this.setData(patch);
+    if (this.draft) this.draft.markApplied();
+    return true;
   },
 
   buildReportSections(order, report, diagnosisOnly) {
@@ -163,7 +260,9 @@ Page({
     const sections = this.data.reportSections.map((section, sectionIndex) => {
       return sectionIndex === index ? Object.assign({}, section, patch) : section;
     });
-    this.setData(this.syncReportSummary(sections));
+    this.setData(this.syncReportSummary(sections), () => {
+      if (this.draft) this.draft.schedule();
+    });
   },
 
   onReportSectionInput(event) {
@@ -285,7 +384,7 @@ Page({
     const items = [];
     (order.inspectionItems || []).forEach((item) => {
       if (item.result === 'abnormal' && item.handling === 'observe') {
-        items.push({ key: 'observe_' + item.id, name: item.name, statusText: '遗留观察', reason: item.note || '' });
+        items.push({ key: 'observe_' + item.id, name: item.name, statusText: handlingLabel('observe'), reason: item.note || '' });
       }
     });
     (order.quotes || []).filter((quote) => quote.status === 'confirmed').forEach((quote) => {
@@ -315,21 +414,25 @@ Page({
   setOldParts(event) {
     if (this.data.delivered || this.data.submitting) return;
     this.setData({ oldParts: event.currentTarget.dataset.value });
+    if (this.draft) this.draft.schedule();
   },
 
   toggleCleaned() {
     if (this.data.delivered || this.data.submitting) return;
     this.setData({ cleaned: !this.data.cleaned });
+    if (this.draft) this.draft.schedule();
   },
 
   toggleSettled() {
     if (this.data.delivered || this.data.submitting) return;
     this.setData({ settled: !this.data.settled });
+    if (this.draft) this.draft.schedule();
   },
 
   togglePendingConfirmed() {
     if (this.data.delivered || this.data.submitting) return;
     this.setData({ pendingConfirmed: !this.data.pendingConfirmed });
+    if (this.draft) this.draft.schedule();
   },
 
   toggleWarrantyConfirmed() {
@@ -339,11 +442,13 @@ Page({
       return;
     }
     this.setData({ warrantyConfirmed: !this.data.warrantyConfirmed });
+    if (this.draft) this.draft.schedule();
   },
 
   toggleOwnerConfirmed() {
     if (this.data.delivered || this.data.submitting) return;
     this.setData({ ownerConfirmed: !this.data.ownerConfirmed });
+    if (this.draft) this.draft.schedule();
   },
 
   onFieldInput(event) {
@@ -353,6 +458,7 @@ Page({
     if (field === 'finalMileage') value = mileageDigits(value);
     const patch = { [field]: value };
     this.setData(patch);
+    if (this.draft) this.draft.schedule();
   },
 
   choosePhoto(event) {
@@ -375,6 +481,7 @@ Page({
           uploadError: false
         }));
         this.setData({ photos: this.data.photos.concat(photos) });
+        if (this.draft) this.draft.schedule();
         photos.forEach((photo) => this.enqueueUpload(photo));
       }
     });
@@ -401,6 +508,8 @@ Page({
     if (!this.data.photos.some((photo) => photo.clientId === clientId)) return false;
     this.setData({
       photos: this.data.photos.map((photo) => photo.clientId === clientId ? Object.assign({}, photo, patch) : photo)
+    }, () => {
+      if (this.draft) this.draft.schedule();
     });
     return true;
   },
@@ -420,6 +529,7 @@ Page({
     if (photo && photo.saved) return;
     if (this._photoQueue) this._photoQueue.cancel(clientId);
     this.setData({ photos: this.data.photos.filter((item) => item.clientId !== clientId) });
+    if (this.draft) this.draft.schedule();
   },
 
   previewOwnerSignature() {
@@ -518,6 +628,8 @@ Page({
         order,
         report: order.report,
         caseId: order.caseDraftId || ''
+      }, () => {
+        if (this.draft) this.draft.clear();
       });
       wx.showToast({ title: '交车完成', icon: 'success' });
     }).catch((error) => {

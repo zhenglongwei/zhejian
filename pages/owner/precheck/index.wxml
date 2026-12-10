@@ -1,0 +1,33 @@
+<nav-bar title="车辆检查报告" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-precheck page">
+  <view wx:if="{{loading}}" class="owner-precheck__state">正在读取本次检查记录…</view>
+  <view wx:elif="{{error}}" class="owner-precheck__state">
+    <view class="owner-precheck__state-title">报告暂时无法打开</view>
+    <view class="owner-precheck__state-text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+    <view class="owner-precheck__state-tip">若链接已过期，请联系门店重新发送检查报告。</view>
+  </view>
+
+  <block wx:elif="{{report}}">
+    <view class="owner-precheck__intro">
+      <text class="owner-precheck__eyebrow">PRE-CHECK REPORT</text>
+      <text class="owner-precheck__title">看清本次检查，<br />再决定是否维修。</text>
+      <text class="owner-precheck__sub">以下为门店本次检查的事实记录与通用建议，供您和门店沟通时核对。</text>
+    </view>
+
+    <precheck-report report="{{report}}" show-vehicle="{{true}}" show-call="{{true}}" />
+
+    <view class="owner-precheck__quote">
+      <text class="owner-precheck__quote-title">报价与施工决定</text>
+      <text class="owner-precheck__quote-text">{{quote.available ? '如需确认维修项目，请在门店发送的报价单中逐项选择；本报告不替代报价确认。' : (quote.text || '报价由门店另行提供，本报告不构成维修合同或施工委托。')}}</text>
+    </view>
+    <view class="owner-precheck__footer">辙见 · 让每一次检查都有据可查</view>
+  </block>
+
+  <view wx:else class="owner-precheck__state">
+    <view class="owner-precheck__state-title">报告尚未发布</view>
+    <view class="owner-precheck__state-text">门店还在核对检查记录与车主理由，请稍后重新打开，或联系门店获取。</view>
+    <view wx:if="{{storePhone}}" class="btn btn--secondary btn--block" bindtap="callStore">联系门店</view>
+  </view>
+</view>

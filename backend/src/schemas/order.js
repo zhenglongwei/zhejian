@@ -70,6 +70,9 @@ const inspectionSchema = z.object({
     checklistKey: z.string().max(80).optional().default(''),
     result: z.enum(['normal', 'abnormal', 'na', '']).optional().default(''),
     handling: z.enum(['now', 'suggest', 'observe', '']).optional().default(''),
+    bodyPart: z.string().trim().max(120).optional().default(''),
+    ownerAdvice: z.string().trim().max(300).optional(),
+    ownerAdviceStatus: z.enum(['', 'draft', 'confirmed']).optional().default(''),
     // 旧字段：新四态提交时由服务端派生，旧客户端提交时反向映射
     disposition: z.enum(['quote', 'observe', '']).optional().default(''),
     state: z.enum(['fix', 'watch', 'ok']).or(z.literal('')).optional().default(''),
@@ -113,6 +116,7 @@ const quoteSchema = z.object({
 const photoCaptionSchema = z.object({
   photoId: z.string().max(80).optional().default(''),
   url: z.string().max(2000).optional().default(''),
+  force: z.boolean().optional().default(false),
   context: z.object({
     itemName: z.string().trim().max(100).optional().default(''),
     bodyPart: z.string().trim().max(120).optional().default(''),
@@ -165,9 +169,13 @@ const qualityEvidenceSchema = z.object({
 const diagnosticAuthorizationSchema = z.object({
   kind: z.enum(['deep_diagnosis', 'disassembly']),
   amount: z.number().int().positive(),
-  feeTerms: z.string().trim().min(1, '请选择或填写费用约定').max(120),
-  confirmedByName: z.string().trim().max(40).optional().default('车主本人'),
-  confirmChannel: z.enum(['face', 'owner_link', 'proxy']).optional().default('face')
+  feeTerms: z.string().trim().min(1, '请选择或填写费用约定').max(80, '诊断/拆检费条款不能超过 80 个字'),
+  scopeReason: z.string().trim().min(2, '请填写本次诊断/拆检的范围和原因').max(500),
+  risks: z.string().trim().max(500).optional().default(''),
+  // 默认只创建待车主确认的事前告知；店员核对线下证据后显式选择代录。
+  // owner_link 只能由车主确认接口写入，门店创建时不允许自行声明该渠道。
+  confirmChannel: z.enum(['pending', 'staff_recorded', 'face', 'proxy']).optional().default('pending'),
+  confirmedByName: z.string().trim().max(80).optional().default('')
 });
 
 const appointmentSchema = z.object({
@@ -225,6 +233,8 @@ const rejectionSchema = z.object({
 const settlementSchema = z.object({
   kind: z.enum(['repair', 'diagnosis_only']).optional().default('repair'),
   diagnosticAuthorizationId: z.string().max(80).optional().default(''),
+  diagnosisQuoteId: z.string().max(191).optional().default(''),
+  diagnosisQuoteLineId: z.string().max(191).optional().default(''),
   inspectionDiscount: z.number().int().min(0).optional().default(0),
   otherDiscount: z.number().int().min(0).optional().default(0),
   discountReason: z.string().trim().max(500).optional().default(''),

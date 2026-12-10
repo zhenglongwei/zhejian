@@ -97,6 +97,7 @@ test('视觉请求使用图片原始内容和独立说明提示词，返回可�
     context: { itemName: '刹车片', bodyPart: '右前', note: '检查厚度' }
   }, { storeId: STORE }, {
     order: orderWithPhoto(),
+    cache: false,
     readImageBuffer: async () => ({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }),
     config: {
       enabled: true,
@@ -117,7 +118,12 @@ test('视觉请求使用图片原始内容和独立说明提示词，返回可�
     }
   });
   assert.equal(result.caption, '右前刹车片可见，厚度读数请人工核对');
+  assert.equal(result.bodyPart, '');
+  assert.equal(result.note, '');
+  assert.equal(result.cached, false);
   const content = requestBody.messages[0].content;
+  assert.equal(requestBody.enable_thinking, false);
+  assert.ok(requestBody.max_tokens <= 500);
   assert.equal(content[1].type, 'image_url');
   assert.match(content[1].image_url.url, /^data:image\/jpeg;base64,/);
   assert.match(content[0].text, /只描述照片中直接可见/);
@@ -131,4 +137,89 @@ test('未配置视觉服务时明确提示手工填写，不发起请求', async
     fetchImpl: async () => { called = true; }
   }), (error) => error.status === 503 && /手工填写/.test(error.message));
   assert.equal(called, false);
+});
+
+test('结构化结果同时返回部位、现象和说明，看不清时不猜测', () => {
+  const result = parseCaptionResult(JSON.stringify({
+    bodyPart: '右前车门下方',
+    note: '局部漆面脱落，可见底漆',
+    caption: '右前车门下方漆面局部脱落，露出下层材质',
+    unclear: false
+  }));
+  assert.equal(result.bodyPart, '右前车门下方');
+  assert.equal(result.note, '局部漆面脱落，可见底漆');
+  assert.match(result.caption, /漆面/);
+
+  const unclear = parseCaptionResult(JSON.stringify({
+    bodyPart: '右前车门', note: '掉漆', caption: '右前车门掉漆', unclear: true
+  }));
+  assert.equal(unclear.bodyPart, '');
+  assert.equal(unclear.note, '');
+  assert.equal(unclear.caption, '');
+  assert.equal(unclear.unclear, true);
+});
+
+test('同一照片默认命中缓存，强制识别才重新请求并覆盖', async () => {
+  let upstreamCalls = 0;
+  let saved = null;
+  const cachedRow = {
+    bodyPart: '左前大灯', note: '灯罩可见裂纹', caption: '左前大灯灯罩可见裂纹',
+    unclear: false, message: ''
+  };
+  const options = {
+    order: orderWithPhoto(),
+    readImageBuffer: async () => ({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }),
+    config: { enabled: true, apiKey: 'test-key', baseUrl: 'https://vision.test/v1', model: 'test-vision', timeoutMs: 1000 },
+    fetchImpl: async () => {
+      upstreamCalls += 1;
+      return {
+        ok: true,
+        async json() {
+          return { choices: [{ message: { content: '{"bodyPart":"左前大灯","note":"灯罩可见裂纹","caption":"左前大灯灯罩可见裂纹","unclear":false}' } }] };
+        }
+      };
+    },
+    findCachedSuggestion: async () => cachedRow,
+    saveCachedSuggestion: async (orderId, hash, values) => { saved = { orderId, hash, values }; }
+  };
+  const first = await suggestCaption('o1', { photoId: 'p1' }, { storeId: STORE }, options);
+  assert.equal(first.cached, true);
+  assert.equal(first.bodyPart, '左前大灯');
+  assert.equal(upstreamCalls, 0);
+
+  const forced = await suggestCaption('o1', { photoId: 'p1', force: true }, { storeId: STORE }, options);
+  assert.equal(forced.cached, false);
+  assert.equal(upstreamCalls, 1);
+  assert.equal(saved.orderId, 'o1');
+  assert.match(saved.hash, /^[a-f0-9]{64}$/);
+  assert.equal(saved.values.note, '灯罩可见裂纹');
+});
+
+test('模型或网络异常不写缓存，已生成结果即使缓存写入失败也正常返回', async () => {
+  let saves = 0;
+  const base = {
+    order: orderWithPhoto(),
+    readImageBuffer: async () => ({ buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }),
+    config: { enabled: true, apiKey: 'test-key', baseUrl: 'https://vision.test/v1', model: 'test-vision', timeoutMs: 1000 },
+    findCachedSuggestion: async () => null,
+    saveCachedSuggestion: async () => { saves += 1; }
+  };
+  await assert.rejects(() => suggestCaption('o1', { photoId: 'p1' }, { storeId: STORE }, {
+    ...base,
+    fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) })
+  }), /暂时不可用/);
+  assert.equal(saves, 0);
+
+  const result = await suggestCaption('o1', { photoId: 'p1' }, { storeId: STORE }, {
+    ...base,
+    fetchImpl: async () => ({
+      ok: true,
+      async json() {
+        return { choices: [{ message: { content: '{"bodyPart":"左前轮胎","note":"胎侧可见破损","caption":"左前轮胎胎侧可见破损","unclear":false}' } }] };
+      }
+    }),
+    saveCachedSuggestion: async () => { throw new Error('db unavailable'); }
+  });
+  assert.equal(result.note, '胎侧可见破损');
+  assert.equal(result.cached, false);
 });

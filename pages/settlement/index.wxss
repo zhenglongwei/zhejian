@@ -99,8 +99,21 @@
   color: #FFFEFB;
 }
 
+.settlement-note-block {
+  margin-top: 24rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid #E8E2D7;
+}
+
+.settlement-note-hint {
+  margin-top: 8rpx;
+  color: #7B591C;
+  font-size: 23rpx;
+  line-height: 1.65;
+}
+
 .settlement-note {
-  margin-top: 20rpx;
+  margin-top: 14rpx;
 }
 
 .settlement-tip {

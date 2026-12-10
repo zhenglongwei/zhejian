@@ -1,0 +1,26 @@
+page { background: #F6F4EE; }
+.owner-diagnosis { padding: 20rpx 28rpx 80rpx; }
+.diagnosis-state { margin-top: 100rpx; padding: 40rpx; text-align: center; color: #687069; }
+.diagnosis-state__title { margin-bottom: 16rpx; color: #1F4E3D; font-size: 36rpx; font-weight: 600; }
+.diagnosis-state__text { margin-bottom: 28rpx; line-height: 1.7; }
+.diagnosis-hero { padding: 36rpx 32rpx; border-radius: 18rpx; background: #1F4E3D; color: #F8F5EB; }
+.diagnosis-hero__store, .diagnosis-hero__vehicle, .diagnosis-hero__hint { display: block; font-size: 25rpx; line-height: 1.7; opacity: .82; }
+.diagnosis-hero__title { display: block; margin-top: 22rpx; font-family: var(--font-serif); font-size: 40rpx; font-weight: 600; }
+.diagnosis-hero__amount { display: block; margin: 18rpx 0 8rpx; font-size: 56rpx; font-weight: 600; }
+.diagnosis-banner { margin-top: 24rpx; padding: 24rpx 28rpx; border-radius: 14rpx; background: #E8F1EB; color: #1F4E3D; }
+.diagnosis-banner__title { display: block; font-size: 28rpx; font-weight: 600; }
+.diagnosis-banner__text { display: block; margin-top: 8rpx; font-size: 24rpx; }
+.diagnosis-card { margin-top: 24rpx; padding: 28rpx; border: 1rpx solid #E6E1D6; border-radius: 16rpx; background: #FFFCF6; }
+.diagnosis-card__title { margin-bottom: 14rpx; color: #26372F; font-size: 29rpx; font-weight: 600; }
+.diagnosis-card__text { color: #525B54; font-size: 28rpx; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.diagnosis-card__fee { color: #8A4B22; font-size: 31rpx; font-weight: 600; line-height: 1.7; }
+.diagnosis-card__note { margin-top: 14rpx; color: #737970; font-size: 25rpx; line-height: 1.7; }
+.diagnosis-call { margin-top: 18rpx; color: #1F4E3D; font-size: 27rpx; font-weight: 600; }
+.diagnosis-actions { margin-top: 32rpx; }
+.diagnosis-check { display: flex; align-items: flex-start; gap: 16rpx; margin-bottom: 24rpx; color: #465048; font-size: 27rpx; line-height: 1.7; }
+.diagnosis-check__box { flex: none; width: 36rpx; height: 36rpx; margin-top: 5rpx; border: 2rpx solid #A8B0A8; border-radius: 8rpx; text-align: center; line-height: 34rpx; color: #fff; }
+.diagnosis-check.is-on .diagnosis-check__box { border-color: #1F4E3D; background: #1F4E3D; }
+.diagnosis-actions__tip { margin-top: 18rpx; color: #858A82; font-size: 24rpx; line-height: 1.7; text-align: center; }
+.owner-btn { width: 100%; min-height: 88rpx; border-radius: 12rpx; font-size: 29rpx; }
+.owner-btn--primary { background: #1F4E3D; color: #fff; }
+.owner-btn--primary[disabled] { opacity: .45; }

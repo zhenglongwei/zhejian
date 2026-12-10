@@ -1,0 +1,57 @@
+<nav-bar title="诊断 / 拆检告知" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-diagnosis page">
+  <view wx:if="{{loading}}" class="diagnosis-state">正在读取告知内容…</view>
+  <view wx:elif="{{error}}" class="diagnosis-state">
+    <view class="diagnosis-state__title">暂时无法打开</view>
+    <view class="diagnosis-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+  </view>
+
+  <block wx:elif="{{detail}}">
+    <view class="diagnosis-hero">
+      <text class="diagnosis-hero__store">{{detail.storeName || '服务门店'}}</text>
+      <text class="diagnosis-hero__title">{{detail.authorization.kindLabel}}</text>
+      <text class="diagnosis-hero__vehicle">{{detail.plate}} · {{detail.vehicle}}</text>
+      <text class="diagnosis-hero__amount">{{amountText}}</text>
+      <text class="diagnosis-hero__hint">这不是普通预检费；请在诊断或拆检前核对。</text>
+    </view>
+
+    <view wx:if="{{detail.authorization.status === 'confirmed'}}" class="diagnosis-banner">
+      <text class="diagnosis-banner__title">已确认 · {{detail.authorization.channelLabel}}</text>
+      <text wx:if="{{confirmedText}}" class="diagnosis-banner__text">{{confirmedText}}<block wx:if="{{detail.authorization.confirmedByName}}"> · {{detail.authorization.confirmedByName}}</block></text>
+    </view>
+
+    <view class="diagnosis-card">
+      <view class="diagnosis-card__title">为什么要先做 / 拆哪里</view>
+      <view class="diagnosis-card__text">{{detail.authorization.scopeReason || '门店未填写，请联系门店补充后再确认。'}}</view>
+    </view>
+
+    <view class="diagnosis-card">
+      <view class="diagnosis-card__title">费用怎么收</view>
+      <view class="diagnosis-card__fee">{{detail.authorization.feeTerms}}</view>
+      <view class="diagnosis-card__note">后续维修项目和费用仍会另行报价，经您确认后才施工；未使用的告知不会自动计费。</view>
+    </view>
+
+    <view wx:if="{{detail.authorization.risks}}" class="diagnosis-card">
+      <view class="diagnosis-card__title">可能存在的拆装风险</view>
+      <view class="diagnosis-card__text">{{detail.authorization.risks}}</view>
+    </view>
+
+    <view class="diagnosis-card diagnosis-notice">
+      <view class="diagnosis-card__title">请您留意</view>
+      <view class="diagnosis-card__text">{{detail.notice}}</view>
+      <view wx:if="{{detail.storePhone}}" class="diagnosis-call" bindtap="callStore">联系门店核对</view>
+    </view>
+
+    <view wx:if="{{detail.canConfirm}}" class="diagnosis-actions">
+      <view class="diagnosis-check {{agreed ? 'is-on' : ''}}" bindtap="toggleAgree">
+        <view class="diagnosis-check__box">{{agreed ? '✓' : ''}}</view>
+        <text>{{detail.confirmationStatement}}</text>
+      </view>
+      <button class="owner-btn owner-btn--primary" disabled="{{!agreed || submitting}}" loading="{{submitting}}" bindtap="confirm">确认并同意按上述内容执行</button>
+      <view class="diagnosis-actions__tip">确认时间、告知版本和确认渠道会保存在本单记录中。</view>
+    </view>
+    <view wx:else class="diagnosis-actions__tip">当前告知不可重复确认；如有新的范围、费用或风险，门店需要重新发起告知。</view>
+  </block>
+</view>

@@ -1,0 +1,75 @@
+<nav-bar title="检查报告预览" show-back="{{true}}" bind:back="onBack">
+  <view slot="right" class="t2" wx:if="{{report.vehicle.plate}}">{{report.vehicle.plate}}</view>
+</nav-bar>
+
+<view class="page merchant-report">
+  <view wx:if="{{loading}}" class="report-state">正在整理检查记录…</view>
+  <view wx:elif="{{error}}" class="report-state">
+    <view class="report-state__title">暂时无法打开报告</view>
+    <view class="report-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+  </view>
+
+  <block wx:elif="{{report}}">
+    <view class="report-status {{latest ? 'is-published' : ''}}">
+      <view class="report-status__main">
+        <text class="report-status__title">{{latest ? ('已发布 · ' + latest.scopeLabel + ' · ' + latest.publishedAtText) : '当前为检查记录预览，尚未发布'}}</text>
+        <text class="report-status__desc">{{latest ? '不同检查范围的报告同时有效、互不替换，各自与对应报价配对发送。' : '发布前可选择报告范围；发布后形成只读报告，与对应报价配对发送给车主。'}}</text>
+      </view>
+      <text wx:if="{{latest}}" class="report-status__badge">已发布</text>
+    </view>
+
+    <view wx:if="{{!precheckCompleted}}" class="report-block report-block--warn">
+      <text class="report-block__title">预检尚未完成</text>
+      <text class="report-block__text">请先完成预检并保存检查结果，再发布正式报告。草稿理由可以先保存。</text>
+      <view class="btn btn--secondary btn--sm" bindtap="goInspect">返回预检</view>
+    </view>
+
+    <view wx:if="{{missingAdvice.length}}" class="report-block report-block--warn">
+      <view class="report-block__head">
+        <text class="report-block__title">{{missingAdvice.length}} 项异常理由待核对</text>
+        <text class="tiny">未确认不能发布</text>
+      </view>
+      <view wx:for="{{missingAdvice}}" wx:key="id" class="missing-advice" data-id="{{item.id}}" bindtap="goFixAdvice">
+        <view class="missing-advice__main">
+          <text class="missing-advice__name">{{item.name}}</text>
+          <text class="missing-advice__reason">{{item.reason}}</text>
+        </view>
+        <text class="missing-advice__action">去核对</text>
+      </view>
+    </view>
+
+    <view wx:if="{{finished}}" class="report-block">
+      <text class="report-block__title">工单已结束</text>
+      <text class="report-block__text">报告已发布并保持只读，可继续查看和分享；不同检查范围的报告同时有效。</text>
+    </view>
+
+    <precheck-report report="{{report}}" show-vehicle="{{true}}" />
+
+    <view class="report-actions">
+      <view wx:if="{{canWrite && !finished}}" class="report-scope">
+        <text class="report-scope__label">报告范围</text>
+        <picker mode="selector" range="{{scopeChoices}}" range-key="label" value="{{selectedScopeIndex}}" bindchange="onScopeChange">
+          <view class="report-scope__picker">{{selectedScopeLabel || '请选择'}} ▾</view>
+        </picker>
+        <text wx:if="{{selectedScopeDesc}}" class="report-scope__desc">{{selectedScopeDesc}}</text>
+      </view>
+      <view wx:if="{{canWrite && !finished}}" class="btn btn--block {{(!canPublish || publishing) ? 'btn--disabled' : ''}}" bindtap="publish">
+        {{publishing ? '发布中…' : (latest ? '重新发布报告' : '确认并发布报告')}}
+      </view>
+      <view wx:if="{{latest}}" class="btn btn--secondary btn--block" bindtap="createShareLink">生成车主分享入口</view>
+      <view wx:if="{{!finished}}" class="btn btn--ghost btn--block" bindtap="goInspect">返回预检记录</view>
+      <view wx:else class="btn btn--secondary btn--block" bindtap="goOrder">返回工单详情</view>
+    </view>
+  </block>
+</view>
+
+<view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeShare">
+  <view class="action-sheet report-share-sheet" catchtap="noop">
+    <view class="card-title">发送车辆检查报告</view>
+    <view class="muted report-share-sheet__tip">车主只能查看本单已发布报告，不能查看成本、内部提示或其他工单，也不能在报告中确认施工。</view>
+    <button class="btn btn--block report-share-sheet__button" open-type="share">发送给微信车主</button>
+    <view class="btn btn--secondary btn--block" bindtap="copyPath">复制小程序页面路径</view>
+    <view class="btn btn--ghost btn--block" bindtap="closeShare">关闭</view>
+  </view>
+</view>

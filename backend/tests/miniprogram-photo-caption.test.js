@@ -24,6 +24,8 @@ function loadInspectPage() {
     if (callback) callback();
   };
   page.refreshGroupSummaries = () => {};
+  page.syncItemPhotos = () => {};
+  page.schedulePersistDraft = () => {};
   return page;
 }
 
@@ -67,6 +69,24 @@ function flush() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
+test('异常证据示例随预检项目变化', () => {
+  const page = loadInspectPage();
+  const built = page.buildChecklist([], true, false, false);
+  const items = built.checklist.flatMap((group) => group.items);
+  const light = items.find((item) => item.checklistKey === 'light_low_high');
+  const brake = items.find((item) => item.checklistKey === 'brake_thickness');
+
+  items.forEach((item) => {
+    assert.match(item.bodyPartPlaceholder, /^如：\S/, item.checklistKey + ' 缺少部位示例');
+    assert.match(item.notePlaceholder, /\S/, item.checklistKey + ' 缺少现象示例');
+  });
+  assert.equal(light.bodyPartPlaceholder, '如：左前大灯');
+  assert.equal(light.notePlaceholder, '如：左前近光灯不亮，远光正常');
+  assert.equal(brake.bodyPartPlaceholder, '如：左前刹车片');
+  assert.equal(brake.notePlaceholder, '建议带数值或档位，如：左前刹车片剩余约 3mm，磨损不均');
+  delete global.Page;
+});
+
 test('检查项后续输入只更新自动说明，不覆盖单独编辑或 AI 采用的说明', () => {
   const page = loadInspectPage();
   setup(page, { caption: '人工核对：插头松动', captionSource: 'manual' });
@@ -92,35 +112,118 @@ test('检查项后续输入只更新自动说明，不覆盖单独编辑或 AI �
   delete global.Page;
 });
 
-test('AI 结果先进入可编辑草稿，点击保存说明才写回照片', async () => {
+test('AI 结果直接回填空白部位和现象，并保存为该照片说明', async () => {
   const api = require('../../services/api');
   const original = api.suggestPhotoCaption;
   let requestPayload;
   api.suggestPhotoCaption = async (orderId, payload) => {
     requestPayload = { orderId, payload };
-    return { caption: '左前大灯外观可见，插头区域需人工核对', unclear: false };
+    return {
+      bodyPart: '左前大灯',
+      note: '灯罩可见裂纹',
+      caption: '左前大灯灯罩可见裂纹',
+      unclear: false,
+      cached: true
+    };
   };
   const page = loadInspectPage();
   try {
-    setup(page);
-    page.openCaptionEditor({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.captionEditor.visible, true);
-    const before = page.data.photos[0].caption;
-    page.generateCaption();
+    setup(page, { caption: '', captionSource: '' });
+    page.data.checklist[0].items[0].bodyPart = '';
+    page.data.checklist[0].items[0].note = '';
+    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    assert.equal(page.data.checklist[0].items[0].aiState, 'loading');
     await flush();
     assert.equal(requestPayload.orderId, 'o1');
     assert.equal(requestPayload.payload.photoId, '');
     assert.equal(requestPayload.payload.context.itemName, '远近光灯');
-    assert.equal(page.data.captionEditor.caption, '左前大灯外观可见，插头区域需人工核对');
-    assert.equal(page.data.photos[0].caption, before, '生成阶段不得直接改写照片');
-
-    page.onCaptionEditorInput({ detail: { value: '左前大灯插头可见，店员已重新插紧' } });
-    page.applySuggestedCaption();
-    assert.equal(page.data.photos[0].caption, '左前大灯插头可见，店员已重新插紧');
+    const item = page.data.checklist[0].items[0];
+    assert.equal(item.bodyPart, '左前大灯');
+    assert.equal(item.note, '灯罩可见裂纹');
+    assert.equal(item.aiState, 'success');
+    assert.equal(item.aiCached, true);
+    assert.match(item.aiMessage, /填入/);
+    assert.equal(page.data.photos[0].caption, '左前大灯灯罩可见裂纹');
     assert.equal(page.data.photos[0].captionSource, 'manual');
-    assert.equal(page.data.captionEditor.visible, false);
   } finally {
     api.suggestPhotoCaption = original;
+    delete global.Page;
+  }
+});
+
+test('已有手填部位、现象和说明不被覆盖，可统一采用建议', async () => {
+  const api = require('../../services/api');
+  const original = api.suggestPhotoCaption;
+  api.suggestPhotoCaption = async () => ({
+    bodyPart: '左前大灯下方',
+    note: '插头松动，可见氧化',
+    caption: '左前大灯插头区域可见氧化',
+    unclear: false,
+    cached: false
+  });
+  const page = loadInspectPage();
+  try {
+    setup(page, { caption: '人工核对：插头松动', captionSource: 'manual' });
+    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    await flush();
+    const item = page.data.checklist[0].items[0];
+    assert.equal(item.bodyPart, '左前大灯');
+    assert.equal(item.note, '左前大灯不亮');
+    assert.equal(item.aiState, 'review');
+    assert.ok(item.aiProposal.bodyPart);
+    assert.ok(item.aiProposal.note);
+    assert.ok(item.aiProposal.caption);
+    assert.equal(page.data.photos[0].caption, '人工核对：插头松动');
+
+    page.applyAiProposal({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    assert.equal(item.bodyPart, '左前大灯下方');
+    assert.equal(item.note, '插头松动，可见氧化');
+    assert.equal(page.data.photos[0].caption, '左前大灯插头区域可见氧化');
+    assert.equal(item.aiProposal, null);
+  } finally {
+    api.suggestPhotoCaption = original;
+    delete global.Page;
+  }
+});
+
+test('识别失败保留已有填写，不清空照片说明', async () => {
+  const api = require('../../services/api');
+  const original = api.suggestPhotoCaption;
+  api.suggestPhotoCaption = async () => ({ caption: '', unclear: true, message: '照片模糊，请补拍或手工描述' });
+  const page = loadInspectPage();
+  try {
+    setup(page, { caption: '原有说明', captionSource: 'manual' });
+    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    await flush();
+    const item = page.data.checklist[0].items[0];
+    assert.equal(item.aiState, 'error');
+    assert.match(item.aiMessage, /补拍或手工/);
+    assert.equal(item.bodyPart, '左前大灯');
+    assert.equal(item.note, '左前大灯不亮');
+    assert.equal(page.data.photos[0].caption, '原有说明');
+  } finally {
+    api.suggestPhotoCaption = original;
+    delete global.Page;
+  }
+});
+
+test('没有可用照片时不发起识别，上传成功后也不会自动调用', async () => {
+  const api = require('../../services/api');
+  const original = api.suggestPhotoCaption;
+  const originalWx = global.wx;
+  global.wx = { showToast: () => {} };
+  let calls = 0;
+  api.suggestPhotoCaption = async () => { calls += 1; return { caption: '不应调用' }; };
+  const page = loadInspectPage();
+  try {
+    setup(page);
+    page.data.photos = [];
+    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    assert.equal(calls, 0);
+    assert.equal(page.data.checklist[0].items[0].aiState, undefined);
+  } finally {
+    api.suggestPhotoCaption = original;
+    if (originalWx === undefined) delete global.wx; else global.wx = originalWx;
     delete global.Page;
   }
 });
@@ -144,28 +247,82 @@ test('预检页 WXML 标签配平，说明面板包含人工编辑和失败提�
   assert.deepEqual(stack, [], '存在未闭合标签');
   assert.match(source, /captionEditor\.visible/);
   assert.match(source, /bindinput="onCaptionEditorInput"/);
-  assert.match(source, /bindtap="generateCaption"/);
-  assert.match(source, /captionEditor\.aiMessage/);
+  assert.match(source, /bindtap="recognizeItem"/);
+  assert.match(source, /bindtap="applyAiProposal"/);
+  assert.match(source, /item\.aiProposal/);
+  assert.match(source, /photo-caption-row/);
 });
 
-test('无法识别时保留原说明和手工输入入口，不清空已有内容', async () => {
-  const api = require('../../services/api');
-  const original = api.suggestPhotoCaption;
-  api.suggestPhotoCaption = async () => ({ caption: '', unclear: true, message: '照片模糊，请补拍或手工描述' });
+test('人工说明弹层保留原草稿，取消不写入，保存后列表说明同步', () => {
   const page = loadInspectPage();
   try {
     setup(page, { caption: '原有说明' });
     page.openCaptionEditor({ currentTarget: { dataset: { index: 0 } } });
-    page.generateCaption();
-    await flush();
-    assert.equal(page.data.captionEditor.aiLoading, false);
-    assert.equal(page.data.captionEditor.aiError, true);
-    assert.match(page.data.captionEditor.aiMessage, /补拍或手工/);
-    assert.equal(page.data.captionEditor.caption, '原有说明');
-    assert.equal(page.data.captionEditor.canEdit, true);
+    page.onCaptionEditorInput({ detail: { value: '弹层中的新说明' } });
+    page.closeCaptionEditor();
     assert.equal(page.data.photos[0].caption, '原有说明');
+
+    page.openCaptionEditor({ currentTarget: { dataset: { index: 0 } } });
+    assert.equal(page.data.captionEditor.caption, '原有说明');
+    page.onCaptionEditorInput({ detail: { value: '确认后的说明' } });
+    page.applySuggestedCaption();
+    assert.equal(page.data.photos[0].caption, '确认后的说明');
+    assert.equal(page.data.photos[0].hasCaption, true);
+    assert.equal(page.data.captionEditor.visible, false);
   } finally {
-    api.suggestPhotoCaption = original;
+    delete global.Page;
+  }
+});
+
+test('中途离开后本地草稿可恢复已勾选与填写内容', () => {
+  const store = {};
+  const originalWx = global.wx;
+  global.wx = {
+    getStorageSync: (key) => store[key],
+    setStorageSync: (key, value) => { store[key] = value; },
+    removeStorageSync: (key) => { delete store[key]; },
+    showToast: () => {}
+  };
+  try {
+    // 第一次进入：空工单，勾选远近光异常并填写部位/现象后离开
+    const page1 = loadInspectPage();
+    page1.setData({
+      orderId: 'o_draft',
+      readOnly: false,
+      recordsLocked: false,
+      order: { updatedAt: '2024-01-01T00:00:00.000Z' }
+    });
+    const built1 = page1.buildChecklist([], true, false, false);
+    page1.setData({ checklist: built1.checklist, extras: built1.extras, photos: [] });
+    page1.setResult({ currentTarget: { dataset: { list: 'checklist', gi: 0, ii: 0, result: 'abnormal' } } });
+    page1.onItemBodyPartInput({ currentTarget: { dataset: { list: 'checklist', gi: 0, ii: 0 } }, detail: { value: '左前大灯' } });
+    page1.onItemNoteInput({ currentTarget: { dataset: { list: 'checklist', gi: 0, ii: 0 } }, detail: { value: '近光不亮' } });
+    page1.flushDraft();
+
+    // 第二次进入（模拟小程序被销毁后重进）：应从本地草稿恢复
+    const page2 = loadInspectPage();
+    page2.setData({ orderId: 'o_draft', readOnly: false, recordsLocked: false, order: { updatedAt: '2024-01-01T00:00:00.000Z', inspectState: 'doing' } });
+    const draft = page2.readDraft();
+    assert.ok(draft, '应读到本地草稿');
+    const built2 = page2.buildChecklist([], true, false, false);
+    page2.applyDraftToBuilt(built2, draft);
+    const light = built2.checklist[0].items[0];
+    assert.equal(light.checklistKey, 'light_low_high');
+    assert.equal(light.result, 'abnormal', '应恢复勾选结果');
+    assert.equal(light.handling, 'suggest', '应恢复默认处理结论');
+    assert.equal(light.bodyPart, '左前大灯', '应恢复具体部位');
+    assert.equal(light.note, '近光不亮', '应恢复现象说明');
+
+    // 服务端数据比草稿新时丢弃本地草稿（避免覆盖其他端修改）
+    assert.equal(page2.shouldUseDraft(draft, { updatedAt: '2099-01-01T00:00:00.000Z', inspectState: 'doing' }), false);
+    // 已完成的工单不再恢复本地草稿
+    assert.equal(page2.shouldUseDraft(draft, { updatedAt: '2024-01-01T00:00:00.000Z', inspectState: 'done', precheckCompletedAt: '2024-01-02' }), false);
+
+    // 完成预检后清除草稿
+    page2.clearDraft();
+    assert.equal(page2.readDraft(), null, '清除后应读不到草稿');
+  } finally {
+    if (originalWx === undefined) delete global.wx; else global.wx = originalWx;
     delete global.Page;
   }
 });

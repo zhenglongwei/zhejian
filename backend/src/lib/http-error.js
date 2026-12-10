@@ -8,8 +8,12 @@ class HttpError extends Error {
   }
 }
 
-function badRequest(message, data) {
-  return new HttpError(400, message, 'BAD_REQUEST', data);
+function badRequest(message, dataOrCode) {
+  // 兼容 badRequest(message, { reasons }) 与 badRequest(message, 'STABLE_CODE') 两种用法。
+  if (typeof dataOrCode === 'string') {
+    return new HttpError(400, message, dataOrCode);
+  }
+  return new HttpError(400, message, 'BAD_REQUEST', dataOrCode);
 }
 
 function notFound(message) {

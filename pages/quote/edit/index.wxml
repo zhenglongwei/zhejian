@@ -21,7 +21,7 @@
     <view class="detection-fee__main">
       <view class="detection-fee__text">
         <view class="card-title">深度诊断 / 拆检费</view>
-        <text class="tiny">普通预检免费；此项必须在诊断或拆检前告知并经车主确认</text>
+        <text class="tiny">随报价列出时由车主一并确认；若必须先拆检才能报价，请先做事前告知</text>
       </view>
       <switch checked="{{detectionEnabled}}" disabled="{{readOnly || !canWrite}}" color="#1F4E3D" bindchange="toggleDetection" />
     </view>
@@ -38,7 +38,13 @@
         <text class="label">元</text>
       </view>
       <input class="input auth-form__terms" value="{{authForm.feeTerms}}" data-field="feeTerms" bindinput="onAuthInput" placeholder="如：维修后抵扣，不修收取" />
-      <view class="btn btn--sm btn--block" bindtap="createAuthorization">记录车主已确认</view>
+      <textarea class="input auth-form__textarea" value="{{authForm.scopeReason}}" data-field="scopeReason" bindinput="onAuthInput" maxlength="500" placeholder="拆哪里 / 为什么必须先诊断或拆检（必填）" />
+      <textarea class="input auth-form__textarea" value="{{authForm.risks}}" data-field="risks" bindinput="onAuthInput" maxlength="500" placeholder="可预见的拆装风险，如卡扣老化、密封件需更换（选填）" />
+      <view class="fee-terms__options">
+        <view class="fee-term {{authForm.confirmChannel === 'pending' ? 'fee-term--on' : ''}}" data-field="confirmChannel" data-value="pending" bindtap="onAuthInput">发送给车主本人确认</view>
+        <view class="fee-term {{authForm.confirmChannel === 'staff_recorded' ? 'fee-term--on' : ''}}" data-field="confirmChannel" data-value="staff_recorded" bindtap="onAuthInput">店员已核对线下确认</view>
+      </view>
+      <view class="btn btn--sm btn--block" bindtap="createAuthorization">{{authForm.confirmChannel === 'staff_recorded' ? '如实记录店员代录' : '创建告知并生成车主确认链接'}}</view>
     </view>
 
     <view wx:if="{{authorizations.length && !detectionEnabled && canAuthorize}}" class="auth-existing" bindtap="toggleAuthorizationForm">已有 {{authorizations.length}} 次诊断/拆检授权，可新增事前确认</view>
@@ -51,7 +57,7 @@
           type="digit"
           value="{{detectionPriceText}}"
           bindinput="onDetectionPriceInput"
-          disabled="{{true}}"
+          disabled="{{readOnly || !!selectedAuthorizationId}}"
           placeholder="0.00"
         />
         <text class="label">元</text>
@@ -62,7 +68,7 @@
           <view
             wx:for="{{detectionTermsOptions}}"
             wx:key="name"
-            class="fee-term {{item.checked ? 'fee-term--on' : ''}}"
+            class="fee-term {{item.checked ? 'fee-term--on' : ''}} {{selectedAuthorizationId ? 'is-locked' : ''}}"
             data-terms="{{item.name}}"
             bindtap="toggleDetectionTerm"
           >{{item.name}}</view>
@@ -72,12 +78,15 @@
           class="input fee-terms__custom"
           value="{{detectionCustomTerms}}"
           bindinput="onDetectionCustomInput"
-          disabled="{{true}}"
+          disabled="{{readOnly || !!selectedAuthorizationId}}"
           maxlength="74"
           placeholder="写清收取、抵扣或减免条件"
         />
       </view>
-      <view wx:if="{{!readOnly}}" class="auth-reauthorize" bindtap="reauthorizeDiagnosis">金额或约定有变化？重新告知并记录车主确认</view>
+      <view wx:if="{{selectedAuthorizationId}}" class="tiny">金额与条款来自已确认的事前告知，不能在报价中改动；如有变化请重新告知。</view>
+      <view wx:if="{{lockedAuthorizationTerms}}" class="auth-custom-terms">{{lockedAuthorizationTerms}}</view>
+      <view wx:else class="tiny">该费用将随本报价由车主逐项确认；无需再单独点一次“已确认”。</view>
+      <view wx:if="{{!readOnly}}" class="auth-reauthorize" bindtap="reauthorizeDiagnosis">必须先诊断 / 拆检？新建事前告知</view>
     </block>
   </view>
 
@@ -213,4 +222,32 @@
     <view class="btn btn--block quote-submit {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '发送中…' : (isSupplement ? '发送增项给车主确认' : '发给车主确认')}}</view>
   </view>
   <view wx:else class="quote-readonly">{{canWrite === false && !quoteLocked ? '当前角色仅可查看报价与施工依据；保存、发出报价及诊断授权由老板或服务顾问操作。' : '报价已发出或已确认，仅可查看。需要调整时，请返回维修单重新报价。'}}</view>
+
+  <view wx:if="{{diagnosisLink}}" class="sheet-mask" bindtap="closeDiagnosisLink">
+    <view class="action-sheet" catchtap="noop">
+      <view class="card-title">发送诊断 / 拆检事前告知</view>
+      <view class="tiny">车主将看到范围、金额、收费约定和风险，并需本人明确确认。确认前不能作为有效授权。</view>
+      <button class="btn btn--block" open-type="share">发送给微信车主</button>
+      <view class="btn btn--secondary btn--block" bindtap="copyDiagnosisPath">复制小程序页面路径</view>
+      <view class="btn btn--ghost btn--block" bindtap="closeDiagnosisLink">关闭</view>
+    </view>
+  </view>
+
+  <view wx:if="{{quoteOwnerLink}}" class="sheet-mask" bindtap="closeQuoteOwnerLink">
+    <view class="action-sheet owner-link-sheet" catchtap="noop">
+      <view class="card-title">{{quoteOwnerLinkTitle}}</view>
+      <view class="muted owner-link-tip">{{quoteOwnerLinkTip}}</view>
+      <view wx:if="{{availableReports.length}}" class="owner-link-report">
+        <text class="owner-link-report__label">将附带</text>
+        <picker mode="selector" range="{{availableReports}}" range-key="scopeLabel" value="{{selectedReportIndex}}" bindchange="onReportChange">
+          <view class="owner-link-report__picker">{{selectedReportLabel || '检查报告'}} ▾</view>
+        </picker>
+        <text wx:if="{{selectedReportPublishedAtText}}" class="owner-link-report__meta">发布于 {{selectedReportPublishedAtText}}</text>
+      </view>
+      <button class="btn btn--block owner-link-share" open-type="share">发送给微信车主</button>
+      <view class="btn btn--secondary btn--block" bindtap="copyQuoteOwnerPath">复制车主页面路径</view>
+      <view wx:if="{{canWrite}}" class="owner-face-entry" bindtap="goFaceConfirmAfterIssue">车主就在店里？由门店当面确认（代车主操作）</view>
+      <view class="btn btn--ghost btn--block" bindtap="closeQuoteOwnerLink">返回工单详情</view>
+    </view>
+  </view>
 </view>

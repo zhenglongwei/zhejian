@@ -195,7 +195,7 @@ Page({
     wx.showModal({
       title: hasBound ? '重新生成绑定码？' : '生成一次性绑定码？',
       content: hasBound ? '新码会使旧的未使用邀请码失效；不会解除当前微信绑定。' : '绑定码 24 小时内有效，仅可使用一次。',
-      confirmText: '生成绑定码',
+      confirmText: '生成',
       success: async (res) => {
         if (!res.confirm) return;
         try {

@@ -9,3 +9,71 @@ page {
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
 }
+
+/* 工单与预检共用的车主报告入口 */
+.precheck-report-entry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 13px;
+  padding: 12px 13px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--color-primary-soft), #FBF8F1);
+}
+
+.precheck-report-entry__main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.precheck-report-entry__title {
+  color: var(--color-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.precheck-report-entry__desc {
+  margin-top: 3px;
+  color: var(--color-text-tertiary);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.precheck-report-entry__action {
+  flex: 0 0 auto;
+  color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* 报价发送面板：将附带的检查报告（三个报价发送入口共用） */
+.owner-link-report {
+  margin-bottom: 22rpx;
+  padding: 18rpx 20rpx;
+  background: #f7f8fa;
+  border-radius: 12rpx;
+}
+
+.owner-link-report__label {
+  display: block;
+  margin-bottom: 8rpx;
+  color: #8a8f99;
+  font-size: 24rpx;
+}
+
+.owner-link-report__picker {
+  color: #1f2329;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.owner-link-report__meta {
+  display: block;
+  margin-top: 8rpx;
+  color: #8a8f99;
+  font-size: 24rpx;
+}

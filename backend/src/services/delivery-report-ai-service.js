@@ -69,7 +69,7 @@ function unprocessedFacts(order) {
   const facts = [];
   (order.inspectionItems || []).forEach((item) => {
     if (item.result === 'abnormal' && item.handling === 'observe') {
-      facts.push({ name: item.name, status: '遗留观察', reason: clean(item.note, 500) });
+      facts.push({ name: item.name, status: '暂时不用管', reason: clean(item.note, 500) });
     }
   });
   (order.quotes || [])
@@ -172,8 +172,8 @@ function buildFacts(order, section, draft) {
   }
   if (section === 'unprocessed') {
     return common.concat([
-      `暂缓、拒绝与遗留观察：${JSON.stringify(unprocessedFacts(order))}`,
-      '必须逐项保留名称、车主决定或观察状态及已记录原因；没有记录时写“无已确认的暂缓或拒绝项目，无单独登记的遗留观察项”。不得新增维修建议或安全结论；需要补充建议时写“建议由门店结合后续检查与车主确认”。'
+      `暂缓、拒绝与暂时不用管的观察项：${JSON.stringify(unprocessedFacts(order))}`,
+      '必须逐项保留名称、车主决定或观察状态及已记录原因；没有记录时写“无已确认的暂缓或拒绝项目，无单独登记的暂时不用管项”。不得新增维修建议或安全结论；需要补充建议时写“建议由门店结合后续检查与车主确认”。'
     ]).join('\n');
   }
   if (section === 'warranty') {
@@ -230,7 +230,7 @@ function buildLocalDraft(order, section) {
     const facts = unprocessedFacts(order);
     return facts.length
       ? facts.map((item) => `· ${item.name}（${item.status}）${item.reason ? `：${item.reason}` : ''}`).join('\n')
-      : '无已确认的暂缓或拒绝项目，无单独登记的遗留观察项。';
+      : '无已确认的暂缓或拒绝项目，无单独登记的暂时不用管项。';
   }
   if (section === 'warranty') {
     const terms = repairLines(order).filter((line) => clean(line.warranty, 120));

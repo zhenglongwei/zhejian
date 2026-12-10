@@ -14,21 +14,22 @@ function ownerSecret() {
   return secret;
 }
 
-function createOwnerToken(order, scope, quoteId = '') {
-  const allowedScope = ['report', 'progress', 'settlement', 'completion', 'intake'].includes(scope) ? scope : 'quote';
+function createOwnerToken(order, scope, quoteId = '', authorizationId = '') {
+  const allowedScope = ['report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis'].includes(scope) ? scope : 'quote';
   const expiresIn = allowedScope === 'quote' ? QUOTE_TTL_SECONDS : REPORT_TTL_SECONDS;
   const token = jwt.sign(
     {
       storeId: order.storeId,
       orderId: order.id,
       quoteId: allowedScope === 'quote' ? String(quoteId || '') : '',
+      authorizationId: allowedScope === 'diagnosis' ? String(authorizationId || '') : '',
       tokenType: 'owner_order',
       scope: allowedScope
     },
     ownerSecret(),
     { issuer: ISSUER, audience: AUDIENCE, expiresIn, algorithm: 'HS256' }
   );
-  const page = { report: 'report', progress: 'progress', quote: 'quote', settlement: 'settlement', completion: 'completion', intake: 'intake' }[allowedScope];
+  const page = { report: 'report', progress: 'progress', quote: 'quote', settlement: 'settlement', completion: 'completion', intake: 'intake', precheck: 'precheck', diagnosis: 'diagnosis' }[allowedScope];
   return {
     token,
     scope: allowedScope,
@@ -45,7 +46,7 @@ function verifyOwnerToken(token) {
       algorithms: ['HS256']
     });
     if (payload.tokenType !== 'owner_order'
-      || !['quote', 'report', 'progress', 'settlement', 'completion', 'intake'].includes(payload.scope)
+      || !['quote', 'report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis'].includes(payload.scope)
       || !payload.orderId || !payload.storeId) {
       throw new Error('invalid owner token');
     }

@@ -134,7 +134,6 @@
               <block wx:for="{{photos}}" wx:for-item="photo" wx:key="id">
                 <view wx:if="{{photo.evidenceKind === 'dashboard' || photo.evidenceKind === 'belongings'}}" class="photo-item inspect-photo intake-evidence-photo">
                   <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-index="{{index}}" bindtap="previewPhoto" />
-                  <view class="inspect-photo__caption-action" data-index="{{index}}" catchtap="openCaptionEditor">{{photo.locked || readOnly ? '说明' : 'AI 说明'}}</view>
                   <view wx:if="{{photo.uploading || photo.uploadError}}" class="inspect-photo__status {{photo.uploadError ? 'inspect-photo__status--error' : ''}}" data-index="{{index}}" bindtap="retryPhotoUpload">{{photo.uploadError ? '失败，点重试' : '上传中…'}}</view>
                   <view wx:if="{{!photo.locked}}" class="inspect-photo__del" data-index="{{index}}" catchtap="removePhoto">×</view>
                   <view class="intake-evidence-photo__label">{{photo.evidenceKind === 'dashboard' ? '里程 / 油量' : '随车物品'}}</view>
@@ -161,10 +160,16 @@
         <view wx:if="{{!item.locked}}" class="inspect-photo__del" data-index="{{item.photosIndex}}" catchtap="removePhoto">×</view>
       </view>
     </view>
-    <view wx:for="{{unboundPhotos}}" wx:key="id" class="inspect-caption">
-      <text class="inspect-caption__no">{{index + 1}}</text>
-      <input class="input inspect-caption__input" value="{{item.caption}}" data-index="{{item.photosIndex}}" bindinput="onCaptionInput" placeholder="照片说明（选填）" disabled="{{item.locked}}" />
-      <view wx:if="{{!item.locked && !readOnly}}" class="inspect-caption__ai" data-index="{{item.photosIndex}}" catchtap="openCaptionEditor">AI 写说明</view>
+    <view wx:for="{{unboundPhotos}}" wx:key="id" class="unbound-caption-block">
+      <view class="inspect-caption">
+        <text class="inspect-caption__no">{{index + 1}}</text>
+        <input class="input inspect-caption__input" value="{{item.caption}}" data-index="{{item.photosIndex}}" bindinput="onCaptionInput" placeholder="照片说明（选填）" disabled="{{item.locked}}" />
+        <view wx:if="{{!item.locked && !readOnly}}" class="inspect-caption__ai {{item.aiLoading ? 'is-loading' : ''}}" data-index="{{item.photosIndex}}" catchtap="recognizeUnboundPhoto">{{item.aiLoading ? '识别中…' : 'AI 写说明'}}</view>
+      </view>
+      <view wx:if="{{item.aiMessage}}" class="photo-ai-note {{item.aiProposal ? 'is-review' : ''}}">
+        <text class="photo-ai-note__text">{{item.aiMessage}}</text>
+        <text wx:if="{{item.aiProposal}}" class="photo-ai-note__action" data-index="{{item.photosIndex}}" catchtap="applyUnboundAiProposal">采用建议</text>
+      </view>
     </view>
   </view>
 
@@ -203,6 +208,14 @@
         <view class="check-progress__dot"></view>
         <text>{{completionHint}}</text>
       </view>
+    </view>
+
+    <view class="precheck-report-entry" bindtap="goPrecheckReport">
+      <view class="precheck-report-entry__main">
+        <text class="precheck-report-entry__title">车主检查报告</text>
+        <text class="precheck-report-entry__desc">核对车主理由，预览、发布并单独发送</text>
+      </view>
+      <text class="precheck-report-entry__action">预览 / 发布</text>
     </view>
 
     <scroll-view scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}" class="check-filters">
@@ -260,7 +273,7 @@
             <text class="lift-bulk__action">填写</text>
           </view>
           <block wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-            <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode}}" />
+            <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly}}" />
           </block>
         </view>
       </view>
@@ -280,7 +293,7 @@
         </view>
         <view class="check-group__body">
           <block wx:for="{{extras}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-            <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode}}" />
+            <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly}}" />
           </block>
         </view>
       </view>
@@ -344,10 +357,8 @@
     />
 
     <view wx:if="{{captionEditor.canEdit}}" class="caption-sheet__tools">
-      <view class="caption-sheet__ai {{captionEditor.aiLoading ? 'is-loading' : ''}}" bindtap="generateCaption">
-        {{captionEditor.aiLoading ? '正在识别…' : 'AI 写说明'}}
-      </view>
-      <view wx:if="{{captionEditor.caption && !captionEditor.aiLoading}}" class="caption-sheet__clear" bindtap="clearCaptionEditor">清空</view>
+      <text class="caption-sheet__hint">说明会随照片保存；也可直接修改上方文字</text>
+      <view wx:if="{{captionEditor.caption}}" class="caption-sheet__clear" bindtap="clearCaptionEditor">清空</view>
     </view>
     <view wx:if="{{captionEditor.aiMessage}}" class="caption-sheet__message {{captionEditor.aiError ? 'is-error' : ''}}">{{captionEditor.aiMessage}}</view>
 
@@ -402,7 +413,34 @@
 
     <view wx:if="{{item.result === 'abnormal' && item.locked}}" class="check-evidence check-evidence--locked">
       <text class="check-evidence__locked-title">{{item.handlingLabel || '未选处理结论'}}</text>
-      <text class="check-evidence__locked-text"><block wx:if="{{item.bodyPart}}">{{item.bodyPart}}</block><block wx:if="{{item.bodyPart && item.note}}"> · </block><block wx:if="{{item.note}}">{{item.note}}</block></text>
+      <text wx:if="{{item.handlingDescription}}" class="check-evidence__locked-text">{{item.handlingDescription}}</text>
+      <text class="check-evidence__locked-text"><block wx:if="{{item.bodyPart}}">部位：{{item.bodyPart}}</block><block wx:if="{{item.bodyPart && item.note}}"> · </block><block wx:if="{{item.note}}">现象：{{item.note}}</block></text>
+      <view class="owner-advice owner-advice--readonly">
+        <view class="owner-advice__head">
+          <text class="owner-advice__label">给车主的理由与建议</text>
+          <text class="owner-advice__state {{item.ownerAdviceStatus === 'confirmed' && !item.ownerAdviceNeedsReview ? 'is-ready' : 'is-warn'}}">{{item.adviceStatusText}}</text>
+        </view>
+        <text wx:if="{{readOnly}}" class="owner-advice__text {{item.ownerAdvice ? '' : 'is-placeholder'}}">{{item.ownerAdvice || '尚未填写车主理由。原检查事实已锁定，当前为只读查看。'}}</text>
+        <block wx:else>
+          <view class="owner-advice__review">原检查事实已锁定，仅可补充或核对车主理由。</view>
+          <textarea
+            class="input input--area owner-advice__input"
+            value="{{item.ownerAdvice}}"
+            data-item-key="{{item.key}}"
+            bindinput="onOwnerAdviceInput"
+            bindblur="onOwnerAdviceBlur"
+            maxlength="300"
+            placeholder="说明本次发现、可能影响和下一步建议，避免无依据的故障承诺"
+            disabled="{{item.adviceSaving}}"
+          />
+          <view class="owner-advice__meta"><text>{{item.ownerAdvice.length}}/300</text><text wx:if="{{item.adviceSaving}}">保存中…</text></view>
+          <view class="owner-advice__actions">
+            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="generateOwnerAdvice">生成草稿</view>
+            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="saveOwnerAdviceDraft">保存草稿</view>
+            <view class="owner-advice__btn owner-advice__btn--primary" data-item-key="{{item.key}}" bindtap="confirmOwnerAdvice">确认理由</view>
+          </view>
+        </block>
+      </view>
     </view>
 
     <block wx:if="{{item.result === 'abnormal' && !item.locked}}">
@@ -434,26 +472,10 @@
               <view class="handling-opt__radio"></view>
               <view class="handling-opt__main">
                 <text class="handling-opt__label">{{h.label}}</text>
-                <text class="handling-opt__desc">{{h.desc}}</text>
+                <text class="handling-opt__desc">{{h.key === 'now' ? '建议本次处理' : (h.key === 'suggest' ? '结合后续安排' : '留意变化')}}</text>
               </view>
             </view>
           </view>
-        </view>
-
-        <view class="check-field">
-          <view class="check-field__head">
-            <text class="check-field__label">具体部位</text>
-            <text class="check-field__state {{item.bodyReady ? 'is-ready' : ''}}">{{item.bodyReady ? '✓ 已填写' : '* 必填'}}</text>
-          </view>
-          <input class="input check-evidence__input {{item.bodyPart ? 'has-value' : ''}}" value="{{item.bodyPart}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemBodyPartInput" placeholder="如：右前刹车片 / 左前大灯" maxlength="120" />
-        </view>
-
-        <view class="check-field">
-          <view class="check-field__head">
-            <text class="check-field__label">现象说明</text>
-            <text class="check-field__state {{item.noteReady ? 'is-ready' : ''}}">{{item.noteReady ? '✓ 已填写' : '* 必填'}}</text>
-          </view>
-          <textarea class="input input--area check-evidence__textarea {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.quantified ? '建议带数值或档位，如：前片剩 3mm' : '写清位置与现象，如：右后减震器渗油'}}" />
         </view>
 
         <view class="check-field">
@@ -465,7 +487,6 @@
             <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo">
               <image wx:if="{{bp.previewUrl || bp.url}}" src="{{bp.previewUrl || bp.url}}" mode="aspectFill" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="previewPhoto" binderror="onPhotoImageError" />
               <view wx:else class="photo-placeholder">待上传</view>
-              <view class="inspect-photo__caption-action" data-index="{{bp.photosIndex}}" catchtap="openCaptionEditor">{{bp.locked || readOnly ? '说明' : 'AI 说明'}}</view>
               <view wx:if="{{bp.uploading || bp.uploadError}}" class="inspect-photo__status {{bp.uploadError ? 'inspect-photo__status--error' : ''}}" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="retryPhotoUpload">{{bp.uploadError ? '失败，点重试' : '上传中…'}}</view>
               <view wx:if="{{!bp.locked}}" class="inspect-photo__del" data-index="{{bp.photosIndex}}" catchtap="removePhoto">×</view>
             </view>
@@ -474,6 +495,73 @@
               <text class="evidence-add__label">拍证据</text>
             </view>
           </view>
+          <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-caption-row">
+            <view class="photo-caption-row__main" data-index="{{bp.photosIndex}}" bindtap="openCaptionEditor">
+              <text class="photo-caption-row__label">照片{{index + 1}}</text>
+              <text class="photo-caption-row__text {{bp.caption ? '' : 'is-placeholder'}}">{{bp.caption || '添加照片说明'}}</text>
+            </view>
+            <text wx:if="{{!bp.locked && !readOnly}}" class="photo-caption-row__ai" data-item-key="{{item.key}}" data-photo-index="{{bp.photosIndex}}" catchtap="recognizeItem">识别本张</text>
+          </view>
+        </view>
+
+        <view wx:if="{{!readOnly}}" class="item-ai {{item.aiState === 'loading' ? 'is-loading' : ''}}">
+          <view class="item-ai__head">
+            <view class="item-ai__button" data-item-key="{{item.key}}" data-force="{{item.aiApplied || item.aiState === 'error'}}" bindtap="recognizeItem" hover-class="item-ai__button--hover">
+              <text class="item-ai__spark">AI</text>
+              <text>{{item.aiState === 'loading' ? '正在识别部位与现象…' : (item.aiApplied ? '重新识别' : 'AI 识别并填写部位 / 现象')}}</text>
+            </view>
+          </view>
+          <view wx:if="{{item.aiMessage}}" class="item-ai__message {{item.aiState === 'error' ? 'is-error' : ''}} {{item.aiState === 'review' ? 'is-review' : ''}}">
+            <text class="item-ai__message-text">{{item.aiMessage}}</text>
+            <view wx:if="{{item.aiProposal}}" class="item-ai__actions">
+              <text class="item-ai__action item-ai__action--primary" data-item-key="{{item.key}}" bindtap="applyAiProposal">采用建议</text>
+              <text class="item-ai__action" data-item-key="{{item.key}}" bindtap="ignoreAiProposal">保留原文</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="check-field">
+          <view class="check-field__head">
+            <text class="check-field__label">具体部位</text>
+            <text class="check-field__state {{item.bodyReady ? 'is-ready' : ''}}">{{item.bodyReady ? '✓ 已填写' : '* 必填'}}</text>
+          </view>
+          <input class="input check-evidence__input {{item.bodyPart ? 'has-value' : ''}}" value="{{item.bodyPart}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemBodyPartInput" placeholder="{{item.bodyPartPlaceholder}}" maxlength="120" />
+        </view>
+
+        <view class="check-field">
+          <view class="check-field__head">
+            <text class="check-field__label">现象说明</text>
+            <text class="check-field__state {{item.noteReady ? 'is-ready' : ''}}">{{item.noteReady ? '✓ 已填写' : '* 必填'}}</text>
+          </view>
+          <textarea class="input input--area check-evidence__textarea {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.notePlaceholder}}" />
+        </view>
+
+        <view class="check-field owner-advice {{item.ownerAdviceNeedsReview ? 'needs-review' : ''}}">
+          <view class="check-field__head">
+            <text class="check-field__label">给车主的理由与建议</text>
+            <text class="check-field__state {{item.adviceReady ? 'is-ready' : (item.ownerAdviceNeedsReview ? 'is-review' : '')}}">{{item.adviceStatusText}}</text>
+          </view>
+          <view wx:if="{{item.ownerAdviceNeedsReview}}" class="owner-advice__review">检查部位、现象或处理结论已变化，请重新核对后再确认；原理由未被自动覆盖。</view>
+          <textarea
+            class="input input--area owner-advice__input"
+            value="{{item.ownerAdvice}}"
+            data-item-key="{{item.key}}"
+            bindinput="onOwnerAdviceInput"
+            bindblur="onOwnerAdviceBlur"
+            maxlength="300"
+            placeholder="用车主能理解的话说明：为什么归入这一类、不处理或暂缓的影响、下一步建议"
+            disabled="{{readOnly || item.adviceSaving}}"
+          />
+          <view class="owner-advice__meta">
+            <text class="owner-advice__count">{{item.ownerAdvice.length}}/300</text>
+            <text wx:if="{{item.adviceSaving}}" class="owner-advice__saving">保存中…</text>
+          </view>
+          <view class="owner-advice__actions">
+            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="generateOwnerAdvice">{{item.adviceDrafting ? '生成中…' : (item.ownerAdvice ? '重新生成草稿' : '生成草稿')}}</view>
+            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="saveOwnerAdviceDraft">保存草稿</view>
+            <view class="owner-advice__btn owner-advice__btn--primary" data-item-key="{{item.key}}" bindtap="confirmOwnerAdvice">确认理由</view>
+          </view>
+          <view class="owner-advice__hint">草稿可随时保存；正式发布报告前，每项异常理由都需核对确认。</view>
         </view>
       </view>
     </block>
@@ -499,9 +587,14 @@
         <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo">
           <image wx:if="{{bp.previewUrl || bp.url}}" src="{{bp.previewUrl || bp.url}}" mode="aspectFill" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="previewPhoto" binderror="onPhotoImageError" />
           <view wx:else class="photo-placeholder">待上传</view>
-          <view class="inspect-photo__caption-action" data-index="{{bp.photosIndex}}" catchtap="openCaptionEditor">{{bp.locked || readOnly ? '说明' : 'AI 说明'}}</view>
           <view wx:if="{{bp.uploading || bp.uploadError}}" class="inspect-photo__status {{bp.uploadError ? 'inspect-photo__status--error' : ''}}" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="retryPhotoUpload">{{bp.uploadError ? '失败，点重试' : '上传中…'}}</view>
           <view wx:if="{{!bp.locked}}" class="inspect-photo__del" data-index="{{bp.photosIndex}}" catchtap="removePhoto">×</view>
+        </view>
+      </view>
+      <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-caption-row">
+        <view class="photo-caption-row__main" data-index="{{bp.photosIndex}}" bindtap="openCaptionEditor">
+          <text class="photo-caption-row__label">照片{{index + 1}}</text>
+          <text class="photo-caption-row__text {{bp.caption ? '' : 'is-placeholder'}}">{{bp.caption || '添加照片说明'}}</text>
         </view>
       </view>
       <view class="appearance-evidence__actions">

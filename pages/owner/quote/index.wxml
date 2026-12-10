@@ -28,6 +28,34 @@
       <text class="owner-banner__text">以下为您当时的逐项选择，未同意项目不会进入施工和结算。</text>
     </view>
 
+    <view wx:if="{{precheckReport}}" class="owner-card quote-report-card">
+      <view class="quote-report-head" bindtap="togglePrecheckReport">
+        <view>
+          <text class="owner-card__title">车辆检查报告</text>
+          <view class="quote-report-stats">
+            <text class="pcr-tone-danger">现在必须做 {{precheckReport.summary.now}}</text>
+            <text class="pcr-tone-warning">可以再等等 {{precheckReport.summary.suggest}}</text>
+            <text class="pcr-tone-neutral">暂时不用管 {{precheckReport.summary.observe}}</text>
+          </view>
+        </view>
+        <text class="quote-report-head__toggle">{{reportExpanded ? '收起' : '展开完整报告'}}</text>
+      </view>
+      <view wx:if="{{!reportExpanded}}" class="quote-report-preview">
+        <view wx:for="{{precheckReport.issues}}" wx:for-item="issue" wx:key="id" class="quote-report-preview__item">
+          <text class="quote-report-preview__name">{{issue.name}}</text>
+          <text class="quote-report-preview__level pcr-tone-{{issue.groupTone}}">{{issue.handlingLabel || issue.groupTitle}}</text>
+        </view>
+        <view wx:if="{{!precheckReport.issues.length}}" class="tiny">本次已检查项目未记录异常；展开可查看正常范围、未检查和不适用项目。</view>
+        <view class="tiny">本报价依据：{{precheckReport.scopeLabel || '检查报告'}} · 正常记录 {{precheckReport.summary.normal}} 项 · 未检查 / 不适用 {{precheckReport.summary.unchecked}} 项</view>
+        <view class="tiny">展开可查看每项理由、建议和照片。</view>
+      </view>
+      <precheck-report wx:if="{{reportExpanded}}" report="{{precheckReport}}" show-vehicle="{{false}}" show-call="{{true}}" compact="{{true}}" />
+    </view>
+    <view wx:else class="owner-card quote-report-empty">
+      <text class="owner-card__title">车辆检查报告</text>
+      <view class="tiny">检查报告即将发布，请联系门店或稍后查看。</view>
+    </view>
+
     <view class="owner-card">
       <view class="owner-card__head">
         <text class="owner-card__title">报价明细</text>
@@ -38,12 +66,16 @@
         <view class="quote-line__top">
           <view class="quote-line__name-wrap">
             <text class="quote-line__name">{{item.name}}</text>
-            <text wx:if="{{item.kind === 'inspection'}}" class="quote-line__tag">事前授权</text>
+            <text wx:if="{{item.kind === 'inspection' && item.preauthorized}}" class="quote-line__tag">已事前确认</text>
           </view>
           <text class="quote-line__amount">{{item.amountText}}</text>
         </view>
         <view class="quote-line__meta">{{item.qty}} × {{item.kind === 'inspection' ? '单项费用' : '报价数量'}}</view>
 
+        <view wx:if="{{item.kind === 'inspection' && item.preauthorized}}" class="quote-fee-terms">
+          <text>事前授权</text>
+          <text>该费用已由匹配的事前告知确认，本次报价不重复取得同意。</text>
+        </view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="quote-fee-terms">
           <text>费用约定</text>
           <text>{{item.feeTerms}}</text>
@@ -55,7 +87,7 @@
         </view>
         <view wx:if="{{item.evidenceNote}}" class="quote-line__evidence">{{item.evidenceNote}}</view>
 
-        <view wx:if="{{canDecide}}" class="decision-row">
+        <view wx:if="{{canDecide && !item.preauthorized}}" class="decision-row">
           <view class="decision-btn decision-btn--agree {{item.decision === 'agree' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="agree" bindtap="chooseDecision">同意</view>
           <view class="decision-btn decision-btn--defer {{item.decision === 'defer' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="defer" bindtap="chooseDecision">暂缓</view>
           <view class="decision-btn decision-btn--reject {{item.decision === 'reject' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="reject" bindtap="chooseDecision">不做</view>
