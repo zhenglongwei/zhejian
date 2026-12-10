@@ -4,6 +4,39 @@ const { buildReportPicker } = require('../../../utils/quote-report');
 const orderDraft = require('../../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
 
+// 报价依据照片必须是已确认说明的真实照片；检查项 photoId 可能是尚未落库的临时 ID。
+function confirmedEvidencePhotos(order) {
+  return (order && order.photos || []).filter((photo) => {
+    return photo.caption && photo.caption !== '待配文' && photo.captionStatus === 'confirmed';
+  });
+}
+
+function findingForLine(order, line) {
+  const findings = (order && order.findings) || [];
+  const name = String(line && line.name || '').trim();
+  if (!name) return null;
+  return findings.find((finding) => String(finding.title || '').trim() === name) || null;
+}
+
+function autoPhotoIdForLine(order, line, photos) {
+  const currentId = line && line.photoId;
+  const allPhotos = (order && order.photos) || [];
+  // 已保存的真实绑定优先，即使照片说明后来变为待核对，也不能静默替换。
+  if (currentId && allPhotos.some((photo) => photo.id === currentId)) return currentId;
+  const finding = findingForLine(order, line);
+  if (!finding) return currentId || '';
+  if (finding.photoId && photos.some((photo) => photo.id === finding.photoId)) return finding.photoId;
+  const linked = photos.filter((photo) => photo.inspectionItemId === finding.id);
+  // 检查项上的 new_photos_* 可能是尚未落库的临时 ID；没有真实关联图时应清空。
+  return (linked[0] && linked[0].id) || '';
+}
+
+function withAutoEvidencePhotos(order, lines, photos) {
+  return (lines || []).map((line) => Object.assign({}, line, {
+    photoId: autoPhotoIdForLine(order, line, photos || [])
+  }));
+}
+
 const DETECTION_TERMS = ['后续抵扣维修费', '维修后免收', '不修也要付', '查不出原因不付', '其他'];
 
 function detectionTermOptions(selectedTerms) {
@@ -227,9 +260,7 @@ Page({
     api.getOrder(options.id).then((order) => {
       // 请求期间角色可能被老板调整，回填时必须重新读取最新权限。
       const latestPerm = refreshPermissions(this);
-      const photos = (order.photos || []).filter((photo) => {
-        return photo.caption && photo.caption !== '待配文' && photo.captionStatus === 'confirmed';
-      });
+      const photos = confirmedEvidencePhotos(order);
       const mainQuote = order.mainQuote;
       const currentSupplement = isSupplement
         ? (order.supplements || []).filter((quote) => quote.status !== 'void').slice(-1)[0]
@@ -255,6 +286,8 @@ Page({
       } else {
         lines = [blankLine()];
       }
+
+      lines = withAutoEvidencePhotos(order, lines, photos);
 
       const hasConfirmedSupplement = isSupplement && (order.supplements || []).some((quote) => quote.status === 'confirmed');
       const quoteLocked = !!order.deliveredAt || !!order.cancelledAt
@@ -288,6 +321,7 @@ Page({
       }, () => {
         this.recalc();
         if (this.draft.apply()) {
+          this.setData({ lines: withAutoEvidencePhotos(order, this.data.lines, photos) });
           this.recalc();
           wx.showToast({ title: '已恢复上次未保存的报价内容', icon: 'none', duration: 2000 });
         }
@@ -425,6 +459,9 @@ Page({
 
     if (field === 'name') {
       line.name = value;
+      const photos = confirmedEvidencePhotos(this.data.order);
+      const hasValidSelection = line.photoId && photos.some((photo) => photo.id === line.photoId);
+      if (!hasValidSelection) line.photoId = autoPhotoIdForLine(this.data.order, line, photos);
     } else if (field === 'qty') {
       line.qty = Number(value) || 0;
     } else if (field === 'price') {
@@ -479,10 +516,14 @@ Page({
       wx.showToast({ title: '没有可带出的新检测发现', icon: 'none' });
       return;
     }
-    const appended = findings.map((finding) => Object.assign(blankLine(finding.title), {
-      note: finding.note || finding.advice || '',
-      photoId: finding.photoId || ''
-    }));
+    const photos = confirmedEvidencePhotos(this.data.order);
+    const appended = findings.map((finding) => {
+      const line = Object.assign(blankLine(finding.title), {
+        note: finding.note || finding.advice || '',
+        photoId: finding.photoId || ''
+      });
+      return Object.assign(line, { photoId: autoPhotoIdForLine(this.data.order, line, photos) });
+    });
     this.setData({ lines: this.data.lines.concat(appended) });
     if (this.draft) this.draft.schedule();
   },
@@ -694,7 +735,7 @@ Page({
           title: '请先发布检查报告',
           content: '请先发布车辆检查报告，再将报价发给车主。报价已保存，可在发布报告后重新发送。',
           showCancel: false,
-          confirmText: '去发布报告',
+          confirmText: '去发布',
           success: () => wx.redirectTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(this.data.orderId) })
         });
         return;

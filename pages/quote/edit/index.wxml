@@ -189,6 +189,7 @@
           placeholder="检查情况或施工说明（选填）"
           disabled="{{readOnly}}"
         />
+        <text wx:if="{{photos.length}}" class="line__evidence-label">报价依据照片（已自动匹配，可点选更换）</text>
         <scroll-view wx:if="{{photos.length}}" scroll-x class="evidence-photos" enhanced show-scrollbar="{{false}}">
           <view class="evidence-photos__inner">
             <view

@@ -98,16 +98,36 @@
 }
 
 .workflow-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: var(--space-md);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14rpx;
+  margin-top: 22rpx;
 }
 
 .workflow-btn {
-  flex: 1 1 auto;
-  min-width: 180rpx;
+  width: 100%;
+  min-width: 0;
+  height: 76rpx;
   margin: 0;
+  padding: 0 16rpx;
+  border-radius: 12rpx;
+  font-size: 27rpx;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 次要操作收为文字按钮，避免与主操作争夺注意力。 */
+.workflow-btn.btn--ghost {
+  height: 60rpx;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  font-size: 24rpx;
+  font-weight: 400;
+}
+
+.workflow-btn.btn--ghost:active {
+  background: rgba(31, 35, 41, .04);
 }
 
 .workflow-btn.btn--primary,
@@ -118,13 +138,6 @@
 
 .workflow-btn[disabled] {
   opacity: .55;
-}
-
-.diagnosis-end-link {
-  margin-top: 18rpx;
-  color: var(--color-text-tertiary);
-  font-size: 24rpx;
-  text-decoration: underline;
 }
 
 .supplement-list,
@@ -223,8 +236,8 @@
 }
 
 .owner-intake-entry {
-  margin-top: 18rpx;
-  padding-top: 14rpx;
+  margin-top: 14rpx;
+  padding-top: 12rpx;
   border-top: 1rpx dashed var(--color-border);
   text-align: center;
 }

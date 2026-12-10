@@ -49,8 +49,7 @@
         bindtap="onWorkflowAction"
       >{{item.label}}</view>
     </view>
-    <view wx:if="{{canDiagnosisEnd}}" class="diagnosis-end-link" bindtap="goDiagnosisSettlement">车主不修？仅结算深度诊断/拆检费并结束</view>
-    <view wx:if="{{!order.startedAt && !order.deliveredAt && !order.cancelledAt}}" class="owner-intake-entry">
+    <view wx:if="{{showIntakeEntry}}" class="owner-intake-entry">
       <view wx:if="{{intakeConfirmation}}" class="owner-intake-status {{intakeConfirmation.changed ? 'is-changed' : 'is-confirmed'}}">
         {{intakeConfirmation.changed ? '接车资料有更新，需车主重新核对' : ('车主已于 ' + intakeConfirmation.confirmedAtText + ' 确认接车资料（第 ' + intakeConfirmation.revision + ' 次）')}}
       </view>
@@ -325,10 +324,10 @@
   <view wx:if="{{showEnd}}" class="sheet-mask" bindtap="closeEnd">
     <view class="action-sheet" catchtap="noop">
       <view class="card-title">结束工单</view>
-      <view class="tiny">适用于拒绝报价或放弃维修。无费用可直接结束；有深度诊断/拆检费请先单独结算。</view>
-      <textarea class="input input--area quality-input" value="{{endReason}}" bindinput="onEndReasonInput" placeholder="请填写拒绝或放弃原因" maxlength="500" />
-      <view class="btn btn--block" bindtap="submitEnd">确认结束并归档</view>
-      <view wx:if="{{canDiagnosisEnd}}" class="btn btn--secondary btn--block" bindtap="goDiagnosisSettlement">去结算诊断/拆检费</view>
+      <view class="tiny">无待结费用可直接结束；有诊断/拆检费请先结算。</view>
+      <textarea class="input input--area quality-input" value="{{endReason}}" bindinput="onEndReasonInput" placeholder="填写结束原因" maxlength="500" />
+      <view class="btn btn--block" bindtap="submitEnd">直接结束</view>
+      <view wx:if="{{canDiagnosisEnd}}" class="btn btn--secondary btn--block" bindtap="goDiagnosisSettlement">先结诊断费</view>
       <view class="btn btn--ghost btn--block" bindtap="closeEnd">取消</view>
     </view>
   </view>

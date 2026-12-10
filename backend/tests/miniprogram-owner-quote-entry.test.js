@@ -184,9 +184,9 @@ test('工单详情首屏主动作是车主链接，当面代确认独立且权�
   const main = page.data.workflowActions.find((action) => action.key === 'ownerQuote');
   const face = page.data.workflowActions.find((action) => action.key === 'confirmFace');
   assert.equal(main.style, 'primary');
-  assert.match(main.label, /车主本人/);
+  assert.match(main.label, /发车主确认|车主本人/);
   assert.equal(main.scope, 'quote');
-  assert.match(face.label, /当面代确认/);
+  assert.match(face.label, /当面确认/);
 
   const techPage = loadPage('pages/order/detail/index.js', { roles: ['technician'] });
   techPage.applyOrder(order);
@@ -196,7 +196,7 @@ test('工单详情首屏主动作是车主链接，当面代确认独立且权�
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/detail/index.wxml'), 'utf8');
   assert.match(wxml, /data-key="\{\{item\.key\}\}"/);
   assert.match(wxml, /bindtap="onWorkflowAction"/);
-  assert.match(wxml, /发送给车主本人确认|发送车主本人确认/);
+  assert.match(wxml, /发车主确认|发送给车主本人确认|发送车主本人确认/);
 });
 
 test('详情页车主主动作调用 owner-link，不再直接导航到 face 页', async () => {
@@ -851,6 +851,127 @@ test('I-5/F-07 报告页：加载继承 latest.scope 并同步主体徽标，切
   } finally {
     api.getPrecheckReport = originalReport;
     api.getOrder = originalOrder;
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+  }
+});
+
+test('弹窗按钮不超过微信 4 字限制，避免 showModal 静默失败', () => {
+  const pagesDir = path.join(ROOT, 'pages');
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js')) files.push(full);
+    }
+  };
+  walk(pagesDir);
+  const violations = [];
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const match of text.matchAll(/(confirmText|cancelText):\s*['"`]([^'"`]+)['"`]/g)) {
+      if ([...match[2]].length > 4) {
+        violations.push(`${path.relative(ROOT, file)}: ${match[1]}=${match[2]}`);
+      }
+    }
+  }
+  assert.deepEqual(violations, []);
+});
+
+test('报价发出后不再显示接车确认提醒；报价前仍保留', () => {
+  installWx();
+  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
+  const page = loadPage('pages/order/detail/index.js');
+  page.setData({ currentRoles: ['advisor'], perm: { orderRead: true, settlementWrite: true } });
+  try {
+    page.applyOrder(pendingOrder({ mainQuote: { id: 'q1', kind: 'main', status: 'sent' } }));
+    assert.equal(page.data.showIntakeEntry, false);
+    assert.equal(fs.readFileSync(path.join(ROOT, 'pages/order/detail/index.wxml'), 'utf8').includes('wx:if="{{showIntakeEntry}}"'), true);
+
+    page.applyOrder(pendingOrder({ workflowStatus: 'quote_ready', mainQuote: null, quotes: [] }));
+    assert.equal(page.data.showIntakeEntry, true);
+
+    page.applyOrder(pendingOrder({ mainQuote: { id: 'q1', kind: 'main', status: 'confirmed' } }));
+    assert.equal(page.data.showIntakeEntry, false);
+
+    page.applyOrder(pendingOrder({
+      workflowStatus: 'quote_rejected',
+      mainQuote: { id: 'q1', kind: 'main', status: 'rejected', issuedAt: 1700000000000 },
+      quotes: [{ id: 'q1', kind: 'main', status: 'rejected', issuedAt: 1700000000000 }]
+    }));
+    assert.equal(page.data.showIntakeEntry, false, '报价拒绝后也不应重新出现接车提醒');
+  } finally {
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+  }
+});
+
+test('报价项目自动匹配检查项照片：临时主图 ID 不阻断，已保存/手选绑定不被覆盖', async () => {
+  const api = require('../../services/api');
+  installWx();
+  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
+  const originalGet = api.getOrder;
+  const photo = (id, itemId, extra = {}) => ({
+    id,
+    inspectionItemId: itemId,
+    caption: '已确认的检查照片',
+    captionStatus: 'confirmed',
+    previewUrl: '',
+    ...extra
+  });
+  const order = {
+    id: 'o_photo_match',
+    updatedAt: '2026-12-10T00:00:00Z',
+    photos: [
+      photo('p_body', 'i_body'),
+      photo('p_body_2', 'i_body'),
+      photo('p_brake', 'i_brake'),
+      photo('p_pending', 'i_body', { id: 'p_pending', caption: '待配文', captionStatus: 'pending' })
+    ],
+    findings: [
+      { id: 'i_body', title: '车身划痕、漆面与外观件', photoId: 'new_photos_temp_0', note: '漆面破损' },
+      { id: 'i_brake', title: '右后刹车片', photoId: 'new_photos_temp_1', note: '厚度不足' },
+      { id: 'i_other', title: '未关联照片的检查项', photoId: 'missing' }
+    ],
+    mainQuote: null,
+    quotes: [],
+    supplements: [],
+    diagnosticAuthorizations: []
+  };
+  api.getOrder = () => Promise.resolve(order);
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_photo_match' });
+    await flush();
+    assert.equal(page.data.lines.length, 3);
+    assert.equal(page.data.lines[0].photoId, 'p_body', '临时 photoId 无效时按 inspectionItemId 选第一张已确认照片');
+    assert.equal(page.data.lines[1].photoId, 'p_brake');
+    assert.equal(page.data.lines[2].photoId, '', '没有可用照片时保持未选');
+
+    // 店员明确改选第二张后，不因重新匹配而回到第一张。
+    page.selectPhoto({ currentTarget: { dataset: { index: 0, photoId: 'p_body_2' } } });
+    assert.equal(page.data.lines[0].photoId, 'p_body_2');
+
+    // 新增空行并输入与检查项一致的名称时自动带出照片。
+    page.addLine();
+    const index = page.data.lines.length - 1;
+    page.onLineInput({ currentTarget: { dataset: { index, field: 'name' } }, detail: { value: '右后刹车片' } });
+    assert.equal(page.data.lines[index].photoId, 'p_brake');
+
+    // 已保存报价行的真实绑定优先，不被自动匹配覆盖。
+    order.mainQuote = {
+      id: 'q_saved', kind: 'main', status: 'sent', diagnosticAuthorizationId: '',
+      lines: [{ id: 'l_saved', kind: 'repair', name: '车身划痕、漆面与外观件', qty: 1, price: 30000, evidence: { photoId: 'p_body_2', note: '' } }]
+    };
+    const savedPage = loadPage('pages/quote/edit/index.js');
+    savedPage.onLoad({ id: 'o_photo_match' });
+    await flush();
+    assert.equal(savedPage.data.lines[0].photoId, 'p_body_2');
+  } finally {
+    api.getOrder = originalGet;
     delete global.wx;
     delete global.getApp;
     delete global.Page;

@@ -172,7 +172,7 @@ Page({
       title: '不接受这份报价？',
       editable: true,
       placeholderText: '请填写原因，便于门店后续跟进',
-      confirmText: '确认不接受',
+      confirmText: '不接受',
       success: (res) => {
         if (!res.confirm) return;
         const reason = String(res.content || '').trim();

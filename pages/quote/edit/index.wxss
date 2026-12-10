@@ -396,8 +396,16 @@
   background: var(--color-paper);
 }
 
-.evidence-photos {
+.line__evidence-label {
+  display: block;
   margin-top: 14rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.evidence-photos {
+  margin-top: 10rpx;
   white-space: nowrap;
 }
 

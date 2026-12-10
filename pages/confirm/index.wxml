@@ -57,7 +57,7 @@
 
   <block wx:if="{{!confirmed && !rejected && canConfirm}}">
     <view class="btn btn--block" bindtap="confirm">
-      {{submitting ? '确认中…' : (mode === 'face' ? '已核实车主同意，门店代确认' : (quoteKind === 'supplement' ? '同意增项并继续施工' : '确认报价并委托施工'))}}
+      {{submitting ? '提交中…' : (mode === 'face' ? '确认代车主操作' : (quoteKind === 'supplement' ? '同意增项' : '确认报价'))}}
     </view>
     <view class="btn btn--ghost btn--block" bindtap="reject">{{quoteKind === 'supplement' ? '本次不处理该增项' : '不接受报价'}}</view>
   </block>

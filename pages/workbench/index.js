@@ -227,13 +227,14 @@ Page({
     wx.showModal({
       title: '请先发布检查报告',
       content: '报价需要附带一份已发布的检查报告，车主才能看到报价依据。',
-      confirmText: '去发布报告',
+      confirmText: '去发布',
       cancelText: '稍后',
       success: (res) => {
         if (res.confirm) {
           wx.navigateTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(orderId) });
         }
-      }
+      },
+      fail: () => wx.showToast({ title: '弹窗未打开，请重试', icon: 'none' })
     });
   },
 

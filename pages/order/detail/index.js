@@ -246,9 +246,16 @@ Page({
       && !order.startedAt && !order.repairCompletedAt && order.qualityStatus !== 'passed'
       && !order.deliveredAt && !order.cancelledAt
       && !(settlement && settlement.status === 'settled');
+    // 接车资料只是预检开头的登记环节；报价一旦发出（含后续拒绝/作废）就不再单独提醒。
+    const quoteAlreadyIssued = !!(order.mainQuote && (order.mainQuote.issuedAt
+      || ['sent', 'confirmed', 'rejected'].includes(order.mainQuote.status)))
+      || (order.quotes || []).some((quote) => quote.issuedAt
+        || ['sent', 'confirmed', 'rejected'].includes(quote.status));
+    const showIntakeEntry = !order.startedAt && !order.deliveredAt && !order.cancelledAt && !quoteAlreadyIssued;
     this.setData({
       workflowActions,
       canDiagnosisEnd,
+      showIntakeEntry,
       supplements,
       intakeConfirmation,
       ownerPaymentNotice,
@@ -380,30 +387,30 @@ Page({
       return [
         { key: 'quote', label: order.mainQuote ? '重新报价' : '去报价', style: 'primary' },
         { key: 'inspect', label: '补充预检', style: 'ghost' },
-        { key: 'end', label: '拒绝报价 / 结束', style: 'ghost' }
+        { key: 'end', label: '结束工单', style: 'ghost' }
       ];
     }
     if (status === 'quote_pending') {
       return [
-        { key: 'ownerQuote', label: '发送给车主本人确认', style: 'primary', scope: 'quote' },
-        { key: 'confirmFace', label: '车主在店，当面代确认', style: 'secondary' },
-        { key: 'quote', label: '修改报价', style: 'ghost' },
-        { key: 'end', label: '车主不接受 / 结束', style: 'ghost' }
+        { key: 'ownerQuote', label: '发车主确认', style: 'primary', scope: 'quote' },
+        { key: 'confirmFace', label: '当面确认', style: 'secondary' },
+        { key: 'quote', label: '改报价', style: 'ghost' },
+        { key: 'end', label: '不接受 / 结束', style: 'ghost' }
       ];
     }
     if (status === 'supplement_pending') {
       const supplement = (order.supplements || []).find((q) => q.status === 'sent');
       return [
-        { key: 'ownerQuote', label: '发送增项给车主本人确认', style: 'primary', scope: 'quote', quoteId: supplement?.id || '' },
-        { key: 'confirmFace', label: '车主在店，当面代确认', style: 'secondary', quoteId: supplement?.id || '' },
-        { key: 'rejectSupplement', label: '本次不处理', style: 'ghost' }
+        { key: 'ownerQuote', label: '发增项确认', style: 'primary', scope: 'quote', quoteId: supplement?.id || '' },
+        { key: 'confirmFace', label: '当面确认', style: 'secondary', quoteId: supplement?.id || '' },
+        { key: 'rejectSupplement', label: '暂不处理', style: 'ghost' }
       ];
     }
     if (status === 'assignment_pending') {
       return [
         { key: 'assign', label: '派工', style: 'primary' },
         { key: 'supplement', label: '新增项目', style: 'ghost' },
-        { key: 'end', label: '放弃维修 / 结束', style: 'ghost' }
+        { key: 'end', label: '结束工单', style: 'ghost' }
       ];
     }
     if (status === 'ready_to_start') {
@@ -414,15 +421,15 @@ Page({
     }
     if (status === 'repairing') {
       return [
-        { key: 'workEvidence', label: '逐项施工留证', style: 'primary' },
-        { key: 'complete', label: '完工提交质检', style: 'secondary' },
-        { key: 'supplement', label: '发现新问题 / 增项', style: 'ghost' }
+        { key: 'workEvidence', label: '施工留证', style: 'primary' },
+        { key: 'complete', label: '完工送检', style: 'secondary' },
+        { key: 'supplement', label: '新增增项', style: 'ghost' }
       ];
     }
     if (status === 'rework') {
       return [
-        { key: 'workEvidence', label: '返工记录 / 补照片', style: 'primary' },
-        { key: 'complete', label: '返工完成，重新质检', style: 'secondary' },
+        { key: 'workEvidence', label: '返工留证', style: 'primary' },
+        { key: 'complete', label: '返工送检', style: 'secondary' },
         { key: 'supplement', label: '新增项目', style: 'ghost' }
       ];
     }
@@ -433,11 +440,11 @@ Page({
       const declared = !!(order.finalInspection && order.finalInspection.declared);
       return [
         { key: 'settlement', label: '结算收款', style: declared ? 'primary' : 'secondary' },
-        { key: 'completion', label: declared ? '查看竣工记录' : '竣工自检 / 合格证', style: declared ? 'secondary' : 'primary' }
+        { key: 'completion', label: declared ? '竣工记录' : '竣工自检', style: declared ? 'secondary' : 'primary' }
       ];
     }
     if (status === 'paid' || status === 'diagnosis_delivery') {
-      const actions = [{ key: 'handover', label: status === 'diagnosis_delivery' ? '确认复原并提车' : '办理交车', style: 'primary' }];
+      const actions = [{ key: 'handover', label: status === 'diagnosis_delivery' ? '复原提车' : '办理交车', style: 'primary' }];
       if (order.qualityStatus === 'passed') actions.push({ key: 'completion', label: '竣工记录', style: 'secondary' });
       return actions;
     }
@@ -676,7 +683,7 @@ Page({
     wx.showModal({
       title: '确认结束这张工单？',
       content: '无收费诊断/拆检时可直接结束；有未结诊断/拆检费时，请先到结算页单独收款。',
-      confirmText: '确认结束',
+      confirmText: '结束工单',
       success: (res) => {
         if (!res.confirm) return;
         this.setData({ showEnd: false });
@@ -746,13 +753,14 @@ Page({
     wx.showModal({
       title: '请先发布检查报告',
       content: '报价需要附带一份已发布的检查报告，车主才能看到报价依据。',
-      confirmText: '去发布报告',
+      confirmText: '去发布',
       cancelText: '稍后',
       success: (res) => {
         if (res.confirm) {
           wx.navigateTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(this.orderId) });
         }
-      }
+      },
+      fail: () => wx.showToast({ title: '弹窗未打开，请重试', icon: 'none' })
     });
   },
 

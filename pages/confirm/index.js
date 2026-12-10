@@ -83,11 +83,12 @@ Page({
       wx.showModal({
         title: '确认由门店代车主操作？',
         content: '请确认车主已到店，或已通过电话/微信明确同意。提交后将记录为“门店当面确认”，报价随即锁定。',
-        confirmText: '已核实，确认',
-        cancelText: '返回核对',
+        confirmText: '确认',
+        cancelText: '再核对',
         success: (result) => {
           if (result.confirm) this.submitConfirm();
-        }
+        },
+        fail: () => wx.showToast({ title: '弹窗未打开，请重试', icon: 'none' })
       });
       return;
     }
@@ -118,7 +119,7 @@ Page({
       title: this.data.quoteKind === 'supplement' ? '本次不处理增项？' : '不接受这张报价？',
       editable: true,
       placeholderText: '请填写原因，便于后续跟进',
-      confirmText: '确认不接受',
+      confirmText: '不接受',
       success: (res) => {
         if (!res.confirm) return;
         const reason = (res.content || '').trim() || (this.data.quoteKind === 'supplement' ? '本次不处理，后续观察' : '车主暂不接受报价');
