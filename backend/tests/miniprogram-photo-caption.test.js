@@ -81,9 +81,9 @@ test('异常证据示例随预检项目变化', () => {
     assert.match(item.notePlaceholder, /\S/, item.checklistKey + ' 缺少现象示例');
   });
   assert.equal(light.bodyPartPlaceholder, '如：左前大灯');
-  assert.equal(light.notePlaceholder, '如：左前近光灯不亮，远光正常');
+  assert.equal(light.notePlaceholder, '写清看到的情况和处理建议，如：左前近光灯不亮，远光正常');
   assert.equal(brake.bodyPartPlaceholder, '如：左前刹车片');
-  assert.equal(brake.notePlaceholder, '建议带数值或档位，如：左前刹车片剩余约 3mm，磨损不均');
+  assert.equal(brake.notePlaceholder, '写清看到的情况（带数值或档位）和处理建议，如：左前刹车片剩余约 3mm，磨损不均');
   delete global.Page;
 });
 

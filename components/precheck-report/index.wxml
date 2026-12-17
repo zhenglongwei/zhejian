@@ -76,13 +76,8 @@
         <text class="pcr-fact__value">{{issue.bodyPart}}</text>
       </view>
       <view wx:if="{{issue.note}}" class="pcr-fact">
-        <text class="pcr-fact__label">现象</text>
+        <text class="pcr-fact__label">现象说明</text>
         <text class="pcr-fact__value">{{issue.note}}</text>
-      </view>
-
-      <view class="pcr-advice pcr-advice--{{group.tone}}">
-        <text class="pcr-advice__label">理由与建议</text>
-        <text class="pcr-advice__text">{{issue.advice || '门店尚未补充具体理由，建议联系门店结合本次检查记录说明。'}}</text>
       </view>
 
       <view wx:if="{{issue.photos.length}}" class="pcr-photos">

@@ -22,7 +22,6 @@ function decorateIssue(item) {
   return Object.assign({}, item, {
     bodyPart: item.bodyPart || '',
     note: item.note || '',
-    advice: item.advice || '',
     photos: (item.photos || []).filter((photo) => photo && photo.url)
   });
 }

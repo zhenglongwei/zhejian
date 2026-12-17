@@ -19,24 +19,15 @@
       <text wx:if="{{latest}}" class="report-status__badge">已发布</text>
     </view>
 
-    <view wx:if="{{!precheckCompleted}}" class="report-block report-block--warn">
+    <view id="report-precheck-state" wx:if="{{!precheckCompleted}}" class="report-block report-block--warn">
       <text class="report-block__title">预检尚未完成</text>
-      <text class="report-block__text">请先完成预检并保存检查结果，再发布正式报告。草稿理由可以先保存。</text>
+      <text class="report-block__text">请先完成预检并保存检查结果，再发布正式报告。</text>
       <view class="btn btn--secondary btn--sm" bindtap="goInspect">返回预检</view>
     </view>
 
-    <view wx:if="{{missingAdvice.length}}" class="report-block report-block--warn">
-      <view class="report-block__head">
-        <text class="report-block__title">{{missingAdvice.length}} 项异常理由待核对</text>
-        <text class="tiny">未确认不能发布</text>
-      </view>
-      <view wx:for="{{missingAdvice}}" wx:key="id" class="missing-advice" data-id="{{item.id}}" bindtap="goFixAdvice">
-        <view class="missing-advice__main">
-          <text class="missing-advice__name">{{item.name}}</text>
-          <text class="missing-advice__reason">{{item.reason}}</text>
-        </view>
-        <text class="missing-advice__action">去核对</text>
-      </view>
+    <view wx:if="{{missingHandling.length}}" class="report-block report-block--warn">
+      <text class="report-block__title">{{missingHandling.length}} 项异常未选择处理结论</text>
+      <text class="report-block__text">请返回预检补齐处理结论后再发布。</text>
     </view>
 
     <view wx:if="{{finished}}" class="report-block">
@@ -47,22 +38,38 @@
     <precheck-report report="{{report}}" show-vehicle="{{true}}" />
 
     <view class="report-actions">
-      <view wx:if="{{canWrite && !finished}}" class="report-scope">
-        <text class="report-scope__label">报告范围</text>
-        <picker mode="selector" range="{{scopeChoices}}" range-key="label" value="{{selectedScopeIndex}}" bindchange="onScopeChange">
-          <view class="report-scope__picker">{{selectedScopeLabel || '请选择'}} ▾</view>
-        </picker>
-        <text wx:if="{{selectedScopeDesc}}" class="report-scope__desc">{{selectedScopeDesc}}</text>
-      </view>
-      <view wx:if="{{canWrite && !finished}}" class="btn btn--block {{(!canPublish || publishing) ? 'btn--disabled' : ''}}" bindtap="publish">
-        {{publishing ? '发布中…' : (latest ? '重新发布报告' : '确认并发布报告')}}
-      </view>
       <view wx:if="{{latest}}" class="btn btn--secondary btn--block" bindtap="createShareLink">生成车主分享入口</view>
       <view wx:if="{{!finished}}" class="btn btn--ghost btn--block" bindtap="goInspect">返回预检记录</view>
       <view wx:else class="btn btn--secondary btn--block" bindtap="goOrder">返回工单详情</view>
     </view>
+
+    <view wx:if="{{canWrite && !finished}}" class="report-publish-bar">
+      <view class="report-publish-bar__row">
+        <view class="report-publish-bar__picker">
+          <picker mode="selector" range="{{scopeChoices}}" range-key="label" value="{{selectedScopeIndex}}" bindchange="onScopeChange">
+            <view class="report-publish-bar__scope">
+              <text class="report-publish-bar__label">报告范围</text>
+              <text class="report-publish-bar__value">{{selectedScopeLabel || '请选择'}} ▾</text>
+            </view>
+          </picker>
+        </view>
+        <view class="btn report-publish-bar__btn {{(!canPublish || publishing) ? 'btn--disabled' : ''}}" bindtap="publish">
+          {{publishing ? '发布中…' : (latest ? '重新发布' : '确认并发布报告')}}
+        </view>
+      </view>
+      <text wx:if="{{selectedScopeDesc}}" class="report-publish-bar__desc">{{selectedScopeDesc}}</text>
+    </view>
   </block>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>
 
 <view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeShare">
   <view class="action-sheet report-share-sheet" catchtap="noop">

@@ -33,7 +33,7 @@
   position: relative;
   z-index: 1;
   margin-bottom: 5px;
-  font-size: 9.5px;
+  font-size: 20rpx;
   font-weight: var(--weight-medium);
   letter-spacing: .16em;
   color: rgba(248, 245, 235, .55);
@@ -87,7 +87,7 @@
   height: 15px;
   margin-right: 4px;
   border-radius: 4px;
-  font-size: 9px;
+  font-size: 20rpx;
   font-weight: 700;
 }
 
@@ -109,7 +109,7 @@
 .inspect-legend__hint {
   margin-left: auto;
   color: rgba(248, 245, 235, .42);
-  font-size: 9.5px;
+  font-size: 20rpx;
 }
 
 /* ---------- 01 接车登记 ---------- */
@@ -154,8 +154,29 @@
   color: var(--color-text-tertiary);
 }
 
+.intake-legend {
+  margin-top: 10px;
+  font-size: 10px;
+}
+
 .intake-primary {
-  margin-top: 13px;
+  margin-top: 8px;
+}
+
+#field-intake-plate,
+#field-intake-vin,
+#field-intake-mileage,
+#field-intake-demand {
+  scroll-margin-top: 96px;
+  border-radius: 6px;
+  transition: box-shadow 180ms var(--ease-out);
+}
+
+#field-intake-plate.form-field--focus,
+#field-intake-vin.form-field--focus,
+#field-intake-mileage.form-field--focus,
+#field-intake-demand.form-field--focus {
+  box-shadow: 0 0 0 3px rgba(31, 78, 61, .12);
 }
 
 .intake-vin-row {
@@ -229,6 +250,36 @@
   margin-top: 10px;
 }
 
+.intake-vehicle-more {
+  margin-top: 3px;
+  border-top: 1px dashed #E4DDD0;
+}
+
+.intake-vehicle-more__head {
+  display: flex;
+  align-items: center;
+  padding: 10px 0 4px;
+  color: var(--color-primary);
+  font-size: 11.5px;
+  font-weight: var(--weight-medium);
+}
+
+.intake-vehicle-more__summary {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.intake-vehicle-more__head .inspect-chevron {
+  flex: 0 0 auto;
+}
+
 .intake-photos {
   margin-top: 12px;
   padding: 11px;
@@ -254,7 +305,7 @@
 .intake-photos__sub {
   display: block;
   margin-top: 2px;
-  font-size: 9.5px;
+  font-size: 20rpx;
   line-height: 1.5;
   color: var(--color-text-tertiary);
 }
@@ -285,7 +336,7 @@
 
 .intake-photos__add-tip {
   flex: 1;
-  font-size: 9.5px;
+  font-size: 20rpx;
   line-height: 1.55;
   color: var(--color-text-tertiary);
 }
@@ -427,31 +478,6 @@
 
 .belongings-input {
   min-height: 58px;
-}
-
-.appearance-evidence {
-  margin-top: 8px;
-}
-
-.appearance-evidence__actions {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.appearance-evidence__actions .evidence-add {
-  flex: 0 0 auto;
-}
-
-.appearance-evidence__note {
-  flex: 1;
-  min-width: 0;
-  height: 44px;
-  font-size: 11px;
-}
-
-.appearance-evidence .check-evidence__photos {
-  margin-bottom: 9px;
 }
 
 .form-row--col {
@@ -671,7 +697,7 @@
 
 .check-stat__label {
   margin-top: 2px;
-  font-size: 9.5px;
+  font-size: 20rpx;
   color: var(--color-text-tertiary);
 }
 
@@ -861,7 +887,7 @@
   padding-top: 10px;
   border-top: 1px dashed #E5DED2;
   text-align: center;
-  font-size: 9.5px;
+  font-size: 20rpx;
   line-height: 1.6;
   color: var(--color-text-tertiary);
 }
@@ -909,7 +935,7 @@
   min-width: 17px;
   margin-left: 5px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 20rpx;
   text-align: center;
   opacity: .68;
 }
@@ -1011,7 +1037,7 @@
   border-radius: 3px;
   color: #8A6A35;
   background: #F3EAD8;
-  font-size: 9px;
+  font-size: 20rpx;
   line-height: 1.6;
 }
 
@@ -1020,14 +1046,14 @@
   border-radius: 999px;
   color: var(--color-danger-deep);
   background: var(--color-danger-light);
-  font-size: 9.5px;
+  font-size: 20rpx;
   font-weight: var(--weight-medium);
   line-height: 1.6;
 }
 
 .check-group__meta {
   margin-top: 2px;
-  font-size: 9.5px;
+  font-size: 20rpx;
   color: var(--color-text-tertiary);
 }
 
@@ -1145,6 +1171,17 @@
   background: var(--color-danger);
 }
 
+.check-item--focus {
+  box-shadow: 0 0 0 3px rgba(31, 78, 61, .16);
+  border-radius: 8px;
+}
+
+.checklist-legend {
+  margin-top: 8px;
+  font-size: 10px;
+  line-height: 1.55;
+}
+
 .check-item__head {
   display: flex;
   align-items: flex-start;
@@ -1155,7 +1192,7 @@
   width: 23px;
   margin-top: 2px;
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 20rpx;
   line-height: 1.5;
   color: #B0AAA0;
   font-variant-numeric: tabular-nums;
@@ -1200,7 +1237,7 @@
   border: 1px solid #E0D9CC;
   border-radius: 3px;
   color: #938C80;
-  font-size: 9px;
+  font-size: 20rpx;
   line-height: 1.65;
   white-space: nowrap;
 }
@@ -1218,9 +1255,15 @@
 }
 
 .check-badge--required {
-  border-color: #C9D9CE;
-  color: #416B56;
-  background: #F1F6F2;
+  border-color: #E4B7AF;
+  color: #A33F33;
+  background: #FDF0EE;
+}
+
+.check-badge--optional {
+  border-color: #E5E1D9;
+  color: #8B8F89;
+  background: #F7F6F2;
 }
 
 .check-badge--lift {
@@ -1295,9 +1338,11 @@
   font-weight: 600;
 }
 
-.check-seg__opt--none.is-on {
-  background: #FFFEFB;
-  color: var(--color-text-secondary);
+.check-seg__opt--unchecked.is-on {
+  border-color: #CFC8B8;
+  background: #F3EFE6;
+  color: var(--color-text-primary);
+  font-weight: 600;
   box-shadow: 0 1px 3px rgba(48, 42, 32, .08);
 }
 
@@ -1341,7 +1386,7 @@
   border-radius: 50%;
   background: var(--color-danger);
   color: #fff;
-  font-size: 9px;
+  font-size: 20rpx;
   font-weight: 700;
 }
 
@@ -1394,7 +1439,7 @@
 }
 
 .check-evidence__required {
-  font-size: 9px;
+  font-size: 20rpx;
   color: #B08D7E;
 }
 
@@ -1435,12 +1480,17 @@
 }
 
 .check-field__state {
-  font-size: 9px;
+  font-size: 20rpx;
   color: #B08372;
 }
 
 .check-field__state.is-ready {
   color: #64816E;
+}
+
+.check-field__state.is-required {
+  color: #B54335;
+  font-weight: 500;
 }
 
 .check-evidence .input {
@@ -1460,125 +1510,6 @@
   min-height: 64px;
   padding-top: 8px;
   line-height: 1.55;
-}
-
-.owner-advice {
-  margin-top: 12px;
-  padding-top: 11px;
-  border-top: 1px dashed #E3D8CD;
-}
-
-.owner-advice__input {
-  height: 92px;
-  min-height: 92px;
-  padding-top: 8px;
-  background: #FFFEFB;
-  font-size: 12px;
-  line-height: 1.65;
-}
-
-.owner-advice.needs-review .owner-advice__input {
-  border-color: #D9B778;
-  background: #FFFCF4;
-}
-
-.owner-advice__review {
-  margin-bottom: 6px;
-  padding: 6px 8px;
-  border-radius: 4px;
-  background: var(--color-warning-light);
-  color: var(--color-warning-deep);
-  font-size: 9.5px;
-  line-height: 1.55;
-}
-
-.check-field__state.is-review,
-.owner-advice__state.is-warn {
-  color: var(--color-warning-deep);
-}
-
-.owner-advice__meta {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  min-height: 18px;
-  margin-top: 2px;
-  color: var(--color-text-tertiary);
-  font-size: 9px;
-}
-
-.owner-advice__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.owner-advice__btn {
-  padding: 6px 9px;
-  border: 1px solid #DCD4C7;
-  border-radius: 4px;
-  background: #FFFEFB;
-  color: var(--color-text-secondary);
-  font-size: 10px;
-  line-height: 1.4;
-}
-
-.owner-advice__btn--primary {
-  margin-left: auto;
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #FFFCF4;
-}
-
-.owner-advice__hint {
-  margin-top: 6px;
-  color: var(--color-text-tertiary);
-  font-size: 9px;
-  line-height: 1.55;
-}
-
-.owner-advice--readonly {
-  margin-top: 9px;
-  padding-top: 9px;
-}
-
-.owner-advice__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.owner-advice__label {
-  color: var(--color-text-secondary);
-  font-size: 10.5px;
-  font-weight: 500;
-}
-
-.owner-advice__state {
-  flex: 0 0 auto;
-  color: var(--color-text-tertiary);
-  font-size: 9px;
-}
-
-.owner-advice__state.is-ready {
-  color: var(--color-success);
-}
-
-.owner-advice__text {
-  display: block;
-  margin-top: 5px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.owner-advice__text.is-placeholder {
-  color: var(--color-text-tertiary);
 }
 
 .check-handling {
@@ -1655,7 +1586,7 @@
 
 .handling-opt__desc {
   margin-top: 2px;
-  font-size: 8.5px;
+  font-size: 20rpx;
   line-height: 1.35;
   color: var(--color-text-tertiary);
   white-space: nowrap;
@@ -1704,7 +1635,7 @@
 
 .evidence-add__label {
   margin-top: 2px;
-  font-size: 9.5px;
+  font-size: 20rpx;
 }
 
 /* ---------- 追加发现 / 空筛选 ---------- */
@@ -1813,7 +1744,7 @@
   border-radius: 50%;
   background: var(--color-primary);
   color: #fff;
-  font-size: 8px;
+  font-size: 20rpx;
 }
 
 .quote-path__name {
@@ -1834,7 +1765,7 @@
   bottom: 0;
   padding: 3px 4px;
   text-align: center;
-  font-size: 9px;
+  font-size: 20rpx;
   line-height: 1.3;
   color: #fff;
   background: rgba(23, 63, 50, .78);
@@ -2211,6 +2142,7 @@
 .caption-sheet__image {
   display: block;
   width: 100%;
+  box-sizing: border-box;
   height: 220px;
   margin-bottom: 12px;
   border: 1px solid var(--color-border);
@@ -2293,6 +2225,46 @@
   pointer-events: none;
 }
 
+/* ---------- 空白项批量记正常确认面板 ---------- */
+.mark-normal-sheet__safety {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-paper);
+}
+
+.mark-normal-sheet__label {
+  margin-bottom: 8px;
+  font-size: var(--font-body-sm);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mark-normal-sheet__names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mark-normal-sheet__name {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--font-caption);
+}
+
+.mark-normal-sheet__note {
+  margin: 12px 0 16px;
+  font-size: var(--font-caption);
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
+.mark-normal-sheet__confirm {
+  margin-bottom: 10px;
+}
+
 @media (max-width: 340px) {
   .caption-sheet {
     padding-left: 12px;
@@ -2319,7 +2291,7 @@
 
 /* ---------- 底部固定操作栏 ---------- */
 .inspect-bottom-space {
-  height: calc(92px + env(safe-area-inset-bottom));
+  height: calc(104px + env(safe-area-inset-bottom));
 }
 
 .inspect-action-bar {
@@ -2329,58 +2301,22 @@
   bottom: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 9px 14px calc(6px + env(safe-area-inset-bottom));
   border-top: 1px solid #E2DCD1;
   background: rgba(255, 254, 251, .96);
   box-shadow: 0 -6px 20px rgba(48, 42, 32, .07);
   box-sizing: border-box;
 }
 
-.inspect-action-bar__secondary {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.inspect-action-bar__secondary:empty {
-  display: none;
-}
-
-.inspect-icon-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 48px;
-  height: 44px;
-  padding: 0 5px;
-  border-radius: 6px;
-  color: var(--color-text-secondary);
-  font-size: 9.5px;
-}
-
-.inspect-icon-btn:active {
-  background: #F1EDE4;
-}
-
-.inspect-icon-btn__icon {
-  margin-bottom: 2px;
-  font-family: var(--font-serif);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  color: var(--color-primary);
-}
-
 .inspect-submit {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  width: 100%;
   height: 48px;
   padding: 0 14px;
   border: 1px solid var(--color-primary);
@@ -2398,9 +2334,17 @@
 }
 
 .inspect-submit.is-disabled,
-.inspect-icon-btn.is-disabled {
+.inspect-draft-link.is-disabled {
   opacity: .5;
   pointer-events: none;
+}
+
+.inspect-draft-link {
+  padding: 6px 0;
+  color: var(--color-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.4;
+  text-align: center;
 }
 
 .inspect-submit__main {
@@ -2412,7 +2356,7 @@
 
 .inspect-submit__sub {
   margin-top: 1px;
-  font-size: 9px;
+  font-size: 20rpx;
   line-height: 1.3;
   color: rgba(255, 252, 244, .62);
 }
@@ -2449,7 +2393,7 @@
 
   .check-item__seq {
     width: 19px;
-    font-size: 9px;
+    font-size: 20rpx;
   }
 
   .check-evidence {
@@ -2458,11 +2402,6 @@
 
   .handling-opt__desc {
     display: none;
-  }
-
-  .inspect-icon-btn {
-    min-width: 42px;
-    padding: 0 3px;
   }
 
   .inspect-submit__main {

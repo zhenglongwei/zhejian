@@ -343,42 +343,6 @@
   overflow-wrap: anywhere;
 }
 
-.pcr-advice {
-  margin-top: 18rpx;
-  padding: 18rpx 20rpx;
-  border-radius: 10rpx;
-  background: #F5F4EF;
-}
-
-.pcr-advice--danger {
-  background: var(--pcr-danger-bg);
-}
-
-.pcr-advice--warning {
-  background: var(--pcr-warning-bg);
-}
-
-.pcr-advice--neutral {
-  background: var(--pcr-neutral-bg);
-}
-
-.pcr-advice__label {
-  display: block;
-  margin-bottom: 5rpx;
-  color: #687066;
-  font-size: 22rpx;
-  font-weight: 600;
-}
-
-.pcr-advice__text {
-  display: block;
-  color: #3E463D;
-  font-size: 26rpx;
-  line-height: 1.8;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .pcr-photos {
   display: flex;
   flex-wrap: wrap;
@@ -591,7 +555,6 @@
   font-size: 28rpx;
 }
 
-.pcr--compact .pcr-advice__text,
 .pcr--compact .pcr-fact {
   font-size: 24rpx;
 }

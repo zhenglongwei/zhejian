@@ -3,6 +3,7 @@ const storage = require('../../utils/storage');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
 const { HANDLING_META, handlingOptions, handlingLabel } = require('../../constants/precheck-report');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 const INSPECT_DRAFT_VERSION = 1;
 function inspectDraftKey(orderId) { return 'inspect_draft_' + orderId; }
@@ -18,7 +19,7 @@ function draftSignatureOf(draft) {
 const RESULTS = [
   { key: 'normal', label: '正常', short: '正常', icon: '✓' },
   { key: 'abnormal', label: '异常', short: '异常', icon: '!' },
-  { key: '', label: '未检查', short: '未检', icon: '○' },
+  { key: 'unchecked', label: '未检查', short: '未检', icon: '○' },
   { key: 'na', label: '不适用', short: '不适用', icon: '—' }
 ];
 
@@ -30,6 +31,9 @@ const FILTERS = [
 ];
 
 const GROUP_CODES = ['A', 'B', 'C', 'D'];
+
+// 默认折叠的车辆扩展字段（选填，简单业务用不上）
+const VEHICLE_MORE_FIELDS = ['intake.displacement', 'intake.engineModel', 'intake.chassisCode', 'intake.gearbox'];
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 const VIN_YEAR_CODES = 'ABCDEFGHJKLMNPRSTVWXY123456789';
@@ -60,14 +64,6 @@ function inspectionPhotoView(photo, recordsLocked, readOnly) {
     uploadError: false,
     locked: !photo.isNew && (readOnly || (recordsLocked && (photo.captionStatus === 'confirmed' || (!photo.captionStatus && hasCaption))))
   });
-}
-
-function ownerAdviceStatusText(advice, status, needsReview) {
-  if (!String(advice || '').trim()) return '未填写，发布报告前需确认';
-  if (status === 'confirmed' && !needsReview) return '已核对确认';
-  if (status === 'confirmed' && needsReview) return '检查事实已变更，请重新核对';
-  if (needsReview) return '草稿或事实待复核';
-  return '草稿待确认';
 }
 
 function publicPhoto(photo) {
@@ -103,30 +99,14 @@ function makeItemView(options) {
     handlingDescription: (HANDLING_META[savedHandling] || {}).desc || '',
     note: saved.note || '',
     bodyPart: saved.bodyPart || '',
-    ownerAdvice: saved.ownerAdvice || '',
-    ownerAdviceStatus: saved.ownerAdviceStatus || '',
-    ownerAdviceSource: saved.ownerAdviceSource || '',
-    ownerAdviceNeedsReview: !!saved.ownerAdviceNeedsReview,
-    adviceStatusText: ownerAdviceStatusText(
-      saved.ownerAdvice,
-      saved.ownerAdviceStatus,
-      !!saved.ownerAdviceNeedsReview
-    ),
-    adviceSaving: false,
-    adviceDrafting: false,
-    adviceSavedAt: '',
-    adviceBaseline: JSON.stringify([
-      saved.name || options.name || '',
-      saved.bodyPart || '',
-      saved.note || '',
-      saved.handling || ''
-    ]),
     boundPhotos: [],
     photoCount: 0,
     safety: entry ? !!entry.safety : false,
     quantified: entry ? !!entry.quantified : false,
     bodyPartPlaceholder: entry && entry.bodyPartExample ? '如：' + entry.bodyPartExample : '如：具体异常部位',
-    notePlaceholder: entry && entry.noteExample ? (entry.quantified ? '建议带数值或档位，如：' : '如：') + entry.noteExample : '写清具体位置与异常现象',
+    notePlaceholder: entry && entry.noteExample
+      ? (entry.quantified ? '写清看到的情况（带数值或档位）和处理建议，如：' : '写清看到的情况和处理建议，如：') + entry.noteExample
+      : '写清看到的情况，并给出处理建议',
     quickRequired: entry ? entry.quick === 'required' : false,
     fullRequired: entry ? entry.full === 'required' : false,
     liftRequired: !!options.liftRequired,
@@ -138,7 +118,6 @@ function makeItemView(options) {
     seq: options.seq || '',
     anchor: options.key,
     defaultAction: entry ? entry.defaultAction : 'suggest',
-    photoOptional: !!(entry && entry.photoOptional),
     aiState: 'idle',
     aiMessage: '',
     aiProposal: null,
@@ -203,8 +182,23 @@ Page({
     photos: [],
     recordsLocked: false,
     intakeLocked: false,
+    fieldErrors: {},
+    formErrors: [],
+    formErrorGroups: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: '',
     intakeExpanded: true,
     intakeMoreExpanded: false,
+    intakeVehicleMoreExpanded: false,
+    intakeVehicleMoreSummary: '',
+    markNormalSheet: {
+      visible: false,
+      total: 0,
+      safetyCount: 0,
+      safetyNames: []
+    },
     readOnly: false,
     orderLocked: false,
     permissionReadOnly: false,
@@ -238,6 +232,10 @@ Page({
     this.flushDraft();
   },
 
+  onHide() {
+    this.flushDraft();
+  },
+
   onShow() {
     const perm = refreshPermissions(this);
     const permissionReadOnly = !perm.precheckWrite;
@@ -265,7 +263,6 @@ Page({
       return;
     }
     this.setData({ orderId: options.id });
-    this._pendingAdviceItemId = options.adviceItem || '';
     this.onNetworkRestored = (res) => {
       if (res.isConnected) this.retryFailedUploads();
     };
@@ -377,13 +374,9 @@ Page({
         this.applyBodyPartFromPhotos();
         this.syncItemPhotos();
         this.refreshGroupSummaries();
+        this.refreshIntakeVehicleMoreSummary();
         if (draftRestored) {
           wx.showToast({ title: '已恢复上次未保存的预检内容', icon: 'none', duration: 2000 });
-        }
-        if (this._pendingAdviceItemId) {
-          const target = this.allItems().find((item) => item.id === this._pendingAdviceItemId);
-          this._pendingAdviceItemId = '';
-          if (target) setTimeout(() => this.locateItem(target), 120);
         }
       });
       this.lastDecodedVin = order.vin || '';
@@ -460,10 +453,6 @@ Page({
       handling: item.handling || '',
       note: item.note || '',
       bodyPart: item.bodyPart || '',
-      ownerAdvice: item.ownerAdvice || '',
-      ownerAdviceStatus: item.ownerAdviceStatus || '',
-      ownerAdviceNeedsReview: !!item.ownerAdviceNeedsReview,
-      adviceBaseline: item.adviceBaseline || '',
       isExtra: !item.checklistKey
     }));
     return {
@@ -541,10 +530,6 @@ Page({
       if (d.handling) item.handling = d.handling;
       if (d.note) item.note = d.note;
       if (d.bodyPart) item.bodyPart = d.bodyPart;
-      if (d.ownerAdvice !== undefined) item.ownerAdvice = d.ownerAdvice;
-      if (d.ownerAdviceStatus) item.ownerAdviceStatus = d.ownerAdviceStatus;
-      if (d.adviceBaseline) item.adviceBaseline = d.adviceBaseline;
-      item.ownerAdviceNeedsReview = this.adviceNeedsReview(item);
     }));
     const existingNames = new Set(built.extras.map((it) => it.name));
     draft.items.filter((d) => d.isExtra).forEach((d, i) => {
@@ -554,10 +539,6 @@ Page({
         if (d.handling) existing.handling = d.handling;
         if (d.note) existing.note = d.note;
         if (d.bodyPart) existing.bodyPart = d.bodyPart;
-        if (d.ownerAdvice !== undefined) existing.ownerAdvice = d.ownerAdvice;
-        if (d.ownerAdviceStatus) existing.ownerAdviceStatus = d.ownerAdviceStatus;
-        if (d.adviceBaseline) existing.adviceBaseline = d.adviceBaseline;
-        existing.ownerAdviceNeedsReview = this.adviceNeedsReview(existing);
       } else if (!existingNames.has(d.name)) {
         existingNames.add(d.name);
         built.extras.push(makeItemView({
@@ -569,9 +550,7 @@ Page({
             result: d.result,
             handling: d.handling,
             note: d.note,
-            bodyPart: d.bodyPart,
-            ownerAdvice: d.ownerAdvice,
-            ownerAdviceStatus: d.ownerAdviceStatus
+            bodyPart: d.bodyPart
           },
           seq: '+' + String(built.extras.length + 1).padStart(2, '0'),
           locked: false
@@ -582,31 +561,6 @@ Page({
 
   allItems() {
     return this.data.checklist.reduce((acc, group) => acc.concat(group.items), []).concat(this.data.extras);
-  },
-
-  adviceFactsSignature(item) {
-    return JSON.stringify([
-      item.name || '',
-      item.bodyPart || '',
-      item.note || '',
-      item.handling || ''
-    ]);
-  },
-
-  adviceNeedsReview(item) {
-    if (!String(item.ownerAdvice || '').trim()) return false;
-    if (item.ownerAdviceNeedsReview) return true;
-    return !!item.adviceBaseline && item.adviceBaseline !== this.adviceFactsSignature(item);
-  },
-
-  adviceFactPatch(path, item, nextFacts) {
-    if (!item || !String(item.ownerAdvice || '').trim()) return {};
-    const next = Object.assign({}, item, nextFacts || {});
-    const changed = !!item.adviceBaseline && item.adviceBaseline !== this.adviceFactsSignature(next);
-    if (!changed) return {};
-    const patch = { [path + '.ownerAdviceNeedsReview']: true };
-    if (item.ownerAdviceStatus === 'confirmed') patch[path + '.ownerAdviceStatus'] = 'draft';
-    return patch;
   },
 
   itemPath(list, gi, ii) {
@@ -685,7 +639,7 @@ Page({
 
   itemMatchesFilter(item, filter) {
     if (filter === 'abnormal') return item.result === 'abnormal';
-    if (filter === 'unchecked') return item.result === '';
+    if (filter === 'unchecked') return !item.result || item.result === 'unchecked';
     if (filter === 'required') return item.requiredNow && !item.result;
     return true;
   },
@@ -710,18 +664,11 @@ Page({
       const bodyReady = !!(item.bodyPart && String(item.bodyPart).trim());
       const noteReady = !!(item.note && String(item.note).trim());
       const handlingReady = !!item.handling;
-      const adviceNeedsReview = this.adviceNeedsReview(item);
-      const adviceReady = !!String(item.ownerAdvice || '').trim()
-        && item.ownerAdviceStatus === 'confirmed'
-        && !adviceNeedsReview;
       return {
         photoReady,
         bodyReady,
         noteReady,
         handlingReady,
-        adviceReady,
-        adviceNeedsReview,
-        adviceStatusText: ownerAdviceStatusText(item.ownerAdvice, item.ownerAdviceStatus, adviceNeedsReview),
         evidenceComplete: photoReady && bodyReady && noteReady && handlingReady
       };
     };
@@ -763,17 +710,18 @@ Page({
       });
       requiredLeft += groupRequiredLeft;
       const total = group.items.length;
+      const confirmed = group.items.filter((item) => !!item.result).length;
       const summary = '正常 ' + counts.normal + ' · 异常 ' + counts.abnormal + ' · 未检查 ' + counts.unchecked
         + (counts.na ? ' · 不适用 ' + counts.na : '');
       const groupPatch = {
         summary,
-        doneCount: counts.normal + counts.abnormal + counts.na,
+        doneCount: confirmed,
         abnormalCount: counts.abnormal,
         uncheckedCount: counts.unchecked,
         naCount: counts.na,
         requiredLeft: groupRequiredLeft,
         visibleCount: groupVisible,
-        percent: total ? Math.round((counts.normal + counts.abnormal + counts.na) / total * 100) : 0
+        percent: total ? Math.round(confirmed / total * 100) : 0
       };
       Object.keys(groupPatch).forEach((key) => {
         if (group[key] !== groupPatch[key]) patch[`checklist[${gi}].${key}`] = groupPatch[key];
@@ -830,7 +778,7 @@ Page({
     const filterCounts = {
       all: total + extras.length,
       abnormal: abnormalAll,
-      unchecked: unchecked + extras.filter((item) => !item.result).length,
+      unchecked: all.filter((item) => !item.result || item.result === 'unchecked').length,
       required: requiredLeft
     };
     const filters = FILTERS.map((entry) => Object.assign({}, entry, { count: filterCounts[entry.key] || 0 }));
@@ -947,6 +895,13 @@ Page({
       }
     }
     this.setData({ [field]: value });
+    if (VEHICLE_MORE_FIELDS.some((key) => key === field)) this.refreshIntakeVehicleMoreSummary();
+    validation.clearOnInput(this, event, {
+      'intake.plate': 'plate',
+      'intake.mileage': 'mileage',
+      'intake.demand': 'demand',
+      'intake.vin': 'vin'
+    });
     this.schedulePersistDraft();
   },
 
@@ -1073,7 +1028,7 @@ Page({
       });
       const brand = String(result.brand || '').trim();
       this.lastDecodedVin = vin;
-      this.setData(patch);
+      this.setData(patch, () => this.refreshIntakeVehicleMoreSummary());
       this.schedulePersistDraft();
       if (!settings.silent) wx.showToast({ title: brand || model ? '车型已带出' : '未查到车型，请手工填写', icon: 'none' });
       return result;
@@ -1106,6 +1061,23 @@ Page({
 
   toggleIntakeMore() {
     this.setData({ intakeMoreExpanded: !this.data.intakeMoreExpanded });
+  },
+
+  toggleIntakeVehicleMore() {
+    this.setData({ intakeVehicleMoreExpanded: !this.data.intakeVehicleMoreExpanded });
+  },
+
+  refreshIntakeVehicleMoreSummary() {
+    const intake = this.data.intake || {};
+    const summary = [
+      intake.displacement,
+      intake.engineModel,
+      intake.chassisCode,
+      intake.gearbox
+    ].map((value) => String(value || '').trim()).filter(Boolean).join(' · ');
+    if (summary !== this.data.intakeVehicleMoreSummary) {
+      this.setData({ intakeVehicleMoreSummary: summary });
+    }
   },
 
   belongingOptionsFromText(text) {
@@ -1225,7 +1197,6 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
-    Object.assign(patch, this.adviceFactPatch(path, item, { result: nextResult, handling: patch[path + '.handling'] }));
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -1246,7 +1217,6 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
-    Object.assign(patch, this.adviceFactPatch(path, item, { handling }));
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -1256,7 +1226,7 @@ Page({
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
     const note = event.detail.value;
     const patch = { [path + '.note']: note };
-    if (item && (item.result === 'abnormal' || item.photoOptional)) {
+    if (item && item.result === 'abnormal') {
       const caption = [String(item.bodyPart || '').trim(), note.trim()].filter(Boolean).join(' · ');
       this.data.photos.forEach((photo, index) => {
         if (photo.itemKey === item.key && photo.captionSource !== 'manual') {
@@ -1270,7 +1240,6 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
-    Object.assign(patch, this.adviceFactPatch(path, item, { note }));
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -1296,151 +1265,7 @@ Page({
         }
       }
     });
-    Object.assign(patch, this.adviceFactPatch(path, item, { bodyPart: value }));
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
-  },
-
-  onOwnerAdviceInput(event) {
-    const dataset = event.currentTarget.dataset;
-    const ref = this.itemRefByKey(dataset.itemKey);
-    if (!ref || this.data.readOnly || this.data.orderLocked) return;
-    const value = String(event.detail.value || '').slice(0, 300);
-    this.setData({
-      [ref.path + '.ownerAdvice']: value,
-      [ref.path + '.ownerAdviceStatus']: 'draft',
-      [ref.path + '.adviceDirty']: true,
-      [ref.path + '.adviceStatusText']: ownerAdviceStatusText(value, 'draft', false)
-    }, () => this.schedulePersistDraft());
-  },
-
-  onOwnerAdviceBlur(event) {
-    const dataset = event.currentTarget.dataset;
-    if (!dataset.itemKey) return;
-    this.queueOwnerAdviceSave(dataset.itemKey, 'draft', { silent: true });
-  },
-
-  generateOwnerAdvice(event) {
-    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
-    const key = event.currentTarget.dataset.itemKey;
-    let ref = this.itemRefByKey(key);
-    if (!ref || this.data.readOnly || this.data.orderLocked || ref.item.adviceDrafting) return;
-    if (ref.item.ownerAdviceStatus === 'confirmed' && !ref.item.ownerAdviceNeedsReview) {
-      wx.showToast({ title: '已确认的理由不会被覆盖', icon: 'none' });
-      return;
-    }
-    if (ref.item.adviceDirty && String(ref.item.ownerAdvice || '').trim()) {
-      wx.showToast({ title: '已保留你编辑的内容；清空后才可生成草稿', icon: 'none', duration: 2600 });
-      return;
-    }
-    const orderId = this.data.orderId;
-    const ensureItem = () => {
-      ref = this.itemRefByKey(key);
-      const factsChanged = ref && ref.item.adviceBaseline !== this.adviceFactsSignature(ref.item);
-      if (ref && ref.item.id && (!factsChanged || ref.item.locked)) return Promise.resolve(ref);
-      return this.saveAll().then(() => this.itemRefByKey(key));
-    };
-    ensureItem().then((current) => {
-      if (!current || !current.item.id) throw new Error('请先保存检查项');
-      this.setData({ [current.path + '.adviceDrafting']: true });
-      return api.draftOwnerAdvice(orderId, current.item.id).then((result) => {
-        const latest = this.itemRefByKey(key);
-        if (!latest) return;
-        const advice = result && result.ownerAdvice ? result.ownerAdvice : '';
-        const patch = {
-          [latest.path + '.adviceDrafting']: false,
-          [latest.path + '.adviceDirty']: false
-        };
-        // 后端保留已确认或已有手工理由；返回 preserved 时也不覆盖本地未保存输入。
-        if (advice && !(latest.item.adviceDirty && String(latest.item.ownerAdvice || '').trim())) {
-          patch[latest.path + '.ownerAdvice'] = advice;
-          patch[latest.path + '.ownerAdviceStatus'] = latest.item.ownerAdviceStatus === 'confirmed'
-            ? 'confirmed' : 'draft';
-          patch[latest.path + '.adviceStatusText'] = ownerAdviceStatusText(advice, patch[latest.path + '.ownerAdviceStatus'], false);
-        }
-        this.setData(patch, () => {
-          this.refreshGroupSummaries();
-          this.schedulePersistDraft();
-        });
-        if (result && result.preserved) wx.showToast({ title: '已保留现有理由', icon: 'none' });
-      });
-    }).catch((error) => {
-      const latest = this.itemRefByKey(key);
-      if (latest) this.setData({ [latest.path + '.adviceDrafting']: false });
-      wx.showToast({ title: error.message || '草稿生成失败，请手工填写', icon: 'none', duration: 2600 });
-    });
-  },
-
-  queueOwnerAdviceSave(key, status, options) {
-    if (!key) return Promise.resolve(null);
-    const settings = options || {};
-    this._adviceSaveQueues = this._adviceSaveQueues || {};
-    const previous = this._adviceSaveQueues[key] || Promise.resolve();
-    const task = previous.catch(() => null).then(() => this.persistOwnerAdvice(key, status, settings));
-    this._adviceSaveQueues[key] = task;
-    return task.finally(() => {
-      if (this._adviceSaveQueues[key] === task) delete this._adviceSaveQueues[key];
-    });
-  },
-
-  async persistOwnerAdvice(key, status, options) {
-    const settings = options || {};
-    let ref = this.itemRefByKey(key);
-    if (!ref || this.data.readOnly || this.data.orderLocked || ref.item.result !== 'abnormal') return null;
-    const advice = String(ref.item.ownerAdvice || '').trim().slice(0, 300);
-    if (!advice) {
-      if (!settings.silent) wx.showToast({ title: '请先填写给车主的理由与建议', icon: 'none' });
-      return null;
-    }
-    this.setData({ [ref.path + '.adviceSaving']: true });
-    try {
-      const factsChanged = ref.item.adviceBaseline !== this.adviceFactsSignature(ref.item);
-      if (!ref.item.id || (factsChanged && !ref.item.locked)) {
-        await this.saveAll();
-        ref = this.itemRefByKey(key);
-        if (!ref) throw new Error('检查项不存在');
-      }
-      if (!ref.item.id) throw new Error('请先保存预检草稿');
-      const result = await api.saveOwnerAdvice(this.data.orderId, ref.item.id, {
-        ownerAdvice: advice,
-        status: status === 'confirmed' ? 'confirmed' : 'draft',
-        source: 'manual'
-      });
-      const latest = this.itemRefByKey(key);
-      if (!latest) return null;
-      const savedStatus = result.ownerAdviceStatus || (status === 'confirmed' ? 'confirmed' : 'draft');
-      const needsReview = !!result.ownerAdviceNeedsReview;
-      this.setData({
-        [latest.path + '.ownerAdvice']: result.ownerAdvice || advice,
-        [latest.path + '.ownerAdviceStatus']: savedStatus,
-        [latest.path + '.ownerAdviceSource']: 'manual',
-        [latest.path + '.ownerAdviceNeedsReview']: needsReview,
-        [latest.path + '.adviceBaseline']: this.adviceFactsSignature(latest.item),
-        [latest.path + '.adviceDirty']: false,
-        [latest.path + '.adviceStatusText']: ownerAdviceStatusText(result.ownerAdvice || advice, savedStatus, needsReview),
-        [latest.path + '.adviceSavedAt']: '已保存'
-      }, () => {
-        this.refreshGroupSummaries();
-        this.schedulePersistDraft();
-      });
-      if (!settings.silent) {
-        wx.showToast({ title: savedStatus === 'confirmed' ? '理由已核对确认' : '理由草稿已保存', icon: 'none' });
-      }
-      return result;
-    } catch (error) {
-      wx.showToast({ title: error.message || '理由保存失败', icon: 'none', duration: 2600 });
-      return null;
-    } finally {
-      const latest = this.itemRefByKey(key);
-      if (latest) this.setData({ [latest.path + '.adviceSaving']: false });
-    }
-  },
-
-  saveOwnerAdviceDraft(event) {
-    this.queueOwnerAdviceSave(event.currentTarget.dataset.itemKey, 'draft');
-  },
-
-  confirmOwnerAdvice(event) {
-    this.queueOwnerAdviceSave(event.currentTarget.dataset.itemKey, 'confirmed');
   },
 
   goPrecheckReport() {
@@ -1509,7 +1334,10 @@ Page({
       success(res) {
         if (!res.confirm) return;
         const name = (res.content || '').trim();
-        if (!name) return;
+        if (!name) {
+          wx.showToast({ title: '请填写新发现名称', icon: 'none' });
+          return;
+        }
         if (self.allItems().some((item) => item.name === name)) {
           wx.showToast({ title: '这个检查项已在清单中', icon: 'none' });
           return;
@@ -1828,7 +1656,7 @@ Page({
     const request = this.nextAiRequest(ownerKey);
     this.updateItemAi(ref, {
       aiState: 'loading',
-      aiMessage: '正在识别部位与现象…',
+      aiMessage: '正在识别部位、现象与建议…',
       aiProposal: null,
       aiPhotoIndex: photoIndex,
       aiCached: false,
@@ -1852,7 +1680,7 @@ Page({
       if (!result || result.unclear) {
         this.updateItemAi(currentRef, {
           aiState: 'error',
-          aiMessage: (result && result.message) || '看不清关键细节，请补拍或直接填写部位、现象'
+          aiMessage: (result && result.message) || '看不清关键细节，请补拍或直接填写部位、现象说明'
         });
         return;
       }
@@ -1890,7 +1718,7 @@ Page({
       }
     };
     applyText('bodyPart', result.bodyPart, '部位');
-    applyText('note', result.note, '现象');
+    applyText('note', result.note, '现象说明');
 
     if ((result.bodyPart || result.note) && (item.invalid)) {
       patch[ref.path + '.invalid'] = false;
@@ -1924,11 +1752,11 @@ Page({
     if (conflicts.length) {
       message = (result.cached ? '上次识别结果：' : '') + conflicts.join('、') + '已有内容，未覆盖；可采用建议';
     } else if (!nextBodyPart && !nextNote) {
-      message = '已生成照片说明，请补充具体部位和现象';
+      message = '已生成照片说明，请补充具体部位和现象说明';
     } else if (!nextBodyPart) {
-      message = '已填入现象，请补充具体部位';
+      message = '已填入现象说明，请补充具体部位';
     } else if (!nextNote) {
-      message = '已填入部位，请补充可见现象';
+      message = '已填入部位，请补充看到的情况和处理建议';
     }
 
     Object.assign(patch, {
@@ -1939,7 +1767,6 @@ Page({
       [ref.path + '.aiCached']: !!result.cached,
       [ref.path + '.aiApplied']: true
     });
-    Object.assign(patch, this.adviceFactPatch(ref.path, item, { bodyPart: nextBodyPart, note: nextNote }));
     this.setData(patch, () => {
       this.refreshGroupSummaries();
       this.syncItemPhotos();
@@ -1973,10 +1800,6 @@ Page({
     patch[ref.path + '.aiMessage'] = '已采用 AI 建议，请核对';
     patch[ref.path + '.invalid'] = false;
     patch[ref.path + '.errorText'] = '';
-    Object.assign(patch, this.adviceFactPatch(ref.path, ref.item, {
-      bodyPart: proposal.bodyPart || ref.item.bodyPart,
-      note: proposal.note || ref.item.note
-    }));
     this.setData(patch, () => {
       this.refreshGroupSummaries();
       this.syncItemPhotos();
@@ -2084,45 +1907,92 @@ Page({
   validateIntake() {
     if (this.data.intakeLocked) return true;
     const intake = this.data.intake;
-    if (!intake.plate || !intake.plate.trim()) {
-      wx.showToast({ title: '请填写车牌', icon: 'none' });
-      return false;
+    const result = validation.collectErrors([
+      { key: 'plate', label: '车牌', target: 'field-intake-plate' },
+      { key: 'mileage', label: '进店里程', target: 'field-intake-mileage' },
+      { key: 'demand', label: '车主诉求', target: 'field-intake-demand' },
+      {
+        key: 'vin', label: '车架号 VIN', target: 'field-intake-vin',
+        validate: (value) => !value || isValidVin(value),
+        message: '请核对 17 位车架号及第 10 位年份码'
+      }
+    ], intake);
+    if (result.valid) {
+      this.setData({
+        'fieldErrors.plate': '', 'fieldErrors.mileage': '', 'fieldErrors.demand': '', 'fieldErrors.vin': '',
+        formErrors: [],
+        formErrorGroups: [],
+        formErrorVisible: false
+      });
+      return true;
     }
-    if (!intake.mileage) {
-      wx.showToast({ title: '请填写进店里程', icon: 'none' });
-      return false;
-    }
-    if (!intake.demand || !intake.demand.trim()) {
-      wx.showToast({ title: '请登记车主诉求', icon: 'none' });
-      return false;
-    }
-    if (intake.vin && !isValidVin(intake.vin)) {
-      wx.showToast({ title: '请核对 17 位车架号及第 10 位年份码', icon: 'none' });
-      return false;
-    }
-    return true;
+    validation.showErrors(this, result.errors, {
+      title: '接车登记待完善',
+      toast: false,
+      beforeScroll: () => {
+        const patch = { intakeExpanded: true };
+        if (result.errors.some((error) => error.key === 'vin')) patch.intakeMoreExpanded = true;
+        return new Promise((resolve) => this.setData(patch, resolve));
+      }
+    });
+    return false;
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    if (!error) return;
+    validation.locate(this, error, {
+      beforeScroll: () => new Promise((resolve) => {
+        if (String(error.key).startsWith('item:') || error.itemKey) {
+          const itemKey = error.itemKey || String(error.key).slice(5).split(':')[0];
+          // 保持全部视图定位：切换筛选会让已确认的项从列表消失，店员无法回头修改或补充材料。
+          this.locateItem({ key: itemKey });
+          setTimeout(resolve, 300);
+        } else {
+          this.setData({ intakeExpanded: true }, resolve);
+        }
+      })
+    });
   },
 
   // 完成预检前的清单校验（前端定位到具体项 + 后端兜底）
   validateCompletion() {
     const refs = this.itemRefs();
     const invalidPatch = {};
+    const errors = [];
     let firstError = null;
 
-    const mark = (ref, message, toast) => {
+    const mark = (ref, message, toast, kind) => {
       invalidPatch[ref.path + '.invalid'] = true;
       invalidPatch[ref.path + '.errorText'] = message;
-      if (!firstError) firstError = { ref, message, toast };
+      const error = {
+        key: `item:${ref.item.key}:${message}`,
+        itemKey: ref.item.key,
+        label: ref.item.name,
+        message,
+        target: `item-${ref.item.key}`,
+        kind,
+        safety: !!ref.item.safety
+      };
+      errors.push(error);
+      if (!firstError) firstError = { ref, message, toast, error };
     };
 
     refs.forEach((ref) => {
       const item = ref.item;
       let message = '';
       let toast = '';
+      let kind = '';
       if (item.liftBlocked && (item.result === 'normal' || item.result === 'abnormal')) {
         message = '需举升后才能检查，请改为未检查或不适用';
         toast = '需举升后才能检查';
+        kind = 'lift';
       } else if (item.result === 'abnormal') {
+        kind = 'abnormal';
         if (!item.handling) {
           message = '请选择处理结论';
           toast = '请选择处理结论';
@@ -2133,17 +2003,19 @@ Page({
           message = '请注明具体部位';
           toast = '请注明具体部位';
         } else if (!item.note || !String(item.note).trim()) {
-          message = '请说明具体现象';
-          toast = '请说明具体现象';
+          message = '请写清看到的情况和处理建议';
+          toast = '请写清情况和处理建议';
         }
       } else if (item.result === 'na' && (!item.note || !String(item.note).trim())) {
         message = '请填写不适用原因';
         toast = '请填写不适用原因';
+        kind = 'na';
       } else if (this.isRequiredNow(item) && !item.result) {
-        message = '必检项未确认，请选择结果或填写不适用原因';
+        message = '必检项未确认，请选择正常、异常、未检或不适用';
         toast = '必检项未检查';
+        kind = 'required';
       }
-      if (message) mark(ref, message, toast);
+      if (message) mark(ref, message, toast, kind);
     });
 
     // 清除上一轮已恢复项的错误标记
@@ -2155,29 +2027,68 @@ Page({
     });
 
     if (!firstError) {
+      invalidPatch.formErrors = [];
+      invalidPatch.formErrorGroups = [];
+      invalidPatch.formErrorVisible = false;
       if (Object.keys(invalidPatch).length) this.setData(invalidPatch);
       return true;
     }
 
-    // 先同步提示，再展开、定位，避免用户等待 setData 回调
-    wx.showToast({ title: '「' + firstError.ref.item.name + '」' + firstError.toast, icon: 'none', duration: 2400 });
-    this.setData(invalidPatch, () => {
-      const ref = firstError.ref;
-      const expandAndScroll = () => {
-        const group = this.data.checklist[ref.gi];
-        const expand = group && group.collapsed ? { [`checklist[${ref.gi}].collapsed`]: false } : {};
-        this.setData(expand, () => {
-          setTimeout(() => this.scrollToItemKey(ref.item.key), 80);
+    // 面板按原因合并：同一句提示只显示一行并写明数量，避免 7 条重复文案占满屏幕。
+    const groups = [];
+    const groupsByReason = new Map();
+    errors.forEach((error) => {
+      const reasonKey = `${error.kind}:${error.message}`;
+      const existing = groupsByReason.get(reasonKey);
+      if (existing) {
+        existing.count += 1;
+        if (error.safety) existing.safetyCount += 1;
+        existing.names.push(error.label);
+        return;
+      }
+      const group = Object.assign({}, error, {
+        count: 1,
+        safetyCount: error.safety ? 1 : 0,
+        names: [error.label]
+      });
+      groupsByReason.set(reasonKey, group);
+      groups.push(group);
+    });
+    groups.forEach((group) => {
+      if (group.kind === 'required') {
+        group.label = `还有 ${group.count} 项${group.safetyCount === group.count ? '安全必检' : '必检'}未确认`;
+        group.message = '逐项确认检查结果（正常、异常、未检或不适用）';
+        group.actionLabel = '逐项确认';
+      } else if (group.count > 1) {
+        group.label = `${group.names[0]} 等 ${group.count} 项`;
+      }
+    });
+    const onlyRequired = groups.length === 1 && groups[0].kind === 'required';
+
+    this.setData(invalidPatch);
+    validation.showErrors(this, errors, {
+      title: onlyRequired ? groups[0].label : `检查清单待完善（${errors.length}）`,
+      groups,
+      summary: `共 ${errors.length} 项需补充，点击可定位`,
+      toast: false,
+      beforeScroll: () => {
+        const ref = firstError.ref;
+        return new Promise((resolve) => {
+          const expandAndScroll = () => {
+            const group = ref.list === 'checklist' ? this.data.checklist[ref.gi] : null;
+            const expand = group && group.collapsed ? { [`checklist[${ref.gi}].collapsed`]: false } : {};
+            this.setData(expand, () => setTimeout(resolve, 100));
+          };
+          if (this.data.checkFilter !== 'all') {
+            // 先清除筛选并重算 visible，否则目标项仍处于 hidden，选择器查不到位置
+            this.setData({ checkFilter: 'all' }, () => {
+              this.refreshGroupSummaries();
+              expandAndScroll();
+            });
+          } else {
+            expandAndScroll();
+          }
         });
-      };
-      if (this.data.checkFilter !== 'all') {
-        // 先清除筛选并重算 visible，否则目标项仍处于 hidden，选择器查不到位置
-        this.setData({ checkFilter: 'all' }, () => {
-          this.refreshGroupSummaries();
-          expandAndScroll();
-        });
-      } else {
-        expandAndScroll();
       }
     });
     return false;
@@ -2225,10 +2136,6 @@ Page({
       result: item.result || '',
       handling: item.result === 'abnormal' ? (item.handling || '') : '',
       bodyPart: item.bodyPart || '',
-      ownerAdvice: item.result === 'abnormal' ? (item.ownerAdvice || '') : '',
-      ownerAdviceStatus: item.result === 'abnormal' && item.ownerAdvice
-        ? (item.ownerAdviceStatus === 'confirmed' && !this.adviceNeedsReview(item) ? 'confirmed' : 'draft')
-        : '',
       photoId: item.result === 'abnormal' ? firstBoundPhotoId(item) : '',
       note: item.note || ''
     }));
@@ -2272,24 +2179,8 @@ Page({
       patch[path + '.photoId'] = server.photoId || '';
       patch[path + '.note'] = server.note || '';
       patch[path + '.bodyPart'] = server.bodyPart || item.bodyPart || '';
-      patch[path + '.ownerAdvice'] = server.ownerAdvice || item.ownerAdvice || '';
-      patch[path + '.ownerAdviceStatus'] = server.ownerAdviceStatus || '';
-      patch[path + '.ownerAdviceSource'] = server.ownerAdviceSource || '';
-      patch[path + '.ownerAdviceNeedsReview'] = !!server.ownerAdviceNeedsReview;
       patch[path + '.handlingLabel'] = server.handlingLabel || handlingLabel(server.handling);
       patch[path + '.handlingDescription'] = (HANDLING_META[server.handling] || {}).desc || '';
-      const facts = JSON.stringify([
-        server.name || item.name,
-        server.bodyPart || item.bodyPart || '',
-        server.note || '',
-        server.handling || ''
-      ]);
-      patch[path + '.adviceBaseline'] = facts;
-      patch[path + '.adviceStatusText'] = ownerAdviceStatusText(
-        server.ownerAdvice || item.ownerAdvice,
-        server.ownerAdviceStatus,
-        !!server.ownerAdviceNeedsReview
-      );
     };
     this.data.checklist.forEach((group, gi) => group.items.forEach((item, ii) => {
       writeBack(item, `checklist[${gi}].items[${ii}]`);
@@ -2400,6 +2291,9 @@ Page({
 
   completePrecheck(options) {
     const opts = options || {};
+    // 先校验接车基础资料，再校验检查清单；否则新空单会先被必检项错误带到清单区，
+    // 反而漏掉车牌、里程和诉求这些更优先的建档信息。
+    if (!this.validateIntake()) return;
     if (!this.validateCompletion()) return;
     this.setData({ saving: true });
     const abnormalCount = this.allItems().filter((item) => item.result === 'abnormal').length;
@@ -2447,38 +2341,55 @@ Page({
     this.completePrecheck();
   },
 
+  // 批量标记候选：非举升锁定的空白项；安全项仅限当前模式下的必检项
+  markNormalCandidates() {
+    const candidates = [];
+    this.data.checklist.forEach((group, gi) => {
+      group.items.forEach((item, ii) => {
+        if (item.result || item.liftBlocked || item.locked) return;
+        if (item.safety && !this.isRequiredNow(item)) return;
+        candidates.push({ gi, ii, item });
+      });
+    });
+    return candidates;
+  },
+
   markNormal() {
     if (this.data.saving || this.data.recordsLocked || this.data.readOnly) return;
     if (this.data.precheckMode !== 'quick') return;
-    const candidates = this.data.checklist.reduce((sum, group) => {
-      return sum + group.items.filter((item) => !item.result && !item.safety && !item.liftBlocked && !item.locked).length;
-    }, 0);
-    if (!candidates) {
+    const candidates = this.markNormalCandidates();
+    if (!candidates.length) {
       wx.showToast({ title: '没有可批量标记的空白项', icon: 'none' });
       return;
     }
-    const self = this;
-    wx.showModal({
-      title: '空白项记为正常',
-      content: '将 ' + candidates + ' 个非安全、非举升的空白项记为正常。已填写的异常、不适用和其他发现不会被覆盖，也不会自动提交。',
-      confirmText: '确认标记',
-      success(res) {
-        if (!res.confirm) return;
-        const patch = {};
-        self.data.checklist.forEach((group, gi) => {
-          group.items.forEach((item, ii) => {
-            if (!item.result && !item.safety && !item.liftBlocked && !item.locked) {
-              patch[`checklist[${gi}].items[${ii}].result`] = 'normal';
-              patch[`checklist[${gi}].items[${ii}].handling`] = '';
-            }
-          });
-        });
-        self.setData(patch, () => {
-          self.refreshGroupSummaries();
-          self.schedulePersistDraft();
-          wx.showToast({ title: '已标记 ' + candidates + ' 项，请核对安全项', icon: 'none' });
-        });
+    const safetyNames = candidates.filter((entry) => entry.item.safety).map((entry) => entry.item.name);
+    this.setData({
+      markNormalSheet: {
+        visible: true,
+        total: candidates.length,
+        safetyCount: safetyNames.length,
+        safetyNames
       }
+    });
+  },
+
+  closeMarkNormalSheet() {
+    if (!this.data.markNormalSheet.visible) return;
+    this.setData({ 'markNormalSheet.visible': false });
+  },
+
+  confirmMarkNormal() {
+    if (!this.data.markNormalSheet.visible || this.data.saving) return;
+    const total = this.data.markNormalSheet.total;
+    const patch = { 'markNormalSheet.visible': false };
+    this.markNormalCandidates().forEach(({ gi, ii }) => {
+      patch[`checklist[${gi}].items[${ii}].result`] = 'normal';
+      patch[`checklist[${gi}].items[${ii}].handling`] = '';
+    });
+    this.setData(patch, () => {
+      this.refreshGroupSummaries();
+      this.schedulePersistDraft();
+      wx.showToast({ title: '已标记 ' + total + ' 项', icon: 'none' });
     });
   }
 });

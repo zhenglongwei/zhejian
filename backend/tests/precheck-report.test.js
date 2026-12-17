@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { HANDLING_META, handlingLabel } = require('../../constants/precheck-report');
 const { adviceHashOf, isItemLockedByQuoteReport, buildOwnerAdviceDraft } = require('../src/domain/precheck-advice');
 const reportService = require('../src/services/precheck-report-service');
-const { buildSnapshot, assertCanPublish, adviceState } = reportService;
+const { buildSnapshot, assertCanPublish } = reportService;
 const { createOwnerToken, verifyOwnerToken } = require('../src/services/owner-access-service');
 const ownerService = require('../src/services/owner-service');
 
@@ -35,17 +35,6 @@ test('三类处理结论使用直白中文且存储 key 不变', () => {
   assert.deepEqual(Object.keys(HANDLING_META), ['now', 'suggest', 'observe']);
 });
 
-test('理由随部位、现象或结论变化而需要重新核对', () => {
-  const current = item();
-  assert.equal(adviceState(current).confirmed, true);
-  const changedNote = { ...current, note: '剩余约 1mm' };
-  assert.equal(adviceState(changedNote).needsReview, true);
-  const changedHandling = { ...current, handling: 'observe' };
-  assert.equal(adviceState(changedHandling).needsReview, true);
-  const changedPart = { ...current, bodyPart: '右前刹车片' };
-  assert.equal(adviceState(changedPart).needsReview, true);
-});
-
 test('草稿不覆盖已确认理由，并按项目和结论生成有边界的建议', () => {
   const current = item();
   const draft = buildOwnerAdviceDraft(current);
@@ -57,12 +46,22 @@ test('草稿不覆盖已确认理由，并按项目和结论生成有边界的�
   assert.notEqual(draft, observe);
 });
 
-test('发布必须完成预检且所有异常理由与当前事实匹配', () => {
+test('发布只校验预检完成与处理结论，不再校验建议和理由', () => {
   assert.throws(() => assertCanPublish({ ...order([item()]), precheckCompletedAt: null }), /请先完成预检/);
-  assert.throws(() => assertCanPublish(order([item({ ownerAdviceStatus: 'draft' })])), /请先核对异常项/);
-  assert.throws(() => assertCanPublish(order([item({ handling: '' })])), /请先核对异常项/);
-  assert.throws(() => assertCanPublish(order([item({ note: '现象已改变' })])), /请先核对异常项/);
+  assert.throws(() => assertCanPublish(order([item({ handling: '' })])), /请先补齐异常项的处理结论/);
+  assert.doesNotThrow(() => assertCanPublish(order([item({ ownerAdvice: '' })])));
+  assert.doesNotThrow(() => assertCanPublish(order([item({ ownerAdviceStatus: 'draft' })])));
+  assert.doesNotThrow(() => assertCanPublish(order([item({ note: '现象已改变' })])));
   assert.doesNotThrow(() => assertCanPublish(order([item()])));
+});
+
+test('报告快照直接用现象说明，不再单独输出建议和理由', () => {
+  const snapshot = buildSnapshot(order([item()]));
+  const issue = snapshot.groups[0].items[0];
+  assert.equal(issue.note, '剩余约 3mm');
+  assert.equal('advice' in issue, false);
+  assert.equal('adviceStatus' in issue, false);
+  assert.equal('adviceNeedsReview' in issue, false);
 });
 
 test('报告保留三类问题、正常、未检查和不适用，不把未检查算作正常', () => {

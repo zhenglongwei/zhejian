@@ -827,7 +827,7 @@ test('I-5/F-07 报告页：加载继承 latest.scope 并同步主体徽标，切
   const originalOrder = api.getOrder;
   api.getPrecheckReport = () => Promise.resolve({
     canPublish: true,
-    missingAdvice: [],
+    missingHandling: [],
     defaultScope: 'precheck',
     scopeLabel: '预检报告',
     scopeChoices: scopeOptions(),
@@ -970,6 +970,43 @@ test('报价项目自动匹配检查项照片：临时主图 ID 不阻断，已�
     savedPage.onLoad({ id: 'o_photo_match' });
     await flush();
     assert.equal(savedPage.data.lines[0].photoId, 'p_body_2');
+  } finally {
+    api.getOrder = originalGet;
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+  }
+});
+
+test('新增项报价不复制主报价，只带入尚未处理的新发现', async () => {
+  const api = require('../../services/api');
+  installWx();
+  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
+  const originalGet = api.getOrder;
+  const order = pendingOrder({
+    updatedAt: '2026-12-12T00:00:00Z',
+    photos: [],
+    findings: [
+      { id: 'f_old', title: '已在主报价的刹车片', disposition: 'quote' },
+      { id: 'f_fixed', title: '已处理的灯泡', disposition: 'repair' },
+      { id: 'f_watch', title: '继续观察的轮胎', disposition: 'observe' },
+      { id: 'f_new', title: '新发现的半轴渗油', disposition: '', note: '防尘套周围有油迹', photoId: 'p_new' }
+    ],
+    mainQuote: {
+      id: 'q_main', kind: 'main', status: 'confirmed',
+      lines: [{ id: 'l_old', kind: 'repair', name: '更换刹车片', qty: 1, price: 18000, evidence: { photoId: '', note: '' } }]
+    },
+    supplements: [],
+    diagnosticAuthorizations: []
+  });
+  api.getOrder = () => Promise.resolve(order);
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_a98j6', kind: 'supplement' });
+    await flush();
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['新发现的半轴渗油']);
+    assert.equal(page.data.lines[0].note, '防尘套周围有油迹');
+    assert.notEqual(page.data.totalText, '¥180');
   } finally {
     api.getOrder = originalGet;
     delete global.wx;

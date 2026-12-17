@@ -55,6 +55,13 @@ test('提示词要求只描述可见事实，并把检查项文字限定为参�
   assert.match(prompt, /肯定漏油，必须更换/);
 });
 
+test('提示词要求现象说明同时写可见情况和处理建议，且不下安全结论', () => {
+  const prompt = buildPrompt({ itemName: '刹车片', bodyPart: '左前', note: '' });
+  assert.match(prompt, /先写照片直接可见的异常情况，再用分号写一条处理建议/);
+  assert.match(prompt, /不下安全结论/);
+  assert.match(prompt, /"note":"可见情况；处理建议"/);
+});
+
 test('只能读取本单预检照片，跨店、外部地址和施工照片均拒绝', () => {
   assert.equal(assertPrecheckPhoto(orderWithPhoto(), { photoId: 'p1' }, STORE).key, KEY);
   assert.throws(() => assertPrecheckPhoto(orderWithPhoto(), { photoId: 'missing' }, STORE), /不属于本维修单/);

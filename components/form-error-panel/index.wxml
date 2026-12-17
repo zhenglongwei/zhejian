@@ -1,0 +1,29 @@
+<view wx:if="{{visible && !hidden && errors.length}}" class="form-error-layer" catchtouchmove="noop">
+  <view class="form-error-mask" bindtap="close"></view>
+  <view class="form-error-panel">
+    <view class="form-error-head">
+      <view class="form-error-heading">
+        <text class="form-error-title">{{title || ('请先完善 ' + errors.length + ' 项')}}</text>
+        <text class="form-error-sub">点击下列问题可直接定位</text>
+      </view>
+      <view class="form-error-close" aria-label="关闭" bindtap="close">×</view>
+    </view>
+    <scroll-view scroll-y class="form-error-list">
+      <view
+        wx:for="{{errors}}"
+        wx:key="key"
+        class="form-error-item"
+        data-error="{{item}}"
+        bindtap="locateError"
+      >
+        <view class="form-error-dot">!</view>
+        <view class="form-error-copy">
+          <text class="form-error-label">{{item.label}}</text>
+          <text class="form-error-message">{{item.message}}</text>
+        </view>
+        <text class="form-error-go">{{item.actionLabel || '定位'}}</text>
+      </view>
+    </scroll-view>
+    <view class="form-error-footer" bindtap="close">返回修改</view>
+  </view>
+</view>

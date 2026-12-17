@@ -52,7 +52,8 @@
     "photo-add": "/components/photo-add/index",
     "stamp": "/components/stamp/index",
     "empty-state": "/components/empty-state/index",
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "form-error-panel": "/components/form-error-panel/index"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

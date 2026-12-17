@@ -24,22 +24,8 @@ function photoView(photo, storeId, signed = true) {
   };
 }
 
-function adviceState(item) {
-  const currentHash = adviceHashOf(item);
-  const confirmed = item.ownerAdviceStatus === 'confirmed'
-    && !!String(item.ownerAdvice || '').trim()
-    && item.ownerAdviceHash === currentHash;
-  return {
-    advice: item.ownerAdvice || '',
-    status: confirmed ? 'confirmed' : (item.ownerAdvice ? 'draft' : ''),
-    needsReview: !!item.ownerAdvice && !confirmed,
-    confirmed
-  };
-}
-
 function itemView(order, item, options) {
   const meta = HANDLING_META[item.handling] || null;
-  const advice = adviceState(item);
   const photos = itemPhotos(order, item).map((photo) => photoView(photo, order.storeId, !options || options.signedPhotos !== false));
   return {
     id: item.id,
@@ -52,9 +38,6 @@ function itemView(order, item, options) {
     handlingDescription: meta ? meta.desc : '',
     bodyPart: item.bodyPart || photos.map((photo) => photo.bodyPart).find(Boolean) || '',
     note: item.note || '',
-    advice: advice.advice,
-    adviceStatus: advice.status,
-    adviceNeedsReview: advice.needsReview,
     photos
   };
 }
@@ -170,19 +153,18 @@ async function preview(orderId, storeId, deps = {}) {
   // 已有报告时优先沿用其范围，避免预览徽标与最新已发布报告/重发选择不一致。
   const defaultScope = (latest && latest.scope) || deriveScope(order);
   const snapshot = buildSnapshot(order, { scope: defaultScope });
-  const missingAdvice = (order.inspectionItems || [])
-    .filter((item) => item.result === 'abnormal' && (!adviceState(item).confirmed || !HANDLING_META[item.handling]))
+  // 现象说明已含处理建议，发布只校验异常项是否选了处理结论。
+  const missingHandling = (order.inspectionItems || [])
+    .filter((item) => item.result === 'abnormal' && !HANDLING_META[item.handling])
     .map((item) => ({
       id: item.id,
       name: item.name,
-      reason: !HANDLING_META[item.handling]
-        ? '请先选择处理结论'
-        : (adviceState(item).needsReview ? '理由需重新核对' : '尚未确认车主理由')
+      reason: '请先选择处理结论'
     }));
   return {
     orderId,
-    canPublish: missingAdvice.length === 0,
-    missingAdvice,
+    canPublish: missingHandling.length === 0,
+    missingHandling,
     defaultScope,
     scopeLabel: scopeLabel(defaultScope),
     scopeChoices: scopeOptions(),
@@ -197,13 +179,10 @@ function assertCanPublish(order) {
   if (!order.precheckCompletedAt) throw conflict('请先完成预检，再生成检查报告');
   const missing = (order.inspectionItems || [])
     .filter((item) => item.result === 'abnormal')
-    .filter((item) => {
-      const state = adviceState(item);
-      return !state.confirmed || !HANDLING_META[item.handling];
-    });
+    .filter((item) => !HANDLING_META[item.handling]);
   if (missing.length) {
     const names = missing.slice(0, 3).map((item) => item.name).join('、');
-    throw badRequest(`请先核对异常项的车主理由：${names}${missing.length > 3 ? ` 等 ${missing.length} 项` : ''}`, 'PRECHECK_ADVICE_REQUIRED');
+    throw badRequest(`请先补齐异常项的处理结论：${names}${missing.length > 3 ? ` 等 ${missing.length} 项` : ''}`, 'PRECHECK_HANDLING_REQUIRED');
   }
 }
 
@@ -294,9 +273,9 @@ async function publish(orderId, auth, scope, deps = {}) {
 
 async function saveAdvice(orderId, itemId, body, auth) {
   const advice = String(body.ownerAdvice || '').trim();
-  if (!advice) throw badRequest('请填写给车主的理由与建议');
-  if (advice.length > 300) throw badRequest('理由与建议请控制在 300 字以内');
-  const status = body.status === 'draft' ? 'draft' : 'confirmed';
+  if (!advice) throw badRequest('请填写建议和理由');
+  if (advice.length > 300) throw badRequest('建议和理由请控制在 300 字以内');
+  const status = 'confirmed';
   const updated = await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     const item = order.inspectionItems.find((entry) => entry.id === itemId);
@@ -398,6 +377,5 @@ module.exports = {
   getReportForOwner,
   buildSnapshot,
   deriveScope,
-  adviceState,
   assertCanPublish
 };

@@ -1,5 +1,5 @@
 .merchant-report {
-  padding-bottom: 40px;
+  padding-bottom: calc(120px + env(safe-area-inset-bottom));
 }
 
 .report-state {
@@ -103,41 +103,6 @@
   line-height: 1.65;
 }
 
-.missing-advice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(154, 107, 18, .14);
-}
-
-.missing-advice__main {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.missing-advice__name {
-  color: var(--color-text-primary);
-  font-size: 12.5px;
-}
-
-.missing-advice__reason {
-  margin-top: 2px;
-  color: var(--color-warning-deep);
-  font-size: 10.5px;
-}
-
-.missing-advice__action {
-  flex: 0 0 auto;
-  color: var(--color-primary);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
 .report-actions {
   margin-top: 18px;
 }
@@ -146,32 +111,77 @@
   margin-top: 10px;
 }
 
-.report-scope {
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  background: #f7f8fa;
-  border-radius: 10px;
+/* ---------- 底部固定发布栏 ---------- */
+.report-publish-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--color-border);
+  background: rgba(255, 254, 251, .97);
+  box-shadow: 0 -8px 24px rgba(54, 48, 38, .06);
+  box-sizing: border-box;
 }
 
-.report-scope__label {
+.report-publish-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.report-publish-bar__picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.report-publish-bar__picker picker {
   display: block;
-  font-size: 13px;
+  width: 100%;
+}
+
+.report-publish-bar__scope {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--height-button);
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: #f7f8fa;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.report-publish-bar__label {
+  font-size: 11px;
+  line-height: 1.3;
   color: #8a8f99;
-  margin-bottom: 6px;
 }
 
-.report-scope__picker {
-  font-size: 15px;
-  color: #1f2329;
+.report-publish-bar__value {
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.4;
+  color: #1f2329;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.report-scope__desc {
+.report-publish-bar__btn {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 18px;
+}
+
+.report-publish-bar__desc {
   display: block;
   margin-top: 6px;
-  font-size: 12px;
+  font-size: 11px;
+  line-height: 1.5;
   color: #8a8f99;
-  line-height: 1.6;
 }
 
 .report-share-sheet__tip {

@@ -22,64 +22,78 @@
     </view>
 
     <block wx:if="{{intakeExpanded}}">
+      <view class="form-legend intake-legend"><text class="form-required">必填</text><text>为提交前必须完善，未标注的均为选填</text></view>
       <view class="intake-primary">
-        <view class="form-row">
-          <text class="form-label">车牌 *</text>
+        <view id="field-intake-plate" class="form-row {{fieldErrors.plate ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-plate' ? 'form-field--focus' : ''}}">
+          <text class="form-label">车牌<text class="form-required">必填</text></text>
           <view class="vehicle-input-row">
-            <input class="input vehicle-input" value="{{intake.plate}}" data-field="intake.plate" bindinput="onFieldInput" placeholder="如：浙A·12345" disabled="{{intakeLocked}}" />
+            <input class="input vehicle-input {{fieldErrors.plate ? 'input--error' : ''}}" value="{{intake.plate}}" data-field="intake.plate" bindinput="onFieldInput" placeholder="如：浙A·12345" disabled="{{intakeLocked}}" />
             <view wx:if="{{!intakeLocked}}" class="scan-action {{plateRecognizing ? 'is-busy' : ''}}" data-type="plate" bindtap="scanVehicleField">{{plateRecognizing ? '识别中' : '拍照识别'}}</view>
           </view>
+          <text wx:if="{{fieldErrors.plate}}" class="field-error-text">{{fieldErrors.plate}}</text>
         </view>
-        <view class="form-row form-row--col intake-vin-row">
+        <view id="field-intake-vin" class="form-row form-row--col intake-vin-row {{fieldErrors.vin ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-vin' ? 'form-field--focus' : ''}}">
           <view class="form-label-row">
-            <text class="form-label">车架号 VIN <text class="form-label__optional">用于核对车型与配件，可手工修正</text></text>
+            <text class="form-label">车架号 VIN <text class="form-label__optional">选填，用于核对车型与配件</text></text>
             <text wx:if="{{!intakeLocked}}" class="vin-decode-action {{vinDecoding ? 'is-busy' : ''}}" bindtap="decodeVinModel">{{vinDecoding ? '查询中…' : '解析车型配置'}}</text>
           </view>
           <view class="vehicle-input-row">
-            <input class="input vehicle-input vin-input" value="{{intake.vin}}" data-field="intake.vin" bindinput="onFieldInput" bindblur="onVinBlur" maxlength="17" placeholder="17 位车架号" disabled="{{intakeLocked}}" />
+            <input class="input vehicle-input vin-input {{fieldErrors.vin ? 'input--error' : ''}}" value="{{intake.vin}}" data-field="intake.vin" bindinput="onFieldInput" bindblur="onVinBlur" maxlength="17" placeholder="17 位车架号" disabled="{{intakeLocked}}" />
             <view wx:if="{{!intakeLocked}}" class="scan-action {{vinRecognizing ? 'is-busy' : ''}}" data-type="vin" bindtap="scanVehicleField">{{vinRecognizing ? '识别中' : '拍照识别'}}</view>
           </view>
+          <text wx:if="{{fieldErrors.vin}}" class="field-error-text">{{fieldErrors.vin}}</text>
         </view>
 
         <view class="intake-vehicle-grid">
           <view class="form-row form-row--col">
             <text class="form-label">品牌</text>
-            <input class="input" value="{{intake.brand}}" data-field="intake.brand" bindinput="onFieldInput" placeholder="如：大众" disabled="{{intakeLocked}}" />
+            <input class="input" value="{{intake.brand}}" data-field="intake.brand" bindinput="onFieldInput" placeholder="选填，如：大众" disabled="{{intakeLocked}}" />
           </view>
           <view class="form-row form-row--col">
             <text class="form-label">车系 / 车型</text>
-            <input class="input" value="{{intake.model}}" data-field="intake.model" bindinput="onFieldInput" placeholder="如：朗逸" disabled="{{intakeLocked}}" />
+            <input class="input" value="{{intake.model}}" data-field="intake.model" bindinput="onFieldInput" placeholder="选填，如：朗逸" disabled="{{intakeLocked}}" />
           </view>
           <view class="form-row form-row--col">
             <text class="form-label">年款</text>
-            <input class="input" value="{{intake.modelYear}}" data-field="intake.modelYear" bindinput="onFieldInput" placeholder="如：2024款" disabled="{{intakeLocked}}" />
+            <input class="input" value="{{intake.modelYear}}" data-field="intake.modelYear" bindinput="onFieldInput" placeholder="选填，如：2024款" disabled="{{intakeLocked}}" />
           </view>
-          <view class="form-row form-row--col">
-            <text class="form-label">排量</text>
-            <input class="input" value="{{intake.displacement}}" data-field="intake.displacement" bindinput="onFieldInput" placeholder="如：1.5L" disabled="{{intakeLocked}}" />
-          </view>
-          <view class="form-row form-row--col">
-            <text class="form-label">发动机型号</text>
-            <input class="input" value="{{intake.engineModel}}" data-field="intake.engineModel" bindinput="onFieldInput" placeholder="如：EA211" disabled="{{intakeLocked}}" />
-          </view>
-          <view class="form-row form-row--col">
-            <text class="form-label">底盘代号</text>
-            <input class="input" value="{{intake.chassisCode}}" data-field="intake.chassisCode" bindinput="onFieldInput" placeholder="如：MQB" disabled="{{intakeLocked}}" />
-          </view>
-          <view class="form-row form-row--col">
-            <text class="form-label">变速箱</text>
-            <input class="input" value="{{intake.gearbox}}" data-field="intake.gearbox" bindinput="onFieldInput" placeholder="如：7 挡双离合" disabled="{{intakeLocked}}" />
-          </view>
-          <view class="form-row form-row--col">
-            <text class="form-label">进店里程 *</text>
-            <input class="input" value="{{intake.mileage}}" data-field="intake.mileage" bindinput="onFieldInput" placeholder="如：42300 km" disabled="{{intakeLocked}}" />
+          <view id="field-intake-mileage" class="form-row form-row--col {{fieldErrors.mileage ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-mileage' ? 'form-field--focus' : ''}}">
+            <text class="form-label">进店里程<text class="form-required">必填</text></text>
+            <input class="input {{fieldErrors.mileage ? 'input--error' : ''}}" value="{{intake.mileage}}" data-field="intake.mileage" bindinput="onFieldInput" placeholder="如：42300 km" disabled="{{intakeLocked}}" />
+            <text wx:if="{{fieldErrors.mileage}}" class="field-error-text">{{fieldErrors.mileage}}</text>
           </view>
         </view>
 
-        <view class="form-row form-row--col">
-          <text class="form-label">车主诉求 *</text>
+        <view class="intake-vehicle-more {{intakeVehicleMoreExpanded ? 'is-open' : ''}}">
+          <view class="intake-vehicle-more__head" bindtap="toggleIntakeVehicleMore">
+            <text>更多车辆信息</text>
+            <text wx:if="{{!intakeVehicleMoreExpanded && intakeVehicleMoreSummary}}" class="intake-vehicle-more__summary">{{intakeVehicleMoreSummary}}</text>
+            <view class="inspect-chevron {{intakeVehicleMoreExpanded ? '' : 'is-collapsed'}}"></view>
+          </view>
+          <view wx:if="{{intakeVehicleMoreExpanded}}" class="intake-vehicle-grid">
+            <view class="form-row form-row--col">
+              <text class="form-label">排量</text>
+              <input class="input" value="{{intake.displacement}}" data-field="intake.displacement" bindinput="onFieldInput" placeholder="选填，如：1.5L" disabled="{{intakeLocked}}" />
+            </view>
+            <view class="form-row form-row--col">
+              <text class="form-label">发动机型号</text>
+              <input class="input" value="{{intake.engineModel}}" data-field="intake.engineModel" bindinput="onFieldInput" placeholder="选填，如：EA211" disabled="{{intakeLocked}}" />
+            </view>
+            <view class="form-row form-row--col">
+              <text class="form-label">底盘代号</text>
+              <input class="input" value="{{intake.chassisCode}}" data-field="intake.chassisCode" bindinput="onFieldInput" placeholder="选填，如：MQB" disabled="{{intakeLocked}}" />
+            </view>
+            <view class="form-row form-row--col">
+              <text class="form-label">变速箱</text>
+              <input class="input" value="{{intake.gearbox}}" data-field="intake.gearbox" bindinput="onFieldInput" placeholder="选填，如：7 挡双离合" disabled="{{intakeLocked}}" />
+            </view>
+          </view>
+        </view>
+
+        <view id="field-intake-demand" class="form-row form-row--col {{fieldErrors.demand ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-demand' ? 'form-field--focus' : ''}}">
+          <text class="form-label">车主诉求<text class="form-required">必填</text></text>
           <textarea
-            class="input input--area intake-demand"
+            class="input input--area intake-demand {{fieldErrors.demand ? 'input--error' : ''}}"
             value="{{intake.demand}}"
             data-field="intake.demand"
             bindinput="onFieldInput"
@@ -87,6 +101,7 @@
             placeholder="原话记下来，例如：刹车有异响，冷车明显"
             disabled="{{intakeLocked}}"
           />
+          <text wx:if="{{fieldErrors.demand}}" class="field-error-text">{{fieldErrors.demand}}</text>
           <text wx:if="{{!intakeLocked}}" class="tiny intake-demand__count">{{intake.demand.length}}/300</text>
         </view>
       </view>
@@ -208,12 +223,13 @@
         <view class="check-progress__dot"></view>
         <text>{{completionHint}}</text>
       </view>
+      <view class="form-legend checklist-legend">必检项需确认结果（正常、异常、未检或不适用）；异常项需补齐处理结论、照片、部位和现象说明；不适用需填写原因；其余为选填。</view>
     </view>
 
     <view class="precheck-report-entry" bindtap="goPrecheckReport">
       <view class="precheck-report-entry__main">
         <text class="precheck-report-entry__title">车主检查报告</text>
-        <text class="precheck-report-entry__desc">核对车主理由，预览、发布并单独发送</text>
+        <text class="precheck-report-entry__desc">预览、发布并单独发送给车主</text>
       </view>
       <text class="precheck-report-entry__action">预览 / 发布</text>
     </view>
@@ -273,7 +289,7 @@
             <text class="lift-bulk__action">填写</text>
           </view>
           <block wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-            <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly}}" />
+            <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />
           </block>
         </view>
       </view>
@@ -293,7 +309,7 @@
         </view>
         <view class="check-group__body">
           <block wx:for="{{extras}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-            <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly}}" />
+            <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />
           </block>
         </view>
       </view>
@@ -316,16 +332,11 @@
 
   <view class="inspect-bottom-space"></view>
   <view wx:if="{{!readOnly}}" class="inspect-action-bar">
-    <view wx:if="{{!recordsLocked}}" class="inspect-action-bar__secondary">
-      <view class="inspect-icon-btn {{saving ? 'is-disabled' : ''}}" bindtap="saveDraft">
-        <text class="inspect-icon-btn__icon">存</text>
-        <text>草稿</text>
-      </view>
-    </view>
     <view class="inspect-submit {{saving ? 'is-disabled' : ''}}" bindtap="submitPrecheck">
       <view class="inspect-submit__main">{{saving ? '保存中…' : (recordsLocked ? '保存补充发现' : '完成预检')}}</view>
       <view wx:if="{{!saving && !recordsLocked}}" class="inspect-submit__sub">{{progress.requiredLeft || progress.evidenceMissing || progress.naMissing ? '还有待完善项，点击定位' : '完成后返回工单，再选择报价或拆检'}}</view>
     </view>
+    <view wx:if="{{!recordsLocked}}" class="inspect-draft-link {{saving ? 'is-disabled' : ''}}" bindtap="saveDraft">存草稿</view>
   </view>
   <view wx:else class="inspect-readonly-tip">本单已结束，预检记录仅可查看。</view>
 </view>
@@ -367,10 +378,34 @@
   </view>
 </view>
 
+<view wx:if="{{markNormalSheet.visible}}" class="caption-sheet-mask" bindtap="closeMarkNormalSheet">
+  <view class="caption-sheet mark-normal-sheet" catchtap="noop">
+    <view class="caption-sheet__handle"></view>
+    <view class="caption-sheet__head">
+      <view>
+        <view class="caption-sheet__title">空白项记为正常</view>
+        <view class="caption-sheet__sub">共 {{markNormalSheet.total}} 项<block wx:if="{{markNormalSheet.safetyCount}}"> · 含安全必检 {{markNormalSheet.safetyCount}} 项</block></view>
+      </view>
+      <view class="caption-sheet__close" bindtap="closeMarkNormalSheet">×</view>
+    </view>
+
+    <view wx:if="{{markNormalSheet.safetyCount}}" class="mark-normal-sheet__safety">
+      <view class="mark-normal-sheet__label">以下安全必检项需已逐项检查且无异常</view>
+      <view class="mark-normal-sheet__names">
+        <text wx:for="{{markNormalSheet.safetyNames}}" wx:key="*this" class="mark-normal-sheet__name">{{item}}</text>
+      </view>
+    </view>
+
+    <view class="mark-normal-sheet__note">已填写的异常、不适用和其他发现不会被覆盖；标记后仍可逐项修改。</view>
+    <view class="btn btn--block mark-normal-sheet__confirm" bindtap="confirmMarkNormal">已逐项检查，全部记为正常</view>
+    <view class="btn btn--ghost btn--block" bindtap="closeMarkNormalSheet">返回逐项确认</view>
+  </view>
+</view>
+
 <template name="checkItem">
   <view
     id="item-{{item.key}}"
-    class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}}"
+    class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
     hidden="{{!item.visible}}"
   >
     <view class="check-item__head">
@@ -381,6 +416,7 @@
           <text wx:if="{{item.safety}}" class="check-badge check-badge--safety">安全</text>
           <text wx:if="{{item.quantified}}" class="check-badge check-badge--q">读数</text>
           <text wx:if="{{item.requiredNow}}" class="check-badge check-badge--required">必检</text>
+          <text wx:else class="check-badge check-badge--optional">选检</text>
           <text wx:if="{{item.liftBlocked}}" class="check-badge check-badge--lift">待举升</text>
         </view>
 
@@ -390,7 +426,7 @@
             wx:for-item="res"
             wx:for-index="ri"
             wx:key="key"
-            class="check-seg__opt check-seg__opt--{{res.key || 'none'}} {{item.result === res.key && res.key ? 'is-on' : ''}} {{item.locked || (item.liftBlocked && (res.key === 'normal' || res.key === 'abnormal')) ? 'is-disabled' : ''}}"
+            class="check-seg__opt check-seg__opt--{{res.key || 'none'}} {{item.result === res.key ? 'is-on' : ''}} {{item.locked || (item.liftBlocked && (res.key === 'normal' || res.key === 'abnormal')) ? 'is-disabled' : ''}}"
             data-list="{{list}}"
             data-gi="{{gi}}"
             data-ii="{{index}}"
@@ -414,33 +450,7 @@
     <view wx:if="{{item.result === 'abnormal' && item.locked}}" class="check-evidence check-evidence--locked">
       <text class="check-evidence__locked-title">{{item.handlingLabel || '未选处理结论'}}</text>
       <text wx:if="{{item.handlingDescription}}" class="check-evidence__locked-text">{{item.handlingDescription}}</text>
-      <text class="check-evidence__locked-text"><block wx:if="{{item.bodyPart}}">部位：{{item.bodyPart}}</block><block wx:if="{{item.bodyPart && item.note}}"> · </block><block wx:if="{{item.note}}">现象：{{item.note}}</block></text>
-      <view class="owner-advice owner-advice--readonly">
-        <view class="owner-advice__head">
-          <text class="owner-advice__label">给车主的理由与建议</text>
-          <text class="owner-advice__state {{item.ownerAdviceStatus === 'confirmed' && !item.ownerAdviceNeedsReview ? 'is-ready' : 'is-warn'}}">{{item.adviceStatusText}}</text>
-        </view>
-        <text wx:if="{{readOnly}}" class="owner-advice__text {{item.ownerAdvice ? '' : 'is-placeholder'}}">{{item.ownerAdvice || '尚未填写车主理由。原检查事实已锁定，当前为只读查看。'}}</text>
-        <block wx:else>
-          <view class="owner-advice__review">原检查事实已锁定，仅可补充或核对车主理由。</view>
-          <textarea
-            class="input input--area owner-advice__input"
-            value="{{item.ownerAdvice}}"
-            data-item-key="{{item.key}}"
-            bindinput="onOwnerAdviceInput"
-            bindblur="onOwnerAdviceBlur"
-            maxlength="300"
-            placeholder="说明本次发现、可能影响和下一步建议，避免无依据的故障承诺"
-            disabled="{{item.adviceSaving}}"
-          />
-          <view class="owner-advice__meta"><text>{{item.ownerAdvice.length}}/300</text><text wx:if="{{item.adviceSaving}}">保存中…</text></view>
-          <view class="owner-advice__actions">
-            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="generateOwnerAdvice">生成草稿</view>
-            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="saveOwnerAdviceDraft">保存草稿</view>
-            <view class="owner-advice__btn owner-advice__btn--primary" data-item-key="{{item.key}}" bindtap="confirmOwnerAdvice">确认理由</view>
-          </view>
-        </block>
-      </view>
+      <text class="check-evidence__locked-text"><block wx:if="{{item.bodyPart}}">部位：{{item.bodyPart}}</block><block wx:if="{{item.bodyPart && item.note}}"> · </block><block wx:if="{{item.note}}">现象说明：{{item.note}}</block></text>
     </view>
 
     <block wx:if="{{item.result === 'abnormal' && !item.locked}}">
@@ -453,7 +463,7 @@
         <view class="check-field">
           <view class="check-field__head">
             <text class="check-field__label">处理结论</text>
-            <text class="check-field__state {{item.handlingReady ? 'is-ready' : ''}}">{{item.handlingReady ? '✓ 已选择' : '* 必选'}}</text>
+            <text class="check-field__state {{item.handlingReady ? 'is-ready' : 'is-required'}}">{{item.handlingReady ? '✓ 已选择' : '必选'}}</text>
           </view>
           <view class="check-handling">
             <view
@@ -481,7 +491,7 @@
         <view class="check-field">
           <view class="check-field__head">
             <text class="check-field__label">现场照片</text>
-            <text class="check-field__state {{item.photoReady ? 'is-ready' : ''}}">{{item.photoReady ? '✓ 已上传 ' + item.photoCount + ' 张' : '* 至少 1 张'}}</text>
+            <text class="check-field__state {{item.photoReady ? 'is-ready' : 'is-required'}}">{{item.photoReady ? '✓ 已上传 ' + item.photoCount + ' 张' : '必填 · 至少 1 张'}}</text>
           </view>
           <view class="check-evidence__photos">
             <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo">
@@ -508,7 +518,7 @@
           <view class="item-ai__head">
             <view class="item-ai__button" data-item-key="{{item.key}}" data-force="{{item.aiApplied || item.aiState === 'error'}}" bindtap="recognizeItem" hover-class="item-ai__button--hover">
               <text class="item-ai__spark">AI</text>
-              <text>{{item.aiState === 'loading' ? '正在识别部位与现象…' : (item.aiApplied ? '重新识别' : 'AI 识别并填写部位 / 现象')}}</text>
+              <text>{{item.aiState === 'loading' ? '正在识别部位、现象与建议…' : (item.aiApplied ? '重新识别' : 'AI 识别并填写部位 / 现象与建议')}}</text>
             </view>
           </view>
           <view wx:if="{{item.aiMessage}}" class="item-ai__message {{item.aiState === 'error' ? 'is-error' : ''}} {{item.aiState === 'review' ? 'is-review' : ''}}">
@@ -523,7 +533,7 @@
         <view class="check-field">
           <view class="check-field__head">
             <text class="check-field__label">具体部位</text>
-            <text class="check-field__state {{item.bodyReady ? 'is-ready' : ''}}">{{item.bodyReady ? '✓ 已填写' : '* 必填'}}</text>
+            <text class="check-field__state {{item.bodyReady ? 'is-ready' : 'is-required'}}">{{item.bodyReady ? '✓ 已填写' : '必填'}}</text>
           </view>
           <input class="input check-evidence__input {{item.bodyPart ? 'has-value' : ''}}" value="{{item.bodyPart}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemBodyPartInput" placeholder="{{item.bodyPartPlaceholder}}" maxlength="120" />
         </view>
@@ -531,37 +541,9 @@
         <view class="check-field">
           <view class="check-field__head">
             <text class="check-field__label">现象说明</text>
-            <text class="check-field__state {{item.noteReady ? 'is-ready' : ''}}">{{item.noteReady ? '✓ 已填写' : '* 必填'}}</text>
+            <text class="check-field__state {{item.noteReady ? 'is-ready' : 'is-required'}}">{{item.noteReady ? '✓ 已填写' : '必填 · 情况 + 处理建议'}}</text>
           </view>
           <textarea class="input input--area check-evidence__textarea {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.notePlaceholder}}" />
-        </view>
-
-        <view class="check-field owner-advice {{item.ownerAdviceNeedsReview ? 'needs-review' : ''}}">
-          <view class="check-field__head">
-            <text class="check-field__label">给车主的理由与建议</text>
-            <text class="check-field__state {{item.adviceReady ? 'is-ready' : (item.ownerAdviceNeedsReview ? 'is-review' : '')}}">{{item.adviceStatusText}}</text>
-          </view>
-          <view wx:if="{{item.ownerAdviceNeedsReview}}" class="owner-advice__review">检查部位、现象或处理结论已变化，请重新核对后再确认；原理由未被自动覆盖。</view>
-          <textarea
-            class="input input--area owner-advice__input"
-            value="{{item.ownerAdvice}}"
-            data-item-key="{{item.key}}"
-            bindinput="onOwnerAdviceInput"
-            bindblur="onOwnerAdviceBlur"
-            maxlength="300"
-            placeholder="用车主能理解的话说明：为什么归入这一类、不处理或暂缓的影响、下一步建议"
-            disabled="{{readOnly || item.adviceSaving}}"
-          />
-          <view class="owner-advice__meta">
-            <text class="owner-advice__count">{{item.ownerAdvice.length}}/300</text>
-            <text wx:if="{{item.adviceSaving}}" class="owner-advice__saving">保存中…</text>
-          </view>
-          <view class="owner-advice__actions">
-            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="generateOwnerAdvice">{{item.adviceDrafting ? '生成中…' : (item.ownerAdvice ? '重新生成草稿' : '生成草稿')}}</view>
-            <view class="owner-advice__btn" data-item-key="{{item.key}}" bindtap="saveOwnerAdviceDraft">保存草稿</view>
-            <view class="owner-advice__btn owner-advice__btn--primary" data-item-key="{{item.key}}" bindtap="confirmOwnerAdvice">确认理由</view>
-          </view>
-          <view class="owner-advice__hint">草稿可随时保存；正式发布报告前，每项异常理由都需核对确认。</view>
         </view>
       </view>
     </block>
@@ -569,7 +551,7 @@
     <view wx:if="{{item.result === 'na' && !item.locked}}" class="check-evidence check-evidence--na">
       <view class="check-field__head">
         <text class="check-field__label">不适用原因</text>
-        <text class="check-field__state {{item.noteReady ? 'is-ready' : ''}}">{{item.noteReady ? '✓ 已填写' : '* 必填'}}</text>
+        <text class="check-field__state {{item.noteReady ? 'is-ready' : 'is-required'}}">{{item.noteReady ? '✓ 已填写' : '必填'}}</text>
       </view>
       <input class="input {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" placeholder="如：无备胎 / 未举升暂无法检查" maxlength="500" />
     </view>
@@ -578,41 +560,14 @@
       <text class="check-evidence__locked-text">{{item.note || '未填写原因'}}</text>
     </view>
 
-    <view wx:if="{{item.photoOptional && item.result !== 'abnormal' && !item.locked}}" class="check-evidence appearance-evidence">
-      <view class="check-field__head">
-        <text class="check-field__label">外观与划痕照片 <text class="form-label__optional">选填</text></text>
-        <text class="check-field__state">{{item.photoCount ? '已上传 ' + item.photoCount + ' 张' : '有划痕或损伤时拍摄'}}</text>
-      </view>
-      <view wx:if="{{item.boundPhotos.length}}" class="check-evidence__photos">
-        <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo">
-          <image wx:if="{{bp.previewUrl || bp.url}}" src="{{bp.previewUrl || bp.url}}" mode="aspectFill" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="previewPhoto" binderror="onPhotoImageError" />
-          <view wx:else class="photo-placeholder">待上传</view>
-          <view wx:if="{{bp.uploading || bp.uploadError}}" class="inspect-photo__status {{bp.uploadError ? 'inspect-photo__status--error' : ''}}" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="retryPhotoUpload">{{bp.uploadError ? '失败，点重试' : '上传中…'}}</view>
-          <view wx:if="{{!bp.locked}}" class="inspect-photo__del" data-index="{{bp.photosIndex}}" catchtap="removePhoto">×</view>
-        </view>
-      </view>
-      <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-caption-row">
-        <view class="photo-caption-row__main" data-index="{{bp.photosIndex}}" bindtap="openCaptionEditor">
-          <text class="photo-caption-row__label">照片{{index + 1}}</text>
-          <text class="photo-caption-row__text {{bp.caption ? '' : 'is-placeholder'}}">{{bp.caption || '添加照片说明'}}</text>
-        </view>
-      </view>
-      <view class="appearance-evidence__actions">
-        <view class="evidence-add" data-item-key="{{item.key}}" data-body-part="{{item.bodyPart || '车身外观'}}" bindtap="addItemPhoto">
-          <text class="evidence-add__plus">＋</text>
-          <text class="evidence-add__label">拍外观 / 划痕</text>
-        </view>
-        <input class="input appearance-evidence__note" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" placeholder="车况备注，如：右前门两道划痕" maxlength="500" />
-      </view>
-    </view>
-
-    <view wx:if="{{item.photoOptional && item.result !== 'abnormal' && item.locked && item.boundPhotos.length}}" class="check-evidence check-evidence--locked">
-      <text class="check-evidence__locked-title">外观照片 {{item.photoCount}} 张</text>
-      <view class="check-evidence__photos">
-        <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo">
-          <image wx:if="{{bp.previewUrl || bp.url}}" src="{{bp.previewUrl || bp.url}}" mode="aspectFill" data-index="{{bp.photosIndex}}" bindtap="previewPhoto" />
-        </view>
-      </view>
-    </view>
   </view>
 </template>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrorGroups}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

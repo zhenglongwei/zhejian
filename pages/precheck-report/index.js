@@ -2,6 +2,7 @@ const api = require('../../services/api');
 const { decorateReport, formatReportDateTime } = require('../../utils/precheck-report');
 const { scopeLabel } = require('../../constants/precheck-report');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 Page({
   data: {
@@ -9,7 +10,7 @@ Page({
     loading: true,
     error: '',
     report: null,
-    missingAdvice: [],
+    missingHandling: [],
     canPublish: false,
     canWrite: false,
     publishing: false,
@@ -23,7 +24,13 @@ Page({
     selectedScope: '',
     selectedScopeLabel: '',
     selectedScopeDesc: '',
-    perm: {}
+    perm: {},
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onLoad(options = {}) {
@@ -53,7 +60,7 @@ Page({
 
   load() {
     if (!this.data.orderId) return;
-    this.setData({ loading: true, error: '' });
+    this.setData({ loading: true, error: '', formErrorVisible: false });
     Promise.all([
       api.getPrecheckReport(this.data.orderId),
       api.getOrder(this.data.orderId).catch(() => null)
@@ -82,7 +89,7 @@ Page({
       }
       this.setData({
         report,
-        missingAdvice: result.missingAdvice || [],
+        missingHandling: result.missingHandling || [],
         latest,
         canPublish,
         precheckCompleted,
@@ -104,19 +111,37 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
     if (this.data.publishing) return;
     if (!this.data.precheckCompleted) {
-      wx.showToast({ title: '请先完成预检，再发布报告', icon: 'none' });
-      return;
+      return validation.showErrors(this, [{
+        key: 'precheck',
+        label: '预检尚未完成',
+        message: '请先完成并保存检查结果，再发布报告',
+        target: 'report-precheck-state',
+        action: 'inspect'
+      }], {
+        title: '发布前还差一步',
+        summary: '请先完成预检，再发布报告',
+        toast: false
+      });
     }
-    if (this.data.missingAdvice.length) {
-      wx.showToast({ title: '请先逐项核对异常理由', icon: 'none' });
-      return;
+    if (this.data.missingHandling.length) {
+      return validation.showErrors(this, [{
+        key: 'handling',
+        label: '异常项缺少处理结论',
+        message: `还有 ${this.data.missingHandling.length} 项异常未选择处理结论，请返回预检补齐`,
+        action: 'inspect'
+      }], {
+        title: '发布前还差一步',
+        summary: `还有 ${this.data.missingHandling.length} 项异常未选择处理结论`,
+        toast: false,
+        locate: false
+      });
     }
     this.setData({ publishing: true });
     api.publishPrecheckReport(this.data.orderId, this.data.selectedScope).then((result) => {
       wx.showToast({ title: (result.scopeLabel || '检查报告') + '已发布', icon: 'success' });
       this.load();
     }).catch((error) => {
-      wx.showToast({ title: error.message || '发布失败，请检查理由是否完整', icon: 'none', duration: 2800 });
+      wx.showToast({ title: error.message || '发布失败，请稍后重试', icon: 'none', duration: 2800 });
     }).finally(() => this.setData({ publishing: false }));
   },
 
@@ -137,15 +162,23 @@ Page({
     this.setData(patch);
   },
 
-  goFixAdvice(event) {
-    const itemId = event.currentTarget.dataset.id || '';
-    wx.navigateTo({
-      url: '/pages/inspect/index?id=' + this.data.orderId + (itemId ? '&adviceItem=' + encodeURIComponent(itemId) : '')
-    });
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    if (!error) return;
+    validation.closeErrors(this);
+    if (error.action === 'inspect') {
+      this.goInspect();
+      return;
+    }
+    validation.locate(this, error);
   },
 
   goInspect() {
-    this.goFixAdvice({ currentTarget: { dataset: {} } });
+    wx.navigateTo({ url: '/pages/inspect/index?id=' + this.data.orderId });
   },
 
   createShareLink() {

@@ -31,7 +31,10 @@ function normalizeOrder(order) {
     if (order.deliveredAt) order.workflowStatus = 'archived';
     else if (order.cancelledAt) order.workflowStatus = 'ended';
     else if (order.settlement && order.settlement.status === 'settled') order.workflowStatus = 'paid';
-    else if (order.qualityStatus === 'passed') order.workflowStatus = 'settlement_pending';
+    else if (order.qualityStatus === 'passed') {
+      const declared = !!(order.finalInspection && order.finalInspection.declared);
+      order.workflowStatus = declared ? 'settlement_pending' : 'completion_pending';
+    }
     else if (order.qualityStatus === 'pending') order.workflowStatus = 'quality_pending';
     else if (order.qualityStatus === 'rework') order.workflowStatus = 'rework';
     else if (order.repairCompletedAt) order.workflowStatus = 'quality_pending';
@@ -46,7 +49,7 @@ function normalizeOrder(order) {
     prechecking: '预检中', quote_ready: '待报价', quote_pending: '报价待车主确认',
     quote_rejected: '报价未接受', assignment_pending: '待派工', ready_to_start: '待开工',
     repairing: '施工中', supplement_pending: '增项待确认', quality_pending: '待质检',
-    rework: '返工中', settlement_pending: '待结算', paid: '已收款，待交车',
+    rework: '返工中', completion_pending: '待竣工核验', settlement_pending: '待结算', paid: '已收款，待交车',
     diagnosis_delivery: '待复原提车', archived: '已交车归档', ended: '已结束'
   };
   order.workflowLabel = order.workflowLabel || labels[order.workflowStatus] || '进行中';
@@ -190,22 +193,6 @@ function publishPrecheckReport(orderId, scope) {
   });
 }
 
-function draftOwnerAdvice(orderId, itemId) {
-  return request({
-    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/inspection-items/' + encodeURIComponent(itemId) + '/owner-advice/draft',
-    method: 'POST',
-    data: {}
-  });
-}
-
-function saveOwnerAdvice(orderId, itemId, payload) {
-  return request({
-    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/inspection-items/' + encodeURIComponent(itemId) + '/owner-advice',
-    method: 'PATCH',
-    data: payload || {}
-  });
-}
-
 function getOwnerDiagnosis(token) {
   return ownerRequest('/diagnosis', { header: { 'x-owner-token': token } });
 }
@@ -263,32 +250,11 @@ function getOwnerReport(token) {
   return ownerRequest('/report', { header: { 'x-owner-token': token } });
 }
 
-function signOwnerReport(token, signatureFilePath, confirmed) {
-  const app = getApp();
-  return new Promise((resolve, reject) => {
-    wx.uploadFile({
-      url: app.globalData.apiBase + '/owner/report/sign',
-      filePath: signatureFilePath,
-      name: 'signature',
-      header: { 'x-owner-token': token },
-      formData: { confirmed: String(confirmed), name: '车主' },
-      success(res) {
-        let body = {};
-        try { body = JSON.parse(res.data || '{}'); } catch (error) {
-          reject(new Error('签名提交失败，请重试'));
-          return;
-        }
-        if (res.statusCode >= 200 && res.statusCode < 300 && body.code === 0) {
-          resolve(body.data);
-        } else {
-          const error = new Error(body.message || '签名提交失败，请重试');
-          error.statusCode = res.statusCode;
-          error.code = body.code;
-          reject(error);
-        }
-      },
-      fail() { reject(new Error('网络异常，签名尚未提交')); }
-    });
+function confirmOwnerReport(token, payload) {
+  return ownerRequest('/report/confirm', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || { confirmed: true }
   });
 }
 
@@ -653,13 +619,136 @@ function getCase(id) {
   });
 }
 
-function publishCase(id) {
-  if (!useMock()) return request({ url: '/merchant/cases/' + encodeURIComponent(id) + '/publish', method: 'POST', data: {} });
-  return delay(80).then(() => {
+// 编辑与图片选择统一走内容版本；images 项为 {sourcePhotoId, excluded, sortOrder}。
+function updateCase(id, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id),
+      method: 'PATCH',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => {
     const item = findCase(id);
     if (!item) throw new Error('案例不存在');
-    item.status = 'published';
-    item.publishedAt = Date.now();
+    if (item.status === 'published') throw new Error('已发布案例请先撤回');
+    const data = payload || {};
+    ['title', 'symptom', 'solution'].forEach((key) => {
+      if (data[key] !== undefined) item[key] = data[key];
+    });
+    if (Array.isArray(data.sections)) {
+      data.sections.forEach((section) => {
+        const old = (item.sections || []).find((entry) => entry.key === section.key);
+        if (old) Object.assign(old, section);
+        else (item.sections = item.sections || []).push(section);
+      });
+    }
+    item.contentVersion = Number(data.expectedVersion || item.contentVersion || 1) + 1;
+    item.summarySaveRequired = false;
+    item.reviewStatus = 'stale';
+    item.publishConfirmed = false;
+    return clone(item);
+  });
+}
+
+function reviewCase(id, expectedVersion) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/review',
+      method: 'POST',
+      data: { expectedVersion },
+      timeout: 120000
+    });
+  }
+  return delay(80).then(() => ({
+    status: 'review_incomplete',
+    outcome: 'review_incomplete',
+    contentVersion: expectedVersion,
+    results: {
+      items: [{
+        field: '全部公开内容',
+        reason: '本地 mock 不执行真实图文检测，不能判定通过',
+        suggestion: '请连接 API 环境完成检测'
+      }]
+    }
+  }));
+}
+
+function getLatestCaseReview(id) {
+  if (!useMock()) {
+    return request({ url: '/merchant/cases/' + encodeURIComponent(id) + '/review/latest' });
+  }
+  return delay(40).then(() => ({
+    status: 'review_incomplete',
+    results: { items: [{ reason: '本地 mock 没有真实检测批次' }] }
+  }));
+}
+
+// imageId 必须是案例图片记录 ID；尚未创建记录时先调用 updateCase 保存选择。
+function maskCaseImage(id, imageId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/images/' + encodeURIComponent(imageId) + '/mask',
+      method: 'POST',
+      data: payload || {},
+      timeout: 60000
+    });
+  }
+  return Promise.reject(new Error('本地 mock 不生成安全公开副本，请连接 API 环境'));
+}
+
+function getCasePublicPreview(id, expectedVersion) {
+  const query = expectedVersion ? '?expectedVersion=' + encodeURIComponent(expectedVersion) : '';
+  if (!useMock()) {
+    return request({ url: '/merchant/cases/' + encodeURIComponent(id) + '/public-preview' + query });
+  }
+  return getCase(id).then((item) => ({
+    contentVersion: item.contentVersion || 1,
+    title: item.title,
+    symptom: item.symptom,
+    solution: item.solution,
+    sections: item.sections || [],
+    amounts: item.amounts || null,
+    priceNote: item.priceNote || '',
+    images: (item.images || []).filter((image) => !image.excluded && image.publicPreviewUrl)
+  }));
+}
+
+function confirmCasePublication(id, expectedVersion) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/confirm',
+      method: 'POST',
+      data: { expectedVersion }
+    });
+  }
+  return Promise.reject(new Error('请先在 API 环境完成真实检测，再确认公开'));
+}
+
+function publishCase(id, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/publish',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return Promise.reject(new Error('本地 mock 未完成真实检测，不能公开'));
+}
+
+function withdrawCase(id, expectedVersion) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/withdraw',
+      method: 'POST',
+      data: { expectedVersion }
+    });
+  }
+  return delay(60).then(() => {
+    const item = findCase(id);
+    if (!item) throw new Error('案例不存在');
+    item.status = 'withdrawn';
+    item.publishedAt = null;
     return clone(item);
   });
 }
@@ -973,8 +1062,6 @@ module.exports = {
   getOwnerPrecheckReport,
   getPrecheckReport,
   publishPrecheckReport,
-  draftOwnerAdvice,
-  saveOwnerAdvice,
   getOwnerQuote,
   decideOwnerQuote,
   getOwnerDiagnosis,
@@ -985,7 +1072,7 @@ module.exports = {
   getOwnerSettlement,
   notifyOwnerPayment,
   getOwnerReport,
-  signOwnerReport,
+  confirmOwnerReport,
   createOwnerLink,
   createOrder,
   updateOrder,
@@ -1027,5 +1114,12 @@ module.exports = {
   handover,
   listCases,
   getCase,
-  publishCase
+  updateCase,
+  reviewCase,
+  getLatestCaseReview,
+  maskCaseImage,
+  getCasePublicPreview,
+  confirmCasePublication,
+  publishCase,
+  withdrawCase
 };
