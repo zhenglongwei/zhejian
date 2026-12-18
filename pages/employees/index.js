@@ -1,14 +1,15 @@
 const api = require('../../services/api');
-const { refreshPermissions, ensurePermission, PERMISSIONS, roleLabels } = require('../../constants/permissions');
+const { refreshPermissions, ensurePermission, PERMISSIONS, roleLabel } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 const ROLE_OPTIONS = [
-  { key: 'owner', label: '老板', desc: '全部权限与员工管理' },
-  { key: 'advisor', label: '服务顾问', desc: '接车、报价、结算、交车与案例公开' },
-  { key: 'technician', label: '师傅', desc: '接车预检、施工、质检与交车' }
+  { key: 'owner', label: '老板', desc: '全部权限，含员工与门店管理' },
+  { key: 'staff', label: '员工', desc: '接车、报价、施工、结算、交车与案例公开' }
 ];
 
 function roleOptions(selected) {
-  return ROLE_OPTIONS.map((role) => Object.assign({}, role, { selected: selected.includes(role.key) }));
+  const current = selected[0] || 'staff';
+  return ROLE_OPTIONS.map((role) => Object.assign({}, role, { selected: role.key === current }));
 }
 
 Page({
@@ -19,9 +20,15 @@ Page({
     showEditor: false,
     editingId: '',
     form: { name: '', phone: '' },
-    roleOptions: roleOptions(['technician']),
+    roleOptions: roleOptions(['staff']),
     saving: false,
-    invite: null
+    invite: null,
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onShow() {
@@ -54,7 +61,7 @@ Page({
     try {
       const result = await api.listEmployeesForManage();
       const employees = (result.employees || []).map((employee) => Object.assign({}, employee, {
-        roleText: roleLabels(employee.roles),
+        roleText: roleLabel(employee.roles),
         statusText: employee.status === 'active' ? '启用中' : '已停用',
         bindText: employee.wechatBound ? '微信已绑定' : '未绑定微信'
       }));
@@ -75,6 +82,16 @@ Page({
 
   closePanels() {
     this.setData({ showEditor: false, invite: null });
+    validation.closeErrors(this);
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error, { offset: 160 });
   },
 
   openCreate() {
@@ -83,7 +100,7 @@ Page({
       showEditor: true,
       editingId: '',
       form: { name: '', phone: '' },
-      roleOptions: roleOptions(['technician'])
+      roleOptions: roleOptions(['staff'])
     });
   },
 
@@ -103,27 +120,25 @@ Page({
   onFormInput(event) {
     const field = event.currentTarget.dataset.field;
     this.setData({ [`form.${field}`]: event.detail.value });
+    validation.clearOnInput(this, event);
   },
 
   toggleRole(event) {
     const index = Number(event.currentTarget.dataset.index);
     const options = this.data.roleOptions.slice();
     if (!options[index]) return;
-    options[index] = Object.assign({}, options[index], { selected: !options[index].selected });
-    this.setData({ roleOptions: options });
+    this.setData({ roleOptions: options.map((role, position) => Object.assign({}, role, { selected: position === index })) });
   },
 
   async saveEmployee() {
     if (this.data.saving || !this.ensureManage()) return;
     const name = String(this.data.form.name || '').trim();
     const roles = this.data.roleOptions.filter((role) => role.selected).map((role) => role.key);
-    if (!name) {
-      wx.showToast({ title: '请填写员工姓名', icon: 'none' });
-      return;
-    }
-    if (!roles.length) {
-      wx.showToast({ title: '请至少选择一个角色', icon: 'none' });
-      return;
+    const result = validation.collectErrors([
+      { key: 'name', label: '员工姓名', target: 'employee-name' }
+    ], { name });
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '员工资料待完善' });
     }
     this.setData({ saving: true });
     try {

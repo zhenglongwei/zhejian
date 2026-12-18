@@ -1,7 +1,7 @@
 const { z } = require('zod');
 
-const rolesSchema = z.array(z.enum(['owner', 'advisor', 'technician', 'tech']))
-  .min(1, '请至少选择一个角色');
+const rolesSchema = z.array(z.enum(['owner', 'staff', 'advisor', 'technician', 'tech']))
+  .min(1, '请选择一个角色');
 
 const createEmployeeSchema = z.object({
   name: z.string().trim().min(1, '请填写员工姓名').max(40),

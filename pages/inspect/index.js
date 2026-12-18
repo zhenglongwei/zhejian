@@ -6,6 +6,8 @@ const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../con
 const validation = require('../../utils/form-validation');
 
 const INSPECT_DRAFT_VERSION = 1;
+// AI 一次最多综合这么多张现场照片，避免请求体过大。
+const MAX_AI_PHOTOS = 12;
 function inspectDraftKey(orderId) { return 'inspect_draft_' + orderId; }
 function draftSignatureOf(draft) {
   return JSON.stringify({
@@ -121,7 +123,6 @@ function makeItemView(options) {
     aiState: 'idle',
     aiMessage: '',
     aiProposal: null,
-    aiPhotoIndex: -1,
     aiCached: false,
     aiApplied: false,
     locked: !!options.locked
@@ -205,19 +206,7 @@ Page({
     plateRecognizing: false,
     vinRecognizing: false,
     vinDecoding: false,
-    saving: false,
-    captionEditor: {
-      visible: false,
-      index: -1,
-      previewUrl: '',
-      itemName: '',
-      caption: '',
-      originalCaption: '',
-      canEdit: false,
-      aiLoading: false,
-      aiMessage: '',
-      aiError: false
-    }
+    saving: false
   },
 
   onBack() {
@@ -227,7 +216,6 @@ Page({
   onUnload() {
     this._aiUnloaded = true;
     this._aiGeneration = (this._aiGeneration || 0) + 1;
-    this._captionRequestSeq = (this._captionRequestSeq || 0) + 1;
     if (this.onNetworkRestored) wx.offNetworkStatusChange(this.onNetworkRestored);
     this.flushDraft();
   },
@@ -603,8 +591,8 @@ Page({
     const patch = {};
     const nextSignatures = {};
     const last = this.lastBoundSignatures || {};
-    const aiMetaKeys = ['aiState', 'aiMessage', 'aiProposal', 'aiPhotoIndex', 'aiCached', 'aiApplied'];
-    const aiDefaults = { aiState: 'idle', aiMessage: '', aiProposal: null, aiPhotoIndex: -1, aiCached: false, aiApplied: false };
+    const aiMetaKeys = ['aiState', 'aiMessage', 'aiProposal', 'aiCached', 'aiApplied'];
+    const aiDefaults = { aiState: 'idle', aiMessage: '', aiProposal: null, aiCached: false, aiApplied: false };
     const apply = (item, path) => {
       const bound = byItemKey.get(item.key) || [];
       const sig = bound.map((photo) => [photo.id, photo.url, photo.caption || '', photo.captionSource || '', photo.locked ? 1 : 0, photo.uploading ? 1 : 0, photo.uploadError ? 1 : 0].join(':')).join('|');
@@ -1514,82 +1502,7 @@ Page({
     }), () => this.schedulePersistDraft());
   },
 
-  openCaptionEditor(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    const photo = this.data.photos[index];
-    if (!photo) return;
-    this._captionRequestSeq = (this._captionRequestSeq || 0) + 1;
-    const item = this.allItems().find((entry) => entry.key === photo.itemKey);
-    this.setData({
-      captionEditor: {
-        visible: true,
-        index,
-        photoId: photo.id || '',
-        previewUrl: photo.previewUrl || photo.url || '',
-        itemName: item ? item.name : (photo.bodyPart || '其他检查照片'),
-        caption: photo.caption || '',
-        originalCaption: photo.caption || '',
-        canEdit: !photo.locked && !this.data.readOnly,
-        uploading: !!photo.uploading,
-        uploadError: !!photo.uploadError,
-        aiLoading: false,
-        aiMessage: '',
-        aiError: false
-      }
-    });
-  },
-
-  closeCaptionEditor() {
-    this._captionRequestSeq = (this._captionRequestSeq || 0) + 1;
-    this.setData({ 'captionEditor.visible': false, 'captionEditor.aiLoading': false });
-  },
-
   noop() {},
-
-  onCaptionEditorInput(event) {
-    if (!this.data.captionEditor.canEdit) return;
-    this.setData({
-      'captionEditor.caption': event.detail.value,
-      'captionEditor.aiMessage': '',
-      'captionEditor.aiError': false
-    });
-  },
-
-  clearCaptionEditor() {
-    if (!this.data.captionEditor.canEdit || this.data.captionEditor.aiLoading) return;
-    this.setData({
-      'captionEditor.caption': '',
-      'captionEditor.aiMessage': '',
-      'captionEditor.aiError': false
-    });
-  },
-
-  previewCaptionPhoto() {
-    const url = this.data.captionEditor.previewUrl;
-    if (url) wx.previewImage({ current: url, urls: [url] });
-  },
-
-  applySuggestedCaption() {
-    const editor = this.data.captionEditor;
-    if (!editor.canEdit || editor.aiLoading) return;
-    const caption = String(editor.caption || '').trim();
-    if (!caption) {
-      wx.showToast({ title: '请先填写或生成照片说明', icon: 'none' });
-      return;
-    }
-    const index = editor.index;
-    const photo = this.data.photos[index];
-    if (!photo) {
-      this.closeCaptionEditor();
-      return;
-    }
-    this.setData(Object.assign({}, this.captionDisplayPatch(index, {
-      caption,
-      hasCaption: !!caption,
-      captionStatus: caption ? 'confirmed' : 'pending',
-      captionSource: 'manual'
-    }), { 'captionEditor.visible': false }), () => this.schedulePersistDraft());
-  },
 
   itemRefByKey(itemKey) {
     return this.itemRefs().find((ref) => ref.item.key === itemKey) || null;
@@ -1619,22 +1532,15 @@ Page({
     this.setData(patch, callback);
   },
 
-  resolveItemPhoto(ref, requestedIndex) {
+  // AI 识别覆盖本检查项的全部现场照片：多张一起分析，输出综合意见。
+  collectItemPhotos(ref) {
     const itemKey = ref.item.key;
-    const candidates = this.data.photos
-      .map((photo, index) => ({ photo, index }))
-      .filter((entry) => entry.photo.itemKey === itemKey);
-    if (requestedIndex >= 0) {
-      const selected = candidates.find((entry) => entry.index === requestedIndex);
-      if (!selected) return { error: '请选择本检查项的照片' };
-      if (selected.photo.uploading) return { error: '照片正在上传，请稍候' };
-      if (selected.photo.uploadError || !selected.photo.url) return { error: '请先重试上传这张照片' };
-      return selected;
-    }
-    const ready = candidates.find((entry) => entry.photo.url && !entry.photo.uploadError && !entry.photo.uploading);
-    if (ready) return ready;
-    if (candidates.some((entry) => entry.photo.uploading)) return { error: '照片正在上传，请稍候' };
-    return { error: '请先上传一张现场照片' };
+    const candidates = this.data.photos.filter((photo) => photo.itemKey === itemKey);
+    if (!candidates.length) return { error: '请先上传一张现场照片' };
+    if (candidates.some((photo) => photo.uploading)) return { error: '照片正在上传，请稍候' };
+    const ready = candidates.filter((photo) => photo.url && !photo.uploadError);
+    if (!ready.length) return { error: '请先重试上传照片' };
+    return { photos: ready.slice(0, MAX_AI_PHOTOS), total: ready.length };
   },
 
   recognizeItem(event) {
@@ -1642,31 +1548,32 @@ Page({
     const dataset = event.currentTarget.dataset || {};
     const ref = this.itemRefByKey(dataset.itemKey);
     if (!ref || ref.item.locked || ref.item.aiState === 'loading') return;
-    const requestedIndex = Number(dataset.photoIndex);
-    const selected = this.resolveItemPhoto(ref, Number.isFinite(requestedIndex) ? requestedIndex : -1);
-    if (selected.error) {
-      wx.showToast({ title: selected.error, icon: 'none' });
+    const collected = this.collectItemPhotos(ref);
+    if (collected.error) {
+      wx.showToast({ title: collected.error, icon: 'none' });
       return;
     }
-    this.runItemRecognition(ref, selected.index, !!dataset.force);
+    this.runItemRecognition(ref, collected, !!dataset.force);
   },
 
-  runItemRecognition(ref, photoIndex, force) {
+  runItemRecognition(ref, collected, force) {
     const ownerKey = ref.item.key;
     const request = this.nextAiRequest(ownerKey);
+    const count = collected.photos.length;
+    const partial = collected.total > count ? `（仅识别前 ${count} 张）` : '';
     this.updateItemAi(ref, {
       aiState: 'loading',
-      aiMessage: '正在识别部位、现象与建议…',
+      aiMessage: (count > 1 ? `正在综合识别 ${count} 张照片的部位、现象与建议…` : '正在识别部位、现象与建议…') + partial,
       aiProposal: null,
-      aiPhotoIndex: photoIndex,
       aiCached: false,
       aiApplied: false
     });
-    const photo = this.data.photos[photoIndex];
     const item = ref.item;
     api.suggestPhotoCaption(this.data.orderId, {
-      photoId: photo.isNew ? '' : (photo.id || ''),
-      url: photo.url,
+      photos: collected.photos.map((photo) => ({
+        photoId: photo.isNew ? '' : (photo.id || ''),
+        url: photo.url
+      })),
       force: !!force,
       context: {
         itemName: item.name || '',
@@ -1684,7 +1591,7 @@ Page({
         });
         return;
       }
-      this.applyRecognitionResult(currentRef, photoIndex, result);
+      this.applyRecognitionResult(currentRef, result);
     }).catch((error) => {
       if (!this.isAiRequestCurrent(ownerKey, request)) return;
       const currentRef = this.itemRefByKey(ownerKey);
@@ -1696,10 +1603,10 @@ Page({
     });
   },
 
-  applyRecognitionResult(ref, photoIndex, result) {
+  applyRecognitionResult(ref, result) {
     const item = ref.item;
     const patch = {};
-    const proposal = { bodyPart: '', note: '', caption: '' };
+    const proposal = { bodyPart: '', note: '' };
     const conflicts = [];
     let nextBodyPart = String(item.bodyPart || '').trim();
     let nextNote = String(item.note || '').trim();
@@ -1731,28 +1638,11 @@ Page({
       });
     }
 
-    const photo = this.data.photos[photoIndex];
-    if (photo && result.caption) {
-      const caption = String(result.caption).trim();
-      const currentCaption = String(photo.caption || '').trim();
-      if (!currentCaption || photo.captionSource !== 'manual') {
-        Object.assign(patch, this.captionDisplayPatch(photoIndex, {
-          caption,
-          hasCaption: true,
-          captionStatus: 'confirmed',
-          captionSource: 'manual'
-        }));
-      } else if (currentCaption !== caption) {
-        proposal.caption = caption;
-        conflicts.push('照片说明');
-      }
-    }
-
     let message = result.cached ? '已使用上次识别结果，填入后请核对' : '已填入，请核对后提交';
     if (conflicts.length) {
       message = (result.cached ? '上次识别结果：' : '') + conflicts.join('、') + '已有内容，未覆盖；可采用建议';
     } else if (!nextBodyPart && !nextNote) {
-      message = '已生成照片说明，请补充具体部位和现象说明';
+      message = '未识别出可填内容，请补充具体部位和现象说明';
     } else if (!nextBodyPart) {
       message = '已填入现象说明，请补充具体部位';
     } else if (!nextNote) {
@@ -1763,7 +1653,6 @@ Page({
       [ref.path + '.aiState']: conflicts.length ? 'review' : 'success',
       [ref.path + '.aiMessage']: message,
       [ref.path + '.aiProposal']: conflicts.length ? proposal : null,
-      [ref.path + '.aiPhotoIndex']: photoIndex,
       [ref.path + '.aiCached']: !!result.cached,
       [ref.path + '.aiApplied']: true
     });
@@ -1786,14 +1675,6 @@ Page({
       this.data.photos.forEach((photo, index) => {
         if (photo.itemKey === ref.item.key) patch[`photos[${index}].bodyPart`] = proposal.bodyPart;
       });
-    }
-    if (proposal.caption && ref.item.aiPhotoIndex >= 0) {
-      Object.assign(patch, this.captionDisplayPatch(ref.item.aiPhotoIndex, {
-        caption: proposal.caption,
-        hasCaption: true,
-        captionStatus: 'confirmed',
-        captionSource: 'manual'
-      }));
     }
     patch[ref.path + '.aiProposal'] = null;
     patch[ref.path + '.aiState'] = 'success';

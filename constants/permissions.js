@@ -19,51 +19,23 @@ const PERMISSIONS = Object.freeze({
 });
 
 const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
-const ROLE_ALIASES = Object.freeze({ tech: 'technician' });
-const VALID_ROLES = Object.freeze(['owner', 'advisor', 'technician']);
+// 历史数据与旧版本小程序仍会提交顾问、师傅角色，统一归一为员工。
+const ROLE_ALIASES = Object.freeze({ tech: 'staff', advisor: 'staff', technician: 'staff' });
+const VALID_ROLES = Object.freeze(['owner', 'staff']);
 
 const ROLE_LABELS = Object.freeze({
   owner: '老板',
-  advisor: '服务顾问',
-  technician: '师傅'
+  staff: '员工'
 });
 
-const OWNER_PERMISSIONS = new Set(ALL_PERMISSIONS);
-const ADVISOR_PERMISSIONS = new Set([
-  PERMISSIONS.ORDER_READ,
-  PERMISSIONS.ORDER_CREATE,
-  PERMISSIONS.PRECHECK_WRITE,
-  PERMISSIONS.APPOINTMENT_WRITE,
-  PERMISSIONS.QUOTE_READ,
-  PERMISSIONS.QUOTE_WRITE,
-  PERMISSIONS.QUOTE_CONFIRM,
-  PERMISSIONS.DIAGNOSTIC_AUTHORIZE,
-  PERMISSIONS.ASSIGNMENT_WRITE,
-  PERMISSIONS.REPAIR_WRITE,
-  PERMISSIONS.QUALITY_WRITE,
-  PERMISSIONS.SETTLEMENT_WRITE,
-  PERMISSIONS.HANDOVER_WRITE,
-  PERMISSIONS.CASE_READ,
-  PERMISSIONS.CASE_PUBLISH,
-  PERMISSIONS.EMPLOYEE_READ
-]);
-const TECHNICIAN_PERMISSIONS = new Set([
-  PERMISSIONS.ORDER_READ,
-  PERMISSIONS.ORDER_CREATE,
-  PERMISSIONS.PRECHECK_WRITE,
-  PERMISSIONS.APPOINTMENT_WRITE,
-  PERMISSIONS.QUOTE_READ,
-  PERMISSIONS.ASSIGNMENT_WRITE,
-  PERMISSIONS.REPAIR_WRITE,
-  PERMISSIONS.QUALITY_WRITE,
-  PERMISSIONS.HANDOVER_WRITE,
-  PERMISSIONS.CASE_READ
-]);
+// 员工可完成全部门店业务动作；仅员工与门店管理归老板。
+const STAFF_PERMISSIONS = new Set(
+  ALL_PERMISSIONS.filter((permission) => permission !== PERMISSIONS.EMPLOYEE_MANAGE)
+);
 
 const ROLE_PERMISSIONS = Object.freeze({
-  owner: OWNER_PERMISSIONS,
-  advisor: ADVISOR_PERMISSIONS,
-  technician: TECHNICIAN_PERMISSIONS
+  owner: new Set(ALL_PERMISSIONS),
+  staff: STAFF_PERMISSIONS
 });
 
 const VIEW_KEYS = Object.freeze({
@@ -110,7 +82,7 @@ function rolesOf(userOrRoles) {
       return normalizeRoles(userOrRoles.role);
     }
     // 仅兼容带员工 ID 的旧本地缓存/测试注入；未登录空对象不授予任何角色。
-    return userOrRoles.id ? ['advisor'] : [];
+    return userOrRoles.id ? ['staff'] : [];
   }
   return normalizeRoles(userOrRoles);
 }
@@ -150,8 +122,7 @@ function permissionView(roles) {
   result.roles = normalized;
   result.roleLabel = roleLabel(normalized);
   result.isOwner = normalized.includes('owner');
-  result.isAdvisor = normalized.includes('advisor');
-  result.isTechnician = normalized.includes('technician');
+  result.isStaff = normalized.includes('staff');
   return result;
 }
 

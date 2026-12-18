@@ -61,8 +61,9 @@
         <text class="owner-card__title">报价明细</text>
         <text class="owner-card__aside">原价合计 {{totalText}}</text>
       </view>
+      <view wx:if="{{canDecide}}" class="form-legend quote-decision-legend"><text class="form-required">每项必选</text><text>请逐项选择同意、暂缓或不做；补充原因选填</text></view>
 
-      <view wx:for="{{lines}}" wx:key="id" class="quote-line">
+      <view wx:for="{{lines}}" wx:key="id" id="owner-quote-line-{{index}}" class="quote-line {{fieldErrors['line_' + index] ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-quote-line-' + index ? 'form-field--focus' : ''}}">
         <view class="quote-line__top">
           <view class="quote-line__name-wrap">
             <text class="quote-line__name">{{item.name}}</text>
@@ -77,21 +78,27 @@
           <text>该费用已由匹配的事前告知确认，本次报价不重复取得同意。</text>
         </view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="quote-fee-terms">
-          <text>费用约定</text>
-          <text>{{item.feeTerms}}</text>
+          <text class="quote-fee-terms__label">费用约定</text>
+          <text class="quote-fee-terms__text">{{item.feeTerms}}</text>
         </view>
         <view wx:if="{{item.kind !== 'inspection' && item.supplyType === 'parts'}}" class="quote-part">
           <text>{{item.partSourceText}} · {{item.partBrand || '品牌未填'}}</text>
           <text>{{item.partModel || '型号未填'}}</text>
-          <text wx:if="{{item.warranty}}">{{item.warranty}}</text>
+        </view>
+        <view wx:if="{{item.kind !== 'inspection'}}" class="quote-part">
+          <text>{{item.feeSplitText}}</text>
+          <text wx:if="{{item.feeSplit.note || item.feeSplitNote}}">费用说明：{{item.feeSplit.note || item.feeSplitNote}}</text>
+          <text wx:if="{{item.warranty}}">项目质保：{{item.warranty}}</text>
         </view>
         <view wx:if="{{item.evidenceNote}}" class="quote-line__evidence">{{item.evidenceNote}}</view>
 
         <view wx:if="{{canDecide && !item.preauthorized}}" class="decision-row">
           <view class="decision-btn decision-btn--agree {{item.decision === 'agree' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="agree" bindtap="chooseDecision">同意</view>
-          <view class="decision-btn decision-btn--defer {{item.decision === 'defer' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="defer" bindtap="chooseDecision">暂缓</view>
-          <view class="decision-btn decision-btn--reject {{item.decision === 'reject' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="reject" bindtap="chooseDecision">不做</view>
+          <view wx:if="{{item.kind !== 'inspection'}}" class="decision-btn decision-btn--defer {{item.decision === 'defer' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="defer" bindtap="chooseDecision">暂缓</view>
+          <view wx:if="{{item.kind !== 'inspection'}}" class="decision-btn decision-btn--reject {{item.decision === 'reject' ? 'is-active' : ''}}" data-index="{{index}}" data-decision="reject" bindtap="chooseDecision">不做</view>
         </view>
+        <view wx:if="{{canDecide && !item.preauthorized && item.kind === 'inspection'}}" class="quote-line__hint">这笔费用需要您明确同意；如不接受，请选择下方“不接受本次报价”或联系门店。</view>
+        <text wx:if="{{fieldErrors['line_' + index]}}" class="field-error-text">{{fieldErrors['line_' + index]}}</text>
         <view wx:if="{{canDecide && item.decision !== 'agree'}}" class="reason-entry" data-index="{{index}}" bindtap="openReason">
           <text class="{{item.decisionNote ? '' : 'reason-entry--placeholder'}}">{{item.decisionNote || '补充原因（选填）'}}</text>
           <text class="reason-entry__edit">{{item.decisionNote ? '修改' : '填写'}}</text>
@@ -108,11 +115,12 @@
       <view class="quote-total-note">最终费用以门店结算单为准；诊断费抵扣、减免按已确认约定另行计算。</view>
     </view>
 
-    <view wx:if="{{detail.quote.status === 'sent' && canDecide}}" class="owner-actions">
+    <view id="owner-quote-actions" wx:if="{{detail.quote.status === 'sent' && canDecide}}" class="owner-actions {{fieldErrors.repairDecision ? 'form-field--error' : ''}}">
+      <view wx:if="{{hasInspection}}" class="quote-commit">确认即表示您同意按各项目所列费用约定承担诊断/拆检费；未同意的项目不会进入施工和结算。</view>
       <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">确认报价 · {{agreedText}}</button>
       <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="reject">不接受本次报价</button>
     </view>
-    <view wx:else class="owner-footer-note">如有疑问，请联系门店服务顾问。</view>
+    <view wx:else class="owner-footer-note">如有疑问，请联系门店。</view>
   </block>
 </view>
 
@@ -127,3 +135,12 @@
     </view>
   </view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

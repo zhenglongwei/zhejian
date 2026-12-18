@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const helmet = require('helmet');
 const cors = require('cors');
 const config = require('./config');
@@ -9,7 +10,10 @@ const { asyncHandler, sendData } = require('./lib/response');
 const merchantRoutes = require('./routes/merchant');
 const merchantAuthRoutes = require('./routes/merchant-auth');
 const ownerRoutes = require('./routes/owner');
+const publicRoutes = require('./routes/public');
+const { createCaseSiteRouter } = require('../../case-pool/lib/router');
 const storage = require('./services/storage-service');
+const publicCases = require('./services/public-case-service');
 const { HttpError } = require('./lib/http-error');
 
 const app = express();
@@ -17,6 +21,7 @@ app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: config.corsOrigin }));
 app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(requestContext);
 
 app.get('/api/v1/health', (req, res) => {
@@ -51,6 +56,19 @@ app.get('/api/v1/files/image', asyncHandler(async (req, res) => {
   ));
 }));
 
+// 商家案例预览图使用独立短期签名，不依赖匿名案例的 published 状态，也不能当作普通存储 URL 复用。
+app.get('/api/v1/merchant/case-preview-images/:imageId', asyncHandler(async (req, res) => {
+  const image = await publicCases.getMerchantPreviewImage(req.params.imageId, req.query || {});
+  res.set({
+    'Content-Type': image.contentType || 'image/jpeg',
+    'Cache-Control': 'private, no-store, max-age=0',
+    'CDN-Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'cross-origin'
+  });
+  res.send(image.buffer);
+}));
+
 app.get('/api/v1/files/certification/:storeId/:kind', asyncHandler(async (req, res) => {
   sendImage(res, await storage.readCertificationImage(
     req.params.storeId,
@@ -61,6 +79,15 @@ app.get('/api/v1/files/certification/:storeId/:kind', asyncHandler(async (req, r
   ));
 }));
 
+app.use('/api/v1/public', publicRoutes);
+app.use('/case-pool/assets', express.static(path.resolve(__dirname, '../../case-pool/assets'), {
+  fallthrough: false,
+  maxAge: config.nodeEnv === 'production' ? '7d' : 0,
+  setHeaders(res) {
+    res.set('Cross-Origin-Resource-Policy', 'cross-origin');
+  }
+}));
+app.use('/', createCaseSiteRouter());
 app.use('/api/v1/merchant/auth', merchantAuthRoutes);
 app.use('/api/v1/owner', ownerRoutes);
 app.use('/api/v1/merchant', requireMerchant, merchantRoutes);

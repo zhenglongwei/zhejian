@@ -32,18 +32,20 @@
     <view class="completion-card">
       <view class="section-head">
         <text class="section-title">完工自检</text>
-        <text class="section-updated">{{completion.declared ? completion.passCount + '/3 项已确认' : '尚未最终确认'}}</text>
+        <text class="section-updated">{{completion.declared ? completion.passCount + '/' + completion.totalCount + ' 项已记录' : '尚未最终确认'}}</text>
       </view>
 
       <view wx:for="{{checks}}" wx:key="key" class="check-row {{item.passed ? 'is-pass' : ''}}">
         <view class="check-row__mark">{{item.passed ? '✓' : '—'}}</view>
         <view class="check-row__body">
           <view class="check-row__label">{{item.label}}</view>
+          <view wx:if="{{item.methodLabel}}" class="check-row__value">{{item.methodLabel}}<text wx:if="{{item.value}}"> · {{item.value}}</text></view>
+          <view wx:if="{{item.note}}" class="check-row__note">复验说明：{{item.note}}</view>
           <view wx:if="{{item.key === 'roadTest' && item.passed}}" class="check-row__value">
             路试里程：{{completion.roadTest.distanceKm}} km
           </view>
           <view wx:if="{{item.key === 'roadTest' && completion.roadTest.result}}" class="check-row__note">{{completion.roadTest.result}}</view>
-          <view wx:elif="{{item.passed}}" class="check-row__note">{{item.key === 'torque' ? '门店已按维修要求完成复紧与标记核对' : '门店已确认车内清洁、工具无遗留'}}</view>
+          <view wx:elif="{{item.passed}}" class="check-row__note">{{item.hint || (item.key === 'torque' ? '门店已按维修要求完成复紧与标记核对' : '门店已确认车内清洁、工具无遗留')}}</view>
           <view wx:else class="check-row__pending">{{completion.status === 'historical_missing' ? '历史交车记录未包含该项' : '门店尚未记录该项最终自检'}}</view>
         </view>
       </view>

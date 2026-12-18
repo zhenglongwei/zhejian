@@ -2,7 +2,7 @@
 
 <view class="page confirm-page" wx:if="{{order}}">
   <view class="document-head confirm-head">
-    <view class="document-head__kicker">MERCHANT ASSISTED CONFIRMATION / {{modeLabel}}</view>
+    <view class="document-head__kicker">{{modeLabel}}</view>
     <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
     <view class="tip tip--warn confirm-assisted-tip">此页面由门店员工操作，不是车主本人链接。仅限车主已到店，并已明确同意或由门店按真实沟通结果代确认；操作记录会标记为“门店当面确认”。车主本人远程确认请返回工单，使用“发送给车主本人确认”。</view>
     <view class="document-head__desc">{{quoteKind === 'supplement' ? '这是施工过程中发现的新增项目，不包含在原报价内。车主同意后才会计入施工和结算。' : '请与车主逐项核对项目、金额及费用约定。确认后主报价锁定，新增项目需另行发起增项确认。'}}</view>
@@ -23,11 +23,13 @@
         <text class="confirm-fee-terms__label">诊断/拆检费事前约定</text>
         <text>{{item.feeTerms}}</text>
       </view>
-      <view wx:if="{{item.kind !== 'inspection' && item.supplyType === 'parts'}}" class="confirm-part-info">
-        <text>配件来源：{{item.partSourceText}}</text>
-        <text>品牌：{{item.partBrand}}</text>
-        <text>型号 / 规格：{{item.partModel}}</text>
-        <text wx:if="{{item.warranty}}">质保：{{item.warranty}}</text>
+      <view wx:if="{{item.kind !== 'inspection'}}" class="confirm-part-info">
+        <text wx:if="{{item.supplyType === 'parts'}}">配件来源：{{item.partSourceText}}</text>
+        <text wx:if="{{item.supplyType === 'parts'}}">品牌：{{item.partBrand}}</text>
+        <text wx:if="{{item.supplyType === 'parts'}}">型号 / 规格：{{item.partModel}}</text>
+        <text>{{item.feeSplitText || '打包价，未拆分配件与工时'}}</text>
+        <text wx:if="{{item.feeSplit.note || item.feeSplitNote}}">费用说明：{{item.feeSplit.note || item.feeSplitNote}}</text>
+        <text wx:if="{{item.warranty}}">项目质保：{{item.warranty}}</text>
       </view>
       <view wx:if="{{item.evidence && item.evidence.note}}" class="confirm-line-note">{{item.evidence.note}}</view>
     </view>
@@ -61,6 +63,6 @@
     </view>
     <view class="btn btn--ghost btn--block" bindtap="reject">{{quoteKind === 'supplement' ? '本次不处理该增项' : '不接受报价'}}</view>
   </block>
-  <view wx:elif="{{!confirmed && !rejected}}" class="confirm-settlement-note">当前角色可查看报价与依据；同意或拒绝报价由老板或服务顾问记录。</view>
+  <view wx:elif="{{!confirmed && !rejected}}" class="confirm-settlement-note">当前角色仅可查看报价与依据。</view>
   <view wx:else class="btn btn--secondary btn--block" bindtap="back">返回维修单</view>
 </view>

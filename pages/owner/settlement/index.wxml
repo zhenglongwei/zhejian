@@ -57,6 +57,7 @@
       </view>
       <view wx:if="{{!feeGroups.length}}" class="settle-empty">暂无已确认费用，以门店现场结算为准。</view>
 
+      <view wx:if="{{settlement.amounts.discountTotal > 0 && discountBasis}}" class="discount-reason">抵扣依据（诊断/拆检费约定）：{{discountBasis}}</view>
       <view wx:if="{{settlement.amounts.discountTotal > 0 && discountReason}}" class="discount-reason">
         减免原因：{{discountReason}}
       </view>
@@ -95,6 +96,7 @@
           <text wx:if="{{item.partSource}}"> · {{item.partSource}}</text>
           <text wx:if="{{item.partBrand}}"> · {{item.partBrand}}</text>
         </view>
+        <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="bill-item__terms">费用约定：{{item.feeTerms}}</view>
         <view wx:if="{{item.warranty}}" class="bill-item__meta">质保：{{item.warranty}}</view>
       </view>
     </view>

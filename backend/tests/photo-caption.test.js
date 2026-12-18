@@ -4,6 +4,7 @@ const {
   parseCaptionResult,
   buildPrompt,
   assertPrecheckPhoto,
+  assertPrecheckPhotos,
   assertUrlAvailableForOrder,
   suggestCaption
 } = require('../src/services/photo-caption-service');
@@ -134,6 +135,66 @@ test('视觉请求使用图片原始内容和独立说明提示词，返回可�
   assert.equal(content[1].type, 'image_url');
   assert.match(content[1].image_url.url, /^data:image\/jpeg;base64,/);
   assert.match(content[0].text, /只描述照片中直接可见/);
+});
+
+test('多图提示词要求综合全部照片，并留空单张说明', () => {
+  const prompt = buildPrompt({ itemName: '刹车片' }, 3);
+  assert.match(prompt, /综合所有照片/);
+  assert.match(prompt, /不要逐张复述/);
+  assert.match(prompt, /caption 留空字符串/);
+});
+
+test('多张照片一次请求综合识别，按图片集合读取与缓存', async () => {
+  const keyB = 'merchant-photos/s_001/inspection/2026/12/08/test-caption-b.jpg';
+  const order = orderWithPhoto();
+  order.photos.push({ id: 'p2', url: `storage://${keyB}`, stage: 'inspect', captionStatus: 'pending', caption: '' });
+  let requestBody;
+  const readKeys = [];
+  const result = await suggestCaption('o1', {
+    photos: [{ photoId: 'p1' }, { photoId: 'p2' }],
+    context: { itemName: '刹车片', bodyPart: '', note: '' }
+  }, { storeId: STORE }, {
+    order,
+    cache: false,
+    readImageBuffer: async (key) => {
+      readKeys.push(key);
+      return { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+    },
+    config: { enabled: true, apiKey: 'test-key', baseUrl: 'https://vision.test/v1', model: 'test-vision', timeoutMs: 1000 },
+    fetchImpl: async (url, options) => {
+      requestBody = JSON.parse(options.body);
+      return {
+        ok: true,
+        async json() {
+          return { choices: [{ message: { content: '{"bodyPart":"左前刹车片","note":"两张照片均可见磨损不均；建议尽快更换","caption":"","unclear":false}' } }] };
+        }
+      };
+    }
+  });
+  assert.deepEqual(readKeys, [KEY, keyB]);
+  const content = requestBody.messages[0].content;
+  assert.equal(content.length, 3);
+  assert.equal(content[1].type, 'image_url');
+  assert.equal(content[2].type, 'image_url');
+  assert.match(content[0].text, /综合所有照片/);
+  assert.equal(result.note, '两张照片均可见磨损不均；建议尽快更换');
+  assert.equal(result.bodyPart, '左前刹车片');
+});
+
+test('多张里重复照片被拒绝，未保存 URL 仍逐张核对归属', async () => {
+  const order = orderWithPhoto();
+  assert.throws(
+    () => assertPrecheckPhotos(order, { photos: [{ photoId: 'p1' }, { photoId: 'p1' }] }, STORE),
+    /重复/
+  );
+  const otherKey = 'merchant-photos/s_001/inspection/2026/12/08/other-order.jpg';
+  await assert.rejects(() => suggestCaption('o1', {
+    photos: [{ photoId: 'p1' }, { url: `storage://${otherKey}` }]
+  }, { storeId: STORE }, {
+    order,
+    config: { enabled: true, apiKey: 'test-key', baseUrl: 'https://vision.test/v1', model: 'test-vision', timeoutMs: 1000 },
+    findPhotoByUrl: async () => ({ id: 'p9', orderId: 'other-order', stage: 'inspect' })
+  }), /其他维修单/);
 });
 
 test('未配置视觉服务时明确提示手工填写，不发起请求', async () => {

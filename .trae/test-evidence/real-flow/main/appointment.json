@@ -1,0 +1,30 @@
+{
+  "stage": "appointment",
+  "startedAt": "2026-12-12T02:45:59.676Z",
+  "checks": [
+    "预约登记、必填校验、列表回显",
+    "预约到店成功转为预检工单"
+  ],
+  "issues": [],
+  "appointment": {
+    "id": "a_093909e7-f49b-4006-8216-a7c407d5f9b9",
+    "plate": "浙A·T0212",
+    "ownerName": "预约车主",
+    "ownerPhone": "13800000002",
+    "scheduledAt": 1797044400000,
+    "request": "预约测试：刹车冷车异响，到店后检查",
+    "status": "booked",
+    "orderId": "",
+    "cancelReason": "",
+    "createdAt": 1797043588808,
+    "timeText": "12月12日 11:00",
+    "statusText": "待到店"
+  },
+  "orderId": "o_c3159af8-7580-4c20-ac80-7fefb660fe24",
+  "order": {
+    "id": "o_c3159af8-7580-4c20-ac80-7fefb660fe24",
+    "plate": ""
+  },
+  "status": "passed",
+  "finishedAt": "2026-12-12T02:46:30.421Z"
+}

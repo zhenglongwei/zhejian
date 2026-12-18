@@ -16,21 +16,32 @@
   </view>
 
   <view class="card cert-upload-card">
-    <view wx:for="{{fields}}" wx:key="key" class="cert-field">
+    <view class="form-legend cert-legend"><text class="form-required">三张均为必填</text><text>上传后提交核对，可稍后再认证</text></view>
+    <view wx:for="{{fields}}" wx:key="key" id="cert-field-{{item.key}}" class="cert-field {{fieldErrors[item.key] ? 'form-field--error' : ''}} {{formErrorFocus === 'cert-field-' + item.key ? 'form-field--focus' : ''}}">
       <view class="cert-field__head">
         <view>
-          <view class="cert-field__title">{{item.label}}</view>
+          <view class="cert-field__title">{{item.label}}<text class="form-required">必传</text></view>
           <view class="cert-field__hint">{{item.hint}}</view>
         </view>
-        <text class="cert-field__action" data-index="{{index}}" bindtap="chooseImage">{{item.key ? '重新上传' : '上传'}}</text>
+        <text class="cert-field__action" data-index="{{index}}" bindtap="chooseImage">{{item.previewUrl ? '重新上传' : '上传'}}</text>
       </view>
       <view class="cert-image" data-index="{{index}}" bindtap="chooseImage">
         <image wx:if="{{item.previewUrl}}" src="{{item.previewUrl}}" mode="aspectFill" />
         <view wx:else class="cert-image__empty">＋ 选择清晰证件照</view>
       </view>
+      <text wx:if="{{fieldErrors[item.key]}}" class="field-error-text">{{fieldErrors[item.key]}}</text>
     </view>
   </view>
 
   <view class="cert-privacy">证件仅用于主体与法人一致性校验，仅老板可见；不会进入案例或公开网站。请避免上传无关页面。</view>
   <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || loading}}" bindtap="submit">{{certification.status === 'rejected' ? '重新提交认证' : '保存并提交认证'}}</button>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

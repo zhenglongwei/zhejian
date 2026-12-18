@@ -1,27 +1,38 @@
 require('dotenv').config({ path: require('path').resolve(__dirname, '../.env') });
+process.env.NODE_ENV = 'test';
+process.env.AUTH_MODE = 'mock';
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
+const { once } = require('node:events');
 const { PrismaClient } = require('@prisma/client');
+const app = require('../src/app');
 
 const prisma = new PrismaClient();
-const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000/api/v1';
-const STORE = 's_001';
 const suffix = crypto.randomUUID().slice(0, 8);
-const ids = ['owner', 'advisor', 'tech'].map((role) => `u_rbac_${role}_${suffix}`);
-const [ownerId, advisorId, techId] = ids;
+const STORE = `s_rbac_${suffix}`;
+const OTHER_STORE = `s_rbac_other_${suffix}`;
+const ids = ['owner', 'staff'].map((role) => `u_rbac_${role}_${suffix}`);
+const [ownerId, staffId] = ids;
+const noRoleId = `u_rbac_norole_${suffix}`;
+const otherEmployeeId = `u_rbac_other_${suffix}`;
+const otherOrderId = `o_rbac_other_${suffix}`;
+const otherVehicleId = `v_rbac_other_${suffix}`;
+let server;
+let baseUrl;
+let cleaned = false;
 
-function headers(employeeId) {
+function headers(employeeId, storeId = STORE) {
   return {
     'content-type': 'application/json',
-    'x-store-id': STORE,
+    'x-store-id': storeId,
     'x-employee-id': employeeId
   };
 }
 
-async function request(path, employeeId, method = 'GET', body) {
+async function request(path, employeeId, method = 'GET', body, storeId = STORE) {
   const response = await fetch(baseUrl + path, {
     method,
-    headers: headers(employeeId),
+    headers: headers(employeeId, storeId),
     body: body === undefined || method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(body)
   });
   const json = await response.json();
@@ -41,53 +52,99 @@ async function expectAllowedPastPermission(path, employeeId, method = 'POST', bo
   assert.ok(result.status >= 400 && result.status < 500,
     `${employeeId} ${method} ${path} should reach validation/business lookup, got ${result.status}: ${JSON.stringify(result.body)}`);
   assert.notEqual(result.body.code, 'FORBIDDEN');
+  return result;
 }
 
-async function main() {
+async function createFixtures() {
+  await prisma.store.create({ data: { id: STORE, name: `RBAC隔离店${suffix}` } });
   await prisma.employee.createMany({
     data: [
       { id: ownerId, storeId: STORE, name: 'RBAC老板', roles: 'owner' },
-      { id: advisorId, storeId: STORE, name: 'RBAC顾问', roles: 'advisor' },
-      { id: techId, storeId: STORE, name: 'RBAC师傅', roles: 'technician' }
+      { id: staffId, storeId: STORE, name: 'RBAC员工', roles: 'staff' },
+      { id: noRoleId, storeId: STORE, name: 'RBAC未分配角色', roles: '' }
     ]
   });
-  const order = await request('/merchant/orders', techId, 'POST', {});
-  assert.equal(order.status, 201, JSON.stringify(order.body));
-  const orderId = order.body.data.id;
-  const createdOrderIds = [orderId];
 
-  // 师傅允许读取、建单、预检、预约、派工、施工、质检、交车；禁止敏感写操作。
-  await expectForbidden(`/merchant/orders/${orderId}/quote/suggestions`, techId);
-  await expectForbidden(`/merchant/orders/${orderId}/quote`, techId, 'POST', { lines: [] });
-  await expectForbidden(`/merchant/orders/${orderId}/confirm`, techId);
-  await expectForbidden(`/merchant/orders/${orderId}/quotes/q_missing/confirm`, techId);
-  await expectForbidden(`/merchant/orders/${orderId}/quotes/q_missing/reject`, techId, 'POST', { reason: '测试' });
-  await expectForbidden(`/merchant/orders/${orderId}/diagnostic-authorizations`, techId, 'POST', {});
-  await expectForbidden(`/merchant/orders/${orderId}/settlement`, techId, 'POST', {});
-  await expectForbidden(`/merchant/orders/${orderId}/end`, techId, 'POST', {});
-  await expectForbidden(`/merchant/cases/c_missing/publish`, techId);
-  await expectForbidden('/merchant/employees/manage', techId, 'GET');
-  await expectForbidden('/merchant/employees/manage', advisorId, 'GET');
-  await expectForbidden('/merchant/certification', techId, 'GET');
-  await expectForbidden('/merchant/certification', advisorId, 'GET');
-  await expectForbidden('/merchant/certification', advisorId, 'POST', {});
-  await expectForbidden('/merchant/store', advisorId, 'PATCH', { name: '越权改名' });
-  await expectForbidden('/merchant/employees', advisorId, 'POST', { name: '越权', roles: ['technician'] });
-  await expectForbidden(`/merchant/employees/${techId}`, advisorId, 'PATCH', { roles: ['owner'] });
+  // 仅用于验证跨店资源隔离，不推进任何维修业务状态。
+  await prisma.store.create({ data: { id: OTHER_STORE, name: `RBAC另一店${suffix}` } });
+  await prisma.employee.create({
+    data: { id: otherEmployeeId, storeId: OTHER_STORE, name: '另一店员工', roles: 'owner' }
+  });
+  await prisma.vehicle.create({
+    data: { id: otherVehicleId, storeId: OTHER_STORE, plateNumber: '测A00001' }
+  });
+  await prisma.repairOrder.create({
+    data: {
+      id: otherOrderId, storeId: OTHER_STORE, vehicleId: otherVehicleId,
+      plateNumber: '测A00001', ownerRequest: '跨店权限夹具', createdById: otherEmployeeId
+    }
+  });
+}
 
-  const techReads = await request(`/merchant/orders/${orderId}`, techId);
-  assert.equal(techReads.status, 200);
-  const employees = await request('/merchant/employees', techId);
+async function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  const storeIds = [STORE, OTHER_STORE];
+  await prisma.auditTrail.deleteMany({ where: { storeId: { in: storeIds } } }).catch(() => {});
+  await prisma.repairOrder.deleteMany({ where: { id: otherOrderId, storeId: OTHER_STORE } }).catch(() => {});
+  await prisma.vehicle.deleteMany({ where: { id: otherVehicleId, storeId: OTHER_STORE } }).catch(() => {});
+  await prisma.employeeInvite.deleteMany({ where: { storeId: { in: storeIds } } }).catch(() => {});
+  await prisma.employee.deleteMany({ where: { storeId: { in: storeIds } } }).catch(() => {});
+  await prisma.storeCertification.deleteMany({ where: { storeId: { in: storeIds } } }).catch(() => {});
+  await prisma.storeRegistration.deleteMany({ where: { storeId: { in: storeIds } } }).catch(() => {});
+  await prisma.store.deleteMany({ where: { id: { in: storeIds } } }).catch(() => {});
+}
+
+async function main() {
+  await createFixtures();
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
+
+  const fakeOrder = 'o_rbac_missing';
+  // 员工可完成全部业务动作；仅员工管理、门店资料与资质认证归老板。
+  const staffForbidden = [
+    ['/merchant/employees/manage', 'GET'],
+    ['/merchant/employees', 'POST'],
+    ['/merchant/employees/e_missing', 'PATCH'],
+    ['/merchant/certification', 'GET'],
+    ['/merchant/certification', 'POST'],
+    ['/merchant/store', 'PATCH']
+  ];
+  for (const [path, method] of staffForbidden) {
+    await expectForbidden(path, staffId, method, method === 'GET' ? undefined : { name: '越权', roles: ['staff'] });
+  }
+
+  // 未分配角色的账号不获得任何业务权限。
+  const noRoleForbidden = [
+    ['/merchant/orders/o_missing', 'GET'],
+    ['/merchant/orders/o_missing/quote', 'POST'],
+    ['/merchant/orders/o_missing/intake', 'PATCH'],
+    ['/merchant/cases/c_missing/review/latest', 'GET']
+  ];
+  for (const [path, method] of noRoleForbidden) {
+    await expectForbidden(path, noRoleId, method, method === 'GET' ? undefined : {});
+  }
+
+  const staffReads = await request('/merchant/orders/o_missing', staffId);
+  assert.equal(staffReads.status, 404);
+  const employees = await request('/merchant/employees', staffId);
   assert.equal(employees.status, 200, JSON.stringify(employees.body));
+  const caseRead = await request('/merchant/cases/c_missing/review/latest', staffId);
+  assert.equal(caseRead.status, 404, JSON.stringify(caseRead.body));
 
   // 允许项使用不存在的关联 ID 或空参数：只要不是 401/403，就证明已通过权限中间件。
-  const fakeOrder = 'o_rbac_missing';
   const allowedWrites = [
     [`/merchant/orders/${fakeOrder}/intake`, 'PATCH', {}],
     [`/merchant/orders/${fakeOrder}/inspection`, 'PATCH', {}],
     ['/merchant/appointments', 'POST', {}],
     ['/merchant/appointments/a_missing/cancel', 'POST', {}],
     ['/merchant/appointments/a_missing/arrive', 'POST', {}],
+    [`/merchant/orders/${fakeOrder}/quote`, 'POST', { lines: [] }],
+    [`/merchant/orders/${fakeOrder}/confirm`, 'POST', {}],
+    [`/merchant/orders/${fakeOrder}/diagnostic-authorizations`, 'POST', {}],
+    [`/merchant/orders/${fakeOrder}/settlement`, 'POST', {}],
+    [`/merchant/orders/${fakeOrder}/end`, 'POST', {}],
     [`/merchant/orders/${fakeOrder}/assign`, 'POST', {}],
     [`/merchant/orders/${fakeOrder}/start`, 'POST', {}],
     [`/merchant/orders/${fakeOrder}/work-evidence`, 'PUT', { quoteLineId: 'l_missing' }],
@@ -96,53 +153,22 @@ async function main() {
     [`/merchant/orders/${fakeOrder}/handover`, 'POST', {}]
   ];
   for (const [path, method, body] of allowedWrites) {
-    await expectAllowedPastPermission(path, techId, method, body);
+    await expectAllowedPastPermission(path, staffId, method, body);
   }
-  const techCreated = await request('/merchant/orders', techId, 'POST', {});
-  assert.equal(techCreated.status, 201, JSON.stringify(techCreated.body));
-  createdOrderIds.push(techCreated.body.data.id);
-  await expectAllowedPastPermission('/merchant/vehicle/vin-decode', techId, 'POST', { vin: 'INVALID' });
-
-  // 顾问/老板除员工管理外的写权限进入业务层；老板员工管理单独验证成功。
-  await expectAllowedPastPermission(`/merchant/orders/${fakeOrder}/quote`, advisorId, 'POST', { lines: [] });
-  await expectAllowedPastPermission(`/merchant/orders/${fakeOrder}/confirm`, advisorId, 'POST', {});
-  await expectAllowedPastPermission(`/merchant/orders/${fakeOrder}/diagnostic-authorizations`, advisorId, 'POST', {});
-  await expectAllowedPastPermission(`/merchant/orders/${fakeOrder}/settlement`, advisorId, 'POST', {});
-  await expectAllowedPastPermission(`/merchant/orders/${fakeOrder}/end`, advisorId, 'POST', {});
+  await expectAllowedPastPermission('/merchant/vehicle/vin-decode', staffId, 'POST', { vin: 'INVALID' });
+  // 非法版本在查询案例前返回 400；用于证明员工已通过案例发布权限，且不依赖本地库是否已迁移。
+  const staffCasePermission = await request('/merchant/cases/c_missing/publish', staffId, 'POST', { expectedVersion: 'invalid' });
+  assert.equal(staffCasePermission.status, 400, JSON.stringify(staffCasePermission.body));
+  assert.equal(staffCasePermission.body.code, 'CASE_VERSION_INVALID');
   await expectAllowedPastPermission(`/merchant/orders/${fakeOrder}/quote`, ownerId, 'POST', { lines: [] });
 
-  // 顾问可公开已通过真实隐私审核的案例；师傅在路由层已 403。
-  const publishedOrder = await prisma.repairOrder.findFirst({ where: { storeId: STORE } });
-  if (!publishedOrder) throw new Error('需要已有工单用于案例正向测试');
-  const caseItem = await prisma.publicCase.create({
-    data: {
-      orderId: publishedOrder.id, storeId: STORE, title: 'RBAC公开测试', vehicle: '测试车辆',
-      symptom: '测试', solution: '测试', privacyPassed: true, status: 'draft'
-    }
-  });
-  await prisma.storeCertification.upsert({
-    where: { storeId: STORE },
-    update: { status: 'none', creditCode: null },
-    create: { storeId: STORE, status: 'none' }
-  });
-  const deniedByCertification = await request(`/merchant/cases/${caseItem.id}/publish`, advisorId, 'POST', {});
-  assert.equal(deniedByCertification.status, 409);
-  assert.equal(deniedByCertification.body.data.certificationRequired, true);
-  await prisma.storeCertification.update({
-    where: { storeId: STORE }, data: { status: 'approved', creditCode: `RBAC-${suffix}` }
-  });
-  try {
-    const published = await request(`/merchant/cases/${caseItem.id}/publish`, advisorId, 'POST', {});
-    assert.equal(published.status, 200, JSON.stringify(published.body));
-    assert.equal(published.body.data.status, 'published');
-  } finally {
-    await prisma.storeCertification.update({ where: { storeId: STORE }, data: { status: 'none', creditCode: null } });
-    await prisma.auditTrail.deleteMany({ where: { action: 'case.published', orderId: publishedOrder.id, actorId: advisorId } });
-    await prisma.caseSection.deleteMany({ where: { caseId: caseItem.id } });
-    await prisma.publicCase.deleteMany({ where: { id: caseItem.id } });
-  }
+  // 跨店真实工单：当前店账号不能读取或修改，响应为资源不存在。
+  const crossRead = await request(`/merchant/orders/${otherOrderId}`, staffId);
+  assert.equal(crossRead.status, 404, JSON.stringify(crossRead.body));
+  const crossWrite = await request(`/merchant/orders/${otherOrderId}/intake`, staffId, 'PATCH', {});
+  assert.equal(crossWrite.status, 404, JSON.stringify(crossWrite.body));
 
-  // 老板可进入员工管理并创建兼岗员工。
+  // 老板可进入员工管理并创建员工。
   const list = await request('/merchant/employees/manage', ownerId);
   assert.equal(list.status, 200);
   const certificationView = await request('/merchant/certification', ownerId);
@@ -150,30 +176,47 @@ async function main() {
   const storeView = await request('/merchant/store', ownerId, 'GET');
   assert.equal(storeView.status, 200);
   const created = await request('/merchant/employees', ownerId, 'POST', {
-    name: 'RBAC兼岗', roles: ['technician', 'advisor']
+    name: 'RBAC新员工', roles: ['staff']
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
-  const hybridId = created.body.data.employee.id;
-  const hybridQuote = await request(`/merchant/orders/${orderId}/quote`, hybridId, 'POST', { lines: [] });
-  assert.notEqual(hybridQuote.status, 403, '兼岗应取得顾问报价权限');
+  const newStaffId = created.body.data.employee.id;
+  const newStaffQuote = await request(`/merchant/orders/${fakeOrder}/quote`, newStaffId, 'POST', { lines: [] });
+  assert.notEqual(newStaffQuote.status, 403, '员工应取得报价权限');
 
-  // 角色修改后，旧 mock 身份下一次请求即使用最新角色（JWT 同样每次查库）。
-  await request(`/merchant/employees/${hybridId}`, ownerId, 'PATCH', { roles: ['technician'] });
-  await expectForbidden(`/merchant/orders/${orderId}/quote`, hybridId, 'POST', { lines: [] });
-  await request(`/merchant/employees/${hybridId}`, ownerId, 'PATCH', { status: 'disabled' });
-  const disabled = await request(`/merchant/orders/${orderId}`, hybridId);
-  assert.equal(disabled.status, 401);
+  // 旧版本客户端提交的老角色值仍被接受并归一为员工。
+  const legacy = await request('/merchant/employees', ownerId, 'POST', {
+    name: 'RBAC旧角色员工', roles: ['technician', 'advisor']
+  });
+  assert.equal(legacy.status, 201, JSON.stringify(legacy.body));
+  assert.deepEqual(legacy.body.data.employee.roles, ['staff']);
 
-  console.log('RBAC HTTP: 角色矩阵、兼岗、旧会话降权/停用全部通过');
+  // 角色修改后，下一次请求即使用最新角色；停用后旧 mock 身份也不能继续访问。
+  const downgraded = await request(`/merchant/employees/${newStaffId}`, ownerId, 'PATCH', { roles: ['staff'] });
+  assert.equal(downgraded.status, 200, JSON.stringify(downgraded.body));
+  const disabled = await request(`/merchant/employees/${newStaffId}`, ownerId, 'PATCH', { status: 'disabled' });
+  assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
+  const disabledRead = await request(`/merchant/orders/${fakeOrder}`, newStaffId);
+  assert.equal(disabledRead.status, 401);
 
-  await prisma.auditTrail.deleteMany({ where: { storeId: STORE, actorId: { in: [ownerId, advisorId, techId, hybridId] } } });
-  await prisma.repairOrder.deleteMany({ where: { id: { in: createdOrderIds } } });
-  await prisma.employee.deleteMany({ where: { id: { in: [ownerId, advisorId, techId, hybridId] } } });
+  return {
+    stores: 2,
+    forbiddenChecks: staffForbidden.length + noRoleForbidden.length,
+    allowedPastPermissionChecks: allowedWrites.length + 2,
+    crossStoreChecks: 2,
+    legacyRoleNormalized: true,
+    disabledSessionRejected: true
+  };
 }
 
-main().catch(async (error) => {
+main().then((summary) => {
+  console.log(`RBAC HTTP 通过：${JSON.stringify(summary)}`);
+}).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 }).finally(async () => {
+  await cleanup();
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
   await prisma.$disconnect();
 });

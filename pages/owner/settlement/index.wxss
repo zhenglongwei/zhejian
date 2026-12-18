@@ -329,6 +329,13 @@ page {
   line-height: 1.55;
 }
 
+.bill-item__terms {
+  margin-top: 10rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 8rpx;
+  background: #F7F2E8;
+}
+
 .unprocessed-item,
 .pending-item {
   padding: 17rpx 0;
@@ -435,6 +442,7 @@ page {
   align-items: center;
   justify-content: center;
   width: 100%;
+  box-sizing: border-box;
   height: 86rpx;
   margin: 0;
   border-radius: 10rpx;

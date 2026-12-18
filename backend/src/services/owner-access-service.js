@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const config = require('../config');
 const { HttpError } = require('../lib/http-error');
@@ -63,8 +62,4 @@ function assertOwnerOrder(payload, order) {
   return payload;
 }
 
-function randomSignatureName() {
-  return `owner-signature-${crypto.randomUUID()}.png`;
-}
-
-module.exports = { createOwnerToken, verifyOwnerToken, assertOwnerOrder, randomSignatureName };
+module.exports = { createOwnerToken, verifyOwnerToken, assertOwnerOrder };

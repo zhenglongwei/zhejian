@@ -1,0 +1,1942 @@
+[
+  {
+    "id": "crb_310db535-deec-4a0c-a448-9d5bc74ec026",
+    "caseId": "c_1fb4b2d5-97d5-4d54-b1da-6741ac962cf0",
+    "contentVersion": 5,
+    "scope": "all",
+    "status": "passed",
+    "errorCode": null,
+    "errorMessage": null,
+    "ruleVersion": "case-text-rules-v1",
+    "modelVersion": "qwen-plus|qwen3.6-plus",
+    "provider": "local_rules,case-semantic-http,case-vision-http",
+    "completedAt": "2026-12-12T13:04:17.132Z",
+    "results": {
+      "version": 1,
+      "contentFingerprint": "e24f69d983b25f6939fcbd9e92313de5e5c9cf81fa3aa67a6c3208e42b3606b1",
+      "text": {
+        "status": "passed",
+        "complete": true,
+        "passed": true,
+        "fields": [
+          {
+            "fieldKey": "title",
+            "field": "案例标题",
+            "sectionKey": "",
+            "length": 20
+          },
+          {
+            "fieldKey": "symptom",
+            "field": "车主诉求 / 故障描述",
+            "sectionKey": "",
+            "length": 17
+          },
+          {
+            "fieldKey": "solution",
+            "field": "处理方案",
+            "sectionKey": "",
+            "length": 14
+          },
+          {
+            "fieldKey": "priceNote",
+            "field": "费用说明",
+            "sectionKey": "",
+            "length": 46
+          },
+          {
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "length": 4
+          },
+          {
+            "fieldKey": "sections.intake.body",
+            "field": "车主诉求",
+            "sectionKey": "intake",
+            "length": 17
+          },
+          {
+            "fieldKey": "sections.finding.title",
+            "field": "检查发现（1 项）标题",
+            "sectionKey": "finding",
+            "length": 9
+          },
+          {
+            "fieldKey": "sections.finding.body",
+            "field": "检查发现（1 项）",
+            "sectionKey": "finding",
+            "length": 34
+          },
+          {
+            "fieldKey": "sections.quote.title",
+            "field": "项目与费用构成标题",
+            "sectionKey": "quote",
+            "length": 7
+          },
+          {
+            "fieldKey": "sections.quote.body",
+            "field": "项目与费用构成",
+            "sectionKey": "quote",
+            "length": 135
+          },
+          {
+            "fieldKey": "sections.repair.title",
+            "field": "施工标题",
+            "sectionKey": "repair",
+            "length": 2
+          },
+          {
+            "fieldKey": "sections.repair.body",
+            "field": "施工",
+            "sectionKey": "repair",
+            "length": 128
+          },
+          {
+            "fieldKey": "sections.delivery.title",
+            "field": "质检与交车标题",
+            "sectionKey": "delivery",
+            "length": 5
+          },
+          {
+            "fieldKey": "sections.delivery.body",
+            "field": "质检与交车",
+            "sectionKey": "delivery",
+            "length": 295
+          }
+        ],
+        "checks": [
+          {
+            "type": "text",
+            "fieldKey": "title",
+            "field": "案例标题",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "symptom",
+            "field": "车主诉求 / 故障描述",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "solution",
+            "field": "处理方案",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "priceNote",
+            "field": "费用说明",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.intake.body",
+            "field": "车主诉求",
+            "sectionKey": "intake",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.finding.title",
+            "field": "检查发现（1 项）标题",
+            "sectionKey": "finding",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.finding.body",
+            "field": "检查发现（1 项）",
+            "sectionKey": "finding",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.quote.title",
+            "field": "项目与费用构成标题",
+            "sectionKey": "quote",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.quote.body",
+            "field": "项目与费用构成",
+            "sectionKey": "quote",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.repair.title",
+            "field": "施工标题",
+            "sectionKey": "repair",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.repair.body",
+            "field": "施工",
+            "sectionKey": "repair",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.delivery.title",
+            "field": "质检与交车标题",
+            "sectionKey": "delivery",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.delivery.body",
+            "field": "质检与交车",
+            "sectionKey": "delivery",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          }
+        ],
+        "issues": [],
+        "risks": [],
+        "riskCodes": [],
+        "provider": "local_rules",
+        "modelVersion": "case-text-rules-v1",
+        "semanticStatus": "passed",
+        "semantic": {
+          "status": "passed",
+          "provider": "case-semantic-http",
+          "modelVersion": "qwen-plus",
+          "issues": []
+        }
+      },
+      "images": [
+        {
+          "type": "image",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "fieldKey": "",
+          "status": "passed",
+          "outcome": "passed",
+          "complete": true,
+          "passed": true,
+          "certain": true,
+          "issues": [],
+          "risks": [],
+          "riskCodes": [],
+          "categories": [
+            {
+              "category": "plate",
+              "label": "车牌",
+              "present": false,
+              "certain": true,
+              "confidence": 0.98,
+              "reason": "画面主要为维修工具和零件，背景车辆被遮挡且未见车牌区域",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "vin_document",
+              "label": "VIN / 铭牌 / 单据",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "未见VIN码、铭牌或任何纸质单据文件",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "person",
+              "label": "人脸 / 人物主体",
+              "present": false,
+              "certain": true,
+              "confidence": 0.95,
+              "reason": "画面中无人物主体或面部特征",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "vehicle_exterior",
+              "label": "整车外观",
+              "present": false,
+              "certain": true,
+              "confidence": 0.95,
+              "reason": "仅可见局部维修场景及工具，无完整整车外观展示",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "time_watermark",
+              "label": "时间水印 / 精确日期",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "画面无时间、日期或地点水印叠加",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "contact_info",
+              "label": "手机号 / 联系信息",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "未发现手机号、微信、二维码等联系方式",
+              "regions": [],
+              "status": "passed"
+            }
+          ],
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "errorCode": "",
+          "errorMessage": ""
+        }
+      ],
+      "items": [],
+      "checks": [],
+      "summary": {
+        "textFields": 14,
+        "images": {
+          "expected": 1,
+          "completed": 1,
+          "passed": 1,
+          "risk": 0,
+          "incomplete": 0,
+          "issues": []
+        },
+        "riskCount": 0,
+        "incompleteCount": 0,
+        "issueCount": 0
+      },
+      "blockingReasons": []
+    }
+  },
+  {
+    "id": "crb_4e094a82-771d-42b7-a258-f319fb6446a4",
+    "caseId": "c_1fb4b2d5-97d5-4d54-b1da-6741ac962cf0",
+    "contentVersion": 6,
+    "scope": "all",
+    "status": "passed",
+    "errorCode": null,
+    "errorMessage": null,
+    "ruleVersion": "case-text-rules-v1",
+    "modelVersion": "qwen-plus|qwen3.6-plus",
+    "provider": "local_rules,case-semantic-http,case-vision-http",
+    "completedAt": "2026-12-12T13:25:15.189Z",
+    "results": {
+      "version": 1,
+      "contentFingerprint": "45458c7a131fc816e1f2d9ccc6d8e0e1a9405cb4cd9646cad723a9b0dd43d430",
+      "text": {
+        "status": "passed",
+        "complete": true,
+        "passed": true,
+        "fields": [
+          {
+            "fieldKey": "title",
+            "field": "案例标题",
+            "sectionKey": "",
+            "length": 20
+          },
+          {
+            "fieldKey": "symptom",
+            "field": "车主诉求 / 故障描述",
+            "sectionKey": "",
+            "length": 30
+          },
+          {
+            "fieldKey": "solution",
+            "field": "处理方案",
+            "sectionKey": "",
+            "length": 14
+          },
+          {
+            "fieldKey": "priceNote",
+            "field": "费用说明",
+            "sectionKey": "",
+            "length": 46
+          },
+          {
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "length": 4
+          },
+          {
+            "fieldKey": "sections.intake.body",
+            "field": "车主诉求",
+            "sectionKey": "intake",
+            "length": 17
+          },
+          {
+            "fieldKey": "sections.finding.title",
+            "field": "检查发现（1 项）标题",
+            "sectionKey": "finding",
+            "length": 9
+          },
+          {
+            "fieldKey": "sections.finding.body",
+            "field": "检查发现（1 项）",
+            "sectionKey": "finding",
+            "length": 34
+          },
+          {
+            "fieldKey": "sections.quote.title",
+            "field": "项目与费用构成标题",
+            "sectionKey": "quote",
+            "length": 7
+          },
+          {
+            "fieldKey": "sections.quote.body",
+            "field": "项目与费用构成",
+            "sectionKey": "quote",
+            "length": 135
+          },
+          {
+            "fieldKey": "sections.repair.title",
+            "field": "施工标题",
+            "sectionKey": "repair",
+            "length": 2
+          },
+          {
+            "fieldKey": "sections.repair.body",
+            "field": "施工",
+            "sectionKey": "repair",
+            "length": 128
+          },
+          {
+            "fieldKey": "sections.delivery.title",
+            "field": "质检与交车标题",
+            "sectionKey": "delivery",
+            "length": 5
+          },
+          {
+            "fieldKey": "sections.delivery.body",
+            "field": "质检与交车",
+            "sectionKey": "delivery",
+            "length": 295
+          }
+        ],
+        "checks": [
+          {
+            "type": "text",
+            "fieldKey": "title",
+            "field": "案例标题",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "symptom",
+            "field": "车主诉求 / 故障描述",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "solution",
+            "field": "处理方案",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "priceNote",
+            "field": "费用说明",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.intake.body",
+            "field": "车主诉求",
+            "sectionKey": "intake",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.finding.title",
+            "field": "检查发现（1 项）标题",
+            "sectionKey": "finding",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.finding.body",
+            "field": "检查发现（1 项）",
+            "sectionKey": "finding",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.quote.title",
+            "field": "项目与费用构成标题",
+            "sectionKey": "quote",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.quote.body",
+            "field": "项目与费用构成",
+            "sectionKey": "quote",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.repair.title",
+            "field": "施工标题",
+            "sectionKey": "repair",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.repair.body",
+            "field": "施工",
+            "sectionKey": "repair",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.delivery.title",
+            "field": "质检与交车标题",
+            "sectionKey": "delivery",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.delivery.body",
+            "field": "质检与交车",
+            "sectionKey": "delivery",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          }
+        ],
+        "issues": [],
+        "risks": [],
+        "riskCodes": [],
+        "provider": "local_rules",
+        "modelVersion": "case-text-rules-v1",
+        "semanticStatus": "passed",
+        "semantic": {
+          "status": "passed",
+          "provider": "case-semantic-http",
+          "modelVersion": "qwen-plus",
+          "issues": []
+        }
+      },
+      "images": [
+        {
+          "type": "image",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "fieldKey": "",
+          "status": "passed",
+          "outcome": "passed",
+          "complete": true,
+          "passed": true,
+          "certain": true,
+          "issues": [],
+          "risks": [],
+          "riskCodes": [],
+          "categories": [
+            {
+              "category": "plate",
+              "label": "车牌",
+              "present": false,
+              "certain": true,
+              "confidence": 0.98,
+              "reason": "画面主要为维修工具和零件，背景车辆未显示车牌区域。",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "vin_document",
+              "label": "VIN / 铭牌 / 单据",
+              "present": false,
+              "certain": true,
+              "confidence": 0.98,
+              "reason": "未见VIN码、铭牌或任何纸质单据文件。",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "person",
+              "label": "人脸 / 人物主体",
+              "present": false,
+              "certain": true,
+              "confidence": 0.95,
+              "reason": "画面中无人物主体或人脸出现。",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "vehicle_exterior",
+              "label": "整车外观",
+              "present": false,
+              "certain": true,
+              "confidence": 0.95,
+              "reason": "仅可见局部维修场景及工具，无完整整车外观。",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "time_watermark",
+              "label": "时间水印 / 精确日期",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "画面无时间、日期或地点水印信息。",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "contact_info",
+              "label": "手机号 / 联系信息",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "未发现手机号、微信、二维码等联系方式。",
+              "regions": [],
+              "status": "passed"
+            }
+          ],
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "errorCode": "",
+          "errorMessage": ""
+        }
+      ],
+      "items": [],
+      "checks": [],
+      "summary": {
+        "textFields": 14,
+        "images": {
+          "expected": 1,
+          "completed": 1,
+          "passed": 1,
+          "risk": 0,
+          "incomplete": 0,
+          "issues": []
+        },
+        "riskCount": 0,
+        "incompleteCount": 0,
+        "issueCount": 0
+      },
+      "blockingReasons": []
+    }
+  },
+  {
+    "id": "crb_588362a7-6388-4dc4-a886-a679751eaa45",
+    "caseId": "c_1fb4b2d5-97d5-4d54-b1da-6741ac962cf0",
+    "contentVersion": 4,
+    "scope": "all",
+    "status": "failed",
+    "errorCode": "CASE_REVIEW_RISK_FOUND",
+    "errorMessage": "车主诉求标题：疑似包含车主、联系人或员工姓名；全部公开文字：文字语义检测超时，本次检测未完成，请重试或人工核对；图片 cmxke1fk8000z7fl4glhx5y14：画面右侧可见人物手臂、躯干及腿部主体；图片 cmxke1fk8000z7fl4glhx5y14：图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+    "ruleVersion": "case-text-rules-v1",
+    "modelVersion": "case-semantic-review-v1|qwen3.6-plus",
+    "provider": "local_rules,case-semantic-http,case-vision-http",
+    "completedAt": "2026-12-12T12:26:54.501Z",
+    "results": {
+      "version": 1,
+      "contentFingerprint": "7eab6f30c05609680325395a403058288ede80abad5c22bb41db79de0f3c7e17",
+      "text": {
+        "status": "risk",
+        "complete": false,
+        "passed": false,
+        "fields": [
+          {
+            "fieldKey": "title",
+            "field": "案例标题",
+            "sectionKey": "",
+            "length": 20
+          },
+          {
+            "fieldKey": "symptom",
+            "field": "车主诉求 / 故障描述",
+            "sectionKey": "",
+            "length": 17
+          },
+          {
+            "fieldKey": "solution",
+            "field": "处理方案",
+            "sectionKey": "",
+            "length": 14
+          },
+          {
+            "fieldKey": "priceNote",
+            "field": "费用说明",
+            "sectionKey": "",
+            "length": 46
+          },
+          {
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "length": 4
+          },
+          {
+            "fieldKey": "sections.intake.body",
+            "field": "车主诉求",
+            "sectionKey": "intake",
+            "length": 17
+          },
+          {
+            "fieldKey": "sections.finding.title",
+            "field": "检查发现（1 项）标题",
+            "sectionKey": "finding",
+            "length": 9
+          },
+          {
+            "fieldKey": "sections.finding.body",
+            "field": "检查发现（1 项）",
+            "sectionKey": "finding",
+            "length": 34
+          },
+          {
+            "fieldKey": "sections.quote.title",
+            "field": "项目与费用构成标题",
+            "sectionKey": "quote",
+            "length": 7
+          },
+          {
+            "fieldKey": "sections.quote.body",
+            "field": "项目与费用构成",
+            "sectionKey": "quote",
+            "length": 135
+          },
+          {
+            "fieldKey": "sections.repair.title",
+            "field": "施工标题",
+            "sectionKey": "repair",
+            "length": 2
+          },
+          {
+            "fieldKey": "sections.repair.body",
+            "field": "施工",
+            "sectionKey": "repair",
+            "length": 128
+          },
+          {
+            "fieldKey": "sections.delivery.title",
+            "field": "质检与交车标题",
+            "sectionKey": "delivery",
+            "length": 5
+          },
+          {
+            "fieldKey": "sections.delivery.body",
+            "field": "质检与交车",
+            "sectionKey": "delivery",
+            "length": 295
+          }
+        ],
+        "checks": [
+          {
+            "type": "text",
+            "fieldKey": "title",
+            "field": "案例标题",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "symptom",
+            "field": "车主诉求 / 故障描述",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "solution",
+            "field": "处理方案",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "priceNote",
+            "field": "费用说明",
+            "sectionKey": "",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "status": "risk",
+            "complete": true,
+            "passed": false,
+            "certain": true,
+            "issues": [
+              {
+                "type": "text",
+                "status": "risk",
+                "severity": "block",
+                "blocking": true,
+                "code": "TEXT_OWNER_NAME",
+                "riskCode": "TEXT_OWNER_NAME",
+                "category": "owner_name",
+                "fieldKey": "sections.intake.title",
+                "field": "车主诉求标题",
+                "sectionKey": "intake",
+                "reason": "疑似包含车主、联系人或员工姓名",
+                "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+                "certain": true,
+                "confidence": null,
+                "provider": "local_rules",
+                "modelVersion": "case-text-rules-v1",
+                "occurrences": 1,
+                "lines": [
+                  1
+                ]
+              }
+            ],
+            "risks": [
+              {
+                "type": "text",
+                "status": "risk",
+                "severity": "block",
+                "blocking": true,
+                "code": "TEXT_OWNER_NAME",
+                "riskCode": "TEXT_OWNER_NAME",
+                "category": "owner_name",
+                "fieldKey": "sections.intake.title",
+                "field": "车主诉求标题",
+                "sectionKey": "intake",
+                "reason": "疑似包含车主、联系人或员工姓名",
+                "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+                "certain": true,
+                "confidence": null,
+                "provider": "local_rules",
+                "modelVersion": "case-text-rules-v1",
+                "occurrences": 1,
+                "lines": [
+                  1
+                ]
+              }
+            ],
+            "riskCodes": [
+              "TEXT_OWNER_NAME"
+            ],
+            "reason": "疑似包含车主、联系人或员工姓名（第 1 行）",
+            "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.intake.body",
+            "field": "车主诉求",
+            "sectionKey": "intake",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.finding.title",
+            "field": "检查发现（1 项）标题",
+            "sectionKey": "finding",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.finding.body",
+            "field": "检查发现（1 项）",
+            "sectionKey": "finding",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.quote.title",
+            "field": "项目与费用构成标题",
+            "sectionKey": "quote",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.quote.body",
+            "field": "项目与费用构成",
+            "sectionKey": "quote",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.repair.title",
+            "field": "施工标题",
+            "sectionKey": "repair",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.repair.body",
+            "field": "施工",
+            "sectionKey": "repair",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.delivery.title",
+            "field": "质检与交车标题",
+            "sectionKey": "delivery",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          },
+          {
+            "type": "text",
+            "fieldKey": "sections.delivery.body",
+            "field": "质检与交车",
+            "sectionKey": "delivery",
+            "status": "passed",
+            "complete": true,
+            "passed": true,
+            "certain": true,
+            "issues": [],
+            "risks": [],
+            "riskCodes": [],
+            "reason": "",
+            "suggestion": "",
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1"
+          }
+        ],
+        "issues": [
+          {
+            "type": "text",
+            "status": "risk",
+            "severity": "block",
+            "blocking": true,
+            "code": "TEXT_OWNER_NAME",
+            "riskCode": "TEXT_OWNER_NAME",
+            "category": "owner_name",
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "reason": "疑似包含车主、联系人或员工姓名",
+            "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+            "certain": true,
+            "confidence": null,
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1",
+            "occurrences": 1,
+            "lines": [
+              1
+            ]
+          },
+          {
+            "type": "text",
+            "status": "review_incomplete",
+            "severity": "uncertain",
+            "blocking": true,
+            "code": "PROVIDER_TIMEOUT",
+            "riskCode": "PROVIDER_TIMEOUT",
+            "category": "semantic",
+            "fieldKey": "",
+            "field": "全部公开文字",
+            "reason": "文字语义检测超时，本次检测未完成，请重试或人工核对",
+            "suggestion": "请重试语义检测；未完成前不能发布",
+            "certain": false,
+            "confidence": null,
+            "provider": "case-semantic-http",
+            "modelVersion": "case-semantic-review-v1"
+          }
+        ],
+        "risks": [
+          {
+            "type": "text",
+            "status": "risk",
+            "severity": "block",
+            "blocking": true,
+            "code": "TEXT_OWNER_NAME",
+            "riskCode": "TEXT_OWNER_NAME",
+            "category": "owner_name",
+            "fieldKey": "sections.intake.title",
+            "field": "车主诉求标题",
+            "sectionKey": "intake",
+            "reason": "疑似包含车主、联系人或员工姓名",
+            "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+            "certain": true,
+            "confidence": null,
+            "provider": "local_rules",
+            "modelVersion": "case-text-rules-v1",
+            "occurrences": 1,
+            "lines": [
+              1
+            ]
+          },
+          {
+            "type": "text",
+            "status": "review_incomplete",
+            "severity": "uncertain",
+            "blocking": true,
+            "code": "PROVIDER_TIMEOUT",
+            "riskCode": "PROVIDER_TIMEOUT",
+            "category": "semantic",
+            "fieldKey": "",
+            "field": "全部公开文字",
+            "reason": "文字语义检测超时，本次检测未完成，请重试或人工核对",
+            "suggestion": "请重试语义检测；未完成前不能发布",
+            "certain": false,
+            "confidence": null,
+            "provider": "case-semantic-http",
+            "modelVersion": "case-semantic-review-v1"
+          }
+        ],
+        "riskCodes": [
+          "TEXT_OWNER_NAME",
+          "PROVIDER_TIMEOUT"
+        ],
+        "provider": "local_rules",
+        "modelVersion": "case-text-rules-v1",
+        "semanticStatus": "review_incomplete",
+        "semantic": {
+          "status": "review_incomplete",
+          "provider": "case-semantic-http",
+          "modelVersion": "case-semantic-review-v1",
+          "issues": [
+            {
+              "type": "text",
+              "status": "review_incomplete",
+              "severity": "uncertain",
+              "blocking": true,
+              "code": "PROVIDER_TIMEOUT",
+              "riskCode": "PROVIDER_TIMEOUT",
+              "category": "semantic",
+              "fieldKey": "",
+              "field": "全部公开文字",
+              "reason": "文字语义检测超时，本次检测未完成，请重试或人工核对",
+              "suggestion": "请重试语义检测；未完成前不能发布",
+              "certain": false,
+              "confidence": null,
+              "provider": "case-semantic-http",
+              "modelVersion": "case-semantic-review-v1"
+            }
+          ]
+        }
+      },
+      "images": [
+        {
+          "type": "image",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "fieldKey": "",
+          "status": "risk",
+          "outcome": "risk",
+          "complete": true,
+          "passed": false,
+          "certain": true,
+          "issues": [
+            {
+              "type": "image",
+              "status": "risk",
+              "severity": "block",
+              "blocking": true,
+              "code": "IMAGE_PERSON",
+              "riskCode": "IMAGE_PERSON",
+              "category": "person",
+              "imageId": "cmxke1fk8000z7fl4glhx5y14",
+              "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+              "fieldKey": "",
+              "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+              "reason": "画面右侧可见人物手臂、躯干及腿部主体",
+              "suggestion": "建议对人物主体进行打码或裁剪处理以保护隐私",
+              "certain": true,
+              "confidence": 1,
+              "provider": "case-vision-http",
+              "modelVersion": "qwen3.6-plus",
+              "regions": [
+                {
+                  "x": 0.38,
+                  "y": 0,
+                  "width": 0.62,
+                  "height": 0.92
+                }
+              ]
+            },
+            {
+              "type": "image",
+              "status": "risk",
+              "severity": "block",
+              "blocking": true,
+              "code": "IMAGE_TIME_WATERMARK",
+              "riskCode": "IMAGE_TIME_WATERMARK",
+              "category": "time_watermark",
+              "imageId": "cmxke1fk8000z7fl4glhx5y14",
+              "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+              "fieldKey": "",
+              "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+              "reason": "图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+              "suggestion": "建议裁剪去除顶部状态栏及底部UI界面",
+              "certain": true,
+              "confidence": 1,
+              "provider": "case-vision-http",
+              "modelVersion": "qwen3.6-plus",
+              "regions": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1,
+                  "height": 0.05
+                },
+                {
+                  "x": 0,
+                  "y": 0.94,
+                  "width": 1,
+                  "height": 0.06
+                }
+              ]
+            }
+          ],
+          "risks": [
+            {
+              "type": "image",
+              "status": "risk",
+              "severity": "block",
+              "blocking": true,
+              "code": "IMAGE_PERSON",
+              "riskCode": "IMAGE_PERSON",
+              "category": "person",
+              "imageId": "cmxke1fk8000z7fl4glhx5y14",
+              "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+              "fieldKey": "",
+              "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+              "reason": "画面右侧可见人物手臂、躯干及腿部主体",
+              "suggestion": "建议对人物主体进行打码或裁剪处理以保护隐私",
+              "certain": true,
+              "confidence": 1,
+              "provider": "case-vision-http",
+              "modelVersion": "qwen3.6-plus",
+              "regions": [
+                {
+                  "x": 0.38,
+                  "y": 0,
+                  "width": 0.62,
+                  "height": 0.92
+                }
+              ]
+            },
+            {
+              "type": "image",
+              "status": "risk",
+              "severity": "block",
+              "blocking": true,
+              "code": "IMAGE_TIME_WATERMARK",
+              "riskCode": "IMAGE_TIME_WATERMARK",
+              "category": "time_watermark",
+              "imageId": "cmxke1fk8000z7fl4glhx5y14",
+              "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+              "fieldKey": "",
+              "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+              "reason": "图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+              "suggestion": "建议裁剪去除顶部状态栏及底部UI界面",
+              "certain": true,
+              "confidence": 1,
+              "provider": "case-vision-http",
+              "modelVersion": "qwen3.6-plus",
+              "regions": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1,
+                  "height": 0.05
+                },
+                {
+                  "x": 0,
+                  "y": 0.94,
+                  "width": 1,
+                  "height": 0.06
+                }
+              ]
+            }
+          ],
+          "riskCodes": [
+            "IMAGE_PERSON",
+            "IMAGE_TIME_WATERMARK"
+          ],
+          "categories": [
+            {
+              "category": "plate",
+              "label": "车牌",
+              "present": false,
+              "certain": true,
+              "confidence": 0.98,
+              "reason": "画面背景模糊且被遮挡，未见清晰车牌信息",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "vin_document",
+              "label": "VIN / 铭牌 / 单据",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "画面中无行驶证、铭牌或单据等包含VIN信息的载体",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "person",
+              "label": "人脸 / 人物主体",
+              "present": true,
+              "certain": true,
+              "confidence": 1,
+              "reason": "画面右侧可见人物手臂、躯干及腿部主体",
+              "regions": [
+                {
+                  "x": 0.38,
+                  "y": 0,
+                  "width": 0.62,
+                  "height": 0.92
+                }
+              ],
+              "status": "risk"
+            },
+            {
+              "category": "vehicle_exterior",
+              "label": "整车外观",
+              "present": false,
+              "certain": true,
+              "confidence": 0.95,
+              "reason": "背景虽有车辆轮廓但严重虚化且被风扇遮挡，无法辨识完整整车外观",
+              "regions": [],
+              "status": "passed"
+            },
+            {
+              "category": "time_watermark",
+              "label": "时间水印 / 精确日期",
+              "present": true,
+              "certain": true,
+              "confidence": 1,
+              "reason": "图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+              "regions": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1,
+                  "height": 0.05
+                },
+                {
+                  "x": 0,
+                  "y": 0.94,
+                  "width": 1,
+                  "height": 0.06
+                }
+              ],
+              "status": "risk"
+            },
+            {
+              "category": "contact_info",
+              "label": "手机号 / 联系信息",
+              "present": false,
+              "certain": true,
+              "confidence": 0.99,
+              "reason": "画面中未发现手机号、微信号、二维码或其他联系方式",
+              "regions": [],
+              "status": "passed"
+            }
+          ],
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "errorCode": "",
+          "errorMessage": ""
+        }
+      ],
+      "items": [
+        {
+          "type": "text",
+          "status": "risk",
+          "severity": "block",
+          "blocking": true,
+          "code": "TEXT_OWNER_NAME",
+          "riskCode": "TEXT_OWNER_NAME",
+          "category": "owner_name",
+          "fieldKey": "sections.intake.title",
+          "field": "车主诉求标题",
+          "sectionKey": "intake",
+          "reason": "疑似包含车主、联系人或员工姓名",
+          "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+          "certain": true,
+          "confidence": null,
+          "provider": "local_rules",
+          "modelVersion": "case-text-rules-v1",
+          "occurrences": 1,
+          "lines": [
+            1
+          ]
+        },
+        {
+          "type": "text",
+          "status": "review_incomplete",
+          "severity": "uncertain",
+          "blocking": true,
+          "code": "PROVIDER_TIMEOUT",
+          "riskCode": "PROVIDER_TIMEOUT",
+          "category": "semantic",
+          "fieldKey": "",
+          "field": "全部公开文字",
+          "reason": "文字语义检测超时，本次检测未完成，请重试或人工核对",
+          "suggestion": "请重试语义检测；未完成前不能发布",
+          "certain": false,
+          "confidence": null,
+          "provider": "case-semantic-http",
+          "modelVersion": "case-semantic-review-v1"
+        },
+        {
+          "type": "image",
+          "status": "risk",
+          "severity": "block",
+          "blocking": true,
+          "code": "IMAGE_PERSON",
+          "riskCode": "IMAGE_PERSON",
+          "category": "person",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "fieldKey": "",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "reason": "画面右侧可见人物手臂、躯干及腿部主体",
+          "suggestion": "建议对人物主体进行打码或裁剪处理以保护隐私",
+          "certain": true,
+          "confidence": 1,
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "regions": [
+            {
+              "x": 0.38,
+              "y": 0,
+              "width": 0.62,
+              "height": 0.92
+            }
+          ]
+        },
+        {
+          "type": "image",
+          "status": "risk",
+          "severity": "block",
+          "blocking": true,
+          "code": "IMAGE_TIME_WATERMARK",
+          "riskCode": "IMAGE_TIME_WATERMARK",
+          "category": "time_watermark",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "fieldKey": "",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "reason": "图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+          "suggestion": "建议裁剪去除顶部状态栏及底部UI界面",
+          "certain": true,
+          "confidence": 1,
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "regions": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 0.05
+            },
+            {
+              "x": 0,
+              "y": 0.94,
+              "width": 1,
+              "height": 0.06
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "type": "text",
+          "status": "risk",
+          "severity": "block",
+          "blocking": true,
+          "code": "TEXT_OWNER_NAME",
+          "riskCode": "TEXT_OWNER_NAME",
+          "category": "owner_name",
+          "fieldKey": "sections.intake.title",
+          "field": "车主诉求标题",
+          "sectionKey": "intake",
+          "reason": "疑似包含车主、联系人或员工姓名",
+          "suggestion": "改为“车主”“服务顾问”等泛称，不要保留真实姓名或称呼",
+          "certain": true,
+          "confidence": null,
+          "provider": "local_rules",
+          "modelVersion": "case-text-rules-v1",
+          "occurrences": 1,
+          "lines": [
+            1
+          ]
+        },
+        {
+          "type": "text",
+          "status": "review_incomplete",
+          "severity": "uncertain",
+          "blocking": true,
+          "code": "PROVIDER_TIMEOUT",
+          "riskCode": "PROVIDER_TIMEOUT",
+          "category": "semantic",
+          "fieldKey": "",
+          "field": "全部公开文字",
+          "reason": "文字语义检测超时，本次检测未完成，请重试或人工核对",
+          "suggestion": "请重试语义检测；未完成前不能发布",
+          "certain": false,
+          "confidence": null,
+          "provider": "case-semantic-http",
+          "modelVersion": "case-semantic-review-v1"
+        },
+        {
+          "type": "image",
+          "status": "risk",
+          "severity": "block",
+          "blocking": true,
+          "code": "IMAGE_PERSON",
+          "riskCode": "IMAGE_PERSON",
+          "category": "person",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "fieldKey": "",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "reason": "画面右侧可见人物手臂、躯干及腿部主体",
+          "suggestion": "建议对人物主体进行打码或裁剪处理以保护隐私",
+          "certain": true,
+          "confidence": 1,
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "regions": [
+            {
+              "x": 0.38,
+              "y": 0,
+              "width": 0.62,
+              "height": 0.92
+            }
+          ]
+        },
+        {
+          "type": "image",
+          "status": "risk",
+          "severity": "block",
+          "blocking": true,
+          "code": "IMAGE_TIME_WATERMARK",
+          "riskCode": "IMAGE_TIME_WATERMARK",
+          "category": "time_watermark",
+          "imageId": "cmxke1fk8000z7fl4glhx5y14",
+          "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+          "fieldKey": "",
+          "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+          "reason": "图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+          "suggestion": "建议裁剪去除顶部状态栏及底部UI界面",
+          "certain": true,
+          "confidence": 1,
+          "provider": "case-vision-http",
+          "modelVersion": "qwen3.6-plus",
+          "regions": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 1,
+              "height": 0.05
+            },
+            {
+              "x": 0,
+              "y": 0.94,
+              "width": 1,
+              "height": 0.06
+            }
+          ]
+        }
+      ],
+      "summary": {
+        "textFields": 14,
+        "images": {
+          "expected": 1,
+          "completed": 1,
+          "passed": 0,
+          "risk": 1,
+          "incomplete": 0,
+          "issues": [
+            {
+              "type": "image",
+              "status": "risk",
+              "severity": "block",
+              "blocking": true,
+              "code": "IMAGE_PERSON",
+              "riskCode": "IMAGE_PERSON",
+              "category": "person",
+              "imageId": "cmxke1fk8000z7fl4glhx5y14",
+              "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+              "fieldKey": "",
+              "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+              "reason": "画面右侧可见人物手臂、躯干及腿部主体",
+              "suggestion": "建议对人物主体进行打码或裁剪处理以保护隐私",
+              "certain": true,
+              "confidence": 1,
+              "provider": "case-vision-http",
+              "modelVersion": "qwen3.6-plus",
+              "regions": [
+                {
+                  "x": 0.38,
+                  "y": 0,
+                  "width": 0.62,
+                  "height": 0.92
+                }
+              ]
+            },
+            {
+              "type": "image",
+              "status": "risk",
+              "severity": "block",
+              "blocking": true,
+              "code": "IMAGE_TIME_WATERMARK",
+              "riskCode": "IMAGE_TIME_WATERMARK",
+              "category": "time_watermark",
+              "imageId": "cmxke1fk8000z7fl4glhx5y14",
+              "sourcePhotoId": "p_1fbe763b-e640-43fb-a9b1-6460665ce33e",
+              "fieldKey": "",
+              "field": "图片 cmxke1fk8000z7fl4glhx5y14",
+              "reason": "图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印",
+              "suggestion": "建议裁剪去除顶部状态栏及底部UI界面",
+              "certain": true,
+              "confidence": 1,
+              "provider": "case-vision-http",
+              "modelVersion": "qwen3.6-plus",
+              "regions": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "width": 1,
+                  "height": 0.05
+                },
+                {
+                  "x": 0,
+                  "y": 0.94,
+                  "width": 1,
+                  "height": 0.06
+                }
+              ]
+            }
+          ]
+        },
+        "riskCount": 3,
+        "incompleteCount": 1,
+        "issueCount": 4
+      },
+      "blockingReasons": [
+        "车主诉求标题：疑似包含车主、联系人或员工姓名",
+        "全部公开文字：文字语义检测超时，本次检测未完成，请重试或人工核对",
+        "图片 cmxke1fk8000z7fl4glhx5y14：画面右侧可见人物手臂、躯干及腿部主体",
+        "图片 cmxke1fk8000z7fl4glhx5y14：图片顶部状态栏显示时间'9:09'及日期信息，底部有APP界面水印"
+      ]
+    }
+  }
+]

@@ -77,6 +77,7 @@ Page({
         settledAtText: payment.settledAt ? formatDate(new Date(payment.settledAt).getTime(), true) : '',
         notifiedAtText: settlement.notifiedAt ? formatDate(new Date(settlement.notifiedAt).getTime(), true) : '',
         discountReason: payment.discountReason || '',
+        discountBasis: (settlement.items || []).filter((item) => item.kind === 'inspection' && item.feeTerms).map((item) => item.feeTerms).join('；'),
         differenceReason: payment.differenceReason || '',
         paymentMethodText: payment.methodLabel || '',
         loading: false,

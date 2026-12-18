@@ -24,21 +24,20 @@ function runtimeEnvironment() {
   return { envVersion, platform };
 }
 
-const MOCK_ROLES = ['advisor'];
+const MOCK_ROLES = ['staff'];
 const MOCK_USER = {
   id: 'u_001',
   name: '陈师傅',
   initial: '陈',
-  role: 'advisor',
+  role: 'staff',
   roles: MOCK_ROLES,
-  roleLabel: '服务顾问',
+  roleLabel: '员工',
   storeName: '杭州临平 · 辙见示范店'
 };
 
 const MOCK_ROLE_EMPLOYEES = Object.freeze({
   owner: { id: 'u_owner_demo', name: '演示老板', initial: '老' },
-  advisor: { id: 'u_001', name: '陈师傅', initial: '陈' },
-  technician: { id: 'u_tech_demo', name: '演示师傅', initial: '师' }
+  staff: { id: 'u_001', name: '陈师傅', initial: '陈' }
 });
 
 function normalizeUser(user) {
@@ -104,7 +103,7 @@ App({
     const cachedUser = wx.getStorageSync(userKeyFor(envName));
     const cachedStore = wx.getStorageSync(storeKeyFor(envName));
     // mock 身份固定映射到数据库真实员工，避免界面角色与 x-employee-id 不一致。
-    const mockRole = cachedUser && (cachedUser.mockRole || cachedUser.role);
+    const mockRole = normalizeRoles(cachedUser && (cachedUser.mockRole || cachedUser.role))[0] || '';
     const mockIdentity = environment.authMode === 'mock' && MOCK_ROLE_EMPLOYEES[mockRole]
       ? MOCK_ROLE_EMPLOYEES[mockRole]
       : null;

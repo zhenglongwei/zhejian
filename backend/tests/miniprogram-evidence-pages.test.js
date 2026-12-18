@@ -97,7 +97,7 @@ test('施工页按配件项目计算旧件去向、新件和完工缺项', () =>
     { id: 'pre2', stage: 'intake', url: 'intake.jpg' }
   ];
   const empty = page.makeItem(order, line, true);
-  assert.ok(empty.missing.includes('施工说明'));
+  assert.equal(empty.missing.includes('施工说明'), false);
   assert.ok(empty.missing.includes('新件照'));
   assert.ok(empty.missing.includes('旧件去向'));
   assert.equal(empty.groups.reduce((count, group) => count + group.photos.length, 0), 0,
@@ -119,6 +119,35 @@ test('施工页按配件项目计算旧件去向、新件和完工缺项', () =>
   order.qualityStatus = 'rework';
   order.repairCompletedAt = null;
   assert.equal(page.makeItem(order, line, true).editable, true);
+  delete global.Page;
+});
+
+test('工单详情与施工页口径一致：自动说明不算缺项，无旧件和检查图引用均已处理', () => {
+  const page = loadPage('pages/order/detail/index.js');
+  const line = { id: 'l1', kind: 'repair', name: '刹车片更换', supplyType: 'parts', decision: 'agree' };
+  const order = {
+    quotes: [{ id: 'q1', status: 'confirmed', createdAt: new Date('2026-12-17T00:00:00Z'), lines: [line] }],
+    works: [{
+      id: 'w1', quoteLineId: 'l1', note: '', completedAt: Date.now(),
+      oldPartsStatus: 'not_applicable', oldPartsNote: '', oldPartPhotoIds: []
+    }],
+    photos: [
+      { id: 'finish', workId: 'w1', evidenceKind: 'finish', url: 'finish.jpg' },
+      { id: 'new', workId: 'w1', evidenceKind: 'new_part', url: 'new.jpg' }
+    ]
+  };
+  const notApplicable = page.buildEvidenceViews(order).workItems[0];
+  assert.deepEqual(notApplicable.missing, [], '空白说明和无旧件原因都不再误报');
+
+  order.works[0].oldPartsStatus = 'keep';
+  order.works[0].oldPartPhotoIds = ['p_inspect'];
+  order.photos.push({ id: 'p_inspect', stage: 'inspect', url: 'inspect.jpg', captionStatus: 'confirmed' });
+  const referenced = page.buildEvidenceViews(order).workItems[0];
+  assert.deepEqual(referenced.missing, [], '检查照片引用可作为旧件依据');
+
+  order.works[0].oldPartPhotoIds = [];
+  const missing = page.buildEvidenceViews(order).workItems[0];
+  assert.deepEqual(missing.missing, ['旧件依据'], '只有去向但没有旧件照片时仍提示补依据');
   delete global.Page;
 });
 
@@ -268,6 +297,8 @@ test('交车页连续选择车况和里程照片不会互相覆盖，提交保�
   page.setData({
     delivered: false,
     submitting: false,
+    formUnlocked: true,
+    activeGroup: 'vehicle',
     photos: [],
     diagnosisOnly: false,
     cleaned: true,
@@ -355,4 +386,52 @@ test('交车页汇总混合旧件并列出拒绝增项和遗留观察', () => {
   assert.equal(page.deriveOldParts(order).value, 'mixed');
   assert.equal(page.buildPendingItems(order).length, 2);
   delete global.Page;
+});
+
+test('工单详情只汇总预检关键异常，完整清单仍有明确入口', () => {
+  const fs = require('node:fs');
+  const page = loadPage('pages/order/detail/index.js');
+  const items = [
+    { id: 'i1', name: '刹车片', result: 'abnormal', handlingLabel: '现在必须做', bodyPart: '左前', note: '3mm' },
+    { id: 'i2', name: '轮胎', result: 'abnormal', handlingLabel: '可以再等等', bodyPart: '', note: '' },
+    { id: 'i3', name: '电瓶', result: 'abnormal', handlingLabel: '暂时不用管', bodyPart: '', note: '' },
+    { id: 'i4', name: '灯光', result: 'abnormal', handlingLabel: '可以再等等', bodyPart: '', note: '' },
+    { id: 'i5', name: '机油', result: 'normal' },
+    { id: 'i6', name: '备胎', result: 'na' }
+  ];
+  const summary = page.buildInspectSummary(items);
+  assert.equal(summary.total, 6);
+  assert.equal(summary.abnormal, 4);
+  assert.equal(summary.normal, 1);
+  assert.equal(summary.na, 1);
+  assert.equal(summary.unchecked, 0);
+  assert.equal(summary.keyFindings.length, 3);
+  assert.equal(summary.remainingAbnormal, 1);
+  assert.equal(summary.keyFindings[0].findingText, '左前 · 3mm');
+
+  const wxml = fs.readFileSync(path.resolve(__dirname, '../../pages/order/detail/index.wxml'), 'utf8');
+  assert.match(wxml, /inspectSummary\.keyFindings/);
+  assert.match(wxml, /bindtap="goInspect"/);
+  assert.doesNotMatch(wxml, /wx:for="\{\{order\.inspectionItems\}\}"/, '不得在工单页逐条展开全部检查项');
+  assert.doesNotMatch(wxml, /预检结果|预检与车况基线|施工留证|质检验证/, '预检、施工、质检各自只保留一张卡片');
+  delete global.Page;
+});
+
+test('已交车工单仍可进入完整预检只读档案', () => {
+  const navigations = [];
+  global.getApp = () => ({ globalData: { user: { id: 'u1', roles: ['owner'] }, store: { id: 's1' } } });
+  global.wx = {
+    showToast() {},
+    navigateTo(options) { navigations.push(options); }
+  };
+  const page = loadPage('pages/order/detail/index.js');
+  page.orderId = 'o1';
+  page.data.order = { deliveredAt: 1, cancelledAt: null };
+  page.data.perm = { orderRead: true, precheckWrite: false };
+  page.goInspect();
+  assert.equal(navigations.length, 1);
+  assert.match(navigations[0].url, /\/pages\/inspect\/index\?id=o1/);
+  delete global.Page;
+  delete global.wx;
+  delete global.getApp;
 });

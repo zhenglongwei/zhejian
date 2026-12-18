@@ -341,6 +341,7 @@ page {
   align-items: center;
   justify-content: center;
   width: 100%;
+  box-sizing: border-box;
   height: 88rpx;
   margin: 0;
   border-radius: 10rpx;
@@ -375,59 +376,5 @@ page {
 }
 
 .report-sign-note--center {
-  text-align: center;
-}
-
-.sign-mask {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  display: flex;
-  align-items: flex-end;
-  background: rgba(26, 29, 26, .5);
-}
-
-.sign-panel {
-  width: 100%;
-  padding: 32rpx 28rpx calc(24rpx + env(safe-area-inset-bottom));
-  border-radius: 24rpx 24rpx 0 0;
-  background: var(--color-paper);
-  box-sizing: border-box;
-}
-
-.sign-panel__title {
-  font-family: var(--font-serif);
-  font-size: 36rpx;
-  font-weight: 600;
-}
-
-.sign-panel__sub {
-  margin: 8rpx 0 22rpx;
-  color: var(--color-text-tertiary);
-  font-size: 24rpx;
-}
-
-.sign-canvas {
-  width: 100%;
-  height: 360rpx;
-  border: 1rpx dashed #B9C8BC;
-  border-radius: 10rpx;
-  background: #FCFBF7;
-}
-
-.sign-panel__actions {
-  display: flex;
-  gap: 16rpx;
-  margin-top: 24rpx;
-}
-
-.sign-panel__actions .owner-btn {
-  flex: 1;
-}
-
-.sign-panel__close {
-  padding: 20rpx 0 4rpx;
-  color: var(--color-text-tertiary);
-  font-size: 25rpx;
   text-align: center;
 }

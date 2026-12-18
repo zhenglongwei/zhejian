@@ -284,6 +284,52 @@
   color: var(--color-text-secondary);
 }
 
+.form-required {
+  margin-left: 6rpx;
+  color: #b54335;
+  font-size: 22rpx;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.form-label__optional {
+  margin-left: 8rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  font-weight: 400;
+}
+
+.form-legend {
+  display: flex;
+  align-items: flex-start;
+  gap: 8rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.form-legend .form-required { margin-left: 0; }
+
+.field-error-text {
+  display: block;
+  margin-top: 8rpx;
+  color: #b54335;
+  font-size: 23rpx;
+  line-height: 1.45;
+}
+
+.has-error .input,
+.input.input--error,
+.form-field--error .input {
+  border-color: #c85a4c;
+  background: #fff9f8;
+}
+
+.form-field--focus .input {
+  border-color: #1f4e3d;
+  box-shadow: 0 0 0 4rpx rgba(31, 78, 61, .12);
+}
+
 .input {
   width: 100%;
   height: var(--height-input);

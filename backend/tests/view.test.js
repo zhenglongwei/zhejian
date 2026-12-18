@@ -130,12 +130,16 @@ test('交车生成案例草稿，但绝不默认通过隐私机审', () => {
   }, 'c1', { warrantyNote: '按实际配件质保' });
 
   assert.equal(data.status, 'draft');
+  assert.equal(Object.hasOwn(data, 'completenessTips'), false, '提示不是数据库字段，不能随案例创建写入');
+  assert.equal(data.amountSummary.projects.length, 2);
   assert.equal(data.privacyPassed, false);
+  assert.equal(data.summaryVersion, 6);
   assert.equal(data.priceCents, 50000);
   assert.match(data.title, /前刹车片更换/);
   assert.doesNotMatch(data.title, /深度诊断/);
   assert.match(data.sections.create.find((section) => section.sectionKey === 'quote').body, /博世/);
   assert.match(data.sections.create.find((section) => section.sectionKey === 'repair').body, /已更换并完成路试/);
-  assert.equal(data.sections.create.length, 5);
+  assert.equal(data.sections.create.length, 6);
+  assert.ok(data.sections.create.some((section) => section.sectionKey === 'faq'));
   assert.match(data.privacyBlockReasons[0], /机审/);
 });

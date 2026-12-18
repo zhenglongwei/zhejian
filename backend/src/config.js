@@ -19,6 +19,17 @@ function envBool(name, fallback = false) {
   return ['1', 'true', 'yes', 'on'].includes(String(process.env[name]).toLowerCase());
 }
 
+function envOptionalBool(name) {
+  if (process.env[name] == null || process.env[name] === '') return null;
+  return envBool(name, false);
+}
+
+function envUnitNumber(name, fallback) {
+  if (process.env[name] == null || process.env[name] === '') return fallback;
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : fallback;
+}
+
 const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 3000),
@@ -97,11 +108,52 @@ const config = {
       || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen-vl-plus'),
     timeoutMs: envNumber('PHOTO_CAPTION_TIMEOUT_MS', 45000)
   },
+  caseReview: {
+    // 文本硬规则与模型提示词版本独立记录；变更规则时应递增版本。
+    ruleVersion: envStr('CASE_REVIEW_RULE_VERSION', 'case-text-rules-v1'),
+    confidenceThreshold: envUnitNumber('CASE_REVIEW_CONFIDENCE_THRESHOLD', 0.7),
+    maxSemanticChars: envNumber('CASE_REVIEW_MAX_SEMANTIC_CHARS', 30000),
+    vision: {
+      // 专用开关优先；未设置时尊重旧视觉通道的显式关闭，再按可用凭据推断。
+      enabled: envOptionalBool('CASE_REVIEW_VISION_ENABLED')
+        ?? (envStr('CASE_REVIEW_VISION_API_KEY') ? true
+          : envOptionalBool('INSP_VISION_ENABLED')
+            ?? envOptionalBool('GEO_VISION_ENABLED')
+            ?? envOptionalBool('OCR_VISION_FALLBACK_ENABLED')
+            ?? Boolean(envStr('INSP_VISION_API_KEY') || envStr('GEO_VISION_API_KEY')
+              || envStr('OCR_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'))),
+      baseUrl: (envStr('CASE_REVIEW_VISION_BASE_URL') || envStr('INSP_VISION_BASE_URL')
+        || envStr('GEO_VISION_BASE_URL') || envStr('OCR_VISION_BASE_URL')
+        || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+      apiKey: envStr('CASE_REVIEW_VISION_API_KEY') || envStr('INSP_VISION_API_KEY')
+        || envStr('GEO_VISION_API_KEY') || envStr('OCR_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+      model: envStr('CASE_REVIEW_VISION_MODEL') || envStr('INSP_VISION_MODEL')
+        || envStr('GEO_VISION_MODEL') || envStr('OCR_VISION_MODEL', 'qwen-vl-plus'),
+      timeoutMs: envNumber('CASE_REVIEW_VISION_TIMEOUT_MS',
+        envNumber('INSP_VISION_TIMEOUT_MS', envNumber('GEO_VISION_TIMEOUT_MS',
+          envNumber('OCR_VISION_TIMEOUT_MS', 45000))))
+    },
+    semantic: {
+      enabled: envOptionalBool('CASE_REVIEW_SEMANTIC_ENABLED')
+        ?? Boolean(envStr('CASE_REVIEW_SEMANTIC_API_KEY') || envStr('WORK_AI_API_KEY')
+          || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY')),
+      baseUrl: (envStr('CASE_REVIEW_SEMANTIC_BASE_URL') || envStr('WORK_AI_BASE_URL')
+        || envStr('QUOTE_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')
+        || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+      apiKey: envStr('CASE_REVIEW_SEMANTIC_API_KEY') || envStr('WORK_AI_API_KEY')
+        || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+      model: envStr('CASE_REVIEW_SEMANTIC_MODEL') || envStr('WORK_AI_MODEL')
+        || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
+      timeoutMs: envNumber('CASE_REVIEW_SEMANTIC_TIMEOUT_MS', 60000)
+    }
+  },
   workAi: {
-    enabled: envBool('WORK_AI_ENABLED', Boolean(envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY'))),
-    baseUrl: (envStr('WORK_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL')).replace(/\/$/, ''),
-    apiKey: envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY'),
-    model: envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
+    // 仅整理店员填写的文字和已有检测事实，不发送施工照片；可安全复用预检文本模型配置。
+    enabled: envBool('WORK_AI_ENABLED', Boolean(envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'))),
+    baseUrl: (envStr('WORK_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')
+      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+    apiKey: envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    model: envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL') || envStr('PHOTO_CAPTION_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('WORK_AI_TIMEOUT_MS', 30000)
   },
   workVision: {

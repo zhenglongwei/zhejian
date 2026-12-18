@@ -8,17 +8,18 @@ const {
   assertPermission
 } = require('../src/domain/permissions');
 
-test('角色别名、兼岗与未知角色按并集和默认拒绝处理', () => {
-  assert.deepEqual(normalizeRoles(['tech', 'advisor', 'advisor']), ['technician', 'advisor']);
-  assert.equal(can('technician', PERMISSIONS.PRECHECK_WRITE), true);
-  assert.equal(can('technician', PERMISSIONS.QUOTE_WRITE), false);
-  assert.equal(can('technician', PERMISSIONS.SETTLEMENT_WRITE), false);
-  assert.equal(can('technician', PERMISSIONS.CASE_PUBLISH), false);
-  assert.equal(can('technician', PERMISSIONS.EMPLOYEE_MANAGE), false);
-  assert.equal(can('advisor', PERMISSIONS.QUOTE_WRITE), true);
+test('角色归一、老板全权限、员工仅缺员工管理、未知角色默认拒绝', () => {
+  assert.deepEqual(normalizeRoles(['tech', 'advisor', 'advisor']), ['staff']);
+  assert.deepEqual(normalizeRoles(['technician', 'owner']), ['staff', 'owner']);
+  assert.equal(can('staff', PERMISSIONS.PRECHECK_WRITE), true);
+  assert.equal(can('staff', PERMISSIONS.QUOTE_WRITE), true);
+  assert.equal(can('staff', PERMISSIONS.QUOTE_CONFIRM), true);
+  assert.equal(can('staff', PERMISSIONS.SETTLEMENT_WRITE), true);
+  assert.equal(can('staff', PERMISSIONS.CASE_PUBLISH), true);
+  assert.equal(can('staff', PERMISSIONS.EMPLOYEE_MANAGE), false);
+  assert.equal(can('technician', PERMISSIONS.QUOTE_WRITE), true);
   assert.equal(can('advisor', PERMISSIONS.CASE_PUBLISH), true);
   assert.equal(can('advisor', PERMISSIONS.EMPLOYEE_MANAGE), false);
-  assert.equal(can(['technician', 'advisor'], PERMISSIONS.SETTLEMENT_WRITE), true);
   assert.equal(can('unknown', PERMISSIONS.ORDER_READ), false);
   assert.equal(can('owner', 'unregistered:write'), false);
   assert.equal(can('owner', undefined), false);
@@ -28,9 +29,9 @@ test('角色别名、兼岗与未知角色按并集和默认拒绝处理', () =>
 });
 
 test('assertPermission 对禁止操作返回 403/FORBIDDEN', () => {
-  assert.doesNotThrow(() => assertPermission('advisor', PERMISSIONS.QUOTE_WRITE));
+  assert.doesNotThrow(() => assertPermission('staff', PERMISSIONS.QUOTE_WRITE));
   assert.throws(
-    () => assertPermission('technician', PERMISSIONS.QUOTE_WRITE),
+    () => assertPermission('staff', PERMISSIONS.EMPLOYEE_MANAGE),
     (error) => error.status === 403 && error.code === 'FORBIDDEN'
   );
 });

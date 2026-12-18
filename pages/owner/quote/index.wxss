@@ -440,9 +440,30 @@ page {
   color: #715D3F;
 }
 
-.quote-fee-terms text:first-child {
+.quote-line__hint {
+  margin-top: 12rpx;
+  color: var(--color-text-tertiary);
+  font-size: 22rpx;
+  line-height: 1.6;
+}
+
+.quote-commit {
+  margin-bottom: 14rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 8rpx;
+  background: #F7F2E8;
+  color: #715D3F;
+  font-size: 22rpx;
+  line-height: 1.6;
+}
+
+.quote-fee-terms__label {
   color: #967B50;
   font-weight: 600;
+}
+
+.quote-fee-terms__text {
+  color: #5E4E35;
 }
 
 .quote-part {

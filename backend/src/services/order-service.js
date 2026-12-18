@@ -514,7 +514,8 @@ async function saveItems(tx, order, payload, photos, locked) {
     });
     if (advicePayload && advicePayload.ownerAdvice !== undefined) {
       const advice = String(advicePayload.ownerAdvice || '').trim();
-      const status = advicePayload.ownerAdviceStatus === 'confirmed' && advice ? 'confirmed' : (advice ? 'draft' : '');
+      // 建议和理由采用填写即保存，不再需要单独“确认理由”；有内容即为有效。
+      const status = advice ? 'confirmed' : '';
       const adviceChanged = existing && (String(existing.ownerAdvice || '') !== advice || (existing.ownerAdviceStatus || '') !== status);
       if (existing && adviceChanged && isItemLockedByQuoteReport(order, existing)) {
         throw conflict('该理由已随报价报告发给车主，不能改写；新发现请追加检查项');

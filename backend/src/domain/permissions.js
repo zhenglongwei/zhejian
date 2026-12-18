@@ -21,46 +21,24 @@ const PERMISSIONS = Object.freeze({
 });
 
 const ALL_PERMISSIONS = Object.freeze(Object.values(PERMISSIONS));
-const ROLE_ALIASES = Object.freeze({ tech: 'technician' });
-const VALID_ROLES = Object.freeze(['owner', 'advisor', 'technician']);
+// 历史数据与旧版本小程序仍会提交顾问、师傅角色，统一归一为员工。
+const ROLE_ALIASES = Object.freeze({ tech: 'staff', advisor: 'staff', technician: 'staff' });
+const VALID_ROLES = Object.freeze(['owner', 'staff']);
+const ROLE_LABELS = Object.freeze({ owner: '老板', staff: '员工' });
 
-const ADVISOR_PERMISSIONS = new Set([
-  PERMISSIONS.ORDER_READ,
-  PERMISSIONS.ORDER_CREATE,
-  PERMISSIONS.PRECHECK_WRITE,
-  PERMISSIONS.APPOINTMENT_WRITE,
-  PERMISSIONS.QUOTE_READ,
-  PERMISSIONS.QUOTE_WRITE,
-  PERMISSIONS.QUOTE_CONFIRM,
-  PERMISSIONS.DIAGNOSTIC_AUTHORIZE,
-  PERMISSIONS.ASSIGNMENT_WRITE,
-  PERMISSIONS.REPAIR_WRITE,
-  PERMISSIONS.QUALITY_WRITE,
-  PERMISSIONS.SETTLEMENT_WRITE,
-  PERMISSIONS.HANDOVER_WRITE,
-  PERMISSIONS.CASE_READ,
-  PERMISSIONS.CASE_PUBLISH,
-  PERMISSIONS.EMPLOYEE_READ
-]);
-
-const TECHNICIAN_PERMISSIONS = new Set([
-  PERMISSIONS.ORDER_READ,
-  PERMISSIONS.ORDER_CREATE,
-  PERMISSIONS.PRECHECK_WRITE,
-  PERMISSIONS.APPOINTMENT_WRITE,
-  PERMISSIONS.QUOTE_READ,
-  PERMISSIONS.ASSIGNMENT_WRITE,
-  PERMISSIONS.REPAIR_WRITE,
-  PERMISSIONS.QUALITY_WRITE,
-  PERMISSIONS.HANDOVER_WRITE,
-  PERMISSIONS.CASE_READ
-]);
+// 员工可完成全部门店业务动作；仅员工与门店管理归老板。
+const STAFF_PERMISSIONS = new Set(
+  ALL_PERMISSIONS.filter((permission) => permission !== PERMISSIONS.EMPLOYEE_MANAGE)
+);
 
 const ROLE_PERMISSIONS = Object.freeze({
   owner: new Set(ALL_PERMISSIONS),
-  advisor: ADVISOR_PERMISSIONS,
-  technician: TECHNICIAN_PERMISSIONS
+  staff: STAFF_PERMISSIONS
 });
+
+function roleLabels(roles) {
+  return normalizeRoles(roles).map((role) => ROLE_LABELS[role] || role);
+}
 
 function normalizeRoles(roles) {
   const source = Array.isArray(roles) ? roles : String(roles || '').split(',');
@@ -85,7 +63,9 @@ module.exports = {
   PERMISSIONS,
   ALL_PERMISSIONS,
   VALID_ROLES,
+  ROLE_LABELS,
   normalizeRoles,
+  roleLabels,
   can,
   assertPermission
 };

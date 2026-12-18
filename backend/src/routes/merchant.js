@@ -17,17 +17,21 @@ const delivery = require('../services/delivery-service');
 const workEvidence = require('../services/work-service');
 const workAi = require('../services/work-ai-service');
 const cases = require('../services/case-service');
+const caseReviews = require('../services/case-review-service');
+const caseImages = require('../services/case-image-service');
+const publicCases = require('../services/public-case-service');
 const employees = require('../services/employee-service');
 const stores = require('../services/store-service');
+const storeFeeTerms = require('../services/store-fee-term-service');
 const wechatAuth = require('../services/wechat-auth-service');
 const certification = require('../services/certification-service');
 const ownerAccess = require('../services/owner-access-service');
 const precheckReports = require('../services/precheck-report-service');
 const { submitCertificationSchema } = require('../schemas/certification');
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
-const { registerStoreSchema, updateStoreSchema } = require('../schemas/store');
+const { registerStoreSchema, updateStoreSchema, feeTermSchema } = require('../schemas/store');
 const { toOrderView } = require('../domain/view');
-const { PERMISSIONS } = require('../domain/permissions');
+const { PERMISSIONS, normalizeRoles } = require('../domain/permissions');
 const { requirePermission } = require('../middleware/require-permission');
 
 const permit = (permission) => requirePermission(permission);
@@ -138,6 +142,15 @@ router.patch('/store', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (
   sendData(res, await stores.updateStore(parse(updateStoreSchema, req.body), req.auth));
 }));
 
+router.get('/fee-terms', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await storeFeeTerms.listRecentTerms(req.auth.storeId));
+}));
+
+router.post('/fee-terms', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(feeTermSchema, req.body);
+  sendData(res, await storeFeeTerms.rememberTerm(payload, req.auth));
+}));
+
 router.get('/certification', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (req, res) => {
   sendData(res, await certification.getCertification(req.auth));
 }));
@@ -153,7 +166,7 @@ router.get('/employees', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req
     select: { id: true, name: true, roles: true },
     orderBy: { createdAt: 'asc' }
   });
-  sendData(res, { employees: items });
+  sendData(res, { employees: items.map((item) => ({ id: item.id, name: item.name, roles: normalizeRoles(item.roles) })) });
 }));
 
 router.get('/employees/manage', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (req, res) => {
@@ -347,8 +360,68 @@ router.get('/cases/:id', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req,
   sendData(res, await cases.getCase(req.params.id, req.auth.storeId));
 }));
 
+router.get('/cases/:id/images/candidates', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {
+  sendData(res, await caseImages.listCandidates(req.params.id, req.auth));
+}));
+
+router.post('/cases/:id/images/:imageId/mask', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  const payload = { ...(req.body || {}), imageId: req.params.imageId };
+  sendData(res, await caseImages.saveMaskRegions(req.params.id, req.auth, payload));
+}));
+
+router.post('/cases/:id/images/:imageId/exclude', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  const payload = { ...(req.body || {}), imageId: req.params.imageId };
+  sendData(res, await caseImages.excludeImage(req.params.id, req.auth, payload));
+}));
+
+router.post('/cases/:id/images/:imageId/restore', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  const payload = { ...(req.body || {}), imageId: req.params.imageId };
+  sendData(res, await caseImages.restoreImage(req.params.id, req.auth, payload));
+}));
+
+router.post('/cases/:id/review', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await caseReviews.startReview(req.params.id, req.auth, req.body || {}));
+}));
+
+router.get('/cases/:id/review/latest', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {
+  sendData(res, await caseReviews.latestBatch(req.params.id, req.auth.storeId));
+}));
+
+router.get('/cases/:id/public-preview', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {
+  const expectedVersion = req.query.expectedVersion ? Number(req.query.expectedVersion) : null;
+  const preview = await publicCases.getMerchantPreview(req.params.id, req.auth.storeId);
+  if (expectedVersion && preview.contentVersion !== expectedVersion) {
+    throw badRequest('案例内容已更新，请刷新预览', {
+      code: 'CASE_VERSION_CONFLICT',
+      currentVersion: preview.contentVersion
+    });
+  }
+  sendData(res, preview);
+}));
+
+// 案例编辑、公开确认和撤回均要求 case:publish；员工与老板均可操作。
+router.patch('/cases/:id', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.edit(req.params.id, req.auth, req.body || {}));
+}));
+
+router.put('/cases/:id', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.edit(req.params.id, req.auth, req.body || {}));
+}));
+
+router.post('/cases/:id/confirm', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.confirmPublication(req.params.id, req.auth, req.body || {}));
+}));
+
 router.post('/cases/:id/publish', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
-  sendData(res, await cases.publish(req.params.id, req.auth));
+  sendData(res, await cases.publish(req.params.id, req.auth, req.body || {}));
+}));
+
+router.post('/cases/:id/withdraw', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.withdraw(req.params.id, req.auth, req.body || {}));
+}));
+
+router.post('/cases/:id/offline', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.withdraw(req.params.id, req.auth, req.body || {}));
 }));
 
 module.exports = router;

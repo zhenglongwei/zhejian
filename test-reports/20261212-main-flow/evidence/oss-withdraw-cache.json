@@ -1,0 +1,44 @@
+{
+  "testedAt": "2026-12-14T05:20:00Z",
+  "environment": "m0-staging",
+  "storage": {
+    "ossEnabled": true,
+    "publicReadMode": "proxy",
+    "publicObjectAcl": "private",
+    "signedOssRedirectUsedForPublicImage": false
+  },
+  "caseId": "c_1fb4b2d5-97d5-4d54-b1da-6741ac962cf0",
+  "contentVersion": 6,
+  "reviewBatchId": "crb_4e094a82-771d-42b7-a258-f319fb6446a4",
+  "operationPath": "开发者工具真实案例详情按钮：预览并公开 -> 确认公开 -> 撤回公开；未直接修改案例状态",
+  "publishedImage": {
+    "url": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/cmxke1fk8000z7fl4glhx5y14",
+    "status": 200,
+    "bytes": 82605,
+    "cacheControl": "no-store, max-age=0",
+    "cdnCacheControl": "no-store",
+    "age": "",
+    "xCache": "",
+    "via": "",
+    "server": "nginx/1.20.1",
+    "requestId": "req_acb25762-2ff6-4023-a564-aea9fed35db3"
+  },
+  "afterWithdraw": {
+    "caseDetailStatus": 404,
+    "imageStatus": 404,
+    "imageBytes": 146,
+    "cacheControl": "no-store, max-age=0",
+    "cdnCacheControl": "no-store",
+    "age": "",
+    "xCache": "",
+    "via": "",
+    "server": "nginx/1.20.1",
+    "requestId": "req_87af03aa-8b74-4020-aeb0-ba4698b56fb3"
+  },
+  "finalCaseStatus": "withdrawn",
+  "conclusion": "真实 OSS 公开副本经受控后端读取；发布可读，撤回后同一 URL 立即不可读，公开响应禁止浏览器与 CDN 缓存。",
+  "notProven": [
+    "未观察到独立 CDN 边缘节点命中或缓存年龄响应头，因此未声称完成 CDN 节点刷新/ purge 验证",
+    "未验证第三方转载、搜索引擎快照或终端已经缓存的图片副本"
+  ]
+}

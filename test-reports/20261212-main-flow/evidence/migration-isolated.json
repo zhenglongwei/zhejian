@@ -1,0 +1,15 @@
+{
+  "database": "zhejian_migration_check",
+  "startedAt": "2026-12-14T04:36:32.331Z",
+  "checks": [
+    "create isolated database",
+    "all migrations deploy from empty database",
+    "case migration columns present",
+    "manual rollback of case migration objects",
+    "reapply case migration after rollback"
+  ],
+  "tableCount": 25,
+  "status": "passed",
+  "cleanup": "dropped",
+  "finishedAt": "2026-12-14T04:36:36.239Z"
+}

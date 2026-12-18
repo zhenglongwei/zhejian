@@ -3,7 +3,7 @@ const jwt = require('jsonwebtoken');
 const config = require('../config');
 const prisma = require('../lib/prisma');
 const { HttpError, conflict } = require('../lib/http-error');
-const { normalizeRoles } = require('../domain/permissions');
+const { normalizeRoles, roleLabels } = require('../domain/permissions');
 const { hashInviteCode } = require('./employee-service');
 const { recordAudit } = require('./audit-service');
 
@@ -91,11 +91,6 @@ async function code2Session(code) {
   };
 }
 
-function roleLabels(roles) {
-  const labels = { owner: '老板', advisor: '服务顾问', technician: '师傅' };
-  return roles.map((role) => labels[role] || role);
-}
-
 function storeView(employee) {
   const certification = employee.store.certification;
   return {
@@ -104,6 +99,13 @@ function storeView(employee) {
     address: employee.store.address,
     phone: employee.store.phone,
     contactName: employee.store.contactName || '',
+    city: employee.store.city || '',
+    openingHours: employee.store.openingHours || '',
+    intro: employee.store.intro || '',
+    services: Array.isArray(employee.store.services) ? employee.store.services : [],
+    capabilities: Array.isArray(employee.store.capabilities) ? employee.store.capabilities : [],
+    certificates: Array.isArray(employee.store.certificates) ? employee.store.certificates : [],
+    publicProfile: employee.store.publicProfile !== false,
     certificationStatus: certification ? certification.status : 'none',
     // 认证通过后才有 creditCode（未通过时后端置空），老板可在门店资料查看自己的营业执照号。
     creditCode: certification && certification.creditCode ? certification.creditCode : '',

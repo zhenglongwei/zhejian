@@ -2,7 +2,7 @@
 
 <view class="page mine-page">
   <view class="card mine-profile">
-    <view class="mine-profile__kicker">STAFF PASS / 门店成员</view>
+    <view class="mine-profile__kicker">门店成员</view>
     <view class="mine-profile__main">
       <view class="mine-avatar">{{user.initial}}</view>
       <view class="mine-info">
@@ -27,8 +27,16 @@
     <view class="muted">首次使用请验证员工身份；之后微信自动登录。</view>
 
     <block wx:if="{{authState === 'unbound'}}">
-      <input class="mine-input" value="{{employeeId}}" placeholder="员工编号，例如 u_001" bindinput="onEmployeeInput" />
-      <input class="mine-input" value="{{bindCode}}" password maxlength="64" placeholder="首次绑定码" bindinput="onBindCodeInput" />
+      <view id="mine-employee" class="{{fieldErrors.employeeId ? 'form-field--error' : ''}} {{formErrorFocus === 'mine-employee' ? 'form-field--focus' : ''}}">
+        <text class="form-label">员工编号<text class="form-required">必填</text></text>
+        <input class="mine-input {{fieldErrors.employeeId ? 'input--error' : ''}}" value="{{employeeId}}" placeholder="员工编号，例如 u_001" bindinput="onEmployeeInput" />
+        <text wx:if="{{fieldErrors.employeeId}}" class="field-error-text">{{fieldErrors.employeeId}}</text>
+      </view>
+      <view id="mine-bind-code" class="{{fieldErrors.bindCode ? 'form-field--error' : ''}} {{formErrorFocus === 'mine-bind-code' ? 'form-field--focus' : ''}}">
+        <text class="form-label">一次性绑定码<text class="form-required">必填</text></text>
+        <input class="mine-input {{fieldErrors.bindCode ? 'input--error' : ''}}" value="{{bindCode}}" password maxlength="64" placeholder="首次绑定码" bindinput="onBindCodeInput" />
+        <text wx:if="{{fieldErrors.bindCode}}" class="field-error-text">{{fieldErrors.bindCode}}</text>
+      </view>
       <button class="btn btn--primary btn--block" loading="{{binding}}" disabled="{{binding}}" bindtap="bindWechat">绑定并进入</button>
     </block>
 
@@ -89,7 +97,7 @@
     <view class="between">
       <view>
         <view class="card-title">员工与微信绑定</view>
-        <view class="muted">新增员工、设置兼岗、生成一次性绑定码、停用或解绑</view>
+        <view class="muted">新增员工、生成一次性绑定码、停用或解绑</view>
       </view>
       <text class="mine-about__arrow">›</text>
     </view>
@@ -111,8 +119,16 @@
         <view class="list-item-desc">门店联系人</view>
       </view>
       <view class="list-item">
-        <view class="list-item-name">{{store.phone || '未填写电话'}}</view>
-        <view class="list-item-desc">联系电话</view>
+        <view class="list-item-name">{{store.phone || '未填写公开电话'}}</view>
+        <view class="list-item-desc">公开联系电话</view>
+      </view>
+      <view class="list-item" wx:if="{{store.city || store.openingHours}}">
+        <view class="list-item-name">{{store.city || '城市未填写'}}</view>
+        <view class="list-item-desc">{{store.openingHours || '营业时间未填写'}}</view>
+      </view>
+      <view class="list-item" wx:if="{{store.services.length}}">
+        <view class="list-item-name">{{store.services.join('、')}}</view>
+        <view class="list-item-desc">公开擅长服务</view>
       </view>
       <view class="list-item" wx:if="{{store.licenseName}}">
         <view class="list-item-name">{{store.licenseName}}</view>
@@ -125,21 +141,44 @@
     </block>
 
     <view wx:else class="mine-store__form">
-      <view class="field">
-        <text class="form-label">门店名称</text>
-        <input class="input" value="{{storeForm.name}}" data-field="name" bindinput="onStoreInput" maxlength="80" />
+      <view id="store-name" class="field {{fieldErrors.storeName ? 'form-field--error' : ''}} {{formErrorFocus === 'store-name' ? 'form-field--focus' : ''}}">
+        <text class="form-label">门店名称<text class="form-required">必填</text></text>
+        <input class="input {{fieldErrors.storeName ? 'input--error' : ''}}" value="{{storeForm.name}}" data-field="name" bindinput="onStoreInput" maxlength="80" />
+        <text wx:if="{{fieldErrors.storeName}}" class="field-error-text">{{fieldErrors.storeName}}</text>
+      </view>
+      <view id="store-address" class="field {{fieldErrors.storeAddress ? 'form-field--error' : ''}} {{formErrorFocus === 'store-address' ? 'form-field--focus' : ''}}">
+        <text class="form-label">门店地址<text class="form-required">必填</text></text>
+        <input class="input {{fieldErrors.storeAddress ? 'input--error' : ''}}" value="{{storeForm.address}}" data-field="address" bindinput="onStoreInput" maxlength="200" />
+        <text wx:if="{{fieldErrors.storeAddress}}" class="field-error-text">{{fieldErrors.storeAddress}}</text>
+      </view>
+      <view id="store-contact" class="field {{fieldErrors.storeContact ? 'form-field--error' : ''}} {{formErrorFocus === 'store-contact' ? 'form-field--focus' : ''}}">
+        <text class="form-label">联系人<text class="form-required">必填</text></text>
+        <input class="input {{fieldErrors.storeContact ? 'input--error' : ''}}" value="{{storeForm.contactName}}" data-field="contactName" bindinput="onStoreInput" maxlength="40" />
+        <text wx:if="{{fieldErrors.storeContact}}" class="field-error-text">{{fieldErrors.storeContact}}</text>
       </view>
       <view class="field">
-        <text class="form-label">门店地址</text>
-        <input class="input" value="{{storeForm.address}}" data-field="address" bindinput="onStoreInput" maxlength="200" />
-      </view>
-      <view class="field">
-        <text class="form-label">联系人</text>
-        <input class="input" value="{{storeForm.contactName}}" data-field="contactName" bindinput="onStoreInput" maxlength="40" />
-      </view>
-      <view class="field">
-        <text class="form-label">联系电话</text>
+        <text class="form-label">公开联系电话 <text class="form-label__optional">选填</text></text>
         <input class="input" type="number" value="{{storeForm.phone}}" data-field="phone" bindinput="onStoreInput" maxlength="30" />
+      </view>
+      <view class="field">
+        <text class="form-label">所在城市</text>
+        <input class="input" value="{{storeForm.city}}" data-field="city" bindinput="onStoreInput" maxlength="40" placeholder="例如：杭州市" />
+      </view>
+      <view class="field">
+        <text class="form-label">营业时间</text>
+        <input class="input" value="{{storeForm.openingHours}}" data-field="openingHours" bindinput="onStoreInput" maxlength="120" placeholder="例如：08:30–18:30，周一至周日" />
+      </view>
+      <view class="field">
+        <text class="form-label">门店简介</text>
+        <textarea class="input" auto-height value="{{storeForm.intro}}" data-field="intro" bindinput="onStoreInput" maxlength="2000" placeholder="如实介绍门店位置、设备或服务范围" />
+      </view>
+      <view class="field">
+        <text class="form-label">擅长服务</text>
+        <input class="input" value="{{storeForm.servicesText}}" data-field="servicesText" bindinput="onStoreInput" placeholder="用顿号分隔，例如：制动系统、常规保养" />
+      </view>
+      <view class="field">
+        <text class="form-label">擅长品牌 / 车型</text>
+        <input class="input" value="{{storeForm.capabilitiesText}}" data-field="capabilitiesText" bindinput="onStoreInput" placeholder="用顿号分隔，例如：宝马、丰田、大众" />
       </view>
       <view class="mine-store__actions">
         <button class="btn btn--secondary btn--sm" disabled="{{savingStore}}" bindtap="cancelEditStore">取消</button>
@@ -155,3 +194,12 @@
     </view>
   </view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

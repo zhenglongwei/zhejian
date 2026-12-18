@@ -1,15 +1,10 @@
-<nav-bar title="{{store.name}}">
-  <view slot="right" class="bell">
-    <view class="bell__icon"></view>
-    <text class="bell__count">3</text>
-  </view>
-</nav-bar>
+<nav-bar title="{{store.name}}"></nav-bar>
 
 <view class="workbench">
   <view class="sec sec--hero">
     <view class="wb-hero">
       <view class="wb-hero__top">
-        <text class="wb-hero__eyebrow">今日工单 / TODAY</text>
+        <text class="wb-hero__eyebrow">今日工单</text>
         <text class="wb-hero__date">{{dateText}}</text>
       </view>
       <view class="wb-hero__main">
@@ -46,8 +41,7 @@
       </view>
 
       <view class="btns">
-        <view class="btn btn--sm" bindtap="goFocus" data-id="{{focus.id}}">{{focus.primaryText}}</view>
-        <view class="btn btn--ghost btn--sm" bindtap="goOrder" data-id="{{focus.id}}">看详情</view>
+        <view class="btn btn--block" bindtap="goFocus" data-id="{{focus.id}}">{{focus.primaryText}}</view>
       </view>
     </view>
   </view>
@@ -68,11 +62,11 @@
 
   <view class="sec sec--todo">
     <view class="sec-h">
-      <view class="sec-h__title">今日待办</view>
+      <view class="sec-h__title">{{focus ? '其他待办' : '今日待办'}}</view>
       <text class="sec-h__count">{{todo.length}} 项</text>
     </view>
     <view class="card wb-list">
-      <empty-state wx:if="{{!loading && todo.length === 0}}" text="今天没有待办，接一台车吧" />
+      <view wx:if="{{!loading && todo.length === 0}}" class="wb-todo-empty">{{focus ? '没有其他待办' : '今天没有待办，接一台车吧'}}</view>
       <view wx:for="{{todo}}" wx:key="id" class="item" bindtap="goOrder" data-id="{{item.id}}">
         <view class="item__main">
           <view class="item__name"><text class="item__plate">{{item.plate}}</text><text class="item__car">{{item.name}}</text></view>
@@ -105,6 +99,7 @@
       <button class="btn btn--block owner-link-share" open-type="share">发送给微信车主</button>
       <view class="btn btn--secondary btn--block" bindtap="copyOwnerPath">复制车主页面路径</view>
       <view wx:if="{{ownerLinkCanFaceConfirm}}" class="owner-face-entry" bindtap="goFaceConfirm">车主就在店里？由门店当面确认（代车主操作）</view>
+      <view class="owner-link-detail" bindtap="goFocusOrder">查看工单详情</view>
       <view class="btn btn--ghost btn--block" bindtap="closeOwnerLink">关闭</view>
     </view>
   </view>

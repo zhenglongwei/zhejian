@@ -27,8 +27,8 @@ const orders = [
     deliveredAt: null,
     intakeLocked: false,
     photos: [
-      { id: 'p_001', url: '', caption: '左后门划痕，长约 8cm', stage: 'intake' },
-      { id: 'p_002', url: '', caption: '右前翼子板补漆痕迹', stage: 'intake' }
+      { id: 'p_001', url: '/assets/photos/intake-door-1.jpg', caption: '左后门划痕，长约 8cm', stage: 'intake' },
+      { id: 'p_002', url: '/assets/photos/intake-door-2.jpg', caption: '右前翼子板补漆痕迹', stage: 'intake' }
     ],
     findings: [],
     mainQuote: {
@@ -74,8 +74,8 @@ const orders = [
     deliveredAt: null,
     intakeLocked: true,
     photos: [
-      { id: 'p_101', url: '', caption: '刹车片磨损到报警线', stage: 'inspect' },
-      { id: 'p_102', url: '', caption: '更换后的新刹车片', stage: 'repair' }
+      { id: 'p_101', url: '/assets/photos/brake-pads-hand.jpg', caption: '刹车片磨损到报警线', stage: 'inspect' },
+      { id: 'p_102', url: '/assets/photos/brake-pads-hand-new.jpg', caption: '更换后的新刹车片', stage: 'repair' }
     ],
     findings: [
       { id: 'f_101', title: '前刹车片磨损', severity: 'major', advice: '建议立即更换' }
@@ -117,7 +117,7 @@ const orders = [
     deliveredAt: null,
     intakeLocked: false,
     photos: [
-      { id: 'p_201', url: '', caption: '怠速抖动，故障码 P0300', stage: 'inspect' }
+      { id: 'p_201', url: '/assets/photos/engine-bay-clean.jpg', caption: '怠速抖动，故障码 P0300', stage: 'inspect' }
     ],
     findings: [],
     mainQuote: null,
@@ -146,7 +146,7 @@ const orders = [
     deliveredAt: now - 25 * 60000,
     intakeLocked: true,
     photos: [
-      { id: 'p_301', url: '', caption: '更换点火线圈', stage: 'repair' }
+      { id: 'p_301', url: '/assets/photos/engine-bay-dusty.jpg', caption: '更换点火线圈', stage: 'repair' }
     ],
     findings: [
       { id: 'f_301', title: '点火线圈失效', severity: 'major', advice: '更换点火线圈' }
@@ -196,7 +196,7 @@ const orders = [
     intakeLocked: true,
     note: '施工中：更换空调压缩机',
     photos: [
-      { id: 'p_401', url: '', caption: '空调压缩机异响', stage: 'inspect' }
+      { id: 'p_401', url: '/assets/photos/engine-bay-detail.jpg', caption: '空调压缩机异响', stage: 'inspect' }
     ],
     findings: [
       { id: 'f_401', title: '空调压缩机异响', severity: 'major', advice: '建议更换压缩机' }
@@ -241,7 +241,7 @@ const orders = [
     deliveredAt: now - 55 * 60000,
     intakeLocked: true,
     photos: [
-      { id: 'p_501', url: '', caption: '更换空气滤芯', stage: 'repair' }
+      { id: 'p_501', url: '/assets/photos/air-filter-compare.jpg', caption: '更换空气滤芯', stage: 'repair' }
     ],
     findings: [
       { id: 'f_501', title: '空气滤芯脏污', severity: 'minor', advice: '建议更换' }
@@ -285,7 +285,7 @@ const cases = [
     status: 'draft',
     qualityScore: 82,
     publishedAt: null,
-    cover: '',
+    cover: '/assets/photos/intake-door-1.jpg',
     sections: [
       { key: 'intake', title: '车主原话', body: '车主希望修复左后门划痕，不希望更换车门。' },
       { key: 'finding', title: '检查发现', body: '划痕长约 8cm，未伤到筋膜层，右前翼子板有旧补漆色差。' },
@@ -305,7 +305,7 @@ const cases = [
     status: 'draft',
     qualityScore: 76,
     publishedAt: null,
-    cover: '',
+    cover: '/assets/photos/brake-pads-hand.jpg',
     sections: [
       { key: 'intake', title: '车主原话', body: '车主反映刹车时有异响，担心刹车失灵。' },
       { key: 'finding', title: '检查发现', body: '前刹车片磨损到报警线，刹车盘表面正常。' },
@@ -325,7 +325,7 @@ const cases = [
     status: 'published',
     qualityScore: 91,
     publishedAt: now - 3 * 24 * HOUR,
-    cover: '',
+    cover: '/assets/photos/engine-bay-dusty.jpg',
     sections: [
       { key: 'intake', title: '车主原话', body: '车主反映怠速抖动，担心发动机大修。' },
       { key: 'finding', title: '检查发现', body: '读取故障码 P0300，检查发现 2 缸点火线圈失效。' },

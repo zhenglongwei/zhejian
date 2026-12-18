@@ -10,11 +10,24 @@ const registerStoreSchema = z.object({
   phone: requiredPhoneSchema
 });
 
+const publicTextListSchema = z.array(z.string().trim().max(80)).max(30).optional();
+
+const feeTermSchema = z.object({
+  term: z.string().trim().min(1, '请填写自定义约定').max(80, '自定义约定不能超过 80 个字')
+});
+
 const updateStoreSchema = z.object({
   name: z.string().trim().min(2, '请填写门店名称').max(80).optional(),
   address: z.string().trim().min(2, '请填写门店地址').max(200).optional(),
   contactName: z.string().trim().min(1, '请填写联系人').max(40).optional(),
-  phone: phoneSchema
+  phone: phoneSchema,
+  city: z.string().trim().max(40).optional(),
+  openingHours: z.string().trim().max(120).optional(),
+  intro: z.string().trim().max(2000).optional(),
+  services: publicTextListSchema,
+  capabilities: publicTextListSchema,
+  certificates: publicTextListSchema,
+  publicProfile: z.boolean().optional()
 }).refine((value) => Object.keys(value).length > 0, '没有需要更新的内容');
 
-module.exports = { registerStoreSchema, updateStoreSchema };
+module.exports = { registerStoreSchema, updateStoreSchema, feeTermSchema };

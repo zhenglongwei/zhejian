@@ -23,7 +23,7 @@
       <view class="report-hero__title">交车确认单</view>
       <view class="report-hero__plate">{{detail.plate}} · {{detail.vehicle}}</view>
       <view class="report-hero__meta" wx:if="{{deliveredText}}">交车时间 {{deliveredText}}</view>
-      <view wx:if="{{report.ownerSignedAt}}" class="report-hero__signed">车主已核对并签名 · {{signedText}}</view>
+      <view wx:if="{{report.ownerSignedAt}}" class="report-hero__signed">车主已核对并确认 · {{signedText}}</view>
     </view>
 
     <view class="report-amount">
@@ -97,27 +97,24 @@
       <view class="report-card__note">{{report.ownerSignName || '车主'}} · {{signedText}} · 已确认车况、费用、未处理项目及质保说明。</view>
     </view>
 
-    <view wx:if="{{report.canSign && !report.ownerSignedAt}}" class="report-sign-confirm">
-      <view class="report-check {{agreedRead ? 'is-on' : ''}}" bindtap="toggleAgreed">
+    <view wx:if="{{report.canConfirm && !report.ownerSignedAt}}" class="report-sign-confirm">
+      <view id="owner-report-agree" class="report-check {{agreedRead ? 'is-on' : ''}} {{fieldErrors.agreedRead ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-report-agree' ? 'form-field--focus' : ''}}" bindtap="toggleAgreed">
         <view class="report-check__box">{{agreedRead ? '✓' : ''}}</view>
-        <text>我已阅读并确认上述车况、费用、未处理项目和质保说明</text>
+        <text>我已逐项核对费用、施工、未处理项目和质保说明，确认交车内容无误<text class="form-required">必确认</text></text>
       </view>
-      <button class="owner-btn owner-btn--primary" bindtap="openSign">签字确认接车</button>
-      <view class="report-sign-note">签名与确认时间将保存在本单交车记录中。</view>
+      <text wx:if="{{fieldErrors.agreedRead}}" class="field-error-text">{{fieldErrors.agreedRead}}</text>
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitConfirmation">确认交车</button>
+      <view class="report-sign-note">确认时间将保存在本单交车记录中，无需手写签名。</view>
     </view>
-    <view wx:elif="{{!report.ownerSignedAt}}" class="report-sign-note report-sign-note--center">门店完成收款与交车登记后，可在此签字确认。</view>
+    <view wx:elif="{{!report.ownerSignedAt}}" class="report-sign-note report-sign-note--center">门店完成收款与交车登记后，可在此确认交车内容。</view>
   </block>
 </view>
 
-<view wx:if="{{signing}}" class="sign-mask" catchtap="closeSign">
-  <view class="sign-panel" catchtap="noop">
-    <view class="sign-panel__title">手写签名</view>
-    <view class="sign-panel__sub">请在下方签名，确认本单交车内容</view>
-    <canvas type="2d" id="signatureCanvas" class="sign-canvas" disable-scroll="true" bindtouchstart="startDraw" bindtouchmove="moveDraw" bindtouchend="endDraw" bindtouchcancel="endDraw"></canvas>
-    <view class="sign-panel__actions">
-      <button class="owner-btn owner-btn--secondary" bindtap="clearSignature">重签</button>
-      <button class="owner-btn owner-btn--primary" disabled="{{!hasSignature || submitting}}" loading="{{submitting}}" bindtap="submitSignature">确认签名</button>
-    </view>
-    <view class="sign-panel__close" bindtap="closeSign">取消</view>
-  </view>
-</view>
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

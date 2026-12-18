@@ -15,34 +15,40 @@
   <view wx:if="{{isMock}}" class="tip onboarding-tip">当前为本地演示环境。真实注册、多店与微信绑定需连接 JWT/微信环境。</view>
 
   <view wx:if="{{mode === 'register'}}" class="card onboarding-card">
-    <view class="field">
-      <text class="form-label">门店名称 *</text>
-      <input class="input" value="{{form.name}}" data-field="name" bindinput="onInput" maxlength="80" placeholder="如：临平辙见维修中心" />
+    <view id="onboarding-name" class="field {{fieldErrors.name ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-name' ? 'form-field--focus' : ''}}">
+      <text class="form-label">门店名称<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.name ? 'input--error' : ''}}" value="{{form.name}}" data-field="name" bindinput="onInput" maxlength="80" placeholder="如：临平辙见维修中心" />
+      <text wx:if="{{fieldErrors.name}}" class="field-error-text">{{fieldErrors.name}}</text>
     </view>
-    <view class="field">
-      <text class="form-label">门店地址 *</text>
-      <input class="input" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="200" placeholder="详细到可导航的门店地址" />
+    <view id="onboarding-address" class="field {{fieldErrors.address ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-address' ? 'form-field--focus' : ''}}">
+      <text class="form-label">门店地址<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.address ? 'input--error' : ''}}" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="200" placeholder="详细到可导航的门店地址" />
+      <text wx:if="{{fieldErrors.address}}" class="field-error-text">{{fieldErrors.address}}</text>
     </view>
-    <view class="field">
-      <text class="form-label">老板姓名 *</text>
-      <input class="input" value="{{form.ownerName}}" data-field="ownerName" bindinput="onInput" maxlength="40" placeholder="首位管理员姓名" />
+    <view id="onboarding-owner" class="field {{fieldErrors.ownerName ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-owner' ? 'form-field--focus' : ''}}">
+      <text class="form-label">老板姓名<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.ownerName ? 'input--error' : ''}}" value="{{form.ownerName}}" data-field="ownerName" bindinput="onInput" maxlength="40" placeholder="首位管理员姓名" />
+      <text wx:if="{{fieldErrors.ownerName}}" class="field-error-text">{{fieldErrors.ownerName}}</text>
     </view>
-    <view class="field">
-      <text class="form-label">联系电话 *</text>
-      <input class="input" type="number" value="{{form.phone}}" data-field="phone" bindinput="onInput" maxlength="30" placeholder="门店或老板联系电话" />
+    <view id="onboarding-phone" class="field {{fieldErrors.phone ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-phone' ? 'form-field--focus' : ''}}">
+      <text class="form-label">联系电话<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.phone ? 'input--error' : ''}}" type="number" value="{{form.phone}}" data-field="phone" bindinput="onInput" maxlength="30" placeholder="门店或老板联系电话" />
+      <text wx:if="{{fieldErrors.phone}}" class="field-error-text">{{fieldErrors.phone}}</text>
     </view>
     <view class="onboarding-note">创建后，当前微信自动成为该店老板；同一微信之后也可继续创建或切换其他门店。</view>
     <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || isMock}}" bindtap="submitRegister">保存并开通</button>
   </view>
 
   <view wx:else class="card onboarding-card">
-    <view class="field">
-      <text class="form-label">员工编号 *</text>
-      <input class="input" value="{{employeeId}}" bindinput="onEmployeeInput" maxlength="64" placeholder="向老板获取，如 u_xxx" />
+    <view id="onboarding-employee" class="field {{fieldErrors.employeeId ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-employee' ? 'form-field--focus' : ''}}">
+      <text class="form-label">员工编号<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.employeeId ? 'input--error' : ''}}" value="{{employeeId}}" bindinput="onEmployeeInput" maxlength="64" placeholder="向老板获取，如 u_xxx" />
+      <text wx:if="{{fieldErrors.employeeId}}" class="field-error-text">{{fieldErrors.employeeId}}</text>
     </view>
-    <view class="field">
-      <text class="form-label">一次性绑定码 *</text>
-      <input class="input" password value="{{bindCode}}" bindinput="onBindCodeInput" maxlength="64" placeholder="老板在员工管理中生成" />
+    <view id="onboarding-bind-code" class="field {{fieldErrors.bindCode ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-bind-code' ? 'form-field--focus' : ''}}">
+      <text class="form-label">一次性绑定码<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.bindCode ? 'input--error' : ''}}" password value="{{bindCode}}" bindinput="onBindCodeInput" maxlength="64" placeholder="老板在员工管理中生成" />
+      <text wx:if="{{fieldErrors.bindCode}}" class="field-error-text">{{fieldErrors.bindCode}}</text>
     </view>
     <view class="onboarding-note">一个微信可加入多家门店；在 A 店的角色不会自动带到 B 店。</view>
     <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || isMock}}" bindtap="submitJoin">绑定并加入</button>
@@ -50,3 +56,12 @@
 
   <view wx:if="{{loginError}}" class="onboarding-error">{{loginError}}</view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

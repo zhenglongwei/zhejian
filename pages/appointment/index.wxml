@@ -10,9 +10,11 @@
   </view>
 
   <view wx:if="{{showForm}}" class="card appointment-form">
-    <view class="form-row">
-      <text class="form-label">车牌 *</text>
-      <input class="input" value="{{form.plate}}" data-field="plate" bindinput="onInput" placeholder="如：浙A·12345" />
+    <view class="form-legend appointment-legend"><text class="form-required">必填</text><text>未标注的均为选填</text></view>
+    <view id="appointment-plate" class="form-row {{fieldErrors.plate ? 'form-field--error' : ''}} {{formErrorFocus === 'appointment-plate' ? 'form-field--focus' : ''}}">
+      <text class="form-label">车牌<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.plate ? 'input--error' : ''}}" value="{{form.plate}}" data-field="plate" bindinput="onInput" placeholder="如：浙A·12345" />
+      <text wx:if="{{fieldErrors.plate}}" class="field-error-text">{{fieldErrors.plate}}</text>
     </view>
     <view class="form-row form-row--2">
       <view>
@@ -25,21 +27,23 @@
       </view>
     </view>
     <view class="form-row form-row--2">
-      <view>
-        <text class="form-label">预约日期 *</text>
+      <view id="appointment-date" class="{{fieldErrors.date ? 'form-field--error' : ''}} {{formErrorFocus === 'appointment-date' ? 'form-field--focus' : ''}}">
+        <text class="form-label">预约日期<text class="form-required">必填</text></text>
         <picker mode="date" start="{{minDate}}" value="{{form.date}}" data-field="date" bindchange="onInput">
-          <view class="input picker-value">{{form.date || '选择日期'}}</view>
+          <view class="input picker-value {{fieldErrors.date ? 'input--error' : ''}}">{{form.date || '选择日期'}}</view>
         </picker>
+        <text wx:if="{{fieldErrors.date}}" class="field-error-text">{{fieldErrors.date}}</text>
       </view>
-      <view>
-        <text class="form-label">到店时间</text>
+      <view id="appointment-time" class="{{fieldErrors.time ? 'form-field--error' : ''}} {{formErrorFocus === 'appointment-time' ? 'form-field--focus' : ''}}">
+        <text class="form-label">到店时间<text class="form-required">必填</text></text>
         <picker mode="time" value="{{form.time}}" data-field="time" bindchange="onInput">
-          <view class="input picker-value">{{form.time}}</view>
+          <view class="input picker-value {{fieldErrors.time ? 'input--error' : ''}}">{{form.time}}</view>
         </picker>
+        <text wx:if="{{fieldErrors.time}}" class="field-error-text">{{fieldErrors.time}}</text>
       </view>
     </view>
     <view class="form-row form-row--col">
-      <text class="form-label">车主诉求</text>
+      <text class="form-label">车主诉求 <text class="form-label__optional">选填</text></text>
       <textarea class="input input--area" value="{{form.request}}" data-field="request" bindinput="onInput" placeholder="预约时了解到的故障或保养需求" maxlength="300" />
     </view>
     <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '保存中…' : '保存预约'}}</view>
@@ -63,3 +67,12 @@
     </view>
   </view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

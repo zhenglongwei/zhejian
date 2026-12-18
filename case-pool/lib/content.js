@@ -1,0 +1,252 @@
+'use strict';
+
+const { QUESTION_LIBRARY, publicQuestion } = require('../../backend/src/domain/case-taxonomy');
+
+function text(value) {
+  return value == null ? '' : String(value).trim();
+}
+
+const CASE_FACT_BOUNDARY = '事实边界：检测发现只代表本单已记录的检查结果；未写明“正常”或“已排除”的部件，不能据此推断没有故障。施工后恢复不能单独证明唯一根因；若记录中没有明确的故障件鉴定或检测结论，不能把更换某个部件直接写成该部件已确认损坏。常见问题为通用说明，不是本单逐项检测结论。';
+
+function normalizeCase(item) {
+  if (!item) return null;
+  const mileage = Number(item.mileageKm);
+  return {
+    ...item,
+    summary: text(item.summary) || text(item.symptom),
+    factBoundary: text(item.factBoundary) || CASE_FACT_BOUNDARY,
+    mileageText: Number.isFinite(mileage) && mileage > 0 ? `约 ${Math.round(mileage).toLocaleString('zh-CN')} km` : '',
+    coverImage: item.coverImage || (Array.isArray(item.images) && item.images[0] ? item.images[0].publicUrl : ''),
+    canonicalPath: `/cases/${encodeURIComponent(item.id)}`
+  };
+}
+
+function caseSearchText(item) {
+  const faqText = Array.isArray(item.faq)
+    ? item.faq.flatMap((faq) => [faq.question, faq.answer])
+    : [];
+  const sectionText = Array.isArray(item.sections)
+    ? item.sections.flatMap((section) => [section.title, section.body])
+    : [];
+  const store = item.store || {};
+  return [
+    item.id, item.title, item.summary, item.vehicle, item.serviceName,
+    item.questionTitle, item.symptom, item.solution, item.mileageKm,
+    store.name, store.city, store.services, store.capabilities,
+    ...faqText, ...sectionText,
+    // 车主常用口语与问题指南中的专业表述互为补充；只用于站内召回，不改变公开正文。
+    ...(item.questionSlug === 'headlight-dimness' ? [
+      '大灯不亮', '车灯不亮', '大灯不够亮', '车灯昏暗', '灯光太暗', '近光暗', '远光暗',
+      '左前大灯', '右前大灯', '近光灯', '远光灯', '灯泡烧了', '换灯泡多少钱',
+      '大灯泛黄', '灯壳发黄', '灯罩老化', '大灯进水', '大灯起雾'
+    ] : []),
+    ...(item.questionSlug === 'brake-noise' ? [
+      '刹车响', '刹车有异响', '冷车异响', '刹车尖叫', '刹车咯噔', '金属摩擦声'
+    ] : []),
+    ...(item.questionSlug === 'brake-pad-replacement' ? [
+      '刹车片薄了', '刹车皮更换', '刹车多久换', '刹车盘要不要一起换', '换刹车片多少钱'
+    ] : []),
+    ...(item.questionSlug === 'routine-oil-maintenance' ? [
+      '小保养', '大保养', '换机油', '机滤', '保养周期', '保养费用'
+    ] : []),
+    ...(item.questionSlug === 'steering-pull' ? [
+      '方向不正', '跑偏', '做定位', '四轮定位', '方向盘歪'
+    ] : []),
+    ...(item.questionSlug === 'air-conditioning-not-cooling' ? [
+      '空调不凉', '不制冷', '缺氟', '缺冷媒', '压缩机不工作'
+    ] : [])
+  ].map(text).join(' ').toLowerCase();
+}
+
+const SEARCH_STOP_PHRASES = [
+  '大概需要多少钱', '大概多少钱', '需要多少钱', '多少钱', '怎么回事', '怎么办',
+  '是什么原因', '可能是什么', '需要检查什么', '还能继续开吗', '正常吗', '请问',
+  '我的车', '这辆车', '一般来说', '通常'
+];
+
+function normalizeSearchTerm(value) {
+  let term = text(value).toLowerCase();
+  for (const phrase of SEARCH_STOP_PHRASES) term = term.split(phrase).join(' ');
+  return term.replace(/[\s,，。；;、？?！!：:]+/g, '').trim();
+}
+
+function cjkBigrams(value) {
+  const runs = value.match(/[\u4e00-\u9fa5]+/g) || [];
+  return runs.flatMap((run) => {
+    if (run.length < 2) return [];
+    const grams = [];
+    for (let index = 0; index < run.length - 1; index += 1) grams.push(run.slice(index, index + 2));
+    return grams;
+  });
+}
+
+function searchTermMatches(haystack, rawTerm) {
+  const term = normalizeSearchTerm(rawTerm);
+  if (!term) return true;
+  if (haystack.includes(term)) return true;
+  // 英文、数字或很短的车型词仍按完整词片段匹配，避免误召回。
+  if (!/[\u4e00-\u9fa5]/.test(term) || term.length <= 3) return false;
+  const grams = cjkBigrams(term);
+  if (grams.length < 3) return false;
+  const hits = grams.filter((gram) => haystack.includes(gram)).length;
+  // 自然语言问题常含“我的、可能、需要”等原文没有的连接词。
+  // 保留大部分有效词的命中要求，同时允许少量口语差异。
+  return hits >= 3 && hits / grams.length >= 0.58;
+}
+
+// 搜索按标点/空格拆成条件；每个条件都要能在同一案例中找到。
+function matchesCaseQuery(item, query) {
+  const normalized = text(query).slice(0, 100).toLowerCase();
+  if (!normalized) return true;
+  const haystack = caseSearchText(item);
+  return normalized.split(/[\s,，。；;、？?！!：:]+/u).filter(Boolean)
+    .every((term) => searchTermMatches(haystack, term));
+}
+
+function buildSiteData(cases) {
+  const items = (cases || []).map(normalizeCase).filter(Boolean);
+  const stores = new Map();
+  for (const item of items) {
+    if (item.store && item.store.id) stores.set(item.store.id, item.store);
+  }
+  return {
+    cases: items,
+    stores: [...stores.values()],
+    questionCount: new Set(items.map((item) => item.questionSlug).filter(Boolean)).size
+  };
+}
+
+function filterCases(cases, query) {
+  const q = text(query.q).slice(0, 100).toLowerCase();
+  const question = text(query.question);
+  const service = text(query.service);
+  const city = text(query.city);
+  return cases.filter((item) => {
+    if (question && item.questionSlug !== question) return false;
+    if (service && item.serviceName !== service) return false;
+    if (city && (!item.store || item.store.city !== city)) return false;
+    if (q && !matchesCaseQuery(item, q)) return false;
+    return true;
+  });
+}
+
+function filterOptions(cases) {
+  const unique = (values) => [...new Set(values.map(text).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  return {
+    questions: QUESTION_LIBRARY.map((entry) => ({ slug: entry.slug, title: entry.title }))
+      .filter((entry) => cases.some((item) => item.questionSlug === entry.slug)),
+    services: unique(cases.map((item) => item.serviceName)),
+    cities: unique(cases.map((item) => item.store && item.store.city))
+  };
+}
+
+function questionsWithCases(cases) {
+  return QUESTION_LIBRARY.map((entry) => {
+    const related = cases.filter((item) => item.questionSlug === entry.slug);
+    if (!related.length) return null;
+    return {
+      ...publicQuestion(entry),
+      caseCount: related.length,
+      cases: related,
+      canonicalPath: `/questions/${entry.slug}`
+    };
+  }).filter(Boolean);
+}
+
+function questionDetail(slug, cases) {
+  const base = QUESTION_LIBRARY.find((entry) => entry.slug === slug);
+  if (!base) return null;
+  const related = cases.filter((item) => item.questionSlug === slug);
+  if (!related.length) return null;
+  return {
+    ...publicQuestion(base),
+    caseCount: related.length,
+    cases: related,
+    canonicalPath: `/questions/${base.slug}`
+  };
+}
+
+function relatedCases(item, cases, limit = 3) {
+  const others = cases.filter((candidate) => candidate.id !== item.id);
+  const scored = others.map((candidate) => {
+    let score = 0;
+    if (item.questionSlug && candidate.questionSlug === item.questionSlug) score += 8;
+    if (item.serviceName && candidate.serviceName === item.serviceName) score += 4;
+    if (item.vehicle && candidate.vehicle === item.vehicle) score += 3;
+    if (item.store && candidate.store && item.store.id === candidate.store.id) score += 1;
+    return { candidate, score };
+  }).filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map((entry) => entry.candidate);
+}
+
+function caseMarkdown(item) {
+  const amounts = item.amountSummary || {};
+  const totalCents = Number(amounts.totalCents);
+  const totalText = Number.isFinite(totalCents) && totalCents > 0
+    ? `${(totalCents / 100).toFixed(2)} 元（仅本单已确认项目）` : '';
+  const lines = [
+    `# ${item.title}`,
+    '',
+    item.summary,
+    '',
+    `> ${item.factBoundary || CASE_FACT_BOUNDARY}`,
+    '',
+    `- 车型：${item.vehicle || '未记录'}`,
+    `- 里程：${item.mileageText || '未公开'}`,
+    `- 问题归类：${item.questionTitle || '未归入通用问题'}`,
+    `- 服务项目：${item.serviceName || '未分类'}`,
+    `- 门店：${item.store && item.store.name || '未公开'}`,
+    `- 城市：${item.store && item.store.city || '未公开'}`,
+    `- 发布日期：${item.publishedAt || ''}`,
+    ...(totalText ? [`- 本单确认费用：${totalText}；未单列配件、工时或优惠明细时，不能自行推断是否包含，以门店确认条款为准`] : []),
+    ...((amounts.projects || []).map((project) => {
+      const split = project.feeSplit;
+      const composition = split
+        ? `配件 ${(Number(split.partsFeeCents || 0) / 100).toFixed(2)} 元，工时 ${(Number(split.laborFeeCents || 0) / 100).toFixed(2)} 元，其他 ${(Number(split.otherFeeCents || 0) / 100).toFixed(2)} 元${split.note ? `（${split.note}）` : ''}`
+        : '打包价，未拆分配件、工时或其他费用';
+      return `- ${project.name}：${composition}${project.warranty ? `；项目质保：${project.warranty}` : ''}`;
+    })),
+    `- 原文路径：${item.canonicalPath || `/cases/${encodeURIComponent(item.id)}`}`,
+    ''
+  ];
+  const bodies = (item.sections || []).map((section) => text(section.body)).filter(Boolean);
+  const summary = text(item.summary);
+  for (const section of item.sections || []) {
+    if (section.key === 'faq') continue;
+    const body = text(section.body);
+    // 摘要已在文首出现，不再把“问题概述”原样重复一遍。
+    if (section.key === 'intake' && body && body === summary) continue;
+    lines.push(`## ${section.title}`, section.body || '', '');
+    const sectionImages = (item.images || []).filter((image) => (image.sectionKey || 'repair') === section.key);
+    for (const image of section.images || []) sectionImages.push(image);
+    for (const image of sectionImages) {
+      if (image.caption && image.publicUrl) lines.push(`![${image.caption}](${image.publicUrl})`, '');
+    }
+  }
+  // 某些投影只给 symptom/solution，没有对应正文分组；仅在正文未包含时补充，避免重复。
+  for (const [heading, value] of [['故障与诉求', item.symptom], ['处理结果', item.solution]]) {
+    const body = text(value);
+    if (body && !bodies.some((entry) => entry.includes(body))) {
+      lines.push(`## ${heading}`, body, '');
+    }
+  }
+  if (item.faq && item.faq.length) {
+    lines.push('## 常见问题（通用说明，不是本单逐项检测结论）');
+    for (const faq of item.faq) lines.push(`### ${faq.question}`, faq.answer, '');
+  }
+  lines.push('## 适用边界', item.limitation || '本案例仅代表该车辆的本次维修记录，具体方案需以实车检测为准；公开金额只对应本单已确认项目，不是同类故障的统一报价。', '');
+  return lines.join('\n');
+}
+
+module.exports = {
+  CASE_FACT_BOUNDARY,
+  normalizeCase,
+  buildSiteData,
+  filterCases,
+  filterOptions,
+  questionsWithCases,
+  questionDetail,
+  relatedCases,
+  caseMarkdown
+};

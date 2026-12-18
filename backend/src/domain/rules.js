@@ -75,14 +75,8 @@ function assertInspectionPayload(payload) {
   }
 }
 
-const INSPECTION_FEE_TERMS = new Set([
-  '后续抵扣维修费',
-  '维修后免收',
-  '不修也要付',
-  '查不出原因不付'
-]);
 
-function assertQuoteLines(lines, photos, options = {}) {
+function assertQuoteLines(lines, photos) {
   if (!Array.isArray(lines) || !lines.length) {
     throw badRequest('至少填写一条有效报价');
   }
@@ -115,21 +109,11 @@ function assertQuoteLines(lines, photos, options = {}) {
       if (line.name.trim() !== '深度诊断/拆检费') {
         throw badRequest('该费用名称固定为「深度诊断/拆检费」');
       }
-      if (!line.feeTerms || !line.feeTerms.trim()) {
+      const feeTerms = String(line.feeTerms || '').trim();
+      if (!feeTerms) {
         throw badRequest('请选择检测费的收取约定');
       }
-      const feeTerms = line.feeTerms.trim();
       if (feeTerms.length > 80) throw badRequest('检测费约定不能超过 80 个字');
-      const termParts = feeTerms.split('；').map((term) => term.trim()).filter(Boolean);
-      if (!termParts.length) throw badRequest('请选择检测费的收取约定');
-      const validTerms = termParts.every((term) => {
-        if (options.authorizedInspection && feeTerms === options.authorizedInspection.feeTerms) return true;
-        return INSPECTION_FEE_TERMS.has(term)
-          || (term.startsWith('其他：') && term.slice(3).trim());
-      });
-      if (!validTerms || new Set(termParts).size !== termParts.length) {
-        throw badRequest('检测费收取约定不正确');
-      }
     }
 
     const photoId = line.evidence && line.evidence.photoId;

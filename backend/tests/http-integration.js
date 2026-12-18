@@ -536,11 +536,11 @@ async function cleanup() {
     method: 'PUT',
     body: {
       quoteLineId: mainRepairLineId,
-      note: '已更换前刹车片，完成复紧与路试',
-      oldPartsStatus: 'keep',
+      note: '已更换前刹车片，完成复紧与路试；本次为修复处理，没有更换旧件',
+      actionBasis: 'replaced_recovered',
+      oldPartsStatus: 'not_applicable',
       complete: true,
       photos: [
-        { url: 'test-image://旧件刹车片.jpg', evidenceKind: 'old_part' },
         { url: 'test-image://新件刹车片.jpg', evidenceKind: 'new_part' },
         { url: 'test-image://刹车片完工.jpg', evidenceKind: 'finish' }
       ]
@@ -559,6 +559,7 @@ async function cleanup() {
     body: {
       quoteLineId: supplementLineId,
       note: '已更换空调滤芯并核对出风',
+      actionBasis: 'replaced_recovered',
       complete: true,
       photos: [{ url: 'test-image://空调滤芯完工.jpg', evidenceKind: 'finish' }]
     }
@@ -588,9 +589,13 @@ async function cleanup() {
     body: {
       quoteLineId: mainRepairLineId,
       note: '重新检查并复紧，路试异响已消失',
+      actionBasis: 'confirmed_fault',
       oldPartsStatus: 'keep',
       complete: true,
-      photos: [{ url: 'test-image://返工后完工.jpg', evidenceKind: 'finish' }]
+      photos: [
+        { url: 'test-image://返工旧件复查.jpg', evidenceKind: 'old_part' },
+        { url: 'test-image://返工后完工.jpg', evidenceKind: 'finish' }
+      ]
     }
   }));
   const reworkCompleted = expectSuccess(await request(`/merchant/orders/${orderId}/complete-repair`, { method: 'POST', body: {} }));
@@ -600,15 +605,25 @@ async function cleanup() {
     body: {
       passed: true,
       note: '复检通过',
+      projectChecks: [
+        { quoteLineId: mainRepairLineId, result: 'passed', note: '制动与路试正常' },
+        { quoteLineId: supplementLineId, result: 'passed', note: '空调出风正常' }
+      ],
       checks: {
-        function: { result: 'passed', note: '路试异响消失' },
+        function: { result: 'passed', note: '项目复验正常' },
         safety: { result: 'passed', note: '制动与轮胎复紧' },
         leak: { result: 'na', note: '本项目不涉及油液管路' }
       },
       photos: [{ url: 'test-image://质检复核.jpg', evidenceKind: 'quality' }]
     }
   }));
-  assert.equal(qualityPassed.workflowStatus, 'settlement_pending');
+  assert.equal(qualityPassed.workflowStatus, 'completion_pending');
+  const settlementBeforeCompletion = await request(`/merchant/orders/${orderId}/settlement`, {
+    method: 'POST',
+    body: { kind: 'repair', paid: 56000, paymentMethod: 'wechat', confirmSettled: true }
+  });
+  assert.equal(settlementBeforeCompletion.status, 409);
+  assert.match(settlementBeforeCompletion.body.message, /竣工自检/);
 
   const settlementLink = expectSuccess(await request(`/merchant/orders/${orderId}/owner-link`, {
     method: 'POST', body: { scope: 'settlement' }
@@ -626,6 +641,20 @@ async function cleanup() {
   });
   assert.equal(notifyBeforeSettlement.status, 409);
 
+  const completionForSettlement = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
+    method: 'POST',
+    body: {
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
+      roadTestDistanceKm: 3.5,
+      roadTestResult: '结算前路试复核正常，无异响和跑偏',
+      inspector: '陈师傅',
+      certificateIssued: false,
+      certificateNote: '本店暂无二类以上维修资质，未签发纸质合格证',
+      certificatePhoto: null
+    }
+  }));
+  assert.equal(completionForSettlement.finalInspection.declared, true);
+
   const pendingSettlement = expectSuccess(await request(`/merchant/orders/${orderId}/settlement`, {
     method: 'POST',
     body: {
@@ -634,6 +663,7 @@ async function cleanup() {
     }
   }));
   assert.equal(pendingSettlement.settlement.status, 'pending');
+  assert.equal(pendingSettlement.workflowStatus, 'settlement_pending');
   const ownerBill = expectSuccess(await request('/owner/settlement', {
     method: 'GET', headers: settlementOwnerHeaders
   }));
@@ -704,9 +734,9 @@ async function cleanup() {
   const completionBefore = expectSuccess(await request('/owner/completion', {
     method: 'GET', headers: completionOwnerHeaders
   }));
-  assert.equal(completionBefore.declared, false);
-  assert.equal(completionBefore.passCount, 0);
-  assert.equal(completionBefore.certificate.issued, null);
+  assert.equal(completionBefore.declared, true);
+  assert.equal(completionBefore.checkMode, 'projects');
+  assert.equal(completionBefore.certificate.issued, false);
 
   const handoverPayload = {
     oldParts: 'keep',
@@ -730,11 +760,19 @@ async function cleanup() {
       { url: 'test-image://交车里程.jpg', evidenceKind: 'dashboard' }
     ]
   };
-  const handoverWithoutCompletion = await request(`/merchant/orders/${orderId}/handover`, {
-    method: 'POST', body: handoverPayload
+  const completionMissingProject = await request(`/merchant/orders/${orderId}/completion`, {
+    method: 'POST',
+    body: {
+      checks: { projects: { [mainRepairLineId]: true }, roadTest: true, cleaning: true },
+      roadTestDistanceKm: 3.5,
+      roadTestResult: '漏选增项项目，应被拦截',
+      inspector: '陈师傅',
+      certificateIssued: false,
+      certificateNote: '本店未签发'
+    }
   });
-  assert.equal(handoverWithoutCompletion.status, 409);
-  assert.match(handoverWithoutCompletion.body.message, /竣工自检/);
+  assert.equal(completionMissingProject.status, 400);
+  assert.match(completionMissingProject.body.message, /空调滤芯/);
 
   const invalidCompletion = await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
@@ -751,7 +789,7 @@ async function cleanup() {
   const completionSaved = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { torque: true, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '返工后路试无异响、不跑偏，制动正常',
       inspector: '陈师傅',
@@ -767,7 +805,8 @@ async function cleanup() {
     method: 'GET', headers: completionOwnerHeaders
   }));
   assert.equal(ownerCompletion.declared, true);
-  assert.equal(ownerCompletion.passCount, 3);
+  assert.equal(ownerCompletion.checkMode, 'projects');
+  assert.equal(ownerCompletion.passCount, 4);
   assert.equal(ownerCompletion.roadTest.distanceKm, 3.5);
   assert.match(ownerCompletion.certificate.note, /二类以上/);
   assert.equal(ownerCompletion.qualityChecks[0].result, 'passed');
@@ -779,7 +818,7 @@ async function cleanup() {
   const completionIssued = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { torque: true, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '返工后路试无异响、不跑偏，制动正常',
       inspector: '陈师傅',
@@ -799,7 +838,7 @@ async function cleanup() {
   const changeCertificateNo = await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { torque: true, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '返工后路试无异响、不跑偏，制动正常',
       inspector: '陈师傅',
@@ -1164,6 +1203,9 @@ async function cleanup() {
     body: { plate: '浙A·BUSY', mileage: '3000 km', demand: '施工后争议' }
   }));
   await completeQuickPrecheck(startedAbandon.id);
+  expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/precheck-report/publish`, {
+    method: 'POST', body: {}
+  }));
   const busyQuote = expectSuccess(await request(`/merchant/orders/${startedAbandon.id}/quote`, {
     method: 'POST', body: { lines: [{ name: '常规维修', qty: 1, price: 10000, supplyType: 'service' }] }
   }));

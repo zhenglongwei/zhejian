@@ -1,10 +1,13 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
+const validation = require('../../../utils/form-validation');
 
 Page({
   data: {
     token: '', loading: true, error: '', detail: null, amountText: '', confirmedText: '',
-    agreed: false, submitting: false
+    agreed: false, submitting: false,
+    fieldErrors: {}, formErrors: [], formErrorVisible: false,
+    formErrorTitle: '', formErrorSummary: '', formErrorFocus: ''
   },
 
   onLoad(options = {}) {
@@ -41,13 +44,26 @@ Page({
   toggleAgree() {
     if (!this.data.detail || !this.data.detail.canConfirm || this.data.submitting) return;
     this.setData({ agreed: !this.data.agreed });
+    if (this.data.agreed) validation.clearFieldError(this, 'agreed');
+  },
+
+  closeFormErrors() { validation.closeErrors(this); },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   confirm() {
-    if (!this.data.agreed || this.data.submitting) return;
+    if (this.data.submitting) return;
+    if (!this.data.agreed) {
+      return validation.showErrors(this, [{
+        key: 'agreed', label: '阅读确认', message: '请先勾选已阅读并同意告知内容', target: 'owner-diagnosis-agree'
+      }], { title: '请先确认告知内容', toast: false });
+    }
     wx.showModal({
       title: '确认已阅读并同意？',
-      content: '本次确认只针对告知中的诊断/拆检范围、费用和风险，不代表同意后续维修项目。',
+      content: `本次确认只针对告知中的诊断/拆检范围、费用和风险，不代表同意后续维修项目。确认后这笔 ${this.data.amountText} 的费用按页面所列约定执行。`,
       confirmText: '确认告知',
       success: (result) => {
         if (!result.confirm) return;

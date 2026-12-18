@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { Prisma } = require('@prisma/client');
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
-const { VALID_ROLES, normalizeRoles } = require('../domain/permissions');
+const { VALID_ROLES, normalizeRoles, roleLabels } = require('../domain/permissions');
 const { recordAudit } = require('./audit-service');
 
 const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -26,9 +26,10 @@ function generateInviteCode() {
 
 function parseRoles(input) {
   const roles = normalizeRoles(input);
-  if (!roles.length) throw badRequest('请至少选择一个角色');
+  if (!roles.length) throw badRequest('请选择一个角色');
   if (roles.some((role) => !VALID_ROLES.includes(role))) throw badRequest('包含无效角色');
-  return roles;
+  // 老板已含全部权限，兼岗提交时收敛为单一角色。
+  return roles.includes('owner') ? ['owner'] : ['staff'];
 }
 
 function employeeView(employee, options = {}) {
@@ -101,7 +102,7 @@ async function createEmployee(payload, auth) {
     await recordAudit(tx, {
       auth,
       action: 'employee.created',
-      text: `新增员工 ${name}（${roles.join('/')}）`
+      text: `新增员工 ${name}（${roleLabels(roles).join('/')}）`
     });
     return created;
   });
@@ -149,7 +150,7 @@ async function updateEmployee(employeeId, payload, auth) {
     const updated = await tx.employee.update({ where: { id: current.id }, data });
     const changes = [];
     if (data.name && data.name !== current.name) changes.push(`姓名改为 ${data.name}`);
-    if (data.roles && data.roles !== current.roles) changes.push(`角色改为 ${nextRoles.join('/')}`);
+    if (data.roles && data.roles !== current.roles) changes.push(`角色改为 ${roleLabels(nextRoles).join('/')}`);
     if (data.status && data.status !== current.status) changes.push(data.status === 'disabled' ? '已停用' : '已启用');
     await recordAudit(tx, {
       auth,

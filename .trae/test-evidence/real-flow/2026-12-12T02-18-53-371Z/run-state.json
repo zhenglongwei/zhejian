@@ -1,0 +1,70 @@
+{
+  "runId": "2026-12-12T02-18-53-371Z",
+  "evidenceDir": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-18-53-371Z",
+  "actions": [],
+  "exceptions": [],
+  "status": "self-check-ok",
+  "state": {
+    "at": "2026-12-12T02:18:55.993Z",
+    "route": "pages/mine/index",
+    "query": {},
+    "pageDataKeys": [
+      "user",
+      "store",
+      "roles",
+      "roleLabel",
+      "isMock",
+      "authState",
+      "envName",
+      "envLabel",
+      "envNotice",
+      "dataScope",
+      "environmentBlocked",
+      "loginError",
+      "employeeId",
+      "bindCode",
+      "binding",
+      "canManageEmployees",
+      "canManageStore",
+      "certificationStatus",
+      "storeCount",
+      "currentRoles",
+      "editingStore",
+      "savingStore",
+      "storeForm",
+      "fieldErrors",
+      "formErrors",
+      "formErrorVisible",
+      "formErrorTitle",
+      "formErrorSummary",
+      "formErrorFocus",
+      "__webviewId__",
+      "perm"
+    ],
+    "env": "staging",
+    "authState": "bound",
+    "user": {
+      "id": "u_001",
+      "name": "陈师傅",
+      "initial": "陈",
+      "role": "advisor",
+      "roles": [
+        "advisor"
+      ],
+      "roleLabel": "服务顾问"
+    },
+    "store": {
+      "id": "s_001",
+      "name": "杭州临平 · 辙见示范店",
+      "address": "浙江省杭州市临平区南苑街道",
+      "phone": "0571-8888 8888",
+      "contactName": "",
+      "certificationStatus": "none",
+      "creditCode": "",
+      "licenseName": ""
+    },
+    "storeCount": 2,
+    "hasToken": true,
+    "hasBindTicket": false
+  }
+}

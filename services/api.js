@@ -764,7 +764,7 @@ function workflowMock(path, data) {
   const order = orderIndex > -1 ? findOrder(parts[orderIndex + 1]) : null;
   const action = parts[orderIndex + 2];
   return delay(60).then(() => {
-    if (path === '/employees') return { employees: [{ id: 'u_chen', name: '陈师傅', role: 'technician' }] };
+    if (path === '/employees') return { employees: [{ id: 'u_chen', name: '陈师傅', roles: ['staff'] }] };
     if (path.startsWith('/appointments')) return { appointments: mock.appointments || [] };
     if (!order) throw new Error('维修单不存在');
     if (action === 'diagnostic-authorizations') {
@@ -868,6 +868,16 @@ function updateStore(payload) {
   return Promise.reject(new Error('本地 mock 不支持修改门店资料'));
 }
 
+function getRecentFeeTerms() {
+  if (!useMock()) return request({ url: '/merchant/fee-terms' });
+  return Promise.resolve({ terms: [] });
+}
+
+function saveRecentFeeTerm(term) {
+  if (!useMock()) return request({ url: '/merchant/fee-terms', method: 'POST', data: { term } });
+  return Promise.resolve({ terms: [] });
+}
+
 function listEmployees() {
   if (!useMock()) return request({ url: '/merchant/employees' });
   return merchantPost('/employees', {});
@@ -877,11 +887,11 @@ function listEmployeesForManage() {
   if (!useMock()) return request({ url: '/merchant/employees/manage' });
   const app = getApp();
   const current = app && app.globalData.user ? app.globalData.user : {};
-  const roles = current.roles || [current.role || 'advisor'];
+  const roles = current.roles || [current.role || 'staff'];
   const employees = [
     { id: 'u_owner_demo', name: '演示老板', phone: '', roles: ['owner'], status: 'active', wechatBound: true, wechatBoundAt: Date.now(), createdAt: Date.now() },
-    { id: 'u_001', name: '陈师傅', phone: '', roles: ['advisor'], status: 'active', wechatBound: false, wechatBoundAt: null, createdAt: Date.now() },
-    { id: 'u_tech_demo', name: '演示师傅', phone: '', roles: ['technician'], status: 'active', wechatBound: false, wechatBoundAt: null, createdAt: Date.now() }
+    { id: 'u_001', name: '陈师傅', phone: '', roles: ['staff'], status: 'active', wechatBound: false, wechatBoundAt: null, createdAt: Date.now() },
+    { id: 'u_tech_demo', name: '演示员工', phone: '', roles: ['staff'], status: 'active', wechatBound: false, wechatBoundAt: null, createdAt: Date.now() }
   ];
   if (!roles.includes('owner')) {
     const error = new Error('当前角色无此操作权限');
@@ -1094,6 +1104,8 @@ module.exports = {
   arriveAppointment,
   getStore,
   updateStore,
+  getRecentFeeTerms,
+  saveRecentFeeTerm,
   listEmployees,
   listEmployeesForManage,
   createEmployee,

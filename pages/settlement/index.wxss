@@ -24,6 +24,10 @@
   line-height: 1.65;
 }
 
+.settlement-goto-completion {
+  margin-top: 18rpx;
+}
+
 .settlement-row {
   padding: 6rpx 0 16rpx;
 }
@@ -48,8 +52,18 @@
   margin-top: 20rpx;
 }
 
+.settlement-field {
+  flex-wrap: wrap;
+}
+
 .settlement-field .form-label {
   flex: 0 0 auto;
+}
+
+.settlement-field .field-error-text {
+  order: 2;
+  flex: 0 0 100%;
+  width: 100%;
 }
 
 .settlement-input-wrap {

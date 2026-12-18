@@ -95,7 +95,14 @@ async function createCase(orderId, storeId, privacyPassed = true) {
   return prisma.publicCase.create({
     data: {
       orderId, storeId, title: '入驻公开门禁测试', vehicle: '测试车辆',
-      symptom: '测试', solution: '测试', privacyPassed, status: 'draft'
+      symptom: '测试', solution: '测试', privacyPassed, status: 'draft',
+      qualityScore: 80, contentEdited: true, summaryVersion: 2,
+      reviewStatus: privacyPassed ? 'passed' : 'unreviewed',
+      reviewBatches: privacyPassed ? {
+        create: {
+          contentVersion: 1, scope: 'all', status: 'passed', completedAt: new Date()
+        }
+      } : undefined
     }
   });
 }
@@ -113,6 +120,8 @@ async function cleanup() {
   const ids = { in: storeIds };
   const cases = await prisma.publicCase.findMany({ where: { storeId: ids }, select: { id: true } });
   const caseIds = cases.map((item) => item.id);
+  await prisma.caseReviewBatch.deleteMany({ where: { caseId: { in: caseIds } } });
+  await prisma.caseImage.deleteMany({ where: { caseId: { in: caseIds } } });
   await prisma.caseSection.deleteMany({ where: { caseId: { in: caseIds } } });
   await prisma.publicCase.deleteMany({ where: { storeId: ids } });
   await prisma.auditTrail.deleteMany({ where: { storeId: ids } });
@@ -200,34 +209,34 @@ async function cleanup() {
     const crossB = await request(`/merchant/orders/${orderA.id}`, { token: tokenB });
     check('两家门店工单双向隔离', crossA.status === 404 && crossB.status === 404, { crossA, crossB });
 
-    const advisorB = await prisma.employee.create({
+    const staffB = await prisma.employee.create({
       data: {
-        id: `u_http_advisor_${suffix}`,
-        storeId: ownerB.store.id, name: 'HTTP顾问', roles: 'advisor', status: 'active',
-        wechatOpenId: `openid_advisor_${suffix}`, authEpoch: 1
+        id: `u_http_staff_${suffix}`,
+        storeId: ownerB.store.id, name: 'HTTP员工', roles: 'staff', status: 'active',
+        wechatOpenId: `openid_staff_${suffix}`, authEpoch: 1
       }
     });
-    const advisorToken = tokenFor(advisorB);
-    const advisorRead = await request('/merchant/store', { token: advisorToken });
-    const advisorPatch = await request('/merchant/store', {
-      token: advisorToken, method: 'PATCH', body: { name: '顾问越权改名' }
+    const staffToken = tokenFor(staffB);
+    const staffRead = await request('/merchant/store', { token: staffToken });
+    const staffPatch = await request('/merchant/store', {
+      token: staffToken, method: 'PATCH', body: { name: '员工越权改名' }
     });
-    const advisorCert = await request('/merchant/certification', { token: advisorToken });
-    const advisorSubmit = await request('/merchant/certification', {
-      token: advisorToken, method: 'POST', body: {}
+    const staffCert = await request('/merchant/certification', { token: staffToken });
+    const staffSubmit = await request('/merchant/certification', {
+      token: staffToken, method: 'POST', body: {}
     });
-    const advisorUpload = await uploadCertification(advisorToken, 'license');
+    const staffUpload = await uploadCertification(staffToken, 'license');
     const genericForm = new FormData();
     genericForm.append('method', 'certification');
     genericForm.append('image', new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'cert.png');
     const genericUpload = await request('/merchant/uploads/images', {
-      token: advisorToken, method: 'POST', form: genericForm
+      token: staffToken, method: 'POST', form: genericForm
     });
-    check('顾问可读门店但不能改资料或管理证件，通用上传也不能指定认证用途', advisorRead.status === 200
-      && advisorPatch.status === 403 && advisorCert.status === 403
-      && advisorSubmit.status === 403 && advisorUpload.status === 403
+    check('员工可读门店但不能改资料或管理证件，通用上传也不能指定认证用途', staffRead.status === 200
+      && staffPatch.status === 403 && staffCert.status === 403
+      && staffSubmit.status === 403 && staffUpload.status === 403
       && genericUpload.status === 400,
-      { advisorPatch, advisorCert, advisorSubmit, advisorUpload, genericUpload });
+      { staffPatch, staffCert, staffSubmit, staffUpload, genericUpload });
 
     const patched = await request('/merchant/store', {
       token: tokenB, method: 'PATCH', body: { phone: '0571-88886666', address: '第二店新地址 1 号' }
@@ -296,7 +305,7 @@ async function cleanup() {
       !/licenseKey|idFrontKey|idBackKey|wechatOpenId|openid|ocrRaw|rawResponse|idNumber/.test(JSON.stringify(submitted)));
 
     const published = await request(`/merchant/cases/${blockedCase.id}/publish`, {
-      token: tokenB, method: 'POST', body: {}
+      token: tokenB, method: 'POST', body: { expectedVersion: 1, confirmed: true }
     });
     check('认证通过且隐私机审通过后可公开', published.status === 200 && published.data.status === 'published', published);
 
@@ -320,7 +329,7 @@ async function cleanup() {
     const openedC = openedCResponse.data;
     storeIds.push(openedC.store.id);
     const employeeC = await request('/merchant/employees', {
-      token: openedC.token, method: 'POST', body: { name: '第二店邀请员工', roles: ['technician'] }
+      token: openedC.token, method: 'POST', body: { name: '第二店邀请员工', roles: ['staff'] }
     });
     const inviteC = await request(`/merchant/employees/${employeeC.data.employee.id}/invites`, {
       token: openedC.token, method: 'POST', body: {}
@@ -333,7 +342,7 @@ async function cleanup() {
       && boundC.data.store.id === openedC.store.id && boundC.data.stores.length >= 3, boundC);
 
     const duplicateEmployeeC = await request('/merchant/employees', {
-      token: openedC.token, method: 'POST', body: { name: '同店重复微信', roles: ['technician'] }
+      token: openedC.token, method: 'POST', body: { name: '同店重复微信', roles: ['staff'] }
     });
     const duplicateInvite = await request(`/merchant/employees/${duplicateEmployeeC.data.employee.id}/invites`, {
       token: openedC.token, method: 'POST', body: {}
@@ -348,7 +357,7 @@ async function cleanup() {
     check('同一门店不能把同一微信绑定到第二个员工', duplicateBind.status === 409, duplicateBind);
 
     const wrongIdentity = await request('/merchant/auth/switch-store', {
-      token: tokenA, method: 'POST', body: { employeeId: advisorB.id }
+      token: tokenA, method: 'POST', body: { employeeId: staffB.id }
     });
     check('不能切换到其他微信的员工身份', wrongIdentity.status === 404, wrongIdentity);
 

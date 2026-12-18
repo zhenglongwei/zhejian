@@ -99,7 +99,7 @@ test('留证检查合并新上传和已保存图片，并展示缺项与画面�
     assert.equal(payload.photos[0].saved, undefined);
     assert.ok(payload.photos[0].url.includes('new.jpg'));
     assert.ok(page.data.items[0].auditMissing.includes('新件照'));
-    assert.ok(page.data.items[0].auditMissing.includes('施工说明'));
+    assert.equal(page.data.items[0].auditMissing.includes('施工说明'), false, '空白说明不再算硬性缺项');
     assert.equal(page.data.items[0].photoChecks[0].statusText, '建议补拍');
     assert.match(page.data.items[0].photoChecks[0].advice, /补拍/);
   } finally {

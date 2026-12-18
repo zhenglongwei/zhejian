@@ -5,7 +5,7 @@
 //   name            项目名称
 //   quick           快速上检级别：required 必检 / optional 可留未检查 / conditional 命中诉求或相关异常时必检
 //   full            完整上检级别：required 必检 / conditional 按需
-//   safety          安全项：不能通过“一键全部正常”批量标记，必须逐项手动勾选
+//   safety          安全项：必检的安全项可通过二次确认批量记为正常；选填与按需的安全项不参与批量，保持未检查
 //   quantified      磨损/读数类：异常说明建议带数值或档位（如“前片剩 3mm”）
 //   liftRequired    需举升才能检查：无举升条件时只能记“未检查/无法举升”，不得记正常
 //   defaultAction   异常后默认处理结论：now 现在必须做 / suggest 可以再等等 / observe 暂时不用管
@@ -25,7 +25,7 @@ const PRECHECK_CHECKLIST = [
       { key: 'tire_spare', name: '备胎与随车工具', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe', bodyPartExample: '后备箱备胎槽', noteExample: '备胎老化开裂，随车千斤顶缺失' },
       { key: 'wiper', name: '雨刮与玻璃水', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '主驾侧雨刮片', noteExample: '雨刮刮拭后前挡风玻璃留有明显水痕' },
       { key: 'body_doors', name: '四门、机盖、后备箱开合', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '左后车门', noteExample: '左后车门开启卡滞，关闭需用力' },
-      { key: 'body_parts', name: '车身划痕、漆面与外观件', quick: 'required', full: 'required', safety: false, photoOptional: true, defaultAction: 'suggest', bodyPartExample: '右前翼子板', noteExample: '右前翼子板约 10cm 划痕，局部掉漆' }
+      { key: 'body_parts', name: '车身划痕、漆面与外观件', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '右前翼子板', noteExample: '右前翼子板约 10cm 划痕，局部掉漆' }
     ]
   },
   {

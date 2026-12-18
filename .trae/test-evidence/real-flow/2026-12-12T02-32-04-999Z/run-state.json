@@ -1,0 +1,102 @@
+{
+  "runId": "2026-12-12T02-32-04-999Z",
+  "evidenceDir": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-32-04-999Z",
+  "actions": [],
+  "exceptions": [],
+  "status": "self-check-ok",
+  "state": {
+    "at": "2026-12-12T02:32:07.704Z",
+    "route": "pages/workbench/index",
+    "query": {
+      "env": "staging"
+    },
+    "pageData": {
+      "store": {
+        "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+        "name": "自动化测试专属店-2026-12-12",
+        "address": "浙江省杭州市临平区自动化测试路 88 号",
+        "phone": "13800000000",
+        "contactName": "自动测试老板",
+        "certificationStatus": "none",
+        "creditCode": "",
+        "licenseName": ""
+      },
+      "heroCount": "00",
+      "dateText": "12月12日 · 周六",
+      "heroMeta": "待确认 0 · 待报价 0 · 施工/质检 0",
+      "focus": null,
+      "todo": [],
+      "appointments": [],
+      "doneCount": 0,
+      "loading": false,
+      "ownerLink": null,
+      "ownerLinkTitle": "",
+      "ownerLinkTip": "",
+      "ownerLinkOrderId": "",
+      "ownerLinkQuoteId": "",
+      "ownerLinkCanFaceConfirm": false,
+      "ownerLinkSubmitting": false,
+      "availableReports": [],
+      "selectedReportIndex": 0,
+      "selectedReportId": "",
+      "selectedReportLabel": "",
+      "selectedReportPublishedAtText": "",
+      "__webviewId__": 30,
+      "perm": {
+        "orderRead": true,
+        "orderCreate": true,
+        "precheckWrite": true,
+        "appointmentWrite": true,
+        "quoteRead": true,
+        "quoteWrite": true,
+        "quoteConfirm": true,
+        "diagnosticAuthorize": true,
+        "assignmentWrite": true,
+        "repairWrite": true,
+        "qualityWrite": true,
+        "settlementWrite": true,
+        "handoverWrite": true,
+        "caseRead": true,
+        "casePublish": true,
+        "employeeRead": true,
+        "employeeManage": true,
+        "roles": [
+          "owner"
+        ],
+        "roleLabel": "老板",
+        "isOwner": true,
+        "isAdvisor": false,
+        "isTechnician": false
+      },
+      "currentRoles": [
+        "owner"
+      ],
+      "roleLabel": "老板"
+    },
+    "env": "staging",
+    "authState": "bound",
+    "user": {
+      "id": "u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3",
+      "name": "自动测试老板",
+      "initial": "自",
+      "role": "owner",
+      "roles": [
+        "owner"
+      ],
+      "roleLabel": "老板"
+    },
+    "store": {
+      "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+      "name": "自动化测试专属店-2026-12-12",
+      "address": "浙江省杭州市临平区自动化测试路 88 号",
+      "phone": "13800000000",
+      "contactName": "自动测试老板",
+      "certificationStatus": "none",
+      "creditCode": "",
+      "licenseName": ""
+    },
+    "storeCount": 3,
+    "hasToken": true,
+    "hasBindTicket": false
+  }
+}

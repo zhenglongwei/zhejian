@@ -47,25 +47,25 @@ test('普通报价允许不关联照片和说明，但仍拒绝零价与跨单�
   assert.throws(() => assertQuoteLines([line()], []), /不属于本维修单/);
 });
 
-test('深度诊断/拆检费是唯一固定首行，必须填写并展示收取约定', () => {
+test('深度诊断/拆检费是唯一固定首行，约定只需非空且不超过 80 字', () => {
   const inspection = {
     kind: 'inspection',
     name: '深度诊断/拆检费',
     qty: 1,
     price: 20000,
-    feeTerms: '后续抵扣维修费',
+    feeTerms: '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费',
     evidence: { photoId: '', note: '' }
   };
   assert.doesNotThrow(() => assertQuoteLines([inspection, line({ evidence: null })], []));
   assert.throws(() => assertQuoteLines([{ ...inspection, feeTerms: '' }], []), /收取约定/);
+  assert.throws(() => assertQuoteLines([{ ...inspection, feeTerms: '   ' }], []), /收取约定/);
   assert.throws(() => assertQuoteLines([{ ...inspection, name: '检查费' }], []), /固定/);
   assert.throws(() => assertQuoteLines([inspection, inspection], []), /只能有一行/);
-  assert.doesNotThrow(() => assertQuoteLines([{
-    ...inspection,
-    feeTerms: '后续抵扣维修费；不修也要付；查不出原因不付'
-  }], []));
-  assert.doesNotThrow(() => assertQuoteLines([{ ...inspection, feeTerms: '其他：车主确认后协商' }], []));
-  assert.throws(() => assertQuoteLines([{ ...inspection, feeTerms: '其他：' }], []), /约定不正确/);
+  // 自定义原文、含分号的旧约定和重复句子都不再被白名单或逐项校验拦截。
+  assert.doesNotThrow(() => assertQuoteLines([{ ...inspection, feeTerms: '本店维修则免收检测费' }], []));
+  assert.doesNotThrow(() => assertQuoteLines([{ ...inspection, feeTerms: '后续抵扣维修费；不修也要付' }], []));
+  assert.doesNotThrow(() => assertQuoteLines([{ ...inspection, feeTerms: '本店维修则免收检测费；本店维修则免收检测费' }], []));
+  assert.throws(() => assertQuoteLines([{ ...inspection, feeTerms: '检'.repeat(81) }], []), /80 个字/);
 });
 
 test('含配件报价必须说明来源、品牌和型号规格，纯服务行不强制', () => {

@@ -16,7 +16,7 @@ async function api(path, method = 'GET', body) {
 
 (async () => {
   const stamp = Date.now().toString().slice(-6);
-  const name = `UI师傅${stamp}`;
+  const name = `UI员工${stamp}`;
   const miniProgram = await automator.connect({ wsEndpoint: 'ws://127.0.0.1:9420' });
   let employeeId;
   try {
@@ -35,7 +35,7 @@ async function api(path, method = 'GET', body) {
       const p = getCurrentPages().slice(-1)[0];
       p.openCreate();
       p.setData({ 'form.name': employeeName, 'form.phone': '13800000000' });
-      p.setData({ 'roleOptions[0].selected': false, 'roleOptions[1].selected': true, 'roleOptions[2].selected': true });
+      p.setData({ 'roleOptions[0].selected': false, 'roleOptions[1].selected': true });
       p.saveEmployee();
       return true;
     }, name);
@@ -45,8 +45,8 @@ async function api(path, method = 'GET', body) {
     const employee = list.employees.find((item) => item.name === name);
     assert.ok(employee, 'new employee should exist');
     employeeId = employee.id;
-    assert.deepEqual(new Set(employee.roles), new Set(['advisor', 'technician']));
-    console.log('PASS  UI 新增员工并保存兼岗角色', employeeId);
+    assert.deepEqual(employee.roles, ['staff']);
+    console.log('PASS  UI 新增员工并保存员工角色', employeeId);
 
     const inviteView = await miniProgram.evaluate((id) => {
       const p = getCurrentPages().slice(-1)[0];
@@ -84,12 +84,12 @@ async function api(path, method = 'GET', body) {
     await miniProgram.evaluate((id) => {
       const p = getCurrentPages().slice(-1)[0];
       p.openEdit({ currentTarget: { dataset: { id } } });
-      p.setData({ 'roleOptions[1].selected': false, 'roleOptions[2].selected': true });
+      p.setData({ 'roleOptions[0].selected': true, 'roleOptions[1].selected': false });
       p.saveEmployee();
     }, employeeId);
     await sleep(1400);
     const updated = (await api('/merchant/employees/manage')).employees.find((item) => item.id === employeeId);
-    assert.deepEqual(updated.roles, ['technician']);
+    assert.deepEqual(updated.roles, ['owner']);
     console.log('PASS  UI 编辑员工角色');
 
     await prisma.employee.update({
@@ -130,7 +130,7 @@ async function api(path, method = 'GET', body) {
     console.log('PASS  员工页截图');
 
     await api(`/merchant/employees/${employeeId}`, 'PATCH', { status: 'active' });
-    await api(`/merchant/employees/${employeeId}`, 'PATCH', { roles: ['technician'] });
+    await api(`/merchant/employees/${employeeId}`, 'PATCH', { roles: ['staff'] });
     console.log('EMPLOYEE_MANAGE_UI_OK');
   } finally {
     if (employeeId) {

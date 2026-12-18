@@ -1,0 +1,31 @@
+﻿{
+  "orderId": "o_6fe9098a-8e5d-4e81-b30d-69bdcb057394",
+  "checks": {
+    "reportBefore": true,
+    "unconfirmedRejected": true,
+    "expiredRejected": true,
+    "confirmed": true,
+    "noSignatureGenerated": true,
+    "repeatedIdempotent": true,
+    "singleAudit": true
+  },
+  "statuses": {
+    "report": 200,
+    "unconfirmed": 400,
+    "expired": 401,
+    "confirm": 200,
+    "repeat": 200
+  },
+  "before": {
+    "ownerConfirmed": true,
+    "ownerSignedAt": null,
+    "ownerSignatureUrl": null
+  },
+  "after": {
+    "ownerConfirmed": true,
+    "ownerSignedAt": "2026-12-14T17:51:26.659Z",
+    "ownerSignatureUrl": null,
+    "ownerSignName": "车主"
+  },
+  "auditCountAdded": 1
+}

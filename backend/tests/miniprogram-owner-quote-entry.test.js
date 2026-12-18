@@ -188,10 +188,14 @@ test('工单详情首屏主动作是车主链接，当面代确认独立且权�
   assert.equal(main.scope, 'quote');
   assert.match(face.label, /当面确认/);
 
-  const techPage = loadPage('pages/order/detail/index.js', { roles: ['technician'] });
-  techPage.applyOrder(order);
-  assert.ok(techPage.data.workflowActions.some((action) => action.key === 'ownerQuote'), '只读车主分享入口应对有工单读取权限的员工开放');
-  assert.equal(techPage.data.workflowActions.some((action) => action.key === 'confirmFace'), false);
+  const staffPage = loadPage('pages/order/detail/index.js', { roles: ['staff'] });
+  staffPage.applyOrder(order);
+  assert.ok(staffPage.data.workflowActions.some((action) => action.key === 'ownerQuote'), '员工可发送车主确认链接');
+  assert.ok(staffPage.data.workflowActions.some((action) => action.key === 'confirmFace'), '员工可当面代车主确认');
+
+  const noRolePage = loadPage('pages/order/detail/index.js', { roles: [] });
+  noRolePage.applyOrder(order);
+  assert.deepEqual(noRolePage.data.workflowActions, [], '无角色时不暴露任何业务动作');
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/detail/index.wxml'), 'utf8');
   assert.match(wxml, /data-key="\{\{item\.key\}\}"/);
@@ -580,7 +584,7 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
   const originalSave = api.saveQuote;
   const originalLink = api.createOwnerLink;
   const custom = '拆装前检查卡扣，损坏需双方确认';
-  const feeTerms = `不修也要付；其他：${custom}`;
+  const feeTerms = custom;
   let savedPayload = null;
   api.getOrder = () => Promise.resolve({
     id: 'o_terms', updatedAt: '2026-12-09T00:00:00Z', photos: [], findings: [],
@@ -605,7 +609,7 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
   page.onLoad({ id: 'o_terms' });
   await flush();
   try {
-    assert.equal(page.data.showCustomTerms, true);
+    assert.equal(page.data.detectionStandardChecked, false);
     assert.equal(page.data.detectionCustomTerms, custom);
     page.submit();
     await flush();
@@ -629,7 +633,7 @@ test('选择匹配的事前授权后，自定义条款完整显示并按原文�
   const originalSave = api.saveQuote;
   const originalLink = api.createOwnerLink;
   const custom = '卡扣老化损耗由车主承担';
-  const feeTerms = `后续抵扣维修费；其他：${custom}`;
+  const feeTerms = custom;
   let inspectionLine = null;
   api.saveQuote = (orderId, lines) => {
     inspectionLine = lines.find((line) => line.kind === 'inspection');
@@ -644,7 +648,7 @@ test('选择匹配的事前授权后，自定义条款完整显示并按原文�
   });
   page.toggleDetection({ detail: { value: true } });
   try {
-    assert.equal(page.data.showCustomTerms, true);
+    assert.equal(page.data.detectionStandardChecked, false);
     assert.equal(page.data.detectionCustomTerms, custom);
     assert.equal(page.data.lockedAuthorizationTerms, feeTerms);
     page.submit();
@@ -760,15 +764,20 @@ test('I-1 diagnosis 事前告知链接在无报告时仍可生成（报价编辑
   const page = loadPage('pages/quote/edit/index.js');
   page.data.orderId = 'o_no_report';
   page.setData({
-    authForm: { amountText: '100', scopeReason: '检查漏电原因', kind: 'deep_diagnosis', feeTerms: '后续抵扣维修费', confirmChannel: 'pending' }
+    authForm: { amountText: '100', scopeReason: '检查漏电原因', kind: 'deep_diagnosis', confirmChannel: 'pending' },
+    authStandardChecked: true
   });
   const originalDiagnose = api.diagnose;
   const originalLink = api.createOwnerLink;
   let request = null;
-  api.diagnose = () => Promise.resolve({
-    diagnosticAuthorizations: [{ id: 'da1', status: 'pending', createdAt: 1 }],
-    precheckReports: []
-  });
+  let diagnosePayload = null;
+  api.diagnose = (orderId, payload) => {
+    diagnosePayload = payload;
+    return Promise.resolve({
+      diagnosticAuthorizations: [{ id: 'da1', status: 'pending', createdAt: 1 }],
+      precheckReports: []
+    });
+  };
   api.createOwnerLink = (orderId, scope, quoteId, authorizationId, reportId) => {
     request = { scope, quoteId, authorizationId, reportId };
     return Promise.resolve({ path: '/pages/owner/diagnosis/index?token=d' });
@@ -778,6 +787,7 @@ test('I-1 diagnosis 事前告知链接在无报告时仍可生成（报价编辑
     await flush();
     await flush();
     assert.deepEqual(request, { scope: 'diagnosis', quoteId: '', authorizationId: 'da1', reportId: undefined });
+    assert.equal(diagnosePayload.feeTerms, '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费');
     assert.equal(page.data.diagnosisLink.path, '/pages/owner/diagnosis/index?token=d');
   } finally {
     api.diagnose = originalDiagnose;

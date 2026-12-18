@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 function dateText(value) {
   if (!value) return '';
@@ -21,7 +22,13 @@ Page({
       date: '',
       time: '09:00',
       request: ''
-    }
+    },
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onLoad() {
@@ -66,23 +73,34 @@ Page({
   onInput(event) {
     const field = event.currentTarget.dataset.field;
     this.setData({ [`form.${field}`]: event.detail.value });
+    validation.clearOnInput(this, event);
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   submit() {
     if (!ensurePermission(this, PERMISSIONS.APPOINTMENT_WRITE)) return;
     const form = this.data.form;
-    if (!form.plate.trim()) {
-      wx.showToast({ title: '请填写车牌', icon: 'none' });
-      return;
-    }
-    if (!form.date) {
-      wx.showToast({ title: '请选择预约日期', icon: 'none' });
-      return;
+    const result = validation.collectErrors([
+      { key: 'plate', label: '车牌', target: 'appointment-plate' },
+      { key: 'date', label: '预约日期', target: 'appointment-date' },
+      { key: 'time', label: '到店时间', target: 'appointment-time' }
+    ], form);
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '预约信息待完善' });
     }
     const scheduledAt = new Date(`${form.date}T${form.time}:00`).getTime();
     if (!Number.isFinite(scheduledAt)) {
-      wx.showToast({ title: '预约时间不正确', icon: 'none' });
-      return;
+      return validation.showErrors(this, [{
+        key: 'time', label: '到店时间', message: '预约时间不正确，请重新选择', target: 'appointment-time'
+      }], { title: '预约时间待核对' });
     }
     this.setData({ submitting: true });
     api.createAppointment({
@@ -95,7 +113,10 @@ Page({
       this.setData({
         showForm: false,
         submitting: false,
-        form: { plate: '', ownerName: '', ownerPhone: '', date: '', time: '09:00', request: '' }
+        form: { plate: '', ownerName: '', ownerPhone: '', date: '', time: '09:00', request: '' },
+        fieldErrors: {},
+        formErrors: [],
+        formErrorVisible: false
       });
       wx.showToast({ title: '预约已登记', icon: 'success' });
       this.refresh();

@@ -136,9 +136,13 @@ function assertSettlementTextConsistent(order, text) {
   if (!text) return;
   const facts = settlementFacts(order);
   if (!facts) return;
-  const amountPattern = /(?:¥|￥|人民币)?\s*\d+(?:[.,]\d{1,2})?\s*元/g;
-  const amounts = (text.match(amountPattern) || [])
-    .map((value) => Number(value.replace(/[^\d.]/g, '')))
+  // 只核对账单口径的总金额；“增项 100 元”“暂缓项目 120 元”等明细金额
+  // 是结算说明的正常内容，不能误当成应收/实收总额。
+  const totalClausePattern = /(?:已确认报价合计|报价合计|应收|实收|合计|减免|抵扣)\s*(?:为|是|：|:)?\s*(?:¥|￥|人民币)?\s*\d+(?:[.,]\d{1,2})?\s*元/g;
+  const amounts = (text.match(totalClausePattern) || [])
+    .map((clause) => clause.match(/\d+(?:[.,]\d{1,2})?/)?.[0])
+    .filter(Boolean)
+    .map((value) => Number(value.replace(',', '.')))
     .filter((value) => Number.isFinite(value));
   if (!amounts.length) return;
   const allowed = new Set([
@@ -146,7 +150,7 @@ function assertSettlementTextConsistent(order, text) {
     Number(facts.inspectionDiscount), Number(facts.otherDiscount)
   ].map(Number));
   const hasUnknown = amounts.some((value) => !allowed.has(Number(value.toFixed(2))));
-  if (hasUnknown) throw badRequest('结算说明中的金额必须与报价、优惠或实收一致，请核对后再提交');
+  if (hasUnknown) throw badRequest('结算说明中的合计、应收、实收或减免金额必须与结算单一致，请核对后再提交');
 }
 
 function buildFacts(order, section, draft) {
@@ -156,9 +160,16 @@ function buildFacts(order, section, draft) {
     `当前编辑文本（仅供整理，不得覆盖事实）：${redactSensitive(clean(draft, 2000)) || '无'}`
   ];
   if (section === 'completed') {
+    const findings = (order.inspectionItems || []).map((item) => ({
+      name: clean(item.name, 160),
+      result: clean(item.result, 40),
+      handling: clean(item.handling || item.state, 40),
+      note: clean(item.note, 500)
+    }));
     return common.concat([
-      `已确认项目与施工记录：${JSON.stringify(completedFacts(order))}`,
-      '只可写已有施工记录的项目；没有完工时间或施工说明的项目必须列入“待人工核对”，不得写“已完成、已修复、测试正常”。'
+      `检测异常与处理记录：${JSON.stringify(findings)}`,
+      `已确认报价项目与施工记录：${JSON.stringify(completedFacts(order))}`,
+      '只可写已有施工记录的项目；没有完工时间或施工说明的项目必须列入“待人工核对”，不得写“已完成、已修复、测试正常”。检测观察项不得写成已修复。'
     ]).join('\n');
   }
   if (section === 'quality') {
@@ -166,8 +177,10 @@ function buildFacts(order, section, draft) {
       `质检状态：${qualityStatusText(order.qualityStatus)}`,
       `质检说明：${clean(order.qualityNote, 800) || '未填写'}`,
       `质检检查项：${JSON.stringify(order.qualityChecks || null)}`,
+      `竣工核验：${JSON.stringify(order.finalChecks || null)}`,
+      `路试里程：${order.roadTestDistanceKm === undefined ? '未记录' : order.roadTestDistanceKm}；路试结论：${clean(order.roadTestResult, 500) || '未记录'}`,
       `返工次数：${order.reworkCount || 0}；最近返工原因：${clean(order.reworkReason, 500) || '无记录'}`,
-      '只陈述已记录的返工和质检事实；质检通过不等于可以承诺未来无故障，不得写“绝对安全、永久正常、制动/路试合格”等无记录内容。没有返工记录就明确写“本单未登记返工”。'
+      '只陈述已记录的返工、竣工核验和质检事实；质检通过不等于可以承诺未来无故障，不得写“绝对安全、永久正常、制动/路试合格”等无记录内容。没有返工记录就明确写“本单未登记返工”。'
     ]).join('\n');
   }
   if (section === 'unprocessed') {
@@ -194,7 +207,7 @@ function buildPrompt(order, section, draft) {
   const definition = SECTIONS[section];
   if (!definition) throw badRequest('报告段落不正确');
   return redactSensitive([
-    `你是汽车维修门店的交车报告整理助手。请起草“${definition.title}”段落，供顾问逐段核对。`,
+    `你是汽车维修门店的交车报告整理助手。请起草“${definition.title}”段落，供门店员工逐段核对。`,
     '只依据下方事实和当前编辑文本，不编造维修、检测、路试、质保、优惠、支付或车主同意等事实。',
     '语气客观、简洁，面向车主，不使用内部字段名，不输出车牌、手机号、车架号或车主身份信息。',
     '不输出“可以安全继续行驶”“必须立即维修”等安全判定，不承诺未来不再发生故障。',
@@ -220,9 +233,13 @@ function buildLocalDraft(order, section) {
     ].filter(Boolean).join('\n');
   }
   if (section === 'quality') {
+    const roadTest = order.roadTestResult
+      ? `路试记录：${Number(order.roadTestDistanceKm) || 0} 公里；${order.roadTestResult}`
+      : '路试记录：未填写';
     return [
       `竣工检验：${qualityStatusText(order.qualityStatus)}`,
       order.qualityNote ? `质检说明：${order.qualityNote}` : '',
+      roadTest,
       `返工记录：${order.reworkCount ? `本单登记返工 ${order.reworkCount} 次${order.reworkReason ? `，原因：${order.reworkReason}` : ''}` : '本单未登记返工'}`
     ].filter(Boolean).join('\n');
   }
@@ -236,7 +253,7 @@ function buildLocalDraft(order, section) {
     const terms = repairLines(order).filter((line) => clean(line.warranty, 120));
     return terms.length
       ? terms.map((line) => `· ${line.name}：${line.warranty}`).join('\n')
-      : '具体质保范围与期限以门店和车主实际确认为准。后续注意事项请由顾问按本单实际情况补充。';
+      : '具体质保范围与期限以门店和车主实际确认为准。后续注意事项请由门店员工按本单实际情况补充。';
   }
   const facts = settlementFacts(order);
   if (!facts) return '结算信息待门店核对。';
@@ -278,7 +295,7 @@ async function draftSection(orderId, payload, auth, options = {}) {
   }
   const configAi = options.config || config.reportAi;
   if (!configAi.baseUrl || !configAi.apiKey) {
-    // 未配置模型时也提供明确的事实整理初稿，仍需顾问逐段编辑采用。
+    // 未配置模型时也提供明确的事实整理初稿，仍需门店员工逐段编辑采用。
     return {
       section: payload.section,
       title: SECTIONS[payload.section].title,

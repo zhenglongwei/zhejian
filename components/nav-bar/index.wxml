@@ -3,8 +3,10 @@
     <view wx:if="{{showBack}}" class="nav-bar__back" bindtap="onBack">
       <view class="nav-bar__chevron"></view>
     </view>
-    <view class="nav-bar__title">{{title}}</view>
-    <view class="nav-bar__right">
+    <view class="nav-bar__title {{titleOverflow ? 'is-clickable' : ''}}" aria-label="{{titleOverflow ? '点击查看完整名称' : title}}" bindtap="showFullTitle">
+      <text class="nav-bar__title-text">{{title}}</text>
+    </view>
+    <view wx:if="{{rightInset > 0}}" class="nav-bar__right">
       <slot name="right"></slot>
     </view>
   </view>

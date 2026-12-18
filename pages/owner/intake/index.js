@@ -1,5 +1,6 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
+const validation = require('../../../utils/form-validation');
 
 Page({
   data: {
@@ -15,7 +16,13 @@ Page({
     confirmedAtText: '',
     agreed: false,
     name: '',
-    submitting: false
+    submitting: false,
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onLoad(options = {}) {
@@ -71,6 +78,16 @@ Page({
   toggleAgree() {
     if (!this.data.detail || !this.data.detail.canConfirm || this.data.submitting) return;
     this.setData({ agreed: !this.data.agreed });
+    if (this.data.agreed) validation.clearFieldError(this, 'agreed');
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   onNameInput(event) {
@@ -97,8 +114,12 @@ Page({
     const detail = this.data.detail;
     if (!detail || !detail.canConfirm || this.data.submitting) return;
     if (!this.data.agreed) {
-      wx.showToast({ title: '请先勾选已核对车况与随车物品', icon: 'none' });
-      return;
+      return validation.showErrors(this, [{
+        key: 'agreed',
+        label: '核对确认',
+        message: '请先勾选“已核对车况与随车物品”',
+        target: 'owner-intake-agree'
+      }], { title: '请先完成核对确认', toast: false });
     }
     wx.showModal({
       title: '确认接车资料？',

@@ -3,25 +3,94 @@
   "libVersion": "3.7.12",
   "packOptions": {
     "ignore": [
-      { "type": "folder", "value": "backend" },
-      { "type": "folder", "value": "case-pool" },
-      { "type": "folder", "value": "admin-web" },
-      { "type": "folder", "value": "brand-web" },
-      { "type": "folder", "value": "docs" },
-      { "type": "folder", "value": "prototype" },
-      { "type": "folder", "value": "scripts" },
-      { "type": "folder", "value": "node_modules" },
-      { "type": "folder", "value": ".git" },
-      { "type": "folder", "value": ".vscode" },
-      { "type": "folder", "value": ".cursor" },
-      { "type": "folder", "value": ".githooks" },
-      { "type": "folder", "value": ".trae" },
-      { "type": "suffix", "value": ".md" },
-      { "type": "suffix", "value": ".html" },
-      { "type": "suffix", "value": ".log" },
-      { "type": "glob", "value": ".tmp-*" },
-      { "type": "glob", "value": "**/.tmp-*" },
-      { "type": "glob", "value": "**/node_modules/**" }
+      {
+        "value": "backend",
+        "type": "folder"
+      },
+      {
+        "value": "case-pool",
+        "type": "folder"
+      },
+      {
+        "value": "admin-web",
+        "type": "folder"
+      },
+      {
+        "value": "brand-web",
+        "type": "folder"
+      },
+      {
+        "value": "docs",
+        "type": "folder"
+      },
+      {
+        "value": "prototype",
+        "type": "folder"
+      },
+      {
+        "value": "scripts",
+        "type": "folder"
+      },
+      {
+        "value": "test-reports",
+        "type": "folder"
+      },
+      {
+        "value": ".screenshots",
+        "type": "folder"
+      },
+      {
+        "value": "node_modules",
+        "type": "folder"
+      },
+      {
+        "value": ".git",
+        "type": "folder"
+      },
+      {
+        "value": ".vscode",
+        "type": "folder"
+      },
+      {
+        "value": ".cursor",
+        "type": "folder"
+      },
+      {
+        "value": ".githooks",
+        "type": "folder"
+      },
+      {
+        "value": ".trae",
+        "type": "folder"
+      },
+      {
+        "value": ".md",
+        "type": "suffix"
+      },
+      {
+        "value": ".html",
+        "type": "suffix"
+      },
+      {
+        "value": ".log",
+        "type": "suffix"
+      },
+      {
+        "value": ".tmp-*",
+        "type": "glob"
+      },
+      {
+        "value": "**/.tmp-*",
+        "type": "glob"
+      },
+      {
+        "value": "**/node_modules/**",
+        "type": "glob"
+      },
+      {
+        "type": "folder",
+        "value": "/minitest"
+      }
     ],
     "include": []
   },
@@ -85,5 +154,6 @@
   },
   "appid": "wx54cc6c18cc01b815",
   "projectname": "zhejian",
-  "simulatorPluginLibVersion": {}
+  "simulatorPluginLibVersion": {},
+  "testRoot": "minitest/"
 }

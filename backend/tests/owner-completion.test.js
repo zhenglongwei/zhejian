@@ -4,10 +4,13 @@ const { completionFacts } = require('../src/services/owner-service');
 const {
   assertCompletionPayload,
   normalizeFinalChecks,
+  completionCheckDefinitions,
   completionDeclared,
   assertCompletionReady
 } = require('../src/domain/evidence');
 const { createOwnerToken, verifyOwnerToken } = require('../src/services/owner-access-service');
+const prisma = require('../src/lib/prisma');
+const workflow = require('../src/services/workflow-service');
 
 function orderFixture(extra = {}) {
   return {
@@ -95,8 +98,8 @@ test('O3 返工状态展示真实原因，不显示已有合格声明', () => {
 test('竣工声明必须完成三项、填写真实路试和合格证有/无', () => {
   const valid = {
     checks: { torque: true, roadTest: true, cleaning: true },
-    roadTestDistanceKm: 0,
-    roadTestResult: '场内复核正常',
+    roadTestDistanceKm: 3.5,
+    roadTestResult: '路试复核正常',
     certificateIssued: false,
     certificateNote: '本店未取得相关资质'
   };
@@ -111,6 +114,113 @@ test('竣工声明必须完成三项、填写真实路试和合格证有/无', (
   const normalized = normalizeFinalChecks({ torque: true, roadTest: false, cleaning: true });
   assert.deepEqual(normalized, { torque: true, roadTest: false, cleaning: true });
   assert.equal(completionDeclared(orderFixture()), true);
+});
+
+test('竣工核验按已确认施工项目生成不同方法，并逐项保存，不能只勾一个总开关', () => {
+  const line = (id, name) => ({ id, kind: 'repair', name, decision: 'agree' });
+  const order = orderFixture({
+    quotes: [{
+      status: 'confirmed',
+      lines: [line('l_brake', '更换前刹车片'), line('l_oil', '更换机油机滤'), line('l_tire', '轮胎动平衡')]
+    }]
+  });
+  const definitions = completionCheckDefinitions(order);
+  assert.equal(definitions.mode, 'projects');
+  assert.deepEqual(definitions.projects.map((item) => item.methodKey), ['brake', 'oil', 'tire']);
+  const payload = {
+    checks: { projects: { l_brake: true, l_oil: true }, roadTest: false, cleaning: true },
+    roadTestDistanceKm: 0,
+    roadTestResult: '厂区内检查，未进行公共道路路试',
+    certificateIssued: false,
+    certificateNote: '本店未签发'
+  };
+  assert.throws(() => assertCompletionPayload(payload, order), /轮胎动平衡/);
+  payload.checks.projects.l_tire = true;
+  assert.doesNotThrow(() => assertCompletionPayload(payload, order));
+  const normalized = normalizeFinalChecks(payload.checks, order);
+  assert.equal(normalized.projects.length, 3);
+  assert.equal(normalized.projects.every((item) => item.checked), true);
+  assert.equal(normalized.cleaning, true);
+
+  const facts = completionFacts({ ...order, finalChecks: normalized });
+  assert.equal(facts.checkMode, 'projects');
+  assert.equal(facts.checks.length, 5);
+  assert.equal(facts.passCount, 4, '未实际路试不伪装成已路试');
+});
+
+test('没有结构化施工项目的历史工单继续使用原三项自检', () => {
+  const order = orderFixture({ quotes: [] });
+  assert.equal(completionCheckDefinitions(order).mode, 'standard');
+  assert.doesNotThrow(() => assertCompletionPayload({
+    checks: { torque: true, roadTest: false, cleaning: true },
+    roadTestDistanceKm: 0,
+    roadTestResult: '未路试，已说明原因',
+    certificateIssued: false,
+    certificateNote: '本店未签发'
+  }, order));
+});
+
+test('竣工重复保存不重复写自检时间轴，但允许补登记合格证', async (t) => {
+  const originalTransaction = prisma.$transaction;
+  const originalFindFirst = prisma.repairOrder.findFirst;
+  const originalUpdate = prisma.repairOrder.update;
+  const audits = [];
+  const order = orderFixture({
+    vehicle: { brand: '大众', model: '朗逸', vin: 'VIN1' },
+    storeId: 's1', quotes: [], intakeConfirmations: [], precheckReports: [],
+    cases: [], audits: [], assignedTo: { id: 'u_tech', name: '陈师傅' },
+    completionDeclaredAt: null, finalChecks: null, roadTestDistanceKm: null, roadTestResult: '',
+    certificateIssued: false, certificateNo: '', certificateNote: '待补资料'
+  });
+  const tx = {
+    $queryRaw: async () => [],
+    repairOrder: {
+      findFirst: async () => order,
+      update: async ({ data }) => { Object.assign(order, data); return order; }
+    },
+    auditTrail: {
+      create: async ({ data }) => {
+        audits.push(data);
+        order.audits.push({ ...data, createdAt: new Date() });
+        return data;
+      }
+    }
+  };
+  prisma.$transaction = async (callback) => callback(tx);
+  prisma.repairOrder.findFirst = async () => order;
+  t.after(() => {
+    prisma.$transaction = originalTransaction;
+    prisma.repairOrder.findFirst = originalFindFirst;
+    prisma.repairOrder.update = originalUpdate;
+  });
+  const auth = { storeId: 's1', employeeId: 'u1', actorName: '自动测试老板' };
+  const base = {
+    checks: { torque: true, roadTest: false, cleaning: true },
+    roadTestDistanceKm: 0,
+    roadTestResult: '仅更换灯泡，原地复验，未安排道路试验',
+    inspector: '陈师傅',
+    certificateIssued: false,
+    certificateNo: '',
+    certificateNote: '本店未取得相关资质'
+  };
+
+  await workflow.saveCompletion('o1', base, auth);
+  await workflow.saveCompletion('o1', base, auth);
+  assert.equal(audits.filter((item) => item.action === 'completion.declared').length, 1);
+  assert.match(audits[0].text, /未路试/);
+
+  await workflow.saveCompletion('o1', {
+    ...base,
+    checks: { torque: true, roadTest: true, cleaning: true },
+    roadTestDistanceKm: 3.5,
+    roadTestResult: '补做路试正常',
+    certificateIssued: true,
+    certificateNo: 'HG-TEST-002',
+    certificateNote: ''
+  }, auth);
+  assert.equal(order.certificateNo, 'HG-TEST-002');
+  assert.equal(audits.filter((item) => item.action === 'completion.declared').length, 1);
+  assert.equal(audits.filter((item) => item.action === 'completion.certificate_issued').length, 1);
 });
 
 test('completion 凭证映射独立页面并限定用途', () => {

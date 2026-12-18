@@ -7,7 +7,9 @@ const { HttpError } = require('../lib/http-error');
 
 const STORAGE_SCHEME = 'storage://';
 const SAFE_STORE = /^[a-zA-Z0-9_-]+$/;
+const SAFE_SEGMENT = /^[a-zA-Z0-9_-]{1,191}$/;
 const SAFE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/;
+const PUBLIC_CASE_PREFIX = 'public-cases/';
 const UPLOAD_METHODS = new Set(['intake', 'inspection', 'evidence', 'repair', 'quality', 'delivery', 'general', 'certification']);
 const CRED_MAX_AGE_MS = 5 * 60 * 1000;
 const CRED_REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -279,6 +281,110 @@ async function saveImage(storeId, buffer, originalName, method) {
   };
 }
 
+function assertSafeCaseSegment(value, label) {
+  const text = String(value || '');
+  if (!SAFE_SEGMENT.test(text)) {
+    throw new HttpError(400, `${label}不正确`, 'INVALID_PUBLIC_CASE_KEY');
+  }
+  return text;
+}
+
+function publicCasePrefix(storeId, caseId) {
+  const store = assertSafeCaseSegment(storeId, '门店标识');
+  const caseIdText = assertSafeCaseSegment(caseId, '案例标识');
+  return `${PUBLIC_CASE_PREFIX}${store}/${caseIdText}/`;
+}
+
+// 公开副本固定使用 public-cases/<store>/<case>/，与 OSS 上传前缀和私有原图隔离。
+function normalizePublicCaseKey(key, context = {}) {
+  const normalized = normalizeKey(key);
+  if (!normalized.startsWith(PUBLIC_CASE_PREFIX)) {
+    throw new HttpError(404, '公开图片不存在', 'PUBLIC_IMAGE_NOT_FOUND');
+  }
+  const segments = normalized.split('/');
+  if (segments.length !== 4 || !['.jpg', '.jpeg', '.png'].includes(path.extname(normalized).toLowerCase())) {
+    throw new HttpError(404, '公开图片不存在', 'PUBLIC_IMAGE_NOT_FOUND');
+  }
+  if (context.storeId && segments[1] !== String(context.storeId)) {
+    throw new HttpError(404, '公开图片不存在', 'PUBLIC_IMAGE_NOT_FOUND');
+  }
+  if (context.caseId && segments[2] !== String(context.caseId)) {
+    throw new HttpError(404, '公开图片不存在', 'PUBLIC_IMAGE_NOT_FOUND');
+  }
+  return normalized;
+}
+
+async function savePublicCaseImage({ storeId, caseId, buffer, contentType } = {}) {
+  const prefix = publicCasePrefix(storeId, caseId);
+  if (!Buffer.isBuffer(buffer) || !buffer.length) {
+    throw new HttpError(400, '公开图片内容为空', 'EMPTY_PUBLIC_IMAGE');
+  }
+  if (buffer.length > config.storage.maxImageBytes) {
+    throw new HttpError(413, '公开图片过大', 'IMAGE_TOO_LARGE');
+  }
+  const extension = extensionFor(buffer);
+  if (!['jpg', 'png'].includes(extension)
+    || (contentType && contentTypeFor(`image.${extension}`) !== contentType)) {
+    throw new HttpError(400, '公开副本仅支持 JPEG 或 PNG', 'INVALID_PUBLIC_IMAGE_CONTENT');
+  }
+  const digest = crypto.createHash('sha256').update(buffer).digest('hex');
+  const key = `${prefix}${digest}.${extension === 'jpg' ? 'jpg' : 'png'}`;
+  const driver = configuredDriver();
+  let created = true;
+
+  if (driver === 'local') {
+    const target = localPath(key);
+    await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+    try {
+      await fs.writeFile(target, buffer, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      const existing = await fs.readFile(target);
+      if (!existing.equals(buffer)) {
+        throw new HttpError(409, '公开图片内容发生冲突，请重新生成', 'PUBLIC_IMAGE_CONFLICT');
+      }
+      created = false;
+    }
+  } else {
+    try {
+      await withOssFailover((client) => client.put(key, buffer, {
+        mime: contentTypeFor(key),
+        headers: {
+          // 永不设置 public-read；读取仍由受控公开路由逐次校验案例状态。
+          'x-oss-object-acl': 'private',
+          'Cache-Control': 'private, no-store',
+          'x-oss-forbid-overwrite': 'true'
+        }
+      }));
+    } catch (error) {
+      // 相同内容指纹的并发/重复上传可安全复用；其他 OSS 错误不得伪装成功。
+      if (error.status === 409 || error.code === 'FileAlreadyExists') {
+        created = false;
+      } else {
+        console.error('[storage] public case image upload failed', error.code || 'UNKNOWN');
+        throw new HttpError(502, '公开图片保存失败，请稍后重试', 'OSS_UPLOAD_FAILED');
+      }
+    }
+  }
+
+  return {
+    key,
+    url: STORAGE_SCHEME + key,
+    contentType: contentTypeFor(key),
+    size: buffer.length,
+    digest,
+    driver,
+    created
+  };
+}
+
+async function readPublicCaseImage(key, context = {}) {
+  const normalized = normalizePublicCaseKey(key, context);
+  // 不返回 OSS 302：带签名的最终 URL 在 TTL 内无法因撤回立即失效。
+  const image = await readImageBuffer(normalized, { ...context, redirect: false });
+  return { ...image, key: normalized, cacheControl: 'no-store, max-age=0' };
+}
+
 function filesBaseUrl() {
   const explicit = String(config.storage.publicBaseUrl || '').replace(/\/+$/, '');
   if (explicit) {
@@ -372,9 +478,25 @@ function signLocalKey(key, expires) {
   return crypto.createHmac('sha256', secret).update(`${key}:${expires}`).digest('hex');
 }
 
-function verifySignedUrl(key, expires, signature) {
+function verifySignedUrl(key, expires, signature, scope = '') {
   if (!/^\d+$/.test(String(expires || '')) || Number(expires) < Math.floor(Date.now() / 1000)) return false;
-  const expected = signLocalKey(key, Number(expires));
+  const expected = signLocalKey(`${scope ? `${scope}:` : ''}${key}`, Number(expires));
+  const actual = Buffer.from(String(signature || ''));
+  const wanted = Buffer.from(expected);
+  return actual.length === wanted.length && crypto.timingSafeEqual(actual, wanted);
+}
+
+// 商家案例预览签名与普通存储 URL 隔离；令牌只授权指定图片和案例版本。
+function signCasePreviewToken({ caseId, imageId, storeId, contentVersion, expires }) {
+  const exp = Number(expires);
+  const payload = `${caseId}:${imageId}:${storeId}:${contentVersion}`;
+  return crypto.createHmac('sha256', config.jwtSecret || 'zhejian-local-development-image-secret')
+    .update(`case-preview:${payload}:${exp}`).digest('hex');
+}
+
+function verifyCasePreviewToken({ caseId, imageId, storeId, contentVersion, expires, signature }) {
+  if (!/^\d+$/.test(String(expires || '')) || Number(expires) < Math.floor(Date.now() / 1000)) return false;
+  const expected = signCasePreviewToken({ caseId, imageId, storeId, contentVersion, expires: Number(expires) });
   const actual = Buffer.from(String(signature || ''));
   const wanted = Buffer.from(expected);
   return actual.length === wanted.length && crypto.timingSafeEqual(actual, wanted);
@@ -383,7 +505,7 @@ function verifySignedUrl(key, expires, signature) {
 async function readImageBuffer(key, options = {}) {
   const normalized = normalizeKey(key);
   if (configuredDriver() === 'oss') {
-    if (config.storage.oss.readMode === 'redirect' && !options.process) {
+    if (config.storage.oss.readMode === 'redirect' && !options.process && options.redirect !== false) {
       const client = await getOssClient();
       return {
         redirect: client.signatureUrl(normalized, {
@@ -472,8 +594,16 @@ module.exports = {
   },
   validateConfiguration,
   saveImage,
+  PUBLIC_CASE_PREFIX,
+  publicCasePrefix,
+  normalizePublicCaseKey,
+  savePublicCaseImage,
+  readPublicCaseImage,
+  readPublicImage: readPublicCaseImage,
   AI_INPUT_PROCESS,
   signDownloadUrl,
+  signCasePreviewToken,
+  verifyCasePreviewToken,
   isCertificationKey,
   assertNonCertificationKey,
   signCertificationUrl,

@@ -39,6 +39,7 @@ function setup(page, diagnosisOnly = false) {
     orderId: 'o1', order, diagnosisOnly, report: null, delivered: false,
     reportSections: sections, reportRequiredCount: sections.length,
     finalMileage: '42680', cleaned: true, settled: true, ownerConfirmed: true,
+    formUnlocked: true, activeGroup: 'vehicle',
     pendingConfirmed: true, warrantyConfirmed: false, warrantyNote: '',
     photos: [{ clientId: 'd1', url: 'storage://delivery.jpg', previewUrl: '', evidenceKind: 'delivery', uploading: false, uploadError: false }]
   });
@@ -95,7 +96,7 @@ test('AI 草稿独立展示，采用后才进入正文并标记该段已核对',
     assert.equal(page.data.reportSections[0].confirmed, true);
     assert.deepEqual(page.data.aiUsedSections, []);
     assert.ok(page.data.reportSections[0].usedAi);
-    assert.equal(page.data.reportConfirmedCount, 1);
+    assert.equal(page.data.reportConfirmedCount, 0, '已完成段为可自动整理段，不计入强制质保确认数');
   } finally {
     api.suggestDeliveryReport = original;
     delete global.Page;
@@ -109,11 +110,11 @@ test('手工修改已确认段落后必须重新核对，质保修改同时取�
   try {
     setup(page);
     fillAll(page);
-    assert.equal(page.data.reportConfirmedCount, 5);
+    assert.equal(page.data.reportConfirmedCount, 1);
     page.onReportSectionInput({ currentTarget: { dataset: { index: 3 } }, detail: { value: '修改后的质保内容' } });
     assert.equal(page.data.reportSections[3].confirmed, false);
     assert.equal(page.data.warrantyConfirmed, false);
-    assert.equal(page.data.reportConfirmedCount, 4);
+    assert.equal(page.data.reportConfirmedCount, 0);
     assert.equal(page.data.warrantyNote, '修改后的质保内容');
   } finally {
     delete global.Page;
@@ -122,7 +123,7 @@ test('手工修改已确认段落后必须重新核对，质保修改同时取�
   }
 });
 
-test('存在未确认段落时不提交交车；全部逐段确认后才提交', async () => {
+test('可选段落留空可由后端整理；质保未填写或未告知时不能提交', async () => {
   const api = require('../../services/api');
   const original = api.handover;
   let payload = null;
@@ -134,15 +135,21 @@ test('存在未确认段落时不提交交车；全部逐段确认后才提交',
   try {
     setup(page);
     page.submit();
+    assert.equal(payload, null, '质保为空时阻止提交');
+
+    // 可选的四段不填、不确认，也不应阻塞；只完成质保和其他必做项。
+    page.updateReportSection(3, { value: '质保以本单登记为准', confirmed: true });
+    page.setData({ warrantyNote: '质保以本单登记为准', warrantyConfirmed: true });
+    page.requestSubmit();
+    assert.equal(page.data.showSubmitConfirm, true, '信息齐全后先显示最终核对，不直接提交');
     assert.equal(payload, null);
-    fillAll(page);
-    page.submit();
+    page.confirmSubmit();
     await flush();
     assert.equal(payload.sectionsConfirmed, true);
-    assert.equal(payload.completedItems, '已完成项目已核对内容');
-    assert.equal(payload.unprocessed, '本次未处理已核对内容');
-    assert.equal(payload.settlementNote, '费用与结算说明已核对内容');
-    assert.equal(payload.warrantyNote, '质保与后续已核对内容');
+    assert.equal(payload.completedItems, '');
+    assert.equal(payload.unprocessed, '');
+    assert.equal(payload.settlementNote, '');
+    assert.equal(payload.warrantyNote, '质保以本单登记为准');
     assert.deepEqual(payload.aiSectionsUsed, []);
   } finally {
     api.handover = original;

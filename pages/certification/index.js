@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 Page({
   data: {
@@ -13,7 +14,13 @@ Page({
       { key: 'licenseImage', kind: 'license', label: '营业执照', hint: '需清晰显示主体名称、法人和统一社会信用代码', previewUrl: '', localPath: '' },
       { key: 'idFrontImage', kind: 'idFront', label: '身份证人像面', hint: '仅用于核对法人姓名', previewUrl: '', localPath: '' },
       { key: 'idBackImage', kind: 'idBack', label: '身份证国徽面', hint: '请确保证件在有效期内', previewUrl: '', localPath: '' }
-    ]
+    ],
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onShow() {
@@ -112,6 +119,8 @@ Page({
           [`fields[${index}].previewUrl`]: file.tempFilePath,
           [`fields[${index}].localPath`]: file.tempFilePath
         });
+        const field = this.data.fields[index];
+        if (field) validation.clearFieldError(this, field.key);
       },
       complete: () => {
         // onShow 先于 complete 触发，延迟清标志确保本次 onShow 已被跳过。
@@ -120,13 +129,25 @@ Page({
     });
   },
 
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
+  },
+
   async submit() {
     if (!ensurePermission(this, PERMISSIONS.EMPLOYEE_MANAGE) || this.data.submitting) return;
-    for (const field of this.data.fields) {
-      if (!field.previewUrl) {
-        wx.showToast({ title: `请先上传${field.label}`, icon: 'none' });
-        return;
-      }
+    const errors = this.data.fields.filter((field) => !field.previewUrl).map((field) => ({
+      key: field.key,
+      label: field.label,
+      message: `请上传${field.label}`,
+      target: 'cert-field-' + field.key
+    }));
+    if (errors.length) {
+      return validation.showErrors(this, errors, { title: '认证资料待补齐' });
     }
     const scope = this.sessionScope();
     this.setData({ submitting: true });

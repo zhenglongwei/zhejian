@@ -1,0 +1,45 @@
+{
+  "runId": "main",
+  "evidenceDir": "C:\\Users\\longwei\\AppData\\Local\\Temp\\zhejian-e2e-evidence\\main",
+  "actions": [
+    {
+      "at": "2026-12-12T13:28:35.036Z",
+      "action": "PASS",
+      "name": "v6 预览可发布"
+    },
+    {
+      "at": "2026-12-12T13:28:40.619Z",
+      "action": "tap",
+      "text": "确认无误，公开此版本",
+      "target": "确认无误，公开此版本",
+      "route": "pages/case/detail/index"
+    },
+    {
+      "at": "2026-12-12T13:28:41.079Z",
+      "action": "PASS",
+      "name": "修改后以 v6 重新公开"
+    },
+    {
+      "at": "2026-12-12T13:28:41.359Z",
+      "action": "PASS",
+      "name": "匿名公开内容为修改后的 v6 文本"
+    },
+    {
+      "at": "2026-12-12T13:28:41.620Z",
+      "action": "PASS",
+      "name": "v6 公开图片仍可读取"
+    },
+    {
+      "at": "2026-12-12T13:28:44.841Z",
+      "action": "PASS",
+      "name": "再次撤回后公开读取 404"
+    }
+  ],
+  "exceptions": [],
+  "editedVersion": 6,
+  "reviewBatchId": "crb_4e094a82-771d-42b7-a258-f319fb6446a4",
+  "publicStatus": 200,
+  "publishedVersion": 6,
+  "finalStatus": "withdrawn",
+  "afterWithdrawStatus": 404
+}

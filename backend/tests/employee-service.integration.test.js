@@ -57,7 +57,7 @@ test('专属码只能绑定指定员工，首次成功后不可复用', async ()
     // 使用真实 Prisma 路径；通过默认依赖执行。
   });
   assert.equal(result.bound, true);
-  assert.deepEqual(result.user.roles, ['technician']);
+  assert.deepEqual(result.user.roles, ['staff']);
   await assert.rejects(() => authService.bindEmployee({
     bindTicket, employeeId: tech.id, bindCode: inviteCode
   }), (error) => ['WECHAT_ALREADY_BOUND', 'INVITE_EXPIRED', 'EMPLOYEE_ALREADY_BOUND'].includes(error.code));
@@ -162,7 +162,7 @@ test('旧会话在角色移除和停用后按数据库最新状态鉴权', async
   assert.equal(payload.employeeId, tech.id);
   await employees.updateEmployee(tech.id, { roles: ['advisor', 'technician'] }, managerAuth);
   const session = await authService.currentSession(tech.id, STORE);
-  assert.deepEqual(new Set(session.user.roles), new Set(['technician', 'advisor']));
+  assert.deepEqual(session.user.roles, ['staff']);
   await employees.updateEmployee(tech.id, { status: 'disabled' }, managerAuth);
   await assert.rejects(() => authService.currentSession(tech.id, STORE), (error) => error.status === 401);
   await employees.updateEmployee(tech.id, { status: 'active' }, managerAuth);
@@ -226,7 +226,7 @@ test('自我保护和最后老板约束生效，第二个老板存在时允许�
     // 还有老板本人在内时，正常降级另一位老板不会让门店失去老板。
     await employees.updateEmployee(third.id, { roles: ['advisor'] }, managerAuth);
     await employees.updateEmployee(second.id, { roles: ['advisor'] }, managerAuth);
-    assert.equal((await prisma.employee.findUnique({ where: { id: second.id } })).roles, 'advisor');
+    assert.equal((await prisma.employee.findUnique({ where: { id: second.id } })).roles, 'staff');
     await employees.updateEmployee(second.id, { roles: ['owner'] }, managerAuth);
     await employees.updateEmployee(third.id, { roles: ['owner'] }, managerAuth);
 
@@ -251,7 +251,7 @@ test('自我保护和最后老板约束生效，第二个老板存在时允许�
       ...managerAuth, employeeId: second.id, actorName: second.name
     }), (error) => error.status === 403 && error.code === 'FORBIDDEN');
     await employees.updateEmployee(owner.id, { roles: ['owner', 'advisor'] }, managerAuth);
-    assert.equal((await prisma.employee.findUnique({ where: { id: owner.id } })).roles, 'owner,advisor');
+    assert.equal((await prisma.employee.findUnique({ where: { id: owner.id } })).roles, 'owner');
   } finally {
     await prisma.auditTrail.deleteMany({ where: { actorId: { in: [second.id, third.id] } } });
     await prisma.employeeInvite.deleteMany({ where: { employeeId: { in: [second.id, third.id] } } });

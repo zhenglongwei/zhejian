@@ -96,12 +96,13 @@
     <view class="intake-scope-note">{{detail.notice}}</view>
 
     <view wx:if="{{detail.canConfirm}}" class="confirm-panel">
-      <view class="confirm-check {{agreed ? 'is-checked' : ''}}" bindtap="toggleAgree">
+      <view id="owner-intake-agree" class="confirm-check {{agreed ? 'is-checked' : ''}} {{fieldErrors.agreed ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-intake-agree' ? 'form-field--focus' : ''}}" bindtap="toggleAgree">
         <view class="confirm-check__box">{{agreed ? '✓' : ''}}</view>
-        <text>我已核对上述车况照片、里程油量、随车物品和费用约定，确认与现场一致。</text>
+        <text>我已核对上述车况照片、里程油量、随车物品和费用约定，确认与现场一致。<text class="form-required">必确认</text></text>
       </view>
+      <text wx:if="{{fieldErrors.agreed}}" class="field-error-text">{{fieldErrors.agreed}}</text>
       <input class="input confirm-name" value="{{name}}" bindinput="onNameInput" placeholder="称呼（选填，如：王先生）" maxlength="40" />
-      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting || !agreed}}" bindtap="submit">确认接车资料</button>
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">确认接车资料</button>
       <view class="confirm-panel__tip">如照片或物品有遗漏，请先联系门店补充，不要直接确认。</view>
     </view>
 
@@ -115,3 +116,12 @@
     </view>
   </block>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

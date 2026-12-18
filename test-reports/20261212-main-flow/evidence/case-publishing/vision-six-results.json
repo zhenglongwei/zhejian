@@ -1,0 +1,266 @@
+[
+  {
+    "name": "01-vehicle.jpg",
+    "elapsedMs": 6945,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "vin_document",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      },
+      {
+        "category": "person",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_PLATE",
+        "status": "risk",
+        "reason": "前保险杠处可见清晰蓝色车牌，号码完整可读"
+      },
+      {
+        "code": "IMAGE_VEHICLE_EXTERIOR",
+        "status": "risk",
+        "reason": "画面主体为白色大众轿车完整车头及部分侧面外观"
+      }
+    ]
+  },
+  {
+    "name": "03-person.png",
+    "elapsedMs": 12551,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "vin_document",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      },
+      {
+        "category": "person",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      },
+      {
+        "category": "time_watermark",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_PERSON",
+        "status": "risk",
+        "reason": "画面右侧可见一名工作人员的手臂、躯干及腿部主体。"
+      },
+      {
+        "code": "IMAGE_TIME_WATERMARK",
+        "status": "risk",
+        "reason": "图片顶部状态栏显示时间'9:09'及日期相关图标，底部有APP界面水印。"
+      }
+    ]
+  },
+  {
+    "name": "04-dashboard.jpg",
+    "elapsedMs": 4632,
+    "status": "passed",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vin_document",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "person",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      }
+    ],
+    "issues": []
+  },
+  {
+    "name": "05-parts.png",
+    "elapsedMs": 12406,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "vin_document",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      },
+      {
+        "category": "person",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "time_watermark",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_PERSON",
+        "status": "risk",
+        "reason": "画面右侧有一名身穿蓝色工装的男性维修人员主体清晰可见，面部虽低头但仍具可识别性。"
+      },
+      {
+        "code": "IMAGE_TIME_WATERMARK",
+        "status": "risk",
+        "reason": "图片顶部状态栏显示时间“9:12”及日期信息，属于系统自带水印。"
+      }
+    ]
+  },
+  {
+    "name": "06-damage.jpeg",
+    "elapsedMs": 5699,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vin_document",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "person",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_VEHICLE_EXTERIOR",
+        "status": "risk",
+        "reason": "可见白色车辆侧裙及车门下沿的局部外观，虽非完整整车但属于车辆外观范畴。"
+      }
+    ]
+  }
+]

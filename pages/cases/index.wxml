@@ -2,7 +2,7 @@
 
 <view class="page cases-page">
   <view class="page-head cases-head">
-    <view class="page-head__eyebrow">FIELD NOTES / 维修经验</view>
+    <view class="page-head__eyebrow">维修经验</view>
     <view class="page-head__row">
       <view class="page-head__title">案例档案</view>
       <view class="page-head__aside">
@@ -10,7 +10,7 @@
         <view class="tiny">当前列表</view>
       </view>
     </view>
-    <view class="page-head__desc">把一次维修整理成后来人看得懂、查得着的经验。</view>
+    <view class="page-head__desc">整理真实项目与费用，检测、处理图片后再公开。</view>
   </view>
 
   <scroll-view scroll-x class="tabs" enhanced show-scrollbar="{{false}}">
@@ -31,7 +31,12 @@
     <view wx:if="{{perm.employeeManage}}" class="btn btn--secondary btn--sm" bindtap="goCertification">去完成认证</view>
   </view>
 
-  <empty-state wx:if="{{!loading && cases.length === 0}}" text="这里还没有案例" />
+  <view wx:if="{{loadError}}" class="card cases-error">
+    <view class="cases-error__text">{{loadError}}</view>
+    <view class="btn btn--secondary btn--sm" bindtap="refresh">重新读取</view>
+  </view>
+
+  <empty-state wx:if="{{!loading && !loadError && cases.length === 0}}" text="这里还没有案例" />
 
   <view
     wx:for="{{cases}}"
@@ -41,13 +46,15 @@
     data-id="{{item.id}}"
   >
     <view class="case-cover">
+      <image wx:if="{{item.cover}}" class="case-cover__image" src="{{item.cover}}" mode="aspectFill" />
+      <view class="case-cover__shade"></view>
       <view class="case-cover__top">
-        <text>ZHEJIAN / CASE FILE</text>
+        <text>维修案例</text>
         <text>NO. {{index + 1}}</text>
       </view>
       <view class="case-cover__body">
         <text class="case-cover__vehicle">{{item.vehicle}}</text>
-        <text class="case-cover__hint">故障部位 · 检测证据 · 处理方法</text>
+        <text class="case-cover__hint">{{item.selectedImageCount || item.publicImageCount || 0}} 张公开图片 · 内容 v{{item.contentVersion || 1}}</text>
       </view>
     </view>
     <view class="case-title">{{item.title}}</view>
@@ -55,11 +62,15 @@
       <text class="pill {{item.statusClass}}">{{item.statusText}}</text>
       <text class="tiny">质量分 {{item.scoreText}}</text>
     </view>
+    <view wx:if="{{item.privacyBlockReasons && item.privacyBlockReasons.length && item.status !== 'published'}}" class="case-risk-line">
+      {{item.privacyBlockReasons[0]}}
+    </view>
     <view class="between case-bottom">
-      <text class="muted">{{item.priceText}}</text>
-      <view wx:if="{{item.status === 'draft' && perm.casePublish && certificationApproved}}" class="btn btn--sm" catchtap="publish" data-id="{{item.id}}">公开</view>
-      <text wx:elif="{{item.status === 'draft' && !certificationApproved}}" class="tiny">认证后可公开</text>
-      <text wx:else class="tiny">{{item.publishedText}}</text>
+      <view class="case-bottom__main">
+        <text class="muted">{{item.priceText}}</text>
+        <text class="case-next">{{item.nextText}}</text>
+      </view>
+      <view class="case-card-action" catchtap="goCase" data-id="{{item.id}}">{{item.actionText}}</view>
     </view>
   </view>
 </view>

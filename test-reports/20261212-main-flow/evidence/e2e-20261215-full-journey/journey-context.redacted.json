@@ -1,0 +1,15 @@
+{
+  "orderId": "o_c4f41a42-929b-4774-a66e-f18f88bdba28",
+  "plate": "浙A·E2E15",
+  "stage": "delivered",
+  "caseId": "c_49250dda-68b6-4ccc-b18a-550b7541fdb8",
+  "quoteConfirmedAt": "2026-12-15T13:04:54.009Z",
+  "quoteModals": [
+    {
+      "title": "确认这份报价？",
+      "content": "本次同意施工金额 ¥180。确认后本版报价锁定，未同意项目不进入施工和结算。"
+    }
+  ],
+  "hasQuoteOwnerPath": true,
+  "updatedAt": "2026-12-15T13:21:20.346Z"
+}

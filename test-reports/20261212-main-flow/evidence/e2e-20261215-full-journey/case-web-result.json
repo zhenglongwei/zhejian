@@ -1,0 +1,51 @@
+{
+  "caseId": "c_49250dda-68b6-4ccc-b18a-550b7541fdb8",
+  "checks": [],
+  "startedAt": "2026-12-15T13:22:22.672Z",
+  "initial": {
+    "version": 1,
+    "status": "draft",
+    "summarySaveRequired": true,
+    "sections": [
+      "intake",
+      "finding",
+      "quote",
+      "repair",
+      "delivery",
+      "faq"
+    ],
+    "images": [
+      {
+        "sourcePhotoId": "p_559f315a-43bb-4023-85d0-1bb91cbe1edf",
+        "excluded": true,
+        "hasPublicCopy": false
+      },
+      {
+        "sourcePhotoId": "p_84f1bfc2-23a1-446d-911b-d61291c6ae27",
+        "excluded": true,
+        "hasPublicCopy": false
+      }
+    ],
+    "nextStep": "旧草稿需先保存一次，更新全部项目、异常和费用汇总。"
+  },
+  "publicCopiesCreated": 0,
+  "preview": {
+    "version": 2,
+    "faqCount": 4,
+    "imageCount": 0,
+    "canPublish": true
+  },
+  "status": "failed",
+  "error": "TypeError: Cannot read properties of undefined (reading 'contentVersion')\n    at C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\43-case-to-web.cjs:151:42",
+  "failureState": {
+    "route": "pages/case/detail/index",
+    "status": "published",
+    "version": 2,
+    "nextStep": "当前为公开只读稿；如需修改，请先撤回。",
+    "actionErrors": [],
+    "reviewIssues": [],
+    "missingCopyCount": 0,
+    "primaryText": "撤回公开",
+    "primaryAction": "withdraw"
+  }
+}

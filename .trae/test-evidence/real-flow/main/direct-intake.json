@@ -1,0 +1,29 @@
+{
+  "stage": "direct-intake",
+  "startedAt": "2026-12-12T02:51:51.268Z",
+  "checks": [
+    "直接到店成功建立预检工单",
+    "空接车资料必填校验",
+    "随车物品标签可点击",
+    "接车资料填写与草稿保存"
+  ],
+  "issues": [],
+  "orderId": "o_6fe9098a-8e5d-4e81-b30d-69bdcb057394",
+  "intake": {
+    "plate": "浙A·T0312",
+    "vin": "",
+    "brand": "大众",
+    "model": "朗逸",
+    "modelYear": "2024款",
+    "engineModel": "",
+    "chassisCode": "",
+    "displacement": "",
+    "gearbox": "",
+    "mileage": "32680 km",
+    "demand": "刹车冷车异响，车主希望检查制动系统",
+    "ownerName": "直接到店车主",
+    "ownerPhone": "13800000003"
+  },
+  "status": "passed",
+  "finishedAt": "2026-12-12T02:53:36.570Z"
+}

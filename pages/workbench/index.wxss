@@ -37,7 +37,7 @@
 .wb-hero {
   position: relative;
   min-height: 146px;
-  padding: 16px 18px 50px;
+  padding: 16px 18px 18px;
   overflow: hidden;
   box-sizing: border-box;
   border-radius: 8px;
@@ -121,22 +121,28 @@
 }
 
 .wb-hero__meta {
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 32px;
+  position: relative;
   z-index: 1;
   display: flex;
-  align-items: center;
-  font-size: 10.5px;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 20rpx;
+  line-height: 1.5;
   letter-spacing: .02em;
-  color: rgba(248, 245, 235, .65);
+  color: rgba(248, 245, 235, .72);
+}
+
+.wb-hero__meta text {
+  flex: 1;
+  min-width: 0;
 }
 
 .wb-hero__pulse {
+  flex: 0 0 5px;
   width: 5px;
   height: 5px;
-  margin-right: 6px;
+  margin-top: 6px;
   border-radius: 50%;
   background: #D8A24A;
   box-shadow: 0 0 0 3px rgba(216, 162, 74, .12);
@@ -410,49 +416,6 @@
   opacity: .82;
 }
 
-.bell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
-
-.bell__icon {
-  position: relative;
-  width: 15px;
-  height: 15px;
-}
-
-.bell__icon::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  width: 11px;
-  height: 10px;
-  border: 1.5px solid var(--color-text-secondary);
-  border-bottom: none;
-  border-radius: 6px 6px 2px 2px;
-  box-sizing: border-box;
-}
-
-.bell__icon::after {
-  content: '';
-  position: absolute;
-  left: 4px;
-  bottom: 0;
-  width: 7px;
-  height: 3px;
-  border: 1.5px solid var(--color-text-secondary);
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-  box-sizing: border-box;
-}
-
-.bell__count {
-  font-size: var(--font-label);
-  color: var(--color-text-secondary);
-}
-
 .clock {
   position: relative;
   flex: 0 0 auto;
@@ -539,4 +502,22 @@
   line-height: 1.6;
   text-align: center;
   text-decoration: underline;
+}
+
+.owner-link-detail {
+  margin-top: 8rpx;
+  padding: 12rpx 8rpx;
+  color: var(--color-text-tertiary);
+  font-size: 23rpx;
+  line-height: 1.6;
+  text-align: center;
+  text-decoration: underline;
+}
+
+.wb-todo-empty {
+  padding: 13px 0;
+  color: #737A70;
+  font-size: 12.5px;
+  line-height: 1.5;
+  text-align: center;
 }

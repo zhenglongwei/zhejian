@@ -51,6 +51,18 @@
   line-height: 1.6;
 }
 
+.completion-project-intro {
+  margin-bottom: 18rpx;
+  line-height: 1.6;
+}
+
+.completion-method {
+  display: block;
+  margin-bottom: 2rpx;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
 .completion-field {
   margin-top: 20rpx;
 }
@@ -142,4 +154,28 @@
 
 .completion-page .btn {
   margin-top: 24rpx;
+}
+
+.completion-page.is-declared {
+  padding-bottom: calc(210rpx + env(safe-area-inset-bottom));
+}
+
+.completion-next-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+  border-top: 1px solid #E5DFD3;
+  background: rgba(255, 254, 251, .97);
+  box-shadow: 0 -8px 24px rgba(54, 48, 38, .06);
+}
+
+.completion-next-bar .btn {
+  margin: 0;
+}
+
+.completion-next-bar .btn + .btn {
+  margin-top: 12rpx;
 }

@@ -129,7 +129,8 @@ function buildNotePrompt({ order, line, work, payload }) {
   const oldPartsNote = payload.oldPartsNote || work?.oldPartsNote;
   return [
     '你是汽车维修门店的施工记录助手。只把店员提供的事实整理成简洁、可核对的施工说明。',
-    '严禁编造已经更换、修复、拆装、测试、路试或验收合格等未提供的事实；不确定的内容写成“请补充……”，不要自行补全。',
+    '严禁编造已经更换、修复、拆装、测试、路试或验收合格等未提供的事实；报价项目、配件来源、品牌型号和检测依据只能作为背景，不能写成已经安装或已经施工。',
+    '没有施工事实时，不得生成“已安装/已更换/已修复”等表述；应明确写“施工内容待补充”。不确定的内容写成“请补充……”，不要自行补全。',
     '不判断故障原因，不下安全结论，不写价格，不承诺质保。输出 80 到 160 个汉字，可分“实际处理 / 验证情况”两行；没有验证事实时只列“验证结果：待店员补充”。',
     '只输出 JSON：{"note":"施工说明草稿"}。不要 Markdown。',
     `项目名称：${line.name}`,
@@ -138,7 +139,7 @@ function buildNotePrompt({ order, line, work, payload }) {
     `检测或报价依据：${findingForLine(order, line) || '未提供'}`,
     `车主诉求：${cleanText(order.ownerRequest, 300) || '未提供'}`,
     `店员已填写的施工记录：${cleanText(note, 1000) || '未填写'}`,
-    `旧件处理：${oldPartsStatus || '未选择'}；${cleanText(oldPartsNote, 300) || '无补充'}`
+    `旧件处理：${oldPartsStatus || '未选择'}；无旧件/不适用是明确结论，不要求重复编写原因`
   ].join('\n');
 }
 
@@ -154,13 +155,16 @@ function localEvidenceAudit(line, work, payload, photos) {
     ...(work || {}),
     note: payload.note !== undefined ? payload.note : work?.note,
     oldPartsStatus: payload.oldPartsStatus !== undefined ? payload.oldPartsStatus : work?.oldPartsStatus,
-    oldPartsNote: payload.oldPartsNote !== undefined ? payload.oldPartsNote : work?.oldPartsNote
+    oldPartsNote: payload.oldPartsNote !== undefined ? payload.oldPartsNote : work?.oldPartsNote,
+    oldPartPhotoIds: work?.oldPartPhotoIds || []
   };
   const missing = workMissingEvidence(line, candidate, photos.map((photo) => ({
+    id: photo.id || photo.ref,
     url: photo.url,
+    stage: photo.stage || 'repair',
     evidenceKind: photo.kind,
     captionStatus: 'confirmed'
-  }))).filter((entry) => entry !== '逐项完工确认');
+  })), { allowGeneratedNote: true }).filter((entry) => entry !== '逐项完工确认');
   return {
     missing,
     completionPending: !work || !work.completedAt,
@@ -216,6 +220,8 @@ async function requestJson(messages, options = {}) {
       body: JSON.stringify({
         model: vision.model,
         temperature: 0,
+        enable_thinking: false,
+        max_tokens: 500,
         response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: messages }]
       }),
@@ -246,7 +252,7 @@ async function analyzeNote(context, options = {}) {
 async function analyzePhotoBatches(photos, options = {}) {
   const vision = options.visionConfig || config.workVision;
   if (!vision.enabled || !vision.baseUrl) {
-    return { checks: [], visionMessage: '必补资料已检查；照片清晰度识别尚未启用' };
+    return { checks: [], visionMessage: '' };
   }
   const checks = [];
   const failures = [];
@@ -296,7 +302,7 @@ async function handleWorkAi(orderId, payload, auth, options = {}) {
     return {
       ...local,
       photoChecks: [],
-      visionMessage: photos.length ? '必补资料已检查；照片清晰度识别尚未启用' : '尚未上传可检查的施工照片'
+      visionMessage: photos.length ? '' : '尚未上传可检查的施工照片'
     };
   }
 

@@ -1,0 +1,267 @@
+{
+  "runId": "2026-12-12T02-31-17-612Z",
+  "evidenceDir": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-31-17-612Z",
+  "actions": [
+    {
+      "at": "2026-12-12T02:31:27.125Z",
+      "action": "tap",
+      "text": "切换 / 创建门店",
+      "target": "切换 / 创建门店",
+      "route": "pages/mine/index"
+    },
+    {
+      "at": "2026-12-12T02:31:28.990Z",
+      "action": "PASS",
+      "name": "当前没有同名测试店"
+    },
+    {
+      "at": "2026-12-12T02:31:29.392Z",
+      "action": "tap",
+      "text": "+ 创建新门店",
+      "target": "+ 创建新门店",
+      "route": "pages/stores/index"
+    },
+    {
+      "at": "2026-12-12T02:31:32.245Z",
+      "action": "tap",
+      "text": "员工加入",
+      "target": "员工加入",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:31:32.708Z",
+      "action": "PASS",
+      "name": "员工加入 tab 可切换"
+    },
+    {
+      "at": "2026-12-12T02:31:33.070Z",
+      "action": "tap",
+      "text": "创建门店",
+      "target": "创建门店",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:31:33.538Z",
+      "action": "PASS",
+      "name": "创建门店 tab 可切回"
+    },
+    {
+      "at": "2026-12-12T02:31:33.625Z",
+      "action": "tap-selector",
+      "selector": ".onboarding-card button.btn--primary",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:31:34.789Z",
+      "action": "PASS",
+      "name": "空表单显示错误面板"
+    },
+    {
+      "at": "2026-12-12T02:31:34.790Z",
+      "action": "PASS",
+      "name": "空缺资料逐项标记必填"
+    },
+    {
+      "at": "2026-12-12T02:31:36.148Z",
+      "action": "tap-inside",
+      "componentSelector": "form-error-panel",
+      "innerSelector": ".form-error-footer",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:31:37.054Z",
+      "action": "input",
+      "selector": "input[data-field=\"name\"]",
+      "value": "自动化测试专属店-2026-12-12",
+      "actual": "自动化测试专属店-2026-12-12"
+    },
+    {
+      "at": "2026-12-12T02:31:37.351Z",
+      "action": "input",
+      "selector": "input[data-field=\"address\"]",
+      "value": "浙江省杭州市临平区自动化测试路 88 号",
+      "actual": "浙江省杭州市临平区自动化测试路 88 号"
+    },
+    {
+      "at": "2026-12-12T02:31:37.641Z",
+      "action": "input",
+      "selector": "input[data-field=\"ownerName\"]",
+      "value": "自动测试老板",
+      "actual": "自动测试老板"
+    },
+    {
+      "at": "2026-12-12T02:31:37.925Z",
+      "action": "input",
+      "selector": "input[data-field=\"phone\"]",
+      "value": "13800000000",
+      "actual": "13800000000"
+    },
+    {
+      "at": "2026-12-12T02:31:38.195Z",
+      "action": "PASS",
+      "name": "门店名称已真实写入"
+    },
+    {
+      "at": "2026-12-12T02:31:38.196Z",
+      "action": "PASS",
+      "name": "门店地址已真实写入"
+    },
+    {
+      "at": "2026-12-12T02:31:38.196Z",
+      "action": "PASS",
+      "name": "老板姓名已真实写入"
+    },
+    {
+      "at": "2026-12-12T02:31:38.196Z",
+      "action": "PASS",
+      "name": "联系电话已真实写入"
+    },
+    {
+      "at": "2026-12-12T02:31:39.627Z",
+      "action": "tap-selector",
+      "selector": ".onboarding-card button.btn--primary",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:31:42.251Z",
+      "action": "PASS",
+      "name": "已进入新测试店"
+    },
+    {
+      "at": "2026-12-12T02:31:42.251Z",
+      "action": "PASS",
+      "name": "当前账号是新店老板"
+    }
+  ],
+  "exceptions": [],
+  "status": "create-store-failed",
+  "result": {
+    "stage": "create-store",
+    "storeName": "自动化测试专属店-2026-12-12",
+    "startedAt": "2026-12-12T02:31:20.321Z",
+    "storesBefore": [
+      "杭州临平 · 辙见示范店",
+      "临平辙见服务中心"
+    ],
+    "store": {
+      "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+      "name": "自动化测试专属店-2026-12-12",
+      "address": "浙江省杭州市临平区自动化测试路 88 号",
+      "phone": "13800000000",
+      "contactName": "自动测试老板",
+      "certificationStatus": "none",
+      "creditCode": "",
+      "licenseName": ""
+    },
+    "user": {
+      "id": "u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3",
+      "name": "自动测试老板",
+      "initial": "自",
+      "role": "owner",
+      "roles": [
+        "owner"
+      ],
+      "roleLabel": "老板"
+    },
+    "storeCount": 3,
+    "status": "failed",
+    "finishedAt": "2026-12-12T02:31:42.251Z",
+    "error": "Error: timeout waiting for automator response\n    at Connection.onMessage (C:\\Users\\longwei\\node_modules\\miniprogram-automator\\out\\Connection.js:1:985)\n    at Transport.emit (node:events:518:28)\n    at WebSocket.<anonymous> (C:\\Users\\longwei\\node_modules\\miniprogram-automator\\out\\Transport.js:1:220)\n    at WebSocket.onMessage (C:\\Users\\longwei\\node_modules\\ws\\lib\\event-target.js:120:16)\n    at WebSocket.emit (node:events:518:28)\n    at Receiver.receiverOnMessage (C:\\Users\\longwei\\node_modules\\ws\\lib\\websocket.js:789:20)\n    at Receiver.emit (node:events:518:28)\n    at Receiver.dataMessage (C:\\Users\\longwei\\node_modules\\ws\\lib\\receiver.js:422:14)\n    at Receiver.getData (C:\\Users\\longwei\\node_modules\\ws\\lib\\receiver.js:352:17)\n    at Receiver.startLoop (C:\\Users\\longwei\\node_modules\\ws\\lib\\receiver.js:138:22)",
+    "failureState": {
+      "at": "2026-12-12T02:31:52.259Z",
+      "route": "pages/workbench/index",
+      "query": {
+        "env": "staging"
+      },
+      "pageData": {
+        "store": {
+          "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+          "name": "自动化测试专属店-2026-12-12",
+          "address": "浙江省杭州市临平区自动化测试路 88 号",
+          "phone": "13800000000",
+          "contactName": "自动测试老板",
+          "certificationStatus": "none",
+          "creditCode": "",
+          "licenseName": ""
+        },
+        "heroCount": "00",
+        "dateText": "12月12日 · 周六",
+        "heroMeta": "待确认 0 · 待报价 0 · 施工/质检 0",
+        "focus": null,
+        "todo": [],
+        "appointments": [],
+        "doneCount": 0,
+        "loading": false,
+        "ownerLink": null,
+        "ownerLinkTitle": "",
+        "ownerLinkTip": "",
+        "ownerLinkOrderId": "",
+        "ownerLinkQuoteId": "",
+        "ownerLinkCanFaceConfirm": false,
+        "ownerLinkSubmitting": false,
+        "availableReports": [],
+        "selectedReportIndex": 0,
+        "selectedReportId": "",
+        "selectedReportLabel": "",
+        "selectedReportPublishedAtText": "",
+        "__webviewId__": 27,
+        "perm": {
+          "orderRead": true,
+          "orderCreate": true,
+          "precheckWrite": true,
+          "appointmentWrite": true,
+          "quoteRead": true,
+          "quoteWrite": true,
+          "quoteConfirm": true,
+          "diagnosticAuthorize": true,
+          "assignmentWrite": true,
+          "repairWrite": true,
+          "qualityWrite": true,
+          "settlementWrite": true,
+          "handoverWrite": true,
+          "caseRead": true,
+          "casePublish": true,
+          "employeeRead": true,
+          "employeeManage": true,
+          "roles": [
+            "owner"
+          ],
+          "roleLabel": "老板",
+          "isOwner": true,
+          "isAdvisor": false,
+          "isTechnician": false
+        },
+        "currentRoles": [
+          "owner"
+        ],
+        "roleLabel": "老板"
+      },
+      "env": "staging",
+      "authState": "bound",
+      "user": {
+        "id": "u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3",
+        "name": "自动测试老板",
+        "initial": "自",
+        "role": "owner",
+        "roles": [
+          "owner"
+        ],
+        "roleLabel": "老板"
+      },
+      "store": {
+        "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+        "name": "自动化测试专属店-2026-12-12",
+        "address": "浙江省杭州市临平区自动化测试路 88 号",
+        "phone": "13800000000",
+        "contactName": "自动测试老板",
+        "certificationStatus": "none",
+        "creditCode": "",
+        "licenseName": ""
+      },
+      "storeCount": 3,
+      "hasToken": true,
+      "hasBindTicket": false
+    },
+    "failureScreenshot": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-31-17-612Z\\007-99-create-store-failure.png"
+  }
+}

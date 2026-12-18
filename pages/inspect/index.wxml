@@ -5,7 +5,7 @@
 <empty-state wx:if="{{accessDenied}}" title="无权查看预检" desc="当前角色无法读取该工单，请联系老板调整角色。"></empty-state>
 
 <view wx:else class="page inspect">
-  <view wx:if="{{permissionReadOnly}}" class="tip inspect-permission-tip">当前角色可查看预检与照片依据；接车资料、检查结果和照片由老板、服务顾问或师傅维护。</view>
+  <view wx:if="{{permissionReadOnly}}" class="tip inspect-permission-tip">当前角色仅可查看预检与照片依据。</view>
   <view class="card intake-card {{intakeExpanded ? '' : 'is-collapsed'}}">
     <view class="intake-card__step">01</view>
     <view class="inspect-collapse-head" bindtap="toggleIntake">
@@ -341,43 +341,6 @@
   <view wx:else class="inspect-readonly-tip">本单已结束，预检记录仅可查看。</view>
 </view>
 
-<view wx:if="{{captionEditor.visible}}" class="caption-sheet-mask" bindtap="closeCaptionEditor">
-  <view class="caption-sheet" catchtap="noop">
-    <view class="caption-sheet__handle"></view>
-    <view class="caption-sheet__head">
-      <view>
-        <view class="caption-sheet__title">照片说明</view>
-        <view class="caption-sheet__sub">{{captionEditor.itemName}}</view>
-      </view>
-      <view class="caption-sheet__close" bindtap="closeCaptionEditor">×</view>
-    </view>
-
-    <image wx:if="{{captionEditor.previewUrl}}" class="caption-sheet__image" src="{{captionEditor.previewUrl}}" mode="aspectFit" data-url="{{captionEditor.previewUrl}}" bindtap="previewCaptionPhoto" />
-
-    <view wx:if="{{captionEditor.uploading || captionEditor.uploadError}}" class="caption-sheet__notice caption-sheet__notice--error">
-      {{captionEditor.uploadError ? '照片上传失败，请返回点击重试；也可先手工填写说明' : '照片正在上传，完成后可 AI 识别；也可先手工填写'}}
-    </view>
-
-    <textarea
-      class="input input--area caption-sheet__textarea"
-      value="{{captionEditor.caption}}"
-      bindinput="onCaptionEditorInput"
-      maxlength="200"
-      placeholder="写清可见部位、现象或读数"
-      disabled="{{!captionEditor.canEdit || captionEditor.aiLoading}}"
-    />
-
-    <view wx:if="{{captionEditor.canEdit}}" class="caption-sheet__tools">
-      <text class="caption-sheet__hint">说明会随照片保存；也可直接修改上方文字</text>
-      <view wx:if="{{captionEditor.caption}}" class="caption-sheet__clear" bindtap="clearCaptionEditor">清空</view>
-    </view>
-    <view wx:if="{{captionEditor.aiMessage}}" class="caption-sheet__message {{captionEditor.aiError ? 'is-error' : ''}}">{{captionEditor.aiMessage}}</view>
-
-    <view wx:if="{{captionEditor.canEdit}}" class="btn btn--block caption-sheet__save {{captionEditor.aiLoading ? 'is-disabled' : ''}}" bindtap="applySuggestedCaption">保存说明</view>
-    <view wx:else class="btn btn--secondary btn--block caption-sheet__save" bindtap="closeCaptionEditor">关闭</view>
-  </view>
-</view>
-
 <view wx:if="{{markNormalSheet.visible}}" class="caption-sheet-mask" bindtap="closeMarkNormalSheet">
   <view class="caption-sheet mark-normal-sheet" catchtap="noop">
     <view class="caption-sheet__handle"></view>
@@ -504,13 +467,6 @@
               <text class="evidence-add__plus">＋</text>
               <text class="evidence-add__label">拍证据</text>
             </view>
-          </view>
-          <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-caption-row">
-            <view class="photo-caption-row__main" data-index="{{bp.photosIndex}}" bindtap="openCaptionEditor">
-              <text class="photo-caption-row__label">照片{{index + 1}}</text>
-              <text class="photo-caption-row__text {{bp.caption ? '' : 'is-placeholder'}}">{{bp.caption || '添加照片说明'}}</text>
-            </view>
-            <text wx:if="{{!bp.locked && !readOnly}}" class="photo-caption-row__ai" data-item-key="{{item.key}}" data-photo-index="{{bp.photosIndex}}" catchtap="recognizeItem">识别本张</text>
           </view>
         </view>
 

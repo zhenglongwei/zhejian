@@ -3,7 +3,10 @@ const { STAGES, STAGE_LABELS } = require('../../../constants/enums');
 const { formatMoney, formatDate, maskPhone } = require('../../../utils/format');
 const { handlingLabel } = require('../../../constants/precheck-report');
 const { buildReportPicker } = require('../../../utils/quote-report');
-const { refreshPermissions, ensurePermission, can, PERMISSIONS } = require('../../../constants/permissions');
+const { refreshPermissions, ensurePermission, can, roleLabel, PERMISSIONS } = require('../../../constants/permissions');
+const { handoverReadiness } = require('../../../utils/handover-readiness');
+const validation = require('../../../utils/form-validation');
+const { buildProjectCheckDefinitions, qualityDimensionsForProjects } = require('../../../constants/completion-checks');
 
 const ACTION_PERMISSIONS = {
   inspect: PERMISSIONS.PRECHECK_WRITE,
@@ -87,6 +90,11 @@ Page({
     loading: true,
     employees: [],
     workflowActions: [],
+    moreActions: [],
+    moreActionsOpen: false,
+    timelineView: [],
+    timelineTotal: 0,
+    timelineExpanded: false,
     showAssignment: false,
     showQuality: false,
     qualityPassed: true,
@@ -96,7 +104,9 @@ Page({
     qualityUploading: false,
     workItems: [],
     workSummary: { total: 0, completed: 0, missingCount: 0 },
-    nodePhotoGroups: [],
+    repairPhotos: [],
+    qualityStagePhotos: [],
+    deliveryPhotos: [],
     precheckPhotos: [],
     qualityCheckViews: [],
     showEnd: false,
@@ -112,6 +122,22 @@ Page({
     selectedReportPublishedAtText: '',
     ownerPaymentNotice: null,
     intakeConfirmation: null,
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: '',
+    qualityScrollTop: 0,
+    qualityStep: 'checks',
+    qualityProjectChecks: [],
+    qualityLegacyMode: false,
+    qualityDimensions: { function: true, safety: false, leak: false },
+    qualitySteps: [
+      { key: 'checks', label: '核验与照片', target: 'quality-checks' },
+      { key: 'note', label: '备注 / 原因', target: 'quality-note' }
+    ],
+    endScrollTop: 0,
     perm: {},
     roles: [],
     roleLabel: ''
@@ -211,6 +237,7 @@ Page({
         }))
       : [];
     const showFindings = INSPECT_VISIBLE.indexOf(inspectState) > -1;
+    const inspectSummary = this.buildInspectSummary(inspectionItems);
     const recordsLocked = !!order.recordsLocked || !!(order.mainQuote && ['sent', 'confirmed'].includes(order.mainQuote.status));
 
     const workflowActions = this.buildWorkflowActions(order);
@@ -252,19 +279,36 @@ Page({
       || (order.quotes || []).some((quote) => quote.issuedAt
         || ['sent', 'confirmed', 'rejected'].includes(quote.status));
     const showIntakeEntry = !order.startedAt && !order.deliveredAt && !order.cancelledAt && !quoteAlreadyIssued;
+    const handoverReadinessView = handoverReadiness(order);
+    const handoverChecklist = handoverReadinessView.items.map((item) => Object.assign({}, item, {
+      allowed: !!perm[item.permission]
+    }));
+    const timeline = (order.timeline || []).map((item) => Object.assign({}, item, {
+      timeText: formatDate(item.at, true)
+    }));
     this.setData({
       workflowActions,
+      moreActions: workflowActions.slice(1),
+      moreActionsOpen: false,
       canDiagnosisEnd,
       showIntakeEntry,
+      handoverReady: handoverReadinessView.ready,
+      handoverDelivered: handoverReadinessView.delivered,
+      handoverPendingCount: handoverReadinessView.pendingCount,
+      handoverChecklist,
       supplements,
       intakeConfirmation,
       ownerPaymentNotice,
       formattedAmounts,
       workItems: evidence.workItems,
       workSummary: evidence.workSummary,
-      nodePhotoGroups: evidence.nodePhotoGroups,
+      repairPhotos: evidence.repairPhotos,
+      qualityStagePhotos: evidence.qualityStagePhotos,
+      deliveryPhotos: evidence.deliveryPhotos,
       precheckPhotos: evidence.precheckPhotos,
       qualityCheckViews: evidence.qualityCheckViews,
+      timelineView: this.data.timelineExpanded ? timeline : timeline.slice(0, 3),
+      timelineTotal: timeline.length,
       order: Object.assign({}, order, {
         recordsLocked,
         deliveredLocked: !!order.deliveredAt || !!order.report,
@@ -277,15 +321,11 @@ Page({
         inspectionItems,
         quoteLines,
         quoteTotalText: order.mainQuote ? formatMoney(order.mainQuote.total) : '',
-        timeline: (order.timeline || []).map((item) => Object.assign({}, item, {
-          timeText: formatDate(item.at, true)
-        }))
+        timeline
       }),
       stageIndex,
       visibleStages,
       inspectState,
-      inspectActionLabel: order.precheckCompletedAt ? '补充预检' : '开始预检',
-      showInspectAction: !!perm.precheckWrite && !order.deliveredAt && !order.cancelledAt,
       canEditIntake: !!perm.precheckWrite && !order.intakeLocked && !order.deliveredAt && !order.cancelledAt,
       canAddPhotos: !!perm.precheckWrite && !order.deliveredAt && !order.cancelledAt,
       canViewQuote: !!perm.quoteRead,
@@ -294,10 +334,33 @@ Page({
       canHandover: !!perm.handoverWrite,
       pendingCaption: photos.filter((photo) => !photo.caption || photo.caption === '待配文').length,
       showFindings,
+      inspectSummary,
       quoteStatusText,
       quoteStatusClass,
       loading: false
     });
+  },
+
+  buildInspectSummary(items) {
+    const list = items || [];
+    const abnormalItems = list.filter((item) => item.result === 'abnormal');
+    const count = (result) => list.filter((item) => item.result === result).length;
+    const keyFindings = abnormalItems.slice(0, 3).map((item) => ({
+      id: item.id,
+      name: item.name,
+      handlingLabel: item.handlingLabel || '待补处理结论',
+      findingText: [item.bodyPart, item.note].filter(Boolean).join(' · ') || item.resultLabel
+    }));
+    const total = list.length;
+    return {
+      total,
+      abnormal: abnormalItems.length,
+      normal: count('normal'),
+      na: count('na'),
+      unchecked: list.filter((item) => !item.result || item.result === 'unchecked').length,
+      keyFindings,
+      remainingAbnormal: Math.max(abnormalItems.length - keyFindings.length, 0)
+    };
   },
 
   buildEvidenceViews(order) {
@@ -314,13 +377,18 @@ Page({
       const workPhotos = work ? photos.filter((photo) => photo.workId === work.id) : [];
       const supplyType = line.supplyType || 'service';
       const missing = [];
-      if (!work || !work.note) missing.push('施工说明');
       if (!work || !work.completedAt) missing.push('完工确认');
       if (!workPhotos.some((photo) => photo.evidenceKind === 'finish')) missing.push('完工照');
       if (supplyType === 'parts') {
         if (!workPhotos.some((photo) => photo.evidenceKind === 'new_part')) missing.push('新件照');
+        if (!work || !['take', 'keep', 'not_applicable'].includes(work.oldPartsStatus)) missing.push('旧件去向');
+        const hasReferencedOldPart = !!(work && (work.oldPartPhotoIds || []).some((id) => photos.some((photo) => {
+          return photo.id === id && ['intake', 'inspect'].includes(photo.stage)
+            && photo.url && photo.captionStatus !== 'rejected';
+        })));
         if (!workPhotos.some((photo) => photo.evidenceKind === 'old_part')
-          && !(work && work.oldPartsStatus === 'not_applicable' && work.oldPartsNote)) missing.push('旧件依据');
+          && !hasReferencedOldPart
+          && !(work && work.oldPartsStatus === 'not_applicable')) missing.push('旧件依据');
       }
       return {
         quoteLineId: line.id,
@@ -335,14 +403,7 @@ Page({
         photoCount: workPhotos.length
       };
     });
-    const nodeDefinitions = [
-      { key: 'repair', title: '施工留证', hint: '旧件、新件、装配、扭矩与完工影像', stages: ['repair'] },
-      { key: 'quality', title: '质检验证', hint: '本轮功能、安全与渗漏核验影像', stages: ['quality'] },
-      { key: 'delivery', title: '交车与车况', hint: '最终车况、里程及物品交接影像', stages: ['delivery'] }
-    ];
-    const nodePhotoGroups = nodeDefinitions.map((definition) => Object.assign({}, definition, {
-      photos: photos.filter((photo) => definition.stages.includes(photo.stage))
-    })).filter((group) => group.photos.length);
+    const stagePhotos = (stages) => photos.filter((photo) => stages.includes(photo.stage));
     const qualityCheckViews = Object.keys(QUALITY_CHECK_LABELS).map((key) => {
       const saved = order.qualityChecks && order.qualityChecks[key];
       return {
@@ -359,7 +420,9 @@ Page({
         completed: workItems.filter((item) => item.completedAt).length,
         missingCount: workItems.filter((item) => item.missing.length).length
       },
-      nodePhotoGroups,
+      repairPhotos: stagePhotos(['repair']),
+      qualityStagePhotos: stagePhotos(['quality']),
+      deliveryPhotos: stagePhotos(['delivery']),
       precheckPhotos: photos.filter((photo) => ['intake', 'inspect'].includes(photo.stage || 'intake')),
       qualityCheckViews
     };
@@ -436,11 +499,16 @@ Page({
     if (status === 'quality_pending') {
       return [{ key: 'quality', label: '质检', style: 'primary' }];
     }
-    if (status === 'settlement_pending') {
-      const declared = !!(order.finalInspection && order.finalInspection.declared);
+    if (status === 'completion_pending') {
       return [
-        { key: 'settlement', label: '结算收款', style: declared ? 'primary' : 'secondary' },
-        { key: 'completion', label: declared ? '竣工记录' : '竣工自检', style: declared ? 'secondary' : 'primary' }
+        { key: 'completion', label: '竣工核验', style: 'primary' },
+        { key: 'settlement', label: '查看结算', style: 'secondary' }
+      ];
+    }
+    if (status === 'settlement_pending') {
+      return [
+        { key: 'settlement', label: '结算收款', style: 'primary' },
+        { key: 'completion', label: '竣工记录', style: 'secondary' }
       ];
     }
     if (status === 'paid' || status === 'diagnosis_delivery') {
@@ -449,6 +517,19 @@ Page({
       return actions;
     }
     return [];
+  },
+
+  toggleMoreActions() {
+    this.setData({ moreActionsOpen: !this.data.moreActionsOpen });
+  },
+
+  toggleTimeline() {
+    const expanded = !this.data.timelineExpanded;
+    const timeline = (this.data.order && this.data.order.timeline) || [];
+    this.setData({
+      timelineExpanded: expanded,
+      timelineView: expanded ? timeline : timeline.slice(0, 3)
+    });
   },
 
   onWorkflowAction(event) {
@@ -501,8 +582,11 @@ Page({
   openAssignment() {
     if (!ensurePermission(this, PERMISSIONS.ASSIGNMENT_WRITE)) return;
     api.listEmployees().then((result) => {
-      this.setData({ employees: result.employees || [], showAssignment: true });
-    }).catch((error) => wx.showToast({ title: error.message || '师傅列表加载失败', icon: 'none' }));
+      const employees = (result.employees || []).map((employee) => Object.assign({}, employee, {
+        roleText: roleLabel(employee.roles)
+      }));
+      this.setData({ employees, showAssignment: true });
+    }).catch((error) => wx.showToast({ title: error.message || '员工列表加载失败', icon: 'none' }));
   },
 
   closeAssignment() {
@@ -517,19 +601,94 @@ Page({
 
   openQuality(passed) {
     if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    const order = this.data.order || {};
+    const lines = (order.quotes || [])
+      .filter((quote) => quote.status === 'confirmed')
+      .reduce((result, quote) => result.concat(quote.lines || []), []);
+    const definitions = buildProjectCheckDefinitions(lines);
+    const projectChecks = definitions.map((project) => ({
+      ...project,
+      result: '',
+      note: ''
+    }));
+    const dimensions = qualityDimensionsForProjects(projectChecks);
     const qualityChecks = Object.keys(QUALITY_CHECK_LABELS).map((key) => ({
       key,
       label: QUALITY_CHECK_LABELS[key],
-      result: 'passed',
-      note: ''
+      result: dimensions[key] === false ? 'na' : '',
+      note: dimensions[key] === false ? '本单无相关作业，无需检查' : ''
     }));
     this.setData({
       showQuality: true,
       qualityPassed: passed,
       qualityNote: '',
       qualityChecks,
+      qualityProjectChecks: projectChecks,
+      qualityDimensions: dimensions,
+      qualityLegacyMode: projectChecks.length === 0,
       qualityPhotos: [],
-      qualityUploading: false
+      qualityUploading: false,
+      fieldErrors: {},
+      formErrors: [],
+      formErrorVisible: false,
+      qualityScrollTop: 0,
+      qualityStep: passed ? 'checks' : 'note'
+    });
+  },
+
+  setProjectVerify(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const result = event.currentTarget.dataset.value;
+    const project = this.data.qualityProjectChecks[index];
+    if (!project || !['passed', 'issue', 'not_checked'].includes(result)) return;
+    this.setData({
+      [`qualityProjectChecks[${index}].result`]: result,
+      ...(result === 'passed' ? { [`qualityProjectChecks[${index}].note`]: '' } : {})
+    });
+  },
+
+  onProjectVerifyNoteInput(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    this.setData({ [`qualityProjectChecks[${index}].note`]: event.detail.value });
+  },
+
+  // 把尚未点选的项目一次记为正常；已点选为异常 / 未执行的项目保持不变
+  setAllProjectsPassed() {
+    if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    const patch = {};
+    this.data.qualityProjectChecks.forEach((item, index) => {
+      if (item.result) return;
+      patch[`qualityProjectChecks[${index}].result`] = 'passed';
+      patch[`qualityProjectChecks[${index}].note`] = '';
+    });
+    if (Object.keys(patch).length) this.setData(patch);
+  },
+
+  jumpQualityStep(event) {
+    const step = event.currentTarget.dataset.step;
+    const found = this.data.qualitySteps.some((item) => item.key === step);
+    if (!found) return;
+    const target = `quality-${step}`;
+    this.setData({ qualityStep: step, qualityScrollTop: 0 });
+    setTimeout(() => this.scrollSheetToError('.quality-sheet', target, 'qualityScrollTop'), 60);
+  },
+
+  qualityStepForTarget(target) {
+    if (/^quality-project-|^quality-na-|^quality-checks|^quality-photos/.test(target)) return 'checks';
+    return 'note';
+  },
+
+  setQualityMode(event) {
+    if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    const passed = event.currentTarget.dataset.passed !== false && event.currentTarget.dataset.passed !== 'false';
+    if (passed === this.data.qualityPassed) return;
+    this.setData({
+      qualityPassed: passed,
+      qualityNote: '',
+      qualityStep: passed ? 'checks' : 'note',
+      fieldErrors: {},
+      formErrors: [],
+      formErrorVisible: false
     });
   },
 
@@ -540,6 +699,7 @@ Page({
       ? Object.assign({}, item, { result, note: result === 'passed' ? '' : item.note })
       : item);
     this.setData({ qualityChecks });
+    if (result !== 'na') validation.clearFieldError(this, `na_${key}`);
   },
 
   onQualityCheckNote(event) {
@@ -548,6 +708,7 @@ Page({
     this.setData({
       qualityChecks: this.data.qualityChecks.map((item) => item.key === key ? Object.assign({}, item, { note }) : item)
     });
+    if (note.trim()) validation.clearFieldError(this, `na_${key}`);
   },
 
   chooseQualityPhoto() {
@@ -588,6 +749,7 @@ Page({
         ? Object.assign({}, photo, patch)
         : photo)
     });
+    if (patch.uploadError === false && patch.uploading === false) validation.clearFieldError(this, 'qualityPhotoFailed');
   },
 
   removeQualityPhoto(event) {
@@ -597,37 +759,96 @@ Page({
 
   closeQuality() {
     this.setData({ showQuality: false });
+    validation.closeErrors(this);
   },
 
   onQualityInput(event) {
     this.setData({ qualityNote: event.detail.value });
+    validation.clearFieldError(this, 'qualityNote');
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    if (!error) return;
+    validation.closeErrors(this);
+    if (String(error.target).startsWith('quality-')) {
+      const step = this.qualityStepForTarget(error.target);
+      const scroll = () => this.scrollSheetToError('.quality-sheet', error.target, 'qualityScrollTop');
+      if (step !== this.data.qualityStep) {
+        this.setData({ qualityStep: step }, () => setTimeout(scroll, 80));
+      } else {
+        scroll();
+      }
+    } else if (String(error.target).startsWith('end-')) {
+      this.scrollSheetToError('.end-sheet', error.target, 'endScrollTop');
+    } else {
+      validation.locate(this, error);
+    }
+  },
+
+  scrollSheetToError(sheetSelector, target, scrollKey) {
+    const query = wx.createSelectorQuery().in(this);
+    query.select(sheetSelector).boundingClientRect();
+    query.select(sheetSelector).scrollOffset();
+    query.select('#' + target).boundingClientRect();
+    query.exec((res) => {
+      const sheetRect = res && res[0];
+      const offset = res && res[1];
+      const targetRect = res && res[2];
+      if (!sheetRect || !targetRect) return;
+      const current = offset && offset.scrollTop ? offset.scrollTop : 0;
+      this.setData({ [scrollKey]: Math.max(current + targetRect.top - sheetRect.top - 18, 0), formErrorFocus: target });
+      if (this.__sheetFocusTimer) clearTimeout(this.__sheetFocusTimer);
+      this.__sheetFocusTimer = setTimeout(() => this.setData({ formErrorFocus: '' }), 2200);
+    });
   },
 
   submitQuality() {
     if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
     const passed = this.data.qualityPassed;
+    const errors = [];
+    const add = (key, label, message, target) => errors.push({ key, label, message, target });
     if (!passed && !this.data.qualityNote.trim()) {
-      wx.showToast({ title: '请填写返工原因', icon: 'none' });
-      return;
+      add('qualityNote', '返工原因', '请填写不合格原因，便于施工人员返工', 'quality-note');
     }
     if (passed) {
-      const missingNa = this.data.qualityChecks.find((item) => item.result === 'na' && !item.note.trim());
-      if (missingNa) {
-        wx.showToast({ title: `请填写「${missingNa.label}」不适用原因`, icon: 'none' });
-        return;
+      if (this.data.qualityLegacyMode) {
+        this.data.qualityChecks.forEach((item) => {
+          if (!item.result) {
+            add(item.key, item.label, '请选择核验合格或不适用', `quality-na-${item.key}`);
+          } else if (item.result === 'na' && !item.note.trim()) {
+            add(`na_${item.key}`, item.label, '选择“不适用”后必须填写原因', `quality-na-${item.key}`);
+          }
+        });
+      } else {
+        this.data.qualityProjectChecks.forEach((item, index) => {
+          if (!item.result) {
+            add(`project_${item.quoteLineId}`, item.name, '请选择本项目复验结果', `quality-project-${index}`);
+          } else if (item.result !== 'passed' && !String(item.note || '').trim()) {
+            add(`project_${item.quoteLineId}`, item.name, '异常或未执行时，请填写实际情况和后续处理', `quality-project-${index}`);
+          } else if (item.result !== 'passed') {
+            add(`project_${item.quoteLineId}`, item.name, '复验未正常，请先返工或按实际情况处理', `quality-project-${index}`);
+          }
+        });
       }
       if (!this.data.qualityPhotos.length) {
-        wx.showToast({ title: '请至少上传一张本轮质检照片', icon: 'none' });
-        return;
+        add('qualityPhotos', '本轮质检照片', '请至少上传一张本轮质检照片，不能沿用施工照', 'quality-photos');
       }
       if (this.data.qualityPhotos.some((photo) => photo.uploading)) {
-        wx.showToast({ title: '质检照片正在上传，请稍候', icon: 'none' });
-        return;
+        add('qualityUploading', '质检照片', '照片正在上传，请稍候', 'quality-photos');
       }
       if (this.data.qualityPhotos.some((photo) => photo.uploadError || !photo.url)) {
-        wx.showToast({ title: '请删除上传失败的照片或重新选择', icon: 'none' });
-        return;
+        add('qualityPhotoFailed', '质检照片', '请删除上传失败的照片或重新选择', 'quality-photos');
       }
+    }
+    if (errors.length) {
+      const firstStep = this.qualityStepForTarget(errors[0].target);
+      this.setData({ qualityStep: firstStep, qualityScrollTop: 0 });
+      return validation.showErrors(this, errors, { title: '质检资料待完善', toast: false, locate: false });
     }
     this.setData({ showQuality: false });
     this.runWorkflowAction('qualityCheck', passed ? '质检合格' : '已退回返工', {
@@ -635,9 +856,16 @@ Page({
       note: passed ? this.data.qualityNote.trim() : '',
       reason: passed ? '' : this.data.qualityNote.trim(),
       checks: passed ? this.data.qualityChecks.reduce((result, item) => {
-        result[item.key] = { result: item.result, note: item.note.trim() };
+        result[item.key] = { result: item.result || 'na', note: item.note.trim() };
         return result;
       }, {}) : {},
+      ...(passed && !this.data.qualityLegacyMode ? {
+        projectChecks: this.data.qualityProjectChecks.map((item) => ({
+          quoteLineId: item.quoteLineId,
+          result: item.result,
+          note: String(item.note || '').trim()
+        }))
+      } : {}),
       photos: passed ? this.data.qualityPhotos.map((photo) => ({
         url: photo.url,
         evidenceKind: 'quality',
@@ -667,18 +895,24 @@ Page({
 
   onEndReasonInput(event) {
     this.setData({ endReason: event.detail.value });
+    validation.clearFieldError(this, 'endReason');
   },
 
   closeEnd() {
     this.setData({ showEnd: false });
+    validation.closeErrors(this);
   },
 
   submitEnd() {
     if (!ensurePermission(this, PERMISSIONS.SETTLEMENT_WRITE)) return;
     const reason = this.data.endReason.trim();
     if (!reason) {
-      wx.showToast({ title: '请填写结束原因', icon: 'none' });
-      return;
+      return validation.showErrors(this, [{
+        key: 'endReason',
+        label: '结束原因',
+        message: '请填写结束原因，便于后续追溯',
+        target: 'end-reason'
+      }], { title: '结束原因待填写', toast: false, locate: false });
     }
     wx.showModal({
       title: '确认结束这张工单？',
@@ -806,8 +1040,10 @@ Page({
   },
 
   goInspect() {
-    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
-    if (this.data.order.deliveredAt || this.data.order.cancelledAt) return;
+    const locked = !!(this.data.order && (this.data.order.deliveredAt || this.data.order.cancelledAt));
+    const canEdit = !locked && !!(this.data.perm && this.data.perm.precheckWrite);
+    // 完整预检同时是只读档案：无编辑权限或工单已结束时，仍允许有读权限的员工查看。
+    if (!ensurePermission(this, canEdit ? PERMISSIONS.PRECHECK_WRITE : PERMISSIONS.ORDER_READ)) return;
     wx.navigateTo({ url: '/pages/inspect/index?id=' + this.orderId });
   },
 
@@ -844,9 +1080,46 @@ Page({
     if (url) wx.previewImage({ current: url, urls });
   },
 
+  goHandoverStep(event) {
+    const action = event.currentTarget.dataset.action;
+    const order = this.data.order || {};
+    if (action === 'ownerQuote') return this.openOwnerLink({ currentTarget: { dataset: { scope: 'quote', quoteId: '' } } });
+    if (action === 'quote') return this.goQuote();
+    if (action === 'repair') {
+      if (!order.startedAt) {
+        wx.pageScrollTo({ scrollTop: 0, duration: 200 });
+        wx.showToast({ title: '请先在顶部完成派工和开工', icon: 'none', duration: 2400 });
+        return;
+      }
+      return this.goWorkEvidence();
+    }
+    if (action === 'quality') {
+      if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+      return this.openQuality(true);
+    }
+    if (action === 'completion') {
+      if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+      return wx.navigateTo({ url: '/pages/completion/index?id=' + this.orderId });
+    }
+    if (action === 'settlement') {
+      if (!ensurePermission(this, PERMISSIONS.SETTLEMENT_WRITE)) return;
+      const diagnosisMode = order.settlement && order.settlement.kind === 'diagnosis_only' ? '&mode=diagnosis' : '';
+      return wx.navigateTo({ url: '/pages/settlement/index?id=' + this.orderId + diagnosisMode });
+    }
+    wx.pageScrollTo({ scrollTop: 0, duration: 200 });
+  },
+
   goHandover() {
-    const delivered = !!(this.data.order && this.data.order.deliveredAt);
-    if (!delivered && !ensurePermission(this, PERMISSIONS.HANDOVER_WRITE)) return;
+    const order = this.data.order || {};
+    const delivered = !!order.deliveredAt || !!order.report;
+    if (!delivered) {
+      if (!ensurePermission(this, PERMISSIONS.HANDOVER_WRITE)) return;
+      const readiness = handoverReadiness(order);
+      if (!readiness.ready) {
+        wx.showToast({ title: `请先完成：${readiness.firstPending.label}`, icon: 'none', duration: 2600 });
+        return;
+      }
+    }
     wx.navigateTo({ url: '/pages/handover/index?id=' + this.orderId });
   },
 

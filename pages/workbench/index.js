@@ -26,6 +26,7 @@ function statusFor(order) {
   if (order.workflowStatus === 'quote_pending') return { text: '报价待确认', cls: 'pill--danger' };
   if (order.workflowStatus === 'quality_pending') return { text: '待质检', cls: 'pill--warning' };
   if (order.workflowStatus === 'rework') return { text: '返工中', cls: 'pill--danger' };
+  if (order.workflowStatus === 'completion_pending') return { text: '待竣工核验', cls: 'pill--warning' };
   if (order.workflowStatus === 'settlement_pending') return { text: '待结算', cls: 'pill--warning' };
   if (order.workflowStatus === 'paid') return { text: '待交车', cls: 'pill--primary' };
   if (order.workflowStatus === 'diagnosis_delivery') return { text: '待复原提车', cls: 'pill--primary' };
@@ -36,6 +37,28 @@ function statusFor(order) {
   return { text: '预检中', cls: 'pill--primary' };
 }
 
+// 优先处理卡只留一个主按钮，直接写下一步动作，店员不用先判断点哪个。
+const NEXT_ACTIONS = {
+  quote_ready: '去报价',
+  quote_rejected: '重新报价',
+  quote_pending: '发车主确认',
+  supplement_pending: '发增项确认',
+  assignment_pending: '去派工',
+  ready_to_start: '开始施工',
+  repairing: '施工留证',
+  rework: '返工留证',
+  quality_pending: '去质检',
+  completion_pending: '竣工核验',
+  settlement_pending: '结算收款',
+  paid: '办理交车',
+  diagnosis_delivery: '复原提车'
+};
+
+function nextActionFor(order) {
+  if (!order.precheckCompletedAt) return '继续预检';
+  return NEXT_ACTIONS[order.workflowStatus] || '处理工单';
+}
+
 function descFor(order) {
   if (order.cancelledAt) return order.cancelReason || '工单已结束归档';
   if (order.deliveredAt) return '已交车归档';
@@ -43,11 +66,12 @@ function descFor(order) {
   if (order.workflowStatus === 'supplement_pending') return '补充报价待车主确认，不计入原报价';
   if (order.workflowStatus === 'quality_pending') return '施工已完工，等待质检';
   if (order.workflowStatus === 'rework') return '质检返工：' + (order.reworkReason || '待处理');
-  if (order.workflowStatus === 'settlement_pending') return '质检已通过，应收 ' + ((order.amounts && order.amounts.due || 0) / 100).toFixed(2) + ' 元';
+  if (order.workflowStatus === 'completion_pending') return '质检已通过，请按施工项目完成竣工核验后再结算';
+  if (order.workflowStatus === 'settlement_pending') return '竣工核验已完成，应收 ' + ((order.amounts && order.amounts.due || 0) / 100).toFixed(2) + ' 元';
   if (order.workflowStatus === 'paid') return '已收款，可办理交车';
   if (order.workflowStatus === 'diagnosis_delivery') return '诊断/拆检费已结清，请确认车辆复原后由车主提车';
-  if (order.workflowStatus === 'assignment_pending') return '车主已确认，等待安排师傅';
-  if (order.workflowStatus === 'ready_to_start') return (order.assignedToName || '师傅') + ' 待开始施工';
+  if (order.workflowStatus === 'assignment_pending') return '车主已确认，等待安排施工人员';
+  if (order.workflowStatus === 'ready_to_start') return (order.assignedToName || '施工人员') + ' 待开始施工';
   if (order.workflowStatus === 'repairing') return '施工中，可随时发起增项确认';
   if (order.precheckCompletedAt) return '预检已完成，可生成报价';
   return '车辆资料、环车检查与隐患记录统一在预检中完成';
@@ -110,7 +134,6 @@ Page({
       let focus = null;
       if (focusOrder) {
         const status = statusFor(focusOrder);
-        const quotePending = ['quote_pending', 'supplement_pending'].includes(focusOrder.workflowStatus);
         const pendingQuote = pendingQuoteOf(focusOrder);
         focus = {
           id: focusOrder.id,
@@ -125,7 +148,7 @@ Page({
           quoteId: pendingQuote ? pendingQuote.id : '',
           precheckReports: focusOrder.precheckReports || [],
           quotes: focusOrder.quotes || [],
-          primaryText: quotePending ? '发送给车主确认' : '处理工单'
+          primaryText: nextActionFor(focusOrder)
         };
       }
 
@@ -140,11 +163,12 @@ Page({
       const confirmCount = orders.filter((order) => ['quote_pending', 'supplement_pending'].includes(order.workflowStatus)).length;
       const quoteCount = orders.filter((order) => order.workflowStatus === 'quote_ready').length;
       const repairCount = orders.filter((order) => ['repairing', 'rework', 'quality_pending'].includes(order.workflowStatus)).length;
+      const settlementCount = orders.filter((order) => ['completion_pending', 'settlement_pending', 'paid'].includes(order.workflowStatus)).length;
 
       this.setData({
         heroCount: orders.length < 10 ? '0' + orders.length : String(orders.length),
         dateText,
-        heroMeta: `待确认 ${confirmCount} · 待报价 ${quoteCount} · 施工/质检 ${repairCount}`,
+        heroMeta: `待确认 ${confirmCount} · 待报价 ${quoteCount} · 施工/质检 ${repairCount} · 待结算/交车 ${settlementCount}`,
         focus,
         appointments,
         todo: todoOrders.map((order) => {
@@ -184,6 +208,13 @@ Page({
       this.openOwnerQuoteLink(focus.id, focus.quoteId, focus.workflowStatus === 'supplement_pending');
       return;
     }
+    this.goOrder({ currentTarget: { dataset: { id: focus.id } } });
+  },
+
+  goFocusOrder() {
+    const focus = this.data.focus;
+    if (!focus) return;
+    this.setData({ ownerLink: null });
     this.goOrder({ currentTarget: { dataset: { id: focus.id } } });
   },
 

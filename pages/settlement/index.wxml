@@ -2,9 +2,15 @@
 
 <view class="page settlement" wx:if="{{order}}">
   <view class="document-head">
-    <view class="document-head__kicker">SETTLEMENT / 收款核对</view>
+    <view class="document-head__kicker">收款核对</view>
     <view class="document-head__title">{{order.plate}}</view>
     <view class="document-head__desc">{{diagnosisOnly ? '车主不维修，仅结算已经报价或事前告知确认的深度诊断/拆检费。收款结清后工单结束。' : '应收来自已确认主报价和车主已同意的增项。报价合计不等于最终应付。'}}</view>
+  </view>
+
+  <view wx:if="{{settlementBlocked}}" class="card owner-payment-alert">
+    <view class="owner-payment-alert__title">先完成竣工核验，再结算收款</view>
+    <view class="tiny">系统会按本单施工项目逐项带出检查方法，并要求登记路试和合格证声明。</view>
+    <view class="btn btn--secondary btn--block settlement-goto-completion" bindtap="goCompletion">去完成竣工核验</view>
   </view>
 
   <view wx:if="{{order.settlement && order.settlement.ownerPaymentNotifiedAt && !order.amounts.settled}}" class="card owner-payment-alert">
@@ -13,8 +19,9 @@
     <view class="tiny">该告知不会自动修改实收或结清状态；核对无误后，请在下方录入实际收款并确认结清。</view>
   </view>
 
-  <view wx:if="{{diagnosisOnly}}" class="card">
-    <text class="form-label">诊断/拆检费依据</text>
+  <view wx:if="{{diagnosisOnly}}" id="settlement-basis" class="card {{fieldErrors.diagnosisBasis ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-basis' ? 'form-field--focus' : ''}}">
+    <text class="form-label">诊断/拆检费依据<text class="form-required">必填</text></text>
+    <text wx:if="{{fieldErrors.diagnosisBasis}}" class="field-error-text">{{fieldErrors.diagnosisBasis}}</text>
     <picker wx:if="{{diagnosisCandidates.length > 1}}" mode="selector" range="{{diagnosisCandidates}}" range-key="label" value="{{diagnosisCandidateIndex}}" bindchange="selectAuthorization">
       <view class="input">{{diagnosisBasisLabel}} · ¥{{quoteTotalText}}</view>
     </picker>
@@ -29,22 +36,25 @@
     </view>
     <view wx:if="{{!diagnosisOnly && order.amounts.supplementTotal}}" class="tiny settlement-supplement">其中已同意增项 ¥{{supplementTotalText}}</view>
 
-    <view class="settlement-field">
-      <text class="form-label">诊断费抵扣 / 免收</text>
+    <view id="settlement-discount" class="settlement-field {{fieldErrors.discountTotal ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-discount' ? 'form-field--focus' : ''}}">
+      <text class="form-label">诊断费抵扣 / 免收<text class="form-label__optional">选填，无则为 0</text></text>
+      <text wx:if="{{fieldErrors.discountTotal}}" class="field-error-text">{{fieldErrors.discountTotal}}</text>
       <view class="settlement-input-wrap">
         <text>¥</text>
         <input class="input settlement-input" type="digit" value="{{inspectionDiscountText}}" data-field="inspectionDiscountText" bindinput="onInput" disabled="{{!canSettle}}" />
       </view>
     </view>
     <view class="settlement-field">
-      <text class="form-label">其他减免</text>
+      <text class="form-label">其他减免<text class="form-label__optional">选填，无则为 0</text></text>
       <view class="settlement-input-wrap">
         <text>¥</text>
         <input class="input settlement-input" type="digit" value="{{otherDiscountText}}" data-field="otherDiscountText" bindinput="onInput" disabled="{{!canSettle}}" />
       </view>
     </view>
-    <view class="form-row">
-      <input class="input" value="{{discountReason}}" data-field="discountReason" bindinput="onInput" placeholder="减免/抵扣原因；其他减免必填" maxlength="500" disabled="{{!canSettle}}" />
+    <view id="settlement-discount-reason" class="form-row {{fieldErrors.discountReason ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-discount-reason' ? 'form-field--focus' : ''}}">
+      <text class="form-label">减免原因 <text wx:if="{{otherDiscountRequired}}" class="form-required">有其他减免时必填</text><text wx:else class="form-label__optional">选填</text></text>
+      <input class="input {{fieldErrors.discountReason ? 'input--error' : ''}}" value="{{discountReason}}" data-field="discountReason" bindinput="onInput" placeholder="减免/抵扣原因；其他减免必填" maxlength="500" disabled="{{!canSettle}}" />
+      <text wx:if="{{fieldErrors.discountReason}}" class="field-error-text">{{fieldErrors.discountReason}}</text>
     </view>
 
     <view class="divider"></view>
@@ -52,33 +62,53 @@
       <text class="label">应收</text>
       <text class="amount">¥{{dueText}}</text>
     </view>
-    <view class="settlement-field">
-      <text class="form-label">实收</text>
+    <view id="settlement-paid" class="settlement-field {{fieldErrors.paid ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-paid' ? 'form-field--focus' : ''}}">
+      <text class="form-label">实收<text class="form-required">结清时须等于应收</text></text>
       <view class="settlement-input-wrap">
         <text>¥</text>
-        <input class="input settlement-input" type="digit" value="{{paidText}}" data-field="paidText" bindinput="onInput" disabled="{{!canSettle}}" />
+        <input class="input settlement-input {{fieldErrors.paid ? 'input--error' : ''}}" type="digit" value="{{paidText}}" data-field="paidText" bindinput="onInput" disabled="{{!canSettle}}" />
       </view>
+      <text wx:if="{{fieldErrors.paid}}" class="field-error-text">{{fieldErrors.paid}}</text>
     </view>
-    <input class="input settlement-diff" value="{{differenceReason}}" data-field="differenceReason" bindinput="onInput" placeholder="实收与应收不一致时填写原因" maxlength="500" disabled="{{!canSettle}}" />
+    <view id="settlement-difference" class="{{fieldErrors.differenceReason ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-difference' ? 'form-field--focus' : ''}}">
+      <text class="form-label">实收差异说明<text wx:if="{{differenceReasonRequired}}" class="form-required">金额不一致，必填</text><text wx:else class="form-label__optional">选填，金额一致时无需填写</text></text>
+      <input class="input settlement-diff {{fieldErrors.differenceReason ? 'input--error' : ''}}" value="{{differenceReason}}" data-field="differenceReason" bindinput="onInput" placeholder="实收与应收不一致时填写原因" maxlength="500" disabled="{{!canSettle}}" />
+      <text wx:if="{{fieldErrors.differenceReason}}" class="field-error-text">{{fieldErrors.differenceReason}}</text>
+    </view>
   </view>
 
   <view class="card">
-    <text class="form-label">收款方式</text>
+    <text class="form-label">收款方式<text class="form-required">必填</text></text>
     <view class="payment-methods">
       <view wx:for="{{paymentMethods}}" wx:key="key" class="payment-method {{paymentMethod === item.key ? 'payment-method--on' : ''}}" data-key="{{item.key}}" bindtap="selectMethod">{{item.label}}</view>
     </view>
     <view wx:if="{{diagnosisOnly}}" class="settlement-note-block">
-      <text class="form-label">{{diagnosisNoteLabel || '放弃维修与车辆复原说明'}}</text>
+      <text class="form-label">{{diagnosisNoteLabel || '放弃维修与车辆复原说明'}}<text wx:if="{{diagnosisNoteRequired}}" class="form-required">必填</text><text wx:else class="form-label__optional">选填</text></text>
       <view wx:if="{{diagnosisNoteHint}}" class="settlement-note-hint">{{diagnosisNoteHint}}</view>
-      <textarea class="input input--area settlement-note" value="{{note}}" data-field="note" bindinput="onInput" placeholder="写清车主本次不维修的决定、车辆复原和提车交接情况" maxlength="1000" disabled="{{!canSettle}}" />
+      <view id="settlement-note" class="{{fieldErrors.note ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-note' ? 'form-field--focus' : ''}}">
+        <textarea class="input input--area settlement-note {{fieldErrors.note ? 'input--error' : ''}}" value="{{note}}" data-field="note" bindinput="onInput" placeholder="写清车主本次不维修的决定、车辆复原和提车交接情况" maxlength="1000" disabled="{{!canSettle}}" />
+        <text wx:if="{{fieldErrors.note}}" class="field-error-text">{{fieldErrors.note}}</text>
+      </view>
     </view>
-    <textarea wx:else class="input input--area settlement-note" value="{{note}}" data-field="note" bindinput="onInput" placeholder="备注" maxlength="1000" disabled="{{!canSettle}}" />
+    <block wx:else>
+      <text class="form-label">结算备注 <text class="form-label__optional">选填</text></text>
+      <textarea class="input input--area settlement-note" value="{{note}}" data-field="note" bindinput="onInput" placeholder="备注" maxlength="1000" disabled="{{!canSettle}}" />
+    </block>
   </view>
 
   <view class="settlement-tip">确认结清后将记录收款时间和操作人。本轮不支持挂账、在线支付和反结算；如需退款或改账，请由管理员线下处理并补充记录。</view>
 
   <view class="settlement-submit-bar">
-    <view wx:if="{{canSettle}}" class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : (diagnosisOnly ? '确认收款并结束工单' : '确认收款结清')}}</view>
-    <view wx:else class="settlement-readonly-tip">当前角色仅可查看账单；收款、减免和结清由老板或服务顾问操作。</view>
+    <view wx:if="{{canSettle}}" class="btn btn--block {{submitting || settlementBlocked ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : (settlementBlocked ? '请先完成竣工核验' : (diagnosisOnly ? '确认收款并结束工单' : '确认收款结清'))}}</view>
+    <view wx:else class="settlement-readonly-tip">当前角色仅可查看账单。</view>
   </view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

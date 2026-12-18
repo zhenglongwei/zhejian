@@ -1,0 +1,55 @@
+{
+  "deployedAt": "2026-12-14T17:49:05Z",
+  "environment": "m0-staging",
+  "service": "zhejian-api-m0-staging",
+  "port": 3102,
+  "baseUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1",
+  "releaseDirectory": "/var/www/zhejian-m0-staging/current/backend",
+  "backup": "/var/backups/zhejian/m0-before-owner-confirm-20261215.tar.gz",
+  "databaseMigration": "none",
+  "gitCommit": "none",
+  "files": [
+    {
+      "path": "src/services/case-review-service.js",
+      "sha256": "06afdc148c46f7c2402a7f7edf8ff137d64bd458d7c4fec3f71da1c48bd17458",
+      "change": "审核批次原子领取与顶层稳定错误码"
+    },
+    {
+      "path": "src/services/owner-service.js",
+      "sha256": "90980fb9b1c6a5dd41431f4f5e7aab61351f01120c590a0a2e25566e707b1252",
+      "change": "车主最终确认不再要求或生成签名图片，保留历史签名读取"
+    },
+    {
+      "path": "src/services/owner-access-service.js",
+      "sha256": "0db9ba9152c540e0468b994aa70f8b01f0fba3a3cf8c0b6c2fe8b737d9266f5e",
+      "change": "移除未再使用的签名文件名生成器"
+    },
+    {
+      "path": "src/routes/owner.js",
+      "sha256": "f2c4226bfb536623152416539a7b226b9485e629fa304b53034ed150b3149289",
+      "change": "新增 /report/confirm，旧 /report/sign 保留兼容但不保存图片"
+    }
+  ],
+  "verification": {
+    "health": 200,
+    "anonymousConfirm": 401,
+    "ownerReportBefore": 200,
+    "unconfirmedBody": 400,
+    "expiredToken": 401,
+    "confirmed": 200,
+    "repeatConfirmed": 200,
+    "signatureGenerated": false,
+    "auditCountAdded": 1,
+    "miniprogramReportLoaded": true,
+    "canvasCount": 0,
+    "legacySignButtonCount": 0,
+    "handwritingCopy": false,
+    "pendingConfirmButton": true,
+    "uncheckedTapBlocked": true,
+    "checkboxReady": true
+  },
+  "testOrder": "o_6fe9098a-8e5d-4e81-b30d-69bdcb057394",
+  "sideEffects": "该专属测试店已交车测试单新增一次车主线上最终确认时间和一条 owner_link 审计；金额、施工、结算、交车状态均未修改。",
+  "cleanup": "远端一次性查询/凭证/验证脚本已删除；本地临时凭证服务和 SSH 隧道已关闭；证据文件不含 token。",
+  "remaining": "微信真机打开、转发和触摸最终确认仍未验收；开发者工具验证不等于所有真机兼容验收。"
+}

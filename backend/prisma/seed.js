@@ -190,8 +190,8 @@ async function main() {
   });
   const employee = await prisma.employee.upsert({
     where: { id: 'u_001' },
-    update: { name: '陈师傅', status: 'active' },
-    create: { id: 'u_001', storeId: store.id, name: '陈师傅', roles: 'advisor' }
+    update: { name: '陈师傅', roles: 'staff', status: 'active' },
+    create: { id: 'u_001', storeId: store.id, name: '陈师傅', roles: 'staff' }
   });
   await prisma.employee.upsert({
     where: { id: 'u_owner_demo' },
@@ -200,8 +200,8 @@ async function main() {
   });
   await prisma.employee.upsert({
     where: { id: 'u_tech_demo' },
-    update: { name: '演示师傅', roles: 'technician', status: 'active' },
-    create: { id: 'u_tech_demo', storeId: store.id, name: '演示师傅', roles: 'technician' }
+    update: { name: '演示员工', roles: 'staff', status: 'active' },
+    create: { id: 'u_tech_demo', storeId: store.id, name: '演示员工', roles: 'staff' }
   });
 
   for (const item of orderSeeds) await seedOrder(store, employee, item);

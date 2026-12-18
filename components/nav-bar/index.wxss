@@ -33,22 +33,38 @@
 }
 
 .nav-bar__title {
-  flex: 1;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   font-family: var(--font-serif);
   font-size: 18px;
   font-weight: var(--weight-semibold);
   letter-spacing: .02em;
+  line-height: 1.4;
   color: var(--color-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.nav-bar__title-text {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.nav-bar__title.is-clickable:active {
+  opacity: .65;
+}
+
 .nav-bar__right {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
+  max-width: 38%;
+  min-width: 0;
   margin-left: 8px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .nav-bar__placeholder {

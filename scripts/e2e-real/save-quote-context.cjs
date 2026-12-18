@@ -1,0 +1,10 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { EVIDENCE_DIR } = require('./driver.cjs');
+const file = path.join(EVIDENCE_DIR, 'flow-context.json');
+const context = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+context.orderId = 'o_6fe9098a-8e5d-4e81-b30d-69bdcb057394';
+context.quoteId = 'q_3261de7f-81c4-4e88-baed-5eb661b93bd8';
+context.ownerQuotePath = '/pages/owner/quote/index?token=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdG9yZUlkIjoic19kYjRhNzI3NS01Yjc2LTQ4NjgtOTdmMS0xOTk0ZTQzMWFjZTAiLCJvcmRlcklkIjoib182ZmU5MDk4YS04ZTVkLTRlODEtYjMwZC02OWJkY2IwNTczOTQiLCJxdW90ZUlkIjoicV8zMjYxZGU3Zi04MWM0LTRlODgtYmFlZC01ZWI2NjFiOTNiZDgiLCJhdXRob3JpemF0aW9uSWQiOiIiLCJ0b2tlblR5cGUiOiJvd25lcl9vcmRlciIsInNjb3BlIjoicXVvdGUiLCJpYXQiOjE3OTcwNDc0ODksImV4cCI6MTc5NzY1MjI4OSwiYXVkIjoib3duZXItbGluayIsImlzcyI6InpoZWppYW4tb3duZXIifQ.Fo6SO3njRKxUCefKd85MkcQFNt62_GNNfjg3raQgrDM&quoteId=q_3261de7f-81c4-4e88-baed-5eb661b93bd8';
+fs.writeFileSync(file, JSON.stringify(context, null, 2));
+console.log('CONTEXT_SAVED', file);

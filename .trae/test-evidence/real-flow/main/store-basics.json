@@ -1,0 +1,164 @@
+{
+  "stage": "store-basics",
+  "checks": [
+    "关于辙见原生弹窗显示正确，桌面点击确定关闭",
+    "门店资料编辑、取消、保存",
+    "新增员工：测试技师"
+  ],
+  "issues": [],
+  "startedAt": "2026-12-12T02:40:11.123Z",
+  "technician": {
+    "id": "u_4f2d0508-acc6-447e-8c9b-b1751319f989",
+    "name": "测试技师",
+    "roles": [
+      "technician"
+    ],
+    "status": "active",
+    "wechatBound": false,
+    "wechatBoundAt": null,
+    "createdAt": 1797043235818,
+    "phone": "13800000001",
+    "roleText": [
+      "师傅"
+    ],
+    "statusText": "启用中",
+    "bindText": "未绑定微信"
+  },
+  "status": "failed",
+  "error": "Error: 绑定码弹窗超时；；状态={\"at\":\"2026-12-12T02:40:49.029Z\",\"route\":\"pages/employees/index\",\"query\":{},\"pageData\":{\"hasAccess\":true,\"loading\":false,\"employees\":[{\"id\":\"u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3\",\"name\":\"自动测试老板\",\"roles\":[\"owner\"],\"status\":\"active\",\"wechatBound\":true,\"wechatBoundAt\":1797042703409,\"createdAt\":1797042703410,\"phone\":\"13800000000\",\"roleText\":[\"老板\"],\"statusText\":\"启用中\",\"bindText\":\"微信已绑定\"},{\"id\":\"u_4f2d0508-acc6-447e-8c9b-b1751319f989\",\"name\":\"测试技师\",\"roles\":[\"technician\"],\"status\":\"active\",\"wechatBound\":false,\"wechatBoundAt\":null,\"createdAt\":1797043235818,\"phone\":\"13800000001\",\"roleText\":[\"师傅\"],\"statusText\":\"启用中\",\"bindText\":\"未绑定微信\"}],\"showEditor\":false,\"editingId\":\"\",\"form\":{\"name\":\"测试技师\",\"phone\":\"13800000001\"},\"roleOptions\":[{\"key\":\"owner\",\"label\":\"老板\",\"desc\":\"全部权限与员工管理\",\"selected\":false},{\"key\":\"advisor\",\"label\":\"服务顾问\",\"desc\":\"接车、报价、结算、交车与案例公开\",\"selected\":false},{\"key\":\"technician\",\"label\":\"师傅\",\"desc\":\"接车预检、施工、质检与交车\",\"selected\":true}],\"saving\":false,\"invite\":null,\"fieldErrors\":{},\"formErrors\":[],\"formErrorVisible\":false,\"formErrorTitle\":\"\",\"formErrorSummary\":\"\",\"formErrorFocus\":\"\",\"__webviewId__\":49,\"perm\":{\"orderRead\":true,\"orderCreate\":true,\"precheckWrite\":true,\"appointmentWrite\":true,\"quoteRead\":true,\"quoteWrite\":true,\"quoteConfirm\":true,\"diagnosticAuthorize\":true,\"assignmentWrite\":true,\"repairWrite\":true,\"qualityWrite\":true,\"settlementWrite\":true,\"handoverWrite\":true,\"caseRead\":true,\"casePublish\":true,\"employeeRead\":true,\"employeeManage\":true,\"roles\":[\"owner\"],\"roleLabel\":\"老板\",\"isOwner\":true,\"isAdvisor\":false,\"isTechnician\":false},\"currentRoles\":[\"owner\"],\"roleLabel\":\"老板\"},\"env\":\"staging\",\"authState\":\"bound\",\"user\":{\"id\":\"u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3\",\"name\":\"自动测试老板\",\"initial\":\"自\",\"role\":\"owner\",\"roles\":[\"owner\"],\"roleLabel\":\"老板\"},\"store\":{\"id\":\"s_db4a7275-5b76-4868-97f1-1994e431ace0\",\"name\":\"自动化测试专属店-2026-12-12\",\"address\":\"浙江省杭州市临平区自动化测试路 88 号\",\"phone\":\"13800000000\",\"contactName\":\"自动测试老板\",\"certificationStatus\":\"none\",\"creditCode\":\"\",\"licenseName\":\"\"},\"storeCount\":3,\"hasToken\":true,\"hasBindTicket\":false}\n    at RealFlow.waitFor (C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\driver.cjs:239:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at async C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\03-store-basics.cjs:114:5",
+  "failureState": {
+    "at": "2026-12-12T02:40:49.036Z",
+    "route": "pages/employees/index",
+    "query": {},
+    "pageData": {
+      "hasAccess": true,
+      "loading": false,
+      "employees": [
+        {
+          "id": "u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3",
+          "name": "自动测试老板",
+          "roles": [
+            "owner"
+          ],
+          "status": "active",
+          "wechatBound": true,
+          "wechatBoundAt": 1797042703409,
+          "createdAt": 1797042703410,
+          "phone": "13800000000",
+          "roleText": [
+            "老板"
+          ],
+          "statusText": "启用中",
+          "bindText": "微信已绑定"
+        },
+        {
+          "id": "u_4f2d0508-acc6-447e-8c9b-b1751319f989",
+          "name": "测试技师",
+          "roles": [
+            "technician"
+          ],
+          "status": "active",
+          "wechatBound": false,
+          "wechatBoundAt": null,
+          "createdAt": 1797043235818,
+          "phone": "13800000001",
+          "roleText": [
+            "师傅"
+          ],
+          "statusText": "启用中",
+          "bindText": "未绑定微信"
+        }
+      ],
+      "showEditor": false,
+      "editingId": "",
+      "form": {
+        "name": "测试技师",
+        "phone": "13800000001"
+      },
+      "roleOptions": [
+        {
+          "key": "owner",
+          "label": "老板",
+          "desc": "全部权限与员工管理",
+          "selected": false
+        },
+        {
+          "key": "advisor",
+          "label": "服务顾问",
+          "desc": "接车、报价、结算、交车与案例公开",
+          "selected": false
+        },
+        {
+          "key": "technician",
+          "label": "师傅",
+          "desc": "接车预检、施工、质检与交车",
+          "selected": true
+        }
+      ],
+      "saving": false,
+      "invite": null,
+      "fieldErrors": {},
+      "formErrors": [],
+      "formErrorVisible": false,
+      "formErrorTitle": "",
+      "formErrorSummary": "",
+      "formErrorFocus": "",
+      "__webviewId__": 49,
+      "perm": {
+        "orderRead": true,
+        "orderCreate": true,
+        "precheckWrite": true,
+        "appointmentWrite": true,
+        "quoteRead": true,
+        "quoteWrite": true,
+        "quoteConfirm": true,
+        "diagnosticAuthorize": true,
+        "assignmentWrite": true,
+        "repairWrite": true,
+        "qualityWrite": true,
+        "settlementWrite": true,
+        "handoverWrite": true,
+        "caseRead": true,
+        "casePublish": true,
+        "employeeRead": true,
+        "employeeManage": true,
+        "roles": [
+          "owner"
+        ],
+        "roleLabel": "老板",
+        "isOwner": true,
+        "isAdvisor": false,
+        "isTechnician": false
+      },
+      "currentRoles": [
+        "owner"
+      ],
+      "roleLabel": "老板"
+    },
+    "env": "staging",
+    "authState": "bound",
+    "user": {
+      "id": "u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3",
+      "name": "自动测试老板",
+      "initial": "自",
+      "role": "owner",
+      "roles": [
+        "owner"
+      ],
+      "roleLabel": "老板"
+    },
+    "store": {
+      "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+      "name": "自动化测试专属店-2026-12-12",
+      "address": "浙江省杭州市临平区自动化测试路 88 号",
+      "phone": "13800000000",
+      "contactName": "自动测试老板",
+      "certificationStatus": "none",
+      "creditCode": "",
+      "licenseName": ""
+    },
+    "storeCount": 3,
+    "hasToken": true,
+    "hasBindTicket": false
+  }
+}

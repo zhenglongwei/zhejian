@@ -70,6 +70,12 @@ test('assertPrecheckComplete: 必检项留空（未检查）时拒绝', () => {
   });
 });
 
+test('assertPrecheckComplete: 必检项确认未检（unchecked）时通过', () => {
+  const payload = basePayload();
+  payload.items.find((item) => item.checklistKey === 'light_fog').result = 'unchecked';
+  assertPrecheckComplete({}, payload);
+});
+
 test('assertPrecheckComplete: 完整模式必检项更多（备胎在完整模式必检）', () => {
   const quickOnly = requiredItems('full');
   assert.ok(quickOnly.find((item) => item.checklistKey === 'tire_spare'), '完整模式应包含备胎项');

@@ -36,11 +36,11 @@ test('requireMerchant 每次从数据库加载最新角色并拒绝停用员工'
     requireMerchant(req, {}, (error) => error ? reject(error) : resolve(req.auth));
   });
 
-  const techAuth = await run();
-  assert.deepEqual(techAuth.roles, ['technician']);
+  const staffAuth = await run();
+  assert.deepEqual(staffAuth.roles, ['staff']);
   await prisma.employee.update({ where: { id }, data: { roles: 'owner,advisor' } });
   const ownerAuth = await run();
-  assert.deepEqual(new Set(ownerAuth.roles), new Set(['owner', 'advisor']));
+  assert.deepEqual(new Set(ownerAuth.roles), new Set(['owner', 'staff']));
   await prisma.employee.update({
     where: { id },
     data: { wechatOpenId: null, authEpoch: { increment: 1 } }

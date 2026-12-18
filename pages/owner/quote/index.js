@@ -1,6 +1,7 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
 const { decorateReport } = require('../../../utils/precheck-report');
+const validation = require('../../../utils/form-validation');
 
 const DECISION_LABELS = { agree: '同意', defer: '暂缓', reject: '不做' };
 const SOURCE_LABELS = { store: '门店提供', customer: '车主自带', other: '其他来源' };
@@ -15,6 +16,7 @@ Page({
     precheckReport: null,
     reportExpanded: false,
     lines: [],
+    hasInspection: false,
     canDecide: false,
     submitting: false,
     agreedText: '¥0',
@@ -22,7 +24,13 @@ Page({
     confirmedText: '',
     rejectReason: '',
     reasonIndex: -1,
-    reasonDraft: ''
+    reasonDraft: '',
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onLoad(options = {}) {
@@ -50,6 +58,9 @@ Page({
       const lines = (quote.lines || []).map((line) => ({
         ...line,
         amountText: formatMoney(line.amount),
+        feeSplitText: line.feeSplit
+          ? `配件 ${formatMoney(line.feeSplit.partsFee)} · 工时 ${formatMoney(line.feeSplit.laborFee)} · 其他 ${formatMoney(line.feeSplit.otherFee)}`
+          : '打包价，未拆分配件与工时',
         decision: line.decision || (quote.status === 'confirmed' ? 'agree' : ''),
         decisionLabel: DECISION_LABELS[line.decision] || '',
         partSourceText: SOURCE_LABELS[line.partSource] || '',
@@ -59,6 +70,7 @@ Page({
         detail,
         precheckReport: decorateReport(detail.precheckReport),
         lines,
+        hasInspection: lines.some((line) => line.kind === 'inspection'),
         canDecide: !!detail.canDecide,
         totalText: formatMoney(quote.total || 0),
         confirmedText: quote.confirmedAt ? formatDate(new Date(quote.confirmedAt).getTime(), true) : ''
@@ -89,6 +101,14 @@ Page({
       [`lines[${index}].decision`]: decision,
       [`lines[${index}].decisionNote`]: decision === 'agree' ? '' : line.decisionNote || ''
     }, () => this.recalculate());
+    validation.clearFieldError(this, `line_${index}`);
+  },
+
+  closeFormErrors() { validation.closeErrors(this); },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   openReason(event) {
@@ -121,25 +141,39 @@ Page({
 
   submit() {
     if (!this.data.canDecide || this.data.submitting) return;
-    const missing = this.data.lines.find((line) => !line.decision && !line.preauthorized);
-    if (missing) {
-      wx.showToast({ title: '请逐项选择同意、暂缓或不做', icon: 'none' });
-      return;
+    const missing = this.data.lines.filter((line) => !line.decision && !line.preauthorized);
+    if (missing.length) {
+      const errors = missing.map((line) => {
+        const index = this.data.lines.indexOf(line);
+        return {
+          key: `line_${index}`,
+          label: line.name || `报价项目 ${index + 1}`,
+          message: '请选择同意、暂缓或不做',
+          target: `owner-quote-line-${index}`
+        };
+      });
+      return validation.showErrors(this, errors, { title: `还有 ${errors.length} 项未选择`, toast: false });
     }
     const inspection = this.data.lines.find((line) => line.kind === 'inspection');
+    const inspectionIndex = inspection ? this.data.lines.indexOf(inspection) : -1;
     const inspectionAccepted = inspection && (inspection.decision === 'agree' || inspection.preauthorized);
     const hasRepairAgree = this.data.lines.some((line) => line.kind !== 'inspection' && line.decision === 'agree');
     if (!hasRepairAgree && !inspectionAccepted) {
-      wx.showToast({ title: '维修项目都不做时，请选择不接受报价', icon: 'none' });
-      return;
+      return validation.showErrors(this, [{
+        key: 'repairDecision', label: '施工项目', message: '维修项目都不做时，请选择“不接受本次报价”', target: 'owner-quote-actions'
+      }], { title: '请确认本次报价意向', toast: false });
     }
     if (inspection && !inspectionAccepted) {
-      wx.showToast({ title: '如接受诊断/拆检费，请将该费用选为同意', icon: 'none', duration: 2400 });
-      return;
+      return validation.showErrors(this, [{
+        key: `line_${inspectionIndex}`,
+        label: inspection.name || '诊断/拆检费',
+        message: '这笔诊断/拆检费需要您明确同意；如不接受，请选择“不接受本次报价”或联系门店',
+        target: `owner-quote-line-${inspectionIndex}`
+      }], { title: '诊断/拆检费待确认', toast: false });
     }
     wx.showModal({
       title: '确认这份报价？',
-      content: `本次同意施工金额 ${this.data.agreedText}。确认后本版报价锁定，未同意项目不进入施工和结算。`,
+      content: `本次同意施工金额 ${this.data.agreedText}。确认后本版报价锁定，未同意项目不进入施工和结算。${this.data.hasInspection ? '诊断/拆检费按页面所列费用约定执行。' : ''}`,
       confirmText: '确认报价',
       success: (res) => {
         if (!res.confirm) return;

@@ -305,8 +305,8 @@ test('交车：applyDraftData 恢复表单、段落与照片，不重复追加�
   };
   // 重进：服务端已存一张同 url 照片
   page.data.reportSections = [
-    { key: 'completed', field: 'completedItems', value: '', confirmed: false, usedAi: false, draft: '', draftReason: '', draftIsLocal: false },
-    { key: 'warranty', field: 'warrantyNote', value: '', confirmed: false, usedAi: false, draft: '', draftReason: '', draftIsLocal: false }
+    { key: 'completed', field: 'completedItems', required: false, value: '', confirmed: false, usedAi: false, draft: '', draftReason: '', draftIsLocal: false },
+    { key: 'warranty', field: 'warrantyNote', required: true, value: '', confirmed: false, usedAi: false, draft: '', draftReason: '', draftIsLocal: false }
   ];
   page.data.photos = [{ clientId: 'srv', url: 'http://x/d.jpg', previewUrl: 'http://x/d.jpg', saved: true }];
   page.data.oldParts = 'take'; page.data.cleaned = false; page.data.warrantyNote = '';
@@ -319,6 +319,6 @@ test('交车：applyDraftData 恢复表单、段落与照片，不重复追加�
   assert.equal(page.data.warrantyNote, '三月质保');
   assert.equal(page.data.finalMileage, '12345');
   assert.equal(page.data.reportSections[0].value, '已完成保养');
-  assert.equal(page.data.reportConfirmedCount, 2, '恢复后应重算已确认段落数');
+  assert.equal(page.data.reportConfirmedCount, 1, '恢复后只统计强制质保段；可选完成段不计入');
   assert.equal(page.data.photos.length, 1, '相同 url 照片不重复追加');
 });

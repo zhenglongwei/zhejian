@@ -1,4 +1,5 @@
 const auth = require('../../services/auth');
+const validation = require('../../utils/form-validation');
 
 Page({
   data: {
@@ -10,7 +11,13 @@ Page({
     form: { name: '', address: '', ownerName: '', phone: '' },
     employeeId: '',
     bindCode: '',
-    requestId: ''
+    requestId: '',
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onLoad(options) {
@@ -32,19 +39,32 @@ Page({
 
   switchMode(event) {
     this.setData({ mode: event.currentTarget.dataset.mode, loginError: '' });
+    validation.closeErrors(this);
   },
 
   onInput(event) {
     const field = event.currentTarget.dataset.field;
     this.setData({ [`form.${field}`]: event.detail.value });
+    validation.clearOnInput(this, event);
   },
 
   onEmployeeInput(event) {
     this.setData({ employeeId: event.detail.value.trim() });
+    validation.clearFieldError(this, 'employeeId');
   },
 
   onBindCodeInput(event) {
     this.setData({ bindCode: event.detail.value.trim() });
+    validation.clearFieldError(this, 'bindCode');
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   async ensureBindTicket() {
@@ -57,9 +77,14 @@ Page({
   async submitRegister() {
     if (this.data.submitting) return;
     const form = this.data.form;
-    if (!form.name.trim() || !form.address.trim() || !form.ownerName.trim() || !form.phone.trim()) {
-      wx.showToast({ title: '请填写门店名称、地址、老板姓名和联系电话', icon: 'none' });
-      return;
+    const result = validation.collectErrors([
+      { key: 'name', label: '门店名称', target: 'onboarding-name' },
+      { key: 'address', label: '门店地址', target: 'onboarding-address' },
+      { key: 'ownerName', label: '老板姓名', target: 'onboarding-owner' },
+      { key: 'phone', label: '联系电话', target: 'onboarding-phone' }
+    ], form);
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '门店资料待完善' });
     }
     this.setData({ submitting: true, loginError: '' });
     try {
@@ -80,9 +105,12 @@ Page({
 
   async submitJoin() {
     if (this.data.submitting) return;
-    if (!this.data.employeeId || !this.data.bindCode) {
-      wx.showToast({ title: '请填写员工编号和一次性绑定码', icon: 'none' });
-      return;
+    const result = validation.collectErrors([
+      { key: 'employeeId', label: '员工编号', target: 'onboarding-employee' },
+      { key: 'bindCode', label: '一次性绑定码', target: 'onboarding-bind-code' }
+    ], this.data);
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '员工加入资料待完善' });
     }
     this.setData({ submitting: true, loginError: '' });
     try {

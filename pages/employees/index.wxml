@@ -9,7 +9,7 @@
     <view>
       <view class="employees-kicker">STAFF & ACCESS</view>
       <view class="employees-title">员工与微信绑定</view>
-      <view class="employees-sub">支持一人多角色；停用不会删除历史工单。</view>
+      <view class="employees-sub">停用不会删除历史工单。</view>
     </view>
     <view class="btn btn--sm employees-add" bindtap="openCreate">+ 新增</view>
   </view>
@@ -25,8 +25,7 @@
           <text class="employee-status {{item.status === 'active' ? 'is-active' : 'is-disabled'}}">{{item.statusText}}</text>
         </view>
         <view class="employee-roles">{{item.roleText}}</view>
-        <view class="employee-meta">{{item.id}} · {{item.bindText}}</view>
-        <view wx:if="{{item.phone}}" class="employee-meta">{{item.phone}}</view>
+        <view class="employee-meta">{{item.bindText}}<text wx:if="{{item.phone}}"> · {{item.phone}}</text></view>
       </view>
     </view>
     <view class="employee-actions">
@@ -37,25 +36,26 @@
     </view>
   </view>
 
-  <view wx:if="{{!loading && !employees.length}}" class="employees-empty">还没有员工，先新增一位师傅或顾问。</view>
+  <view wx:if="{{!loading && !employees.length}}" class="employees-empty">还没有员工，先新增一位员工。</view>
 </view>
 
 <view wx:if="{{showEditor}}" class="sheet-mask" bindtap="closePanels">
   <view class="employee-sheet" catchtap="noop">
     <view class="sheet-title">{{editingId ? '编辑员工' : '新增员工'}}</view>
-    <view class="sheet-sub">角色可多选，实际权限取并集。</view>
+    <view class="sheet-sub">角色二选一，员工可完成全部门店业务动作。</view>
 
-    <view class="sheet-field">
-      <text class="form-label">姓名 *</text>
-      <input class="input" value="{{form.name}}" data-field="name" bindinput="onFormInput" placeholder="员工姓名" maxlength="40" />
+    <view id="employee-name" class="sheet-field {{fieldErrors.name ? 'form-field--error' : ''}} {{formErrorFocus === 'employee-name' ? 'form-field--focus' : ''}}">
+      <text class="form-label">姓名<text class="form-required">必填</text></text>
+      <input class="input {{fieldErrors.name ? 'input--error' : ''}}" value="{{form.name}}" data-field="name" bindinput="onFormInput" placeholder="员工姓名" maxlength="40" />
+      <text wx:if="{{fieldErrors.name}}" class="field-error-text">{{fieldErrors.name}}</text>
     </view>
     <view class="sheet-field">
       <text class="form-label">手机号 <text class="form-label__optional">选填，仅老板可见</text></text>
       <input class="input" value="{{form.phone}}" data-field="phone" bindinput="onFormInput" placeholder="用于门店联系" maxlength="20" />
     </view>
 
-    <view class="sheet-field">
-      <text class="form-label">角色 *</text>
+    <view id="employee-roles" class="sheet-field">
+      <text class="form-label">角色</text>
       <view class="role-options">
         <view
           wx:for="{{roleOptions}}"
@@ -76,6 +76,15 @@
     </view>
   </view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>
 
 <view wx:if="{{invite}}" class="sheet-mask" bindtap="closeInvite">
   <view class="invite-dialog" catchtap="noop">

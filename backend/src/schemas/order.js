@@ -106,6 +106,11 @@ const quoteSchema = z.object({
     partModel: z.string().trim().max(120).optional().default(''),
     partSource: z.enum(['store', 'customer', 'other', '']).optional().default(''),
     warranty: z.string().trim().max(120).optional().default(''),
+    // 整个项目的费用组成；全部省略为未拆分。允许 0，便于明确“车主自带件，不收配件费”。
+    partsFee: z.number().int().min(0).max(100000000).nullable().optional(),
+    laborFee: z.number().int().min(0).max(100000000).nullable().optional(),
+    otherFee: z.number().int().min(0).max(100000000).nullable().optional(),
+    feeSplitNote: z.string().trim().max(120).optional().default(''),
     evidence: z.object({
       photoId: z.string().max(80).optional().default(''),
       note: z.string().trim().max(500).optional().default('')
@@ -116,6 +121,11 @@ const quoteSchema = z.object({
 const photoCaptionSchema = z.object({
   photoId: z.string().max(80).optional().default(''),
   url: z.string().max(2000).optional().default(''),
+  // 同一检查项的多张照片一起识别，输出综合意见。
+  photos: z.array(z.object({
+    photoId: z.string().max(80).optional().default(''),
+    url: z.string().max(2000).optional().default('')
+  })).max(12).optional().default([]),
   force: z.boolean().optional().default(false),
   context: z.object({
     itemName: z.string().trim().max(100).optional().default(''),
@@ -135,8 +145,12 @@ const evidencePhotoSchema = z.object({
 const workEvidenceSchema = z.object({
   quoteLineId: z.string().min(1).max(80),
   note: z.string().trim().max(1000).optional().default(''),
+  actionBasis: z.enum(['confirmed_fault', 'replaced_recovered', 'owner_request', 'other', '']).optional().default(''),
+  actionBasisNote: z.string().trim().max(300).optional().default(''),
   oldPartsStatus: z.enum(['take', 'keep', 'not_applicable', '']).optional().default(''),
   oldPartsNote: z.string().trim().max(300).optional().default(''),
+  // 省略该字段表示保留历史引用；传空数组才是取消全部引用。
+  oldPartPhotoIds: z.array(z.string().max(80)).max(20).optional(),
   complete: z.boolean().optional().default(false),
   photos: z.array(evidencePhotoSchema).max(100).optional().default([])
 });
@@ -158,7 +172,7 @@ const workAiSchema = z.object({
 
 const reportAiSchema = z.object({
   section: z.enum(['completed', 'quality', 'unprocessed', 'warranty', 'settlement']),
-  // 允许顾问把当前编辑内容作为整理材料；服务端仍以工单事实为边界。
+  // 允许门店员工把当前编辑内容作为整理材料；服务端仍以工单事实为边界。
   draft: z.string().trim().max(2000).optional().default('')
 });
 
@@ -187,7 +201,7 @@ const appointmentSchema = z.object({
 });
 
 const assignmentSchema = z.object({
-  assignedToId: z.string().min(1, '请选择施工师傅').max(80)
+  assignedToId: z.string().min(1, '请选择施工人员').max(80)
 });
 
 const qualityCheckSchema = z.object({
@@ -199,6 +213,11 @@ const qualitySchema = z.object({
   passed: z.boolean(),
   note: z.string().trim().max(500).optional().default(''),
   reason: z.string().trim().max(500).optional().default(''),
+  projectChecks: z.array(z.object({
+    quoteLineId: z.string().min(1).max(80),
+    result: z.enum(['passed', 'issue', 'not_checked', '']).optional().default(''),
+    note: z.string().trim().max(300).optional().default('')
+  })).optional(),
   checks: z.object({
     function: qualityCheckSchema.optional(),
     safety: qualityCheckSchema.optional(),
@@ -211,7 +230,8 @@ const completionSchema = z.object({
   checks: z.object({
     torque: z.boolean().optional().default(false),
     roadTest: z.boolean().optional().default(false),
-    cleaning: z.boolean().optional().default(false)
+    cleaning: z.boolean().optional().default(false),
+    projects: z.record(z.boolean()).optional().default({})
   }),
   roadTestDistanceKm: z.number().finite().min(0).max(1000),
   roadTestResult: z.string().trim().min(1, '请填写路试结论').max(300),

@@ -2,29 +2,188 @@ const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
 
+const REVIEW_LABELS = {
+  unreviewed: '待检测',
+  pending: '检测中',
+  running: '检测中',
+  stale: '待重新检测',
+  failed: '检测需处理',
+  risk: '发现风险',
+  review_incomplete: '检测未完成',
+  passed: '检测通过'
+};
+
+const STATUS_LABELS = {
+  draft: '草稿',
+  needs_review: '待检测',
+  reviewing: '检测中',
+  review_failed: '待处理',
+  ready: '可公开',
+  published: '已公开',
+  withdrawn: '已撤回'
+};
+
+const PUBLIC_SECTION_KEYS = ['intake', 'finding', 'quote', 'repair', 'delivery', 'faq'];
+
+function text(value) {
+  return value === undefined || value === null ? '' : String(value);
+}
+
+function asArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function unique(values) {
+  return [...new Set(values.filter(Boolean))];
+}
+
+function absoluteMediaUrl(url) {
+  const value = text(url);
+  if (!value || /^(?:https?:|wxfile:|cloud:|data:|blob:|storage:)/i.test(value)) return value;
+  try {
+    const app = getApp();
+    const apiBase = app && app.globalData && app.globalData.apiBase || '';
+    const origin = String(apiBase).match(/^https?:\/\/[^/]+/i);
+    if (!origin) return value;
+    if (value.startsWith('/')) return origin[0] + value;
+    if (/^api\/v1\//i.test(value)) return origin[0] + '/' + value;
+  } catch (error) {
+    return value;
+  }
+  return value;
+}
+
+// 新草稿默认选入代表图：检测依据、施工过程、验证结果各 1 张，不足 3 张按顺序补齐。
+function defaultSelection(candidates) {
+  const picked = [];
+  ['finding', 'repair', 'delivery'].forEach((sectionKey) => {
+    if (picked.length >= 3) return;
+    const image = candidates.find((entry) => entry.sectionKey === sectionKey && !picked.includes(entry));
+    if (image) picked.push(image);
+  });
+  candidates.forEach((entry) => {
+    if (picked.length >= 3 || picked.includes(entry)) return;
+    picked.push(entry);
+  });
+  return picked;
+}
+
+function itemOf(response) {
+  if (!response || typeof response !== 'object') return null;
+  return response.item || response.case || (response.data && (response.data.item || response.data.case)) || null;
+}
+
+function batchOf(response) {
+  if (!response || typeof response !== 'object') return null;
+  return response.batch || response.latestBatch || response.latestReview
+    || (response.review && (response.review.batch || response.review.latestBatch))
+    || (response.item && (response.item.latestBatch || response.item.reviewBatch))
+    || (response.status && (response.results || response.outcome || response.contentVersion) ? response : null)
+    || (response.id && response.status && response.results ? response : null);
+}
+
+function issuesOfBatch(batch) {
+  if (!batch) return [];
+  const results = batch.results || {};
+  const entries = asArray(results.items).length ? results.items
+    : asArray(results.issues).length ? results.issues
+      : asArray(batch.issues).length ? batch.issues
+        : asArray(results.blockingReasons).map((reason) => ({ reason }));
+  return entries.filter((issue) => {
+    if (!issue || typeof issue !== 'object') return true;
+    const status = text(issue.status || issue.result).toLowerCase();
+    return !['passed', 'pass', 'safe', 'ok'].includes(status);
+  });
+}
+
 Page({
   data: {
     id: '',
     item: null,
-    published: false,
+    form: { title: '', summary: '', questionSlug: '', questionTitle: '', serviceName: '', symptom: '', solution: '' },
+    questionOptions: [
+      { slug: '', title: '暂不归入问题指南' },
+      { slug: 'brake-noise', title: '刹车有异响，可能是什么原因？' },
+      { slug: 'brake-pad-replacement', title: '刹车片什么时候需要更换？' },
+      { slug: 'routine-oil-maintenance', title: '常规保养一定要换机油和机滤吗？' },
+      { slug: 'steering-pull', title: '开车方向跑偏，可能是什么原因？' },
+      { slug: 'headlight-dimness', title: '汽车大灯亮度不足，可能是什么原因？' },
+      { slug: 'air-conditioning-not-cooling', title: '汽车空调不制冷，通常要检查什么？' }
+    ],
+    questionIndex: 0,
+    imageSectionOptions: ['检测依据', '施工过程', '验证结果'],
+    formSections: [],
+    imageCandidates: [],
+    amountRows: [],
+    statusText: '草稿',
+    statusClass: 'pill--warning',
+    reviewText: '待检测',
+    nextStep: '',
+    privacyBlockReasons: [],
+    reviewIssues: [],
+    completenessTips: [],
+    actionErrors: [],
+    errorTitle: '',
+    loading: true,
+    loadError: '',
+    saving: false,
+    reviewing: false,
+    publishing: false,
+    withdrawing: false,
+    dirty: false,
+    imageDirty: false,
+    canEdit: false,
+    canReview: false,
+    canPreview: false,
+    canPublish: false,
+    reviewPassed: false,
+    previewConfirmed: false,
     certificationApproved: false,
-    submitting: false
+    submitting: false,
+    primaryText: '保存修改',
+    showEvidence: false,
+    previewVisible: false,
+    previewData: null,
+    previewVersion: 0,
+    previewLoading: false,
+    previewError: '',
+    previewCanPublish: false,
+    maskVisible: false,
+    maskSaving: false,
+    maskError: '',
+    maskImage: null,
+    maskRegions: [],
+    maskDraft: null,
+    maskRegionStyles: [],
+    maskDraftStyle: '',
+    maskPendingText: '',
+    perm: {}
+  },
+
+  onLoad(options) {
+    this._loadedOnce = false;
+    this._reviewTimer = null;
+    this._reviewAttempts = 0;
+    this.setData({ id: options.id || '' });
+    refreshPermissions(this);
+    this.loadCase();
+  },
+
+  onShow() {
+    const perm = refreshPermissions(this);
+    const status = getApp().globalData.store && getApp().globalData.store.certificationStatus;
+    const certificationApproved = status === 'approved';
+    this.setData({ certificationApproved });
+    if (this.data.item) this.refreshDerived({ perm, certificationApproved });
+    if (this._loadedOnce && !this._loading) this.loadCase({ preserveForm: true, silent: true });
+  },
+
+  onUnload() {
+    this.clearReviewTimer();
   },
 
   onBack() {
     wx.navigateBack();
-  },
-
-  onLoad(options) {
-    this.setData({ id: options.id });
-    refreshPermissions(this);
-    this.refresh();
-  },
-
-  onShow() {
-    refreshPermissions(this);
-    const status = getApp().globalData.store && getApp().globalData.store.certificationStatus;
-    this.setData({ certificationApproved: status === 'approved' });
   },
 
   goCertification() {
@@ -32,62 +191,1152 @@ Page({
     wx.navigateTo({ url: '/pages/certification/index' });
   },
 
+  clearReviewTimer() {
+    if (this._reviewTimer) clearTimeout(this._reviewTimer);
+    this._reviewTimer = null;
+  },
+
+  async loadCase(options) {
+    const settings = options || {};
+    if (!this.data.id) {
+      this.setData({ loading: false, loadError: '缺少案例 ID' });
+      return;
+    }
+    this._loading = true;
+    if (!settings.silent) this.setData({ loading: true, loadError: '' });
+    try {
+      const response = await api.getCase(this.data.id);
+      const raw = itemOf(response) || response;
+      const review = await this.fetchLatestReview(raw).catch(() => null);
+      this.applyItem(raw, { preserveForm: settings.preserveForm, review });
+      this._loadedOnce = true;
+    } catch (error) {
+      const errors = this.errorMessages(error);
+      this.setData({ loadError: errors.join('；') || '案例读取失败', actionErrors: errors });
+    } finally {
+      this._loading = false;
+      if (!settings.silent) this.setData({ loading: false });
+    }
+  },
+
   refresh() {
-    refreshPermissions(this);
-    api.getCase(this.data.id).then((item) => {
-      this.setData({
-        item: Object.assign({}, item, {
-          priceText: formatMoney(item.price),
-          publishedText: item.publishedAt ? formatDate(item.publishedAt) : '未公开',
-          scoreText: item.qualityScore + ' 分'
-        }),
-        published: item.status === 'published'
+    return this.loadCase({ preserveForm: true, silent: true });
+  },
+
+  async fetchLatestReview(raw) {
+    if (!raw || !raw.latestReviewBatchId) return null;
+    const response = await api.getLatestCaseReview(this.data.id);
+    return batchOf(response) || response;
+  },
+
+  applyItem(raw, options) {
+    raw = itemOf(raw) || raw;
+    if (!raw) return;
+    const settings = options || {};
+    const hasPendingForm = !!(settings.preserveForm && this.data.item
+      && this.formSignature(this.data.form, this.data.formSections) !== this.data.savedForm);
+    const hasPendingImageSelection = !!(settings.preserveForm && this.data.imageDirty);
+    const previousForm = hasPendingForm ? this.data.form : null;
+    const previousSections = hasPendingForm ? this.data.formSections : null;
+    const form = previousForm || {
+      title: text(raw.title),
+      summary: text(raw.summary),
+      questionSlug: text(raw.questionSlug),
+      questionTitle: text(raw.questionTitle),
+      serviceName: text(raw.serviceName),
+      symptom: text(raw.symptom),
+      solution: text(raw.solution)
+    };
+    const questionIndex = Math.max(0, this.data.questionOptions.findIndex((item) => item.slug === form.questionSlug));
+    const formSections = previousSections || asArray(raw.sections)
+      .slice().sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      .map((section) => ({
+        key: section.key || section.sectionKey,
+        title: section.title || '',
+        body: text(section.body)
+      }));
+    const evidencePhotos = {};
+    asArray(raw.evidenceGroups).forEach((group) => {
+      asArray(group.photos).forEach((photo) => {
+        evidencePhotos[photo.id] = photo;
       });
-    }).catch(() => {
-      wx.showToast({ title: '案例不存在', icon: 'none' });
     });
+    const candidates = asArray(raw.images).map((image, index) => {
+      const sourcePhotoId = image.sourcePhotoId || '';
+      const evidence = evidencePhotos[sourcePhotoId] || {};
+      const excluded = image.excluded !== false;
+      const hasPublicCopy = image.hasPublicCopy === true || !!image.publicPreviewUrl || !!image.publicUrl;
+      const reviewStatus = image.reviewStatus || 'unreviewed';
+      return Object.assign({}, image, {
+        id: image.id || image.imageId || '',
+        sourcePhotoId,
+        excluded,
+        hasPublicCopy,
+        sortOrder: image.sortOrder || index,
+        caption: image.caption || evidence.caption || '',
+        sectionKey: image.sectionKey || (evidence.stage === 'inspect' ? 'finding' : evidence.stage === 'quality' ? 'delivery' : 'repair'),
+        originalPreviewUrl: absoluteMediaUrl(evidence.previewUrl || evidence.url || ''),
+        publicPreviewUrl: absoluteMediaUrl(image.publicPreviewUrl || image.publicUrl || ''),
+        displayUrl: hasPublicCopy
+          ? absoluteMediaUrl(image.publicPreviewUrl || image.publicUrl)
+          : absoluteMediaUrl(evidence.previewUrl || evidence.url || ''),
+        selected: !excluded,
+        selectionText: excluded ? '已排除，不公开' : hasPublicCopy ? '已选 · 可公开副本' : '已选 · 待处理',
+        reviewText: REVIEW_LABELS[reviewStatus] || '待检测',
+        maskButtonText: hasPublicCopy ? '查看 / 重新遮挡' : (image.id ? '生成公开副本' : '选择并处理'),
+        toggleText: excluded ? '重新选入' : '不公开这张',
+        imageStepText: excluded ? '已从本版公开稿排除' : hasPublicCopy ? '公开副本已生成，可预览或重新遮挡' : '需生成安全副本；无敏感信息也可直接确认',
+        canMask: true
+      });
+    });
+    const existingSources = new Set(candidates.map((image) => image.sourcePhotoId));
+    asArray(raw.evidenceGroups).forEach((group) => {
+      if (!['finding', 'repair', 'quality'].includes(group.key)) return;
+      asArray(group.photos).forEach((photo) => {
+        if (!photo.id || existingSources.has(photo.id)) return;
+        existingSources.add(photo.id);
+        candidates.push({
+          id: '',
+          sourcePhotoId: photo.id,
+          excluded: true,
+          selected: false,
+          touched: false,
+          hasPublicCopy: false,
+          sortOrder: 1000 + candidates.length,
+          caption: photo.caption || '',
+          sectionKey: photo.stage === 'inspect' || group.key === 'finding' ? 'finding' : group.key === 'quality' ? 'delivery' : 'repair',
+          maskRegions: [],
+          originalPreviewUrl: absoluteMediaUrl(photo.previewUrl || photo.url || ''),
+          displayUrl: absoluteMediaUrl(photo.previewUrl || photo.url || ''),
+          selectionText: '未选入公开稿',
+          reviewText: '待检测',
+          maskButtonText: '选入并生成',
+          toggleText: '选入公开稿',
+          imageStepText: '默认不公开；需要展示时再选入并生成安全副本',
+          canMask: true
+        });
+      });
+    });
+    const amounts = raw.amounts || {};
+    const mainQuoteCents = amounts.mainQuoteCents != null ? amounts.mainQuoteCents : raw.mainQuoteCents;
+    const supplementCents = amounts.supplementCents != null ? amounts.supplementCents : raw.supplementCents;
+    const totalCents = amounts.totalCents != null ? amounts.totalCents
+      : (raw.price != null ? raw.price : raw.priceCents);
+    const amountRows = [
+      { key: 'main', label: '已确认主报价', value: formatMoney(mainQuoteCents) },
+      { key: 'supplement', label: '已确认增项', value: formatMoney(supplementCents) },
+      { key: 'total', label: '案例费用口径', value: formatMoney(totalCents), strong: true }
+    ];
+    const perm = refreshPermissions(this);
+    const review = settings.review !== undefined ? settings.review : this.data.reviewBatch;
+    const previousCandidates = {};
+    asArray(this.data.imageCandidates).forEach((image) => {
+      previousCandidates[image.sourcePhotoId] = image;
+    });
+    if (hasPendingImageSelection) {
+      candidates.forEach((image) => {
+        const local = previousCandidates[image.sourcePhotoId];
+        if (local && local.excluded !== undefined) {
+          image.excluded = local.excluded;
+          image.selected = !local.excluded;
+          image.touched = local.touched;
+          image.selectionText = local.excluded
+            ? '已排除，不公开' : image.hasPublicCopy ? '已选 · 可公开副本' : '已选 · 待处理';
+          image.imageStepText = local.excluded
+            ? '已从本版公开稿排除'
+            : image.hasPublicCopy ? '公开副本已生成，可预览或重新遮挡' : '需生成安全副本；无敏感信息也可直接确认';
+        }
+      });
+    }
+    const savedForm = hasPendingForm && this.data.savedForm
+      ? this.data.savedForm : this.snapshotForm(form, formSections);
+    const serverSelection = this.selectionSnapshot(candidates);
+    // 全新草稿（从未保存过图片选择）默认选入代表图；默认选择需保存后才生效，页面因此保持「有未保存修改」。
+    if (!hasPendingImageSelection && perm.casePublish && raw.editable !== false && raw.status !== 'published'
+      && candidates.length && !candidates.some((image) => image.id)) {
+      defaultSelection(candidates).forEach((image) => {
+        image.excluded = false;
+        image.selected = true;
+        image.selectionText = '已选 · 待处理';
+        image.imageStepText = '需生成安全副本；无敏感信息也可直接确认';
+        image.maskButtonText = '生成公开副本';
+        image.toggleText = '不公开这张';
+      });
+    }
+    const savedSelection = hasPendingImageSelection && this.data.savedSelection
+      ? this.data.savedSelection : serverSelection;
+    const derived = this.deriveState(raw, {
+      form,
+      formSections,
+      candidates,
+      review,
+      perm,
+      savedForm,
+      savedSelection
+    });
+    this.setData(Object.assign({
+      item: raw,
+      form,
+      questionIndex,
+      formSections,
+      imageCandidates: candidates,
+      amountRows,
+      publishSteps: [],
+      reviewBatch: review,
+      reviewIssues: this.reviewIssueViews(review, raw, candidates),
+      privacyBlockReasons: asArray(raw.privacyBlockReasons).map(text).filter(Boolean),
+      completenessTips: asArray(raw.completenessTips).map(text).filter(Boolean),
+      savedForm,
+      savedSelection,
+      publishedAtText: raw.publishedAt ? formatDate(raw.publishedAt, true) : '',
+      withdrawnAtText: raw.withdrawnAt ? formatDate(raw.withdrawnAt, true) : '',
+      reviewedAtText: raw.reviewedAt ? formatDate(raw.reviewedAt, true) : ''
+    }, derived));
+    this.refreshDirty();
+    this.syncPreviewGate();
+  },
+
+  deriveState(raw, extra) {
+    const source = extra || {};
+    const perm = source.perm || this.data.perm || {};
+    const form = source.form || this.data.form;
+    const formSections = source.formSections || this.data.formSections;
+    const candidates = source.candidates || this.data.imageCandidates;
+    const review = source.review === undefined ? this.data.reviewBatch : source.review;
+    const version = Number(raw.contentVersion || 1);
+    const published = raw.status === 'published';
+    const canEdit = !!perm.casePublish && raw.editable !== false && !published;
+    const summarySaveRequired = raw.summarySaveRequired === true;
+    const qualityPassed = raw.qualityPassed !== false && (raw.qualityScore || 0) >= (raw.qualityThreshold || 70);
+    const currentReview = review && Number(review.contentVersion || 0) === version ? review : null;
+    const selected = candidates.filter((image) => !image.excluded);
+    const results = currentReview && currentReview.results || {};
+    const textResult = results.text;
+    const imageResults = asArray(results.images);
+    const textPassed = !!textResult && textResult.passed === true && textResult.complete === true
+      && textResult.status === 'passed'
+      && (!textResult.semanticStatus || textResult.semanticStatus === 'passed');
+    const imagesPassed = imageResults.length === selected.length && selected.every((image) => {
+      const result = imageResults.find((entry) => String(entry.imageId || '') === String(image.id)
+        || (image.sourcePhotoId && entry.sourcePhotoId === image.sourcePhotoId));
+      return !!result && result.passed === true && result.complete === true && result.status === 'passed';
+    });
+    const batchPassed = !!currentReview && currentReview.status === 'passed'
+      && !!currentReview.completedAt && issuesOfBatch(currentReview).length === 0
+      && (!currentReview.scope || currentReview.scope === 'all')
+      && (!raw.latestReviewBatchId || !currentReview.id
+        || currentReview.id === raw.latestReviewBatchId)
+      && textPassed && imagesPassed
+      // 图片版本只在图片本身或选区变化时递增；文字编辑会推进案例版本，
+      // 不能要求未变化的图片版本等于最新文字版本。发布闸门也只拒绝更新于当前版本的图片。
+      && selected.every((image) => image.contentVersion == null
+        || Number(image.contentVersion) <= version);
+    // 只有已读取且版本匹配的完整批次才能点亮发布；旧状态或读取失败均不能放行。
+    const reviewPassed = !!currentReview && batchPassed;
+    const missingCopy = selected.filter((image) => !image.hasPublicCopy);
+    const certApproved = this.data.certificationApproved
+      || (getApp().globalData.store && getApp().globalData.store.certificationStatus) === 'approved';
+    const publishConfirmed = raw.publishConfirmed === true
+      && Number(raw.confirmedContentVersion || 0) === version;
+    const savedForm = source.savedForm !== undefined ? source.savedForm : this.data.savedForm;
+    const savedSelection = source.savedSelection !== undefined
+      ? source.savedSelection : this.data.savedSelection;
+    const dirty = this.formSignature(form, formSections) !== savedForm
+      || this.selectionSignature(candidates) !== savedSelection;
+    const busy = this.data.saving || this.data.reviewing || this.data.publishing || this.data.withdrawing;
+    let nextStep = '';
+    if (!perm.casePublish) {
+      nextStep = published ? '案例已公开，当前为只读查看。' : '当前角色仅可查看案例内部内容。';
+    } else if (published) {
+      nextStep = '当前为公开只读稿；如需修改，请先撤回。';
+    } else if (summarySaveRequired) {
+      nextStep = '旧草稿需先保存一次，更新全部项目、异常和费用汇总。';
+    } else if (dirty) {
+      nextStep = '有尚未保存的修改，请先保存，再重新检测。';
+    } else if (!certApproved) {
+      nextStep = '门店资质认证通过后才能公开；内部编辑和图片处理可继续。';
+    } else if (missingCopy.length) {
+      nextStep = `还有 ${missingCopy.length} 张入选图片未生成公开副本，请框选处理或排除。`;
+    } else if (raw.reviewStatus === 'pending' || raw.reviewStatus === 'running') {
+      nextStep = '图文检测进行中，请稍候刷新；未完成前不能公开。';
+    } else if (!reviewPassed) {
+      nextStep = '请检测当前版本的全部文字和入选图片；失败或不确定均不能公开。';
+    } else if (!qualityPassed) {
+      nextStep = `质量分需达到 ${raw.qualityThreshold || 70} 分，请补充真实施工信息。`;
+    } else if (!publishConfirmed) {
+      nextStep = '检测已通过。请打开当前版本公开预览，核对后确认公开。';
+    } else {
+      nextStep = '当前版本已确认，可以公开。';
+    }
+    const canWithdraw = published && !!perm.casePublish;
+    let primaryText = '保存修改';
+    let primaryAction = 'save';
+    if (canWithdraw) {
+      primaryText = '撤回公开';
+      primaryAction = 'withdraw';
+    } else if (!canEdit) {
+      primaryText = '';
+      primaryAction = '';
+    } else if (summarySaveRequired) {
+      primaryText = '保存并更新汇总';
+    } else if (dirty) {
+      primaryText = '保存修改';
+    } else if (!reviewPassed) {
+      primaryText = '检测文字与图片';
+      primaryAction = 'review';
+    } else {
+      primaryText = publishConfirmed ? '核对预览并公开' : '预览并公开';
+      primaryAction = 'preview';
+    }
+    const displayStatus = raw.displayStatus || raw.status;
+    const effectiveReviewStatus = currentReview && currentReview.status || raw.reviewStatus;
+    return {
+      canEdit,
+      canReview: canEdit && !summarySaveRequired && !busy,
+      canPreview: !!perm.caseRead && !busy,
+      canPublish: canEdit,
+      summarySaveRequired,
+      reviewPassed,
+      qualityPassed,
+      certificationApproved: certApproved,
+      missingCopyCount: missingCopy.length,
+      selectedImageCount: selected.length,
+      publishConfirmed,
+      previewConfirmed: publishConfirmed,
+      nextStep,
+      primaryText,
+      primaryAction,
+      busy,
+      dirty,
+      statusText: STATUS_LABELS[displayStatus] || (published ? '已公开' : '草稿'),
+      statusClass: published || displayStatus === 'ready' ? 'pill--success'
+        : displayStatus === 'review_failed' ? 'pill--danger'
+          : displayStatus === 'reviewing' ? 'pill--primary' : 'pill--warning',
+      reviewText: REVIEW_LABELS[effectiveReviewStatus] || raw.reviewStatusText || '待检测',
+      qualityText: `${raw.qualityScore || 0}/${raw.qualityThreshold || 70}`,
+      versionText: `v${version}`,
+      publishSteps: this.publishSteps({
+        dirty, summarySaveRequired, missingCopyCount: missingCopy.length,
+        reviewPassed, publishConfirmed
+      }, published)
+    };
+  },
+
+  refreshDerived(patch) {
+    if (!this.data.item) return;
+    const derived = this.deriveState(this.data.item, {
+      perm: patch && patch.perm,
+      certificationApproved: patch && patch.certificationApproved
+    });
+    this.setData(derived);
+    this.syncPreviewGate();
+  },
+
+  syncPreviewGate() {
+    if (!this.data.previewVisible || !this.data.previewData || !this.data.item) return;
+    const version = Number(this.data.item.contentVersion || 1);
+    const sameVersion = Number(this.data.previewData.contentVersion || 0) === version
+      && Number(this.data.previewVersion || 0) === version;
+    const canPublish = sameVersion && this.data.canEdit && this.data.reviewPassed
+      && this.data.qualityPassed && this.data.missingCopyCount === 0
+      && this.data.certificationApproved && !this.data.dirty;
+    const patch = { previewCanPublish: canPublish };
+    if (!sameVersion) patch.previewError = '案例内容已更新，旧预览不能发布；请关闭后重新预览当前版本。';
+    else if (!canPublish) patch.previewError = '当前版本尚未完成保存、全部检测或图片处理，不能确认公开。';
+    this.setData(patch);
+  },
+
+  snapshotForm(form, sections) {
+    return JSON.stringify({
+      title: form.title,
+      summary: form.summary,
+      questionSlug: form.questionSlug,
+      questionTitle: form.questionTitle,
+      serviceName: form.serviceName,
+      symptom: form.symptom,
+      solution: form.solution,
+      sections: (sections || []).map((section) => [section.key, section.title, section.body])
+    });
+  },
+
+  formSignature(form, sections) {
+    return this.snapshotForm(form, sections);
+  },
+
+  selectionSnapshot(candidates) {
+    return JSON.stringify((candidates || []).map((image) => [
+      image.sourcePhotoId, image.excluded, image.caption || '', image.sectionKey || 'repair'
+    ]));
+  },
+
+  selectionSignature(candidates) {
+    return this.selectionSnapshot(candidates);
+  },
+
+  refreshDirty() {
+    if (!this.data.item) return;
+    const dirty = this.formSignature(this.data.form, this.data.formSections) !== this.data.savedForm
+      || this.selectionSignature(this.data.imageCandidates) !== this.data.savedSelection;
+    this.setData({ dirty, imageDirty: this.selectionSignature(this.data.imageCandidates) !== this.data.savedSelection });
+  },
+
+  onFieldInput(event) {
+    if (!this.data.canEdit) return;
+    const field = event.currentTarget.dataset.field;
+    if (!['title', 'summary', 'questionTitle', 'serviceName', 'symptom', 'solution'].includes(field)) return;
+    this.setData({ [`form.${field}`]: event.detail.value, actionErrors: [] });
+    this.refreshDirty();
+    this.refreshDerived();
+  },
+
+  onQuestionChange(event) {
+    if (!this.data.canEdit) return;
+    const index = Number(event.detail.value);
+    const option = this.data.questionOptions[index];
+    if (!option) return;
+    this.setData({
+      questionIndex: index,
+      'form.questionSlug': option.slug,
+      'form.questionTitle': option.slug ? option.title : '',
+      actionErrors: []
+    });
+    this.refreshDirty();
+    this.refreshDerived();
+  },
+
+  onImageCaptionInput(event) {
+    if (!this.data.canEdit) return;
+    const index = Number(event.currentTarget.dataset.index);
+    if (!Number.isInteger(index) || !this.data.imageCandidates[index]) return;
+    this.setData({ [`imageCandidates[${index}].caption`]: event.detail.value, actionErrors: [] });
+    this.refreshDirty();
+    this.refreshDerived();
+  },
+
+  onImageSectionChange(event) {
+    if (!this.data.canEdit) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const keys = ['finding', 'repair', 'delivery'];
+    const sectionKey = keys[Number(event.detail.value)];
+    if (!Number.isInteger(index) || !this.data.imageCandidates[index] || !sectionKey) return;
+    this.setData({ [`imageCandidates[${index}].sectionKey`]: sectionKey, actionErrors: [] });
+    this.refreshDirty();
+    this.refreshDerived();
+  },
+
+  onSectionInput(event) {
+    if (!this.data.canEdit) return;
+    const index = Number(event.currentTarget.dataset.index);
+    if (!Number.isInteger(index) || !this.data.formSections[index]) return;
+    this.setData({ [`formSections[${index}].body`]: event.detail.value, actionErrors: [] });
+    this.refreshDirty();
+    this.refreshDerived();
+  },
+
+  buildUpdatePayload() {
+    return {
+      expectedVersion: Number(this.data.item.contentVersion || 1),
+      title: this.data.form.title,
+      summary: this.data.form.summary,
+      questionSlug: this.data.form.questionSlug,
+      questionTitle: this.data.form.questionTitle,
+      serviceName: this.data.form.serviceName,
+      symptom: this.data.form.symptom,
+      solution: this.data.form.solution,
+      sections: this.data.formSections.map((section) => ({
+        key: section.key,
+        title: section.title,
+        body: section.body
+      })),
+      images: this.data.imageCandidates
+        .filter((image) => image.sourcePhotoId && (image.id || image.selected || image.touched))
+        .map((image, index) => ({
+          sourcePhotoId: image.sourcePhotoId,
+          excluded: image.excluded,
+          caption: image.caption || '',
+          sectionKey: image.sectionKey || 'repair',
+          sortOrder: image.id ? Math.min(999, Number(image.sortOrder) || 0) : index
+        }))
+    };
+  },
+
+  async saveCase(options) {
+    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return null;
+    if (!this.data.canEdit && !(options && options.force)) return null;
+    if (this.data.saving) return null;
+    const payload = this.buildUpdatePayload();
+    this.setData({ saving: true, actionErrors: [], errorTitle: '' });
+    try {
+      const response = await api.updateCase(this.data.id, payload);
+      const raw = response && response.item ? response.item : response;
+      this.applyItem(raw, { review: null });
+      wx.showToast({ title: '已保存，需重新检测', icon: 'none' });
+      return raw;
+    } catch (error) {
+      if (error.statusCode === 409 && error.code === 'CASE_VERSION_CONFLICT') {
+        await this.loadCase({ preserveForm: true, silent: true }).catch(() => null);
+      }
+      this.showActionError(error, '保存未完成，输入已保留');
+      return null;
+    } finally {
+      this.setData({ saving: false });
+    }
+  },
+
+  async save() {
+    return this.saveCase();
+  },
+
+  async onPrimaryAction() {
+    const action = this.data.primaryAction;
+    if (action === 'save') {
+      const saved = await this.saveCase();
+      if (saved) this.refreshDerived();
+      return;
+    }
+    if (action === 'review') return this.startReview();
+    if (action === 'preview') return this.openPreview({ forPublish: true });
+    if (action === 'withdraw') return this.withdraw();
+    return null;
+  },
+
+  imageTargetLabels(candidates) {
+    const labels = {};
+    asArray(candidates || this.data.imageCandidates).forEach((image, index) => {
+      const label = `图片 ${index + 1}`;
+      if (image.id) labels[image.id] = label;
+      if (image.sourcePhotoId) labels[image.sourcePhotoId] = label;
+    });
+    return labels;
+  },
+
+  issueTarget(issue, imageLabels) {
+    const imageRef = issue.imageId || issue.sourcePhotoId;
+    if (issue.type === 'image' || imageRef) {
+      return imageLabels[issue.imageId] || imageLabels[issue.sourcePhotoId] || '公开图片';
+    }
+    return issue.field || issue.fieldKey || '';
+  },
+
+  errorMessages(error) {
+    const data = error && error.data && typeof error.data === 'object' ? error.data : {};
+    const batch = data.batch || data.latestBatch || (data.review && data.review.batch) || batchOf(data);
+    const entries = asArray(data.items).length ? data.items
+      : asArray(data.issues).length ? data.issues
+        : asArray(data.reviewItems).length ? data.reviewItems
+          : issuesOfBatch(batch);
+    const imageLabels = this.imageTargetLabels();
+    const messages = entries.map((entry) => {
+      if (!entry) return '';
+      if (typeof entry === 'string') return entry;
+      const target = this.issueTarget(entry, imageLabels);
+      const reason = entry.reason || entry.message || entry.suggestion || entry.errorMessage || '';
+      if (!reason) return '';
+      return target && !String(reason).includes(String(target)) ? `${target}：${reason}` : text(reason);
+    });
+    asArray(data.reasons).forEach((reason) => {
+      if (typeof reason === 'string') messages.push(reason);
+      else if (reason && typeof reason === 'object') {
+        messages.push(reason.reason || reason.message || reason.reasonText || '');
+      }
+    });
+    if (data.summarySaveRequired) messages.push('请先保存案例汇总，再继续操作');
+    if (!messages.length && error && error.message) messages.push(error.message);
+    return unique(messages.map(text).filter(Boolean)).slice(0, 30);
+  },
+
+  showActionError(error, title) {
+    const actionErrors = this.errorMessages(error);
+    this.setData({ actionErrors, errorTitle: title || '操作未完成' });
+    if (wx.pageScrollTo) {
+      wx.pageScrollTo({ selector: '#case-action-errors', duration: 180, fail: () => {} });
+    }
+  },
+
+  reviewIssueViews(review, raw, candidates) {
+    const imageLabels = this.imageTargetLabels(candidates || this.data.imageCandidates);
+    const issues = issuesOfBatch(review).map((issue) => {
+      if (typeof issue === 'string') return { target: '', reason: issue, suggestion: '' };
+      const imageRef = issue.imageId || issue.sourcePhotoId;
+      const target = issue.type === 'image' || imageRef
+        ? this.issueTarget(issue, imageLabels)
+        : issue.field || issue.fieldKey || '公开内容';
+      return {
+        target: text(target),
+        reason: text(issue.reason || issue.message || issue.errorMessage || '检测未完成'),
+        suggestion: text(issue.suggestion || '')
+      };
+    });
+    if (!issues.length && raw && raw.reviewStatus === 'failed') {
+      asArray(raw.privacyBlockReasons).forEach((reason) => {
+        issues.push({ target: '', reason: text(reason), suggestion: '' });
+      });
+    }
+    return issues;
+  },
+
+  async startReview() {
+    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
+    if (this.data.dirty || this.data.item.summarySaveRequired) {
+      const saved = await this.saveCase();
+      if (!saved) return;
+    }
+    if (this.data.reviewing) return;
+    const version = Number(this.data.item.contentVersion || 1);
+    this.setData({ reviewing: true, actionErrors: [], errorTitle: '', reviewIssues: [] });
+    this.refreshDerived();
+    try {
+      const response = await api.reviewCase(this.data.id, version);
+      const raw = itemOf(response);
+      if (raw) this.applyItem(raw, { preserveForm: true });
+      const batch = batchOf(response);
+      const status = (batch && batch.status) || response.outcome || response.status
+        || (raw && raw.reviewStatus) || '';
+      if (['pending', 'running', 'queued', 'processing', 'accepted', 'started'].includes(status)) {
+        this._reviewAttempts = 0;
+        this.scheduleReviewPoll(1200);
+        wx.showToast({ title: '检测已开始，请稍候', icon: 'none' });
+      } else {
+        await this.refresh();
+        if (batch) {
+          this.setData({
+            reviewBatch: batch,
+            reviewIssues: this.reviewIssueViews(batch, this.data.item, this.data.imageCandidates)
+          });
+          this.refreshDerived();
+        }
+        if (batch && batch.status !== 'passed') {
+          this.setData({
+            actionErrors: this.errorMessages({ data: batch }),
+            errorTitle: '检测尚未通过'
+          });
+        }
+      }
+    } catch (error) {
+      this.showActionError(error, '检测未完成，输入与图片选择已保留');
+    } finally {
+      this.setData({ reviewing: false });
+      this.refreshDerived();
+    }
+  },
+
+  scheduleReviewPoll(delay) {
+    this.clearReviewTimer();
+    this._reviewTimer = setTimeout(() => this.pollReview(), delay || 1500);
+  },
+
+  async pollReview() {
+    this.clearReviewTimer();
+    this._reviewAttempts += 1;
+    try {
+      const response = await api.getLatestCaseReview(this.data.id);
+      const batch = batchOf(response) || response;
+      const status = batch && batch.status;
+      if (['pending', 'running', 'queued', 'processing', 'accepted', 'started'].includes(status)) {
+        if (this._reviewAttempts < 40) {
+          this.scheduleReviewPoll(1500);
+          return;
+        }
+        this.setData({
+          actionErrors: ['检测仍在进行，请稍后点击刷新；未通过前不能公开'],
+          errorTitle: '请稍候'
+        });
+      } else {
+        await this.refresh();
+        if (batch) {
+          this.setData({
+            reviewBatch: batch,
+            reviewIssues: this.reviewIssueViews(batch, this.data.item, this.data.imageCandidates)
+          });
+          this.refreshDerived();
+        }
+      }
+    } catch (error) {
+      this.showActionError(error, '检测状态读取失败，请稍后刷新');
+    }
+  },
+
+  async refreshReview() {
+    if (!this.data.item) return;
+    try {
+      const review = await this.fetchLatestReview(this.data.item);
+      this.setData({
+        reviewBatch: review,
+        reviewIssues: this.reviewIssueViews(review, this.data.item, this.data.imageCandidates)
+      });
+      this.refreshDerived();
+      wx.showToast({ title: '已刷新检测结果', icon: 'none' });
+    } catch (error) {
+      this.showActionError(error, '检测结果读取失败');
+    }
+  },
+
+  toggleEvidence() {
+    this.setData({ showEvidence: !this.data.showEvidence });
   },
 
   previewEvidence(event) {
     const url = event.currentTarget.dataset.url;
     const groups = this.data.item && this.data.item.evidenceGroups || [];
-    const urls = groups.reduce((result, group) => result.concat(group.photos.map((photo) => photo.previewUrl || photo.url)), []);
+    const urls = groups.reduce((result, group) => result.concat(asArray(group.photos).map((photo) => photo.previewUrl || photo.url)), []);
     if (url && urls.length) wx.previewImage({ current: url, urls });
   },
 
-  publish() {
+  previewCandidateImage(event) {
+    const source = event.currentTarget.dataset.source;
+    const id = event.currentTarget.dataset.id;
+    const image = this.data.imageCandidates.find((entry) => entry.sourcePhotoId === source || entry.id === id);
+    if (image && image.hasPublicCopy && !image.excluded) {
+      return this.previewPublicImage({ currentTarget: { dataset: { id: image.id } } });
+    }
+    return this.previewOriginal(event);
+  },
+
+  previewOriginal(event) {
+    const source = event.currentTarget.dataset.source;
+    const image = this.data.imageCandidates.find((entry) => entry.sourcePhotoId === source || entry.id === source);
+    const url = image && (image.originalPreviewUrl || image.url);
+    if (!url) {
+      wx.showToast({ title: '原图地址暂不可用', icon: 'none' });
+      return;
+    }
+    const urls = this.data.imageCandidates.map((entry) => entry.originalPreviewUrl).filter(Boolean);
+    wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
+  },
+
+  previewPublicImage(event) {
+    const id = event.currentTarget.dataset.id;
+    const candidateUrls = this.data.imageCandidates.filter((image) => !image.excluded && image.hasPublicCopy)
+      .map((image) => image.publicPreviewUrl || image.publicUrl).filter(Boolean);
+    const previewUrls = this.data.previewVisible && this.data.previewData
+      ? asArray(this.data.previewData.images).map((image) => image.url).filter(Boolean) : [];
+    const urls = unique(candidateUrls.concat(previewUrls));
+    const current = this.data.imageCandidates.find((image) => image.id === id);
+    const url = event.currentTarget.dataset.url
+      || (current && (current.publicPreviewUrl || current.publicUrl));
+    if (url) wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
+  },
+
+  toggleImage(event) {
+    if (!this.data.canEdit) return;
+    const id = event.currentTarget.dataset.id;
+    const source = event.currentTarget.dataset.source;
+    const index = this.data.imageCandidates.findIndex((image) => image.id === id || image.sourcePhotoId === source);
+    if (index < 0) return;
+    const image = this.data.imageCandidates[index];
+    const excluded = !image.excluded;
+    const hasPublicCopy = image.hasPublicCopy;
+    this.setData({
+      [`imageCandidates[${index}].excluded`]: excluded,
+      [`imageCandidates[${index}].selected`]: !excluded,
+      [`imageCandidates[${index}].selectionText`]: excluded
+        ? '已排除，不公开' : hasPublicCopy ? '已选 · 可公开副本' : '已选 · 待处理',
+      [`imageCandidates[${index}].imageStepText`]: excluded
+        ? '已从本版公开稿排除'
+        : hasPublicCopy ? '公开副本已生成，可预览或重新遮挡' : '需生成安全副本；无敏感信息也可直接确认',
+      [`imageCandidates[${index}].touched`]: true,
+      actionErrors: []
+    });
+    this.refreshDirty();
+    this.refreshDerived();
+  },
+
+  async openMask(event) {
     if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
-    if (!this.data.certificationApproved) {
+    if (!this.data.canEdit) return;
+    const source = event.currentTarget.dataset.source;
+    let imageIndex = this.data.imageCandidates.findIndex((entry) => entry.sourcePhotoId === source || entry.id === source);
+    if (imageIndex < 0) return;
+    let image = this.data.imageCandidates[imageIndex];
+    if (image.excluded) {
+      this.setData({
+        [`imageCandidates[${imageIndex}].excluded`]: false,
+        [`imageCandidates[${imageIndex}].selected`]: true,
+        [`imageCandidates[${imageIndex}].touched`]: true,
+        [`imageCandidates[${imageIndex}].selectionText`]: image.hasPublicCopy
+          ? '已选 · 公开副本' : '已选 · 待生成副本'
+      });
+      this.refreshDirty();
+      this.refreshDerived();
+    }
+    if (this.data.dirty || !image.id) {
+      const saved = await this.saveCase();
+      if (!saved) return;
+    }
+    imageIndex = this.data.imageCandidates.findIndex((entry) => entry.sourcePhotoId === source);
+    image = this.data.imageCandidates[imageIndex];
+    if (!image || !image.id) {
+      wx.showToast({ title: '请先保存该图片选择', icon: 'none' });
+      return;
+    }
+    const regions = asArray(image.maskRegions).map((region) => ({
+      x: Number(region.x), y: Number(region.y),
+      width: Number(region.width), height: Number(region.height),
+      type: region.type || 'solid', color: region.color || '#20242b'
+    })).filter((region) => [region.x, region.y, region.width, region.height].every(Number.isFinite));
+    const pending = this.data.imageCandidates.filter((entry) => !entry.excluded && !entry.hasPublicCopy);
+    const position = pending.findIndex((entry) => entry.sourcePhotoId === image.sourcePhotoId);
+    this._maskRect = null;
+    this._maskStart = null;
+    this.setData({
+      maskVisible: true,
+      maskImage: image,
+      maskRegions: regions,
+      maskRegionStyles: regions.map((region) => this.regionStyle(region)),
+      maskDraft: null,
+      maskDraftStyle: '',
+      maskError: '',
+      maskPendingText: pending.length > 1 && position >= 0 ? `第 ${position + 1} 张 / 共 ${pending.length} 张` : ''
+    });
+  },
+
+  closeMask() {
+    if (this.data.maskSaving) return;
+    this.setData({ maskVisible: false, maskImage: null, maskDraft: null });
+  },
+
+  noop() {},
+
+  onMaskImageLoad() {
+    wx.nextTick(() => this.measureMaskImage());
+  },
+
+  measureMaskImage(callback) {
+    wx.createSelectorQuery().in(this).select('#mask-image').boundingClientRect((rect) => {
+      if (rect && rect.width && rect.height) this._maskRect = rect;
+      else this._maskRect = null;
+      if (typeof callback === 'function') callback(rect);
+    }).exec();
+  },
+
+  pointFromTouch(touch) {
+    if (!touch || !this._maskRect) return null;
+    const rect = this._maskRect;
+    const x = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (touch.clientY - rect.top) / rect.height));
+    return { x, y };
+  },
+
+  onMaskTouchStart(event) {
+    if (this.data.maskSaving) return;
+    const touch = event.touches && event.touches[0];
+    if (!touch) return;
+    const touchStart = { clientX: touch.clientX, clientY: touch.clientY };
+    const token = (this._maskTouchToken || 0) + 1;
+    this._maskTouchToken = token;
+    this._maskStart = null;
+    this._maskRect = null;
+    // 弹窗滚动、图片加载和页面回弹都会改变视口坐标；必须以本次落指时的位置为准。
+    this.measureMaskImage((rect) => {
+      if (this._maskTouchToken !== token || !this.data.maskVisible) return;
+      if (!rect || !rect.width || !rect.height) return;
+      const point = this.pointFromTouch(touchStart);
+      if (!point) return;
+      this._maskStart = point;
+      this.setData({ maskDraft: { x: point.x, y: point.y, width: 0, height: 0 }, maskDraftStyle: '' });
+    });
+  },
+
+  onMaskTouchMove(event) {
+    const touch = event.touches && event.touches[0];
+    if (!this._maskStart || !touch) return;
+    const point = this.pointFromTouch(touch);
+    if (!point) return;
+    const start = this._maskStart;
+    const region = {
+      x: Math.min(start.x, point.x),
+      y: Math.min(start.y, point.y),
+      width: Math.abs(point.x - start.x),
+      height: Math.abs(point.y - start.y)
+    };
+    this.setData({ maskDraft: region, maskDraftStyle: this.regionStyle(region, true) });
+  },
+
+  onMaskTouchEnd() {
+    this._maskTouchToken = (this._maskTouchToken || 0) + 1;
+    const draft = this.data.maskDraft;
+    this._maskStart = null;
+    if (!draft || draft.width < 0.015 || draft.height < 0.015) {
+      this.setData({ maskDraft: null, maskDraftStyle: '' });
+      return;
+    }
+    if (this.data.maskRegions.length >= 20) {
+      this.setData({ maskError: '单张图片最多设置 20 个区域，请先撤销或保存' });
+      return;
+    }
+    const region = {
+      x: Number(draft.x.toFixed(6)),
+      y: Number(draft.y.toFixed(6)),
+      width: Number(draft.width.toFixed(6)),
+      height: Number(draft.height.toFixed(6)),
+      type: 'solid',
+      color: '#20242b'
+    };
+    const duplicate = this.data.maskRegions.some((entry) => JSON.stringify(entry) === JSON.stringify(region));
+    const regions = duplicate ? this.data.maskRegions : this.data.maskRegions.concat(region);
+    this.setData({
+      maskRegions: regions,
+      maskRegionStyles: regions.map((entry) => this.regionStyle(entry)),
+      maskDraft: null,
+      maskDraftStyle: '',
+      maskError: ''
+    });
+  },
+
+  regionStyle(region, draft) {
+    if (!region) return '';
+    const left = region.x * 100;
+    const top = region.y * 100;
+    const width = region.width * 100;
+    const height = region.height * 100;
+    return `left:${left}%;top:${top}%;width:${width}%;height:${height}%;`
+      + (draft ? 'border-style:dashed;background:rgba(181,68,42,.18);' : '');
+  },
+
+  undoMaskRegion() {
+    const regions = this.data.maskRegions.slice(0, -1);
+    this.setData({
+      maskRegions: regions,
+      maskRegionStyles: regions.map((region) => this.regionStyle(region)),
+      maskError: ''
+    });
+  },
+
+  clearMaskRegions() {
+    this.setData({ maskRegions: [], maskRegionStyles: [], maskDraft: null, maskDraftStyle: '', maskError: '' });
+  },
+
+  async saveMaskRegions() {
+    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
+    const image = this.data.maskImage;
+    if (!image || this.data.maskSaving) return;
+    const version = Number(this.data.item.contentVersion || 1);
+    this.setData({ maskSaving: true, maskError: '' });
+    let saved = false;
+    try {
+      const response = await api.maskCaseImage(this.data.id, image.id, {
+        expectedVersion: version,
+        regions: this.data.maskRegions
+      });
+      if (response && response.item) this.applyItem(response.item, { preserveForm: true, review: null });
+      else await this.loadCase({ preserveForm: true, silent: true });
+      saved = true;
+    } catch (error) {
+      const messages = this.errorMessages(error);
+      this.setData({ maskError: messages.join('；') || '保存失败，请重试' });
+    } finally {
+      this.setData({ maskSaving: false });
+    }
+    if (!saved) return;
+    // 连续处理：还有入选图片没生成公开副本时直接打开下一张，省去逐张返回列表再点开。
+    const next = this.data.imageCandidates.find((entry) => !entry.excluded && !entry.hasPublicCopy && entry.id);
+    if (next) {
+      this.openMask({ currentTarget: { dataset: { source: next.sourcePhotoId } } });
+      return;
+    }
+    this.setData({ maskVisible: false, maskImage: null });
+    wx.showToast({ title: '公开副本已生成', icon: 'success' });
+  },
+
+  publishSteps(derived, isPublished) {
+    const state = derived || {};
+    const published = isPublished === undefined
+      ? !!(this.data.item && this.data.item.status === 'published') : !!isPublished;
+    const steps = [
+      { key: 'save', label: '保存内容与图片', done: !state.dirty && !state.summarySaveRequired },
+      { key: 'copy', label: '生成安全公开图片', done: state.missingCopyCount === 0 },
+      { key: 'review', label: '完成图文检测', done: !!state.reviewPassed },
+      { key: 'confirm', label: '预览并确认公开', done: !!state.publishConfirmed }
+    ];
+    const activeIndex = published ? steps.length : steps.findIndex((step) => !step.done);
+    return steps.map((step, index) => ({
+      ...step,
+      current: !published && index === activeIndex,
+      stateText: step.done ? '已完成' : (!published && index === activeIndex ? '当前' : '待完成')
+    }));
+  },
+
+  normalizePreview(response, expectedVersion) {
+    let preview = response && response.preview ? response.preview : response;
+    if (preview && preview.item) preview = preview.item;
+    if (preview && preview.case) preview = preview.case;
+    if (!preview || typeof preview !== 'object') return null;
+    const version = Number(preview.contentVersion || (response && response.contentVersion)
+      || expectedVersion || this.data.item.contentVersion || 1);
+    const amounts = preview.amountSummary || preview.amounts || {};
+    const total = amounts.totalCents != null ? amounts.totalCents
+      : (preview.price != null ? preview.price : this.data.item.price);
+    const images = asArray(preview.images).map((image) => ({
+      id: image.id || image.imageId || '',
+      url: absoluteMediaUrl(image.publicPreviewUrl || image.publicUrl || image.url || ''),
+      caption: text(image.caption),
+      sectionKey: image.sectionKey || 'repair',
+      sortOrder: image.sortOrder || 0
+    })).filter((image) => image.url);
+    const sections = asArray(preview.sections)
+      .filter((section) => PUBLIC_SECTION_KEYS.includes(section.key || section.sectionKey))
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      .map((section) => ({
+        key: section.key || section.sectionKey,
+        title: section.title,
+        body: section.body
+      }));
+    return {
+      contentVersion: version,
+      title: preview.title || '',
+      summary: preview.summary || '',
+      questionTitle: preview.questionTitle || '',
+      serviceName: preview.serviceName || '',
+      vehicle: preview.vehicle || this.data.item.vehicle || '',
+      mileageText: preview.mileageKm ? `约 ${Math.round(preview.mileageKm / 1000)} 千公里` : '',
+      symptom: preview.symptom || '',
+      solution: preview.solution || '',
+      priceNote: preview.priceNote || amounts.priceNote || '',
+      totalText: formatMoney(total),
+      agreedItemCount: amounts.agreedItemCount || 0,
+      sections,
+      images,
+      storeName: preview.store && (preview.store.publicName || preview.store.name) || '',
+      storeCity: preview.store && preview.store.city || '',
+      faqs: asArray(preview.faq).map((faq, index) => ({
+        key: `faq_${index}`,
+        question: text(faq.question),
+        answer: text(faq.answer)
+      })).filter((faq) => faq.question && faq.answer),
+      publishedAtText: preview.publishedAt ? text(preview.publishedAt).slice(0, 10) : ''
+    };
+  },
+
+  async openPreview(options) {
+    const settings = options || {};
+    if (!this.data.item || this.data.previewLoading) return;
+    if (this.data.dirty || this.data.item.summarySaveRequired) {
+      const saved = await this.saveCase();
+      if (!saved) return;
+    }
+    const version = Number(this.data.item.contentVersion || 1);
+    this.setData({
+      previewVisible: true,
+      previewLoading: true,
+      previewError: '',
+      previewData: null,
+      previewVersion: version,
+      previewCanPublish: false
+    });
+    try {
+      const response = await api.getCasePublicPreview(this.data.id, version);
+      const preview = this.normalizePreview(response, version);
+      if (!preview) throw new Error('预览返回内容为空');
+      if (preview.contentVersion !== version) {
+        this.setData({
+          previewError: '案例内容已更新，请关闭预览并刷新后重试',
+          previewData: preview,
+          previewVersion: preview.contentVersion,
+          previewCanPublish: false
+        });
+        return;
+      }
+      const canPublish = this.data.canEdit && this.data.reviewPassed && this.data.qualityPassed
+        && this.data.missingCopyCount === 0 && this.data.certificationApproved;
+      this.setData({
+        previewData: preview,
+        previewCanPublish: canPublish,
+        previewError: canPublish ? '' : '当前版本尚未通过全部检测或仍有图片未处理，不能确认公开。'
+      });
+    } catch (error) {
+      this.setData({ previewError: this.errorMessages(error).join('；') || '公开预览读取失败' });
+      if (!settings.silent) this.showActionError(error, '预览未完成');
+    } finally {
+      this.setData({ previewLoading: false });
+    }
+  },
+
+  closePreview() {
+    if (this.data.publishing) return;
+    this.setData({ previewVisible: false, previewData: null, previewError: '' });
+  },
+
+  async confirmPreviewPublish() {
+    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
+    const item = this.data.item;
+    const preview = this.data.previewData;
+    const version = Number(item && item.contentVersion || 1);
+    if (!preview || preview.contentVersion !== version || this.data.previewVersion !== version) {
+      wx.showToast({ title: '请先刷新当前版本预览', icon: 'none' });
+      return;
+    }
+    if (!this.data.previewCanPublish || !this.data.reviewPassed || this.data.dirty) {
       wx.showModal({
-        title: '门店尚未通过资质认证',
-        content: '完成资质认证后才可公开案例；内部记录不受影响。',
-        confirmText: '去认证',
-        success: (res) => { if (res.confirm) this.goCertification(); }
+        title: '暂时不能公开',
+        content: '请先保存当前版本、完成全部检测并处理入选图片。',
+        showCancel: false
       });
       return;
     }
-    if (this.data.submitting) return;
     wx.showModal({
-      title: '公开前检查',
-      content: 'M0 演示：正式版会先执行整车照、人物、精确时间脱敏和机审，通过后才能公开。现在仅演示流程。',
-      confirmText: '继续公开',
-      success: (res) => {
-        if (res.confirm) this.doPublish();
+      title: '确认公开',
+      content: '公开后任何人可见，撤回不能保证已转载内容消失',
+      confirmText: '确认公开',
+      cancelText: '返回',
+      success: (result) => {
+        if (result.confirm) this.publishCurrentVersion(version);
       }
     });
   },
 
-  doPublish() {
-    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
-    this.setData({ submitting: true });
-    api.publishCase(this.data.id).then(() => {
-      this.setData({ submitting: false });
+  async publishCurrentVersion(version) {
+    if (this.data.publishing) return;
+    this.setData({ publishing: true, actionErrors: [], errorTitle: '' });
+    try {
+      if (!this.data.item.publishConfirmed) {
+        await api.confirmCasePublication(this.data.id, version);
+      }
+      const response = await api.publishCase(this.data.id, { expectedVersion: version, confirmed: true });
+      const raw = response && response.item ? response.item : response;
+      if (raw && raw.status === 'published') this.applyItem(raw, { review: this.data.reviewBatch });
+      else await this.loadCase({ silent: true });
+      this.setData({ previewVisible: false, previewData: null });
       wx.showToast({ title: '已公开', icon: 'success' });
-      this.refresh();
-    }).catch(() => {
-      this.setData({ submitting: false });
-      wx.showToast({ title: '公开失败', icon: 'none' });
+    } catch (error) {
+      this.showActionError(error, '公开未完成，当前输入已保留');
+      this.setData({ previewError: this.errorMessages(error).join('；') || '公开未完成' });
+      await this.refresh().catch(() => null);
+    } finally {
+      this.setData({ publishing: false });
+      this.refreshDerived();
+    }
+  },
+
+  async withdraw() {
+    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
+    if (!this.data.item || this.data.item.status !== 'published') return;
+    const confirmed = await new Promise((resolve) => {
+      wx.showModal({
+        title: '撤回公开？',
+        content: '撤回后公开详情和列表立即不可见，内部记录保留；修改后可重新检测发布。',
+        confirmText: '撤回',
+        confirmColor: '#8E3520',
+        success: (result) => resolve(!!result.confirm),
+        fail: () => resolve(false)
+      });
     });
+    if (!confirmed || this.data.withdrawing) return;
+    const version = Number(this.data.item.contentVersion || 1);
+    this.setData({ withdrawing: true, actionErrors: [] });
+    try {
+      const response = await api.withdrawCase(this.data.id, version);
+      const raw = itemOf(response) || response;
+      if (raw && raw.status === 'withdrawn') {
+        const review = await this.fetchLatestReview(raw).catch(() => null);
+        this.applyItem(raw, { review });
+      } else await this.loadCase({ silent: true });
+      wx.showToast({ title: '已撤回，可继续修改', icon: 'none' });
+    } catch (error) {
+      this.showActionError(error, '撤回未完成');
+    } finally {
+      this.setData({ withdrawing: false });
+      this.refreshDerived();
+    }
   },
 
   goBack() {

@@ -4,6 +4,15 @@ const { ORDER_TABS, STAGE_LABELS } = require('../../constants/enums');
 const { syncTabBar } = require('../../utils/tabbar');
 const { refreshPermissions } = require('../../constants/permissions');
 
+function orderAmountText(order) {
+  if (order.settlement && order.settlement.status === 'settled') {
+    return formatMoney(order.settlement.paid);
+  }
+  if (order.mainQuote && order.mainQuote.total) return formatMoney(order.mainQuote.total);
+  if (order.cancelledAt) return '未产生报价';
+  return '待报价';
+}
+
 function orderStatus(order) {
   if (order.deliveredAt) return { text: '已交车归档', cls: 'pill--success' };
   if (order.cancelledAt) return { text: order.workflowLabel || '已结束', cls: 'pill--gray' };
@@ -39,9 +48,10 @@ Page({
             stageLabel: STAGE_LABELS[order.stage] || order.stage,
             statusText: status.text,
             statusClass: status.cls,
-            amountText: order.mainQuote && order.mainQuote.total ? formatMoney(order.mainQuote.total) : '待报价',
+            amountText: orderAmountText(order),
             timeText: formatRelative(order.intakeAt),
-            expectedText: order.expectedDeliveryAt ? formatDate(order.expectedDeliveryAt, true) : '待定'
+            expectedLabel: order.deliveredAt ? '实际交车' : (order.cancelledAt ? '结束时间' : '预计交车'),
+            expectedText: formatDate(order.deliveredAt || order.cancelledAt || order.expectedDeliveryAt, true) || '待定'
           });
         }),
         loading: false

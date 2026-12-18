@@ -4,99 +4,221 @@
 
 <view class="page work-page" wx:if="{{order}}">
   <view class="document-head work-head">
-    <view class="document-head__kicker">REPAIR EVIDENCE / 逐项施工</view>
+    <view class="document-head__kicker">逐项施工</view>
     <view class="document-head__title">做了什么，留下对应证据</view>
-    <view class="document-head__desc">每个已确认项目单独保存。完工照和施工说明必填；含配件项目还需新件照，以及旧件照或无旧件原因。</view>
   </view>
 
-  <view wx:if="{{!canWrite}}" class="tip">当前角色可查看施工依据；施工记录由师傅或服务顾问维护。</view>
-  <view wx:if="{{locked}}" class="tip">质检已通过或工单已归档，施工证据仅可查看；如需修改，请先由质检打回返工。</view>
+  <view wx:if="{{!canWrite}}" class="tip">当前仅可查看施工依据。</view>
+  <view wx:if="{{locked}}" class="tip">施工证据已锁定；如需修改，请先由质检打回返工。</view>
 
-  <view wx:for="{{items}}" wx:for-item="item" wx:for-index="itemIndex" wx:key="quoteLineId" class="card work-card {{item.completedAt ? 'is-complete' : ''}}">
+  <view wx:for="{{items}}" wx:for-item="item" wx:for-index="itemIndex" wx:key="quoteLineId" class="card work-card {{item.completedAt ? 'is-complete' : ''}}" data-index="{{itemIndex}}">
     <view class="work-card__head">
       <view class="work-card__title">{{item.name}}</view>
-      <text class="pill {{item.completedAt ? 'pill--success' : (item.missing.length ? 'pill--warning' : 'pill--gray')}}">{{item.completedAt ? '已完工' : (item.missing.length ? '待补证据' : '可完工')}}</text>
+      <text class="pill {{item.completedAt ? 'pill--success' : (item.missing.length ? 'pill--warning' : 'pill--gray')}}">{{item.completedAt ? '已完工' : (item.missing.length ? '待补' : '可完工')}}</text>
     </view>
-    <view class="tiny" wx:if="{{item.partText}}">{{item.partText}}</view>
-    <view wx:if="{{item.missing.length && !item.completedAt}}" class="work-missing">还缺：{{item.missingText}}</view>
+    <view class="tiny work-part-text" wx:if="{{item.partText}}">{{item.partText}}</view>
 
-    <textarea
-      class="input input--area work-note"
-      value="{{item.note}}"
-      data-index="{{itemIndex}}"
-      bindinput="onNoteInput"
-      maxlength="1000"
-      placeholder="施工说明：实际更换/修复了什么，验证结果如何"
-      disabled="{{!item.editable || item.saving}}"
-    />
-    <view wx:if="{{item.editable}}" class="work-ai-tools">
-      <view class="work-ai-button {{item.aiNoteLoading || item.auditLoading ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="generateWorkNote">{{item.aiNoteLoading ? '正在整理…' : 'AI 起草说明'}}</view>
-      <view class="work-ai-button work-ai-button--quiet {{item.auditLoading || item.aiNoteLoading ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="auditWorkEvidence">{{item.auditLoading ? '正在检查…' : '检查留证'}}</view>
-    </view>
-    <view wx:if="{{item.aiMessage}}" class="work-ai-message {{item.aiError ? 'is-error' : ''}}">{{item.aiMessage}}</view>
-    <view wx:if="{{item.aiSuggestedNote}}" class="work-ai-suggestion">
-      <view class="work-audit-title">AI 建议草稿</view>
-      <view class="work-ai-suggestion__text">{{item.aiSuggestedNote}}</view>
-      <view class="work-ai-suggestion__actions">
-        <view class="work-ai-button" data-index="{{itemIndex}}" bindtap="applyWorkNoteSuggestion">采用草稿</view>
-        <view class="work-ai-button work-ai-button--quiet" data-index="{{itemIndex}}" bindtap="generateWorkNote">重新生成</view>
+    <view id="work-note-{{itemIndex}}" class="work-note-field {{fieldErrors['work_' + itemIndex + '_note'] ? 'form-field--error' : ''}} {{formErrorFocus === 'work-note-' + itemIndex ? 'form-field--focus' : ''}}">
+      <view class="work-note-summary" data-index="{{itemIndex}}" bindtap="toggleNoteEditor">
+        <text class="work-note-summary__label">施工记录</text>
+        <text class="work-note-summary__text {{item.note ? '' : 'is-generated'}}">{{item.note || item.generatedNote}}</text>
+        <text wx:if="{{item.editable}}" class="work-note-summary__change">{{item.noteExpanded ? '收起' : '补充'}}</text>
       </view>
+      <textarea
+        wx:if="{{item.noteExpanded}}"
+        class="input input--area work-note {{fieldErrors['work_' + itemIndex + '_note'] ? 'input--error' : ''}}"
+        value="{{item.note}}"
+        data-index="{{itemIndex}}"
+        data-field="work_{{itemIndex}}_note"
+        bindinput="onNoteInput"
+        maxlength="1000"
+        focus="{{noteFocus === itemIndex}}"
+        cursor-spacing="140"
+        placeholder="补充实际施工和验证结果；留空则使用上方自动记录"
+        disabled="{{!item.editable || item.saving}}"
+      />
+      <text wx:if="{{fieldErrors['work_' + itemIndex + '_note']}}" class="field-error-text">{{fieldErrors['work_' + itemIndex + '_note']}}</text>
     </view>
 
-    <view wx:if="{{item.auditLoading}}" class="work-audit-panel">正在核对必留资料与照片清晰度…</view>
-    <view wx:elif="{{item.auditMissing.length || item.completionPending || item.photoChecks.length || item.visionMessage}}" class="work-audit-panel">
+    <view wx:if="{{item.editable}}" class="work-more-tools">
+      <view class="work-more-tools__toggle" data-index="{{itemIndex}}" bindtap="toggleMoreTools">
+        <text>补充原因、AI 与检查工具</text>
+        <text>{{item.moreToolsExpanded ? '−' : '＋'}}</text>
+      </view>
+      <block wx:if="{{item.moreToolsExpanded}}">
+        <view class="work-ai-tools">
+          <view class="work-ai-button {{item.aiNoteLoading ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="generateWorkNote">{{item.aiNoteLoading ? '整理中…' : 'AI 起草'}}</view>
+          <view class="work-ai-button work-ai-button--quiet {{item.auditLoading ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="auditWorkEvidence">{{item.auditLoading ? '检查中…' : '检查缺项'}}</view>
+        </view>
+        <view wx:if="{{item.aiMessage}}" class="work-ai-message {{item.aiError ? 'is-error' : ''}}">{{item.aiMessage}}</view>
+        <view wx:if="{{item.aiSuggestedNote}}" class="work-ai-suggestion">
+          <view class="work-ai-suggestion__text">{{item.aiSuggestedNote}}</view>
+          <view class="work-ai-suggestion__actions">
+            <view class="work-ai-button" data-index="{{itemIndex}}" bindtap="applyWorkNoteSuggestion">采用</view>
+            <view class="work-ai-button work-ai-button--quiet" data-index="{{itemIndex}}" bindtap="generateWorkNote">重新生成</view>
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <view wx:if="{{item.showAudit}}" class="work-audit-panel">
       <view wx:if="{{item.auditMissing.length}}" class="work-audit-section">
-        <view class="work-audit-title">还需补齐</view>
         <view wx:for="{{item.auditMissing}}" wx:for-item="missing" wx:key="*this" class="work-audit-line work-audit-line--missing">· {{missing}}</view>
       </view>
-      <view wx:if="{{item.completionPending}}" class="work-audit-line">· 资料补齐后，仍需人工点击“确认本项完工”</view>
+      <view wx:if="{{item.completionPending}}" class="work-audit-line">· 补齐后仍需确认本项完工</view>
       <view wx:if="{{item.photoChecks.length}}" class="work-audit-section">
-        <view class="work-audit-title">画面核对</view>
-        <view wx:for="{{item.photoChecks}}" wx:for-item="check" wx:key="clientId" class="work-audit-line {{check.clear === false ? 'is-warning' : ''}}">
-          {{check.label}} · {{check.statusText}}<block wx:if="{{check.advice}}">：{{check.advice}}</block>
-        </view>
+        <view wx:for="{{item.photoChecks}}" wx:for-item="check" wx:key="clientId" class="work-audit-line {{check.clear === false ? 'is-warning' : ''}}">{{check.label}} · {{check.statusText}}<block wx:if="{{check.advice}}">：{{check.advice}}</block></view>
       </view>
       <view wx:if="{{item.visionMessage}}" class="work-audit-line">{{item.visionMessage}}</view>
     </view>
 
+    <view wx:if="{{item.needsActionBasis && ((item.actionBasis && (item.moreToolsExpanded || item.actionBasisDefault || (item.actionBasis === 'other' && item.actionBasisNote))) || (item.editable && !item.actionBasis))}}" id="action-basis-{{itemIndex}}" class="action-basis {{!item.actionBasis ? 'is-missing' : ''}}">
+      <view class="action-basis__bar" data-index="{{itemIndex}}" bindtap="toggleActionBasis">
+        <text class="action-basis__caption">处理依据<text wx:if="{{item.editable && !item.actionBasis}}" class="form-required">*</text></text>
+        <text class="action-basis__value {{item.actionBasis ? '' : 'is-placeholder'}}">{{item.actionBasisLabel || '请选择'}}</text>
+        <text wx:if="{{item.editable}}" class="action-basis__change">{{item.actionBasisExpanded ? '收起' : (item.actionBasis ? '修改' : '选择')}}</text>
+      </view>
+      <view wx:if="{{item.actionBasisAuto && item.actionBasisAutoText && !item.actionBasisExpanded}}" class="action-basis__auto">{{item.actionBasisAutoText}}</view>
+      <view wx:if="{{item.actionBasisExpanded && item.editable}}" class="action-basis__choices">
+        <view
+          wx:for="{{item.actionBasisOptions}}"
+          wx:for-item="basis"
+          wx:for-index="basisIndex"
+          wx:key="value"
+          class="action-basis__option {{item.actionBasis === basis.value ? 'is-active' : ''}}"
+          data-index="{{itemIndex}}"
+          data-basis-index="{{basisIndex}}"
+          data-value="{{basis.value}}"
+          bindtap="setActionBasis"
+        >
+          <text class="action-basis__label">{{basis.label}}</text>
+        </view>
+      </view>
+      <input
+        wx:if="{{item.actionBasis === 'other' && (item.actionBasisExpanded || item.actionBasisNote)}}"
+        class="input action-basis__note"
+        value="{{item.actionBasisNote}}"
+        data-index="{{itemIndex}}"
+        bindinput="onActionBasisNoteInput"
+        placeholder="填写实际处理原因"
+        maxlength="300"
+        disabled="{{!item.editable || item.saving}}"
+      />
+      <view wx:if="{{item.actionBasis === 'confirmed_fault' && item.beforePhotos.length && item.actionBasisExpanded}}" class="tiny">已带入 {{item.beforePhotos.length}} 张检查 / 拆检依据，无需重复上传。</view>
+    </view>
+
     <view wx:if="{{item.supplyType === 'parts'}}" class="old-parts">
-      <view class="field-label">旧件去向 / 无旧件说明</view>
+      <view class="field-label">旧件去向<text wx:if="{{item.editable}}" class="form-required">*</text></view>
       <view class="old-parts__choices">
         <view class="choice {{item.oldPartsStatus === 'take' ? 'choice--active' : ''}} {{item.saving ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-value="take" bindtap="setOldParts">车主带走</view>
         <view class="choice {{item.oldPartsStatus === 'keep' ? 'choice--active' : ''}} {{item.saving ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-value="keep" bindtap="setOldParts">门店留存</view>
-        <view class="choice {{item.oldPartsStatus === 'not_applicable' ? 'choice--active' : ''}} {{item.saving ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-value="not_applicable" bindtap="setOldParts">无旧件 / 不适用</view>
+        <view class="choice {{item.oldPartsStatus === 'not_applicable' ? 'choice--active' : ''}} {{item.saving ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-value="not_applicable" bindtap="setOldParts">无旧件</view>
       </view>
-      <input wx:if="{{item.oldPartsStatus === 'not_applicable'}}" class="input old-parts__reason" value="{{item.oldPartsNote}}" data-index="{{itemIndex}}" bindinput="onOldPartsNote" placeholder="说明原因，如：本次为叶片修复，没有更换下来的旧件" maxlength="300" disabled="{{!item.editable || item.saving}}" />
+      <input wx:if="{{item.oldPartsNote && item.oldPartsStatus === 'not_applicable'}}" class="input old-parts__legacy-note" value="{{item.oldPartsNote}}" disabled="{{true}}" />
     </view>
 
-    <view wx:for="{{item.groups}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="kind" class="evidence-group">
-      <view class="evidence-group__head">
-        <text class="field-label">{{group.label}}<text wx:if="{{group.required}}" class="required-mark"> *</text></text>
-        <text class="tiny">{{group.hint}}</text>
-      </view>
-      <view class="work-photos">
-        <view wx:for="{{group.photos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="clientId" class="photo-item work-photo">
-          <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" bindtap="previewPhoto" />
-          <view wx:if="{{photo.uploading || photo.uploadError}}" class="work-photo__status {{photo.uploadError ? 'is-error' : ''}}" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" bindtap="retryUpload">{{photo.uploadError ? '失败，点重试' : '上传中…'}}</view>
-          <view wx:if="{{photo.isNew && !photo.saved && item.editable && !item.saving}}" class="work-photo__del" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" catchtap="removePhoto">×</view>
+    <view class="evidence-primary">
+      <block wx:for="{{item.groups}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="kind">
+        <view wx:if="{{group.primary && (group.kind !== 'old_part' || item.oldPartsStatus !== 'not_applicable')}}" class="evidence-group evidence-group--primary">
+          <view class="evidence-group__head">
+            <text class="field-label">{{group.label}}<text wx:if="{{item.editable}}" class="form-required">*</text></text>
+            <text wx:if="{{group.kind === 'old_part' && item.editable && item.oldPartCandidates.length}}" class="evidence-reuse" data-index="{{itemIndex}}" bindtap="toggleOldPartPicker">{{item.showOldPartPicker ? '收起检查图' : '选检查图作旧件'}}</text>
+          </view>
+          <view class="work-photos">
+            <view wx:for="{{group.expanded ? group.photos : group.visiblePhotos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="clientId" class="photo-item work-photo">
+              <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" bindtap="previewPhoto" />
+              <text wx:if="{{photo.referenced}}" class="work-photo__tag">检查图</text>
+              <view wx:if="{{photo.uploading || photo.uploadError}}" class="work-photo__status {{photo.uploadError ? 'is-error' : ''}}" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" bindtap="retryUpload">{{photo.uploadError ? '重试' : '上传中'}}</view>
+              <view wx:if="{{photo.isNew && !photo.saved && item.editable && !item.saving}}" class="work-photo__del" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" catchtap="removePhoto">×</view>
+              <view wx:if="{{photo.referenced && item.editable && !item.saving}}" class="work-photo__del" data-item-index="{{itemIndex}}" data-photo-id="{{photo.id}}" catchtap="removeOldPartReference">×</view>
+            </view>
+            <view wx:if="{{item.editable && !item.saving}}" class="work-add-photo" data-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="choosePhoto">
+              <view class="work-add-photo__inner"><text>＋</text><text>{{group.kind === 'new_part' ? '拍新件' : (group.kind === 'old_part' ? '拍旧件' : '拍照')}}</text></view>
+            </view>
+          </view>
+          <view wx:if="{{group.hiddenPhotoCount}}" class="evidence-more" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="toggleGroupPhotos">展开其余 {{group.hiddenPhotoCount}} 张</view>
+          <view wx:elif="{{group.expanded && group.photos.length > 3}}" class="evidence-more" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="toggleGroupPhotos">收起照片</view>
         </view>
-        <view wx:if="{{item.editable && !item.saving}}" class="work-add-photo" data-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="choosePhoto">
-          <view class="work-add-photo__inner">
-            <text>＋</text>
-            <text>{{group.actionText}}</text>
+      </block>
+    </view>
+
+    <view wx:if="{{item.showOldPartPicker}}" class="old-part-picker">
+      <view class="old-part-picker__title">点选本单检查照片作为旧件依据，原图仍保留在检查记录中</view>
+      <view class="work-photos">
+        <view wx:for="{{item.oldPartCandidates}}" wx:for-item="candidate" wx:key="id" class="photo-item work-photo {{candidate.selected ? 'is-selected' : ''}}" data-index="{{itemIndex}}" data-photo-id="{{candidate.id}}" bindtap="toggleOldPartCandidate">
+          <image src="{{candidate.previewUrl || candidate.url}}" mode="aspectFill" />
+          <text class="work-photo__check">{{candidate.selected ? '✓' : ''}}</text>
+        </view>
+      </view>
+      <view class="btn btn--secondary btn--sm old-part-picker__submit" data-index="{{itemIndex}}" bindtap="saveOldPartReferences">选用所选照片</view>
+    </view>
+
+    <view class="work-extra">
+      <view class="work-extra__toggle" data-index="{{itemIndex}}" bindtap="toggleExtraPhotos">
+        <text>更多照片 / 检查依据{{item.beforePhotos.length ? ' · ' : ''}}{{item.beforePhotos.length || ''}}</text>
+        <text>{{item.showExtraPhotos ? '−' : '＋'}}</text>
+      </view>
+      <block wx:if="{{item.showExtraPhotos}}">
+        <view wx:if="{{item.beforePhotos.length}}" class="before-evidence">
+          <view class="evidence-group__head"><text class="field-label">检查 / 拆检原图</text></view>
+          <view class="work-photos before-evidence__photos">
+            <view wx:for="{{item.beforePhotos}}" wx:for-item="photo" wx:key="id" class="photo-item work-photo">
+              <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-item-index="{{itemIndex}}" data-photo-id="{{photo.id}}" bindtap="previewBeforePhoto" />
+            </view>
           </view>
         </view>
-      </view>
+        <view wx:for="{{item.groups}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="kind" wx:if="{{!group.primary}}" class="evidence-group evidence-group--extra">
+          <view class="evidence-group__head">
+            <text class="field-label">{{group.label}}</text>
+          </view>
+          <view class="work-photos">
+            <view wx:for="{{group.expanded ? group.photos : group.visiblePhotos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="clientId" class="photo-item work-photo">
+              <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" bindtap="previewPhoto" />
+              <view wx:if="{{photo.uploading || photo.uploadError}}" class="work-photo__status {{photo.uploadError ? 'is-error' : ''}}" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" bindtap="retryUpload">{{photo.uploadError ? '重试' : '上传中'}}</view>
+              <view wx:if="{{photo.isNew && !photo.saved && item.editable && !item.saving}}" class="work-photo__del" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" catchtap="removePhoto">×</view>
+            </view>
+            <view wx:if="{{item.editable && !item.saving && !group.hiddenUpload}}" class="work-add-photo" data-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="choosePhoto">
+              <view class="work-add-photo__inner"><text>＋</text><text>上传</text></view>
+            </view>
+          </view>
+          <view wx:if="{{group.hiddenPhotoCount}}" class="evidence-more" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="toggleGroupPhotos">展开其余 {{group.hiddenPhotoCount}} 张</view>
+        </view>
+        <view class="inspection-evidence-link" bindtap="goInspectionEvidence">查看完整检查记录 ›</view>
+      </block>
     </view>
 
     <view wx:if="{{item.editable}}" class="work-card__actions">
-      <view class="btn btn--secondary btn--sm" data-index="{{itemIndex}}" data-complete="{{false}}" bindtap="saveItem">保存记录</view>
-      <view class="btn btn--sm" data-index="{{itemIndex}}" data-complete="{{true}}" bindtap="saveItem">{{item.saving ? '提交中…' : (item.reworking ? '确认返工完成' : '确认本项完工')}}</view>
+      <view class="btn btn--secondary btn--sm" data-index="{{itemIndex}}" data-complete="{{false}}" bindtap="saveItem">保存</view>
+      <view class="btn btn--sm" data-index="{{itemIndex}}" data-complete="{{true}}" bindtap="saveItem">{{item.saving ? '提交中…' : (item.reworking ? '确认返工完成' : '确认完工')}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{oldPartsBulkStatus || oldPartsBulkText}}" class="card old-parts-bulk">
+    <view class="old-parts-bulk__head">
+      <text class="field-label">全部配件旧件去向</text>
+      <text class="tiny">{{oldPartsBulkText}}</text>
+    </view>
+    <view class="old-parts__choices">
+      <view class="choice {{oldPartsBulkStatus === 'take' ? 'choice--active' : ''}}" data-value="take" bindtap="applyOldPartsToAll">全部车主带走</view>
+      <view class="choice {{oldPartsBulkStatus === 'keep' ? 'choice--active' : ''}}" data-value="keep" bindtap="applyOldPartsToAll">全部门店留存</view>
+      <view class="choice {{oldPartsBulkStatus === 'not_applicable' ? 'choice--active' : ''}}" data-value="not_applicable" bindtap="applyOldPartsToAll">全部无旧件</view>
     </view>
   </view>
 
   <view wx:if="{{!items.length}}" class="card">
-    <empty-state title="还没有可施工项目" desc="主报价或增项经车主确认后，才会生成逐项施工记录。"></empty-state>
+    <empty-state title="还没有可施工项目" desc="报价经车主确认后生成施工记录。"></empty-state>
   </view>
-  <view class="work-bottom-space"></view>
+  <view class="work-bottom-space {{showNextStep ? 'is-with-bar' : ''}}"></view>
+  <view wx:if="{{showNextStep}}" class="work-next-bar">
+    <view class="btn btn--block {{completing ? 'btn--disabled' : ''}}" bindtap="submitForQuality">{{completing ? '提交中…' : nextStepLabel}}</view>
+  </view>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

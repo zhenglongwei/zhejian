@@ -1,0 +1,11 @@
+{
+  "caseId": "c_49250dda-68b6-4ccc-b18a-550b7541fdb8",
+  "excludedCount": 2,
+  "version": 7,
+  "api": {
+    "status": 200,
+    "images": 0,
+    "faq": 4
+  },
+  "status": "passed"
+}

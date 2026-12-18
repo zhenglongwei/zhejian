@@ -16,7 +16,7 @@ const {
   diagnosisFeeBasis,
   matchesInspectionLine
 } = require('../domain/diagnostic-authorization');
-const { FINAL_CHECK_LABELS, completionDeclared } = require('../domain/evidence');
+const { FINAL_CHECK_LABELS, completionDeclared, completionCheckDefinitions } = require('../domain/evidence');
 const {
   buildIntakeSnapshot,
   hashSnapshot,
@@ -181,6 +181,11 @@ async function confirmIntake(token, body) {
   return getIntake(token);
 }
 
+function diagnosisStatement(authorization) {
+  const amount = ((Number(authorization && authorization.amountCents) || 0) / 100).toFixed(2);
+  return `我已阅读并理解本次诊断/拆检范围、费用约定和可预见风险，明确同意按上述内容执行，并按上述费用约定承担 ${amount} 元费用。`;
+}
+
 function diagnosisFacts(order, authorizationId) {
   const authorization = findAuthorization(order, authorizationId);
   if (!authorization) throw notFound('诊断/拆检告知不存在');
@@ -207,7 +212,7 @@ function diagnosisFacts(order, authorizationId) {
     },
     canConfirm: authorization.status === 'pending' && !order.deliveredAt && !order.cancelledAt,
     notice: '本次确认只针对上述诊断/拆检范围、费用及可预见风险；后续维修项目和费用仍会另行报价，经您确认后才施工。',
-    confirmationStatement: '我已阅读并理解本次诊断/拆检范围、费用约定和可预见风险，明确同意按上述内容执行。'
+    confirmationStatement: diagnosisStatement(authorization)
   };
 }
 
@@ -260,7 +265,7 @@ async function confirmDiagnosis(token, body) {
       actorId: null,
       orderId: order.id,
       action: 'diagnostic.owner_confirmed',
-      text: `车主通过专属链接阅读并明确勾选确认${authorization.kind === 'disassembly' ? '拆检' : '深度诊断'}费 ${(authorization.amountCents / 100).toFixed(2)} 元；范围/原因：${authorization.scopeReason || '未填写'}；条款：${authorization.feeTerms}；确认时间已记录`,
+      text: `车主通过专属链接阅读并明确勾选确认${authorization.kind === 'disassembly' ? '拆检' : '深度诊断'}费 ${(authorization.amountCents / 100).toFixed(2)} 元；范围/原因：${authorization.scopeReason || '未填写'}；条款：${authorization.feeTerms}；确认声明：${diagnosisStatement(authorization)}；确认时间已记录`,
       channel: 'owner_link'
     });
   });
@@ -304,6 +309,15 @@ function publicLine(line, quote, order) {
     partBrand: line.partBrand || '',
     partModel: line.partModel || '',
     warranty: line.warranty || '',
+    feeSplit: [line.partsFeeCents, line.laborFeeCents, line.otherFeeCents].some((value) => value !== null && value !== undefined)
+      ? {
+          partsFee: line.partsFeeCents || 0,
+          laborFee: line.laborFeeCents || 0,
+          otherFee: line.otherFeeCents || 0,
+          note: line.feeSplitNote || ''
+        }
+      : null,
+    feeSplitNote: line.feeSplitNote || '',
     evidenceNote: line.evidenceNote || '',
     decision: lineDecision(line, quote),
     preauthorized: line.kind === 'inspection' && (() => {
@@ -550,12 +564,48 @@ async function decideProgressSupplement(token, quoteId, body) {
 function completionFacts(order) {
   const view = toOrderView(order);
   const declared = completionDeclared(order);
-  const checks = Object.entries(FINAL_CHECK_LABELS).map(([key, label]) => ({
-    key,
-    label,
-    passed: declared && !!(order.finalChecks && order.finalChecks[key]),
-    value: declared && order.finalChecks && order.finalChecks[key] ? '已确认' : '未记录'
-  }));
+  const definitions = completionCheckDefinitions(order);
+  const savedProjects = order.finalChecks && Array.isArray(order.finalChecks.projects)
+    ? order.finalChecks.projects : [];
+  const qualityResults = order.qualityChecks && Array.isArray(order.qualityChecks.projectResults)
+    ? order.qualityChecks.projectResults : [];
+  const checks = definitions.mode === 'projects'
+    ? definitions.projects.map((project) => {
+      const saved = savedProjects.find((item) => item.quoteLineId === project.quoteLineId);
+      const quality = qualityResults.find((item) => item.quoteLineId === project.quoteLineId);
+      const passed = quality ? quality.result === 'passed' : declared && !!(saved && saved.checked);
+      return {
+        key: 'project_' + project.quoteLineId,
+        quoteLineId: project.quoteLineId,
+        label: project.name,
+        methodLabel: project.methodLabel,
+        hint: project.hint,
+        passed,
+        value: quality
+          ? (quality.result === 'passed' ? '复验正常' : (quality.result === 'issue' ? '存在异常' : '未执行 / 无法判断'))
+          : (passed ? '已逐项确认（历史记录）' : '未记录'),
+        note: quality && quality.note || ''
+      };
+    }).concat([
+      {
+        key: 'roadTest',
+        label: '实际路试',
+        passed: declared && !!(order.finalChecks && order.finalChecks.roadTest),
+        value: declared && order.finalChecks && order.finalChecks.roadTest ? '已路试' : '未路试 / 未记录'
+      },
+      {
+        key: 'cleaning',
+        label: '车容、工具与随车物品',
+        passed: declared && !!(order.finalChecks && order.finalChecks.cleaning),
+        value: declared && order.finalChecks && order.finalChecks.cleaning ? '已确认' : '未记录'
+      }
+    ])
+    : Object.entries(FINAL_CHECK_LABELS).map(([key, label]) => ({
+      key,
+      label,
+      passed: declared && !!(order.finalChecks && order.finalChecks[key]),
+      value: declared && order.finalChecks && order.finalChecks[key] ? '已确认' : '未记录'
+    }));
   const qualityChecks = ['function', 'safety', 'leak'].map((key) => {
     const saved = order.qualityChecks && order.qualityChecks[key];
     return {
@@ -597,7 +647,9 @@ function completionFacts(order) {
     qualityNote: order.qualityNote || '',
     qualityChecks,
     reworkReason: order.qualityStatus === 'rework' ? (order.reworkReason || '') : '',
+    checkMode: definitions.mode,
     checks,
+    totalCount: checks.length,
     passCount: checks.filter((item) => item.passed).length,
     roadTest: {
       distanceKm: order.roadTestDistanceKm === undefined ? null : order.roadTestDistanceKm,
@@ -980,11 +1032,13 @@ function reportFacts(order) {
       discountReason: order.settlement.discountReason || ''
     } : null,
     ownerConfirmed: !!report.ownerConfirmed,
+    // 签名字段只用于展示取消手写签名前的历史记录；新确认不再要求或生成签名图片。
     ownerSignatureUrl: report.ownerSignatureUrl
       ? storage.displayUrl(report.ownerSignatureUrl, order.storeId)
       : '',
     ownerSignedAt: report.ownerSignedAt || null,
     ownerSignName: report.ownerSignName || '',
+    canConfirm: !report.ownerSignedAt && !!order.deliveredAt && amounts.settled,
     canSign: !report.ownerSignedAt && !!order.deliveredAt && amounts.settled,
     deliveryPhotos
   };
@@ -1017,7 +1071,7 @@ async function getReport(token) {
   };
 }
 
-async function signReport(token, body, signatureFile) {
+async function confirmOwnerReport(token, body = {}) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'report');
   const order = await loadOrder(payload.orderId, payload.storeId, undefined, false);
@@ -1025,20 +1079,11 @@ async function signReport(token, body, signatureFile) {
   if (!order.report) throw conflict('交车报告尚未生成');
   if (order.report.ownerSignedAt) return getReport(token);
   if (!order.deliveredAt || !order.settlement || order.settlement.status !== 'settled') {
-    throw conflict('车辆交付且费用结清后才能签字');
+    throw conflict('车辆交付且费用结清后才能确认');
   }
   const confirmed = body.confirmed === true || body.confirmed === 'true';
   if (!confirmed) throw badRequest('请先阅读并确认交车内容');
-  if (!signatureFile || !signatureFile.buffer || !signatureFile.buffer.length) {
-    throw badRequest('请完成手写签名');
-  }
   const name = String(body.name || '车主').trim().slice(0, 40) || '车主';
-  const saved = await storage.saveImage(
-    order.storeId,
-    signatureFile.buffer,
-    ownerAccess.randomSignatureName(),
-    'delivery'
-  );
 
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM DeliveryReport WHERE orderId = ${order.id} FOR UPDATE`;
@@ -1049,21 +1094,26 @@ async function signReport(token, body, signatureFile) {
       where: { id: current.id },
       data: {
         ownerConfirmed: true,
-        ownerSignatureUrl: saved.url,
         ownerSignedAt: new Date(),
         ownerSignName: name
+        // 不写 ownerSignatureUrl；既有历史签名图保持不变。
       }
     });
     await recordAudit(tx, {
       auth: { storeId: order.storeId, actorName: `${name}（车主专属链接）` },
       actorId: null,
       orderId: order.id,
-      action: 'delivery.owner_signed',
-      text: '车主通过专属链接核对交车报告并手写签名；签名图片已归档',
+      action: 'delivery.owner_confirmed',
+      text: '车主通过专属链接逐项核对费用、施工、未处理项目和质保说明后，最终确认交车',
       channel: 'owner_link'
     });
   });
   return getReport(token);
+}
+
+// 兼容仍在使用 /report/sign 的已发布小程序；不再要求上传签名图片。
+async function signReport(token, body) {
+  return confirmOwnerReport(token, body);
 }
 
 module.exports = {
@@ -1086,6 +1136,7 @@ module.exports = {
   notifyOwnerPayment,
   settlementFacts,
   getReport,
+  confirmOwnerReport,
   signReport,
   reportFacts
 };

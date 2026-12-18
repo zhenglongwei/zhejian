@@ -1,0 +1,153 @@
+{
+  "runId": "main",
+  "evidenceDir": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\main",
+  "actions": [
+    {
+      "at": "2026-12-12T03:24:24.041Z",
+      "action": "PASS",
+      "name": "清单共 29 项"
+    },
+    {
+      "at": "2026-12-12T03:24:24.041Z",
+      "action": "PASS",
+      "name": "快速模式必检 13 项"
+    }
+  ],
+  "exceptions": [],
+  "status": "inspect-failed",
+  "result": {
+    "stage": "inspect",
+    "orderId": "o_6fe9098a-8e5d-4e81-b30d-69bdcb057394",
+    "checks": [],
+    "issues": [],
+    "startedAt": "2026-12-12T03:24:20.293Z",
+    "status": "failed",
+    "error": "Error: 找不到文本「完整」；当前控件：[{\"index\":0,\"tag\":\"view\",\"text\":\"工作台\\n车辆\\n案例\\n我的\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar\"},{\"index\":1,\"tag\":\"view\",\"text\":\"工作台\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__item tab-bar-index--tabbar__item--on\"},{\"index\":8,\"tag\":\"text\",\"text\":\"工作台\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__text\"},{\"index\":9,\"tag\":\"view\",\"text\":\"车辆\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__item\"},{\"index\":16,\"tag\":\"text\",\"text\":\"车辆\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__text\"},{\"index\":17,\"tag\":\"view\",\"text\":\"案例\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__item\"},{\"index\":22,\"tag\":\"text\",\"text\":\"案例\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__text\"},{\"index\":23,\"tag\":\"view\",\"text\":\"我的\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__item\"},{\"index\":28,\"tag\":\"text\",\"text\":\"我的\",\"value\":\"\",\"class\":\"tab-bar-index--tabbar__text\"},{\"index\":29,\"tag\":\"view\",\"text\":\"自动化测试专属店-2026-12-12\\n3\",\"value\":\"\",\"class\":\"bar-index--nav-bar\"},{\"index\":30,\"tag\":\"view\",\"text\":\"自动化测试专属店-2026-12-12\\n3\",\"value\":\"\",\"class\":\"bar-index--nav-bar__inner\"},{\"index\":31,\"tag\":\"view\",\"text\":\"自动化测试专属店-2026-12-12\",\"value\":\"\",\"class\":\"bar-index--nav-bar__title\"},{\"index\":32,\"tag\":\"view\",\"text\":\"3\",\"value\":\"\",\"class\":\"bar-index--nav-bar__right\"},{\"index\":33,\"tag\":\"view\",\"text\":\"3\",\"value\":\"\",\"class\":\"bell\"},{\"index\":35,\"tag\":\"text\",\"text\":\"3\",\"value\":\"\",\"class\":\"bell__count\"},{\"index\":37,\"tag\":\"view\",\"text\":\"今日工单 / TODAY\\n12月12日 · 周六\\n03\\n台车\\n等继续服务\\n待确认 0 · 待报价 0 · 施工/质检 0\\n优先处理\\n01\\n浙A·T0312\\n大众\\n朗逸 · 32,680 km\\n预检中\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n处理工单\\n看详情\\n今日待办\\n2 项\\n浙A·待登记\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\\n浙A·T0212\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\\n+\\n直接到店\\n预约\\n✓ 今日已完成 0 台\",\"value\":\"\",\"class\":\"workbench\"},{\"index\":38,\"tag\":\"view\",\"text\":\"今日工单 / TODAY\\n12月12日 · 周六\\n03\\n台车\\n等继续服务\\n待确认 0 · 待报价 0 · 施工/质检 0\",\"value\":\"\",\"class\":\"sec sec--hero\"},{\"index\":39,\"tag\":\"view\",\"text\":\"今日工单 / TODAY\\n12月12日 · 周六\\n03\\n台车\\n等继续服务\\n待确认 0 · 待报价 0 · 施工/质检 0\",\"value\":\"\",\"class\":\"wb-hero\"},{\"index\":40,\"tag\":\"view\",\"text\":\"今日工单 / TODAY\\n12月12日 · 周六\",\"value\":\"\",\"class\":\"wb-hero__top\"},{\"index\":41,\"tag\":\"text\",\"text\":\"今日工单 / TODAY\",\"value\":\"\",\"class\":\"wb-hero__eyebrow\"},{\"index\":42,\"tag\":\"text\",\"text\":\"12月12日 · 周六\",\"value\":\"\",\"class\":\"wb-hero__date\"},{\"index\":43,\"tag\":\"view\",\"text\":\"03\\n台车\\n等继续服务\",\"value\":\"\",\"class\":\"wb-hero__main\"},{\"index\":44,\"tag\":\"text\",\"text\":\"03\",\"value\":\"\",\"class\":\"wb-hero__number\"},{\"index\":45,\"tag\":\"view\",\"text\":\"台车\\n等继续服务\",\"value\":\"\",\"class\":\"wb-hero__statement\"},{\"index\":46,\"tag\":\"view\",\"text\":\"台车\",\"value\":\"\",\"class\":\"wb-hero__unit\"},{\"index\":47,\"tag\":\"view\",\"text\":\"等继续服务\",\"value\":\"\",\"class\":\"wb-hero__line\"},{\"index\":48,\"tag\":\"view\",\"text\":\"待确认 0 · 待报价 0 · 施工/质检 0\",\"value\":\"\",\"class\":\"wb-hero__meta\"},{\"index\":50,\"tag\":\"text\",\"text\":\"待确认 0 · 待报价 0 · 施工/质检 0\",\"value\":\"\",\"class\":\"\"},{\"index\":51,\"tag\":\"view\",\"text\":\"优先处理\\n01\\n浙A·T0312\\n大众\\n朗逸 · 32,680 km\\n预检中\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n处理工单\\n看详情\",\"value\":\"\",\"class\":\"sec sec--focus\"},{\"index\":52,\"tag\":\"view\",\"text\":\"优先处理\\n01\\n浙A·T0312\\n大众\\n朗逸 · 32,680 km\\n预检中\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n处理工单\\n看详情\",\"value\":\"\",\"class\":\"card wb-focus\"},{\"index\":53,\"tag\":\"view\",\"text\":\"优先处理\\n01\",\"value\":\"\",\"class\":\"wb-focus__kicker\"},{\"index\":54,\"tag\":\"text\",\"text\":\"优先处理\",\"value\":\"\",\"class\":\"\"},{\"index\":55,\"tag\":\"text\",\"text\":\"01\",\"value\":\"\",\"class\":\"wb-focus__kicker-no\"},{\"index\":56,\"tag\":\"view\",\"text\":\"浙A·T0312\\n大众\\n朗逸 · 32,680 km\\n预检中\",\"value\":\"\",\"class\":\"wb-focus__top\"},{\"index\":57,\"tag\":\"view\",\"text\":\"浙A·T0312\\n大众\\n朗逸 · 32,680 km\",\"value\":\"\",\"class\":\"wb-focus__main\"},{\"index\":58,\"tag\":\"view\",\"text\":\"浙A·T0312\\n大众\",\"value\":\"\",\"class\":\"h2\"},{\"index\":59,\"tag\":\"text\",\"text\":\"浙A·T0312\",\"value\":\"\",\"class\":\"wb-focus__plate\"},{\"index\":60,\"tag\":\"text\",\"text\":\"大众\",\"value\":\"\",\"class\":\"wb-focus__brand\"},{\"index\":61,\"tag\":\"view\",\"text\":\"朗逸 · 32,680 km\",\"value\":\"\",\"class\":\"t2 wb-focus__sub\"},{\"index\":62,\"tag\":\"text\",\"text\":\"预检中\",\"value\":\"\",\"class\":\"pill pill--primary\"},{\"index\":63,\"tag\":\"view\",\"text\":\"车辆资料、环车检查与隐患记录统一在预检中完成\",\"value\":\"\",\"class\":\"tip tip--warn wb-focus__tip\"},{\"index\":65,\"tag\":\"text\",\"text\":\"车辆资料、环车检查与隐患记录统一在预检中完成\",\"value\":\"\",\"class\":\"\"},{\"index\":66,\"tag\":\"view\",\"text\":\"处理工单\\n看详情\",\"value\":\"\",\"class\":\"btns\"},{\"index\":67,\"tag\":\"view\",\"text\":\"处理工单\",\"value\":\"\",\"class\":\"btn btn--sm\"},{\"index\":68,\"tag\":\"view\",\"text\":\"看详情\",\"value\":\"\",\"class\":\"btn btn--ghost btn--sm\"},{\"index\":69,\"tag\":\"view\",\"text\":\"今日待办\\n2 项\\n浙A·待登记\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\\n浙A·T0212\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\",\"value\":\"\",\"class\":\"sec sec--todo\"},{\"index\":70,\"tag\":\"view\",\"text\":\"今日待办\\n2 项\",\"value\":\"\",\"class\":\"sec-h\"},{\"index\":71,\"tag\":\"view\",\"text\":\"今日待办\",\"value\":\"\",\"class\":\"sec-h__title\"},{\"index\":72,\"tag\":\"text\",\"text\":\"2 项\",\"value\":\"\",\"class\":\"sec-h__count\"},{\"index\":73,\"tag\":\"view\",\"text\":\"浙A·待登记\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\\n浙A·T0212\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\",\"value\":\"\",\"class\":\"card wb-list\"},{\"index\":74,\"tag\":\"view\",\"text\":\"浙A·待登记\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\",\"value\":\"\",\"class\":\"item\"},{\"index\":75,\"tag\":\"view\",\"text\":\"浙A·待登记\\n车辆资料、环车检查与隐患记录统一在预检中完成\",\"value\":\"\",\"class\":\"item__main\"},{\"index\":76,\"tag\":\"view\",\"text\":\"浙A·待登记\",\"value\":\"\",\"class\":\"item__name\"},{\"index\":77,\"tag\":\"text\",\"text\":\"浙A·待登记\",\"value\":\"\",\"class\":\"item__plate\"},{\"index\":79,\"tag\":\"view\",\"text\":\"车辆资料、环车检查与隐患记录统一在预检中完成\",\"value\":\"\",\"class\":\"item__desc\"},{\"index\":80,\"tag\":\"text\",\"text\":\"预检中\",\"value\":\"\",\"class\":\"pill pill--primary\"},{\"index\":81,\"tag\":\"view\",\"text\":\"浙A·T0212\\n车辆资料、环车检查与隐患记录统一在预检中完成\\n预检中\",\"value\":\"\",\"class\":\"item\"},{\"index\":82,\"tag\":\"view\",\"text\":\"浙A·T0212\\n车辆资料、环车检查与隐患记录统一在预检中完成\",\"value\":\"\",\"class\":\"item__main\"},{\"index\":83,\"tag\":\"view\",\"text\":\"浙A·T0212\",\"value\":\"\",\"class\":\"item__name\"},{\"index\":84,\"tag\":\"text\",\"text\":\"浙A·T0212\",\"value\":\"\",\"class\":\"item__plate\"},{\"index\":86,\"tag\":\"view\",\"text\":\"车辆资料、环车检查与隐患记录统一在预检中完成\",\"value\":\"\",\"class\":\"item__desc\"},{\"index\":87,\"tag\":\"text\",\"text\":\"预检中\",\"value\":\"\",\"class\":\"pill pill--primary\"},{\"index\":88,\"tag\":\"view\",\"text\":\"+\\n直接到店\\n预约\\n✓ 今日已完成 0 台\",\"value\":\"\",\"class\":\"sec sec--last\"},{\"index\":89,\"tag\":\"view\",\"text\":\"+\\n直接到店\\n预约\",\"value\":\"\",\"class\":\"wb-actions\"},{\"index\":90,\"tag\":\"view\",\"text\":\"+\\n直接到店\",\"value\":\"\",\"class\":\"btn btn--block wb-intake\"},{\"index\":91,\"tag\":\"text\",\"text\":\"+\",\"value\":\"\",\"class\":\"wb-intake__plus\"},{\"index\":92,\"tag\":\"view\",\"text\":\"预约\",\"value\":\"\",\"class\":\"btn btn--secondary wb-appointment-btn\"},{\"index\":93,\"tag\":\"view\",\"text\":\"✓ 今日已完成 0 台\",\"value\":\"\",\"class\":\"emptynote wb-done\"},{\"index\":94,\"tag\":\"text\",\"text\":\"✓\",\"value\":\"\",\"class\":\"wb-done__check\"}]\n    at RealFlow.findByText (C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\driver.cjs:134:11)\n    at async RealFlow.tapText (C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\driver.cjs:148:13)\n    at async C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\08-inspect-complete.cjs:65:5",
+    "failureState": {
+      "at": "2026-12-12T03:24:48.570Z",
+      "route": "pages/workbench/index",
+      "query": {
+        "env": "staging"
+      },
+      "pageData": {
+        "store": {
+          "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+          "name": "自动化测试专属店-2026-12-12",
+          "address": "浙江省杭州市临平区自动化测试路 88 号",
+          "phone": "13800000000",
+          "contactName": "自动测试老板",
+          "certificationStatus": "none",
+          "creditCode": "",
+          "licenseName": ""
+        },
+        "heroCount": "03",
+        "dateText": "12月12日 · 周六",
+        "heroMeta": "待确认 0 · 待报价 0 · 施工/质检 0",
+        "focus": {
+          "id": "o_6fe9098a-8e5d-4e81-b30d-69bdcb057394",
+          "workflowStatus": "prechecking",
+          "plate": "浙A·T0312",
+          "brand": "大众",
+          "model": "朗逸",
+          "mileage": "32,680 km",
+          "statusText": "预检中",
+          "statusClass": "pill--primary",
+          "tipText": "车辆资料、环车检查与隐患记录统一在预检中完成",
+          "quoteId": "",
+          "precheckReports": [],
+          "quotes": [],
+          "primaryText": "处理工单"
+        },
+        "todo": [
+          {
+            "id": "o_2de1d62e-2eae-4ee5-863b-2a1b67af1d40",
+            "plate": "浙A·待登记",
+            "name": " ",
+            "desc": "车辆资料、环车检查与隐患记录统一在预检中完成",
+            "statusText": "预检中",
+            "statusClass": "pill--primary"
+          },
+          {
+            "id": "o_c3159af8-7580-4c20-ac80-7fefb660fe24",
+            "plate": "浙A·T0212",
+            "name": " ",
+            "desc": "车辆资料、环车检查与隐患记录统一在预检中完成",
+            "statusText": "预检中",
+            "statusClass": "pill--primary"
+          }
+        ],
+        "appointments": [],
+        "doneCount": 0,
+        "loading": false,
+        "ownerLink": null,
+        "ownerLinkTitle": "",
+        "ownerLinkTip": "",
+        "ownerLinkOrderId": "",
+        "ownerLinkQuoteId": "",
+        "ownerLinkCanFaceConfirm": false,
+        "ownerLinkSubmitting": false,
+        "availableReports": [],
+        "selectedReportIndex": 0,
+        "selectedReportId": "",
+        "selectedReportLabel": "",
+        "selectedReportPublishedAtText": "",
+        "__webviewId__": 124,
+        "perm": {
+          "orderRead": true,
+          "orderCreate": true,
+          "precheckWrite": true,
+          "appointmentWrite": true,
+          "quoteRead": true,
+          "quoteWrite": true,
+          "quoteConfirm": true,
+          "diagnosticAuthorize": true,
+          "assignmentWrite": true,
+          "repairWrite": true,
+          "qualityWrite": true,
+          "settlementWrite": true,
+          "handoverWrite": true,
+          "caseRead": true,
+          "casePublish": true,
+          "employeeRead": true,
+          "employeeManage": true,
+          "roles": [
+            "owner"
+          ],
+          "roleLabel": "老板",
+          "isOwner": true,
+          "isAdvisor": false,
+          "isTechnician": false
+        },
+        "currentRoles": [
+          "owner"
+        ],
+        "roleLabel": "老板"
+      },
+      "env": "staging",
+      "authState": "bound",
+      "user": {
+        "id": "u_4d1e57ce-79ca-4b7f-9507-fa6db03a8ef3",
+        "name": "自动测试老板",
+        "initial": "自",
+        "role": "owner",
+        "roles": [
+          "owner"
+        ],
+        "roleLabel": "老板"
+      },
+      "store": {
+        "id": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+        "name": "自动化测试专属店-2026-12-12",
+        "address": "浙江省杭州市临平区自动化测试路 88 号",
+        "phone": "13800000000",
+        "contactName": "自动测试老板",
+        "certificationStatus": "none",
+        "creditCode": "",
+        "licenseName": ""
+      },
+      "storeCount": 3,
+      "hasToken": true,
+      "hasBindTicket": false
+    }
+  }
+}

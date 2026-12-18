@@ -1,6 +1,7 @@
 const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 const METHODS = [
   { key: 'wechat', label: '微信' },
@@ -74,21 +75,47 @@ Page({
     supplementTotalText: '0.00',
     inspectionDiscountText: '0.00',
     otherDiscountText: '0.00',
+    otherDiscountRequired: false,
     discountReason: '',
     due: 0,
     dueText: '0.00',
     paidText: '',
+    differenceReasonRequired: false,
     differenceReason: '',
     paymentMethods: METHODS,
     paymentMethod: 'wechat',
     note: '',
     submitting: false,
-    canSettle: false
+    canSettle: false,
+    settlementBlocked: false,
+    completionDeclared: false,
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onShow() {
     const perm = refreshPermissions(this);
     this.setData({ canSettle: perm.settlementWrite });
+    // 从竣工核验页返回时刷新前置状态，避免已完成核验仍被旧状态拦住。
+    if (this.data.orderId && this.data.order) {
+      api.getOrder(this.data.orderId).then((order) => {
+        const settlement = order.settlement;
+        const diagnosisOnly = this.data.diagnosisOnly
+          || !!(settlement && settlement.kind === 'diagnosis_only');
+        const completionDeclared = !!(order.finalInspection && order.finalInspection.declared);
+        this.setData({
+          order,
+          diagnosisOnly,
+          completionDeclared,
+          settlementBlocked: !diagnosisOnly && order.qualityStatus === 'passed'
+            && !completionDeclared && !(settlement && settlement.status === 'settled')
+        });
+      }).catch(() => {});
+    }
   },
 
   onLoad(options) {
@@ -120,8 +147,13 @@ Page({
         : ((order.amounts && order.amounts.quoteTotal) || 0);
       const noteRequired = diagnosisNoteRequired(order, diagnosisOnly);
       const hasConfirmedMain = (order.quotes || []).some((quote) => (quote.kind || 'main') !== 'supplement' && quote.status === 'confirmed');
+      const completionDeclared = !!(order.finalInspection && order.finalInspection.declared);
+      const settlementBlocked = !diagnosisOnly && order.qualityStatus === 'passed' && !completionDeclared
+        && !(settlement && settlement.status === 'settled');
       this.setData({
         order,
+        completionDeclared,
+        settlementBlocked,
         authorizations,
         diagnosisCandidates: candidates,
         diagnosisCandidateIndex: selectedCandidateIndex,
@@ -154,6 +186,11 @@ Page({
     }).catch((error) => wx.showToast({ title: error.message || '结算单加载失败', icon: 'none' }));
   },
 
+  goCompletion() {
+    if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    wx.navigateTo({ url: '/pages/completion/index?id=' + this.data.orderId });
+  },
+
   onBack() {
     wx.navigateBack();
   },
@@ -166,9 +203,32 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.SETTLEMENT_WRITE)) return;
     const field = event.currentTarget.dataset.field;
     this.setData({ [field]: event.detail.value }, () => {
+      validation.clearOnInput(this, event);
+      if (['inspectionDiscountText', 'otherDiscountText'].includes(field)) {
+        validation.clearFieldError(this, 'discountTotal');
+        validation.clearFieldError(this, 'paid');
+        validation.clearFieldError(this, 'differenceReason');
+      }
+      if (field === 'otherDiscountText' && cents(event.detail.value) <= 0) {
+        validation.clearFieldError(this, 'discountReason');
+      }
+      if (field === 'paidText') {
+        this.setData({ differenceReasonRequired: cents(event.detail.value) !== this.data.due });
+        validation.clearFieldError(this, 'paid');
+        validation.clearFieldError(this, 'differenceReason');
+      }
       if (['inspectionDiscountText', 'otherDiscountText'].includes(field)) this.recalc();
       if (this.draft) this.draft.schedule();
     });
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   selectMethod(event) {
@@ -188,47 +248,99 @@ Page({
       quoteTotal: candidate.amount,
       quoteTotalText: yuan(candidate.amount),
       paidText: yuan(candidate.amount)
-    }, () => this.recalc());
+    }, () => {
+      validation.clearFieldError(this, 'diagnosisBasis');
+      validation.clearFieldError(this, 'paid');
+      validation.clearFieldError(this, 'differenceReason');
+      this.recalc();
+    });
   },
 
   recalc() {
     const inspectionDiscount = cents(this.data.inspectionDiscountText);
     const otherDiscount = cents(this.data.otherDiscountText);
     const due = Math.max(0, this.data.quoteTotal - inspectionDiscount - otherDiscount);
-    this.setData({ due, dueText: yuan(due) });
+    this.setData({
+      due,
+      dueText: yuan(due),
+      otherDiscountRequired: otherDiscount > 0,
+      differenceReasonRequired: cents(this.data.paidText) !== due
+    });
   },
 
   submit() {
     if (!ensurePermission(this, PERMISSIONS.SETTLEMENT_WRITE)) return;
     if (this.data.submitting) return;
+    if (this.data.settlementBlocked) {
+      wx.showModal({
+        title: '请先完成竣工核验',
+        content: '质检合格后，还需按施工项目完成竣工核验和合格证声明，才能结算收款。',
+        confirmText: '去核验',
+        cancelText: '返回',
+        success: (result) => { if (result.confirm) this.goCompletion(); }
+      });
+      return;
+    }
     const inspectionDiscount = cents(this.data.inspectionDiscountText);
     const otherDiscount = cents(this.data.otherDiscountText);
     const paid = cents(this.data.paidText);
-    if (inspectionDiscount + otherDiscount > this.data.quoteTotal) {
-      wx.showToast({ title: '减免不能超过费用总额', icon: 'none' });
-      return;
-    }
-    if (otherDiscount > 0 && !this.data.discountReason.trim()) {
-      wx.showToast({ title: '其他减免请填写原因', icon: 'none' });
-      return;
-    }
-    if (paid !== this.data.due && !this.data.differenceReason.trim()) {
-      wx.showToast({ title: '实收与应收不一致请填写原因', icon: 'none' });
-      return;
-    }
-    if (paid !== this.data.due) {
-      wx.showToast({ title: '确认结清时实收必须等于应收', icon: 'none' });
-      return;
-    }
     const candidate = this.data.diagnosisCandidates[this.data.diagnosisCandidateIndex];
-    if (this.data.diagnosisOnly && !candidate) {
-      wx.showToast({ title: '没有已确认的诊断/拆检费依据', icon: 'none' });
-      return;
-    }
     const note = this.data.note.trim();
-    if (this.data.diagnosisOnly && diagnosisNoteRequired(this.data.order, true) && !note) {
-      wx.showToast({ title: '请填写车主放弃维修及车辆复原说明', icon: 'none', duration: 2400 });
-      return;
+    const paidMismatch = paid !== this.data.due;
+    const rules = [{
+      key: 'discountTotal',
+      label: '减免金额',
+      message: '减免不能超过费用总额',
+      target: 'settlement-discount',
+      validate: () => inspectionDiscount + otherDiscount <= this.data.quoteTotal
+    }];
+    if (otherDiscount > 0) {
+      rules.push({
+        key: 'discountReason',
+        label: '减免原因',
+        message: '存在其他减免时，请填写减免原因',
+        target: 'settlement-discount-reason'
+      });
+    }
+    if (paidMismatch) {
+      rules.push({
+        key: 'differenceReason',
+        label: '实收差异说明',
+        message: '实收与应收不一致时，请填写原因',
+        target: 'settlement-difference'
+      });
+      rules.push({
+        key: 'paid',
+        label: '实收金额',
+        message: '确认结清时实收必须等于应收；请核对金额',
+        target: 'settlement-paid',
+        validate: () => false
+      });
+    }
+    if (this.data.diagnosisOnly) {
+      rules.push({
+        key: 'diagnosisBasis',
+        label: '诊断/拆检费依据',
+        message: '没有已确认的费用依据，不能结算',
+        target: 'settlement-basis',
+        validate: () => !!candidate
+      });
+      if (diagnosisNoteRequired(this.data.order, true)) {
+        rules.push({
+          key: 'note',
+          label: '放弃维修与复原说明',
+          message: '请填写车主放弃维修及车辆复原说明',
+          target: 'settlement-note'
+        });
+      }
+    }
+    const result = validation.collectErrors(rules, {
+      discountReason: this.data.discountReason,
+      differenceReason: this.data.differenceReason,
+      note
+    });
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '结算信息待核对' });
     }
     this.setData({ submitting: true });
     api.settleOrder(this.data.orderId, {
@@ -246,8 +358,17 @@ Page({
       confirmSettled: true
     }).then(() => {
       if (this.draft) this.draft.clear();
+      this.setData({ submitting: false });
       wx.showToast({ title: this.data.diagnosisOnly ? '诊断费已结清，工单结束' : '收款已确认', icon: 'success' });
-      setTimeout(() => wx.navigateBack(), 700);
+      setTimeout(() => {
+        // 从工单详情进入时返回详情；直接打开/重载结算页时页面栈只有当前页，
+        // navigateBack 会静默失败并让店员停留在旧的“提交中”页面。
+        const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+        if (pages.length > 1) wx.navigateBack();
+        else if (typeof wx.redirectTo === 'function') {
+          wx.redirectTo({ url: '/pages/order/detail/index?id=' + encodeURIComponent(this.data.orderId) });
+        }
+      }, 700);
     }).catch((error) => {
       this.setData({ submitting: false });
       wx.showToast({ title: error.message || '结算失败', icon: 'none' });

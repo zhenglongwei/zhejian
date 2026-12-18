@@ -5,9 +5,13 @@ const { toOrderView } = require('../domain/view');
 const {
   confirmedRepairLines,
   linePartInfo,
+  normalizeOldPartPhotoIds,
+  suggestWorkActionBasis,
+  workNeedsActionBasis,
   workMissingEvidence,
   assertAllWorkEvidence
 } = require('../domain/evidence');
+const { generatedWorkNote } = require('../../../constants/completion-checks');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const { appendNodePhotos } = require('./evidence-service');
@@ -56,12 +60,24 @@ async function saveWorkEvidence(orderId, payload, auth) {
       workId: work.id
     });
 
-    const note = payload.note !== undefined ? payload.note : work.note;
+    let note = payload.note !== undefined ? payload.note : work.note;
+    let actionBasis = payload.actionBasis !== undefined ? payload.actionBasis : work.actionBasis;
+    if (payload.complete) {
+      // 普通完工不强迫店员写小作文；异常、返工等人工说明仍原样保留。
+      if (!String(note || '').trim()) note = generatedWorkNote(target.line);
+      if (!actionBasis && workNeedsActionBasis(target.line)) {
+        actionBasis = suggestWorkActionBasis(order, target.line);
+      }
+    }
+    const actionBasisNote = payload.actionBasisNote !== undefined
+      ? payload.actionBasisNote : work.actionBasisNote;
     const oldPartsStatus = payload.oldPartsStatus !== undefined ? payload.oldPartsStatus : work.oldPartsStatus;
     const oldPartsNote = payload.oldPartsNote !== undefined ? payload.oldPartsNote : work.oldPartsNote;
-    if (oldPartsStatus === 'not_applicable' && !String(oldPartsNote || '').trim()) {
-      throw badRequest('选择“无旧件/不适用”时，请说明原因');
+    let oldPartPhotoIds = Array.isArray(work.oldPartPhotoIds) ? work.oldPartPhotoIds : [];
+    if (payload.oldPartPhotoIds !== undefined) {
+      oldPartPhotoIds = normalizeOldPartPhotoIds(payload.oldPartPhotoIds, order.photos);
     }
+    // 无旧件原因统一由施工说明承载；oldPartsNote 仅保留历史数据兼容，不再单独拦截保存。
 
     let completedAt = reworkAllowed ? null : work.completedAt;
     let completedById = reworkAllowed ? null : work.completedById;
@@ -69,13 +85,19 @@ async function saveWorkEvidence(orderId, payload, auth) {
       const candidate = {
         ...work,
         note,
+        actionBasis,
+        actionBasisNote,
         oldPartsStatus,
         oldPartsNote,
+        oldPartPhotoIds,
         completedAt: new Date(),
         completedById: auth.employeeId
       };
-      const photos = order.photos.filter((photo) => photo.workId === work.id);
-      const missing = workMissingEvidence(target.line, candidate, photos);
+      const photos = order.photos.filter((photo) => photo.workId === work.id || oldPartPhotoIds.includes(photo.id));
+      const missing = workMissingEvidence(target.line, candidate, photos, {
+        requireActionBasis: true,
+        allowGeneratedNote: true
+      });
       if (missing.length) throw conflict(`还缺${missing.join('、')}，请补齐后再确认本项完工`);
       completedAt = new Date();
       completedById = auth.employeeId;
@@ -85,8 +107,11 @@ async function saveWorkEvidence(orderId, payload, auth) {
       where: { id: work.id },
       data: {
         note,
+        actionBasis,
+        actionBasisNote,
         oldPartsStatus,
         oldPartsNote,
+        oldPartPhotoIds,
         completedAt,
         completedById
       }

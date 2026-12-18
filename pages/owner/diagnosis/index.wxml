@@ -29,7 +29,8 @@
 
     <view class="diagnosis-card">
       <view class="diagnosis-card__title">费用怎么收</view>
-      <view class="diagnosis-card__fee">{{detail.authorization.feeTerms}}</view>
+      <view wx:if="{{detail.authorization.feeTerms}}" class="diagnosis-card__fee">{{detail.authorization.feeTerms}}</view>
+      <view wx:else class="diagnosis-card__fee">门店未填写费用约定，请联系门店补充后再确认。</view>
       <view class="diagnosis-card__note">后续维修项目和费用仍会另行报价，经您确认后才施工；未使用的告知不会自动计费。</view>
     </view>
 
@@ -45,13 +46,23 @@
     </view>
 
     <view wx:if="{{detail.canConfirm}}" class="diagnosis-actions">
-      <view class="diagnosis-check {{agreed ? 'is-on' : ''}}" bindtap="toggleAgree">
+      <view id="owner-diagnosis-agree" class="diagnosis-check {{agreed ? 'is-on' : ''}} {{fieldErrors.agreed ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-diagnosis-agree' ? 'form-field--focus' : ''}}" bindtap="toggleAgree">
         <view class="diagnosis-check__box">{{agreed ? '✓' : ''}}</view>
-        <text>{{detail.confirmationStatement}}</text>
+        <text>{{detail.confirmationStatement}}<text class="form-required">必确认</text></text>
       </view>
-      <button class="owner-btn owner-btn--primary" disabled="{{!agreed || submitting}}" loading="{{submitting}}" bindtap="confirm">确认并同意按上述内容执行</button>
+      <text wx:if="{{fieldErrors.agreed}}" class="field-error-text">{{fieldErrors.agreed}}</text>
+      <button class="owner-btn owner-btn--primary" disabled="{{submitting}}" loading="{{submitting}}" bindtap="confirm">确认并同意按上述内容执行</button>
       <view class="diagnosis-actions__tip">确认时间、告知版本和确认渠道会保存在本单记录中。</view>
     </view>
     <view wx:else class="diagnosis-actions__tip">当前告知不可重复确认；如有新的范围、费用或风险，门店需要重新发起告知。</view>
   </block>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

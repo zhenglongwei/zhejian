@@ -107,10 +107,17 @@ test('模型起草不写工单、不改金额、不标记车主确认', async ()
   assert.equal(JSON.stringify({ works: order.repairWorks, settlement: order.settlement, report: order.report }), before);
 });
 
-test('结算说明允许与账单一致的金额，拒绝擅自增加金额', () => {
+test('结算说明允许与账单一致的金额，拒绝擅自增加总额', () => {
   const order = makeOrder();
   assert.doesNotThrow(() => assertSettlementTextConsistent(order, '应收500.00元，实收500元；质保12个月，里程42680km'));
-  assert.throws(() => assertSettlementTextConsistent(order, '另收检测费100.00元'), /金额必须/);
+  assert.throws(() => assertSettlementTextConsistent(order, '应收600.00元'), /金额必须/);
+});
+
+test('结算说明可写增项和暂缓项目明细，不误判为账单总额', () => {
+  const order = makeOrder();
+  assert.doesNotThrow(() => assertSettlementTextConsistent(order,
+    '已确认报价合计500元，其中增项100元；实收500元。暂缓项目120元未计入本次结算。'));
+  assert.throws(() => assertSettlementTextConsistent(order, '报价合计600元'), /金额必须/);
 });
 
 test('商户路由模块可完整加载，报告 schema 已注入，避免运行时未定义', () => {

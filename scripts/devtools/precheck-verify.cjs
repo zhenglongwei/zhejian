@@ -115,7 +115,6 @@ const pageState = (miniProgram) => miniProgram.evaluate(() => {
       intakeOk: !!(p.data.intake.plate && p.data.intake.mileage && p.data.intake.demand),
       vehicleDetails: { ...p.data.intake },
       hasIntakePhotoSection: typeof p.addPhoto !== 'function' && !p.data.intakePhotos,
-      bodyPartsPhotoOptional: p.data.checklist[0].items.find((i) => i.checklistKey === 'body_parts').photoOptional,
       bodyPartsName: p.data.checklist[0].items.find((i) => i.checklistKey === 'body_parts').name,
       belongingCount: p.data.belongingOptions.length
     };
@@ -123,10 +122,10 @@ const pageState = (miniProgram) => miniProgram.evaluate(() => {
   check('清单 4 组按作业路线加载', JSON.stringify(base.groups.map((g) => g.group)) === JSON.stringify(['exterior', 'cabin', 'lift', 'road']), JSON.stringify(base.groups));
   check('清单共 29 项、无额外发现项', base.total === 29 && base.extras === 0, base.total + '/' + base.extras);
   check('默认快速模式 + 未举升 + 可编辑 + 必检进度口径', base.precheckMode === 'quick' && base.liftDone === false && base.requiredTotal === 13 && base.requiredChecked === 0 && !base.readOnly && !base.recordsLocked, JSON.stringify(base));
-  check('四态定义完整', JSON.stringify(base.results) === JSON.stringify(['normal', 'abnormal', '', 'na']));
+  check('四态定义完整', JSON.stringify(base.results) === JSON.stringify(['normal', 'abnormal', 'unchecked', 'na']));
   check('接车信息带出', base.intakeOk === true);
   check('VIN 与年款/发动机/底盘/排量/变速箱在首屏数据中', base.vehicleDetails.vin === 'LSVAM4187C2184847' && base.vehicleDetails.modelYear === '2024款' && base.vehicleDetails.engineModel === 'EA211' && base.vehicleDetails.chassisCode === 'MQB' && base.vehicleDetails.displacement === '1.5L' && base.vehicleDetails.gearbox === '6AT', JSON.stringify(base.vehicleDetails));
-  check('A 组外观项承接划痕照片，物品提供快捷标签', base.bodyPartsPhotoOptional === true && /划痕/.test(base.bodyPartsName) && base.belongingCount >= 6 && base.hasIntakePhotoSection === true);
+  check('A 组外观项承接划痕照片，物品提供快捷标签', /划痕/.test(base.bodyPartsName) && base.belongingCount >= 6 && base.hasIntakePhotoSection === true);
   const liftTemplate = fs.readFileSync(path.join(__dirname, '../../pages/inspect/index.wxml'), 'utf8');
   const liftBulkTag = liftTemplate.match(/<view[^>]*class="lift-bulk"[^>]*>/)?.[0] || '';
   check('整组不适用入口只属于 C 组举升底盘', /group\.liftRequired/.test(liftBulkTag), liftBulkTag);

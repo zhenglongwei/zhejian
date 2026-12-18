@@ -149,6 +149,15 @@ async function updateStore(payload, auth) {
   if (payload.address !== undefined) data.address = String(payload.address).trim();
   if (payload.contactName !== undefined) data.contactName = String(payload.contactName).trim();
   if (payload.phone !== undefined) data.phone = normalizePhone(payload.phone);
+  if (payload.city !== undefined) data.city = String(payload.city).trim();
+  if (payload.openingHours !== undefined) data.openingHours = String(payload.openingHours).trim();
+  if (payload.intro !== undefined) data.intro = String(payload.intro).trim();
+  for (const key of ['services', 'capabilities', 'certificates']) {
+    if (payload[key] !== undefined) {
+      data[key] = [...new Set((payload[key] || []).map((value) => String(value).trim()).filter(Boolean))];
+    }
+  }
+  if (payload.publicProfile !== undefined) data.publicProfile = payload.publicProfile === true;
   const store = await prisma.$transaction(async (tx) => {
     const result = await tx.store.updateMany({ where: { id: auth.storeId, status: 'active' }, data });
     if (result.count !== 1) throw notFound('门店不存在或已停用');

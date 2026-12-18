@@ -2,6 +2,7 @@ const { syncTabBar } = require('../../utils/tabbar');
 const auth = require('../../services/auth');
 const api = require('../../services/api');
 const { refreshPermissions } = require('../../constants/permissions');
+const validation = require('../../utils/form-validation');
 
 Page({
   data: {
@@ -9,8 +10,7 @@ Page({
     store: {},
     roles: [
       { key: 'owner', label: '老板' },
-      { key: 'advisor', label: '服务顾问' },
-      { key: 'technician', label: '师傅' }
+      { key: 'staff', label: '员工' }
     ],
     roleLabel: '',
     isMock: true,
@@ -31,7 +31,13 @@ Page({
     currentRoles: [],
     editingStore: false,
     savingStore: false,
-    storeForm: { name: '', address: '', contactName: '', phone: '' }
+    storeForm: { name: '', address: '', contactName: '', phone: '', city: '', openingHours: '', intro: '', servicesText: '', capabilitiesText: '', certificatesText: '' },
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onShow() {
@@ -70,9 +76,19 @@ Page({
         name: store.name || '',
         address: store.address || '',
         contactName: store.contactName || '',
-        phone: store.phone || ''
+        phone: store.phone || '',
+        city: store.city || '',
+        openingHours: store.openingHours || '',
+        intro: store.intro || '',
+        servicesText: (store.services || []).join('、'),
+        capabilitiesText: (store.capabilities || []).join('、'),
+        certificatesText: (store.certificates || []).join('、')
       }
     });
+  },
+
+  splitPublicList(value) {
+    return [...new Set(String(value || '').split(/[、,，\n]/).map((item) => item.trim()).filter(Boolean))].slice(0, 30);
   },
 
   startEditStore() {
@@ -84,20 +100,35 @@ Page({
   cancelEditStore() {
     this.setData({ editingStore: false });
     this.fillStoreForm(this.data.store);
+    validation.closeErrors(this);
+  },
+
+  closeFormErrors() {
+    validation.closeErrors(this);
+  },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   onStoreInput(event) {
     const field = event.currentTarget.dataset.field;
     this.setData({ [`storeForm.${field}`]: event.detail.value });
+    const errorKey = { name: 'storeName', address: 'storeAddress', contactName: 'storeContact' }[field];
+    if (errorKey) validation.clearFieldError(this, errorKey);
   },
 
   async saveStore() {
     if (!this.data.canManageStore || this.data.savingStore) return;
     const form = this.data.storeForm;
-    if (!String(form.name || '').trim() || !String(form.address || '').trim()
-      || !String(form.contactName || '').trim()) {
-      wx.showToast({ title: '请填写门店名称、地址和联系人', icon: 'none' });
-      return;
+    const result = validation.collectErrors([
+      { key: 'storeName', label: '门店名称', target: 'store-name', validate: () => !!String(form.name || '').trim() },
+      { key: 'storeAddress', label: '门店地址', target: 'store-address', validate: () => !!String(form.address || '').trim() },
+      { key: 'storeContact', label: '联系人', target: 'store-contact', validate: () => !!String(form.contactName || '').trim() }
+    ], this.data);
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '门店资料待完善' });
     }
     const scope = {
       storeId: getApp().globalData.store.id,
@@ -109,7 +140,13 @@ Page({
         name: form.name.trim(),
         address: form.address.trim(),
         contactName: form.contactName.trim(),
-        phone: String(form.phone || '').trim()
+        phone: String(form.phone || '').trim(),
+        city: String(form.city || '').trim(),
+        openingHours: String(form.openingHours || '').trim(),
+        intro: String(form.intro || '').trim(),
+        services: this.splitPublicList(form.servicesText),
+        capabilities: this.splitPublicList(form.capabilitiesText),
+        certificates: this.splitPublicList(form.certificatesText)
       });
       const app = getApp();
       if (app.globalData.store.id !== scope.storeId || app.globalData.user.id !== scope.employeeId) return;
@@ -130,10 +167,12 @@ Page({
 
   onEmployeeInput(event) {
     this.setData({ employeeId: event.detail.value.trim() });
+    validation.clearFieldError(this, 'employeeId');
   },
 
   onBindCodeInput(event) {
     this.setData({ bindCode: event.detail.value.trim() });
+    validation.clearFieldError(this, 'bindCode');
   },
 
   async retryLogin() {
@@ -152,9 +191,12 @@ Page({
 
   async bindWechat() {
     if (this.data.binding) return;
-    if (!this.data.employeeId || !this.data.bindCode) {
-      wx.showToast({ title: '请填写员工编号和绑定码', icon: 'none' });
-      return;
+    const result = validation.collectErrors([
+      { key: 'employeeId', label: '员工编号', target: 'mine-employee' },
+      { key: 'bindCode', label: '绑定码', target: 'mine-bind-code' }
+    ], this.data);
+    if (!result.valid) {
+      return validation.showErrors(this, result.errors, { title: '员工绑定资料待完善' });
     }
     this.setData({ binding: true });
     try {

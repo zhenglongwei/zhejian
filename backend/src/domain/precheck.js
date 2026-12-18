@@ -78,8 +78,9 @@ function assertPrecheckComplete(order, payload) {
       if (level !== 'required') continue;
 
       const saved = itemByName.get(entry.name);
+      // 「未检」（unchecked）是已确认结果；只有未选（空值）才算未确认。
       if (!saved || !saved.result) {
-        throw badRequest(`必检项「${entry.name}」未检查，请逐项确认或标记不适用`);
+        throw badRequest(`必检项「${entry.name}」尚未确认，请选择检查结果`);
       }
     }
   }

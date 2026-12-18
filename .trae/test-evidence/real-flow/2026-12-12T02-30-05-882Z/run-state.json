@@ -1,0 +1,152 @@
+{
+  "runId": "2026-12-12T02-30-05-882Z",
+  "evidenceDir": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-30-05-882Z",
+  "actions": [
+    {
+      "at": "2026-12-12T02:30:15.394Z",
+      "action": "tap",
+      "text": "切换 / 创建门店",
+      "target": "切换 / 创建门店",
+      "route": "pages/mine/index"
+    },
+    {
+      "at": "2026-12-12T02:30:17.343Z",
+      "action": "PASS",
+      "name": "当前没有同名测试店"
+    },
+    {
+      "at": "2026-12-12T02:30:17.774Z",
+      "action": "tap",
+      "text": "+ 创建新门店",
+      "target": "+ 创建新门店",
+      "route": "pages/stores/index"
+    },
+    {
+      "at": "2026-12-12T02:30:20.764Z",
+      "action": "tap",
+      "text": "员工加入",
+      "target": "员工加入",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:30:21.231Z",
+      "action": "PASS",
+      "name": "员工加入 tab 可切换"
+    },
+    {
+      "at": "2026-12-12T02:30:21.558Z",
+      "action": "tap",
+      "text": "创建门店",
+      "target": "创建门店",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:30:22.015Z",
+      "action": "PASS",
+      "name": "创建门店 tab 可切回"
+    },
+    {
+      "at": "2026-12-12T02:30:22.097Z",
+      "action": "tap-selector",
+      "selector": "button.stores-create, .onboarding-card button.btn--primary",
+      "route": "pages/onboarding/index"
+    },
+    {
+      "at": "2026-12-12T02:30:23.268Z",
+      "action": "PASS",
+      "name": "空表单显示错误面板"
+    }
+  ],
+  "exceptions": [],
+  "status": "create-store-failed",
+  "result": {
+    "stage": "create-store",
+    "storeName": "自动化测试专属店-2026-12-12",
+    "startedAt": "2026-12-12T02:30:08.473Z",
+    "storesBefore": [
+      "杭州临平 · 辙见示范店",
+      "临平辙见服务中心"
+    ],
+    "status": "failed",
+    "error": "Error: 断言失败：四项资料均标记必填 [{\"key\":\"name\",\"label\":\"门店名称\",\"target\":\"onboarding-name\",\"message\":\"请填写门店名称\"},{\"key\":\"address\",\"label\":\"门店地址\",\"target\":\"onboarding-address\",\"message\":\"请填写门店地址\"},{\"key\":\"phone\",\"label\":\"联系电话\",\"target\":\"onboarding-phone\",\"message\":\"请填写联系电话\"}]\n    at RealFlow.assert (C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\driver.cjs:225:13)\n    at C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\02-create-own-store.cjs:54:16\n    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)",
+    "failureState": {
+      "at": "2026-12-12T02:30:23.272Z",
+      "route": "pages/onboarding/index",
+      "query": {
+        "mode": "register"
+      },
+      "pageData": {
+        "mode": "register",
+        "isMock": false,
+        "loggedIn": true,
+        "submitting": false,
+        "loginError": "",
+        "form": {
+          "name": "",
+          "address": "",
+          "ownerName": "陈师傅",
+          "phone": ""
+        },
+        "employeeId": "",
+        "bindCode": "",
+        "requestId": "1797042618167_jrja84i",
+        "fieldErrors": {
+          "name": "请填写门店名称",
+          "address": "请填写门店地址",
+          "phone": "请填写联系电话"
+        },
+        "formErrors": [
+          {
+            "key": "name",
+            "label": "门店名称",
+            "target": "onboarding-name",
+            "message": "请填写门店名称"
+          },
+          {
+            "key": "address",
+            "label": "门店地址",
+            "target": "onboarding-address",
+            "message": "请填写门店地址"
+          },
+          {
+            "key": "phone",
+            "label": "联系电话",
+            "target": "onboarding-phone",
+            "message": "请填写联系电话"
+          }
+        ],
+        "formErrorVisible": true,
+        "formErrorTitle": "门店资料待完善",
+        "formErrorSummary": "还有 3 项未完成：门店名称、门店地址、联系电话",
+        "formErrorFocus": "onboarding-name",
+        "__webviewId__": 18
+      },
+      "env": "staging",
+      "authState": "bound",
+      "user": {
+        "id": "u_001",
+        "name": "陈师傅",
+        "initial": "陈",
+        "role": "advisor",
+        "roles": [
+          "advisor"
+        ],
+        "roleLabel": "服务顾问"
+      },
+      "store": {
+        "id": "s_001",
+        "name": "杭州临平 · 辙见示范店",
+        "address": "浙江省杭州市临平区南苑街道",
+        "phone": "0571-8888 8888",
+        "contactName": "",
+        "certificationStatus": "none",
+        "creditCode": "",
+        "licenseName": ""
+      },
+      "storeCount": 2,
+      "hasToken": true,
+      "hasBindTicket": false
+    },
+    "failureScreenshot": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-30-05-882Z\\004-99-create-store-failure.png"
+  }
+}

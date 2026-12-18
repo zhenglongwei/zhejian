@@ -73,18 +73,24 @@ router.get('/report', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getReport(tokenOf(req)));
 }));
 
+router.post('/report/confirm', asyncHandler(async (req, res) => {
+  const token = tokenOf(req);
+  sendData(res, await ownerService.confirmOwnerReport(token, req.body || {}));
+}));
+
+// 兼容旧版小程序的 multipart 请求；即使仍带签名文件，也只解析表单，不保存图片。
 router.post('/report/sign', (req, res, next) => {
   signatureUpload.single('signature')(req, res, (error) => {
     if (!error) return next();
     if (error.code === 'LIMIT_FILE_SIZE') {
-      next(new HttpError(413, '签名图片过大，请重新签名', 'SIGNATURE_TOO_LARGE'));
+      next(new HttpError(413, '确认图片过大，请重试', 'SIGNATURE_TOO_LARGE'));
       return;
     }
-    next(error instanceof HttpError ? error : badRequest('签名上传失败，请重试'));
+    next(error instanceof HttpError ? error : badRequest('确认提交失败，请重试'));
   });
 }, asyncHandler(async (req, res) => {
   const token = tokenOf(req);
-  sendData(res, await ownerService.signReport(token, req.body || {}, req.file));
+  sendData(res, await ownerService.confirmOwnerReport(token, req.body || {}));
 }));
 
 module.exports = router;

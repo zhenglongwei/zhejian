@@ -59,6 +59,9 @@ Page({
     const lines = (quote.lines || []).map((line) => Object.assign({}, line, {
       displayName: line.kind === 'inspection' ? '深度诊断/拆检费' : line.name,
       amountText: formatMoney(line.qty * line.price),
+      feeSplitText: line.feeSplit
+        ? `配件 ${formatMoney(line.feeSplit.partsFee)} · 工时 ${formatMoney(line.feeSplit.laborFee)} · 其他 ${formatMoney(line.feeSplit.otherFee)}`
+        : '',
       partSourceText: sourceLabels[line.partSource] || '未注明'
     }));
     this.setData({

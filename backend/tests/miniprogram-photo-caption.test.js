@@ -112,7 +112,7 @@ test('检查项后续输入只更新自动说明，不覆盖单独编辑或 AI �
   delete global.Page;
 });
 
-test('AI 结果直接回填空白部位和现象，并保存为该照片说明', async () => {
+test('AI 结果直接回填空白部位和现象说明，不再改写照片说明', async () => {
   const api = require('../../services/api');
   const original = api.suggestPhotoCaption;
   let requestPayload;
@@ -120,7 +120,7 @@ test('AI 结果直接回填空白部位和现象，并保存为该照片说明',
     requestPayload = { orderId, payload };
     return {
       bodyPart: '左前大灯',
-      note: '灯罩可见裂纹',
+      note: '灯罩可见裂纹；建议尽快更换',
       caption: '左前大灯灯罩可见裂纹',
       unclear: false,
       cached: true
@@ -135,29 +135,78 @@ test('AI 结果直接回填空白部位和现象，并保存为该照片说明',
     assert.equal(page.data.checklist[0].items[0].aiState, 'loading');
     await flush();
     assert.equal(requestPayload.orderId, 'o1');
-    assert.equal(requestPayload.payload.photoId, '');
+    assert.equal(requestPayload.payload.photos.length, 1);
+    assert.equal(requestPayload.payload.photos[0].photoId, '');
     assert.equal(requestPayload.payload.context.itemName, '远近光灯');
     const item = page.data.checklist[0].items[0];
     assert.equal(item.bodyPart, '左前大灯');
-    assert.equal(item.note, '灯罩可见裂纹');
+    assert.equal(item.note, '灯罩可见裂纹；建议尽快更换');
     assert.equal(item.aiState, 'success');
     assert.equal(item.aiCached, true);
     assert.match(item.aiMessage, /填入/);
-    assert.equal(page.data.photos[0].caption, '左前大灯灯罩可见裂纹');
-    assert.equal(page.data.photos[0].captionSource, 'manual');
+    assert.equal(page.data.photos[0].caption, '', 'AI 不再写单张照片说明');
+    assert.equal(page.data.photos[0].captionSource, '');
   } finally {
     api.suggestPhotoCaption = original;
     delete global.Page;
   }
 });
 
-test('已有手填部位、现象和说明不被覆盖，可统一采用建议', async () => {
+test('同一检查项的多张照片一起识别，输出综合意见', async () => {
+  const api = require('../../services/api');
+  const original = api.suggestPhotoCaption;
+  let requestPayload;
+  api.suggestPhotoCaption = async (orderId, payload) => {
+    requestPayload = { orderId, payload };
+    return {
+      bodyPart: '左前大灯',
+      note: '灯罩裂纹并见插头氧化；建议更换灯罩并清洁插头',
+      caption: '',
+      unclear: false,
+      cached: false
+    };
+  };
+  const page = loadInspectPage();
+  try {
+    setup(page, { caption: '', captionSource: '' });
+    page.data.photos.push(Object.assign({}, page.data.photos[0], {
+      id: 'p_2',
+      isNew: false,
+      url: 'storage://merchant-photos/s_001/inspection/b.jpg'
+    }));
+    page.data.photos.push(Object.assign({}, page.data.photos[0], {
+      id: 'p_3',
+      isNew: false,
+      itemKey: 'c_brake',
+      url: 'storage://merchant-photos/s_001/inspection/c.jpg'
+    }));
+    page.data.checklist[0].items[0].bodyPart = '';
+    page.data.checklist[0].items[0].note = '';
+    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    assert.match(page.data.checklist[0].items[0].aiMessage, /综合识别 2 张照片/);
+    await flush();
+    assert.equal(requestPayload.payload.photos.length, 2, '只提交本检查项的照片');
+    assert.deepEqual(requestPayload.payload.photos.map((entry) => entry.url), [
+      'storage://merchant-photos/s_001/inspection/a.jpg',
+      'storage://merchant-photos/s_001/inspection/b.jpg'
+    ]);
+    const item = page.data.checklist[0].items[0];
+    assert.equal(item.note, '灯罩裂纹并见插头氧化；建议更换灯罩并清洁插头');
+    assert.equal(page.data.photos[0].caption, '');
+    assert.equal(page.data.photos[1].caption, '');
+  } finally {
+    api.suggestPhotoCaption = original;
+    delete global.Page;
+  }
+});
+
+test('已有手填部位和现象不被覆盖，可统一采用建议', async () => {
   const api = require('../../services/api');
   const original = api.suggestPhotoCaption;
   api.suggestPhotoCaption = async () => ({
     bodyPart: '左前大灯下方',
-    note: '插头松动，可见氧化',
-    caption: '左前大灯插头区域可见氧化',
+    note: '插头松动，可见氧化；建议清洁并紧固插头',
+    caption: '',
     unclear: false,
     cached: false
   });
@@ -172,13 +221,13 @@ test('已有手填部位、现象和说明不被覆盖，可统一采用建议',
     assert.equal(item.aiState, 'review');
     assert.ok(item.aiProposal.bodyPart);
     assert.ok(item.aiProposal.note);
-    assert.ok(item.aiProposal.caption);
+    assert.equal(item.aiProposal.caption, undefined, '不再对照片说明给建议');
     assert.equal(page.data.photos[0].caption, '人工核对：插头松动');
 
     page.applyAiProposal({ currentTarget: { dataset: { itemKey: 'c_light' } } });
     assert.equal(item.bodyPart, '左前大灯下方');
-    assert.equal(item.note, '插头松动，可见氧化');
-    assert.equal(page.data.photos[0].caption, '左前大灯插头区域可见氧化');
+    assert.equal(item.note, '插头松动，可见氧化；建议清洁并紧固插头');
+    assert.equal(page.data.photos[0].caption, '人工核对：插头松动');
     assert.equal(item.aiProposal, null);
   } finally {
     api.suggestPhotoCaption = original;
@@ -245,30 +294,23 @@ test('预检页 WXML 标签配平，说明面板包含人工编辑和失败提�
     }
   }
   assert.deepEqual(stack, [], '存在未闭合标签');
-  assert.match(source, /captionEditor\.visible/);
-  assert.match(source, /bindinput="onCaptionEditorInput"/);
   assert.match(source, /bindtap="recognizeItem"/);
   assert.match(source, /bindtap="applyAiProposal"/);
   assert.match(source, /item\.aiProposal/);
-  assert.match(source, /photo-caption-row/);
+  assert.doesNotMatch(source, /识别本张/);
+  assert.doesNotMatch(source, /添加照片说明/);
+  assert.doesNotMatch(source, /captionEditor/);
+  assert.doesNotMatch(source, /photo-caption-row/);
 });
 
-test('人工说明弹层保留原草稿，取消不写入，保存后列表说明同步', () => {
+test('预检页不再保留人工照片说明弹层', () => {
   const page = loadInspectPage();
   try {
     setup(page, { caption: '原有说明' });
-    page.openCaptionEditor({ currentTarget: { dataset: { index: 0 } } });
-    page.onCaptionEditorInput({ detail: { value: '弹层中的新说明' } });
-    page.closeCaptionEditor();
+    assert.equal(typeof page.openCaptionEditor, 'undefined');
+    assert.equal(typeof page.applySuggestedCaption, 'undefined');
+    assert.equal(page.data.captionEditor, undefined);
     assert.equal(page.data.photos[0].caption, '原有说明');
-
-    page.openCaptionEditor({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.captionEditor.caption, '原有说明');
-    page.onCaptionEditorInput({ detail: { value: '确认后的说明' } });
-    page.applySuggestedCaption();
-    assert.equal(page.data.photos[0].caption, '确认后的说明');
-    assert.equal(page.data.photos[0].hasCaption, true);
-    assert.equal(page.data.captionEditor.visible, false);
   } finally {
     delete global.Page;
   }

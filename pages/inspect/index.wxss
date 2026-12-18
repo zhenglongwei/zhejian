@@ -1906,56 +1906,6 @@
   display: none;
 }
 
-.photo-caption-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12rpx;
-  width: 100%;
-  padding: 10rpx 2rpx 2rpx;
-  box-sizing: border-box;
-}
-
-.photo-caption-row__main {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: flex-start;
-  gap: 10rpx;
-}
-
-.photo-caption-row__label {
-  flex: 0 0 auto;
-  padding-top: 2rpx;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-micro);
-  line-height: 1.5;
-}
-
-.photo-caption-row__text {
-  display: -webkit-box;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  font-size: var(--font-caption);
-  line-height: 1.5;
-  word-break: break-all;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.photo-caption-row__text.is-placeholder {
-  color: var(--color-primary);
-}
-
-.photo-caption-row__ai {
-  flex: 0 0 auto;
-  padding: 2rpx 8rpx;
-  color: var(--color-primary);
-  font-size: var(--font-caption);
-  line-height: 1.5;
-}
-
 .item-ai {
   margin: 4rpx 0 18rpx;
   padding: 14rpx 16rpx;

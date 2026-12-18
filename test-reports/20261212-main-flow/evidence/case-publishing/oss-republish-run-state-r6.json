@@ -1,0 +1,74 @@
+{
+  "runId": "case-oss-r6",
+  "evidenceDir": "C:\\Users\\longwei\\AppData\\Local\\Temp\\zhejian-e2e-evidence\\case-oss-r6",
+  "actions": [
+    {
+      "at": "2026-12-14T05:13:56.797Z",
+      "action": "PASS",
+      "name": "v6 预览可发布"
+    },
+    {
+      "at": "2026-12-14T05:14:04.174Z",
+      "action": "tap",
+      "text": "确认无误，公开此版本",
+      "target": "确认无误，公开此版本",
+      "route": "pages/case/detail/index"
+    },
+    {
+      "at": "2026-12-14T05:14:04.646Z",
+      "action": "PASS",
+      "name": "修改后以 v6 重新公开"
+    },
+    {
+      "at": "2026-12-14T05:14:05.014Z",
+      "action": "PASS",
+      "name": "匿名公开内容为修改后的 v6 文本"
+    },
+    {
+      "at": "2026-12-14T05:14:05.340Z",
+      "action": "PASS",
+      "name": "v6 公开图片仍可读取"
+    },
+    {
+      "at": "2026-12-14T05:14:08.824Z",
+      "action": "PASS",
+      "name": "再次撤回后公开读取 404"
+    },
+    {
+      "at": "2026-12-14T05:14:08.878Z",
+      "action": "PASS",
+      "name": "撤回后旧公开图片地址立即不可读"
+    }
+  ],
+  "exceptions": [],
+  "editedVersion": 6,
+  "reviewBatchId": "crb_4e094a82-771d-42b7-a258-f319fb6446a4",
+  "publishedImage": {
+    "url": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/cmxke1fk8000z7fl4glhx5y14",
+    "status": 200,
+    "bytes": 82605,
+    "cacheControl": "no-store, max-age=0",
+    "cdnCacheControl": "no-store",
+    "age": "",
+    "xCache": "",
+    "via": "",
+    "server": "nginx/1.20.1",
+    "requestId": "req_acb25762-2ff6-4023-a564-aea9fed35db3"
+  },
+  "publicStatus": 200,
+  "publishedVersion": 6,
+  "finalStatus": "withdrawn",
+  "afterWithdrawStatus": 404,
+  "afterWithdrawImage": {
+    "url": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/cmxke1fk8000z7fl4glhx5y14",
+    "status": 404,
+    "bytes": 146,
+    "cacheControl": "no-store, max-age=0",
+    "cdnCacheControl": "no-store",
+    "age": "",
+    "xCache": "",
+    "via": "",
+    "server": "nginx/1.20.1",
+    "requestId": "req_87af03aa-8b74-4020-aeb0-ba4698b56fb3"
+  }
+}

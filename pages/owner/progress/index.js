@@ -1,5 +1,6 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
+const validation = require('../../../utils/form-validation');
 
 const STATUS_LABELS = { sent: '待确认', confirmed: '已同意', rejected: '暂不处理' };
 
@@ -18,7 +19,13 @@ Page({
     pendingTotalText: '¥0',
     activeSupplementId: '',
     submitting: false,
-    lastUpdatedText: ''
+    lastUpdatedText: '',
+    fieldErrors: {},
+    formErrors: [],
+    formErrorVisible: false,
+    formErrorTitle: '',
+    formErrorSummary: '',
+    formErrorFocus: ''
   },
 
   onLoad(options = {}) {
@@ -105,6 +112,14 @@ Page({
     const decision = event.currentTarget.dataset.decision;
     if (!['agree', 'reject'].includes(decision)) return;
     this.setData({ [`pendingLines[${index}].draftDecision`]: decision }, () => this.recalculatePending());
+    if (decision === 'agree') validation.clearFieldError(this, 'pendingAgree');
+  },
+
+  closeFormErrors() { validation.closeErrors(this); },
+
+  locateFormError(event) {
+    const error = event.detail || event.currentTarget.dataset.error;
+    validation.locate(this, error);
   },
 
   previewPhoto(event) {
@@ -118,8 +133,12 @@ Page({
     if (!pending || this.data.submitting) return;
     const hasAgreed = this.data.pendingLines.some((line) => line.draftDecision === 'agree' && line.kind !== 'inspection');
     if (!hasAgreed) {
-      wx.showToast({ title: '请至少同意一项；都不处理可点下方“暂不处理”', icon: 'none', duration: 2400 });
-      return;
+      return validation.showErrors(this, [{
+        key: 'pendingAgree',
+        label: '增项选择',
+        message: '请至少同意一项；都不处理可点下方“暂不处理”',
+        target: 'owner-progress-pending'
+      }], { title: '请选择同意的增项', toast: false });
     }
     wx.showModal({
       title: '同意本次增项？',

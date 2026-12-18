@@ -351,17 +351,17 @@ async function switchTo(employeeId, expectedStoreId) {
     const ownerSession = await api('/merchant/auth/session', created.token);
     assert.equal(ownerSession.status, 200);
 
-    const advisor = await prisma.employee.create({
+    const staff = await prisma.employee.create({
       data: {
-        id: `u_ui_advisor_${suffix}`, storeId: created.storeId, name: 'UI顾问', roles: 'advisor',
-        status: 'active', authEpoch: 1, wechatOpenId: `ui_advisor_${suffix}`, wechatBoundAt: new Date()
+        id: `u_ui_staff_${suffix}`, storeId: created.storeId, name: 'UI员工', roles: 'staff',
+        status: 'active', authEpoch: 1, wechatOpenId: `ui_staff_${suffix}`, wechatBoundAt: new Date()
       }
     });
-    employeeIds.push(advisor.id);
-    const advisorToken = tokenFor(advisor);
-    const advisorSession = await api('/merchant/auth/session', advisorToken);
-    assert.equal(advisorSession.status, 200);
-    await injectSession(advisorSession.data);
+    employeeIds.push(staff.id);
+    const staffToken = tokenFor(staff);
+    const staffSession = await api('/merchant/auth/session', staffToken);
+    assert.equal(staffSession.status, 200);
+    await injectSession(staffSession.data);
     await miniProgram.evaluate(() => {
       const app = getApp();
       app.__certRequests = 0;
@@ -380,11 +380,11 @@ async function switchTo(employeeId, expectedStoreId) {
       && denied.requests === 0, denied);
     await miniProgram.screenshot({ path: path.join(evidenceDir, '03-certification-denied.png') });
     await openPage('/pages/mine/index');
-    const advisorMine = await miniProgram.evaluate(() => {
+    const staffMine = await miniProgram.evaluate(() => {
       const p = getCurrentPages().slice(-1)[0];
       return { canManageStore: p.data.canManageStore, editing: p.data.editingStore };
     });
-    check('非老板门店资料只读且无编辑入口', advisorMine.canManageStore === false && advisorMine.editing === false, advisorMine);
+    check('非老板门店资料只读且无编辑入口', staffMine.canManageStore === false && staffMine.editing === false, staffMine);
 
     await injectSession(ownerSession.data);
     await openPage('/pages/certification/index');

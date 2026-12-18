@@ -1,0 +1,211 @@
+[
+  {
+    "name": "02-vin.jfif",
+    "elapsedMs": 5718,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vin_document",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "person",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_VIN_DOCUMENT",
+        "status": "risk",
+        "reason": "清晰可见车辆铭牌，包含完整的车辆识别代号（VIN）及发动机型号等敏感信息"
+      }
+    ]
+  },
+  {
+    "name": "vin.jfif",
+    "elapsedMs": 5558,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vin_document",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "person",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_VIN_DOCUMENT",
+        "status": "risk",
+        "reason": "清晰可见车辆铭牌，包含完整的车辆识别代号（VIN）及发动机型号等敏感信息"
+      }
+    ]
+  },
+  {
+    "name": "nameplate.png",
+    "elapsedMs": 5835,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vin_document",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "person",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      },
+      {
+        "category": "contact_info",
+        "status": "passed",
+        "present": false,
+        "confidence": 1
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_VIN_DOCUMENT",
+        "status": "risk",
+        "reason": "清晰可见车辆铭牌，包含完整的车辆识别代号(VIN)及发动机型号等敏感信息"
+      }
+    ]
+  },
+  {
+    "name": "filter.jpg",
+    "elapsedMs": 6987,
+    "status": "risk",
+    "complete": true,
+    "categories": [
+      {
+        "category": "plate",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "vin_document",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.95
+      },
+      {
+        "category": "person",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      },
+      {
+        "category": "vehicle_exterior",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "time_watermark",
+        "status": "passed",
+        "present": false,
+        "confidence": 0.98
+      },
+      {
+        "category": "contact_info",
+        "status": "risk",
+        "present": true,
+        "confidence": 1
+      }
+    ],
+    "issues": [
+      {
+        "code": "IMAGE_PERSON",
+        "status": "risk",
+        "reason": "画面前景清晰可见双手（一只戴手套，一只裸露）持握滤芯，属于人物肢体主体。"
+      },
+      {
+        "code": "IMAGE_CONTACT_INFO",
+        "status": "risk",
+        "reason": "图片右下角清晰显示网站域名水印“WWW.ICAUTO.COM.CN”。"
+      }
+    ]
+  }
+]

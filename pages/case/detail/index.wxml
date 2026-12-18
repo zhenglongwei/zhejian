@@ -1,59 +1,283 @@
 <nav-bar title="案例详情" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
-<view class="page case-detail" wx:if="{{item}}">
-  <view class="case-detail__head">
-    <view class="case-detail__kicker">{{item.vehicle}}</view>
-    <view class="case-detail__title">{{item.title}}</view>
-    <view class="case-detail__meta">
-      <text class="pill {{published ? 'pill--success' : 'pill--warning'}}">{{published ? '已公开' : '草稿'}}</text>
-      <text class="tiny">质量分 {{item.scoreText}}</text>
-      <text class="tiny">{{item.priceText}}</text>
+<view class="page case-detail">
+  <view wx:if="{{loading}}" class="case-loading">正在读取案例…</view>
+  <view wx:elif="{{loadError && !item}}" class="card case-error">
+    <view class="card-title">案例读取失败</view>
+    <view class="case-error__text">{{loadError}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="loadCase">重新读取</view>
+  </view>
+
+  <block wx:if="{{item}}">
+    <view class="case-head">
+      <view class="case-head__top">
+        <text class="case-head__eyebrow">{{versionText}}</text>
+        <text class="pill {{statusClass}}">{{statusText}}</text>
+      </view>
+      <view class="case-head__title">{{item.title}}</view>
+      <view class="case-head__meta">
+        <text>{{item.vehicle}}</text>
+        <text class="case-head__dot">·</text>
+        <text>质量 {{qualityText}}</text>
+        <text wx:if="{{item.publishedAt}}">· {{publishedAtText}}</text>
+      </view>
+    </view>
+
+    <view class="card case-next {{item.status === 'published' ? 'case-next--published' : ''}}">
+      <view class="case-next__label">{{item.status === 'published' ? '公开状态' : '发布到案例库'}}</view>
+      <view class="case-publish-steps">
+        <view wx:for="{{publishSteps}}" wx:for-item="step" wx:key="key" class="case-publish-step {{step.done ? 'is-done' : ''}} {{step.current ? 'is-current' : ''}}">
+          <text class="case-publish-step__mark">{{step.done ? '✓' : index + 1}}</text>
+          <text class="case-publish-step__label">{{step.label}}</text>
+          <text class="case-publish-step__state">{{step.stateText}}</text>
+        </view>
+      </view>
+      <view class="case-next__text">{{nextStep}}</view>
+      <view wx:if="{{primaryText}}" class="btn btn--block case-next__primary {{busy ? 'btn--disabled' : ''}}" bindtap="onPrimaryAction">
+        {{saving ? '保存中…' : reviewing ? '提交检测中…' : publishing ? '公开中…' : withdrawing ? '撤回中…' : primaryText}}
+      </view>
+      <view wx:if="{{!certificationApproved && perm.casePublish}}" class="case-next__action">
+        <text>门店资质未通过，暂不能公开。</text>
+        <text wx:if="{{perm.employeeManage}}" class="case-link" bindtap="goCertification">去认证</text>
+      </view>
+      <view wx:if="{{item.status === 'published' && item.withdrawnByName}}" class="tiny">
+        最近撤回：{{item.withdrawnByName}} {{withdrawnAtText}}
+      </view>
+    </view>
+
+    <view id="case-action-errors" wx:if="{{actionErrors.length}}" class="card case-errors">
+      <view class="case-errors__title">{{errorTitle || '需要处理'}}</view>
+      <view wx:for="{{actionErrors}}" wx:key="*this" class="case-errors__item">· {{item}}</view>
+    </view>
+
+    <view class="case-section">
+      <view class="case-section__head">
+        <view class="case-section__title">公开文字</view>
+        <text wx:if="{{dirty}}" class="case-section__flag">有未保存修改</text>
+        <text wx:elif="{{canEdit}}" class="tiny">修改后需重新检测</text>
+      </view>
+
+      <block wx:if="{{canEdit}}">
+        <view class="case-field">
+          <text class="case-field__label">案例标题</text>
+          <input class="case-input" value="{{form.title}}" maxlength="160" data-field="title" bindinput="onFieldInput" placeholder="车型 + 问题或维修项目" />
+        </view>
+        <view class="case-field">
+          <text class="case-field__label">开头结论</text>
+          <textarea class="case-textarea" auto-height value="{{form.summary}}" maxlength="2000" data-field="summary" bindinput="onFieldInput" placeholder="概括检测发现、已确认处理项目和验证结果" />
+        </view>
+        <view class="case-field">
+          <text class="case-field__label">问题归类</text>
+          <picker mode="selector" range="{{questionOptions}}" range-key="title" value="{{questionIndex}}" bindchange="onQuestionChange">
+            <view class="case-input case-picker">{{questionOptions[questionIndex].title}}</view>
+          </picker>
+        </view>
+        <view class="case-field">
+          <text class="case-field__label">服务项目</text>
+          <input class="case-input" value="{{form.serviceName}}" maxlength="120" data-field="serviceName" bindinput="onFieldInput" placeholder="例如：前刹车片更换" />
+        </view>
+        <view class="case-field">
+          <text class="case-field__label">检测发现</text>
+          <textarea class="case-textarea" auto-height value="{{form.symptom}}" maxlength="10000" data-field="symptom" bindinput="onFieldInput" placeholder="只写检查结果、部位、读数和故障现象，不写车主原话" />
+        </view>
+        <view class="case-field">
+          <text class="case-field__label">处理方式</text>
+          <textarea class="case-textarea" auto-height value="{{form.solution}}" maxlength="10000" data-field="solution" bindinput="onFieldInput" placeholder="记录本单实际完成的处理与结果" />
+        </view>
+      </block>
+      <block wx:else>
+        <view class="case-readonly">
+          <text class="case-readonly__label">故障描述</text>
+          <text class="case-readonly__body">{{item.symptom || '未填写'}}</text>
+        </view>
+        <view class="case-readonly">
+          <text class="case-readonly__label">处理方式</text>
+          <text class="case-readonly__body">{{item.solution || '未填写'}}</text>
+        </view>
+      </block>
+
+      <view wx:for="{{formSections}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="case-body-section">
+        <view class="case-body-section__title">{{section.title}}</view>
+        <textarea wx:if="{{canEdit}}" class="case-textarea case-textarea--body" auto-height value="{{section.body}}" maxlength="20000" data-index="{{sectionIndex}}" bindinput="onSectionInput" />
+        <view wx:else class="case-readonly__body">{{section.body || '未填写'}}</view>
+      </view>
+    </view>
+
+    <view class="card case-amounts">
+      <view class="case-section__title">费用构成</view>
+      <view wx:for="{{amountRows}}" wx:key="key" class="case-amount-row {{item.strong ? 'case-amount-row--strong' : ''}}">
+        <text>{{item.label}}</text>
+        <text>{{item.value}}</text>
+      </view>
+      <view wx:if="{{item.priceNote}}" class="case-price-note">{{item.priceNote}}</view>
+      <view wx:if="{{item.agreedItemCount}}" class="tiny">仅统计已同意主报价与增项，共 {{item.agreedItemCount}} 项。</view>
+    </view>
+
+    <view wx:if="{{completenessTips.length}}" class="card case-completeness">
+      <view class="case-section__title">发布前资料提示 <text class="tiny">不影响发布，供补充真实现场记录参考</text></view>
+      <view wx:for="{{completenessTips}}" wx:key="*this" class="case-completeness__tip">· {{item}}</view>
+    </view>
+
+    <view class="card case-images">
+      <view class="case-section__head">
+        <view class="case-section__title">公开图片</view>
+        <text class="tiny">{{selectedImageCount}} 张入选</text>
+      </view>
+      <view class="case-image-notice">公开只需两步：① 选择要展示的照片；② 点“生成公开副本”，框住车牌、人脸、电话和单据。人物只需遮挡清晰人脸，手臂、身体、腿部或背影入镜无需打码。没有其他敏感内容时，可直接确认生成。内部原图不会公开。</view>
+      <view wx:if="{{!imageCandidates.length}}" class="case-empty-line">本单没有可用于公开的施工或质检照片。</view>
+      <view wx:for="{{imageCandidates}}" wx:for-item="image" wx:for-index="imageIndex" wx:key="sourcePhotoId" class="case-image-row {{image.excluded ? 'case-image-row--excluded' : ''}}">
+        <view class="case-image-thumb-wrap" data-id="{{image.id}}" data-source="{{image.sourcePhotoId}}" bindtap="previewCandidateImage">
+          <image class="case-image-thumb" src="{{image.hasPublicCopy && !image.excluded ? image.publicPreviewUrl : (image.originalPreviewUrl || image.displayUrl)}}" mode="aspectFill" />
+          <text class="case-image-thumb__tag">{{image.hasPublicCopy && !image.excluded ? '公开副本' : '内部原图 · 不公开'}}</text>
+        </view>
+        <view class="case-image-info">
+          <view class="case-image-info__top">
+            <text class="case-image-info__state">{{image.selectionText}}</text>
+            <text wx:if="{{!image.excluded}}" class="case-image-review">{{image.reviewText}}</text>
+          </view>
+          <view class="case-image-info__id">照片 {{imageIndex + 1}} · {{image.imageStepText}}</view>
+          <picker wx:if="{{canEdit}}" mode="selector" range="{{imageSectionOptions}}" value="{{image.sectionKey === 'finding' ? 0 : (image.sectionKey === 'delivery' ? 2 : 1)}}" data-index="{{imageIndex}}" bindchange="onImageSectionChange">
+            <view class="case-image-section">放入：{{image.sectionKey === 'finding' ? '检测依据' : (image.sectionKey === 'delivery' ? '验证结果' : '施工过程')}}</view>
+          </picker>
+          <input wx:if="{{canEdit}}" class="case-image-caption" value="{{image.caption}}" maxlength="2000" data-index="{{imageIndex}}" bindinput="onImageCaptionInput" placeholder="图片说明：拍了什么、说明什么问题" />
+          <view wx:elif="{{image.caption}}" class="case-image-caption case-image-caption--readonly">{{image.caption}}</view>
+          <view wx:if="{{canEdit}}" class="case-image-actions">
+            <view class="case-mini-btn" data-id="{{image.id}}" data-source="{{image.sourcePhotoId}}" bindtap="toggleImage">{{image.toggleText}}</view>
+            <view class="case-mini-btn case-mini-btn--primary" data-id="{{image.id}}" data-source="{{image.sourcePhotoId}}" bindtap="openMask">{{image.maskButtonText}}</view>
+          </view>
+          <view wx:elif="{{image.hasPublicCopy && !image.excluded}}" class="case-link" data-id="{{image.id}}" bindtap="previewPublicImage">查看公开副本</view>
+        </view>
+      </view>
+      <view wx:if="{{missingCopyCount}}" class="case-image-warning">{{missingCopyCount}} 张入选图片还没有安全公开副本，请框选处理或排除。</view>
+
+      <view class="case-evidence-toggle" bindtap="toggleEvidence">
+        {{showEvidence ? '收起内部证据分组' : '查看全部内部证据分组'}}
+      </view>
+      <view wx:if="{{showEvidence}}" class="case-evidence">
+        <view wx:for="{{item.evidenceGroups}}" wx:for-item="group" wx:key="key" class="case-evidence__group">
+          <view class="case-evidence__title">{{group.title}}</view>
+          <view class="case-evidence__grid">
+            <image wx:for="{{group.photos}}" wx:for-item="photo" wx:key="id" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" bindtap="previewEvidence" />
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="card case-review">
+      <view class="case-section__head">
+        <view class="case-section__title">检测与公开条件</view>
+        <text class="pill {{reviewPassed ? 'pill--success' : 'pill--warning'}}">{{reviewText}}</text>
+      </view>
+      <view class="case-review__line">质量分 {{item.qualityScore}}，公开门槛 {{item.qualityThreshold || 70}}；当前 {{versionText}}。</view>
+      <view wx:if="{{!qualityPassed}}" class="case-review__warning">质量分未达门槛，请补充真实项目、证据和施工说明。</view>
+      <view wx:if="{{reviewIssues.length}}" class="case-review__issues">
+        <view wx:for="{{reviewIssues}}" wx:key="index" class="case-review__issue">
+          <view class="case-review__issue-title">{{item.target || '公开内容'}}</view>
+          <view class="case-review__reason">{{item.reason}}</view>
+          <view wx:if="{{item.suggestion}}" class="case-review__suggestion">{{item.suggestion}}</view>
+        </view>
+      </view>
+      <view wx:elif="{{privacyBlockReasons.length && !reviewPassed}}" class="case-review__issues">
+        <view wx:for="{{privacyBlockReasons}}" wx:key="*this" class="case-review__reason">· {{item}}</view>
+      </view>
+      <view wx:if="{{canEdit}}" class="case-review__actions">
+        <view class="btn btn--secondary btn--sm" bindtap="startReview">{{reviewing ? '检测中…' : '重新检测当前版本'}}</view>
+        <view wx:if="{{item.latestReviewBatchId}}" class="case-link" bindtap="refreshReview">刷新检测结果</view>
+      </view>
+      <view wx:if="{{reviewedAtText}}" class="tiny">检测时间：{{reviewedAtText}}</view>
+    </view>
+
+    <view class="case-bottom-space"></view>
+    <view class="case-actions">
+      <view wx:if="{{primaryText}}" class="btn btn--block {{primaryAction === 'withdraw' ? 'btn--danger' : ''}} {{busy ? 'btn--disabled' : ''}}" bindtap="onPrimaryAction">
+        {{saving ? '保存中…' : reviewing ? '提交检测中…' : publishing ? '公开中…' : withdrawing ? '撤回中…' : primaryText}}
+      </view>
+      <view wx:if="{{primaryAction !== 'preview'}}" class="btn btn--secondary btn--block case-actions__second" bindtap="openPreview">预览当前公开稿</view>
+      <view wx:if="{{item.status === 'published'}}" class="tiny case-actions__published">已进入公开案例库 v{{item.publishedContentVersion || item.contentVersion}} · {{publishedAtText}}。公开网页地址需由案例站生成后提供。</view>
+    </view>
+  </block>
+</view>
+
+<view wx:if="{{previewVisible}}" class="case-modal" catchtouchmove="noop">
+  <view class="case-preview-panel">
+    <view class="case-modal__head">
+      <view>
+        <view class="case-modal__eyebrow">{{previewVersion ? '版本 v' + previewVersion : '当前版本'}}</view>
+        <view class="case-modal__title">公开预览</view>
+      </view>
+      <view class="case-modal__close" bindtap="closePreview">关闭</view>
+    </view>
+
+    <scroll-view scroll-y class="case-preview-scroll">
+      <view wx:if="{{previewLoading}}" class="case-loading">正在读取当前版本公开内容…</view>
+      <view wx:elif="{{previewError}}" class="case-preview-error">{{previewError}}</view>
+      <view wx:if="{{previewData}}" class="public-article">
+        <view class="public-article__store">{{previewData.storeName || item.vehicle}}<text wx:if="{{previewData.storeCity}}"> · {{previewData.storeCity}}</text></view>
+        <view class="public-article__title">{{previewData.title}}</view>
+        <view class="public-article__vehicle">{{previewData.vehicle}}<text wx:if="{{previewData.mileageText}}"> · {{previewData.mileageText}}</text></view>
+        <view wx:if="{{previewData.summary}}" class="public-article__body">{{previewData.summary}}</view>
+        <view wx:if="{{previewData.questionTitle}}" class="public-article__vehicle">问题：{{previewData.questionTitle}}</view>
+        <block wx:for="{{previewData.images}}" wx:for-item="image" wx:key="id">
+          <image class="public-article__image" src="{{image.url}}" mode="widthFix" data-url="{{image.url}}" bindtap="previewPublicImage" />
+          <view wx:if="{{image.caption}}" class="public-article__image-caption">{{image.caption}}</view>
+        </block>
+        <view wx:if="{{!previewData.images.length}}" class="public-article__no-image">本稿暂不公开图片</view>
+        <view class="public-article__label">检测发现</view>
+        <view class="public-article__body">{{previewData.symptom}}</view>
+        <view class="public-article__label">处理方式</view>
+        <view class="public-article__body">{{previewData.solution}}</view>
+        <view wx:for="{{previewData.sections}}" wx:for-item="section" wx:key="key" class="public-article__section">
+          <view class="public-article__label">{{section.title}}</view>
+          <view wx:if="{{section.key !== 'faq'}}" class="public-article__body">{{section.body}}</view>
+          <view wx:else class="public-faq-list">
+            <view wx:for="{{previewData.faqs}}" wx:for-item="faq" wx:key="key" class="public-faq-item">
+              <view class="public-faq-item__q">问：{{faq.question}}</view>
+              <view class="public-faq-item__a">答：{{faq.answer}}</view>
+            </view>
+            <view wx:if="{{!previewData.faqs.length}}" class="public-article__body">{{section.body || '暂未整理常见问题，可在发布前补充。'}}</view>
+          </view>
+        </view>
+        <view class="public-article__amount">费用口径：{{previewData.totalText}}</view>
+        <view wx:if="{{previewData.priceNote}}" class="public-article__note">{{previewData.priceNote}}</view>
+        <view class="public-article__footer">公开日期以实际发布为准 · 仅展示城市与匿名化维修信息</view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{previewData}}" class="case-preview-footer">
+      <view wx:if="{{previewCanPublish && item.status !== 'published'}}" class="btn btn--block" bindtap="confirmPreviewPublish">{{publishing ? '公开中…' : '确认无误，公开此版本'}}</view>
+      <view wx:else class="btn btn--secondary btn--block" bindtap="closePreview">返回继续处理</view>
+      <view class="case-preview-warning">公开后任何人可见，撤回不能保证已转载内容消失</view>
     </view>
   </view>
+</view>
 
-  <view class="case-detail__cover">
-    <view class="case-detail__cover-label">ZHEJIAN / CASE FILE</view>
-    <view class="case-detail__cover-body">
-      <text class="case-detail__cover-vehicle">{{item.vehicle}}</text>
-      <text class="case-detail__cover-hint">公开前检查人物、整车照与精确时间</text>
+<view wx:if="{{maskVisible}}" class="case-mask-modal" catchtouchmove="noop">
+  <view class="case-mask-panel">
+    <view class="case-modal__head case-mask-head">
+      <view>
+        <view class="case-modal__eyebrow">生成安全公开图片</view>
+        <view class="case-modal__title">框住需要遮挡的内容<text wx:if="{{maskPendingText}}" class="case-mask-progress">{{maskPendingText}}</text></view>
+      </view>
+      <view class="case-modal__close" bindtap="closeMask">关闭</view>
+    </view>
+    <scroll-view scroll-y enhanced show-scrollbar="{{false}}" class="case-mask-scroll">
+      <view class="case-mask-tip">在原图上拖动手指，框住车牌、清晰人脸、电话、姓名和单据；可连续框选。人物只框面部，手臂、身体、腿部或背影无需遮挡。若没有其他敏感内容，直接点底部“无需遮挡，生成副本”。</view>
+      <view class="case-mask-canvas" bindtouchstart="onMaskTouchStart" catchtouchmove="onMaskTouchMove" bindtouchend="onMaskTouchEnd" bindtouchcancel="onMaskTouchEnd">
+        <image id="mask-image" class="case-mask-image" src="{{maskImage.originalPreviewUrl || maskImage.displayUrl}}" mode="widthFix" bindload="onMaskImageLoad" />
+        <view wx:for="{{maskRegions}}" wx:key="index" class="case-mask-region" style="{{item ? maskRegionStyles[index] : ''}}"></view>
+        <view wx:if="{{maskDraft}}" class="case-mask-region case-mask-region--draft" style="{{maskDraftStyle}}"></view>
+      </view>
+      <view wx:if="{{maskError}}" class="case-mask-error">{{maskError}}</view>
+    </scroll-view>
+    <view class="case-mask-footer">
+      <view class="case-mask-count">已框选 {{maskRegions.length}} 处</view>
+      <view class="case-mask-tools">
+        <view class="case-mini-btn" bindtap="undoMaskRegion">撤销上一处</view>
+        <view class="case-mini-btn" bindtap="clearMaskRegions">清空重选</view>
+      </view>
+      <view class="btn btn--block" bindtap="saveMaskRegions">{{maskSaving ? '正在生成副本…' : (maskRegions.length ? '确认遮挡并生成公开副本' : '无需遮挡，直接生成副本')}}</view>
+      <view wx:if="{{maskRegions.length}}" class="btn btn--ghost btn--block case-mask-skip" bindtap="clearMaskRegions">清空框选，改为不遮挡</view>
+      <view class="case-mask-note">生成后需重新检测；内部原图保持不变，也不会公开。</view>
     </view>
   </view>
-
-  <view class="card case-section">
-    <view class="card-title">车主诉求</view>
-    <view class="muted">{{item.symptom}}</view>
-  </view>
-
-  <view class="card case-section">
-    <view class="card-title">处理方式</view>
-    <view class="muted">{{item.solution}}</view>
-  </view>
-
-  <view class="card case-section" wx:for="{{item.sections}}" wx:for-item="section" wx:key="key">
-    <view class="card-title">{{section.title}}</view>
-    <view class="muted">{{section.body}}</view>
-  </view>
-
-  <view wx:for="{{item.evidenceGroups}}" wx:for-item="group" wx:key="key" class="card case-evidence">
-    <view class="card-title">{{group.title}}</view>
-    <view class="tiny">商家内部证据预览，不等于已通过公开脱敏与内容审核。</view>
-    <view class="case-evidence__grid">
-      <image wx:for="{{group.photos}}" wx:for-item="photo" wx:key="id" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" bindtap="previewEvidence" />
-    </view>
-  </view>
-
-  <view class="card case-quality">
-    <view class="card-title">质量分</view>
-    <view class="case-quality__score">{{item.qualityScore}}</view>
-    <view class="muted">流程完整度、信息增量、证据链、脱敏结果共同决定。低于 80 分不计入月费优惠。</view>
-  </view>
-
-  <view wx:if="{{!published && perm.casePublish && !certificationApproved}}" class="card">
-    <view class="muted">门店资质认证通过后才能公开案例。</view>
-    <view wx:if="{{perm.employeeManage}}" class="btn btn--secondary btn--block" bindtap="goCertification">去完成认证</view>
-  </view>
-  <view wx:elif="{{!published && perm.casePublish && certificationApproved}}" class="btn btn--block" bindtap="publish">
-    {{submitting ? '提交中…' : '公开案例'}}
-  </view>
-  <view wx:else class="btn btn--secondary btn--block" bindtap="goBack">返回案例列表</view>
 </view>

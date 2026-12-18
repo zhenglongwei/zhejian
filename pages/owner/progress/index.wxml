@@ -32,7 +32,7 @@
       <text class="progress-notice__text">{{progress.reworkReason}}</text>
     </view>
 
-    <view wx:if="{{pending}}" class="change-card">
+    <view wx:if="{{pending}}" id="owner-progress-pending" class="change-card {{fieldErrors.pendingAgree ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-progress-pending' ? 'form-field--focus' : ''}}">
       <view class="change-card__head">
         <view>
           <view class="change-card__kicker">变更单 · 第 {{pending.changeNo}} 次改价</view>
@@ -73,6 +73,7 @@
         </view>
       </view>
 
+      <text wx:if="{{fieldErrors.pendingAgree}}" class="field-error-text">{{fieldErrors.pendingAgree}}</text>
       <view class="change-total"><text>本次同意金额</text><text>{{pendingTotalText}}</text></view>
       <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmSupplement">同意所选增项</button>
       <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="deferSupplement">整张暂不处理</button>
@@ -146,3 +147,12 @@
     </view>
   </block>
 </view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

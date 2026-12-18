@@ -1,0 +1,141 @@
+{
+  "runId": "2026-12-12T02-28-48-290Z",
+  "evidenceDir": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-28-48-290Z",
+  "actions": [],
+  "exceptions": [],
+  "status": "create-store-failed",
+  "result": {
+    "stage": "create-store",
+    "storeName": "自动化测试专属店-2026-12-12",
+    "startedAt": "2026-12-12T02:28:51.195Z",
+    "status": "failed",
+    "error": "Error: 找不到文本「切换 / 创建门店」；当前控件：[]\n    at RealFlow.findByText (C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\driver.cjs:133:11)\n    at async RealFlow.tapText (C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\driver.cjs:137:19)\n    at async C:\\Users\\longwei\\WeChatProjects\\zhejian\\scripts\\e2e-real\\02-create-own-store.cjs:28:5",
+    "failureState": {
+      "at": "2026-12-12T02:29:01.753Z",
+      "route": "pages/mine/index",
+      "query": {},
+      "pageData": {
+        "user": {
+          "id": "u_001",
+          "name": "陈师傅",
+          "initial": "陈",
+          "role": "advisor",
+          "roles": [
+            "advisor"
+          ],
+          "roleLabel": "服务顾问"
+        },
+        "store": {
+          "id": "s_001",
+          "name": "杭州临平 · 辙见示范店",
+          "address": "浙江省杭州市临平区南苑街道",
+          "phone": "0571-8888 8888",
+          "contactName": "",
+          "certificationStatus": "none",
+          "creditCode": "",
+          "licenseName": ""
+        },
+        "roles": [
+          {
+            "key": "owner",
+            "label": "老板"
+          },
+          {
+            "key": "advisor",
+            "label": "服务顾问"
+          },
+          {
+            "key": "technician",
+            "label": "师傅"
+          }
+        ],
+        "roleLabel": "服务顾问",
+        "isMock": false,
+        "authState": "bound",
+        "envName": "staging",
+        "envLabel": "预发环境",
+        "envNotice": "",
+        "dataScope": "M0 隔离预发数据库，不影响旧预发和生产。",
+        "environmentBlocked": false,
+        "loginError": "",
+        "employeeId": "u_001",
+        "bindCode": "",
+        "binding": false,
+        "canManageEmployees": false,
+        "canManageStore": false,
+        "certificationStatus": "none",
+        "storeCount": 2,
+        "currentRoles": [
+          "advisor"
+        ],
+        "editingStore": false,
+        "savingStore": false,
+        "storeForm": {
+          "name": "杭州临平 · 辙见示范店",
+          "address": "浙江省杭州市临平区南苑街道",
+          "contactName": "",
+          "phone": "0571-8888 8888"
+        },
+        "fieldErrors": {},
+        "formErrors": [],
+        "formErrorVisible": false,
+        "formErrorTitle": "",
+        "formErrorSummary": "",
+        "formErrorFocus": "",
+        "__webviewId__": 11,
+        "perm": {
+          "orderRead": true,
+          "orderCreate": true,
+          "precheckWrite": true,
+          "appointmentWrite": true,
+          "quoteRead": true,
+          "quoteWrite": true,
+          "quoteConfirm": true,
+          "diagnosticAuthorize": true,
+          "assignmentWrite": true,
+          "repairWrite": true,
+          "qualityWrite": true,
+          "settlementWrite": true,
+          "handoverWrite": true,
+          "caseRead": true,
+          "casePublish": true,
+          "employeeRead": true,
+          "employeeManage": false,
+          "roles": [
+            "advisor"
+          ],
+          "roleLabel": "服务顾问",
+          "isOwner": false,
+          "isAdvisor": true,
+          "isTechnician": false
+        }
+      },
+      "env": "staging",
+      "authState": "bound",
+      "user": {
+        "id": "u_001",
+        "name": "陈师傅",
+        "initial": "陈",
+        "role": "advisor",
+        "roles": [
+          "advisor"
+        ],
+        "roleLabel": "服务顾问"
+      },
+      "store": {
+        "id": "s_001",
+        "name": "杭州临平 · 辙见示范店",
+        "address": "浙江省杭州市临平区南苑街道",
+        "phone": "0571-8888 8888",
+        "contactName": "",
+        "certificationStatus": "none",
+        "creditCode": "",
+        "licenseName": ""
+      },
+      "storeCount": 2,
+      "hasToken": true,
+      "hasBindTicket": false
+    },
+    "failureScreenshot": "C:\\Users\\longwei\\WeChatProjects\\zhejian\\.trae\\test-evidence\\real-flow\\2026-12-12T02-28-48-290Z\\002-99-create-store-failure.png"
+  }
+}

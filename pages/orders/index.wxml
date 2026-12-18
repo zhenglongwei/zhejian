@@ -2,9 +2,9 @@
 
 <view class="page orders">
   <view class="page-head orders-head">
-    <view class="page-head__eyebrow">VEHICLE LEDGER / 车辆台账</view>
+    <view class="page-head__eyebrow">车辆台账</view>
     <view class="page-head__row">
-      <view class="page-head__title">在店车辆</view>
+      <view class="page-head__title">车辆台账</view>
       <view class="page-head__aside">
         <view class="page-head__number">{{orders.length}}</view>
         <view class="tiny">当前列表</view>
@@ -50,7 +50,7 @@
       <text>{{item.timeText}}</text>
     </view>
     <view class="order-card__bottom">
-      <text class="label">预计交车 {{item.expectedText}}</text>
+      <text class="label">{{item.expectedLabel}} {{item.expectedText}}</text>
       <text class="amount amount--sm">{{item.amountText}}</text>
     </view>
   </view>

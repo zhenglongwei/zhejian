@@ -49,6 +49,8 @@ test('说明草稿只整理已有事实，提示词禁止编造施工和验收�
   const target = assertMutableTarget(order, { quoteLineId: 'l1' });
   const prompt = buildNotePrompt({ order, ...target, payload: { note: '拆下旧片，新片已装' } });
   assert.match(prompt, /严禁编造/);
+  assert.match(prompt, /报价项目、配件来源、品牌型号和检测依据只能作为背景/);
+  assert.match(prompt, /没有施工事实时/);
   assert.match(prompt, /前片剩余 3mm/);
   assert.match(prompt, /博世/);
   assert.match(prompt, /拆下旧片，新片已装/);
@@ -71,7 +73,7 @@ test('硬性缺项不包含“逐项完工确认”，并与画面建议分开',
   const missing = localEvidenceAudit(target.line, target.work, {
     note: '', oldPartsStatus: '', oldPartsNote: '', photos: []
   }, []);
-  assert.deepEqual(missing.missing.sort(), ['新件照', '旧件照或“无旧件”原因', '旧件去向', '施工说明', '完工照'].sort());
+  assert.deepEqual(missing.missing.sort(), ['新件照', '旧件依据或选择无旧件', '旧件去向', '完工照'].sort(), '空白说明由完工时自动生成，不再列为硬性缺项');
   assert.equal(missing.completionPending, true);
   assert.ok(!missing.missing.includes('逐项完工确认'));
 });
@@ -155,7 +157,7 @@ test('未显式启用内部视觉服务时，即使文本模型可用也不读�
   });
   assert.equal(reads, 0);
   assert.equal(requests, 0);
-  assert.match(result.visionMessage, /尚未启用/);
+  assert.equal(result.visionMessage, '', '未配置内部视觉服务时不展示“未启用”提示，本地缺项仍返回');
 });
 
 test('视觉逐张返回用途和补拍建议，缺失响应标记人工核对', () => {
