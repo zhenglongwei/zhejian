@@ -1,6 +1,7 @@
 // 预检编排的效力计算：AI 只出草稿，店员确认、改判或否决之后检测项才进入清单。
 const {
   PLAN_KIND_CHECK,
+  PLAN_KIND_ROAD,
   checkMethodLabel,
   isCheckMethod
 } = require('../../../constants/precheck-plan');
@@ -54,13 +55,6 @@ function effectiveCheck(row) {
   return normalizeCheck(override || (row && row.payload) || {});
 }
 
-// 是否已经拍板进清单：确认与改判都算，否决不算。
-function checkLanded(row) {
-  if (!row) return false;
-  if (row.status === 'accepted') return true;
-  return row.status === 'rejected' && !!row.override;
-}
-
 function judgmentFields(row) {
   if (!row) {
     return {
@@ -96,16 +90,29 @@ function judgmentFields(row) {
   };
 }
 
+// 路试是否要做：由诉求决定；需要就升级为必做，不需要就整组移除，尚未判断时本次不安排。
+function roadTestOf(rows) {
+  const row = (rows || []).find((item) => item && item.kind === PLAN_KIND_ROAD) || null;
+  if (!row) return { decided: false, required: false, reason: '', confidenceLabel: '' };
+  return {
+    decided: true,
+    required: (row.payload || {}).required === true,
+    reason: row.reason || '',
+    confidenceLabel: confidenceLabel(row.confidence)
+  };
+}
+
 function buildPlanView(rows, options = {}) {
-  const planRows = latestPlanRows(rows).filter((row) => row.kind === PLAN_KIND_CHECK);
+  const planRows = latestPlanRows(rows);
+  const checkRows = planRows.filter((row) => row.kind === PLAN_KIND_CHECK);
   const itemNames = options.itemNames || new Set();
   const teardownParts = options.teardownParts || new Map();
 
-  const checks = planRows.map((row) => {
+  const checks = checkRows.map((row) => {
     const check = effectiveCheck(row);
     return Object.assign({}, check, judgmentFields(row), {
       ai: aiCheckOf(row),
-      landed: checkLanded(row),
+      deleted: row.status === 'rejected',
       inChecklist: !check.requiresTeardown && itemNames.has(check.name),
       teardownItemId: check.requiresTeardown ? (teardownParts.get(check.part) || '') : ''
     });
@@ -114,16 +121,17 @@ function buildPlanView(rows, options = {}) {
   const summary = {
     total: checks.length,
     pending: checks.filter((check) => check.status === 'pending').length,
-    landed: checks.filter((check) => check.landed).length,
-    rejected: checks.filter((check) => check.status === 'rejected' && !check.overridden).length,
+    landed: checks.filter((check) => !check.deleted).length,
+    rejected: checks.filter((check) => check.deleted).length,
     teardown: checks.filter((check) => check.requiresTeardown).length
   };
 
   return {
     generated: planRows.length > 0,
-    inputHash: planRows.length ? planRows[0].inputHash : '',
-    stale: !!(options.currentInputHash && planRows.length && options.currentInputHash !== planRows[0].inputHash),
+    inputHash: planRows.length ? planRows[planRows.length - 1].inputHash : '',
+    stale: !!(options.currentInputHash && planRows.length && options.currentInputHash !== planRows[planRows.length - 1].inputHash),
     checks,
+    roadTest: roadTestOf(planRows),
     summary
   };
 }
@@ -131,6 +139,6 @@ function buildPlanView(rows, options = {}) {
 module.exports = {
   latestPlanRows,
   effectiveCheck,
-  checkLanded,
+  roadTestOf,
   buildPlanView
 };

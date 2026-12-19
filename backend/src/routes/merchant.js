@@ -39,11 +39,7 @@ const teardown = require('../services/teardown-service');
 const ownerQa = require('../services/owner-qa-service');
 const { submitCertificationSchema } = require('../schemas/certification');
 const { aiJudgmentDecisionSchema, aiJudgmentBatchSchema } = require('../schemas/ai-judgment');
-const {
-  precheckPlanGenerateSchema,
-  precheckPlanDecisionSchema,
-  precheckPlanBatchSchema
-} = require('../schemas/precheck-plan');
+const { precheckPlanGenerateSchema } = require('../schemas/precheck-plan');
 const {
   teardownPlanSchema,
   teardownPlanDecisionSchema,
@@ -366,14 +362,8 @@ router.post('/orders/:id/precheck-plan', permit(PERMISSIONS.PRECHECK_WRITE), asy
   sendData(res, await precheckPlan.generatePlan(req.params.id, req.auth, payload));
 }));
 
-router.post('/orders/:id/precheck-plan/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(precheckPlanDecisionSchema, req.body);
-  sendData(res, await precheckPlan.decidePlanItem(req.params.id, req.params.judgmentId, payload, req.auth));
-}));
-
-router.post('/orders/:id/precheck-plan/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(precheckPlanBatchSchema, req.body);
-  sendData(res, await precheckPlan.decidePlanBatch(req.params.id, payload, req.auth));
+router.delete('/orders/:id/precheck-plan/judgments/:judgmentId', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await precheckPlan.removePlanItem(req.params.id, req.params.judgmentId, req.auth));
 }));
 
 router.get('/orders/:id/teardown', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {

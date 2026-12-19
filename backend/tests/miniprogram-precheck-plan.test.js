@@ -98,14 +98,14 @@ function planView(checks, options = {}) {
     confidenceLabel: '把握高',
     risk: '',
     riskLabel: '',
-    status: 'pending',
-    statusLabel: '待确认',
+    status: 'accepted',
+    statusLabel: '已确认',
     requiresIndividualReview: false,
     overridden: false,
-    landed: false,
-    inChecklist: false,
+    deleted: false,
+    inChecklist: true,
     teardownItemId: '',
-    decidedByName: '',
+    decidedByName: '陈师傅',
     decidedAt: '',
     decisionNote: ''
   }, check));
@@ -116,12 +116,13 @@ function planView(checks, options = {}) {
     empty: !!options.empty,
     message: options.message || '',
     checks: rows,
+    roadTest: options.roadTest || { decided: false, required: false, reason: '', confidenceLabel: '' },
     teardownItems: options.teardownItems || [],
     summary: {
       total: rows.length,
-      pending: rows.filter((row) => row.status === 'pending').length,
-      landed: rows.filter((row) => row.landed).length,
-      rejected: 0,
+      pending: 0,
+      landed: rows.filter((row) => !row.deleted).length,
+      rejected: rows.filter((row) => row.deleted).length,
       teardown: rows.filter((row) => row.requiresTeardown).length
     }
   };
@@ -146,45 +147,46 @@ test('小程序端与后端共用同一份症状检测口径', () => {
   const source = fs.readFileSync(path.join(ROOT, 'services/api.js'), 'utf8');
   assert.match(source, /function getPrecheckPlan/);
   assert.match(source, /function generatePrecheckPlan/);
-  assert.match(source, /function decidePrecheckPlanItem/);
-  assert.match(source, /function decidePrecheckPlan\b/);
-  assert.match(source, /getPrecheckPlan,\s*generatePrecheckPlan,\s*decidePrecheckPlanItem,\s*decidePrecheckPlan,/);
+  assert.match(source, /function removePrecheckPlanItem/);
+  assert.match(source, /getPrecheckPlan,\s*generatePrecheckPlan,\s*removePrecheckPlanItem,/);
   const page = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.js'), 'utf8');
   assert.match(page, /constants\/precheck-plan/);
 });
 
-test('建议只出草稿：待确认不进清单，拍板之后才进入同一份清单', () => {
+test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认收起', () => {
   installWx();
   const page = setupPage();
-  assert.equal(page.data.progress.requiredTotal, 13);
-  assert.equal(page.data.progress.total, 29);
+  const plan = planView([{ name: '启动机与发动机支架紧固' }]);
+  page.applyPlan(plan);
+  page.addPlanChecks(plan);
 
-  page.applyPlan(planView([{ name: '启动机与发动机支架紧固' }]));
-  assert.equal(page.data.extras.length, 0, '待确认的建议不改变清单');
-  assert.equal(page.data.plan.checks.length, 1);
-  assert.equal(page.data.plan.expanded, true, '有待确认项时默认展开');
-
-  const landed = planView([{
-    name: '启动机与发动机支架紧固',
-    status: 'accepted',
-    statusLabel: '已确认',
-    landed: true,
-    inChecklist: true
-  }]);
-  page.applyPlan(landed);
-  page.addPlanChecks(landed);
   const added = page.data.extras.find((item) => item.name === '启动机与发动机支架紧固');
-  assert.ok(added, '确认后的检测项出现在同一份清单里');
+  assert.ok(added, 'AI 推荐项直接出现在同一份清单里');
   assert.equal(added.groupName, '症状检测');
   assert.equal(added.result, '', '只建项目，不预填检查结果');
+  assert.equal(added.aiJudgmentId, 'aj_启动机与发动机支架紧固');
+  assert.equal(added.aiReason, '启动时底盘异响可能来自启动机或支架松动');
+  assert.equal(added.aiExpanded, false, '理由默认收起');
   assert.equal(page.data.extrasMeta.title, '症状检测');
+
+  // 点击「为什么查」才展开整段理由。
+  page.toggleAiReason({ currentTarget: { dataset: { list: 'extras', index: 0 } } });
+  assert.equal(page.data.extras[0].aiExpanded, true);
+  page.toggleAiReason({ currentTarget: { dataset: { list: 'extras', index: 0 } } });
+  assert.equal(page.data.extras[0].aiExpanded, false);
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.match(wxml, /AI 推荐/);
+  assert.match(wxml, /为什么查/);
+  assert.match(wxml, /check-item__remove/);
+  assert.match(wxml, /catchtap="removePlanItem"/);
   delete global.wx;
 });
 
 test('需拆检的项进入同一份清单并标待车主授权，未授权不能记录结果', () => {
   installWx();
   const page = setupPage();
-  page.applyPlan(planView([{
+  const check = {
     name: '变速箱与发动机连接处',
     method: 'teardown',
     methodLabel: '需拆检',
@@ -193,104 +195,75 @@ test('需拆检的项进入同一份清单并标待车主授权，未授权不�
     teardownReason: '不拆看不到连接处间隙',
     lookFor: '连接螺栓是否松动、垫片是否缺失',
     risks: '拆装可能损坏密封垫',
-    risk: 'price',
-    riskLabel: '涉及价格',
-    requiresIndividualReview: true
-  }], { teardownItems: [TEARDOWN_ITEM] }));
+    inChecklist: false,
+    teardownItemId: 't1'
+  };
+  page.applyPlan(planView([check], { teardownItems: [TEARDOWN_ITEM] }));
   assert.equal(page.data.plan.teardownItems.length, 1);
   assert.equal(page.data.plan.teardownItems[0].recordable, false);
-  assert.equal(page.data.plan.batchableCount, 0, '需拆检的项必须逐项过目');
+  assert.equal(page.data.plan.teardownItems[0].aiJudgmentId, 'aj_变速箱与发动机连接处');
+  assert.equal(page.data.plan.teardownItems[0].aiExpanded, false);
+  assert.equal(page.data.extras.length, 0, '拆检项不进入普通检查项');
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
   assert.match(wxml, /需拆检 · 待车主授权/);
   assert.match(wxml, /未获车主授权，不能拆检、不能记录结果/);
-  assert.match(wxml, /拆哪些部位/);
-  assert.match(wxml, /为什么必须拆/);
-  assert.match(wxml, /拆完看什么/);
   delete global.wx;
 });
 
-test('改判走表单：店员版本提交给后端，AI 原判断保留', async () => {
+test('删除 AI 推荐项：清单同步移除，服务端留痕', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
-  const original = api.decidePrecheckPlanItem;
+  const original = api.removePrecheckPlanItem;
   const sent = [];
-  api.decidePrecheckPlanItem = async (orderId, judgmentId, payload) => {
-    sent.push({ orderId, judgmentId, payload });
-    return {
-      judgment: { id: judgmentId, status: 'rejected' },
-      plan: planView([{
-        name: '启动机紧固（举升复查）',
-        method: 'lift',
-        methodLabel: '举升检查',
-        status: 'rejected',
-        statusLabel: '已改判',
-        overridden: true,
-        landed: true,
-        inChecklist: true
-      }])
-    };
+  api.removePrecheckPlanItem = async (orderId, judgmentId) => {
+    sent.push({ orderId, judgmentId });
+    return planView([{ name: '启动机紧固' }, { name: '底盘护板', deleted: true, inChecklist: false }]);
   };
   try {
-    page.applyPlan(planView([{ name: '启动机紧固' }]));
-    page.openPlanOverride({ currentTarget: { dataset: { id: 'aj_启动机紧固' } } });
-    assert.equal(page.data.planOverride.visible, true);
-    assert.equal(page.data.planOverride.name, '启动机紧固');
+    const plan = planView([{ name: '启动机紧固' }, { name: '底盘护板' }]);
+    page.applyPlan(plan);
+    page.addPlanChecks(plan);
+    assert.equal(page.data.extras.length, 2);
 
-    page.onPlanOverrideInput({ currentTarget: { dataset: { field: 'name' } }, detail: { value: '启动机紧固（举升复查）' } });
-    page.onPlanOverrideMethod({ detail: { value: 1 } });
-    await page.submitPlanOverride();
-
-    assert.equal(sent[0].payload.action, 'override');
-    assert.equal(sent[0].payload.name, '启动机紧固（举升复查）');
-    assert.equal(sent[0].payload.method, 'lift');
-    assert.equal(page.data.planOverride.visible, false);
-    assert.equal(page.data.plan.checks[0].statusLabel, '已改判');
-    assert.ok(page.data.extras.find((item) => item.name === '启动机紧固（举升复查）'));
+    await page.removePlanItem({ currentTarget: { dataset: { judgmentId: 'aj_底盘护板' } } });
+    assert.deepEqual(sent, [{ orderId: 'o1', judgmentId: 'aj_底盘护板' }]);
+    assert.deepEqual(page.data.extras.map((item) => item.name), ['启动机紧固']);
+    assert.equal(page.data.plan.checks.find((check) => check.name === '底盘护板').deleted, true);
   } finally {
-    api.decidePrecheckPlanItem = original;
+    api.removePrecheckPlanItem = original;
     delete global.wx;
   }
 });
 
-test('批量确认只提交可批量确认的判断', async () => {
+test('路试由诉求决定：未判断或不需要时整组移除，需要时升级为必做', () => {
   installWx();
-  const api = require('../../services/api');
   const page = setupPage();
-  const original = api.decidePrecheckPlan;
-  let sent = null;
-  api.decidePrecheckPlan = async (orderId, payload) => {
-    sent = payload;
-    return {
-      judgments: [],
-      plan: planView([{ name: '启动机紧固', status: 'accepted', statusLabel: '已确认', landed: true, inChecklist: true }])
-    };
-  };
-  try {
-    page.applyPlan(planView([
-      { name: '启动机紧固', requiresIndividualReview: false },
-      {
-        name: '变速箱与发动机连接处',
-        method: 'teardown',
-        methodLabel: '需拆检',
-        requiresTeardown: true,
-        risk: 'price',
-        requiresIndividualReview: true
-      }
-    ]));
-    assert.equal(page.data.plan.batchableCount, 1);
-    await page.confirmBatchPlan();
-    assert.deepEqual(sent.judgmentIds, ['aj_启动机紧固']);
-    assert.equal(page.data.plan.batchableCount, 0);
-    assert.ok(page.data.extras.find((item) => item.name === '启动机紧固'));
-  } finally {
-    api.decidePrecheckPlan = original;
-    delete global.wx;
-  }
+  const roadIndex = page.data.checklist.findIndex((group) => group.group === 'road');
+  assert.equal(page.data.checklist[roadIndex].hidden, true, '未判断时本次不安排路试');
+  assert.equal(page.allItems().some((item) => item.roadItem), false);
+  assert.equal(page.data.progress.requiredTotal, 13);
+  assert.equal(page.data.progress.total, 25);
+
+  page.applyPlan(planView([], {
+    roadTest: { decided: true, required: false, reason: '诉求与行驶表现无关', confidenceLabel: '把握高' }
+  }));
+  assert.equal(page.data.checklist[roadIndex].hidden, true);
+  assert.equal(page.allItems().some((item) => item.roadItem), false);
+
+  page.applyPlan(planView([], {
+    roadTest: { decided: true, required: true, reason: '异响与行驶状态有关', confidenceLabel: '把握一般' }
+  }));
+  assert.equal(page.data.checklist[roadIndex].hidden, false);
+  const roadItems = page.allItems().filter((item) => item.roadItem);
+  assert.equal(roadItems.length, 4);
+  assert.equal(roadItems.every((item) => item.requiredNow), true, '需要路试时整组升级为必做');
+  assert.equal(page.data.progress.total, 29);
+  delete global.wx;
 });
 
-test('诉求停止输入后自动保存并立即编排；变更后自动重排一次', async () => {
+test('停止输入 3 秒后才编排；输入慢不会反复触发；内容没变不重复编排', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
@@ -301,31 +274,66 @@ test('诉求停止输入后自动保存并立即编排；变更后自动重排�
   api.updateOrder = async (orderId, patch) => { saved.push(patch); return {}; };
   api.generatePrecheckPlan = async () => { generated += 1; return planView([{ name: '启动机紧固' }]); };
   try {
-    page.setData({ 'intake.demand': '启动时底盘异响', symptomCondition: '冷车启动时' });
+    // 诉求太短不编排。
+    page.setData({ 'intake.demand': '异响' });
     page.scheduleAutoPlan();
-    await wait(1400);
-    assert.equal(saved.length, 1);
-    assert.equal(saved[0].demand, '启动时底盘异响');
-    assert.equal(saved[0].symptomCondition, '冷车启动时');
-    assert.equal(saved[0].draft, true);
-    assert.equal(generated, 1, '停止输入后立即编排，不必先点存草稿');
+    await wait(3300);
+    assert.equal(saved.length, 1, '诉求照常自动保存');
+    assert.equal(generated, 0);
+
+    // 输入慢、间隔长：连续几次输入只触发一次编排。
+    page.setData({ 'intake.demand': '启动时底盘异响' });
+    page.scheduleAutoPlan();
+    await wait(800);
+    page.setData({ 'intake.demand': '启动时底盘异响，' });
+    page.scheduleAutoPlan();
+    await wait(800);
+    page.setData({ 'intake.demand': '启动时底盘异响，冷车明显' });
+    page.scheduleAutoPlan();
+    assert.equal(generated, 0, '还在输入，不触发编排');
+    await wait(3300);
+    assert.equal(saved.length, 2);
+    assert.equal(generated, 1);
     assert.equal(page.data.plan.generated, true);
 
-    // 内容没变不重复保存、不重复编排。
+    // 同样的内容不重复保存、不重复编排。
     page.scheduleAutoPlan();
-    await wait(1400);
-    assert.equal(saved.length, 1);
+    await wait(3300);
+    assert.equal(saved.length, 2);
     assert.equal(generated, 1);
 
-    // 诉求变更后自动重排一次。
+    // 两次自动编排至少间隔 30 秒：诉求变更先保存，编排排队等待。
     page.setData({ 'intake.demand': '启动时底盘异响，伴随方向盘抖动' });
     page.scheduleAutoPlan();
-    await wait(1400);
-    assert.equal(saved.length, 2);
-    assert.equal(generated, 2);
+    await wait(3300);
+    assert.equal(saved.length, 3);
+    assert.equal(generated, 1, '间隔内不重复分析');
+    assert.ok(page._generateTimer, '编排排队等待间隔结束');
   } finally {
     api.updateOrder = originalUpdate;
     api.generatePrecheckPlan = originalGenerate;
+    if (page._generateTimer) clearTimeout(page._generateTimer);
+    delete global.wx;
+  }
+});
+
+test('手动重新编排不受间隔限制', async () => {
+  installWx();
+  const api = require('../../services/api');
+  const page = setupPage();
+  const original = api.generatePrecheckPlan;
+  const forces = [];
+  api.generatePrecheckPlan = async (orderId, payload) => {
+    forces.push(payload && payload.force);
+    return planView([{ name: '启动机紧固' }]);
+  };
+  try {
+    page.regeneratePlan();
+    await flush();
+    assert.deepEqual(forces, [true]);
+    assert.equal(page.data.plan.generated, true);
+  } finally {
+    api.generatePrecheckPlan = original;
     delete global.wx;
   }
 });

@@ -17,6 +17,7 @@ const {
   legacyToResultHandling
 } = require('../domain/precheck');
 const { recordAudit } = require('./audit-service');
+const precheckPlan = require('./precheck-plan-service');
 const { adviceHashOf, isItemLockedByQuoteReport } = require('../domain/precheck-advice');
 
 const orderInclude = {
@@ -175,7 +176,7 @@ async function updateIntake(orderId, payload, auth) {
           inspectionItemId: photo.inspectionItemId || '',
           bodyPart: photo.bodyPart || ''
         }))
-      });
+      }, { roadTestRequired: await precheckPlan.roadTestRequired(tx, orderId) });
     }
 
     const isDraft = payload.draft === true;
@@ -596,7 +597,7 @@ async function updateInspection(orderId, payload, auth) {
         ...payload,
         items: payload.items || existingItems,
         photos: photosForItems
-      });
+      }, { roadTestRequired: await precheckPlan.roadTestRequired(tx, orderId) });
     }
 
     const items = (await saveItems(tx, order, payload, photosForItems, quoteIssued)) || [];

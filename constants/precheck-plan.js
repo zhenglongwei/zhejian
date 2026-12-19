@@ -6,7 +6,8 @@ const { PRECHECK_CHECKLIST } = require('./precheck-checklist');
 
 // AiJudgment 中预检编排用到的判断类型
 const PLAN_KIND_CHECK = 'symptom_check';
-const PLAN_KINDS = [PLAN_KIND_CHECK];
+const PLAN_KIND_ROAD = 'road_test';
+const PLAN_KINDS = [PLAN_KIND_CHECK, PLAN_KIND_ROAD];
 
 // 怎么查：目视/听诊、举升检查、路试、需拆检。
 const CHECK_METHODS = ['visual', 'lift', 'road', 'teardown'];
@@ -44,6 +45,7 @@ function checklistItemNames() {
 
 module.exports = {
   PLAN_KIND_CHECK,
+  PLAN_KIND_ROAD,
   PLAN_KINDS,
   CHECK_METHODS,
   CHECK_METHOD_LABELS,

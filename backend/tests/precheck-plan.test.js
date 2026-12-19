@@ -4,13 +4,13 @@ const {
   parsePlan,
   getPlan,
   generatePlan,
-  decidePlanItem,
-  decidePlanBatch
+  removePlanItem,
+  roadTestRequired
 } = require('../src/services/precheck-plan-service');
 const { buildPlanView, latestPlanRows } = require('../src/domain/precheck-plan');
 const { assertPrecheckComplete } = require('../src/domain/precheck');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
-const { PLAN_KIND_CHECK, MAX_SYMPOM_CHECKS } = require('../../constants/precheck-plan');
+const { PLAN_KIND_CHECK, PLAN_KIND_ROAD, MAX_SYMPOM_CHECKS } = require('../../constants/precheck-plan');
 
 const STORE = 's_001';
 const AUTH = { storeId: STORE, employeeId: 'u_001', actorName: '陈师傅' };
@@ -103,6 +103,11 @@ function makeClient(order = {}) {
         const row = Object.assign({ result: '', state: '', disposition: '' }, data);
         items.push(row);
         return row;
+      },
+      async delete({ where }) {
+        const index = items.findIndex((row) => row.id === where.id);
+        if (index >= 0) items.splice(index, 1);
+        return items[index] || null;
       }
     },
     teardownItem: {
@@ -116,6 +121,11 @@ function makeClient(order = {}) {
         const row = Object.assign({ result: '', finding: '', authorizationId: '' }, data);
         teardownItems.push(row);
         return row;
+      },
+      async delete({ where }) {
+        const index = teardownItems.findIndex((row) => row.id === where.id);
+        if (index >= 0) teardownItems.splice(index, 1);
+        return teardownItems[index] || null;
       }
     },
     auditTrail: {
@@ -135,8 +145,8 @@ function aiReply(content) {
   return async () => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
 }
 
-function planReply(checks) {
-  return JSON.stringify({ checks });
+function planReply(checks, roadTest) {
+  return JSON.stringify({ checks, roadTest });
 }
 
 function judgmentOf(client, name) {
@@ -157,8 +167,9 @@ const SYMPTOM_CHECKS = [
     confidence: 'medium'
   }
 ];
+const ROAD_NEEDED = { required: true, reason: '异响与行驶状态有关，需要路试确认', confidence: 'medium' };
 
-test('解析检测项：缺名称、理由或方式不记为判断；与固定项重名丢弃；需拆检必须写清三件事', () => {
+test('解析检测项：缺名称、理由或方式不记为判断；与固定项重名丢弃；需拆检必须写清三件事；路试判断缺理由不算', () => {
   const fixedName = PRECHECK_CHECKLIST[0].items[0].name;
   const parsed = parsePlan(JSON.stringify({
     checks: [
@@ -172,17 +183,21 @@ test('解析检测项：缺名称、理由或方式不记为判断；与固定�
         name: '拆检齐全', why: '必须拆', method: 'teardown', part: '变速箱连接处',
         teardownWhy: '不拆看不到', lookFor: '螺栓是否松动', risks: '可能损坏密封垫', confidence: 'low'
       }
-    ]
+    ],
+    roadTest: { required: true, reason: '' }
   }));
   assert.deepEqual(parsed.checks.map((check) => check.name), ['启动机紧固', '拆检齐全']);
   assert.deepEqual(parsed.undecided, ['缺理由', '方式不明', '拆检缺信息']);
-  assert.equal(parsed.checks[1].requiresTeardown, undefined);
   assert.equal(parsed.checks[1].part, '变速箱连接处');
   assert.equal(parsed.checks[1].teardownReason, '不拆看不到');
   assert.equal(parsed.checks[1].lookFor, '螺栓是否松动');
   assert.equal(parsed.checks[1].risks, '可能损坏密封垫');
   assert.equal(parsed.checks[1].confidence, 'low');
+  assert.equal(parsed.roadTest, null, '路试判断缺理由不算判断');
   assert.throws(() => parsePlan('不是 JSON'), /无法解析/);
+
+  const withRoad = parsePlan(JSON.stringify({ checks: [], roadTest: ROAD_NEEDED }));
+  assert.deepEqual(withRoad.roadTest, { required: true, reason: ROAD_NEEDED.reason, confidence: 'medium' });
 
   const overflow = parsePlan(JSON.stringify({
     checks: Array.from({ length: MAX_SYMPOM_CHECKS + 3 }, (item, index) => ({
@@ -192,46 +207,81 @@ test('解析检测项：缺名称、理由或方式不记为判断；与固定�
   assert.equal(overflow.checks.length, MAX_SYMPOM_CHECKS);
 });
 
-test('生成检测清单：只出草稿，拆检项按涉及价格必须逐项过目', async () => {
+test('AI 推荐项直接进入同一份清单：不预填结果，拆检项进拆检清单并待车主授权', async () => {
   const client = makeClient();
-  const plan = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS)) });
+  const plan = await generatePlan('o1', AUTH, {}, {
+    client,
+    aiConfig: AI,
+    fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED))
+  });
   assert.equal(plan.generated, true);
   assert.equal(plan.stale, false);
   assert.equal(plan.checks.length, 3);
-  assert.equal(plan.summary.pending, 3);
-  assert.equal(plan.summary.teardown, 1);
-  assert.equal(plan.summary.landed, 0, '待确认的判断不改变清单');
-  assert.equal(plan.checks.every((check) => check.status === 'pending' && check.why && check.methodLabel), true);
+  assert.equal(plan.summary.landed, 3);
+  assert.equal(plan.summary.rejected, 0);
+  assert.equal(plan.checks.every((check) => !check.deleted && check.inChecklist !== undefined), true);
 
-  const teardownCheck = plan.checks.find((check) => check.requiresTeardown);
-  assert.equal(teardownCheck.risk, 'price');
-  assert.equal(teardownCheck.requiresIndividualReview, true);
-  assert.equal(teardownCheck.part, '变速箱与发动机连接处');
-  assert.equal(plan.checks.find((check) => check.name === '启动机与发动机支架紧固').requiresIndividualReview, false);
-  assert.equal(client.judgments.length, 3);
-  assert.equal(client.judgments.every((row) => row.stage === 'precheck' && row.kind === PLAN_KIND_CHECK && row.status === 'pending'), true);
-  assert.equal(client.items.length + client.teardownItems.length, 0, '草稿不写入任何清单');
+  assert.deepEqual(client.items.map((item) => item.name), ['启动机与发动机支架紧固', '底盘护板与排气管固定']);
+  assert.equal(client.items.every((item) => item.groupName === '症状检测' && item.result === ''), true, '只建项目，不预填检查结果');
+  assert.equal(client.teardownItems.length, 1);
+  assert.equal(client.teardownItems[0].part, '变速箱与发动机连接处');
+  assert.equal(client.teardownItems[0].source, 'symptom');
+  assert.equal(client.teardownItems[0].reason, '不拆看不到连接处间隙');
+  assert.equal(client.teardownItems[0].inspectTarget, '连接螺栓是否松动、垫片是否缺失');
+  assert.equal(client.teardownItems[0].result, '', '未获车主授权前不记录任何拆检结果');
+
+  const item = plan.teardownItems[0];
+  assert.equal(item.recordable, false, '未获车主授权不能拆、不能记录结果');
+  assert.equal(item.authorizationStatusLabel, '未发起授权');
+  assert.equal(plan.checks.find((check) => check.requiresTeardown).teardownItemId, item.id);
+
+  assert.equal(client.judgments.every((row) => row.status === 'accepted'), true, 'AI 推荐项记为已采纳');
+  assert.match(client.audits[client.audits.length - 1].text, /编排检测清单/);
 });
 
-test('同一份接车事实不重复生成；诉求变了就是新的一版草稿', async () => {
+test('路试由诉求决定：需要则升级为必做，不需要或未判断则本次不安排', async () => {
+  const needed = makeClient();
+  const plan = await generatePlan('o1', AUTH, {}, { client: needed, aiConfig: AI, fetchImpl: aiReply(planReply([], ROAD_NEEDED)) });
+  assert.equal(plan.generated, true);
+  assert.equal(plan.empty, undefined);
+  assert.deepEqual(plan.roadTest, {
+    decided: true,
+    required: true,
+    reason: ROAD_NEEDED.reason,
+    confidenceLabel: '把握一般'
+  });
+  assert.equal(await roadTestRequired(needed, 'o1'), true);
+
+  const notNeeded = makeClient();
+  const skipped = await generatePlan('o1', AUTH, {}, {
+    client: notNeeded,
+    aiConfig: AI,
+    fetchImpl: aiReply(planReply([], { required: false, reason: '诉求与行驶表现无关', confidence: 'high' }))
+  });
+  assert.equal(skipped.roadTest.required, false);
+  assert.equal(await roadTestRequired(notNeeded, 'o1'), false);
+  assert.equal(await roadTestRequired(makeClient(), 'o1'), false, '未判断时本次不安排路试');
+});
+
+test('同一份接车事实不重复生成；诉求变了就是新的一版', async () => {
   const client = makeClient();
   let calls = 0;
-  const fetchImpl = async (...args) => { calls += 1; return aiReply(planReply(SYMPTOM_CHECKS))(...args); };
+  const fetchImpl = async (...args) => { calls += 1; return aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED))(...args); };
   await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl });
   const again = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl });
   assert.equal(calls, 1);
   assert.equal(again.checks.length, 3);
-  assert.equal(client.judgments.length, 3);
+  assert.equal(client.items.length, 2);
 
   const changed = makeClient({ ownerRequest: '启动时底盘异响，伴随方向盘抖动' });
-  const next = await generatePlan('o1', AUTH, {}, { client: changed, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS)) });
+  const next = await generatePlan('o1', AUTH, {}, { client: changed, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
   assert.equal(next.stale, false);
   assert.equal(next.checks.length, 3);
 });
 
-test('诉求变更后旧建议标记为过期；AI 不可用或没写诉求时不生成', async () => {
+test('诉求变更后旧编排标记为过期；AI 不可用或没写诉求时不生成', async () => {
   const client = makeClient();
-  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS)) });
+  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
   client.repairOrder.findFirst = async () => ({
     id: 'o1', storeId: STORE, ownerRequest: '改成空调不凉', symptomCondition: '', intakeMileage: 52000,
     vehicle: {}, inspectionItems: client.items, teardownItems: client.teardownItems,
@@ -252,102 +302,69 @@ test('诉求变更后旧建议标记为过期；AI 不可用或没写诉求时�
   await assert.rejects(() => generatePlan('o_missing', AUTH, {}, { client: noDemand, aiConfig: AI }), /不存在/);
 });
 
-test('AI 没给出补充检测项时如实返回，不写入任何判断', async () => {
+test('AI 既没给检测项也没给路试判断时如实返回，不写入任何判断', async () => {
   const client = makeClient();
-  const plan = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply([])) });
+  const plan = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply([], null)) });
   assert.equal(plan.generated, false);
   assert.equal(plan.empty, true);
   assert.match(plan.message, /没有给出需要补充的检测项/);
   assert.equal(client.judgments.length, 0);
+  assert.equal(client.items.length, 0);
 });
 
-test('确认后进入同一份清单：非拆检进检查项、拆检进拆检清单，都不预填结果', async () => {
+test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排也不再加回', async () => {
   const client = makeClient();
-  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS)) });
-
-  const visual = await decidePlanItem('o1', judgmentOf(client, '启动机与发动机支架紧固').id, { action: 'accept' }, AUTH, { client });
-  assert.equal(client.items.length, 1);
-  assert.equal(client.items[0].name, '启动机与发动机支架紧固');
-  assert.equal(client.items[0].groupName, '症状检测');
-  assert.equal(client.items[0].result, '', '只建项目，不预填检查结果');
-  assert.equal(visual.plan.checks.find((check) => check.name === '启动机与发动机支架紧固').inChecklist, true);
-  assert.match(client.audits[0].text, /确认了预检环节的 AI 判断/);
-
-  const teardown = await decidePlanItem('o1', judgmentOf(client, '变速箱与发动机连接处').id, { action: 'accept' }, AUTH, { client });
-  assert.equal(client.teardownItems.length, 1);
-  assert.equal(client.teardownItems[0].part, '变速箱与发动机连接处');
-  assert.equal(client.teardownItems[0].source, 'symptom');
-  assert.equal(client.teardownItems[0].reason, '不拆看不到连接处间隙');
-  assert.equal(client.teardownItems[0].inspectTarget, '连接螺栓是否松动、垫片是否缺失');
-  assert.equal(client.teardownItems[0].result, '', '未获车主授权前不记录任何拆检结果');
-
-  const item = teardown.plan.teardownItems[0];
-  assert.equal(item.recordable, false, '未获车主授权不能拆、不能记录结果');
-  assert.equal(item.authorizationStatusLabel, '未发起授权');
-  assert.equal(teardown.plan.checks.find((check) => check.requiresTeardown).teardownItemId, item.id);
-
-  await assert.rejects(() => decidePlanItem('o1', judgmentOf(client, '启动机与发动机支架紧固').id, { action: 'reject' }, AUTH, { client }), /不能改判/);
-});
-
-test('改判以店员版本为准并保留 AI 原判断；缺必填被拒绝', async () => {
-  const client = makeClient();
-  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS)) });
+  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
   const row = judgmentOf(client, '底盘护板与排气管固定');
 
-  await assert.rejects(
-    () => decidePlanItem('o1', row.id, { action: 'override', name: '底盘护板', why: '', method: 'lift' }, AUTH, { client }),
-    /为什么查/
-  );
-  await assert.rejects(
-    () => decidePlanItem('o1', row.id, {
-      action: 'override', name: '底盘护板', why: '护板松动', method: 'teardown', part: '', teardownReason: '', lookFor: ''
-    }, AUTH, { client }),
-    /拆哪些部位/
-  );
+  const afterRemove = await removePlanItem('o1', row.id, AUTH, { client });
+  assert.equal(client.items.length, 1);
+  assert.equal(client.items[0].name, '启动机与发动机支架紧固');
+  assert.equal(judgmentOf(client, '底盘护板与排气管固定').status, 'rejected');
+  assert.equal(judgmentOf(client, '底盘护板与排气管固定').decisionNote, '店员删除');
+  assert.match(client.audits[client.audits.length - 1].text, /删除了 AI 推荐的检测项「底盘护板与排气管固定」/);
+  assert.equal(afterRemove.checks.find((check) => check.name === '底盘护板与排气管固定').deleted, true);
+  assert.equal(afterRemove.summary.rejected, 1);
 
-  const overridden = await decidePlanItem('o1', row.id, {
-    action: 'override',
-    name: '底盘护板与排气管固定（举升复查）',
-    why: '护板卡扣可能断裂',
-    method: 'lift',
-    note: '店员举升复查后再定'
-  }, AUTH, { client });
-  const view = overridden.plan.checks.find((check) => check.judgmentId === row.id);
-  assert.equal(view.name, '底盘护板与排气管固定（举升复查）');
-  assert.equal(view.method, 'lift');
-  assert.equal(view.overridden, true);
-  assert.equal(view.statusLabel, '已改判');
-  assert.equal(view.decisionNote, '店员举升复查后再定');
-  assert.equal(view.ai.name, '底盘护板与排气管固定', 'AI 原判断保留');
-  assert.equal(client.items[0].name, '底盘护板与排气管固定（举升复查）');
-  assert.match(client.audits[client.audits.length - 1].text, /否决了预检环节的 AI 判断/);
+  await assert.rejects(() => removePlanItem('o1', row.id, AUTH, { client }), /已经删除/);
+
+  // 诉求变更后重新编排：删除过的项目不再自动加回。
+  const changed = makeClient({ ownerRequest: '启动时底盘异响，伴随抖动' });
+  changed.judgments.push(...client.judgments.map((item) => Object.assign({}, item)));
+  const next = await generatePlan('o1', AUTH, {}, { client: changed, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
+  assert.equal(changed.items.some((item) => item.name === '底盘护板与排气管固定'), false);
+  assert.equal(next.checks.find((check) => check.name === '底盘护板与排气管固定').deleted, true);
 });
 
-test('否决不进入清单；批量确认被拆检项拦截，可批量确认的项一次拍板', async () => {
+test('已记录结果的项、已随授权发出的拆检部位不能删除；路试判断不能单独删除', async () => {
   const client = makeClient();
-  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS)) });
-  const rejected = await decidePlanItem('o1', judgmentOf(client, '底盘护板与排气管固定').id, { action: 'reject' }, AUTH, { client });
-  assert.equal(rejected.plan.checks.find((check) => check.name === '底盘护板与排气管固定').landed, false);
-  assert.equal(client.items.length, 0);
+  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
 
-  const ids = client.judgments.map((row) => row.id);
+  client.items[0].result = 'normal';
   await assert.rejects(
-    () => decidePlanBatch('o1', { judgmentIds: ids }, AUTH, { client }),
-    (error) => error.data && error.data.code === 'AI_JUDGMENT_REQUIRES_INDIVIDUAL_REVIEW'
+    () => removePlanItem('o1', judgmentOf(client, '启动机与发动机支架紧固').id, AUTH, { client }),
+    /已记录检查结果/
   );
-  assert.equal(judgmentOf(client, '变速箱与发动机连接处').status, 'pending', '拆检项不能被批量确认');
+  client.items[0].result = '';
 
-  const batchable = client.judgments
-    .filter((row) => row.status === 'pending' && row.risk !== 'price' && row.confidence !== 'low')
-    .map((row) => row.id);
-  const done = await decidePlanBatch('o1', { judgmentIds: batchable }, AUTH, { client });
-  assert.equal(done.judgments.length, batchable.length);
-  assert.equal(client.items.length, batchable.length, '批量采纳的非拆检项同样写入检查项');
-  assert.equal(client.teardownItems.length, 0, '拆检项必须逐项过目');
-  await assert.rejects(() => decidePlanBatch('o1', { judgmentIds: [] }, AUTH, { client }), /请选择/);
+  client.teardownItems[0].authorizationId = 'da_1';
+  await assert.rejects(
+    () => removePlanItem('o1', judgmentOf(client, '变速箱与发动机连接处').id, AUTH, { client }),
+    /已随拆检授权发给车主/
+  );
+  client.teardownItems[0].authorizationId = '';
+
+  const road = client.judgments.find((row) => row.kind === PLAN_KIND_ROAD);
+  await assert.rejects(() => removePlanItem('o1', road.id, AUTH, { client }), /路试是否要做/);
+  await assert.rejects(() => removePlanItem('o1', 'aj_missing', AUTH, { client }), /不存在/);
+
+  // 未授权的拆检项可以删除。
+  const removed = await removePlanItem('o1', judgmentOf(client, '变速箱与发动机连接处').id, AUTH, { client });
+  assert.equal(client.teardownItems.length, 0);
+  assert.equal(removed.teardownItems.length, 0);
 });
 
-test('预检固定项按现成清单校验：必检项必须确认，AI 不再改动必检与隐藏', () => {
+test('预检固定项按现成清单校验；路试项只在需要时必做', () => {
   const baseItems = PRECHECK_CHECKLIST.flatMap((group) => group.items
     .filter((entry) => entry.quick === 'required')
     .map((entry) => ({
@@ -357,19 +374,31 @@ test('预检固定项按现成清单校验：必检项必须确认，AI 不再�
       result: group.liftRequired ? 'na' : 'normal',
       note: group.liftRequired ? '未举升，无法检查' : ''
     })));
-  const payload = { precheckMode: 'quick', liftDone: false, items: baseItems, photos: [] };
-  assertPrecheckComplete({}, payload);
+  const roadItems = PRECHECK_CHECKLIST.find((group) => group.group === 'road').items
+    .map((entry) => ({ key: `k_${entry.key}`, checklistKey: entry.key, name: entry.name, result: '', handling: '', note: '' }));
+  const payload = (items) => ({ precheckMode: 'quick', liftDone: false, items, photos: [] });
+
+  // 不安排路试：路试项不参与校验。
+  assertPrecheckComplete({}, payload(baseItems.concat(roadItems)), { roadTestRequired: false });
+  assertPrecheckComplete({}, payload(baseItems.concat(roadItems)));
+
+  // 需要路试：整组必做，没填就交不了预检。
+  assert.throws(() => assertPrecheckComplete({}, payload(baseItems.concat(roadItems)), { roadTestRequired: true }), (error) => {
+    return error.status === 400 && /必检项/.test(error.message);
+  });
+  const doneRoad = roadItems.map((item) => Object.assign({}, item, { result: 'normal' }));
+  assertPrecheckComplete({}, payload(baseItems.concat(doneRoad)), { roadTestRequired: true });
 
   const missing = baseItems.slice(1);
-  assert.throws(() => assertPrecheckComplete({}, { ...payload, items: missing }), (error) => {
+  assert.throws(() => assertPrecheckComplete({}, payload(missing)), (error) => {
     return error.status === 400 && /必检项/.test(error.message);
   });
 
   // 可选项没填不阻塞完成预检。
   const optional = PRECHECK_CHECKLIST.flatMap((group) => group.items)
-    .filter((entry) => entry.quick !== 'required')
+    .filter((entry) => entry.quick !== 'required' && entry.full !== 'required')
     .map((entry) => ({ key: `k_${entry.key}`, checklistKey: entry.key, name: entry.name, result: '' }));
-  assertPrecheckComplete({}, { ...payload, items: baseItems.concat(optional) });
+  assertPrecheckComplete({}, payload(baseItems.concat(optional)));
 });
 
 test('只认最近一次编排：旧版本的判断不再影响清单', () => {
@@ -377,11 +406,12 @@ test('只认最近一次编排：旧版本的判断不再影响清单', () => {
     { id: 'a', kind: PLAN_KIND_CHECK, targetKey: '启动机紧固', inputHash: 'old', status: 'accepted', payload: { name: '启动机紧固', why: '异响', method: 'visual' } }
   ];
   const newRows = [
-    { id: 'c', kind: PLAN_KIND_CHECK, targetKey: '空调压力', inputHash: 'new', status: 'pending', payload: { name: '空调压力', why: '不凉', method: 'visual' } }
+    { id: 'c', kind: PLAN_KIND_CHECK, targetKey: '空调压力', inputHash: 'new', status: 'accepted', payload: { name: '空调压力', why: '不凉', method: 'visual' } },
+    { id: 'd', kind: PLAN_KIND_ROAD, targetKey: 'road_test', inputHash: 'new', status: 'accepted', payload: { required: false }, reason: '与行驶无关' }
   ];
-  assert.deepEqual(latestPlanRows(oldRows.concat(newRows)).map((row) => row.id), ['c']);
+  assert.deepEqual(latestPlanRows(oldRows.concat(newRows)).map((row) => row.id), ['c', 'd']);
   const view = buildPlanView(oldRows.concat(newRows), { currentInputHash: 'new' });
   assert.equal(view.stale, false);
   assert.deepEqual(view.checks.map((check) => check.name), ['空调压力']);
-  assert.equal(view.checks[0].landed, false);
+  assert.equal(view.roadTest.required, false);
 });

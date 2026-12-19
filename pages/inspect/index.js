@@ -2,7 +2,7 @@ const api = require('../../services/api');
 const storage = require('../../utils/storage');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
 const { HANDLING_META, handlingOptions, handlingLabel } = require('../../constants/precheck-report');
-const { CHECK_METHODS, checkMethodLabel } = require('../../constants/precheck-plan');
+const { checkMethodLabel } = require('../../constants/precheck-plan');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
 
@@ -37,6 +37,11 @@ const GROUP_CODES = ['A', 'B', 'C', 'D'];
 
 // AI 依据症状给出的检测项落在同一份清单的这个分组里。
 const SYMPTOM_GROUP_NAME = '症状检测';
+
+// 自动编排节奏：停止输入 3 秒后才编排，两次自动编排至少间隔 30 秒，诉求太短不编排。
+const AUTO_PLAN_DEBOUNCE_MS = 3000;
+const AUTO_PLAN_MIN_GAP_MS = 30000;
+const AUTO_PLAN_MIN_DEMAND = 4;
 
 // 默认折叠的车辆扩展字段（选填，简单业务用不上）
 const VEHICLE_MORE_FIELDS = ['intake.displacement', 'intake.engineModel', 'intake.chassisCode', 'intake.gearbox'];
@@ -141,6 +146,12 @@ function makeItemView(options) {
     aiApplied: false,
     // AI 助手直接填写后重点标记：safety 安全项 / evidence 需留证 / both 两者都有。
     aiReview: '',
+    roadItem: !!options.roadItem,
+    hidden: false,
+    aiJudgmentId: '',
+    aiReason: '',
+    aiMethodLabel: '',
+    aiExpanded: false,
     locked: !!options.locked
   };
 }
@@ -216,7 +227,7 @@ Page({
       safetyCount: 0,
       safetyNames: []
     },
-    // AI 症状检测建议：只出草稿，店员确认或改判之后才进入清单
+    // AI 检测建议：推荐项直接进入清单（标注 AI 推荐），店员可删除
     plan: {
       visible: false,
       loading: false,
@@ -224,27 +235,14 @@ Page({
       generated: false,
       stale: false,
       canGenerate: false,
-      expanded: false,
       readOnly: false,
       empty: false,
       message: '',
-      batchableCount: 0,
       checks: [],
       teardownItems: [],
+      roadTest: { decided: false, required: false, reason: '', confidenceLabel: '' },
       summary: { total: 0, pending: 0, landed: 0, rejected: 0, teardown: 0 }
     },
-    planOverride: {
-      visible: false,
-      judgmentId: '',
-      name: '',
-      why: '',
-      methodIndex: 0,
-      part: '',
-      teardownReason: '',
-      lookFor: '',
-      risks: ''
-    },
-    planMethods: CHECK_METHODS.map((value) => ({ value, label: checkMethodLabel(value) })),
     readOnly: false,
     orderLocked: false,
     permissionReadOnly: false,
@@ -264,6 +262,8 @@ Page({
     this._aiUnloaded = true;
     this._aiGeneration = (this._aiGeneration || 0) + 1;
     if (this.onNetworkRestored) wx.offNetworkStatusChange(this.onNetworkRestored);
+    if (this._generateTimer) clearTimeout(this._generateTimer);
+    this._generateTimer = null;
     this.flushAutoPlan();
     this.flushDraft();
   },
@@ -430,14 +430,14 @@ Page({
     return !!(this.data.readOnly || this.data.recordsLocked || this.data.precheckCompleted);
   },
 
-  // 诉求或症状停止输入后自动保存并立即编排；诉求变更后自动重排一次，不必先点存草稿。
+  // 诉求或症状停止输入后自动保存，并按节奏触发 AI 编排：输入慢、间隔长也不会反复分析。
   scheduleAutoPlan() {
     if (this.planReadOnly() || this.data.intakeLocked) return;
     if (this._autoPlanTimer) clearTimeout(this._autoPlanTimer);
     this._autoPlanTimer = setTimeout(() => {
       this._autoPlanTimer = null;
       this.autoSaveAndPlan();
-    }, 1200);
+    }, AUTO_PLAN_DEBOUNCE_MS);
   },
 
   flushAutoPlan() {
@@ -447,6 +447,7 @@ Page({
     this.autoSaveAndPlan();
   },
 
+  // 诉求照常自动保存；编排按最小间隔排队，同一份内容只编排一次。
   async autoSaveAndPlan() {
     if (this.planReadOnly() || this.data.intakeLocked || this._autoPlanSaving || !this.data.orderId) return;
     const demand = String(this.data.intake.demand || '').trim();
@@ -458,12 +459,31 @@ Page({
     try {
       await api.updateOrder(this.data.orderId, { demand, symptomCondition, draft: true });
       this._lastAutoPlanSignature = signature;
-      this.requestPlan(false);
+      if (demand.length >= AUTO_PLAN_MIN_DEMAND) this.scheduleGenerate();
     } catch (error) {
       // 自动保存失败不打断输入；下次停止输入会再试一次。
     } finally {
       this._autoPlanSaving = false;
     }
+  },
+
+  scheduleGenerate() {
+    if (this.planReadOnly()) return;
+    if (this._planRequesting) {
+      this._autoPlanPending = true;
+      return;
+    }
+    const wait = AUTO_PLAN_MIN_GAP_MS - (Date.now() - (this._lastAutoPlanAt || 0));
+    if (wait > 0) {
+      if (this._generateTimer) clearTimeout(this._generateTimer);
+      this._generateTimer = setTimeout(() => {
+        this._generateTimer = null;
+        this.scheduleGenerate();
+      }, wait);
+      return;
+    }
+    this._lastAutoPlanAt = Date.now();
+    this.requestPlan(false);
   },
 
   async ensurePlan() {
@@ -485,15 +505,20 @@ Page({
     try {
       const plan = await api.generatePrecheckPlan(this.data.orderId, { force: !!force });
       this.applyPlan(plan);
+      this.addPlanChecks(plan);
       if (plan.empty && plan.message) {
         wx.showToast({ title: plan.message, icon: 'none' });
       } else if (plan.undecided && plan.undecided.length) {
-        wx.showToast({ title: '有 ' + plan.undecided.length + ' 项 AI 没写清楚，未列入清单', icon: 'none' });
+        wx.showToast({ title: '有 ' + plan.undecided.length + ' 项 AI 没写清楚，未加入清单', icon: 'none' });
       }
     } catch (error) {
       this.setData({ 'plan.loading': false, 'plan.error': error.message || 'AI 检测清单暂不可用，可按默认清单检查' });
     } finally {
       this._planRequesting = false;
+      if (this._autoPlanPending) {
+        this._autoPlanPending = false;
+        this.scheduleGenerate();
+      }
     }
   },
 
@@ -501,13 +526,18 @@ Page({
     this.requestPlan(false);
   },
 
+  // 手动重新编排不受自动间隔限制。
   regeneratePlan() {
+    this._lastAutoPlanAt = Date.now();
     this.requestPlan(true);
   },
 
-  togglePlan() {
-    this._planToggled = true;
-    this.setData({ 'plan.expanded': !this.data.plan.expanded });
+  aiInfo() {
+    const map = new Map();
+    (this.data.plan.checks || []).forEach((check) => {
+      if (!check.deleted) map.set(check.name, check);
+    });
+    return map;
   },
 
   applyPlan(plan) {
@@ -515,9 +545,16 @@ Page({
     const checks = (source.checks || []).map((check) => Object.assign({}, check, {
       methodLabel: check.methodLabel || checkMethodLabel(check.method)
     }));
-    const teardownItems = (source.teardownItems || []).map((item) => Object.assign({}, item));
-    const batchable = checks.filter((check) => check.status === 'pending' && !check.requiresIndividualReview).length;
-    const hasPending = checks.some((check) => check.status === 'pending');
+    const byPart = new Map(checks.filter((check) => check.requiresTeardown && !check.deleted).map((check) => [check.part, check]));
+    const teardownItems = (source.teardownItems || []).map((item) => {
+      const ai = byPart.get(item.part);
+      return Object.assign({}, item, {
+        aiJudgmentId: ai ? ai.judgmentId : '',
+        aiReason: ai ? ai.why : '',
+        aiMethodLabel: ai ? ai.methodLabel : '',
+        aiExpanded: false
+      });
+    });
     this.setData({
       plan: {
         visible: true,
@@ -526,116 +563,54 @@ Page({
         generated: !!source.generated,
         stale: !!source.stale,
         canGenerate: !!source.canGenerate,
+        readOnly: this.planReadOnly(),
         empty: !!source.empty,
         message: source.message || '',
-        expanded: this._planToggled ? this.data.plan.expanded : hasPending,
-        readOnly: this.planReadOnly(),
-        batchableCount: batchable,
         checks,
         teardownItems,
+        roadTest: source.roadTest || { decided: false, required: false, reason: '', confidenceLabel: '' },
         summary: source.summary || this.data.plan.summary
       }
     }, () => this.refreshGroupSummaries());
   },
 
-  async decidePlanItem(event) {
+  // 店员删除 AI 推荐项：清单里去掉，AI 判断记为否决留痕，后续不再自动加回。
+  async removePlanItem(event) {
+    const judgmentId = event.currentTarget.dataset.judgmentId;
+    if (!judgmentId || this._planBusy) return;
+    this._planBusy = true;
+    try {
+      const plan = await api.removePrecheckPlanItem(this.data.orderId, judgmentId);
+      const extras = this.data.extras.filter((item) => item.aiJudgmentId !== judgmentId);
+      this.setData({ extras });
+      this.applyPlan(plan);
+      this.schedulePersistDraft();
+    } catch (error) {
+      wx.showToast({ title: error.message || '删除失败', icon: 'none' });
+    } finally {
+      this._planBusy = false;
+    }
+  },
+
+  toggleAiReason(event) {
     const dataset = event.currentTarget.dataset;
-    const judgmentId = dataset.id;
-    const action = dataset.action;
-    if (!judgmentId || this._planBusy) return;
-    this._planBusy = true;
-    try {
-      const result = await api.decidePrecheckPlanItem(this.data.orderId, judgmentId, { action });
-      this.applyPlan(result.plan);
-      this.addPlanChecks(result.plan);
-    } catch (error) {
-      wx.showToast({ title: error.message || '操作失败', icon: 'none' });
-    } finally {
-      this._planBusy = false;
-    }
+    const list = dataset.list;
+    const index = dataset.index;
+    const path = list === 'checklist'
+      ? `checklist[${dataset.gi}].items[${index}].aiExpanded`
+      : (list === 'teardown' ? `plan.teardownItems[${index}].aiExpanded` : `extras[${index}].aiExpanded`);
+    const current = list === 'checklist'
+      ? !!(this.data.checklist[dataset.gi] && this.data.checklist[dataset.gi].items[index] && this.data.checklist[dataset.gi].items[index].aiExpanded)
+      : (list === 'teardown'
+        ? !!(this.data.plan.teardownItems[index] && this.data.plan.teardownItems[index].aiExpanded)
+        : !!(this.data.extras[index] && this.data.extras[index].aiExpanded));
+    this.setData({ [path]: !current });
   },
 
-  openPlanOverride(event) {
-    const judgmentId = event.currentTarget.dataset.id;
-    if (!judgmentId || this._planBusy) return;
-    const check = (this.data.plan.checks || []).find((item) => item.judgmentId === judgmentId) || {};
-    this.setData({
-      planOverride: {
-        visible: true,
-        judgmentId,
-        name: check.name || '',
-        why: check.why || '',
-        methodIndex: Math.max(0, CHECK_METHODS.indexOf(check.method || 'visual')),
-        part: check.part || '',
-        teardownReason: check.teardownReason || '',
-        lookFor: check.lookFor || '',
-        risks: check.risks || ''
-      }
-    });
-  },
-
-  closePlanOverride() {
-    if (!this.data.planOverride.visible) return;
-    this.setData({ 'planOverride.visible': false });
-  },
-
-  onPlanOverrideInput(event) {
-    const field = event.currentTarget.dataset.field;
-    if (!field) return;
-    this.setData({ ['planOverride.' + field]: event.detail.value });
-  },
-
-  onPlanOverrideMethod(event) {
-    this.setData({ 'planOverride.methodIndex': Number(event.detail.value) || 0 });
-  },
-
-  async submitPlanOverride() {
-    const form = this.data.planOverride;
-    if (!form.judgmentId || this._planBusy) return;
-    this._planBusy = true;
-    try {
-      const result = await api.decidePrecheckPlanItem(this.data.orderId, form.judgmentId, {
-        action: 'override',
-        name: form.name,
-        why: form.why,
-        method: CHECK_METHODS[form.methodIndex] || 'visual',
-        part: form.part,
-        teardownReason: form.teardownReason,
-        lookFor: form.lookFor,
-        risks: form.risks
-      });
-      this.setData({ 'planOverride.visible': false });
-      this.applyPlan(result.plan);
-      this.addPlanChecks(result.plan);
-    } catch (error) {
-      wx.showToast({ title: error.message || '改判失败', icon: 'none' });
-    } finally {
-      this._planBusy = false;
-    }
-  },
-
-  async confirmBatchPlan() {
-    if (this._planBusy) return;
-    const ids = (this.data.plan.checks || [])
-      .filter((check) => check.status === 'pending' && !check.requiresIndividualReview)
-      .map((check) => check.judgmentId);
-    if (!ids.length) return;
-    this._planBusy = true;
-    try {
-      const result = await api.decidePrecheckPlan(this.data.orderId, { judgmentIds: ids });
-      this.applyPlan(result.plan);
-      this.addPlanChecks(result.plan);
-    } catch (error) {
-      wx.showToast({ title: error.message || '批量确认失败', icon: 'none' });
-    } finally {
-      this._planBusy = false;
-    }
-  },
-
-  // 拍板后的非拆检检测项服务端已建检查项；页面同步补一条本地项，店员照常逐项记录结果。
+  // AI 推荐的检测项已由服务端直接写入清单；页面同步补一条本地项，店员照常逐项记录结果。
   addPlanChecks(plan) {
     const landed = ((plan || {}).checks || [])
-      .filter((check) => check.landed && !check.requiresTeardown && check.name);
+      .filter((check) => !check.deleted && !check.requiresTeardown && check.inChecklist && check.name);
     if (!landed.length) return;
     const existing = new Set(this.allItems().map((item) => item.name));
     const additions = landed.filter((check) => !existing.has(check.name));
@@ -687,6 +662,7 @@ Page({
           saved,
           seq: String(seq).padStart(2, '0'),
           liftRequired: !!group.liftRequired,
+          roadItem: group.group === 'road',
           liftDone,
           locked: readOnly || (recordsLocked && !!(saved && (saved.state || saved.result)))
         });
@@ -837,7 +813,10 @@ Page({
   },
 
   allItems() {
-    return this.data.checklist.reduce((acc, group) => acc.concat(group.items), []).concat(this.data.extras);
+    return this.data.checklist
+      .reduce((acc, group) => acc.concat(group.items), [])
+      .filter((item) => !item.hidden)
+      .concat(this.data.extras);
   },
 
   itemPath(list, gi, ii) {
@@ -910,7 +889,13 @@ Page({
     if (Object.keys(patch).length) this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
+  // 路试由诉求决定：需要就整组必做，不需要就整组不安排。
+  roadTestRequired() {
+    return !!(this.data.plan && this.data.plan.roadTest && this.data.plan.roadTest.required);
+  },
+
   isRequiredNow(item) {
+    if (item.roadItem) return this.roadTestRequired();
     return !!(this.data.precheckMode === 'full' ? item.fullRequired : item.quickRequired);
   },
 
@@ -924,7 +909,7 @@ Page({
   refreshGroupSummaries() {
     const patch = {};
     const filter = this.data.checkFilter;
-    const all = this.allItems();
+    let all = this.allItems();
     const photos = this.data.photos;
     let abnormalAll = 0;
     let evidenceMissing = 0;
@@ -966,12 +951,39 @@ Page({
       if (item.result === 'na' && !evidence.noteReady) naMissing += 1;
     };
 
+    const aiMap = this.aiInfo();
+    const applyAi = (item, path) => {
+      const ai = aiMap.get(item.name);
+      const next = {
+        aiJudgmentId: ai ? ai.judgmentId : '',
+        aiReason: ai ? ai.why : '',
+        aiMethodLabel: ai ? ai.methodLabel : ''
+      };
+      Object.keys(next).forEach((key) => {
+        if (item[key] !== next[key]) patch[path + '.' + key] = next[key];
+      });
+    };
+
     this.data.checklist.forEach((group, gi) => {
       const counts = { normal: 0, abnormal: 0, na: 0, unchecked: 0 };
       let groupRequiredLeft = 0;
       let groupVisible = 0;
+      const hidden = group.group === 'road' && !this.roadTestRequired();
+      if (group.hidden !== hidden) {
+        group.hidden = hidden;
+        patch[`checklist[${gi}].hidden`] = hidden;
+      }
       group.items.forEach((item, ii) => {
         const path = `checklist[${gi}].items[${ii}]`;
+        applyAi(item, path);
+        if (item.hidden !== hidden) {
+          item.hidden = hidden;
+          patch[path + '.hidden'] = hidden;
+        }
+        if (hidden) {
+          updateItemState(item, path, false, false, false);
+          return;
+        }
         const bucket = item.result === 'na' ? 'na' : (counts[item.result] !== undefined ? item.result : 'unchecked');
         counts[bucket] += 1;
         const requiredNow = this.isRequiredNow(item);
@@ -1018,12 +1030,14 @@ Page({
         : (symptomCount ? '症状检测与其他发现' : '其他发现')
     };
     extras.forEach((item, ei) => {
+      applyAi(item, `extras[${ei}]`);
       const visible = this.itemMatchesFilter(Object.assign({}, item, { requiredNow: false }), filter);
       if (visible) extrasMeta.visibleCount += 1;
       updateItemState(item, `extras[${ei}]`, false, visible);
     });
 
-    const total = this.data.checklist.reduce((sum, group) => sum + group.items.length, 0);
+    all = this.allItems();
+    const total = this.data.checklist.reduce((sum, group) => sum + (group.hidden ? 0 : group.items.length), 0);
     const shown = all;
     const unchecked = Math.max(total - checked, 0);
     const percent = requiredTotal ? Math.round(requiredChecked / requiredTotal * 100) : 0;
@@ -2374,6 +2388,7 @@ Page({
 
     refs.forEach((ref) => {
       const item = ref.item;
+      if (item.hidden) return;
       let message = '';
       let toast = '';
       let kind = '';
@@ -2740,7 +2755,7 @@ Page({
     const candidates = [];
     this.data.checklist.forEach((group, gi) => {
       group.items.forEach((item, ii) => {
-        if (item.result || item.liftBlocked || item.locked) return;
+        if (item.result || item.liftBlocked || item.locked || item.hidden) return;
         if (item.safety && !this.isRequiredNow(item)) return;
         candidates.push({ gi, ii, item });
       });

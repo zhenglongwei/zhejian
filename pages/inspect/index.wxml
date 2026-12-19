@@ -190,14 +190,18 @@
 
   <view wx:if="{{plan.visible}}" class="card plan-card">
     <view class="plan-head">
-      <view class="card-title">AI 症状检测建议</view>
+      <view class="card-title">AI 检测建议</view>
       <text class="plan-head__state">
         <block wx:if="{{plan.loading}}">AI 编排中…</block>
-        <block wx:elif="{{plan.generated}}">共 {{plan.summary.total}} 项 · 待确认 {{plan.summary.pending}} · 需拆检 {{plan.summary.teardown}}</block>
+        <block wx:elif="{{plan.generated}}">已按诉求加入 {{plan.summary.landed}} 项</block>
         <block wx:else>尚未编排</block>
       </text>
     </view>
-    <view class="plan-note">预检固定项照常检查；AI 只按车主诉求/症状补充针对性检测项，不预填检查结果，确认或改判之后才进入清单。</view>
+    <view class="plan-note">AI 按车主诉求/症状把针对性检测项直接加进下方清单（标注「AI 推荐」），不预填检查结果；不需要的项目点右侧「删除」。</view>
+    <view class="plan-note">
+      <block wx:if="{{plan.roadTest.decided}}">{{plan.roadTest.required ? '本次需要路试，路试项已升级为必做。' : '本次不需要路试，路试项已移除。'}}</block>
+      <block wx:else>登记诉求后自动判断本次是否需要路试。</block>
+    </view>
 
     <view wx:if="{{plan.error}}" class="plan-error">
       <text>{{plan.error}}</text>
@@ -207,47 +211,10 @@
       <text wx:if="{{plan.canGenerate}}">停止输入车主诉求后，AI 会自动给出针对性检测项。</text>
       <text wx:else>当前按预检固定项检查；登记车主诉求后 AI 可补充针对性检测项。</text>
     </view>
-    <view wx:if="{{plan.stale && !plan.readOnly}}" class="plan-stale">
-      <text>车主诉求已变更，这份建议依据的是旧诉求。</text>
+    <view wx:if="{{plan.generated && !plan.loading && !plan.readOnly}}" class="plan-stale">
+      <text wx:if="{{plan.stale}}">车主诉求已变更，当前清单依据的是旧诉求。</text>
       <text class="plan-stale__action" bindtap="regeneratePlan">重新编排</text>
     </view>
-
-    <view wx:if="{{plan.generated}}" class="plan-toggle" bindtap="togglePlan">
-      <text>{{plan.expanded ? '收起建议' : '查看 ' + plan.checks.length + ' 项建议'}}</text>
-      <text wx:if="{{plan.summary.pending}}" class="plan-toggle__pending">{{plan.summary.pending}} 项待确认</text>
-    </view>
-
-    <block wx:if="{{plan.generated && plan.expanded}}">
-      <view wx:if="{{plan.batchableCount && !plan.readOnly}}" class="plan-batch" bindtap="confirmBatchPlan">
-        <text>确认 {{plan.batchableCount}} 项可批量确认的建议</text>
-        <text class="plan-batch__hint">需拆检与把握低的项需逐项过目</text>
-      </view>
-
-      <view wx:for="{{plan.checks}}" wx:key="judgmentId" class="plan-item {{item.status === 'pending' ? 'is-pending' : ''}}">
-        <view class="plan-item__head">
-          <text class="plan-item__name">{{item.name}}</text>
-          <text class="plan-chip plan-chip--{{item.method}}">{{item.methodLabel}}</text>
-          <text wx:if="{{item.requiresTeardown}}" class="check-badge check-badge--lift">需拆检 · 待车主授权</text>
-          <text wx:if="{{item.confidenceLabel}}" class="plan-item__conf">{{item.confidenceLabel}}</text>
-        </view>
-        <view wx:if="{{item.why}}" class="plan-item__reason">为什么查：{{item.why}}</view>
-        <block wx:if="{{item.requiresTeardown}}">
-          <view class="plan-item__reason">拆哪些部位：{{item.part}}</view>
-          <view class="plan-item__reason">为什么必须拆：{{item.teardownReason}}</view>
-          <view class="plan-item__reason">拆完看什么：{{item.lookFor}}</view>
-          <view wx:if="{{item.risks}}" class="plan-item__reason">可预见风险：{{item.risks}}</view>
-          <view class="plan-item__reason plan-item__reason--warn">费用由门店在发起授权时填写；未获车主授权前不得拆检、不得记录结果。</view>
-        </block>
-        <view wx:if="{{item.status === 'pending' && !plan.readOnly}}" class="plan-item__actions">
-          <text class="plan-btn plan-btn--primary" data-id="{{item.judgmentId}}" data-action="accept" bindtap="decidePlanItem">{{item.requiresTeardown ? '加入清单（需授权）' : '加入清单'}}</text>
-          <text class="plan-btn" data-id="{{item.judgmentId}}" bindtap="openPlanOverride">改判</text>
-          <text class="plan-btn" data-id="{{item.judgmentId}}" data-action="reject" bindtap="decidePlanItem">不加入</text>
-        </view>
-        <view wx:elif="{{item.status !== 'pending'}}" class="plan-item__done">
-          <text>{{item.statusLabel}}{{item.overridden ? '为「' + item.name + '」' : ''}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}</text>
-        </view>
-      </view>
-    </block>
   </view>
 
   <view class="card checklist-card">
@@ -314,7 +281,7 @@
     </view>
 
     <block wx:for="{{checklist}}" wx:for-item="group" wx:for-index="gi" wx:key="group">
-      <view class="check-group {{group.abnormalCount ? 'has-abnormal' : ''}} {{group.collapsed ? 'is-collapsed' : ''}}" hidden="{{checkFilter !== 'all' && !group.visibleCount}}">
+      <view class="check-group {{group.abnormalCount ? 'has-abnormal' : ''}} {{group.collapsed ? 'is-collapsed' : ''}}" hidden="{{group.hidden || (checkFilter !== 'all' && !group.visibleCount)}}">
         <view class="check-group__head" data-gi="{{gi}}" bindtap="toggleGroup">
           <view class="check-group__code">{{group.code}}</view>
           <view class="check-group__main">
@@ -388,9 +355,13 @@
           <view wx:for="{{plan.teardownItems}}" wx:key="id" class="plan-item teardown-item">
             <view class="plan-item__head">
               <text class="plan-item__name">{{item.part}}</text>
+              <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
               <text class="check-badge {{item.recordable ? 'check-badge--required' : 'check-badge--lift'}}">{{item.recordable ? '车主已授权' : '需拆检 · 待车主授权'}}</text>
               <text wx:if="{{item.authorizationId && !item.recordable}}" class="plan-item__conf">{{item.authorizationStatusLabel}}</text>
+              <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="teardown" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
+              <text wx:if="{{item.aiJudgmentId && !item.authorizationId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
             </view>
+            <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">为什么查：{{item.aiReason}}<text wx:if="{{item.aiMethodLabel}}">（怎么查：{{item.aiMethodLabel}}）</text></view>
             <view class="plan-item__reason">为什么必须拆：{{item.reason}}</view>
             <view class="plan-item__reason">拆完看什么：{{item.inspectTarget}}</view>
             <view wx:if="{{item.result}}" class="plan-item__reason">拆后结论：{{item.resultLabel}}{{item.finding ? ' · ' + item.finding : ''}}</view>
@@ -470,7 +441,11 @@
           <text wx:else class="check-badge check-badge--optional">选检</text>
           <text wx:if="{{item.liftBlocked}}" class="check-badge check-badge--lift">待举升</text>
           <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
+          <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
+          <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="{{list}}" data-gi="{{gi}}" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
+          <text wx:if="{{item.aiJudgmentId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
         </view>
+        <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">为什么查：{{item.aiReason}}<text wx:if="{{item.aiMethodLabel}}">（怎么查：{{item.aiMethodLabel}}）</text></view>
 
         <view class="check-seg" role="group" aria-label="{{item.name}}检查结果">
           <view
@@ -607,55 +582,6 @@
 
   </view>
 </template>
-
-<view wx:if="{{planOverride.visible}}" class="caption-sheet-mask" bindtap="closePlanOverride">
-  <view class="caption-sheet plan-override-sheet" catchtap="noop">
-    <view class="caption-sheet__handle"></view>
-    <view class="caption-sheet__head">
-      <view>
-        <view class="caption-sheet__title">改判检测项</view>
-        <view class="caption-sheet__sub">以店员版本为准，AI 原判断保留在记录里</view>
-      </view>
-      <view class="caption-sheet__close" bindtap="closePlanOverride">×</view>
-    </view>
-
-    <view class="form-row form-row--col">
-      <text class="form-label">查什么</text>
-      <input class="input" value="{{planOverride.name}}" data-field="name" bindinput="onPlanOverrideInput" maxlength="60" placeholder="如：启动机与发动机支架紧固" />
-    </view>
-    <view class="form-row form-row--col">
-      <text class="form-label">为什么查</text>
-      <textarea class="input input--area" value="{{planOverride.why}}" data-field="why" bindinput="onPlanOverrideInput" maxlength="300" placeholder="依据症状推测的故障点位" />
-    </view>
-    <view class="form-row form-row--col">
-      <text class="form-label">怎么查</text>
-      <picker mode="selector" range="{{planMethods}}" range-key="label" value="{{planOverride.methodIndex}}" bindchange="onPlanOverrideMethod">
-        <view class="input plan-override-picker">{{planMethods[planOverride.methodIndex].label}} ▾</view>
-      </picker>
-    </view>
-    <block wx:if="{{planMethods[planOverride.methodIndex].value === 'teardown'}}">
-      <view class="form-row form-row--col">
-        <text class="form-label">拆哪些部位</text>
-        <input class="input" value="{{planOverride.part}}" data-field="part" bindinput="onPlanOverrideInput" maxlength="60" />
-      </view>
-      <view class="form-row form-row--col">
-        <text class="form-label">为什么必须拆</text>
-        <textarea class="input input--area" value="{{planOverride.teardownReason}}" data-field="teardownReason" bindinput="onPlanOverrideInput" maxlength="300" />
-      </view>
-      <view class="form-row form-row--col">
-        <text class="form-label">拆完看什么</text>
-        <textarea class="input input--area" value="{{planOverride.lookFor}}" data-field="lookFor" bindinput="onPlanOverrideInput" maxlength="300" />
-      </view>
-      <view class="form-row form-row--col">
-        <text class="form-label">可预见风险</text>
-        <textarea class="input input--area" value="{{planOverride.risks}}" data-field="risks" bindinput="onPlanOverrideInput" maxlength="300" placeholder="发起车主授权时必须写明" />
-      </view>
-    </block>
-
-    <view class="btn btn--block" bindtap="submitPlanOverride">按此改判并加入清单</view>
-    <view class="btn btn--ghost btn--block" bindtap="closePlanOverride">取消</view>
-  </view>
-</view>
 
 <form-error-panel
   visible="{{formErrorVisible}}"

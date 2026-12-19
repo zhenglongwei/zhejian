@@ -543,6 +543,7 @@ function emptyPrecheckPlan() {
     stale: false,
     canGenerate: false,
     checks: [],
+    roadTest: { decided: false, required: false, reason: '', confidenceLabel: '' },
     teardownItems: [],
     summary: { total: 0, pending: 0, landed: 0, rejected: 0, teardown: 0 }
   };
@@ -570,27 +571,15 @@ function generatePrecheckPlan(orderId, payload) {
   return delay(200).then(emptyPrecheckPlan);
 }
 
-function decidePrecheckPlanItem(orderId, judgmentId, payload) {
+function removePrecheckPlanItem(orderId, judgmentId) {
   if (!useMock()) {
     return request({
       url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-plan/judgments/'
-        + encodeURIComponent(judgmentId) + '/decide',
-      method: 'POST',
-      data: payload || {}
+        + encodeURIComponent(judgmentId),
+      method: 'DELETE'
     });
   }
-  return delay(60).then(() => ({ judgment: null, plan: emptyPrecheckPlan() }));
-}
-
-function decidePrecheckPlan(orderId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-plan/decide',
-      method: 'POST',
-      data: payload || {}
-    });
-  }
-  return delay(60).then(() => ({ judgments: [], plan: emptyPrecheckPlan() }));
+  return delay(60).then(emptyPrecheckPlan);
 }
 
 // 拆检是独立环节：独立清单、独立授权、独立报告。演示环境没有拆检数据，返回空视图由页面手工登记。
@@ -1652,8 +1641,7 @@ module.exports = {
   decideAiJudgments,
   getPrecheckPlan,
   generatePrecheckPlan,
-  decidePrecheckPlanItem,
-  decidePrecheckPlan,
+  removePrecheckPlanItem,
   getTeardown,
   generateTeardownPlan,
   decideTeardownPlanItem,

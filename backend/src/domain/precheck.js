@@ -64,19 +64,23 @@ function isBoundPhoto(photo, item) {
 
 // 完成上检兜底校验：必检项、举升限制、异常证据、不适用原因。
 // payload 为客户端提交的 inspection 载荷（含 items/photos/precheckMode/liftDone）。
-function assertPrecheckComplete(order, payload) {
+// options.roadTestRequired：本次是否需要路试（由诉求决定）；不需要时路试组不安排、不校验。
+function assertPrecheckComplete(order, payload, options = {}) {
   const items = payload.items || [];
   const photos = payload.photos || [];
   const mode = payload.precheckMode || order.precheckMode || 'quick';
   const liftDone = payload.liftDone !== undefined ? payload.liftDone : !!order.liftDone;
+  const roadRequired = !!options.roadTestRequired;
 
   const itemByName = new Map(items.map((item) => [String(item.name || '').trim(), item]));
 
   for (const group of PRECHECK_CHECKLIST) {
     // 未举升时举升组整组视为未检：不再要求逐项确认，避免不举升就交不了预检。
     const liftSkipped = !!group.liftRequired && !liftDone;
+    const roadGroup = group.group === 'road';
+    if (roadGroup && !roadRequired) continue;
     for (const entry of group.items) {
-      const level = mode === 'full' ? entry.full : entry.quick;
+      const level = roadGroup ? 'required' : (mode === 'full' ? entry.full : entry.quick);
       if (level !== 'required') continue;
       if (liftSkipped) continue;
 
