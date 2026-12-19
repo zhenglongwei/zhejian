@@ -99,6 +99,11 @@ function extractJson(content) {
   }
 }
 
+// 清单名称比对时去掉括号里的标注和空格：模型偶尔会把「（安全项）」一起抄回来。
+function normalizeItemName(value) {
+  return cleanText(value, 100).replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, '');
+}
+
 function firstSentence(text, max) {
   const value = cleanText(text, 300);
   const end = value.search(/[。！？；]/);
@@ -218,10 +223,9 @@ function buildPrompt({ text, imageCount, facts, items, history }) {
     facts.fuelLevel ? `油量 ${facts.fuelLevel}` : ''
   ].filter(Boolean).join('；');
   // 已记录的项目不会再被覆盖，写进提示词只是白花钱，所以只列还没记录的项目。
-  const itemText = items
-    .filter((item) => !item.result)
-    .map((item) => `${item.name}${item.safety ? '（安全项）' : ''}`)
-    .join('；');
+  const openItems = items.filter((item) => !item.result);
+  const itemText = openItems.map((item) => item.name).join('；');
+  const safetyText = openItems.filter((item) => item.safety).map((item) => item.name).join('、');
   const historyText = (history || [])
     .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, HISTORY_TEXT)}`)
     .join('\n');
@@ -240,6 +244,7 @@ function buildPrompt({ text, imageCount, facts, items, history }) {
     '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"unclear":[{"index":1,"reason":""}]}',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `待检查清单（只列还没记录的项目）：${itemText || '暂无'}`,
+    safetyText ? `其中安全项：${safetyText}` : '',
     historyText ? `之前的对话（同一节点，仅供理解指代，不要复述）：\n${historyText}` : '',
     `店员这次说的话：${text || '无'}`
   ].filter(Boolean).join('\n');
@@ -350,26 +355,27 @@ async function buildDraft(parsed, context) {
     }
   }
 
-  const byName = new Map(items.map((item) => [item.name, item]));
+  const byName = new Map(items.map((item) => [normalizeItemName(item.name), item]));
   const checked = [];
   const seen = new Set();
   (Array.isArray(parsed && parsed.items) ? parsed.items : []).slice(0, MAX_ITEMS).forEach((raw) => {
     if (!raw || typeof raw !== 'object') return;
     const name = cleanText(raw.name, 100);
-    const entry = byName.get(name);
+    const key = normalizeItemName(name);
+    const entry = byName.get(key);
     if (!entry) {
       // 模型写了清单之外的名称：不编造项目，只留一条日志，便于发现提示词或模型漂移。
       console.warn('[assistant] item not in checklist', name);
       return;
     }
-    if (seen.has(name)) return;
+    if (seen.has(key)) return;
     const rawResult = String(raw.result || '').trim();
     const result = rawResult === 'abnormal' || rawResult === 'normal' ? rawResult : '';
     if (!result) return;
-    seen.add(name);
+    seen.add(key);
     const confidence = confidenceOf(raw.confidence);
     checked.push({
-      name,
+      name: entry.name,
       result,
       bodyPart: cleanText(raw.bodyPart, 120),
       note: cleanText(raw.note, 500),
@@ -381,7 +387,7 @@ async function buildDraft(parsed, context) {
     });
   });
 
-  const pending = items.filter((item) => !item.result && !seen.has(item.name)).map((item) => item.name);
+  const pending = items.filter((item) => !item.result && !seen.has(normalizeItemName(item.name))).map((item) => item.name);
   const unclear = (Array.isArray(parsed && parsed.unclear) ? parsed.unclear : [])
     .map((raw) => ({
       index: sourceIndexOf(raw && raw.index, imageCount),

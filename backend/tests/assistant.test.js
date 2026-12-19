@@ -247,6 +247,15 @@ test('清单之外或结果非法的项目直接丢弃，不编造项目名', as
   assert.deepEqual(result.pending, ['胎纹深度、鼓包与偏磨', '转向灯', '雨刮与玻璃水']);
 });
 
+test('模型把清单里的标注一起抄回来时仍能对上项目', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{ name: '转向灯（安全项）', result: 'normal', confidence: 'high', sourceIndex: 1 }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.deepEqual(result.checked.map((item) => item.name), ['转向灯']);
+  assert.deepEqual(result.pending, ['胎纹深度、鼓包与偏磨', '雨刮与玻璃水']);
+});
+
 test('车架号年份位存疑时不调用解析接口，并提示核对', async () => {
   const { options, calls } = buildOptions(JSON.stringify({
     vehicle: { vin: { value: 'LSVAM418702184847', confidence: 'medium', sourceIndex: 1 } }
@@ -379,8 +388,8 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /名称完全一致/);
   assert.match(prompt, /无关时 applicable 填 false/);
   assert.match(prompt, /details 按部位或问题逐条写/);
-  assert.match(prompt, /待检查清单/);
-  assert.match(prompt, /转向灯（安全项）/);
+  assert.match(prompt, /待检查清单（只列还没记录的项目）：转向灯/);
+  assert.match(prompt, /其中安全项：转向灯/);
   // 已记录的项目不会被覆盖，不写进提示词。
   assert.doesNotMatch(prompt, /远近光/);
   assert.match(prompt, /车牌 浙A12345/);
