@@ -14,6 +14,7 @@ const PERMISSIONS = Object.freeze({
   HANDOVER_WRITE: 'handover:write',
   CASE_READ: 'case:read',
   CASE_PUBLISH: 'case:publish',
+  AI_JUDGMENT_WRITE: 'ai-judgment:write',
   EMPLOYEE_READ: 'employee:read',
   EMPLOYEE_MANAGE: 'employee:manage'
 });
@@ -54,6 +55,7 @@ const VIEW_KEYS = Object.freeze({
   handoverWrite: PERMISSIONS.HANDOVER_WRITE,
   caseRead: PERMISSIONS.CASE_READ,
   casePublish: PERMISSIONS.CASE_PUBLISH,
+  aiJudgmentWrite: PERMISSIONS.AI_JUDGMENT_WRITE,
   employeeRead: PERMISSIONS.EMPLOYEE_READ,
   employeeManage: PERMISSIONS.EMPLOYEE_MANAGE
 });

@@ -77,6 +77,35 @@ function withAutoEvidencePhotos(order, lines, photos) {
   }));
 }
 
+// 本店历史价格区间：只给区间和依据，不给定值，金额由门店填写。
+function priceHintText(hint) {
+  if (!hint) return '';
+  return `本店历史 ${hint.sampleCount} 次：${formatMoney(hint.minCents)}–${formatMoney(hint.maxCents)}，均价 ${formatMoney(hint.avgCents)}`;
+}
+
+function draftJudgmentsOf(view, photos) {
+  return ((view && view.judgments) || []).map((item) => {
+    const photo = (photos || []).find((entry) => entry.id === item.photoId);
+    return Object.assign({}, item, {
+      priceHintText: priceHintText(item.priceHint),
+      photoUrl: photo ? (photo.previewUrl || photo.url || '') : '',
+      photoCaption: photo ? (photo.caption || '') : ''
+    });
+  });
+}
+
+// 草稿视图里的检测发现（含已授权拆检结论），用于「还有 N 条检测发现未带入」。
+function draftFindingsOf(view) {
+  return ((view && view.findings) || []).map((item) => ({
+    id: item.id || '',
+    title: String(item.name || '').trim(),
+    note: item.note || '',
+    photoId: item.photoId || '',
+    sourceLabel: item.sourceLabel || '',
+    disposition: ''
+  })).filter((item) => item.title);
+}
+
 const DETECTION_STANDARD_TERM = '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费';
 const WARRANTY_OPTIONS = ['按门店质保政策执行', '1个月 / 2000公里', '3个月 / 5000公里', '6个月 / 1万公里', '1年 / 2万公里', '2年 / 4万公里'];
 const RECENT_PARTS_KEY = 'quote_recent_parts';
@@ -95,7 +124,20 @@ function resolveFeeTerms(standardChecked, customTerms) {
   return standardChecked ? DETECTION_STANDARD_TERM : '';
 }
 
-// 本机最近提交过的配件（品牌 + 型号），用于报价时一键带出
+// 门店常用配件接口返回的列表已按最近在前去重，这里只做字段规整。
+function commonPartsOf(result) {
+  const parts = result && Array.isArray(result.parts) ? result.parts : [];
+  return parts
+    .map((entry) => ({
+      id: String(entry && entry.id || '').trim(),
+      name: String(entry && entry.name || '').trim(),
+      partBrand: String(entry && entry.partBrand || '').trim(),
+      partModel: String(entry && entry.partModel || '').trim()
+    }))
+    .filter((entry) => entry.id && entry.partBrand && entry.partModel);
+}
+
+// 本机最近提交过的配件（品牌 + 型号），门店接口不可用时兜底
 function readRecentParts() {
   const stored = storage.get(RECENT_PARTS_KEY, []);
   if (!Array.isArray(stored)) return [];
@@ -288,9 +330,15 @@ Page({
     readOnly: false,
     quoteLocked: false,
     submitting: false,
-    aiLoading: false,
-    showAiPanel: false,
-    aiSuggestions: [],
+    draftJudgments: [],
+    draftFindings: [],
+    draftLoading: false,
+    draftMessage: '',
+    draftCanDraft: false,
+    draftStale: false,
+    showDraftOverride: false,
+    draftOverride: { judgmentId: '', name: '', partAdvice: '', laborAdvice: '', note: '' },
+    missingFindingsCount: 0,
     canWrite: false,
     canAuthorize: false,
     accessDenied: false,
@@ -408,6 +456,7 @@ Page({
       recentParts: readRecentParts()
     });
     this.loadRecentFeeTerms();
+    this.loadCommonParts();
     this.draft = orderDraft.create(this, {
       node: 'quote',
       keys: ['changeReason', 'lines', 'detectionEnabled', 'selectedAuthorizationId', 'detectionPrice', 'detectionPriceText', 'detectionStandardChecked', 'detectionCustomTerms'],
@@ -497,6 +546,8 @@ Page({
           this.recalc();
           wx.showToast({ title: '已恢复上次未保存的报价内容', icon: 'none', duration: 2000 });
         }
+        this.loadDraft();
+        this.scanAlerts();
       });
     }).catch((error) => {
       wx.showToast({ title: error.message || '报价单加载失败', icon: 'none' });
@@ -510,7 +561,25 @@ Page({
     const detectionTotal = this.data.detectionEnabled
       ? (Number(this.data.detectionPrice) || 0)
       : 0;
-    this.setData({ totalText: formatMoney(repairTotal + detectionTotal) });
+    this.setData({
+      totalText: formatMoney(repairTotal + detectionTotal),
+      missingFindingsCount: this.missingFindings().length
+    });
+  },
+
+  // 还没进报价的检测发现：草稿视图里有含拆检结论的完整清单，否则退回预检异常项。
+  missingFindings() {
+    const names = new Set((this.data.lines || [])
+      .map((line) => String(line.name || '').trim())
+      .filter(Boolean));
+    const source = this.data.draftFindings.length
+      ? this.data.draftFindings
+      : abnormalFindings(this.data.order);
+    return source.filter((finding) => {
+      // 增项只补未处理的新发现，避免把已报价或已施工的项目再次收费。
+      if (this.data.isSupplement && ['observe', 'quote', 'repair'].includes(finding.disposition)) return false;
+      return !names.has(String(finding.title || '').trim());
+    });
   },
 
   toggleDetection(event) {
@@ -733,6 +802,16 @@ Page({
       .catch(() => {});
   },
 
+  // 常用配件以门店级为准；接口失败时保留本机兜底列表，不阻塞报价。
+  loadCommonParts() {
+    Promise.resolve()
+      .then(() => api.getCommonParts())
+      .then((result) => {
+        this.setData({ recentParts: commonPartsOf(result) });
+      })
+      .catch(() => {});
+  },
+
   onLineInput(event) {
     if (this.data.readOnly) return;
     const index = Number(event.currentTarget.dataset.index);
@@ -906,19 +985,50 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
+  // 预警按当前正在编辑的报价行判断：单据还没发出，AI 也要盯着。
+  buildAlertPayload() {
+    return {
+      quote: {
+        kind: this.data.quoteKind,
+        lines: (this.data.lines || []).map((line) => ({
+          name: String(line.name || '').trim(),
+          price: Math.max(0, Math.round(Number(line.price) || 0)),
+          supplyType: line.supplyType || '',
+          warranty: String(line.warranty || '').trim(),
+          photoId: line.photoId || '',
+          note: String(line.note || '').trim()
+        }))
+      }
+    };
+  },
+
+  scanAlerts() {
+    if (!this.selectComponent) return;
+    const panel = this.selectComponent('#ai-alerts');
+    if (!panel) {
+      // 预警面板随页面渲染创建，首次数据回调时可能还没挂载；稍后重试一次。
+      if (this.alertScanRetried) return;
+      this.alertScanRetried = true;
+      setTimeout(() => this.scanAlerts(), 200);
+      return;
+    }
+    panel.scan(this.buildAlertPayload());
+  },
+
+  onAlertsRescan() {
+    this.scanAlerts();
+  },
+
   addLine() {
     if (this.data.readOnly) return;
     this.setData({ lines: this.data.lines.concat([blankLine()]) });
     if (this.draft) this.draft.schedule();
+    this.scanAlerts();
   },
 
   useFindings() {
     if (this.data.readOnly) return;
-    const findings = abnormalFindings(this.data.order).filter((finding) => {
-      // 增项只补未处理的新发现，避免把已报价或已施工的项目再次收费。
-      if (this.data.isSupplement && ['observe', 'quote', 'repair'].includes(finding.disposition)) return false;
-      return !this.data.lines.some((line) => line.name === finding.title);
-    });
+    const findings = this.missingFindings();
     if (!findings.length) {
       wx.showToast({ title: '没有可带出的检测发现', icon: 'none' });
       return;
@@ -931,55 +1041,165 @@ Page({
       });
       return Object.assign(line, { photoId: autoPhotoIdForLine(this.data.order, line, photos) });
     });
-    this.setData({ lines: this.data.lines.concat(appended) });
+    this.setData({ lines: this.data.lines.concat(appended) }, () => this.recalc());
     validation.clearFieldError(this, 'quoteEmpty');
     if (appended.some((line) => line.photoId)) validation.clearFieldError(this, 'supplementPhoto');
     if (this.draft) this.draft.schedule();
+    this.scanAlerts();
   },
 
-  async generateAiSuggestions() {
-    if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
-    if (this.data.readOnly || this.data.aiLoading) return;
-    if (!api.suggestQuoteLines) {
-      wx.showToast({ title: '当前版本暂不支持 AI 建议', icon: 'none' });
+  loadDraft() {
+    if (this.data.isSupplement || this.data.readOnly || !this.data.canWrite) return;
+    Promise.resolve()
+      .then(() => api.getQuoteDraft(this.data.orderId))
+      .then((view) => {
+        this.applyDraft(view);
+        // 还没有草稿时自动起草一次；同一份检测事实后端会复用，不会重复调用 AI。
+        if (view && view.canDraft && !view.generated) return this.requestDraft(false);
+        return null;
+      })
+      .catch(() => {
+        this.setData({ draftMessage: 'AI 草稿暂不可用，可手工填写或带出检测发现' });
+      });
+  },
+
+  requestDraft(force) {
+    if (this.data.draftLoading) return Promise.resolve();
+    this.setData({ draftLoading: true });
+    return Promise.resolve()
+      .then(() => api.generateQuoteDraft(this.data.orderId, { force: !!force }))
+      .then((view) => {
+        this.applyDraft(view);
+        this.setData({
+          draftMessage: view && view.empty
+            ? (view.message || 'AI 没有给出可用的报价草稿；可手工填写或带出检测发现')
+            : ''
+        });
+      })
+      .catch((error) => {
+        this.setData({
+          draftMessage: (error && error.message) || 'AI 草稿暂不可用，可手工填写或带出检测发现'
+        });
+      })
+      .then(() => {
+        this.setData({ draftLoading: false });
+      });
+  },
+
+  regenerateDraft() {
+    if (this.data.readOnly) return;
+    this.requestDraft(true);
+  },
+
+  applyDraft(view) {
+    const photos = confirmedEvidencePhotos(this.data.order);
+    this.setData({
+      draftJudgments: draftJudgmentsOf(view, photos),
+      draftFindings: draftFindingsOf(view),
+      draftCanDraft: !!(view && view.canDraft),
+      draftStale: !!(view && view.stale)
+    }, () => this.recalc());
+  },
+
+  decideDraft(event) {
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
+    if (this.data.readOnly || this.data.draftLoading) return;
+    const judgmentId = event.currentTarget.dataset.judgmentId;
+    const action = event.currentTarget.dataset.action;
+    const judgment = this.data.draftJudgments.find((item) => item.judgmentId === judgmentId);
+    if (!judgmentId || !judgment) return;
+    if (action === 'override') {
+      this.setData({
+        showDraftOverride: true,
+        draftOverride: {
+          judgmentId,
+          name: judgment.name || '',
+          partAdvice: judgment.partAdvice || '',
+          laborAdvice: judgment.laborAdvice || '',
+          note: ''
+        }
+      });
       return;
     }
-    this.setData({ aiLoading: true });
-    try {
-      const result = await api.suggestQuoteLines(this.data.orderId);
-      const suggestions = result.lines || [];
-      this.setData({ showAiPanel: true, aiSuggestions: suggestions });
-      if (!suggestions.length) {
-        wx.showToast({ title: '暂时没有新的项目建议', icon: 'none' });
-      }
-    } catch (error) {
-      wx.showToast({ title: error.message || 'AI 暂不可用，请手动填写', icon: 'none' });
-    } finally {
-      this.setData({ aiLoading: false });
-    }
+    if (action !== 'accept' && action !== 'reject') return;
+    this.submitDraftDecision(judgmentId, { action });
   },
 
-  applyAiSuggestion(event) {
-    if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
-    const index = Number(event.currentTarget.dataset.index);
-    const suggestion = this.data.aiSuggestions[index];
-    if (!suggestion) return;
-    const lines = this.data.lines.slice();
-    const blankIndex = lines.findIndex((line) => !line.name && !line.price);
-    const line = Object.assign(blankLine(suggestion.name), {
-      note: suggestion.note || '',
-      reason: suggestion.reason || ''
-    });
-    if (blankIndex > -1) {
-      lines[blankIndex] = line;
-    } else {
-      lines.push(line);
+  onDraftOverrideInput(event) {
+    const field = event.currentTarget.dataset.field;
+    this.setData({ [`draftOverride.${field}`]: event.detail.value });
+  },
+
+  cancelDraftOverride() {
+    this.setData({ showDraftOverride: false });
+  },
+
+  confirmDraftOverride() {
+    const form = this.data.draftOverride;
+    const name = String(form.name || '').trim();
+    if (!name) {
+      wx.showToast({ title: '请写明项目名称', icon: 'none' });
+      return;
     }
-    const aiSuggestions = this.data.aiSuggestions.filter((item, itemIndex) => itemIndex !== index);
-    this.setData({ lines, aiSuggestions }, () => {
+    this.submitDraftDecision(form.judgmentId, {
+      action: 'override',
+      name,
+      partAdvice: String(form.partAdvice || '').trim(),
+      laborAdvice: String(form.laborAdvice || '').trim(),
+      note: String(form.note || '').trim()
+    });
+  },
+
+  submitDraftDecision(judgmentId, payload) {
+    if (this.data.draftLoading) return;
+    const before = this.data.draftJudgments.find((item) => item.judgmentId === judgmentId);
+    this.setData({ draftLoading: true, showDraftOverride: false });
+    api.decideQuoteDraftItem(this.data.orderId, judgmentId, payload).then((result) => {
+      this.applyDraft(result && result.draft);
+      // 确认或改判之后才进入报价表单；否决的草稿不会再出现。
+      if (payload.action !== 'reject' && before) {
+        this.adoptDraftLine(payload.action === 'override' ? payload.name : before.name, before, payload);
+      }
+      wx.showToast({
+        title: payload.action === 'reject' ? '已否决，AI 不再重试' : '已确认并加入报价项目',
+        icon: 'none'
+      });
+    }).catch((error) => {
+      wx.showToast({ title: error.message || '操作失败，请重试', icon: 'none' });
+    }).then(() => {
+      this.setData({ draftLoading: false });
+    });
+  },
+
+  // 草稿确认后只带名称与依据照片进入表单；AI 建议与本店价格区间仅作提示，金额由门店填写。
+  adoptDraftLine(name, judgment, payload) {
+    const lineName = String(name || '').trim();
+    if (!lineName) return;
+    const overridden = !!payload && payload.action === 'override';
+    const hint = {
+      partAdvice: overridden ? String(payload.partAdvice || '') : (judgment.partAdvice || ''),
+      laborAdvice: overridden ? String(payload.laborAdvice || '') : (judgment.laborAdvice || ''),
+      priceHintText: judgment.priceHintText || '',
+      basis: judgment.basis || ''
+    };
+    const lines = this.data.lines.slice();
+    const index = lines.findIndex((line) => String(line.name || '').trim() === lineName);
+    if (index > -1) {
+      // 已有同名项目：只补依据照片与提示，不新增一条收费项目。
+      const updated = Object.assign({}, lines[index], { draftHint: hint });
+      if (!updated.photoId && judgment.photoId) updated.photoId = judgment.photoId;
+      lines[index] = updated;
+    } else {
+      lines.push(Object.assign(blankLine(lineName), {
+        photoId: judgment.photoId || '',
+        draftHint: hint
+      }));
+    }
+    this.setData({ lines }, () => {
       validation.clearFieldError(this, 'quoteEmpty');
       this.recalc();
       if (this.draft) this.draft.schedule();
+      this.scanAlerts();
     });
   },
 
@@ -1015,6 +1235,7 @@ Page({
       const candidates = this.data.lines.filter((item) => item.name.trim() || Number(item.price) > 0 || item.note.trim());
       if (candidates.length) validation.clearFieldError(this, 'quoteEmpty');
       if (candidates.some((item) => item.photoId)) validation.clearFieldError(this, 'supplementPhoto');
+      this.scanAlerts();
       this.recalc();
       if (this.draft) this.draft.schedule();
     });
@@ -1191,6 +1412,7 @@ Page({
       diagnosticAuthorizationId: this.data.detectionEnabled && this.data.selectedAuthorizationId ? this.data.selectedAuthorizationId : ''
     }).then((order) => {
       quoteIssued = true;
+      this.scanAlerts();
       if (!lockedAuthorizationTerms) this.saveRecentFeeTerm(customTerms);
       rememberRecentParts(repairCandidates);
       if (this.draft) this.draft.clear();

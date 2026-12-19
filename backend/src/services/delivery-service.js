@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { assertHandover } = require('../domain/rules');
 const { toOrderView, caseGeneratedContent, CASE_SUMMARY_VERSION } = require('../domain/view');
-const { parseFinalMileage } = require('../domain/evidence');
+const { parseFinalMileage, completionCleaningConfirmed } = require('../domain/evidence');
 const { badRequest } = require('../lib/http-error');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
@@ -48,6 +48,10 @@ async function handover(orderId, payload, auth) {
 
     const now = new Date();
     const finalMileage = parseFinalMileage(payload.finalMileage, order.intakeMileage);
+    const diagnosisOnly = diagnosisOnlyFor(order);
+    // 竣工已确认车容、工具与随车物品时直接引用竣工结论，交车记录不再重复确认。
+    const cleanedFromCompletion = !diagnosisOnly && completionCleaningConfirmed(order);
+    const cleaned = !!payload.cleaned || cleanedFromCompletion;
     const deliveryPhotos = payload.photos.map((photo) => {
       const evidenceKind = photo.evidenceKind || 'delivery';
       if (!['delivery', 'dashboard', 'belongings'].includes(evidenceKind)) {
@@ -61,7 +65,7 @@ async function handover(orderId, payload, auth) {
         id: `r_${crypto.randomUUID()}`,
         orderId,
         oldParts: payload.oldParts,
-        cleaned: payload.cleaned,
+        cleaned,
         settled: payload.settled,
         note: payload.note,
         finalMileage,
@@ -85,7 +89,6 @@ async function handover(orderId, payload, auth) {
       data: { deliveredAt: now }
     });
 
-    const diagnosisOnly = diagnosisOnlyFor(order);
     if (!diagnosisOnly) {
       const existingCase = await tx.publicCase.findFirst({
         where: { orderId, storeId: auth.storeId }
@@ -101,7 +104,7 @@ async function handover(orderId, payload, auth) {
       action: 'delivery.completed',
       text: diagnosisOnly
         ? `店员${auth.actorName || auth.name}现场记录车主提车确认；复原、物品交接及车况影像已归档，未生成维修案例`
-        : `店员${auth.actorName || auth.name}现场记录车主交车确认；里程、车况、旧件、未施工项和质保告知已归档，案例草稿已生成`,
+        : `店员${auth.actorName || auth.name}现场记录车主交车确认；里程、车况、旧件、未施工项和质保告知已归档${cleanedFromCompletion ? '，车容与随车物品引用竣工核验结论' : ''}，案例草稿已生成`,
       channel: 'merchant_proxy'
     });
   });

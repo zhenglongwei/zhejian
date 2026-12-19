@@ -1,9 +1,11 @@
 const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
-const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
+const { refreshPermissions, ensurePermission, can, rolesOf, PERMISSIONS } = require('../../constants/permissions');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 const validation = require('../../utils/form-validation');
-const { workNeedsActionBasis, generatedWorkNote } = require('../../constants/completion-checks');
+const { workNeedsActionBasis, workRequiresFinishPhoto, generatedWorkNote } = require('../../constants/completion-checks');
+const { allowedPhotoKinds, photoKindLabel } = require('../../constants/work-assist');
+const { cleanStation, effectiveFinishPhoto, shareableFinishPhoto } = require('../../constants/work-evidence');
 
 const ACTION_BASIS_OPTIONS = [
   { value: 'confirmed_fault', label: '检测确认故障', hint: '沿用检查 / 拆检依据' },
@@ -159,7 +161,31 @@ Page({
     formErrorTitle: '',
     formErrorSummary: '',
     formErrorFocus: '',
-    noteFocus: null
+    noteFocus: null,
+    assist: {
+      loading: false,
+      scanned: false,
+      canAssist: false,
+      canDecide: false,
+      drafting: false,
+      message: '',
+      gaps: [],
+      history: [],
+      showHistory: false
+    },
+    attribution: {
+      expanded: false,
+      uploading: false,
+      attributing: false,
+      visionUsed: false,
+      message: '',
+      tray: [],
+      pickerClientId: '',
+      pickerLineId: '',
+      pickerKind: '',
+      pickerLines: [],
+      pickerKinds: []
+    }
   },
 
   onShow() {
@@ -222,6 +248,7 @@ Page({
           wx.showToast({ title: '已恢复上次未保存的施工记录', icon: 'none', duration: 2000 });
         }
         this.refreshNextStep();
+        this.refreshAssist().then(() => this.maybeAutoDraftNotes());
       });
     }).catch((error) => {
       wx.showToast({ title: error.message || '施工记录加载失败', icon: 'none' });
@@ -292,6 +319,17 @@ Page({
         uploadError: false
       }));
     const supplyType = line.supplyType || (line.partInfo && line.partInfo.supplyType) || 'service';
+    // 留证门槛放宽：纯工时项目可免完工照；同工位连续施工的项目可共用一张完工照。
+    const requiresFinish = workRequiresFinishPhoto(line);
+    const station = cleanStation(work.station);
+    const sharedFinish = work.id && work.sharedFinishPhotoId
+      ? effectiveFinishPhoto(order.photos || [], order.works || [], work)
+      : null;
+    const stationOptions = [...new Set((order.works || []).map((item) => cleanStation(item.station)).filter(Boolean))];
+    const hasOwnFinish = photos.some((photo) => photo.evidenceKind === 'finish');
+    const shareCandidate = requiresFinish && !hasOwnFinish && !sharedFinish
+      ? shareableFinishPhoto(order.photos || [], order.works || [], { workId: work.id || '', station })
+      : null;
     const groups = GROUPS.filter((group) => !group.partsOnly || supplyType === 'parts').map((group) => {
       const groupPhotos = photos.filter((photo) => (photo.evidenceKind || 'finish') === group.kind);
       const savedPhotos = groupPhotos.map((photo) => Object.assign({}, photo, {
@@ -301,8 +339,18 @@ Page({
         uploading: false
       }));
       if (group.kind === 'old_part') savedPhotos.push(...oldPartReferences);
+      if (group.kind === 'finish' && sharedFinish) {
+        savedPhotos.push(Object.assign({}, sharedFinish, {
+          clientId: sharedFinish.id,
+          isNew: false,
+          saved: true,
+          shared: true,
+          uploading: false,
+          uploadError: false
+        }));
+      }
       return Object.assign({}, group, {
-        required: supplyType === 'parts' ? group.required : group.kind === 'finish',
+        required: group.kind === 'finish' ? requiresFinish : (supplyType === 'parts' ? !!group.required : false),
         photos: savedPhotos,
         visiblePhotos: savedPhotos.slice(0, 3),
         hiddenPhotoCount: Math.max(0, savedPhotos.length - 3),
@@ -322,7 +370,7 @@ Page({
     const missing = [];
     if (findNotePlaceholder(work.note)) missing.push('施工说明中的待补内容');
     if (!work.completedAt) missing.push('逐项完工确认');
-    if (!photos.some((photo) => photo.evidenceKind === 'finish')) missing.push('完工照');
+    if (requiresFinish && !hasOwnFinish && !sharedFinish) missing.push('完工照');
     if (supplyType === 'parts') {
       if (!photos.some((photo) => photo.evidenceKind === 'new_part')) missing.push('新件照');
       if (!['take', 'keep', 'not_applicable'].includes(work.oldPartsStatus)) missing.push('旧件去向');
@@ -347,9 +395,19 @@ Page({
       : '';
     return {
       quoteLineId: line.id,
+      workId: work.id || '',
       name: line.name,
       qty: line.qty,
       supplyType,
+      requiresFinish,
+      station,
+      stationOptions,
+      shareCandidate: shareCandidate ? {
+        photoId: shareCandidate.photo.id,
+        url: shareCandidate.photo.previewUrl || shareCandidate.photo.url,
+        sourceName: shareCandidate.source.name || '',
+        station: cleanStation(shareCandidate.source.station)
+      } : null,
       reworking,
       partText,
       note: work.note || '',
@@ -376,8 +434,9 @@ Page({
       editable: editable && (!work.completedAt || reworking),
       saving: false,
       aiNoteLoading: false,
+      noteDraft: null,
+      noteDraftBusy: false,
       auditLoading: false,
-      aiSuggestedNote: '',
       aiMessage: '',
       aiError: false,
       auditMissing: [],
@@ -411,6 +470,7 @@ Page({
         || String(item.actionBasisNote || '').trim()
         || String(item.oldPartsNote || '').trim()
         || (item.oldPartPhotoIds || []).length
+        || String(item.station || '').trim()
         || item.oldPartsStatus;
       if (hasContent) {
         result.push({
@@ -424,6 +484,7 @@ Page({
           oldPartPhotoIds: item.oldPartPhotoIds || [],
           oldPartsStatus: item.oldPartsStatus || '',
           oldPartsNote: item.oldPartsNote || '',
+          station: item.station || '',
           photos: unsavedPhotos
         });
       }
@@ -467,6 +528,10 @@ Page({
         changed = true;
       }
       if (saved.oldPartsStatus !== undefined && saved.oldPartsStatus !== item.oldPartsStatus) { patch.oldPartsStatus = saved.oldPartsStatus; changed = true; }
+      if (saved.station !== undefined && cleanStation(saved.station) !== item.station) {
+        patch.station = cleanStation(saved.station);
+        changed = true;
+      }
       if (saved.oldPartsNote !== undefined && saved.oldPartsNote !== item.oldPartsNote) { patch.oldPartsNote = saved.oldPartsNote; changed = true; }
       const draftPhotos = saved.photos || [];
       if (draftPhotos.length) {
@@ -494,7 +559,11 @@ Page({
       return Object.keys(patch).length ? Object.assign({}, item, patch) : item;
     });
     const anyChanged = nextItems.some((it, index) => it !== this.data.items[index]);
-    if (anyChanged) this.setData({ items: nextItems });
+    if (anyChanged) {
+      this.setData({ items: nextItems }, () => {
+        nextItems.forEach((item, index) => this.refreshShareState(index));
+      });
+    }
     if (this.draft) this.draft.markApplied();
     return anyChanged;
   },
@@ -621,7 +690,6 @@ Page({
     const value = event.detail.value;
     const patch = {
       note: value,
-      aiSuggestedNote: '',
       aiMessage: '',
       aiError: false
     };
@@ -653,25 +721,6 @@ Page({
       beforeScroll: () => this.setData({ noteFocus: null }),
       afterScroll: () => this.focusNoteInput(index)
     });
-  },
-
-  applyWorkNoteSuggestion(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    const item = this.data.items[index];
-    if (!item || !item.editable || !item.aiSuggestedNote) return;
-    const note = item.aiSuggestedNote;
-    const placeholder = findNotePlaceholder(note);
-    this.updateItem(index, {
-      note,
-      aiSuggestedNote: '',
-      aiMessage: placeholder ? `已采用初稿，请将“${placeholder}”改为实际内容` : '已采用，请核对后保存',
-      aiError: !!placeholder
-    });
-    if (placeholder) {
-      this.focusWorkNote(index, `请将“${placeholder}”替换为实际施工和验证结果后再完工`);
-    } else {
-      validation.clearFieldError(this, this.workFieldKey(index, 'note'));
-    }
   },
 
   toggleOldPartPicker(event) {
@@ -727,6 +776,7 @@ Page({
       oldPartsStatus: item.oldPartsStatus,
       oldPartsNote: item.oldPartsNote,
       oldPartPhotoIds,
+      station: item.station || '',
       complete: false,
       photos: this.collectPhotos(item)
     }).then((order) => {
@@ -744,6 +794,92 @@ Page({
     });
   },
 
+  // 工位与同工位共用完工照：共用只引用原图，不复制照片。
+  onStationInput(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving) return;
+    this.updateItem(index, { station: cleanStation(event.detail.value) }, () => this.refreshShareState(index));
+  },
+
+  pickStation(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving) return;
+    this.updateItem(index, { station: cleanStation(event.currentTarget.dataset.value) }, () => this.refreshShareState(index));
+  },
+
+  refreshShareState(index) {
+    const item = this.data.items[index];
+    if (!item) return;
+    const order = this.data.order || {};
+    const finishGroup = this.findGroup(item, 'finish') || { photos: [] };
+    const hasFinish = finishGroup.photos.some((photo) => photo.url && !photo.uploadError);
+    const candidate = item.requiresFinish && !hasFinish
+      ? shareableFinishPhoto(order.photos || [], order.works || [], { workId: item.workId || '', station: item.station })
+      : null;
+    this.setData({
+      [`items[${index}].shareCandidate`]: candidate ? {
+        photoId: candidate.photo.id,
+        url: candidate.photo.previewUrl || candidate.photo.url,
+        sourceName: candidate.source.name || '',
+        station: cleanStation(candidate.source.station)
+      } : null
+    });
+  },
+
+  useSharedFinish(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving || !item.shareCandidate) return;
+    this.persistSharedFinish(index, {
+      station: item.station || item.shareCandidate.station,
+      sharedFinishPhotoId: item.shareCandidate.photoId
+    }, '已沿用同工位完工照');
+  },
+
+  clearSharedFinish(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving) return;
+    this.persistSharedFinish(index, { sharedFinishPhotoId: '' }, '已取消共用');
+  },
+
+  persistSharedFinish(index, patch, toastTitle) {
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving) return;
+    if (item.groups.some((group) => group.photos.some((photo) => photo.uploading))) {
+      wx.showToast({ title: '图片正在上传，请稍候', icon: 'none' });
+      return;
+    }
+    this.updateItem(index, { saving: true });
+    api.saveWorkEvidence(this.data.orderId, Object.assign({
+      quoteLineId: item.quoteLineId,
+      note: item.note,
+      actionBasis: item.actionBasis,
+      actionBasisNote: item.actionBasisNote,
+      oldPartsStatus: item.oldPartsStatus,
+      oldPartsNote: item.oldPartsNote,
+      oldPartPhotoIds: item.oldPartPhotoIds || [],
+      station: item.station || '',
+      complete: false,
+      photos: this.collectPhotos(item)
+    }, patch)).then((order) => {
+      const refreshed = this.makeItem(order, this.findLine(order, item.quoteLineId), true);
+      refreshed.noteExpanded = item.noteExpanded;
+      refreshed.moreToolsExpanded = item.moreToolsExpanded;
+      this.setData({ order, [`items[${index}]`]: refreshed }, () => {
+        if (this.draft) this.draft.flush();
+        this.refreshOldPartsBulk();
+        this.refreshAssist();
+      });
+      wx.showToast({ title: toastTitle, icon: 'success' });
+    }).catch((error) => {
+      this.updateItem(index, { saving: false });
+      wx.showToast({ title: error.message || '操作失败，请重试', icon: 'none' });
+    });
+  },
+
   computeLocalAudit(item) {
     const missing = [];
     const photos = (item.groups || []).reduce((result, group) => result.concat(group.photos
@@ -752,7 +888,7 @@ Page({
     if (findNotePlaceholder(item.note)) missing.push('施工说明中的待补内容');
     if (item.needsActionBasis && !item.actionBasis) missing.push('本次处理依据');
     if (item.actionBasis === 'other' && !String(item.actionBasisNote || '').trim()) missing.push('其他处理依据说明');
-    if (!photos.some((photo) => photo.evidenceKind === 'finish')) missing.push('完工照');
+    if (item.requiresFinish !== false && !photos.some((photo) => photo.evidenceKind === 'finish')) missing.push('完工照');
     if (item.supplyType === 'parts') {
       if (!photos.some((photo) => photo.evidenceKind === 'new_part')) missing.push('新件照');
       if (!['take', 'keep', 'not_applicable'].includes(item.oldPartsStatus)) missing.push('旧件去向');
@@ -786,24 +922,21 @@ Page({
     };
   },
 
+  // 默认起草之外的重新起草入口：与自动起草走同一条留痕链路，店员确认后才进入施工记录。
   generateWorkNote(event) {
-    if (!ensurePermission(this, PERMISSIONS.REPAIR_WRITE)) return;
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
     const index = Number(event.currentTarget.dataset.index);
     const item = this.data.items[index];
     if (!item || !item.editable || item.saving || item.aiNoteLoading) return;
     if (item.auditLoading) return;
     const seq = this.nextWorkAiToken(item.quoteLineId);
+    this.nextAssistToken();
     this.updateItem(index, { aiNoteLoading: true, aiError: false });
-    api.workAi(this.data.orderId, this.workAiPayload(item, 'note')).then((result) => {
+    api.draftWorkNotes(this.data.orderId, { quoteLineId: item.quoteLineId }).then((view) => {
       if (!this.isWorkAiCurrent(item.quoteLineId, seq) || !this.data.items[index]
         || this.data.items[index].quoteLineId !== item.quoteLineId) return;
-      if (!result || !result.note) throw new Error('暂时无法生成，请直接填写');
-      this.updateItem(index, {
-        aiSuggestedNote: result.note,
-        aiNoteLoading: false,
-        aiMessage: '',
-        aiError: false
-      });
+      this.updateItem(index, { aiNoteLoading: false, aiMessage: '', aiError: false });
+      this.applyAssistView(view, { onlyLineId: item.quoteLineId });
     }).catch((error) => {
       if (!this.isWorkAiCurrent(item.quoteLineId, seq) || !this.data.items[index]) return;
       this.updateItem(index, {
@@ -1122,6 +1255,7 @@ Page({
       oldPartsStatus: item.oldPartsStatus,
       oldPartsNote: item.oldPartsNote,
       oldPartPhotoIds: item.oldPartPhotoIds || [],
+      station: item.station || '',
       complete,
       photos: this.collectPhotos(item)
     }).then((order) => {
@@ -1135,12 +1269,496 @@ Page({
         if (this.draft) this.draft.flush();
         this.refreshOldPartsBulk();
         this.refreshNextStep();
+        this.refreshAssist();
       });
       wx.showToast({ title: complete ? '本项已完工' : '记录已保存', icon: 'success' });
     }).catch((error) => {
       this.updateItem(index, { saving: false });
       wx.showToast({ title: error.message || '保存失败', icon: 'none', duration: 2600 });
     });
+  },
+
+  canDecideJudgments() {
+    let user = {};
+    try {
+      const app = getApp();
+      user = (app && app.globalData && app.globalData.user) || {};
+    } catch (error) {
+      user = {};
+    }
+    return can(rolesOf(user), PERMISSIONS.AI_JUDGMENT_WRITE);
+  },
+
+  // 页面正在编辑、尚未保存的照片与旧件去向也参与缺口判断，避免刚拍完就催。
+  assistItemsPayload() {
+    return (this.data.items || []).map((item) => ({
+      quoteLineId: item.quoteLineId,
+      note: item.note || '',
+      oldPartsStatus: item.oldPartsStatus || '',
+      station: item.station || '',
+      photos: (item.groups || []).reduce((result, group) => result.concat(
+        (group.photos || [])
+          .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
+          .map((photo) => ({ url: photo.url, evidenceKind: group.kind }))
+      ), [])
+    }));
+  },
+
+  nextAssistToken() {
+    this._assistToken = (this._assistToken || 0) + 1;
+    return this._assistToken;
+  },
+
+  isAssistCurrent(token) {
+    return !this._unloaded && this._assistToken === token;
+  },
+
+  refreshAssist() {
+    const order = this.data.order;
+    if (this._unloaded || !order || this.data.locked || !order.startedAt) return Promise.resolve();
+    const canDecide = this.canDecideJudgments();
+    const token = this.nextAssistToken();
+    const request = canDecide
+      ? api.scanWorkAssist(this.data.orderId, { items: this.assistItemsPayload() })
+      : api.getWorkAssist(this.data.orderId);
+    this.setData({ 'assist.loading': true, 'assist.canDecide': canDecide });
+    return request.then((view) => {
+      if (!this.isAssistCurrent(token)) return;
+      this.applyAssistView(view);
+    }).catch((error) => {
+      if (!this.isAssistCurrent(token)) return;
+      this.setData({ 'assist.message': (error && error.message) || '留证助手暂不可用，手工流程不受影响' });
+    }).then(() => {
+      if (this._unloaded) return;
+      this.setData({ 'assist.loading': false, 'assist.scanned': true });
+    });
+  },
+
+  // onlyLineId：只更新该项目的说明初稿，避免较早的单项响应清掉其他项目更新的初稿。
+  applyAssistView(view, options = {}) {
+    if (this._unloaded || !view) return;
+    const onlyLineId = options.onlyLineId || '';
+    const notesByLine = new Map((view.notes || []).map((note) => [note.quoteLineId, note]));
+    const items = (this.data.items || []).map((item) => {
+      if (onlyLineId && item.quoteLineId !== onlyLineId) return item;
+      const note = notesByLine.get(item.quoteLineId);
+      if (!note || !note.judgmentId) {
+        return item.noteDraft ? Object.assign({}, item, { noteDraft: null }) : item;
+      }
+      const draft = {
+        judgmentId: note.judgmentId,
+        note: note.note || '',
+        reason: note.reason || '',
+        confidenceLabel: note.confidenceLabel || '',
+        status: note.status,
+        statusLabel: note.statusLabel || '',
+        decidedByName: note.decidedByName || ''
+      };
+      // 已完工或已锁定的项目不再展示待核对的初稿。
+      const hidden = !item.editable && draft.status === 'pending';
+      return Object.assign({}, item, { noteDraft: hidden ? null : draft });
+    });
+    this.setData({
+      items,
+      'assist.canAssist': !!view.canAssist,
+      'assist.gaps': view.gaps || [],
+      'assist.history': view.history || []
+    });
+  },
+
+  // 施工说明默认起草：打开页面就写好，店员只做核对；AI 不可用时静默降级，手工填写不受影响。
+  maybeAutoDraftNotes() {
+    if (this._unloaded || this._autoDraftTried) return Promise.resolve();
+    if (!this.data.assist.canAssist || !this.data.assist.canDecide) return Promise.resolve();
+    const needs = (this.data.items || []).some((item) => {
+      return item.editable && !String(item.note || '').trim() && !item.noteDraft;
+    });
+    if (!needs) return Promise.resolve();
+    this._autoDraftTried = true;
+    const token = this.nextAssistToken();
+    this.setData({ 'assist.drafting': true });
+    return api.draftWorkNotes(this.data.orderId, {}).then((view) => {
+      if (!this.isAssistCurrent(token)) return;
+      this.applyAssistView(view);
+      if (view && view.message) this.setData({ 'assist.message': view.message });
+    }).catch((error) => {
+      if (!this.isAssistCurrent(token)) return;
+      this.setData({ 'assist.message': (error && error.message) || 'AI 起草暂不可用，可手工填写' });
+    }).then(() => {
+      if (this._unloaded) return;
+      this.setData({ 'assist.drafting': false });
+    });
+  },
+
+  decideNoteDraft(event) {
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const action = event.currentTarget.dataset.action;
+    const item = this.data.items[index];
+    if (!item || !item.noteDraft || !item.noteDraft.judgmentId || item.noteDraftBusy) return;
+    if (!['accept', 'reject', 'override'].includes(action)) return;
+    const payload = { action, note: '' };
+    if (action === 'override') {
+      if (!String(item.note || '').trim()) {
+        wx.showToast({ title: '请先写下你的施工说明', icon: 'none' });
+        return;
+      }
+      payload.draftNote = item.note;
+    }
+    this.nextAssistToken();
+    this.updateItem(index, { noteDraftBusy: true });
+    api.decideWorkAssist(this.data.orderId, item.noteDraft.judgmentId, payload).then((result) => {
+      if (this._unloaded) return;
+      const current = this.data.items[index];
+      if (!current || current.quoteLineId !== item.quoteLineId) return;
+      const patch = { noteDraftBusy: false };
+      let placeholder = '';
+      if (action === 'accept') {
+        const note = item.noteDraft.note;
+        placeholder = findNotePlaceholder(note);
+        patch.note = note;
+        patch.noteExpanded = true;
+        patch.aiMessage = placeholder ? `已采用初稿，请将“${placeholder}”改为实际内容` : '已采用初稿，请核对后保存';
+        patch.aiError = !!placeholder;
+      }
+      this.updateItem(index, patch);
+      if (action === 'accept') {
+        // 含占位的初稿不能直接完工：定位到说明，等店员改成实际内容。
+        if (placeholder) {
+          this.focusWorkNote(index, `请将“${placeholder}”替换为实际施工和验证结果后再完工`);
+        } else {
+          validation.clearFieldError(this, this.workFieldKey(index, 'note'));
+        }
+      }
+      this.applyAssistView(result && result.assist);
+    }).catch((error) => {
+      if (this._unloaded) return;
+      this.updateItem(index, { noteDraftBusy: false });
+      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
+    });
+  },
+
+  decideGap(event) {
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
+    const judgmentId = event.currentTarget.dataset.judgmentId;
+    const action = event.currentTarget.dataset.action;
+    if (!judgmentId || !['accept', 'reject'].includes(action) || this.data.assist.loading) return;
+    this.nextAssistToken();
+    this.setData({ 'assist.loading': true });
+    api.decideWorkAssist(this.data.orderId, judgmentId, { action, note: '' }).then(() => {
+      if (this._unloaded) return;
+      wx.showToast({ title: action === 'accept' ? '已确认并留痕' : '已否决，AI 不再重试', icon: 'none' });
+      return this.refreshAssist();
+    }).catch((error) => {
+      if (this._unloaded) return;
+      this.setData({ 'assist.loading': false });
+      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
+    });
+  },
+
+  toggleAssistHistory() {
+    this.setData({ 'assist.showHistory': !this.data.assist.showHistory });
+  },
+
+  toggleAttributionPanel() {
+    this.setData({ 'attribution.expanded': !this.data.attribution.expanded });
+  },
+
+  findTray(clientId) {
+    return (this.data.attribution.tray || []).find((photo) => photo.clientId === clientId) || null;
+  },
+
+  patchTray(clientId, patch) {
+    if (this._unloaded) return false;
+    const tray = this.data.attribution.tray || [];
+    const index = tray.findIndex((photo) => photo.clientId === clientId);
+    if (index < 0) return false;
+    const next = tray.slice();
+    next[index] = Object.assign({}, next[index], patch);
+    this.setData({ 'attribution.tray': next });
+    return true;
+  },
+
+  chooseAttributionPhotos() {
+    if (!ensurePermission(this, PERMISSIONS.REPAIR_WRITE)) return;
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
+    if (this.data.attribution.uploading || this.data.attribution.attributing) return;
+    wx.chooseMedia({
+      count: 6,
+      mediaType: ['image'],
+      sourceType: ['camera', 'album'],
+      sizeType: ['compressed'],
+      success: (res) => {
+        const files = res.tempFiles || [];
+        if (!files.length) return;
+        const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const queued = files.map((file, fileIndex) => ({
+          clientId: `attr_${batchId}_${fileIndex}`,
+          url: '',
+          previewUrl: file.tempFilePath,
+          localPath: file.tempFilePath,
+          uploading: true,
+          uploadError: false,
+          requested: false,
+          proposal: null,
+          judgmentId: '',
+          status: '',
+          statusLabel: '',
+          reason: '',
+          confidenceLabel: '',
+          decidedByName: '',
+          unassignedReason: ''
+        }));
+        this.setData({
+          'attribution.tray': (this.data.attribution.tray || []).concat(queued),
+          'attribution.uploading': true,
+          'attribution.message': ''
+        });
+        Promise.all(queued.map((photo) => this.uploadTrayPhoto(photo.clientId))).then(() => {
+          if (this._unloaded) return;
+          this.setData({ 'attribution.uploading': false });
+          this.requestAttribution();
+        });
+      }
+    });
+  },
+
+  uploadTrayPhoto(clientId) {
+    const photo = this.findTray(clientId);
+    if (!photo || !photo.localPath) return Promise.resolve();
+    return api.uploadImage(photo.localPath, 'repair').then((uploaded) => {
+      this.patchTray(clientId, {
+        url: uploaded.url,
+        previewUrl: uploaded.previewUrl || uploaded.url,
+        uploading: false,
+        uploadError: false
+      });
+    }).catch((error) => {
+      this.patchTray(clientId, { uploading: false, uploadError: true });
+      wx.showToast({ title: (error && error.message) || '图片上传失败', icon: 'none' });
+    });
+  },
+
+  retryTrayUpload(event) {
+    const clientId = event.currentTarget.dataset.clientId;
+    const photo = this.findTray(clientId);
+    if (!photo || !photo.localPath || photo.uploading) return;
+    if (!this.patchTray(clientId, { uploading: true, uploadError: false })) return;
+    this.uploadTrayPhoto(clientId).then(() => {
+      if (this._unloaded) return;
+      this.requestAttribution();
+    });
+  },
+
+  removeTrayPhoto(event) {
+    const clientId = event.currentTarget.dataset.clientId;
+    const photo = this.findTray(clientId);
+    if (!photo || photo.uploading) return;
+    // 已有待确认判断的照片不能悄悄移除：要么确认、要么否决。
+    if (photo.judgmentId && photo.status === 'pending') return;
+    this.dropTrayPhoto(clientId);
+  },
+
+  dropTrayPhoto(clientId) {
+    this.setData({
+      'attribution.tray': (this.data.attribution.tray || []).filter((photo) => photo.clientId !== clientId)
+    });
+    if (this.data.attribution.pickerClientId === clientId) this.closeOverridePicker();
+  },
+
+  // 照片自动归属：上传后由 AI 判断项目与用途，店员核对确认后才进入施工记录。
+  requestAttribution() {
+    const pending = (this.data.attribution.tray || []).filter((photo) => {
+      return photo.url && !photo.uploading && !photo.uploadError && !photo.requested;
+    });
+    if (!pending.length || this.data.attribution.attributing) return Promise.resolve();
+    this.nextAssistToken();
+    this.setData({ 'attribution.attributing': true, 'attribution.message': '' });
+    return api.attributeWorkPhotos(this.data.orderId, {
+      photos: pending.map((photo) => ({ clientId: photo.clientId, url: photo.url })),
+      items: this.assistItemsPayload()
+    }).then((view) => {
+      if (this._unloaded) return;
+      const byClient = new Map(((view && view.attributions) || []).map((item) => [item.clientId, item]));
+      const tray = (this.data.attribution.tray || []).map((photo) => {
+        const result = byClient.get(photo.clientId);
+        if (!result) return photo;
+        return Object.assign({}, photo, {
+          requested: true,
+          proposal: result.proposal,
+          unassignedReason: result.unassignedReason || '',
+          judgmentId: result.judgmentId || '',
+          status: result.status || '',
+          statusLabel: result.statusLabel || '',
+          reason: result.reason || '',
+          confidenceLabel: result.confidenceLabel || '',
+          decidedByName: result.decidedByName || ''
+        });
+      });
+      this.setData({
+        'attribution.tray': tray,
+        'attribution.attributing': false,
+        'attribution.visionUsed': !!(view && view.visionUsed)
+      });
+      this.applyAssistView(view);
+    }).catch((error) => {
+      if (this._unloaded) return;
+      this.setData({
+        'attribution.attributing': false,
+        'attribution.message': (error && error.message) || 'AI 归属暂不可用，请手动选择项目与用途'
+      });
+    });
+  },
+
+  canPlacePhoto(quoteLineId, kind) {
+    const index = (this.data.items || []).findIndex((item) => item.quoteLineId === quoteLineId);
+    if (index < 0) return -1;
+    const item = this.data.items[index];
+    if (!item.editable || item.saving) return -1;
+    return item.groups.findIndex((group) => group.kind === kind) < 0 ? -1 : index;
+  },
+
+  placePhotoInItem(quoteLineId, kind, photo) {
+    const index = this.canPlacePhoto(quoteLineId, kind);
+    if (index < 0) return false;
+    const group = this.data.items[index].groups.find((entry) => entry.kind === kind);
+    this.setGroupPhotos(index, kind, group.photos.concat([{
+      clientId: photo.clientId,
+      url: photo.url,
+      previewUrl: photo.previewUrl || photo.url,
+      localPath: '',
+      evidenceKind: kind,
+      isNew: true,
+      saved: false,
+      uploading: false,
+      uploadError: false
+    }]));
+    return true;
+  },
+
+  decideAttribution(event) {
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
+    const clientId = event.currentTarget.dataset.clientId;
+    const action = event.currentTarget.dataset.action;
+    const photo = this.findTray(clientId);
+    if (!photo || !photo.judgmentId || photo.status !== 'pending') return;
+    if (!['accept', 'reject'].includes(action)) return;
+    if (action === 'accept') {
+      if (!photo.proposal) return;
+      if (this.canPlacePhoto(photo.proposal.quoteLineId, photo.proposal.evidenceKind) < 0) {
+        wx.showToast({ title: '该项目已完工或不支持这种用途', icon: 'none' });
+        return;
+      }
+    }
+    api.decideWorkAssist(this.data.orderId, photo.judgmentId, { action, note: '' }).then(() => {
+      if (this._unloaded) return;
+      if (action === 'accept') {
+        this.placePhotoInItem(photo.proposal.quoteLineId, photo.proposal.evidenceKind, photo);
+        this.dropTrayPhoto(clientId);
+        wx.showToast({ title: '已归入施工记录，记得保存', icon: 'none' });
+      } else {
+        this.patchTray(clientId, { status: 'rejected', statusLabel: '已否决' });
+      }
+      this.refreshAssist();
+    }).catch((error) => {
+      if (this._unloaded) return;
+      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
+    });
+  },
+
+  openOverridePicker(event) {
+    const clientId = event.currentTarget.dataset.clientId;
+    const photo = this.findTray(clientId);
+    if (!photo || photo.uploading || photo.uploadError) return;
+    const lines = (this.data.items || [])
+      .filter((item) => item.editable && !item.saving)
+      .map((item) => ({ quoteLineId: item.quoteLineId, name: item.name, supplyType: item.supplyType }));
+    if (!lines.length) {
+      wx.showToast({ title: '没有可施工的项目', icon: 'none' });
+      return;
+    }
+    this.setData({
+      'attribution.pickerClientId': clientId,
+      'attribution.pickerLines': lines,
+      'attribution.pickerLineId': '',
+      'attribution.pickerKind': '',
+      'attribution.pickerKinds': []
+    });
+  },
+
+  pickOverrideLine(event) {
+    const quoteLineId = event.currentTarget.dataset.lineId;
+    const item = (this.data.items || []).find((entry) => entry.quoteLineId === quoteLineId);
+    if (!item) return;
+    this.setData({
+      'attribution.pickerLineId': quoteLineId,
+      'attribution.pickerKind': '',
+      'attribution.pickerKinds': allowedPhotoKinds(item.supplyType).map((kind) => ({ kind, label: photoKindLabel(kind) }))
+    });
+  },
+
+  pickOverrideKind(event) {
+    this.setData({ 'attribution.pickerKind': event.currentTarget.dataset.kind });
+  },
+
+  closeOverridePicker() {
+    this.setData({
+      'attribution.pickerClientId': '',
+      'attribution.pickerLineId': '',
+      'attribution.pickerKind': '',
+      'attribution.pickerLines': [],
+      'attribution.pickerKinds': []
+    });
+  },
+
+  confirmOverride() {
+    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
+    const picker = this.data.attribution;
+    const photo = this.findTray(picker.pickerClientId);
+    if (!photo) {
+      this.closeOverridePicker();
+      return;
+    }
+    if (!picker.pickerLineId || !picker.pickerKind) {
+      wx.showToast({ title: '请选择项目和照片用途', icon: 'none' });
+      return;
+    }
+    if (this.canPlacePhoto(picker.pickerLineId, picker.pickerKind) < 0) {
+      wx.showToast({ title: '该项目已完工或不支持这种用途', icon: 'none' });
+      return;
+    }
+    const place = () => {
+      this.placePhotoInItem(picker.pickerLineId, picker.pickerKind, photo);
+      this.dropTrayPhoto(photo.clientId);
+      this.closeOverridePicker();
+      wx.showToast({ title: '已按你的选择归入，记得保存', icon: 'none' });
+      this.refreshAssist();
+    };
+    // AI 没有给出归属的照片由店员直接指定，不产生判断记录。
+    if (!photo.judgmentId || photo.status !== 'pending') {
+      place();
+      return;
+    }
+    api.decideWorkAssist(this.data.orderId, photo.judgmentId, {
+      action: 'override',
+      quoteLineId: picker.pickerLineId,
+      evidenceKind: picker.pickerKind,
+      note: ''
+    }).then(() => {
+      if (this._unloaded) return;
+      place();
+    }).catch((error) => {
+      if (this._unloaded) return;
+      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
+    });
+  },
+
+  previewTrayPhoto(event) {
+    const photo = this.findTray(event.currentTarget.dataset.clientId);
+    if (!photo) return;
+    const url = photo.previewUrl || photo.url;
+    if (!url) return;
+    wx.previewImage({ current: url, urls: [url] });
   },
 
   findLine(order, quoteLineId) {

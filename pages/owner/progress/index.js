@@ -25,12 +25,57 @@ Page({
     formErrorVisible: false,
     formErrorTitle: '',
     formErrorSummary: '',
-    formErrorFocus: ''
+    formErrorFocus: '',
+    qaItems: [],
+    qaQuestion: '',
+    qaAsking: false,
+    qaError: '',
+    qaQuick: ['这钱值不值？', '这个项目能不能不做？', '能不能只修不换？', '什么时候能取车？']
   },
 
   onLoad(options = {}) {
     this.setData({ token: options.token || '' });
     this.load();
+    this.loadQa();
+  },
+
+  // 车主问答：只依据本单事实回答，答不了的转门店；每一问每一答都留存为记录。
+  loadQa() {
+    if (!this.data.token) return Promise.resolve();
+    return api.getOwnerQa(this.data.token).then((result) => {
+      this.setData({ qaItems: (result && result.items) || [], qaError: '' });
+    }).catch(() => {});
+  },
+
+  onQaInput(event) {
+    this.setData({ qaQuestion: event.detail.value });
+  },
+
+  tapQuickQuestion(event) {
+    return this.askQa(event.currentTarget.dataset.question);
+  },
+
+  submitQa() {
+    return this.askQa();
+  },
+
+  askQa(question) {
+    const text = String(question || this.data.qaQuestion || '').trim();
+    if (!text) {
+      this.setData({ qaError: '请输入要问的问题' });
+      return Promise.resolve();
+    }
+    if (this.data.qaAsking) return Promise.resolve();
+    this.setData({ qaAsking: true, qaError: '' });
+    return api.askOwnerQa(this.data.token, { question: text }).then((item) => {
+      this.setData({
+        qaAsking: false,
+        qaQuestion: '',
+        qaItems: [item].concat(this.data.qaItems)
+      });
+    }).catch((error) => {
+      this.setData({ qaAsking: false, qaError: (error && error.message) || '提问未成功，请稍后重试' });
+    });
   },
 
   onBack() {

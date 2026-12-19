@@ -64,7 +64,7 @@ test('报告快照直接用现象说明，不再单独输出建议和理由', ()
   assert.equal('adviceNeedsReview' in issue, false);
 });
 
-test('报告保留三类问题、正常、未检查和不适用，不把未检查算作正常', () => {
+test('报告只列实际未检查的项目：不列已检查清单，不适用不再算未检查', () => {
   const items = [
     item(),
     item({ id: 'i2', name: '电瓶状态', checklistKey: 'battery', handling: 'suggest', ownerAdviceHash: '' }),
@@ -81,15 +81,55 @@ test('报告保留三类问题、正常、未检查和不适用，不把未检�
   assert.equal(snapshot.summary.now, 1);
   assert.equal(snapshot.summary.suggest, 1);
   assert.equal(snapshot.summary.observe, 1);
-  assert.equal(snapshot.summary.normal, 1);
-  assert.equal(snapshot.summary.unchecked, 2);
+  assert.equal(snapshot.summary.total, 6);
+  assert.equal(snapshot.summary.checked, 5);
+  assert.equal(snapshot.summary.unchecked, 1);
   assert.equal(snapshot.groups.length, 3);
-  const names = snapshot.unchecked.map((entry) => entry.name);
-  assert.ok(names.includes('变速箱渗油'));
-  assert.ok(names.includes('传动轴护套'));
-  assert.ok(!snapshot.normal.some((entry) => entry.name === '变速箱渗油'));
+  assert.equal(snapshot.normal, undefined, '不列已检查项目清单');
+  assert.equal(snapshot.summary.normal, undefined);
+  assert.deepEqual(snapshot.unchecked.map((entry) => entry.name), ['变速箱渗油']);
   assert.match(snapshot.notice, /不替代必要的拆检/);
   assert.equal(snapshot.store.phone, '0571-12345678');
+});
+
+test('已确认未检与未选都算未检查；被编排隐藏且没查的项如实列出', () => {
+  const items = [
+    { id: 'i1', name: '雾灯', groupName: '车外环检', checklistKey: 'light_fog', result: 'unchecked', handling: '' },
+    { id: 'i2', name: '备胎与随车工具', groupName: '车外环检', checklistKey: 'tire_spare', result: '', handling: '', note: '车主未留钥匙' },
+    { id: 'i3', name: '防冻液液位', groupName: '舱内/机舱', checklistKey: 'fluid_coolant', result: '', handling: '' }
+  ];
+  const planRows = [
+    { kind: 'checklist_item', targetKey: 'battery', status: 'accepted', payload: { decision: 'hide' }, inputHash: 'h1' },
+    { kind: 'checklist_item', targetKey: 'fluid_coolant', status: 'accepted', payload: { decision: 'hide' }, inputHash: 'h1' }
+  ];
+  const snapshot = buildSnapshot(order(items), {}, { planRows });
+  assert.deepEqual(snapshot.unchecked.map((entry) => entry.name), ['雾灯', '备胎与随车工具', '防冻液液位', '电瓶状态']);
+  assert.equal(snapshot.summary.unchecked, 4);
+  assert.equal(snapshot.summary.total, 4);
+  assert.equal(snapshot.unchecked[1].reason, '车主未留钥匙');
+  assert.equal(snapshot.unchecked[3].resultLabel, '本次未检查');
+});
+
+test('历史快照对外不再输出已检查清单与不适用条目', async () => {
+  const legacy = {
+    schemaVersion: 1,
+    summary: { total: 3, checked: 2, abnormal: 0, now: 0, suggest: 0, observe: 0, normal: 1, unchecked: 2 },
+    groups: [],
+    normal: [{ id: 'i1', name: '远近光', groupName: '车外环检' }],
+    unchecked: [
+      { id: 'i2', name: '变速箱渗油', groupName: '举升底盘', result: 'unchecked', resultLabel: '本次未检查', reason: '' },
+      { id: 'i3', name: '传动轴护套', groupName: '举升底盘', result: 'na', resultLabel: '不适用', reason: '未举升' }
+    ]
+  };
+  const result = await reportService.getReportForOwner({
+    storeId: 's1',
+    photos: [],
+    precheckReports: [{ id: 'pr1', version: 1, scope: 'precheck', publishedAt: new Date(), snapshot: legacy }]
+  }, 'pr1');
+  assert.equal(result.normal, undefined);
+  assert.equal(result.summary.normal, undefined);
+  assert.deepEqual(result.unchecked.map((entry) => entry.name), ['变速箱渗油']);
+  assert.equal(result.summary.unchecked, 1);
 });
 
 test('只有进入已报价报告版本的原异常项被锁定，新发现仍可补理由', () => {

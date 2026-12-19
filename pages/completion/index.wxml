@@ -132,6 +132,8 @@
         <view id="completion-certificate-note" class="completion-field {{fieldErrors.certificateNote ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-certificate-note' ? 'form-field--focus' : ''}}">
           <text class="form-label">未签发说明<text class="form-required">必填</text></text>
           <textarea class="input input--area {{fieldErrors.certificateNote ? 'input--error' : ''}}" value="{{certificateNote}}" data-field="certificateNote" bindinput="onInput" placeholder="如：本店暂无二类以上维修资质，未签发竣工出厂合格证" maxlength="200" disabled="{{readOnly || !canWrite}}" />
+          <view wx:if="{{certificateNoteSource === 'store'}}" class="tiny">已带出门店默认说明，可按本单实际情况修改。</view>
+          <view wx:elif="{{certificateNoteSource === 'local'}}" class="tiny">已带出本机上次留档的说明，可按本单实际情况修改。</view>
           <text wx:if="{{fieldErrors.certificateNote}}" class="field-error-text">{{fieldErrors.certificateNote}}</text>
         </view>
       </block>

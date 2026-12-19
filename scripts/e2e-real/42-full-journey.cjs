@@ -12,6 +12,7 @@ const MAIN_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库
 const WORK_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/施工场景.png';
 const QUALITY_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/车辆前方.jpg';
 const DELIVERY_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/车辆右45度.jpg';
+const CERT_NOTE = 'E2E测试店未取得相应维修资质，未签发纸质合格证';
 
 function loadContext() {
   try { return JSON.parse(fs.readFileSync(CONTEXT_FILE, 'utf8')); } catch { return {}; }
@@ -23,7 +24,16 @@ function saveContext(patch) {
 }
 async function data(flow) { return (await flow.state()).pageData; }
 async function reload(flow, route, id, ready) {
-  await flow.mp.reLaunch(`/${route}?id=${encodeURIComponent(id)}`);
+  const url = `/${route}?id=${encodeURIComponent(id)}`;
+  // 上一步的延迟跳转可能覆盖本次 reLaunch，路由不符时重试。
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await flow.mp.reLaunch(url);
+    await sleep(500);
+    let state = null;
+    try { state = await flow.state(); } catch (error) { state = null; }
+    if (state && state.route === route) break;
+    await sleep(900);
+  }
   await flow.waitRoute(route);
   return flow.waitFor(async () => {
     const current = await data(flow);
@@ -44,6 +54,26 @@ async function tapButtonByText(flow, text, options = {}) {
   }
   return false;
 }
+// 固定定位或页面顶部控件：不做滚动计算，直接点当前可见元素，避免点中吸顶导航。
+async function tapDirect(flow, selector) {
+  const element = await (await flow.page()).$(selector);
+  if (!element) throw new Error(`找不到可点击元素 ${selector}`);
+  await element.tap();
+  await sleep(450);
+}
+// 流程按钮：主操作之外的按钮收在「更多操作」里，按 data-key 精确定位，必要时先展开。
+async function tapWorkflowAction(flow, key) {
+  const selector = `.workflow-btn[data-key="${key}"]`;
+  if (!(await (await flow.page()).$(selector))) {
+    const toggle = await (await flow.page()).$('.next-step__more-toggle');
+    if (toggle) {
+      await toggle.tap();
+      await sleep(500);
+    }
+  }
+  await flow.tapSelector(selector, { timeout: 10000 });
+}
+
 async function modalConfirm(flow, confirm = true) {
   await flow.mp.evaluate((shouldConfirm) => {
     wx.__e2eModals = wx.__e2eModals || [];
@@ -61,6 +91,37 @@ async function finishModals(flow) {
     delete wx.__e2eOriginalShowModal;
   }).catch(() => {});
   return modals;
+}
+
+// F13：门店级默认说明由老板在门店资料维护，竣工页据此自动带出。
+async function ensureStoreCertificateNote(flow, context) {
+  if (context.certNoteSet === CERT_NOTE) return;
+  try {
+    await flow.mp.reLaunch('/pages/mine/index');
+    await flow.waitRoute('pages/mine/index');
+    await flow.waitFor(async () => (await data(flow)).store, { timeout: 30000, label: '门店资料' });
+    let s = await data(flow);
+    if (s.store && s.store.certificateNoteDefault === CERT_NOTE) {
+      saveContext({ certNoteSet: CERT_NOTE });
+      return;
+    }
+    if (s.isMock) {
+      // 本地演示环境不提供门店资料编辑入口：门店默认值由接口预先配置，竣工页仍需按门店默认带出。
+      flow.log('store-cert-note-mock-preset', { note: s.store && s.store.certificateNoteDefault });
+      return;
+    }
+    await flow.tapSelector('.mine-store__edit', { timeout: 10000 });
+    await flow.inputSelector('textarea[data-field="certificateNoteDefault"]', CERT_NOTE);
+    await tapButtonByText(flow, '保存', { exact: true });
+    await flow.waitFor(async () => {
+      const current = await data(flow);
+      return current.store && current.store.certificateNoteDefault === CERT_NOTE ? current : null;
+    }, { timeout: 30000, label: '保存门店默认说明' });
+    saveContext({ certNoteSet: CERT_NOTE });
+  } catch (error) {
+    // 没有门店管理权限时退回手工填写，不阻断主流程。
+    flow.log('store-cert-note-skipped', { message: error.message });
+  }
 }
 
 async function createOrder(flow, context) {
@@ -139,8 +200,16 @@ async function inspect(flow, context) {
       { timeout: 60000, interval: 1000, label: '预检照片上传' });
   }
   await flow.restoreChooseMedia();
-  await flow.tapText('空白项记正常', { exact: true });
-  await sleep(700);
+  // 空白项记正常需要二次确认（提示含安全必检项），确认后再逐项补齐剩余必检项。
+  await flow.mp.pageScrollTo(0);
+  await sleep(350);
+  await tapDirect(flow, '.checklist-quick-normal');
+  await flow.waitFor(async () => {
+    const current = await data(flow);
+    return current.markNormalSheet && current.markNormalSheet.visible ? current : null;
+  }, { timeout: 15000, interval: 400, label: '空白项记正常确认弹层' });
+  await tapDirect(flow, '.mark-normal-sheet__confirm');
+  await sleep(900);
   s = await data(flow);
   let all = s.checklist.flatMap((group) => group.items);
   for (const candidate of all) {
@@ -162,11 +231,14 @@ async function inspect(flow, context) {
   const missing = all.filter((entry) => entry.requiredNow && !entry.result);
   if (missing.length) throw new Error(`预检仍有未完成项：${missing.map((entry) => entry.key).join(',')}`);
   await flow.screenshot('201-inspect-complete');
-  await flow.tapText('完成预检', { exact: true });
+  await tapDirect(flow, '.inspect-submit');
+  // 完成预检后页面会延迟 600ms 跳回工单详情；必须等真实跳转完成，
+  // 否则后续 reLaunch 会被这个延迟跳转覆盖。
   await flow.waitFor(async () => {
-    const current = await data(flow);
-    return current.route === 'pages/order/detail/index' || current.order && current.order.precheckCompletedAt;
-  }, { timeout: 90000, interval: 1000, label: '完成预检' });
+    const state = await flow.state();
+    return state.route === 'pages/order/detail/index' ? state : null;
+  }, { timeout: 90000, interval: 800, label: '完成预检' });
+  await sleep(900);
   saveContext({ stage: 'inspected' });
 }
 
@@ -249,24 +321,33 @@ async function startRepairAndWork(flow, context) {
   let status = s.order.workflowStatus;
   if (['quote_ready', 'quote_pending', 'supplement_pending'].includes(status)) throw new Error(`报价未完成，状态 ${status}`);
   if (status === 'assignment_pending') {
-    await flow.tapText('派工', { exact: true });
+    // 流程按钮用 data-key 精确定位：按文字会点中包住按钮的父容器。
+    await tapWorkflowAction(flow, 'assign');
     await flow.waitFor(async () => (await data(flow)).showAssignment, { timeout: 10000, label: '派工弹层' });
     const employee = await flow.waitFor(async () => {
       const current = await data(flow);
       return current.employees && current.employees[0] ? current.employees[0] : null;
     }, { timeout: 15000, label: '可选施工人员' });
-    await flow.tapText(employee.name, { exact: false });
+    await flow.tapSelector(`.employee-option[data-id="${employee.id}"]`, { timeout: 10000 });
     await flow.waitFor(async () => ['ready_to_start', 'repairing'].includes((await data(flow)).order.workflowStatus), { timeout: 45000, label: '派工完成' });
     s = await data(flow);
     status = s.order.workflowStatus;
   }
   if (status === 'ready_to_start') {
-    await flow.tapText('开始施工', { exact: true });
+    await tapWorkflowAction(flow, 'start');
     await flow.waitFor(async () => (await data(flow)).order.startedAt, { timeout: 45000, label: '开工' });
   }
   s = await reload(flow, 'pages/work-evidence/index', context.orderId, (x) => x.items && x.items.length);
   const item = s.items[0];
   if (!item.note) {
+    // 施工记录默认折叠成摘要，点开后才出现输入框。
+    if (!item.noteExpanded) {
+      await flow.tapSelector('.work-note-summary[data-index="0"]', { timeout: 10000 });
+      s = await flow.waitFor(async () => {
+        const current = await data(flow);
+        return current.items[0] && current.items[0].noteExpanded ? current : null;
+      }, { timeout: 15000, interval: 400, label: '展开施工记录' });
+    }
     await flow.inputSelector('.work-note[data-index="0"]', '检查左前大灯灯泡与供电线路，更换近光灯泡并复测远近光，照明恢复正常');
   } else if (!item.completedAt) {
     // 上次保存失败后，服务端可能尚无说明；本地草稿也可能已恢复，保持实际页面值即可。
@@ -301,7 +382,7 @@ async function startRepairAndWork(flow, context) {
   }
   s = await reload(flow, 'pages/order/detail/index', context.orderId, (x) => x.order && x.workflowActions);
   if (s.order.qualityStatus !== 'pending' && s.order.qualityStatus !== 'passed') {
-    await flow.tapSelector('.workflow-btn[data-key="complete"]', { timeout: 10000 });
+    await tapWorkflowAction(flow, 'complete');
     await flow.waitFor(async () => (await data(flow)).order.qualityStatus === 'pending', { timeout: 60000, label: '提交质检' });
   }
   saveContext({ stage: 'quality-pending' });
@@ -310,14 +391,31 @@ async function startRepairAndWork(flow, context) {
 async function qualityAndCompletion(flow, context) {
   let s = await reload(flow, 'pages/order/detail/index', context.orderId, (x) => x.order && x.workflowActions);
   if (s.order.qualityStatus !== 'passed') {
-    await flow.tapSelector('.workflow-btn[data-key="quality"]', { timeout: 10000 });
+    await tapWorkflowAction(flow, 'quality');
     await flow.waitFor(async () => (await data(flow)).showQuality, { timeout: 15000, label: '质检面板' });
     const qualityState = await data(flow);
     if (!qualityState.qualityLegacyMode) {
-      for (let index = 0; index < qualityState.qualityProjectChecks.length; index += 1) {
+      // 同一核验方法的项目合并为一行；涉及安全或把握较低的预填必须逐项过目。
+      for (let groupIndex = 0; groupIndex < (qualityState.qualityGroups || []).length; groupIndex += 1) {
         const current = await data(flow);
-        if (!current.qualityProjectChecks[index].result) {
-          await flow.tapSelector(`#quality-project-${index} .choice[data-value="passed"]`, { timeout: 10000 });
+        const group = current.qualityGroups[groupIndex];
+        if (!group) continue;
+        if (group.prefill && group.prefill.status === 'pending'
+          && group.prefill.requiresIndividualReview && !group.reviewed) {
+          await flow.tapSelector(`#quality-group-${groupIndex} .quality-prefill__warn .quality-batch-btn`, { timeout: 10000 });
+        }
+        if (group.expanded) {
+          for (const project of group.projects) {
+            const state = await data(flow);
+            if (!state.qualityProjectChecks[project.index].result) {
+              await flow.tapSelector(`#quality-project-${project.index} .choice[data-value="passed"]`, { timeout: 10000 });
+            }
+          }
+          continue;
+        }
+        const latest = await data(flow);
+        if (!latest.qualityGroups[groupIndex].result) {
+          await flow.tapSelector(`#quality-group-${groupIndex} .choice[data-value="passed"]`, { timeout: 10000 });
         }
       }
     } else {
@@ -327,14 +425,13 @@ async function qualityAndCompletion(flow, context) {
         if (passed) await passed.tap();
       }
     }
-    await flow.tapText('质检照片', { exact: true });
-    await sleep(400);
+    // 核验与照片在同一步骤：直接上传本轮质检照片，再切到备注步骤。
     await flow.useTestImage(QUALITY_IMAGE);
     await flow.tapSelector('.quality-add-photo', { timeout: 10000 });
     await flow.waitFor(async () => (await data(flow)).qualityPhotos.some((photo) => photo.url && !photo.uploading && !photo.uploadError),
       { timeout: 60000, label: '质检照片上传' });
     await flow.restoreChooseMedia();
-    await flow.tapText('备注 / 原因', { exact: true });
+    await flow.tapSelector('.quality-step-nav__item[data-step="note"]', { timeout: 10000 });
     await sleep(400);
     await flow.inputSelector('.quality-input', '灯光功能与施工部位已复验，施工照片齐全，无渗漏和松动');
     const qualityPage = await flow.page();
@@ -359,6 +456,7 @@ async function qualityAndCompletion(flow, context) {
     await flow.waitRoute('pages/completion/index', { timeout: 15000 });
   }
 
+  await ensureStoreCertificateNote(flow, context);
   s = await reload(flow, 'pages/completion/index', context.orderId, (x) => x.order && !x.loading);
   if (!s.declared) {
     if (s.checkMode !== 'projects' || s.projectChecks.length !== 1) throw new Error('竣工页未按施工项目带出核验项', {
@@ -368,10 +466,19 @@ async function qualityAndCompletion(flow, context) {
     if (!/电气|灯光/.test(project.methodLabel)) throw new Error('灯光项目未匹配电气核验方法', project);
     await flow.tapSelector(`#completion-project-${project.quoteLineId}`);
     await flow.tapSelector('#completion-cleaning');
-    await flow.inputSelector('input[data-field="roadTestDistance"]', '0');
-    await flow.inputSelector('textarea[data-field="roadTestResult"]', '本次为灯光项目，未安排道路试验；原地复测远近光及供电功能正常');
+    // F13：勾选「本次未路试」后自动填里程 0 与原因，不再强制手填。
+    await flow.tapSelector('#completion-no-road-test');
+    s = await data(flow);
+    if (String(s.roadTestDistance) !== '0') throw new Error('未路试开关未自动填里程 0', { roadTestDistance: s.roadTestDistance });
+    if (!String(s.roadTestResult || '').trim()) throw new Error('未路试开关未自动填未路试原因');
+    // F13：选择「本店未签发」后自动带出门店级默认说明；门店没配时才手工填写。
     await flow.tapSelector('.cert-mode[data-value="no"]');
-    await flow.inputSelector('textarea[data-field="certificateNote"]', 'E2E测试店未取得相应维修资质，未签发纸质合格证');
+    s = await data(flow);
+    if (!String(s.certificateNote || '').trim()) {
+      await flow.inputSelector('textarea[data-field="certificateNote"]', CERT_NOTE);
+    } else if (s.certificateNoteSource === 'store' && s.certificateNote !== CERT_NOTE) {
+      throw new Error('门店默认说明未按门店资料带出', { note: s.certificateNote });
+    }
     await flow.screenshot('205-project-completion-filled');
     await flow.tapText('确认并留档', { exact: true });
     await flow.waitFor(async () => (await data(flow)).declared, { timeout: 60000, label: '按项目竣工核验' });
@@ -439,7 +546,13 @@ async function settleAndHandover(flow, context) {
   }
   await flow.inputSelector('input[data-field="finalMileage"]', '32696');
   await flow.inputSelector('input[data-field="fuelLevel"]', '半箱油');
-  if (!s.cleaned) await flow.tapSelector('#handover-cleaned');
+  // F13：竣工已确认车容与随车物品时直接引用竣工结论，交车页不再重复勾选。
+  if (s.cleaningFromCompletion) {
+    if (!s.cleaned) throw new Error('引用竣工结论时车容确认未自动带入');
+    flow.log('cleaning-referenced-from-completion', {});
+  } else if (!s.cleaned) {
+    await flow.tapSelector('#handover-cleaned');
+  }
   s = await data(flow);
   if (s.activeGroup !== 'fees') {
     const heads = await (await flow.page()).$$('.handover-group__head');
@@ -454,7 +567,11 @@ async function settleAndHandover(flow, context) {
     ['#handover-settled', 'settled'],
     ['#handover-owner-confirm', 'ownerConfirmed']
   ]) {
-    if (!(await data(flow))[field]) await flow.tapSelector(selector);
+    const current = await data(flow);
+    if (current[field]) continue;
+    // 没有未施工/暂缓项目时，页面不渲染「逐项核对」确认框。
+    if (selector === '#handover-pending-confirm' && !(current.pendingItems || []).length) continue;
+    await flow.tapSelector(selector);
   }
   if (!(await data(flow)).settled) throw new Error('结算状态未自动带入交车页');
 
@@ -483,18 +600,33 @@ async function settleAndHandover(flow, context) {
     await sleep(500);
   }
   s = await data(flow);
-  const warranty = s.reportSections.find((section) => section.key === 'warranty');
-  if (warranty && !String(warranty.value || '').trim()) {
-    await flow.tapSelector('#handover-section-warranty .report-section__head');
-    await flow.inputSelector('#handover-section-warranty textarea', '已告知车主本次灯光施工的质保范围以门店记录为准；后续出现灯光闪烁、进水或亮度异常请及时回店检查。');
+  // F14：全文默认起草，店员逐段核对确认；未确认的段落不会写入交车记录。
+  s = await flow.waitFor(async () => {
+    const current = await data(flow);
+    if (current.reportDrafting) return null;
+    return current.reportSections.every((section) => String(section.value || '').trim()) ? current : null;
+  }, { timeout: 60000, interval: 800, label: '交车报告全文起草' });
+  flow.log('report-auto-drafted', {
+    keys: s.reportSections.filter((section) => section.autoDrafted).map((section) => section.key)
+  });
+  for (const section of s.reportSections) {
+    const before = (await data(flow)).reportSections.find((entry) => entry.key === section.key);
+    if (before.confirmed) continue;
+    if ((await data(flow)).activeReportSection !== section.key) {
+      await flow.tapSelector(`#handover-section-${section.key} .report-section__head`, { timeout: 10000 });
+      await sleep(300);
+    }
+    const button = await (await flow.page()).$(`#handover-section-${section.key} .report-section__button`);
+    if (!button) throw new Error(`找不到「确认本段」按钮：${section.key}`);
+    const label = String(await button.text() || '').replace(/\s+/g, ' ').trim();
+    if (!label.includes('确认本段')) throw new Error(`按钮文案异常：${section.key} ${label}`);
+    await flow.tapSelector(`#handover-section-${section.key} .report-section__button`, { timeout: 10000 });
+    await sleep(300);
+    const after = (await data(flow)).reportSections.find((entry) => entry.key === section.key);
+    if (!after.confirmed) throw new Error(`段落核对未生效：${section.key}`);
   }
   if (!(await data(flow)).warrantyConfirmed) await flow.tapSelector('#handover-warranty-confirm');
   s = await data(flow);
-  // 草稿可能恢复此前输入；关键是可选段不再强制逐段确认。
-  const optionalUnconfirmed = s.reportSections.filter((section) => !section.required && !section.confirmed);
-  if (optionalUnconfirmed.some((section) => section.value && !section.confirmed)) {
-    flow.log('optional-sections-left-for-server-facts', { keys: optionalUnconfirmed.map((section) => section.key) });
-  }
   await flow.screenshot('206-handover-simplified');
   await flow.tapText('复核并确认交车', { exact: true });
   await flow.waitFor(async () => (await data(flow)).showSubmitConfirm, { timeout: 20000, label: '交车复核' });

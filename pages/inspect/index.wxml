@@ -188,6 +188,91 @@
     </view>
   </view>
 
+  <view wx:if="{{plan.visible}}" class="card plan-card">
+    <view class="plan-head">
+      <view class="card-title">AI 清单编排</view>
+      <text class="plan-head__state">
+        <block wx:if="{{plan.loading}}">AI 编排中…</block>
+        <block wx:elif="{{plan.generated}}">升级 {{plan.summary.upgrade}} · 保留 {{plan.summary.keep}} · 隐藏 {{plan.summary.hide}} · 待确认 {{plan.summary.pending}}</block>
+        <block wx:else>尚未编排</block>
+      </text>
+    </view>
+    <view class="plan-note">AI 只对可选与按需项给出处置建议，不预填检查结果；确认或改判之后才改变清单。</view>
+
+    <view wx:if="{{plan.error}}" class="plan-error">
+      <text>{{plan.error}}</text>
+      <text wx:if="{{!plan.readOnly}}" class="plan-error__retry" bindtap="retryPlan">重试</text>
+    </view>
+    <view wx:elif="{{!plan.generated && !plan.loading}}" class="plan-empty">
+      <text wx:if="{{plan.canGenerate}}">AI 会按车主诉求给出 {{plan.summary.total}} 项可选与按需项的处置建议。</text>
+      <text wx:else>当前按默认清单检查；登记车主诉求后 AI 可给出编排建议。</text>
+    </view>
+    <view wx:if="{{plan.stale && !plan.readOnly}}" class="plan-stale">
+      <text>车主诉求已变更，这份编排依据的是旧诉求。</text>
+      <text class="plan-stale__action" bindtap="regeneratePlan">重新编排</text>
+    </view>
+
+    <view wx:if="{{plan.generated}}" class="plan-toggle" bindtap="togglePlan">
+      <text>{{plan.expanded ? '收起建议' : '查看 ' + plan.items.length + ' 项建议'}}</text>
+      <text wx:if="{{plan.summary.pending}}" class="plan-toggle__pending">{{plan.summary.pending}} 项待确认</text>
+    </view>
+
+    <block wx:if="{{plan.generated && plan.expanded}}">
+      <view wx:if="{{plan.batchableCount && !plan.readOnly}}" class="plan-batch" bindtap="confirmBatchPlan">
+        <text>确认 {{plan.batchableCount}} 项可批量确认的建议</text>
+        <text class="plan-batch__hint">安全项与把握低的项需逐项过目</text>
+      </view>
+
+      <view wx:for="{{plan.items}}" wx:key="key" class="plan-item {{item.status === 'pending' ? 'is-pending' : ''}}">
+        <view class="plan-item__head">
+          <text class="plan-item__name">{{item.name}}</text>
+          <text wx:if="{{item.aiDecisionLabel}}" class="plan-chip plan-chip--{{item.aiDecision}}">AI：{{item.aiDecisionLabel}}</text>
+          <text wx:if="{{item.safety}}" class="check-badge check-badge--safety">安全</text>
+          <text wx:if="{{item.confidenceLabel}}" class="plan-item__conf">{{item.confidenceLabel}}</text>
+        </view>
+        <view wx:if="{{item.reason}}" class="plan-item__reason">依据：{{item.reason}}</view>
+        <view wx:if="{{item.status === 'pending' && !plan.readOnly}}" class="plan-item__actions">
+          <text class="plan-btn plan-btn--primary" data-id="{{item.judgmentId}}" data-action="accept" bindtap="decidePlanItem">确认</text>
+          <text class="plan-btn" data-id="{{item.judgmentId}}" data-action="override" data-name="{{item.name}}" bindtap="openPlanOverride">改判</text>
+          <text class="plan-btn" data-id="{{item.judgmentId}}" data-action="reject" bindtap="decidePlanItem">否决</text>
+        </view>
+        <view wx:elif="{{item.status !== 'pending'}}" class="plan-item__done">
+          <text>{{item.statusLabel}}{{item.overridden ? '为「' + item.decisionLabel + '」' : ''}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{plan.extras.length}}" class="plan-section">清单外增量项</view>
+      <view wx:for="{{plan.extras}}" wx:key="judgmentId" class="plan-item {{item.status === 'pending' ? 'is-pending' : ''}}">
+        <view class="plan-item__head">
+          <text class="plan-item__name">{{item.name}}</text>
+          <text class="plan-chip plan-chip--extra">AI 建议增加</text>
+          <text wx:if="{{item.confidenceLabel}}" class="plan-item__conf">{{item.confidenceLabel}}</text>
+        </view>
+        <view wx:if="{{item.reason}}" class="plan-item__reason">依据：{{item.reason}}</view>
+        <view wx:if="{{item.status === 'pending' && !plan.readOnly}}" class="plan-item__actions">
+          <text class="plan-btn plan-btn--primary" data-id="{{item.judgmentId}}" data-action="accept" bindtap="decidePlanItem">加入清单</text>
+          <text class="plan-btn" data-id="{{item.judgmentId}}" data-action="reject" bindtap="decidePlanItem">不加入</text>
+        </view>
+        <view wx:elif="{{item.status !== 'pending'}}" class="plan-item__done">
+          <text>{{item.statusLabel}}{{item.inChecklist ? ' · 已在清单中' : ''}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{plan.teardown}}" class="plan-teardown">
+        <view class="plan-teardown__title">内部提示：{{plan.teardown.likely ? '可能需要拆检' : '暂不需要拆检'}}</view>
+        <view wx:if="{{plan.teardown.partsText}}" class="plan-teardown__parts">部位：{{plan.teardown.partsText}}</view>
+        <view class="plan-item__reason">依据：{{plan.teardown.reason}}（仅供门店参考，不产生任何对外动作）</view>
+        <view wx:if="{{plan.teardown.status === 'pending' && !plan.readOnly}}" class="plan-item__actions">
+          <text class="plan-btn plan-btn--primary" data-id="{{plan.teardown.judgmentId}}" data-action="accept" bindtap="decidePlanItem">已知悉</text>
+          <text class="plan-btn" data-id="{{plan.teardown.judgmentId}}" data-action="reject" bindtap="decidePlanItem">不适用</text>
+        </view>
+        <view wx:elif="{{plan.teardown.status !== 'pending'}}" class="plan-item__done">
+          <text>{{plan.teardown.statusLabel}}{{plan.teardown.decidedByName ? ' · ' + plan.teardown.decidedByName : ''}}</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
   <view class="card checklist-card">
     <view class="checklist-card__step">02</view>
     <view class="checklist-head">

@@ -35,6 +35,8 @@ Page({
     certificateMode: '',
     certificateNo: '',
     certificateNote: '',
+    certificateNoteDefault: '',
+    certificateNoteSource: '',
     certificatePhoto: null,
     uploading: false,
     submitting: false,
@@ -60,6 +62,26 @@ Page({
       isLocked: () => this.data.readOnly
     });
     this.load();
+    this.loadStoreCertificateNote();
+  },
+
+  // 门店级默认值：老板在门店资料里维护，竣工页选择「本店未签发」时自动带出。
+  loadStoreCertificateNote() {
+    api.getStore().then((result) => {
+      const store = (result && result.store) || {};
+      const note = String(store.certificateNoteDefault || '').trim();
+      this.setData({ certificateNoteDefault: note });
+      if (!note) return;
+      if (this.data.readOnly || this.data.certificateMode !== 'no') return;
+      if (this.data.certificateNoteSource === 'local') {
+        // 门店默认值优先于本机上次留档的说明。
+        this.setData({ certificateNote: note, certificateNoteSource: 'store' });
+        validation.clearFieldError(this, 'certificateNote');
+        if (this.draft) this.draft.schedule();
+        return;
+      }
+      this.prefillCertificateNote();
+    }).catch(() => {});
   },
 
   onUnload() {
@@ -231,6 +253,7 @@ Page({
     const field = event.currentTarget.dataset.field;
     if (!['roadTestDistance', 'roadTestResult', 'inspector', 'certificateNo', 'certificateNote'].includes(field)) return;
     this.setData({ [field]: event.detail.value });
+    if (field === 'certificateNote') this.setData({ certificateNoteSource: '' });
     validation.clearOnInput(this, event);
     if (this.draft) this.draft.schedule();
   },
@@ -245,13 +268,15 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  // 未签发说明为空时带出本机上次留档填写的说明，店员可修改
+  // 未签发说明为空时先带出门店级默认值，门店没配再带出本机上次留档的说明；店员可修改
   prefillCertificateNote() {
     if (this.data.readOnly || this.data.certificateMode !== 'no') return;
     if (String(this.data.certificateNote || '').trim()) return;
+    const storeNote = String(this.data.certificateNoteDefault || '').trim();
     const remembered = String(storage.get(CERT_NOTE_KEY, '') || '').trim();
-    if (!remembered) return;
-    this.setData({ certificateNote: remembered });
+    const note = storeNote || remembered;
+    if (!note) return;
+    this.setData({ certificateNote: note, certificateNoteSource: storeNote ? 'store' : 'local' });
     validation.clearFieldError(this, 'certificateNote');
     if (this.draft) this.draft.schedule();
   },

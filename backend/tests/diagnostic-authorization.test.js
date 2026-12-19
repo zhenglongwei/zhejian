@@ -291,13 +291,10 @@ test('店员代录忽略误导性车主姓名，保存实际操作人、staff_re
   assert.match(audits[0].text, /非车主小程序操作/);
   assert.doesNotMatch(audits[0].text, /车主通过专属链接/);
 
-  await workflow.authorizeDiagnostic('o1', {
+  // 拆检升格为正式环节后，通用告知入口不再接受拆检：授权必须绑定拆检清单，只能在拆检环节发起。
+  await assert.rejects(() => workflow.authorizeDiagnostic('o1', {
     kind: 'disassembly', amount: 20000, feeTerms: '不修也要付',
     scopeReason: '拆解刹车分泵检查', risks: '', confirmChannel: 'pending'
-  }, auth);
-  assert.equal(created[1].status, 'pending');
-  assert.equal(created[1].confirmedAt, null);
-  assert.equal(created[1].confirmedByName, '');
-  assert.equal(created[1].confirmChannel, 'pending');
-  assert.match(audits[1].text, /尚未授权/);
+  }, auth), (error) => error.code === 'TEARDOWN_AUTHORIZATION_SCOPE');
+  assert.equal(created.length, 1, '拆检授权不会经通用入口落库');
 });

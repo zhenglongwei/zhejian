@@ -287,6 +287,36 @@ function parseResult(content, section, order) {
   };
 }
 
+async function requestChat(prompt, configAi, options = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), configAi.timeoutMs || 30000);
+  try {
+    const fetchImpl = options.fetchImpl || fetch;
+    const response = await fetchImpl(`${configAi.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${configAi.apiKey}` },
+      body: JSON.stringify({
+        model: configAi.model,
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+        messages: [{ role: 'user', content: prompt }]
+      }),
+      signal: controller.signal
+    });
+    if (!response.ok) throw new HttpError(502, 'AI 暂时不可用，可使用事实初稿或手工填写', 'AI_UPSTREAM_ERROR');
+    const body = await response.json();
+    return body.choices?.[0]?.message?.content || '';
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (error.name === 'AbortError') {
+      throw new HttpError(504, 'AI 起草超时，请重试或手工填写', 'AI_TIMEOUT');
+    }
+    throw new HttpError(502, 'AI 暂时不可用，可手工填写', 'AI_UPSTREAM_ERROR');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function draftSection(orderId, payload, auth, options = {}) {
   const order = options.order || await require('./order-service').loadOrder(orderId, auth.storeId);
   assertCanDraft(order);
@@ -305,34 +335,91 @@ async function draftSection(orderId, payload, auth, options = {}) {
       local: true
     };
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), configAi.timeoutMs || 30000);
+  const content = await requestChat(buildPrompt(order, payload.section, payload.draft), configAi, options);
+  return parseResult(content, payload.section, order);
+}
+
+const SECTION_ORDER = ['completed', 'quality', 'unprocessed', 'warranty', 'settlement'];
+const FULL_DRAFT_NOTICE = '全文已起草，请逐段核对后确认；未确认的段落不会写入交车记录';
+
+function sectionsFor(order) {
+  const diagnosisOnly = !!(order.settlement && order.settlement.kind === 'diagnosis_only');
+  return diagnosisOnly ? ['settlement'] : SECTION_ORDER;
+}
+
+function localSection(order, section) {
+  return {
+    section,
+    title: SECTIONS[section].title,
+    text: localDraft(order, section),
+    reason: '由本单已记录事实整理，未调用 AI',
+    local: true
+  };
+}
+
+// 全文起草：一次调用覆盖全部段落，店员只做核对；任何失败都退回本单事实初稿，不阻塞交车。
+function buildFullPrompt(order, sections) {
+  return redactSensitive([
+    '你是汽车维修门店的交车报告整理助手。请一次性起草下列全部段落，供门店员工逐段核对。',
+    '只依据下方各段事实，不编造维修、检测、路试、质保、优惠、支付或车主同意等事实。',
+    '语气客观、简洁，面向车主，不使用内部字段名，不输出车牌、手机号、车架号或车主身份信息。',
+    '不输出“可以安全继续行驶”“必须立即维修”等安全判定，不承诺未来不再发生故障。',
+    '金额只能照抄给定事实，不得重新计算、估算或增加费用。',
+    '没有事实依据的内容明确写“待门店补充”，不要猜测。',
+    `只输出 JSON：{"sections":{${sections.map((key) => `"${key}":"正文"`).join(',')}},"reason":"一句说明依据或需要人工核对之处"}。不要 Markdown。`,
+    sections.map((key) => `【${SECTIONS[key].title}】（不超过 ${SECTIONS[key].max} 字）\n${buildFacts(order, key, '')}`).join('\n\n')
+  ].join('\n\n'));
+}
+
+function parseFullResult(content, sections) {
+  const text = String(content || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  let parsed = null;
   try {
-    const fetchImpl = options.fetchImpl || fetch;
-    const response = await fetchImpl(`${configAi.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${configAi.apiKey}` },
-      body: JSON.stringify({
-        model: configAi.model,
-        temperature: 0.1,
-        response_format: { type: 'json_object' },
-        messages: [{ role: 'user', content: buildPrompt(order, payload.section, payload.draft) }]
-      }),
-      signal: controller.signal
-    });
-    if (!response.ok) throw new HttpError(502, 'AI 暂时不可用，可使用事实初稿或手工填写', 'AI_UPSTREAM_ERROR');
-    const body = await response.json();
-    const content = body.choices?.[0]?.message?.content || '';
-    return parseResult(content, payload.section, order);
+    parsed = JSON.parse(text);
   } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error.name === 'AbortError') {
-      throw new HttpError(504, 'AI 起草超时，请重试或手工填写', 'AI_TIMEOUT');
+    const match = text.match(/\{[\s\S]*\}/);
+    if (match) {
+      try { parsed = JSON.parse(match[0]); } catch (parseError) { parsed = null; }
     }
-    throw new HttpError(502, 'AI 暂时不可用，请手工填写', 'AI_UPSTREAM_ERROR');
-  } finally {
-    clearTimeout(timer);
   }
+  const bag = parsed && parsed.sections && typeof parsed.sections === 'object' ? parsed.sections : null;
+  if (!bag) return null;
+  const reason = clean(parsed.reason, 180);
+  const rows = new Map();
+  sections.forEach((key) => {
+    const body = redactSensitive(clean(bag[key], SECTIONS[key].max));
+    if (body) rows.set(key, { section: key, title: SECTIONS[key].title, text: body, reason, local: false });
+  });
+  return rows;
+}
+
+async function draftReport(orderId, auth, options = {}) {
+  const order = options.order || await require('./order-service').loadOrder(orderId, auth.storeId);
+  assertCanDraft(order);
+  const sections = sectionsFor(order);
+  const configAi = options.config || config.reportAi;
+  const local = () => ({
+    aiUsed: false,
+    notice: FULL_DRAFT_NOTICE,
+    sections: sections.map((key) => localSection(order, key))
+  });
+  if (!configAi.baseUrl || !configAi.apiKey) return local();
+  let rows = null;
+  let fallbackReason = '';
+  try {
+    const content = await requestChat(buildFullPrompt(order, sections), configAi, options);
+    rows = parseFullResult(content, sections);
+    if (!rows || !rows.size) fallbackReason = 'AI 返回内容不完整，已按本单事实整理初稿';
+  } catch (error) {
+    rows = null;
+    fallbackReason = 'AI 暂时不可用，已按本单事实整理初稿';
+  }
+  if (!rows) return Object.assign(local(), { fallbackReason });
+  return {
+    aiUsed: true,
+    notice: FULL_DRAFT_NOTICE,
+    sections: sections.map((key) => rows.get(key) || localSection(order, key))
+  };
 }
 
 module.exports = {
@@ -346,5 +433,9 @@ module.exports = {
   localDraft,
   assertSettlementTextConsistent,
   parseResult,
-  draftSection
+  draftSection,
+  draftReport,
+  sectionsFor,
+  buildFullPrompt,
+  parseFullResult
 };

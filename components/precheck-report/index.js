@@ -18,15 +18,7 @@ Component({
     }
   },
 
-  data: {
-    normalExpanded: false
-  },
-
   methods: {
-    toggleNormal() {
-      this.setData({ normalExpanded: !this.data.normalExpanded });
-    },
-
     previewPhoto(event) {
       const current = event.currentTarget.dataset.url;
       const urls = (this.data.report && this.data.report.photoUrls) || [];

@@ -150,6 +150,17 @@
     </view>
   </view>
 
+  <view class="card" wx:if="{{order.precheckCompletedAt}}">
+    <view class="between">
+      <view class="card-title">拆检</view>
+      <text class="tiny" bindtap="goTeardown">进入拆检 ›</text>
+    </view>
+    <view wx:if="{{teardownSummary.total}}" class="tiny">
+      已登记 {{teardownSummary.total}} 个部位 · 已授权 {{teardownSummary.authorized}} · 已记录结果 {{teardownSummary.recorded}}<block wx:if="{{teardownSummary.reportVersion}}"> · 拆检报告已发布（第 {{teardownSummary.reportVersion}} 版）</block>
+    </view>
+    <view wx:else class="tiny">还没有拆检部位；确定一定要拆时再发起授权</view>
+  </view>
+
   <view class="card" wx:if="{{workItems.length || repairPhotos.length}}">
     <view class="between">
       <view class="card-title">施工项目与证据</view>
@@ -303,6 +314,23 @@
     <view wx:if="{{order.caseDraftId}}" class="btn btn--secondary btn--block" bindtap="goCaseDraft">查看案例草稿</view>
   </view>
 
+  <view class="card" wx:if="{{ownerQuestions.length}}">
+    <view class="between">
+      <view class="card-title">车主问答</view>
+      <text wx:if="{{ownerQuestionPending}}" class="pill pill--warning">{{ownerQuestionPending}} 条待答复</text>
+      <text wx:else class="pill pill--success">全部已答复</text>
+    </view>
+    <view wx:for="{{ownerQuestions}}" wx:key="id" class="owner-qa-item">
+      <view class="owner-qa-item__question">{{item.question}}</view>
+      <view class="owner-qa-item__answer">{{item.answer}}</view>
+      <view class="tiny">{{item.statusLabel}}<text wx:if="{{item.answeredByName}}"> · {{item.answeredByName}}</text></view>
+      <view wx:if="{{item.status === 'pending_staff'}}" class="owner-qa-item__reply">
+        <input class="owner-qa-item__input" value="{{ownerAnswerDrafts[index]}}" placeholder="答复车主（车主在进度页可见）" maxlength="600" data-index="{{index}}" bindinput="onOwnerAnswerInput" />
+        <view class="btn btn--secondary owner-qa-item__send" data-index="{{index}}" bindtap="submitOwnerAnswer">答复</view>
+      </view>
+    </view>
+  </view>
+
   <view class="card">
     <view class="between">
       <view class="card-title">时间轴</view>
@@ -367,20 +395,49 @@
       <block wx:if="{{qualityPassed && qualityStep === 'checks'}}">
         <view wx:if="{{!qualityLegacyMode}}" id="quality-project-checks">
           <view class="quality-project-head">
-            <text class="tiny quality-project-intro">逐项点选即可；异常或未执行需说明原因。无关的安全、渗漏检查会自动标为不适用。</text>
-            <view wx:if="{{qualityProjectChecks.length > 1}}" class="quality-batch-btn" bindtap="setAllProjectsPassed">其余记正常</view>
+            <text class="tiny quality-project-intro">同一核验方法的项目已合并为一行；AI 预填只是草稿，异常或未执行需说明原因。</text>
+            <view wx:if="{{qualityAssistBatchable}}" class="quality-batch-btn" bindtap="confirmAllPrefills">一键确认预填</view>
+            <view wx:elif="{{qualityProjectChecks.length > 1}}" class="quality-batch-btn" bindtap="setAllProjectsPassed">其余记正常</view>
           </view>
-          <view wx:for="{{qualityProjectChecks}}" wx:for-item="project" wx:for-index="projectIndex" wx:key="quoteLineId" id="quality-project-{{projectIndex}}" class="quality-project-row">
+          <view wx:if="{{qualityAssist.loading}}" class="tiny">AI 正在预填核验结果…</view>
+          <view wx:if="{{qualityAssist.message}}" class="tiny quality-prefill__reason">{{qualityAssist.message}}</view>
+          <view wx:for="{{qualityGroups}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="methodKey" id="quality-group-{{groupIndex}}" class="quality-project-row">
             <view class="quality-project-row__head">
-              <text class="quality-project-row__name">{{project.name}}</text>
-              <text class="quality-project-row__method">{{project.methodLabel}}</text>
+              <text class="quality-project-row__name">{{group.methodLabel}}</text>
+              <text class="quality-project-row__method">涉及项目：{{group.projectNames}}</text>
+              <text wx:if="{{group.hint}}" class="quality-project-row__method">{{group.hint}}</text>
             </view>
-            <view class="quality-check-options">
-              <view class="choice {{project.result === 'passed' ? 'choice--active' : ''}}" data-index="{{projectIndex}}" data-value="passed" bindtap="setProjectVerify">正常</view>
-              <view class="choice {{project.result === 'issue' ? 'choice--active is-warning' : ''}}" data-index="{{projectIndex}}" data-value="issue" bindtap="setProjectVerify">异常 / 返工</view>
-              <view class="choice {{project.result === 'not_checked' ? 'choice--active is-warning' : ''}}" data-index="{{projectIndex}}" data-value="not_checked" bindtap="setProjectVerify">未执行</view>
+            <view wx:if="{{group.prefill}}" class="quality-prefill">
+              <text class="quality-prefill__tag">AI 预填：{{group.prefill.resultLabel}}</text>
+              <text class="quality-prefill__meta">{{group.prefill.confidenceLabel}}<block wx:if="{{group.prefill.riskLabel}}"> · {{group.prefill.riskLabel}}</block> · {{group.prefill.statusLabel}}</text>
+              <text class="quality-prefill__reason">依据：{{group.prefill.reason}}</text>
+              <view wx:if="{{group.prefill.requiresIndividualReview && !group.reviewed}}" class="quality-prefill__warn">
+                <text>涉及安全或把握较低，必须逐项过目</text>
+                <view class="quality-batch-btn" data-group="{{groupIndex}}" catchtap="markGroupReviewed">已过目</view>
+              </view>
             </view>
-            <input wx:if="{{project.result === 'issue' || project.result === 'not_checked'}}" class="input quality-na-note" value="{{project.note}}" data-index="{{projectIndex}}" bindinput="onProjectVerifyNoteInput" placeholder="实际情况、原因和后续处理（必填）" maxlength="300" />
+            <view wx:if="{{!group.expanded}}">
+              <view class="quality-check-options">
+                <view class="choice {{group.result === 'passed' ? 'choice--active' : ''}}" data-group="{{groupIndex}}" data-value="passed" bindtap="setGroupResult">正常</view>
+                <view class="choice {{group.result === 'issue' ? 'choice--active is-warning' : ''}}" data-group="{{groupIndex}}" data-value="issue" bindtap="setGroupResult">异常 / 返工</view>
+                <view class="choice {{group.result === 'not_checked' ? 'choice--active is-warning' : ''}}" data-group="{{groupIndex}}" data-value="not_checked" bindtap="setGroupResult">未执行</view>
+              </view>
+              <input wx:if="{{group.result === 'issue' || group.result === 'not_checked'}}" class="input quality-na-note" value="{{group.note}}" data-group="{{groupIndex}}" bindinput="onGroupNoteInput" placeholder="实际情况、原因和后续处理（必填）" maxlength="300" />
+            </view>
+            <view wx:else>
+              <view wx:for="{{group.projects}}" wx:for-item="project" wx:for-index="projectIndex" wx:key="quoteLineId" id="quality-project-{{project.index}}" class="quality-sub-row">
+                <text class="quality-project-row__name">{{project.name}}</text>
+                <view class="quality-check-options">
+                  <view class="choice {{qualityProjectChecks[project.index].result === 'passed' ? 'choice--active' : ''}}" data-index="{{project.index}}" data-value="passed" bindtap="setProjectVerify">正常</view>
+                  <view class="choice {{qualityProjectChecks[project.index].result === 'issue' ? 'choice--active is-warning' : ''}}" data-index="{{project.index}}" data-value="issue" bindtap="setProjectVerify">异常 / 返工</view>
+                  <view class="choice {{qualityProjectChecks[project.index].result === 'not_checked' ? 'choice--active is-warning' : ''}}" data-index="{{project.index}}" data-value="not_checked" bindtap="setProjectVerify">未执行</view>
+                </view>
+                <input wx:if="{{qualityProjectChecks[project.index].result === 'issue' || qualityProjectChecks[project.index].result === 'not_checked'}}" class="input quality-na-note" value="{{qualityProjectChecks[project.index].note}}" data-index="{{project.index}}" bindinput="onProjectVerifyNoteInput" placeholder="实际情况、原因和后续处理（必填）" maxlength="300" />
+              </view>
+            </view>
+            <view class="quality-group-actions">
+              <view class="quality-batch-btn" data-group="{{groupIndex}}" bindtap="toggleGroupExpand">{{group.expanded ? '收起为一行' : '逐项改'}}</view>
+            </view>
           </view>
         </view>
         <view id="quality-checks" class="quality-dimension-summary">

@@ -15,6 +15,8 @@ Page({
     detail: null,
     precheckReport: null,
     reportExpanded: false,
+    teardownReport: null,
+    teardownExpanded: false,
     lines: [],
     hasInspection: false,
     canDecide: false,
@@ -69,6 +71,7 @@ Page({
       this.setData({
         detail,
         precheckReport: decorateReport(detail.precheckReport),
+        teardownReport: detail.teardownReport || null,
         lines,
         hasInspection: lines.some((line) => line.kind === 'inspection'),
         canDecide: !!detail.canDecide,
@@ -82,6 +85,19 @@ Page({
 
   togglePrecheckReport() {
     this.setData({ reportExpanded: !this.data.reportExpanded });
+  },
+
+  toggleTeardownReport() {
+    this.setData({ teardownExpanded: !this.data.teardownExpanded });
+  },
+
+  previewTeardownPhoto(event) {
+    const url = event.currentTarget.dataset.url;
+    if (!url) return;
+    const urls = ((this.data.teardownReport && this.data.teardownReport.findings) || [])
+      .reduce((list, item) => list.concat((item.photos || []).map((photo) => photo.url)), [])
+      .filter(Boolean);
+    wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
   },
 
   recalculate() {

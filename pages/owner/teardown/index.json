@@ -1,0 +1,7 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "拆检报告",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index"
+  }
+}

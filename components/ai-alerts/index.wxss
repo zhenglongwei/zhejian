@@ -1,0 +1,122 @@
+.ai-alerts {
+  margin-top: 18rpx;
+  padding: 18rpx;
+  border-left: 6rpx solid #C98A3B;
+  border-radius: 8rpx;
+  background: #FBF4EA;
+}
+
+.ai-alerts__head {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10rpx;
+}
+
+.ai-alerts__title {
+  color: var(--color-text-primary);
+  font-size: 26rpx;
+  font-weight: var(--weight-medium);
+}
+
+.ai-alerts__note {
+  margin-top: 4rpx;
+  color: var(--color-text-secondary);
+  font-size: 22rpx;
+}
+
+.ai-alerts__message,
+.ai-alerts__empty {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+}
+
+.ai-alerts__item {
+  padding: 14rpx 0;
+  border-top: 1rpx solid #EADFCB;
+}
+
+.ai-alerts__name {
+  color: var(--color-text-primary);
+  font-size: 26rpx;
+  font-weight: var(--weight-medium);
+}
+
+.ai-alerts__tags {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 8rpx 0;
+}
+
+.ai-alerts__tag {
+  margin-right: 10rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 6rpx;
+  background: #F1E7D6;
+  color: var(--color-text-secondary);
+  font-size: 20rpx;
+}
+
+.ai-alerts__tag--type {
+  background: #E4EDE4;
+  color: var(--color-primary);
+}
+
+.ai-alerts__tag--risk {
+  background: #F5E9DC;
+  color: #8A5A2B;
+}
+
+.ai-alerts__reason {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+}
+
+.ai-alerts__actions {
+  margin-top: 12rpx;
+}
+
+.ai-alerts__note {
+  margin-bottom: 10rpx;
+}
+
+.ai-alerts__btns {
+  display: flex;
+}
+
+.ai-alerts__btn {
+  margin-right: 14rpx;
+  padding: 8rpx 22rpx;
+  border: 1rpx solid var(--color-primary);
+  border-radius: 8rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+}
+
+.ai-alerts__btn--ghost {
+  border-color: var(--color-primary-border);
+  color: var(--color-text-secondary);
+}
+
+.ai-alerts__decided {
+  margin-top: 8rpx;
+  color: var(--color-text-secondary);
+}
+
+.ai-alerts__batch,
+.ai-alerts__redo,
+.ai-alerts__history-toggle {
+  margin-top: 12rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+}
+
+.ai-alerts__history {
+  margin-top: 8rpx;
+  padding-top: 8rpx;
+  border-top: 1rpx solid #EADFCB;
+}
+
+.ai-alerts__history-item {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+}

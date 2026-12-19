@@ -78,15 +78,30 @@ test('采用含待补充占位的施工初稿后聚焦说明，占位不能完�
   const calls = installWx();
   allowPermissions();
   const page = loadPage('pages/work-evidence/index.js');
+  const api = require('../../services/api');
+  const originalDecide = api.decideWorkAssist;
+  api.decideWorkAssist = async (orderId, judgmentId, payload) => ({
+    judgment: { id: judgmentId, status: 'accepted' },
+    assist: {
+      orderId, canAssist: true, gaps: [], photos: [], history: [],
+      notes: [{
+        quoteLineId: 'l1', note: '已完成刹车片更换，制动效果待补充', reason: '依据本单报价起草',
+        confidenceLabel: '把握低', status: 'accepted', statusLabel: '已确认', judgmentId, decidedByName: '陈师傅'
+      }]
+    }
+  });
   try {
     const item = page.makeItem({ quotes: [], works: [], photos: [] }, {
       id: 'l1', name: '刹车片更换', supplyType: 'service'
     }, true);
     const draft = '已完成刹车片更换，制动效果待补充';
     item.note = '';
-    item.aiSuggestedNote = draft;
+    item.noteDraft = {
+      judgmentId: 'aj1', note: draft, reason: '依据本单报价起草',
+      confidenceLabel: '把握低', status: 'pending', statusLabel: '待确认', decidedByName: ''
+    };
     page.setData({ items: [item], fieldErrors: {}, formErrors: [] });
-    page.applyWorkNoteSuggestion({ currentTarget: { dataset: { index: 0 } } });
+    page.decideNoteDraft({ currentTarget: { dataset: { index: 0, action: 'accept' } } });
     await new Promise((resolve) => setTimeout(resolve, 110));
 
     assert.equal(page.data.items[0].note, draft);
@@ -108,6 +123,7 @@ test('采用含待补充占位的施工初稿后聚焦说明，占位不能完�
     page.setActionBasis({ currentTarget: { dataset: { index: 0, value: 'replaced_recovered' } } });
     assert.equal(page.validateWorkItem(0, true), true);
   } finally {
+    api.decideWorkAssist = originalDecide;
     cleanup(page);
   }
 });

@@ -1,0 +1,8 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "拆检",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index",
+    "form-error-panel": "/components/form-error-panel/index"
+  }
+}

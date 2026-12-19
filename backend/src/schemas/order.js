@@ -68,7 +68,8 @@ const inspectionSchema = z.object({
     name: z.string().trim().min(1).max(100),
     groupName: z.string().trim().max(40).optional().default(''),
     checklistKey: z.string().max(80).optional().default(''),
-    result: z.enum(['normal', 'abnormal', 'na', '']).optional().default(''),
+    // 四态：正常 / 异常 / 未检（已确认未检查）/ 不适用；空串只表示尚未选择。
+    result: z.enum(['normal', 'abnormal', 'unchecked', 'na', '']).optional().default(''),
     handling: z.enum(['now', 'suggest', 'observe', '']).optional().default(''),
     bodyPart: z.string().trim().max(120).optional().default(''),
     ownerAdvice: z.string().trim().max(300).optional(),
@@ -151,6 +152,10 @@ const workEvidenceSchema = z.object({
   oldPartsNote: z.string().trim().max(300).optional().default(''),
   // 省略该字段表示保留历史引用；传空数组才是取消全部引用。
   oldPartPhotoIds: z.array(z.string().max(80)).max(20).optional(),
+  // 施工工位；同一工位连续施工的项目可以共用一张完工照。
+  station: z.string().trim().max(40).optional(),
+  // 省略表示保留历史共用引用；传空字符串才是取消共用。
+  sharedFinishPhotoId: z.string().max(80).optional(),
   complete: z.boolean().optional().default(false),
   photos: z.array(evidencePhotoSchema).max(100).optional().default([])
 });
@@ -213,6 +218,12 @@ const qualitySchema = z.object({
   passed: z.boolean(),
   note: z.string().trim().max(500).optional().default(''),
   reason: z.string().trim().max(500).optional().default(''),
+  // 同一核验方法的项目合并为一行提交；逐项改的项目仍走 projectChecks。
+  projectGroups: z.array(z.object({
+    methodKey: z.string().min(1).max(60),
+    result: z.enum(['passed', 'issue', 'not_checked', '']).optional().default(''),
+    note: z.string().trim().max(300).optional().default('')
+  })).optional(),
   projectChecks: z.array(z.object({
     quoteLineId: z.string().min(1).max(80),
     result: z.enum(['passed', 'issue', 'not_checked', '']).optional().default(''),

@@ -7,7 +7,8 @@ const vehicleOcr = require('../services/vehicle-ocr.service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
 const quotes = require('../services/quote-service');
-const quoteAi = require('../services/quote-ai-service');
+const quoteDraft = require('../services/quote-draft-service');
+const aiAlerts = require('../services/ai-alert-service');
 const photoCaption = require('../services/photo-caption-service');
 const deliveryReportAi = require('../services/delivery-report-ai-service');
 const appointments = require('../services/appointment-service');
@@ -16,6 +17,8 @@ const prisma = require('../lib/prisma');
 const delivery = require('../services/delivery-service');
 const workEvidence = require('../services/work-service');
 const workAi = require('../services/work-ai-service');
+const workAssist = require('../services/work-assist-service');
+const qualityAssist = require('../services/quality-assist-service');
 const cases = require('../services/case-service');
 const caseReviews = require('../services/case-review-service');
 const caseImages = require('../services/case-image-service');
@@ -23,13 +26,40 @@ const publicCases = require('../services/public-case-service');
 const employees = require('../services/employee-service');
 const stores = require('../services/store-service');
 const storeFeeTerms = require('../services/store-fee-term-service');
+const storeKnowledge = require('../services/store-knowledge-service');
 const wechatAuth = require('../services/wechat-auth-service');
 const certification = require('../services/certification-service');
 const ownerAccess = require('../services/owner-access-service');
 const precheckReports = require('../services/precheck-report-service');
+const aiJudgments = require('../services/ai-judgment-service');
+const precheckPlan = require('../services/precheck-plan-service');
+const teardown = require('../services/teardown-service');
+const ownerQa = require('../services/owner-qa-service');
 const { submitCertificationSchema } = require('../schemas/certification');
+const { aiJudgmentDecisionSchema, aiJudgmentBatchSchema } = require('../schemas/ai-judgment');
+const {
+  precheckPlanGenerateSchema,
+  precheckPlanDecisionSchema,
+  precheckPlanBatchSchema
+} = require('../schemas/precheck-plan');
+const {
+  teardownPlanSchema,
+  teardownPlanDecisionSchema,
+  teardownItemsSchema,
+  teardownAuthorizationSchema,
+  teardownResultsSchema
+} = require('../schemas/teardown');
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
-const { registerStoreSchema, updateStoreSchema, feeTermSchema } = require('../schemas/store');
+const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
+const { alertScanSchema } = require('../schemas/ai-alert');
+const {
+  workAssistScanSchema,
+  workAssistNoteSchema,
+  workAssistAttributeSchema,
+  workAssistDecisionSchema
+} = require('../schemas/work-assist');
+const { qualityAssistDraftSchema, qualityAssistDecisionSchema } = require('../schemas/quality-assist');
+const { registerStoreSchema, updateStoreSchema, feeTermSchema, itemPriceQuerySchema } = require('../schemas/store');
 const { toOrderView } = require('../domain/view');
 const { PERMISSIONS, normalizeRoles } = require('../domain/permissions');
 const { requirePermission } = require('../middleware/require-permission');
@@ -151,6 +181,18 @@ router.post('/fee-terms', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (r
   sendData(res, await storeFeeTerms.rememberTerm(payload, req.auth));
 }));
 
+router.get('/common-parts', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await storeKnowledge.listCommonParts(req.auth.storeId));
+}));
+
+router.get('/knowledge/item-prices', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(itemPriceQuerySchema, req.query);
+  sendData(res, await storeKnowledge.itemPriceStats(req.auth.storeId, {
+    names: payload.names,
+    excludeOrderId: payload.orderId
+  }));
+}));
+
 router.get('/certification', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (req, res) => {
   sendData(res, await certification.getCertification(req.auth));
 }));
@@ -243,9 +285,27 @@ router.patch('/orders/:id/inspection-items/:itemId/owner-advice', permit(PERMISS
   sendData(res, await precheckReports.saveAdvice(req.params.id, req.params.itemId, req.body || {}, req.auth));
 }));
 
-router.post('/orders/:id/quote/suggestions', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
-  const order = await orders.loadOrder(req.params.id, req.auth.storeId);
-  sendData(res, await quoteAi.suggestLines(order));
+router.get('/orders/:id/quote/draft', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await quoteDraft.getDraft(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/quote/draft', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(quoteDraftSchema, req.body);
+  sendData(res, await quoteDraft.draftQuote(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/quote/draft/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(quoteDraftDecisionSchema, req.body);
+  sendData(res, await quoteDraft.decideDraftItem(req.params.id, req.params.judgmentId, payload, req.auth));
+}));
+
+router.get('/orders/:id/alerts', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await aiAlerts.getAlerts(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/alerts/scan', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(alertScanSchema, req.body);
+  sendData(res, await aiAlerts.scanAlerts(req.params.id, payload, req.auth));
 }));
 
 router.post('/orders/:id/photos/caption', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
@@ -259,28 +319,113 @@ router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(a
   sendData(res, await quotes.saveAndIssue(req.params.id, payload, req.auth));
 }));
 
+router.get('/orders/:id/ai-judgments', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await aiJudgments.listJudgments(req.params.id, req.auth, {
+    stage: req.query.stage || '',
+    status: req.query.status || ''
+  }));
+}));
+
+router.post('/orders/:id/ai-judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(aiJudgmentDecisionSchema, req.body);
+  sendData(res, await aiJudgments.decideJudgment(req.params.id, req.params.judgmentId, payload, req.auth));
+}));
+
+router.post('/orders/:id/ai-judgments/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(aiJudgmentBatchSchema, req.body);
+  sendData(res, await aiJudgments.decideJudgments(req.params.id, payload, req.auth));
+}));
+
+router.get('/orders/:id/precheck-plan', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await precheckPlan.getPlan(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/precheck-plan', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(precheckPlanGenerateSchema, req.body);
+  sendData(res, await precheckPlan.generatePlan(req.params.id, req.auth, payload));
+}));
+
+router.post('/orders/:id/precheck-plan/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(precheckPlanDecisionSchema, req.body);
+  sendData(res, await precheckPlan.decidePlanItem(req.params.id, req.params.judgmentId, payload, req.auth));
+}));
+
+router.post('/orders/:id/precheck-plan/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(precheckPlanBatchSchema, req.body);
+  sendData(res, await precheckPlan.decidePlanBatch(req.params.id, payload, req.auth));
+}));
+
+router.get('/orders/:id/teardown', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await teardown.getTeardown(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/teardown/plan', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(teardownPlanSchema, req.body);
+  sendData(res, await teardown.draftPlan(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/teardown/plan/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(teardownPlanDecisionSchema, req.body);
+  sendData(res, await teardown.decidePlanItem(req.params.id, req.params.judgmentId, payload, req.auth));
+}));
+
+router.put('/orders/:id/teardown/items', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(teardownItemsSchema, req.body);
+  sendData(res, await teardown.saveItems(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/teardown/authorizations', permit(PERMISSIONS.DIAGNOSTIC_AUTHORIZE), asyncHandler(async (req, res) => {
+  const payload = parse(teardownAuthorizationSchema, req.body);
+  sendData(res, await teardown.createAuthorization(req.params.id, payload, req.auth));
+}));
+
+router.put('/orders/:id/teardown/results', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(teardownResultsSchema, req.body);
+  sendData(res, await teardown.saveResults(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/teardown/report/publish', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await teardown.publishReport(req.params.id, req.auth));
+}));
+
 router.post('/orders/:id/owner-link', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   const scope = String(req.body && req.body.scope || 'quote');
-  if (!['quote', 'report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis'].includes(scope)) throw badRequest('链接类型不正确');
+  if (!['quote', 'report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis', 'teardown', 'package'].includes(scope)) throw badRequest('链接类型不正确');
   const order = await orders.loadOrder(req.params.id, req.auth.storeId);
   const quoteId = String(req.body && req.body.quoteId || '');
   const authorizationId = String(req.body && (req.body.authorizationId || req.body.diagnosticAuthorizationId) || '');
+  const requestedReportId = String(req.body && req.body.reportId || '');
+  let packageReportId = '';
   if (scope === 'precheck' && !(order.precheckReports || []).length) {
     throw badRequest('请先核对异常项理由并生成检查报告');
+  }
+  if (scope === 'teardown' && !(order.teardownReports || []).length) {
+    throw badRequest('请先发布拆检报告，再发送给车主');
   }
   if (scope === 'diagnosis') {
     const authorization = (order.diagnosticAuthorizations || []).find((item) => item.id === authorizationId);
     if (!authorization) throw badRequest('请选择本单的诊断/拆检事前告知');
     if (authorization.status !== 'pending') throw badRequest('该告知已确认或已失效，无需重复发送确认链接');
   }
+  if (scope === 'package') {
+    // 合并包必须同时带上已发布的预检报告和一笔待车主确认的拆检授权：报告、方案、报价一次发完。
+    const reports = order.precheckReports || [];
+    if (!reports.length) throw badRequest('请先发布预检报告，再把报告与拆检方案一起发给车主', 'PACKAGE_REPORT_REQUIRED');
+    const report = requestedReportId ? reports.find((item) => item.id === requestedReportId) : reports[0];
+    if (!report) throw badRequest('请选择本单已发布的检查报告');
+    const authorization = (order.diagnosticAuthorizations || [])
+      .find((item) => item.id === authorizationId && item.kind === 'disassembly');
+    if (!authorization) throw badRequest('请选择本单的拆检授权');
+    if (authorization.status !== 'pending') throw badRequest('该拆检授权已确认或已失效，无需重复发送确认链接');
+    packageReportId = report.id;
+  }
   if (scope === 'quote') {
-    const requestedReportId = String(req.body && req.body.reportId || '');
     const { quote, reportId: targetReportId } = quotes.resolveQuoteReportPairing(order, { quoteId, reportId: requestedReportId });
     if (targetReportId && targetReportId !== quote.precheckReportId) {
       await quotes.pinReportToQuote(order.id, quote.id, targetReportId);
     }
   }
-  sendData(res, ownerAccess.createOwnerToken(order, scope, quoteId, authorizationId));
+  sendData(res, ownerAccess.createOwnerToken(order, scope, quoteId, authorizationId, packageReportId));
 }));
 
 router.post('/orders/:id/confirm', permit(PERMISSIONS.QUOTE_CONFIRM), asyncHandler(async (req, res) => {
@@ -321,8 +466,46 @@ router.post('/orders/:id/work-evidence/ai', permit(PERMISSIONS.REPAIR_WRITE), as
   sendData(res, await workAi.handleWorkAi(req.params.id, payload, req.auth, { order }));
 }));
 
+router.get('/orders/:id/work-assist', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await workAssist.getAssist(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/work-assist/scan', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(workAssistScanSchema, req.body);
+  sendData(res, await workAssist.scanAssist(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/work-assist/notes', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(workAssistNoteSchema, req.body);
+  sendData(res, await workAssist.draftNotes(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/work-assist/photos', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(workAssistAttributeSchema, req.body);
+  sendData(res, await workAssist.attributePhotos(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/work-assist/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(workAssistDecisionSchema, req.body);
+  sendData(res, await workAssist.decideAssist(req.params.id, req.params.judgmentId, payload, req.auth));
+}));
+
 router.post('/orders/:id/complete-repair', permit(PERMISSIONS.REPAIR_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await workflow.completeRepair(req.params.id, req.auth));
+}));
+
+router.get('/orders/:id/quality-assist', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await qualityAssist.getAssist(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/quality-assist', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(qualityAssistDraftSchema, req.body);
+  sendData(res, await qualityAssist.draftAssist(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/quality-assist/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(qualityAssistDecisionSchema, req.body);
+  sendData(res, await qualityAssist.decideAssist(req.params.id, req.params.judgmentId, payload, req.auth));
 }));
 
 router.post('/orders/:id/quality-check', permit(PERMISSIONS.QUALITY_WRITE), asyncHandler(async (req, res) => {
@@ -341,6 +524,11 @@ router.post('/orders/:id/end', permit(PERMISSIONS.SETTLEMENT_WRITE), asyncHandle
   sendData(res, await workflow.endWithoutRepair(req.params.id, parse(endOrderSchema, req.body), req.auth));
 }));
 
+router.post('/orders/:id/delivery-report/draft', permit(PERMISSIONS.HANDOVER_WRITE), asyncHandler(async (req, res) => {
+  const order = await orders.loadOrder(req.params.id, req.auth.storeId);
+  sendData(res, await deliveryReportAi.draftReport(req.params.id, req.auth, { order }));
+}));
+
 router.post('/orders/:id/delivery-report/ai', permit(PERMISSIONS.HANDOVER_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(reportAiSchema, req.body);
   const order = await orders.loadOrder(req.params.id, req.auth.storeId);
@@ -350,6 +538,15 @@ router.post('/orders/:id/delivery-report/ai', permit(PERMISSIONS.HANDOVER_WRITE)
 router.post('/orders/:id/handover', permit(PERMISSIONS.HANDOVER_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(handoverSchema, req.body);
   sendData(res, await delivery.handover(req.params.id, payload, req.auth));
+}));
+
+// 车主问答留痕：店员查看车主问题、答复转交的问题。
+router.get('/orders/:id/owner-questions', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await ownerQa.listForOrder(req.params.id, req.auth.storeId));
+}));
+
+router.post('/orders/:id/owner-questions/:questionId/answer', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req, res) => {
+  sendData(res, await ownerQa.answerByStaff(req.params.id, req.params.questionId, req.auth, req.body || {}));
 }));
 
 router.get('/cases', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {
@@ -362,6 +559,15 @@ router.get('/cases/:id', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req,
 
 router.get('/cases/:id/images/candidates', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {
   sendData(res, await caseImages.listCandidates(req.params.id, req.auth));
+}));
+
+router.post('/cases/:id/images/:imageId/auto-mask', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  const payload = { ...(req.body || {}), imageId: req.params.imageId };
+  sendData(res, await caseImages.detectPlates(req.params.id, req.auth, payload));
+}));
+
+router.post('/cases/:id/sections/:sectionKey/reviewed', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.markSectionReviewed(req.params.id, req.params.sectionKey, req.auth));
 }));
 
 router.post('/cases/:id/images/:imageId/mask', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {

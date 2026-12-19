@@ -17,6 +17,7 @@ const {
   legacyToResultHandling
 } = require('../domain/precheck');
 const { recordAudit } = require('./audit-service');
+const precheckPlan = require('./precheck-plan-service');
 const { adviceHashOf, isItemLockedByQuoteReport } = require('../domain/precheck-advice');
 
 const orderInclude = {
@@ -34,6 +35,8 @@ const orderInclude = {
   assignedTo: { select: { id: true, name: true } },
   diagnosticAuthorizations: { orderBy: { createdAt: 'desc' } },
   precheckReports: { orderBy: { version: 'desc' } },
+  teardownItems: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
+  teardownReports: { orderBy: { version: 'desc' } },
   settlement: true,
   cases: { orderBy: { createdAt: 'desc' } },
   audits: { orderBy: { createdAt: 'asc' } }
@@ -164,7 +167,7 @@ async function updateIntake(orderId, payload, auth) {
           inspectionItemId: photo.inspectionItemId || '',
           bodyPart: photo.bodyPart || ''
         }))
-      });
+      }, { planRows: await precheckPlan.planRowsForValidation(tx, orderId) });
     }
 
     const isDraft = payload.draft === true;
@@ -584,7 +587,7 @@ async function updateInspection(orderId, payload, auth) {
         ...payload,
         items: payload.items || existingItems,
         photos: photosForItems
-      });
+      }, { planRows: await precheckPlan.planRowsForValidation(tx, orderId) });
     }
 
     const items = (await saveItems(tx, order, payload, photosForItems, quoteIssued)) || [];
@@ -594,8 +597,9 @@ async function updateInspection(orderId, payload, auth) {
       if (item.key) itemKeyToId.set(item.key, item.id);
     }
     const manageIntakePhotos = payload.manageIntakePhotos === true && !quoteIssued;
+    // 预检保存只管预检（及显式接管的接车）照片：拆检、施工、质检、交车照片不属于本次提交，不能被清掉。
     const photoIdRemap = (await savePhotos(tx, order, payload.photos, quoteIssued, {
-      ...(manageIntakePhotos ? { stages: ['intake', 'inspect'] } : { exceptStage: 'intake' }),
+      stages: manageIntakePhotos ? ['intake', 'inspect'] : ['inspect'],
       itemKeyToId
     })) || new Map();
 

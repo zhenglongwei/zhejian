@@ -5,6 +5,7 @@ const {
   confirmedRepairLines,
   linePartInfo,
   workMissingEvidence,
+  storedSharedFinishPhoto,
   WORK_PHOTO_KINDS
 } = require('../domain/evidence');
 const storage = require('./storage-service');
@@ -150,7 +151,7 @@ function parseNote(content) {
   return { note };
 }
 
-function localEvidenceAudit(line, work, payload, photos) {
+function localEvidenceAudit(line, work, payload, photos, order) {
   const candidate = {
     ...(work || {}),
     note: payload.note !== undefined ? payload.note : work?.note,
@@ -164,7 +165,10 @@ function localEvidenceAudit(line, work, payload, photos) {
     stage: photo.stage || 'repair',
     evidenceKind: photo.kind,
     captionStatus: 'confirmed'
-  })), { allowGeneratedNote: true }).filter((entry) => entry !== '逐项完工确认');
+  })), {
+    allowGeneratedNote: true,
+    sharedFinishPhoto: order ? storedSharedFinishPhoto(order, work) : null
+  }).filter((entry) => entry !== '逐项完工确认');
   return {
     missing,
     completionPending: !work || !work.completedAt,
@@ -296,7 +300,7 @@ async function handleWorkAi(orderId, payload, auth, options = {}) {
 
   const photos = normalizeRequestedPhotos(order, payload, target);
   await assertUnknownUrlsAvailable(photos, order, { ...options, expectedWorkId: target.work && target.work.id });
-  const local = localEvidenceAudit(target.line, target.work, payload, photos);
+  const local = localEvidenceAudit(target.line, target.work, payload, photos, order);
   const vision = options.visionConfig || config.workVision;
   if (!vision.enabled || !vision.baseUrl || !photos.length) {
     return {
@@ -335,6 +339,9 @@ async function handleWorkAi(orderId, payload, auth, options = {}) {
 
 module.exports = {
   handleWorkAi,
+  analyzeNote,
+  requestJson,
+  parseJson,
   assertMutableTarget,
   normalizeRequestedPhotos,
   localEvidenceAudit,

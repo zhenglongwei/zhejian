@@ -16,6 +16,7 @@ const PERMISSIONS = Object.freeze({
   HANDOVER_WRITE: 'handover:write',
   CASE_READ: 'case:read',
   CASE_PUBLISH: 'case:publish',
+  AI_JUDGMENT_WRITE: 'ai-judgment:write',
   EMPLOYEE_READ: 'employee:read',
   EMPLOYEE_MANAGE: 'employee:manage'
 });

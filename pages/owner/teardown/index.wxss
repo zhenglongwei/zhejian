@@ -1,0 +1,27 @@
+page { background: #F6F4EE; }
+.owner-teardown { padding: 20rpx 28rpx 80rpx; }
+.teardown-state { margin-top: 100rpx; padding: 40rpx; text-align: center; color: #687069; }
+.teardown-state__title { margin-bottom: 16rpx; color: #1F4E3D; font-size: 36rpx; font-weight: 600; }
+.teardown-state__text { margin-bottom: 28rpx; line-height: 1.7; }
+.teardown-state__tip { margin-top: 20rpx; font-size: 24rpx; line-height: 1.6; }
+.teardown-hero { padding: 36rpx 32rpx; border-radius: 18rpx; background: #1F4E3D; color: #F8F5EB; }
+.teardown-hero__store, .teardown-hero__vehicle, .teardown-hero__meta { display: block; font-size: 25rpx; line-height: 1.7; opacity: .82; }
+.teardown-hero__title { display: block; margin-top: 22rpx; font-family: var(--font-serif); font-size: 40rpx; font-weight: 600; }
+.teardown-card { margin-top: 24rpx; padding: 28rpx; border: 1rpx solid #E6E1D6; border-radius: 16rpx; background: #FFFCF6; }
+.teardown-card__title { margin-bottom: 14rpx; color: #26372F; font-size: 29rpx; font-weight: 600; }
+.teardown-card__text { color: #525B54; font-size: 28rpx; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.teardown-summary { display: flex; flex-wrap: wrap; gap: 12rpx 20rpx; margin-bottom: 12rpx; color: #525B54; font-size: 26rpx; }
+.teardown-summary__item.is-abnormal { color: #8E3520; font-weight: 600; }
+.teardown-empty { padding: 20rpx 0; color: #858A82; font-size: 26rpx; }
+.teardown-finding { padding: 22rpx 0; border-top: 1rpx solid #EFEBE2; }
+.teardown-finding__part { color: #1A1D1A; font-size: 30rpx; font-weight: 600; }
+.teardown-finding__line { margin-top: 8rpx; color: #525B54; font-size: 26rpx; line-height: 1.7; }
+.teardown-finding__line .label { margin-right: 12rpx; }
+.teardown-finding__text { margin-top: 10rpx; color: #1A1D1A; font-size: 28rpx; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
+.teardown-unchecked { padding: 18rpx 0; border-top: 1rpx solid #EFEBE2; }
+.teardown-unchecked__part { display: block; color: #1A1D1A; font-size: 28rpx; font-weight: 600; }
+.teardown-authorization { padding: 22rpx 0; border-top: 1rpx solid #EFEBE2; }
+.teardown-authorization__amount { color: #8A4B22; font-size: 34rpx; font-weight: 600; }
+.teardown-notice { background: #F7F4EC; }
+.teardown-call { margin-top: 18rpx; color: #1F4E3D; font-size: 27rpx; font-weight: 600; }
+.teardown-footer { margin-top: 32rpx; color: #A0A49C; font-size: 23rpx; text-align: center; }

@@ -158,6 +158,9 @@ async function updateStore(payload, auth) {
     }
   }
   if (payload.publicProfile !== undefined) data.publicProfile = payload.publicProfile === true;
+  if (payload.certificateNoteDefault !== undefined) {
+    data.certificateNoteDefault = String(payload.certificateNoteDefault).trim();
+  }
   const store = await prisma.$transaction(async (tx) => {
     const result = await tx.store.updateMany({ where: { id: auth.storeId, status: 'active' }, data });
     if (result.count !== 1) throw notFound('门店不存在或已停用');

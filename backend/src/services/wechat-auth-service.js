@@ -106,6 +106,7 @@ function storeView(employee) {
     capabilities: Array.isArray(employee.store.capabilities) ? employee.store.capabilities : [],
     certificates: Array.isArray(employee.store.certificates) ? employee.store.certificates : [],
     publicProfile: employee.store.publicProfile !== false,
+    certificateNoteDefault: employee.store.certificateNoteDefault || '',
     certificationStatus: certification ? certification.status : 'none',
     // 认证通过后才有 creditCode（未通过时后端置空），老板可在门店资料查看自己的营业执照号。
     creditCode: certification && certification.creditCode ? certification.creditCode : '',

@@ -3,6 +3,7 @@
 const { PRECHECK_CHECKLIST } = require('../../../constants/precheck-checklist');
 const { badRequest } = require('../lib/http-error');
 const { handlingLabel } = require('../../../constants/precheck-report');
+const { planEffects, itemRequirement } = require('./precheck-plan');
 
 const RESULT_NORMAL = 'normal';
 const RESULT_ABNORMAL = 'abnormal';
@@ -64,23 +65,27 @@ function isBoundPhoto(photo, item) {
 
 // 完成上检兜底校验：必检项、举升限制、异常证据、不适用原因。
 // payload 为客户端提交的 inspection 载荷（含 items/photos/precheckMode/liftDone）。
-function assertPrecheckComplete(order, payload) {
+// options.planRows 为已拍板的清单编排判断：升级为必检的项必须确认，隐藏的项不再要求。
+function assertPrecheckComplete(order, payload, options = {}) {
   const items = payload.items || [];
   const photos = payload.photos || [];
   const mode = payload.precheckMode || order.precheckMode || 'quick';
   const liftDone = payload.liftDone !== undefined ? payload.liftDone : !!order.liftDone;
+  const effects = planEffects(options.planRows || []);
 
   const itemByName = new Map(items.map((item) => [String(item.name || '').trim(), item]));
 
   for (const group of PRECHECK_CHECKLIST) {
     for (const entry of group.items) {
       const level = mode === 'full' ? entry.full : entry.quick;
-      if (level !== 'required') continue;
+      if (!itemRequirement(entry, mode, effects).required) continue;
 
       const saved = itemByName.get(entry.name);
       // 「未检」（unchecked）是已确认结果；只有未选（空值）才算未确认。
       if (!saved || !saved.result) {
-        throw badRequest(`必检项「${entry.name}」尚未确认，请选择检查结果`);
+        throw badRequest(level === 'required'
+          ? `必检项「${entry.name}」尚未确认，请选择检查结果`
+          : `「${entry.name}」已升级为必检，尚未确认，请选择检查结果`);
       }
     }
   }

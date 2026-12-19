@@ -1,0 +1,8 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "检查报告与拆检方案",
+  "usingComponents": {
+    "nav-bar": "/components/nav-bar/index",
+    "precheck-report": "/components/precheck-report/index"
+  }
+}

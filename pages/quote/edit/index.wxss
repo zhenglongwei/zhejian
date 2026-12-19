@@ -299,15 +299,7 @@
   white-space: nowrap;
 }
 
-.quote-tool--ai {
-  margin-left: 8rpx;
-  padding: 8rpx 16rpx;
-  border: 1rpx solid var(--color-primary-border);
-  border-radius: 8rpx;
-  background: var(--color-primary-soft);
-}
-
-.ai-suggestions {
+.quote-draft {
   margin-top: 18rpx;
   padding: 18rpx;
   border-left: 6rpx solid #7D9A88;
@@ -315,47 +307,144 @@
   background: #F0F5F0;
 }
 
-.ai-suggestions__title {
-  margin-bottom: 10rpx;
-  color: var(--color-text-secondary);
-  font-size: 22rpx;
-}
-
-.ai-suggestion {
+.quote-draft__head {
   display: flex;
-  align-items: center;
-  padding: 14rpx 0;
-  border-top: 1rpx solid #DFE8DF;
-}
-
-.ai-suggestion__body {
-  display: flex;
-  flex: 1;
   flex-direction: column;
-  min-width: 0;
-  padding-right: 16rpx;
+  margin-bottom: 10rpx;
 }
 
-.ai-suggestion__name {
+.quote-draft__title {
   color: var(--color-text-primary);
   font-size: 26rpx;
   font-weight: var(--weight-medium);
 }
 
-.ai-suggestion__body .tiny {
+.quote-draft__note {
   margin-top: 4rpx;
-  line-height: 1.45;
+  color: var(--color-text-secondary);
+  font-size: 22rpx;
 }
 
-.ai-suggestion__add {
-  flex: 0 0 auto;
-  padding: 8rpx 20rpx;
+.quote-draft__message {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+}
+
+.quote-draft__item {
+  padding: 14rpx 0;
+  border-top: 1rpx solid #DFE8DF;
+}
+
+.quote-draft__name {
+  color: var(--color-text-primary);
+  font-size: 26rpx;
+  font-weight: var(--weight-medium);
+}
+
+.quote-draft__tags {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 8rpx 0;
+}
+
+.quote-draft__tag {
+  margin-right: 10rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 6rpx;
+  background: #E4EDE4;
+  color: var(--color-text-secondary);
+  font-size: 20rpx;
+}
+
+.quote-draft__tag--risk {
+  background: #F5E9DC;
+  color: #8A5A2B;
+}
+
+.quote-draft__price {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+}
+
+.quote-draft__photo {
+  width: 120rpx;
+  height: 120rpx;
+  margin-top: 10rpx;
+  border-radius: 8rpx;
+}
+
+.quote-draft__actions {
+  display: flex;
+  margin-top: 12rpx;
+}
+
+.quote-draft__btn {
+  margin-right: 14rpx;
+  padding: 8rpx 22rpx;
   border: 1rpx solid var(--color-primary);
   border-radius: 8rpx;
   color: var(--color-primary);
   font-size: 24rpx;
 }
 
+.quote-draft__btn--ghost {
+  border-color: var(--color-primary-border);
+  color: var(--color-text-secondary);
+}
+
+.quote-draft__decided {
+  margin-top: 8rpx;
+  color: var(--color-text-secondary);
+}
+
+.quote-draft__override {
+  margin-top: 12rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid #DFE8DF;
+}
+
+.quote-draft__override .input {
+  margin-top: 10rpx;
+}
+
+.quote-draft__redo {
+  margin-top: 12rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+}
+
+.quote-missing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18rpx;
+  padding: 14rpx 18rpx;
+  border: 1rpx solid #E9E3D8;
+  border-radius: 8rpx;
+  background: #FCFBF7;
+}
+
+.quote-missing__text {
+  color: var(--color-text-primary);
+  font-size: 24rpx;
+}
+
+.quote-missing__btn {
+  padding: 6rpx 20rpx;
+  border: 1rpx solid var(--color-primary);
+  border-radius: 8rpx;
+  color: var(--color-primary);
+  font-size: 24rpx;
+}
+
+.line__draft-hint {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10rpx;
+  padding: 12rpx;
+  border-radius: 8rpx;
+  background: #F0F5F0;
+}
 .line {
   margin-top: 20rpx;
   padding: 22rpx;

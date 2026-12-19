@@ -47,6 +47,7 @@ Page({
     diagnosisOnly: false,
     oldParts: 'take',
     cleaned: false,
+    cleaningFromCompletion: false,
     settled: false,
     pendingConfirmed: false,
     warrantyConfirmed: false,
@@ -61,6 +62,8 @@ Page({
     reportSections: [],
     reportConfirmedCount: 0,
     reportRequiredCount: 4,
+    reportDrafting: false,
+    reportDraftNotice: '',
     aiUsedSections: [],
     photos: [],
     pendingItems: [],
@@ -105,6 +108,10 @@ Page({
       api.getOrder(this.data.orderId).then((latest) => {
         const patch = { order: latest };
         if (!this.data.settled && latest.settlement && latest.settlement.status === 'settled') patch.settled = true;
+        // 竣工补录后返回：车容、工具与随车物品已确认就直接引用，不再重复勾选。
+        const latestCleaning = this.cleaningFromCompletion(latest);
+        patch.cleaningFromCompletion = latestCleaning;
+        if (latestCleaning && !this.data.delivered) patch.cleaned = true;
         this.setData(patch, () => {
           this.refreshReadiness(latest);
           this.refreshSubmitState();
@@ -162,6 +169,14 @@ Page({
     wx.navigateBack();
   },
 
+  // 竣工核验已确认车容、工具与随车物品时，交车页直接引用竣工结论，不再重复勾选。
+  cleaningFromCompletion(order) {
+    const current = order || this.data.order;
+    if (!current) return false;
+    if (current.settlement && current.settlement.kind === 'diagnosis_only') return false;
+    return !!(current.finalInspection && current.finalInspection.cleaningConfirmed);
+  },
+
   onLoad(options) {
     this._photoQueue = createPhotoUploadQueue((job) => this.runUpload(job), 3);
     let navOffset = 68;
@@ -192,17 +207,19 @@ Page({
         }));
       const pendingItems = this.buildPendingItems(order);
       const oldPartsState = this.deriveOldParts(order);
+      const cleaningFromCompletion = this.cleaningFromCompletion(order);
       this.setData({
         order,
         report,
         diagnosisOnly,
+        cleaningFromCompletion,
         readiness: handoverReadiness(order),
         formUnlocked: !!order.deliveredAt || handoverReadiness(order).ready,
         activeGroup: diagnosisOnly ? 'fees' : 'vehicle',
         oldParts: report ? report.oldParts : (diagnosisOnly ? 'none' : oldPartsState.value),
         oldPartsSummary: OLD_PART_LABELS[oldPartsState.value] || '请在施工留证中登记',
         oldPartsFixed: report ? report.oldParts === 'not_applicable' : oldPartsState.fixed,
-        cleaned: report ? !!report.cleaned : false,
+        cleaned: report ? !!report.cleaned : cleaningFromCompletion,
         settled: report ? !!report.settled : !!(order.settlement && order.settlement.status === 'settled'),
         pendingConfirmed: report ? !!report.pendingConfirmed : false,
         warrantyConfirmed: report ? !!report.warrantyConfirmed : false,
@@ -228,9 +245,61 @@ Page({
           wx.showToast({ title: '已恢复上次未提交的交车信息', icon: 'none', duration: 2000 });
         }
         this.refreshMileageHint();
+        this.scanAlerts();
         this.refreshSubmitState();
+        this.autoDraftReport();
       });
     }).catch((error) => wx.showToast({ title: error.message || '交车信息加载失败', icon: 'none' }));
+  },
+
+  // 报告全文默认起草：打开交车页就把还没填的段落起草好，店员只做核对。
+  // 起草只是草稿：未确认的段落不会写入交车记录；已有内容（服务端、本地草稿、手工填写）不覆盖。
+  autoDraftReport() {
+    if (this._reportAutoDrafted || this._unloaded) return;
+    if (this.data.delivered || this.data.submitting || !this.data.formUnlocked) return;
+    const settlement = this.data.order && this.data.order.settlement;
+    if (!settlement || settlement.status !== 'settled') return;
+    const targets = this.data.reportSections.filter((section) => (
+      !String(section.value || '').trim() && !section.aiLoading
+    ));
+    if (!targets.length) return;
+    this._reportAutoDrafted = true;
+    this.setData({ reportDrafting: true });
+    api.draftDeliveryReport(this.data.orderId, {}).then((result) => {
+      if (this._unloaded) return;
+      const drafts = new Map(((result && result.sections) || []).map((item) => [item.section, item]));
+      let warrantyText = '';
+      const sections = this.data.reportSections.map((section) => {
+        if (String(section.value || '').trim()) return section;
+        const draft = drafts.get(section.key);
+        const text = draft && String(draft.text || '').trim();
+        if (!text) return section;
+        if (section.key === 'warranty') warrantyText = text;
+        return Object.assign({}, section, {
+          value: text,
+          autoDrafted: true,
+          autoReason: draft.reason || '',
+          draftIsLocal: !!draft.local,
+          usedAi: !draft.local,
+          confirmed: false,
+          aiLoading: false,
+          message: draft.local ? '已按本单事实起草初稿，请核对后确认本段' : 'AI 已起草，请核对后确认本段',
+          error: false
+        });
+      });
+      const patch = this.syncReportSummary(sections);
+      patch.reportDrafting = false;
+      patch.reportDraftNotice = (result && (result.fallbackReason || result.notice)) || '';
+      if (warrantyText) patch.warrantyNote = warrantyText;
+      this.setData(patch, () => {
+        if (this.draft) this.draft.schedule();
+        this.refreshSubmitState();
+      });
+    }).catch(() => {
+      if (this._unloaded) return;
+      // 起草失败不阻塞交车：段落保持原样，店员可手工填写或逐段起草。
+      this.setData({ reportDrafting: false });
+    });
   },
 
   // 交车里程与进店里程的对照提示：预填值是进店里程，需店员按实际确认
@@ -421,6 +490,8 @@ Page({
       value: section.value,
       confirmed: section.confirmed,
       usedAi: section.usedAi,
+      autoDrafted: section.autoDrafted,
+      autoReason: section.autoReason,
       draft: section.draft,
       draftReason: section.draftReason,
       draftIsLocal: section.draftIsLocal
@@ -449,6 +520,11 @@ Page({
     ['oldParts', 'cleaned', 'settled', 'pendingConfirmed', 'warrantyConfirmed', 'ownerConfirmed', 'warrantyNote', 'finalMileage', 'fuelLevel', 'note'].forEach((key) => {
       if (payload[key] !== undefined && payload[key] !== this.data[key]) patch[key] = payload[key];
     });
+    // 本地草稿不能把已引用的竣工结论改回未确认。
+    if (this.data.cleaningFromCompletion && patch.cleaned !== undefined && patch.cleaned !== true) {
+      if (this.data.cleaned === true) delete patch.cleaned;
+      else patch.cleaned = true;
+    }
     const draftSections = payload.sections || [];
     if (draftSections.length) {
       const byKey = new Map(draftSections.map((section) => [section.key, section]));
@@ -459,6 +535,8 @@ Page({
         if (saved.value !== undefined) next.value = saved.value;
         if (saved.confirmed !== undefined) next.confirmed = saved.confirmed;
         if (saved.usedAi !== undefined) next.usedAi = saved.usedAi;
+        if (saved.autoDrafted !== undefined) next.autoDrafted = saved.autoDrafted;
+        if (saved.autoReason !== undefined) next.autoReason = saved.autoReason;
         if (saved.draft !== undefined) next.draft = saved.draft;
         if (saved.draftReason !== undefined) next.draftReason = saved.draftReason;
         if (saved.draftIsLocal !== undefined) next.draftIsLocal = saved.draftIsLocal;
@@ -521,6 +599,8 @@ Page({
         value,
         confirmed: !!report,
         historicalMissing,
+        autoDrafted: false,
+        autoReason: '',
         aiLoading: false,
         draft: '',
         draftReason: '',
@@ -560,7 +640,9 @@ Page({
     const patch = {
       value: event.detail.value,
       confirmed: false,
-      message: event.detail.value ? '内容已修改，请重新采用本段' : '',
+      message: event.detail.value
+        ? (section.autoDrafted ? '内容已修改，请重新核对后确认本段' : '内容已修改，请重新采用本段')
+        : '',
       error: false
     };
     if (section.key === 'warranty') {
@@ -709,6 +791,8 @@ Page({
 
   toggleCleaned() {
     if (this.data.delivered || this.data.submitting) return;
+    // 已引用竣工核验结论时不再重复勾选。
+    if (this.data.cleaningFromCompletion) return;
     this.setData({ cleaned: !this.data.cleaned }, () => this.refreshSubmitState());
     if (this.data.cleaned) validation.clearFieldError(this, 'cleaned');
     if (this.draft) this.draft.schedule();
@@ -757,6 +841,29 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
+  // 预警按当前填写的交车里程判断：里程还填着进店里程时主动提醒。
+  scanAlerts() {
+    if (!this.selectComponent) return;
+    const panel = this.selectComponent('#ai-alerts');
+    if (!panel) {
+      // 预警面板随页面渲染创建，首次数据回调时可能还没挂载；稍后重试一次。
+      if (this.alertScanRetried) return;
+      this.alertScanRetried = true;
+      setTimeout(() => this.scanAlerts(), 200);
+      return;
+    }
+    panel.scan({ finalMileage: this.data.finalMileage });
+  },
+
+  scheduleAlertScan() {
+    if (this.alertScanTimer) clearTimeout(this.alertScanTimer);
+    this.alertScanTimer = setTimeout(() => this.scanAlerts(), 400);
+  },
+
+  onAlertsRescan() {
+    this.scanAlerts();
+  },
+
   onFieldInput(event) {
     if (this.data.delivered || this.data.submitting) return;
     const field = event.currentTarget.dataset.field;
@@ -764,7 +871,10 @@ Page({
     if (field === 'finalMileage') value = mileageDigits(value);
     const patch = { [field]: value };
     this.setData(patch);
-    if (field === 'finalMileage') this.refreshMileageHint();
+    if (field === 'finalMileage') {
+      this.refreshMileageHint();
+      this.scheduleAlertScan();
+    }
     validation.clearOnInput(this, event);
     this.refreshSubmitState();
     if (this.draft) this.draft.schedule();
@@ -875,11 +985,12 @@ Page({
       add('pendingConfirmed', '未施工项目核对', '请核对并确认未施工 / 暂缓项目', 'handover-pending-confirm');
     }
     this.data.reportSections.forEach((section) => {
-      if (!section.required) return;
+      // 自动起草的段落必须经店员核对确认才能写入交车记录；必填段落沿用原有门槛。
+      if (!section.required && !section.autoDrafted) return;
       if (!String(section.value || '').trim()) {
         add(`section_${section.key}`, section.title, '请填写本段内容', `handover-section-${section.key}`);
       } else if (!section.confirmed) {
-        add(`section_${section.key}`, section.title, '内容已填写，请点击“确认本段”', `handover-section-${section.key}`);
+        add(`section_${section.key}`, section.title, '内容已起草，请核对后点击“确认本段”', `handover-section-${section.key}`);
       }
     });
     if (!this.data.diagnosisOnly && !this.data.warrantyConfirmed) {
@@ -899,7 +1010,7 @@ Page({
     } else if (this.data.intakeMileage && Number(this.data.finalMileage) < Number(this.data.intakeMileage)) {
       add('finalMileage', '交车里程', `交车里程不能小于进店里程 ${this.data.intakeMileage} km`, 'handover-mileage');
     }
-    if (!this.data.cleaned) {
+    if (!this.data.cleaned && !this.data.cleaningFromCompletion) {
       add('cleaned', '车况与物品确认', this.data.diagnosisOnly ? '请确认车辆复原和物品交接' : '请确认车辆清洁、随车物品已核对', 'handover-cleaned');
     }
     if (!this.data.settled) {

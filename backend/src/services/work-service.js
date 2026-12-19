@@ -6,12 +6,15 @@ const {
   confirmedRepairLines,
   linePartInfo,
   normalizeOldPartPhotoIds,
+  normalizeSharedFinishPhotoId,
+  storedSharedFinishPhoto,
   suggestWorkActionBasis,
   workNeedsActionBasis,
   workMissingEvidence,
   assertAllWorkEvidence
 } = require('../domain/evidence');
-const { generatedWorkNote } = require('../../../constants/completion-checks');
+const { generatedWorkNote, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
+const { cleanStation } = require('../../../constants/work-evidence');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const { appendNodePhotos } = require('./evidence-service');
@@ -34,6 +37,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
     if (work && work.completedAt && !reworkAllowed) {
       throw conflict('该项目已完工；质检打回返工前不能覆盖原完工记录');
     }
+    const station = payload.station !== undefined ? cleanStation(payload.station) : ((work && work.station) || '');
     if (!work) {
       work = await tx.repairWork.create({
         data: {
@@ -42,6 +46,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
           quoteLineId: target.line.id,
           name: target.line.name,
           qty: target.line.qty,
+          station,
           partInfo: linePartInfo(target.line)
         }
       });
@@ -79,6 +84,20 @@ async function saveWorkEvidence(orderId, payload, auth) {
     }
     // 无旧件原因统一由施工说明承载；oldPartsNote 仅保留历史数据兼容，不再单独拦截保存。
 
+    // 同工位共用完工照：只引用本单其他施工项的完工照，不复制照片；省略字段表示保留历史引用。
+    let sharedFinishPhotoId = work.sharedFinishPhotoId || '';
+    if (payload.sharedFinishPhotoId !== undefined) {
+      sharedFinishPhotoId = payload.sharedFinishPhotoId
+        ? normalizeSharedFinishPhotoId(payload.sharedFinishPhotoId, order, work, station)
+        : '';
+    }
+    if (sharedFinishPhotoId) {
+      const ownFinish = order.photos.some((photo) => {
+        return photo.workId === work.id && photo.evidenceKind === 'finish' && photo.url;
+      });
+      if (ownFinish) sharedFinishPhotoId = '';
+    }
+
     let completedAt = reworkAllowed ? null : work.completedAt;
     let completedById = reworkAllowed ? null : work.completedById;
     if (payload.complete) {
@@ -90,13 +109,16 @@ async function saveWorkEvidence(orderId, payload, auth) {
         oldPartsStatus,
         oldPartsNote,
         oldPartPhotoIds,
+        station,
+        sharedFinishPhotoId,
         completedAt: new Date(),
         completedById: auth.employeeId
       };
       const photos = order.photos.filter((photo) => photo.workId === work.id || oldPartPhotoIds.includes(photo.id));
       const missing = workMissingEvidence(target.line, candidate, photos, {
         requireActionBasis: true,
-        allowGeneratedNote: true
+        allowGeneratedNote: true,
+        sharedFinishPhoto: storedSharedFinishPhoto(order, candidate)
       });
       if (missing.length) throw conflict(`还缺${missing.join('、')}，请补齐后再确认本项完工`);
       completedAt = new Date();
@@ -112,6 +134,8 @@ async function saveWorkEvidence(orderId, payload, auth) {
         oldPartsStatus,
         oldPartsNote,
         oldPartPhotoIds,
+        station,
+        sharedFinishPhotoId,
         completedAt,
         completedById
       }
@@ -119,13 +143,24 @@ async function saveWorkEvidence(orderId, payload, auth) {
     const index = order.repairWorks.findIndex((item) => item.id === work.id);
     if (index >= 0) order.repairWorks[index] = work;
 
+    const sharedSource = sharedFinishPhotoId
+      ? (order.repairWorks || []).find((item) => {
+        const shared = order.photos.find((photo) => photo.id === sharedFinishPhotoId);
+        return shared && item.id === shared.workId;
+      })
+      : null;
+    const finishTrace = sharedFinishPhotoId
+      ? `；共用同工位「${sharedSource ? sharedSource.name : '上一项'}」的完工照`
+      : (payload.complete && !workRequiresFinishPhoto(target.line)
+        && !order.photos.some((photo) => photo.workId === work.id && photo.evidenceKind === 'finish')
+        ? '；纯工时项目本次未拍完工照' : '');
     await recordAudit(tx, {
       auth,
       orderId,
       action: payload.complete ? 'work.completed' : 'work.evidence_saved',
       text: payload.complete
-        ? `「${target.line.name}」已完成并保存施工证据`
-        : `保存「${target.line.name}」施工记录与照片`
+        ? `「${target.line.name}」已完成并保存施工证据${finishTrace}`
+        : `保存「${target.line.name}」施工记录与照片${finishTrace}`
     });
   });
 

@@ -3,6 +3,7 @@ const multer = require('multer');
 const { asyncHandler, sendData } = require('../lib/response');
 const { badRequest, HttpError } = require('../lib/http-error');
 const ownerService = require('../services/owner-service');
+const ownerQa = require('../services/owner-qa-service');
 
 const router = express.Router();
 const signatureUpload = multer({
@@ -33,12 +34,25 @@ router.get('/precheck', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getPrecheckReport(tokenOf(req)));
 }));
 
+router.get('/teardown', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getTeardownReport(tokenOf(req)));
+}));
+
 router.get('/diagnosis', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getDiagnosis(tokenOf(req)));
 }));
 
 router.post('/diagnosis/confirm', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.confirmDiagnosis(tokenOf(req), req.body || {}));
+}));
+
+// 合并包：预检报告、拆检方案、拆检报价一次发送、一次确认。
+router.get('/package', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.getPackage(tokenOf(req)));
+}));
+
+router.post('/package/confirm', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.confirmPackage(tokenOf(req), req.body || {}));
 }));
 
 router.get('/quotes/:quoteId?', asyncHandler(async (req, res) => {
@@ -55,6 +69,15 @@ router.get('/progress', asyncHandler(async (req, res) => {
 
 router.post('/progress/supplements/:quoteId/decision', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.decideProgressSupplement(tokenOf(req), req.params.quoteId, req.body || {}));
+}));
+
+// 车主问答：任何有效车主链接都可提问；AI 只依据本单事实回答，答不了的转店员。
+router.get('/qa', asyncHandler(async (req, res) => {
+  sendData(res, await ownerQa.listForOwner(tokenOf(req)));
+}));
+
+router.post('/qa', asyncHandler(async (req, res) => {
+  sendData(res, await ownerQa.ask(tokenOf(req), req.body || {}));
 }));
 
 router.get('/completion', asyncHandler(async (req, res) => {

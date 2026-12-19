@@ -108,7 +108,16 @@ apiBase: 'http://127.0.0.1:3000/api/v1'
 | GET | `/orders/:id` | 维修单详情 |
 | PATCH | `/orders/:id/intake` | 保存接车信息 |
 | PATCH | `/orders/:id/inspection` | 保存检测状态、检查项三态、照片与说明 |
-| POST | `/orders/:id/quote/suggestions` | 可选 AI 报价项目建议；不自动填价 |
+| GET | `/orders/:id/quote/draft` | 报价草稿：AI 起草的项目、建议、依据与本店历史价格区间；逐项确认后才进入报价单 |
+| POST | `/orders/:id/quote/draft` | 生成或复用报价草稿；AI 不可用时手工流程不受影响 |
+| POST | `/orders/:id/quote/draft/judgments/:judgmentId/decide` | 逐项确认、否决或改判报价草稿 |
+| GET | `/orders/:id/alerts` | 主动预警（只读）：按已保存的单据给出漏项、无依据、缺证、历史冲突、价格异常、政策缺失、里程异常 |
+| POST | `/orders/:id/alerts/scan` | 主动扫描并留痕：可带页面正在编辑的报价行与交车里程；AI 不可用时退化为本地比对 |
+| GET | `/orders/:id/work-assist` | 施工留证 AI 辅助（只读）：按已保存的单据给出留证缺口与历史判断 |
+| POST | `/orders/:id/work-assist/scan` | 主动扫描留证缺口并留痕：可带页面尚未保存的照片与旧件去向 |
+| POST | `/orders/:id/work-assist/notes` | 施工说明默认起草；不传 `quoteLineId` 时为本单全部可施工项目起草，AI 不可用时静默降级 |
+| POST | `/orders/:id/work-assist/photos` | 照片自动归属：给出项目与用途建议，未启用内部视觉服务时不发送图片 |
+| POST | `/orders/:id/work-assist/judgments/:judgmentId/decide` | 确认、否决或改判施工留证的 AI 判断 |
 | POST | `/orders/:id/quote` | 发出报价；已发报价重新编辑时新增版本 |
 | POST | `/orders/:id/confirm` | 车主当面确认报价 |
 | POST | `/orders/:id/handover` | 交车并生成案例草稿 |

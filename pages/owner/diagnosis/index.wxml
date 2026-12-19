@@ -27,6 +27,16 @@
       <view class="diagnosis-card__text">{{detail.authorization.scopeReason || '门店未填写，请联系门店补充后再确认。'}}</view>
     </view>
 
+    <view wx:if="{{detail.items.length}}" class="diagnosis-card">
+      <view class="diagnosis-card__title">本次要拆的部位</view>
+      <view wx:for="{{detail.items}}" wx:key="part" class="diagnosis-item">
+        <text class="diagnosis-item__part">{{item.part}}</text>
+        <view class="diagnosis-item__line"><text class="label">为什么必须拆</text>{{item.reason}}</view>
+        <view class="diagnosis-item__line"><text class="label">拆完看什么</text>{{item.inspectTarget}}</view>
+        <view wx:if="{{item.sourceItemName}}" class="tiny">依据：{{item.sourceLabel}} · {{item.sourceItemName}}</view>
+      </view>
+    </view>
+
     <view class="diagnosis-card">
       <view class="diagnosis-card__title">费用怎么收</view>
       <view wx:if="{{detail.authorization.feeTerms}}" class="diagnosis-card__fee">{{detail.authorization.feeTerms}}</view>

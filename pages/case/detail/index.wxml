@@ -97,9 +97,19 @@
       </block>
 
       <view wx:for="{{formSections}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" class="case-body-section">
-        <view class="case-body-section__title">{{section.title}}</view>
-        <textarea wx:if="{{canEdit}}" class="case-textarea case-textarea--body" auto-height value="{{section.body}}" maxlength="20000" data-index="{{sectionIndex}}" bindinput="onSectionInput" />
-        <view wx:else class="case-readonly__body">{{section.body || '未填写'}}</view>
+        <view class="case-body-section__head">
+          <view class="case-body-section__title">{{section.title}}</view>
+          <text class="pill {{section.generated && !section.reviewed ? 'pill--warning' : 'pill--success'}}">{{section.label}}</text>
+        </view>
+        <view class="case-body-section__actions">
+          <text wx:if="{{section.generated && canEdit && !section.reviewed}}" class="case-link" data-index="{{sectionIndex}}" bindtap="markSectionReviewed">{{section.reviewing ? '标记中…' : '已核对'}}</text>
+          <text class="case-link" data-index="{{sectionIndex}}" bindtap="toggleSectionCollapse">{{section.collapsed ? '展开查看' : '收起'}}</text>
+        </view>
+        <block wx:if="{{!section.collapsed}}">
+          <textarea wx:if="{{canEdit}}" class="case-textarea case-textarea--body" auto-height value="{{section.body}}" maxlength="20000" data-index="{{sectionIndex}}" bindinput="onSectionInput" />
+          <view wx:else class="case-readonly__body">{{section.body || '未填写'}}</view>
+        </block>
+        <view wx:else class="case-body-section__preview">{{section.preview || '未填写'}}</view>
       </view>
     </view>
 
@@ -123,7 +133,7 @@
         <view class="case-section__title">公开图片</view>
         <text class="tiny">{{selectedImageCount}} 张入选</text>
       </view>
-      <view class="case-image-notice">公开只需两步：① 选择要展示的照片；② 点“生成公开副本”，框住车牌、人脸、电话和单据。人物只需遮挡清晰人脸，手臂、身体、腿部或背影入镜无需打码。没有其他敏感内容时，可直接确认生成。内部原图不会公开。</view>
+      <view class="case-image-notice">公开只需两步：① 选择要展示的照片；② 点“生成公开副本”，车牌会自动识别并框出，人脸、电话和单据手动框选。人物只需遮挡清晰人脸，手臂、身体、腿部或背影入镜无需打码。没有其他敏感内容时，可直接确认生成。内部原图不会公开。</view>
       <view wx:if="{{!imageCandidates.length}}" class="case-empty-line">本单没有可用于公开的施工或质检照片。</view>
       <view wx:for="{{imageCandidates}}" wx:for-item="image" wx:for-index="imageIndex" wx:key="sourcePhotoId" class="case-image-row {{image.excluded ? 'case-image-row--excluded' : ''}}">
         <view class="case-image-thumb-wrap" data-id="{{image.id}}" data-source="{{image.sourcePhotoId}}" bindtap="previewCandidateImage">
@@ -261,7 +271,9 @@
       <view class="case-modal__close" bindtap="closeMask">关闭</view>
     </view>
     <scroll-view scroll-y enhanced show-scrollbar="{{false}}" class="case-mask-scroll">
-      <view class="case-mask-tip">在原图上拖动手指，框住车牌、清晰人脸、电话、姓名和单据；可连续框选。人物只框面部，手臂、身体、腿部或背影无需遮挡。若没有其他敏感内容，直接点底部“无需遮挡，生成副本”。</view>
+      <view class="case-mask-tip">车牌位置会自动识别并框出，核对后可直接保存；人脸、电话、姓名和单据请在原图上拖动手指框选，可连续框选。人物只框面部，手臂、身体、腿部或背影无需遮挡。若没有其他敏感内容，直接点底部“无需遮挡，生成副本”。</view>
+      <view wx:if="{{maskAutoDetecting}}" class="case-mask-tip case-mask-tip--auto">正在自动识别车牌位置…</view>
+      <view wx:elif="{{maskAutoHint}}" class="case-mask-tip case-mask-tip--auto">{{maskAutoHint}}</view>
       <view class="case-mask-canvas" bindtouchstart="onMaskTouchStart" catchtouchmove="onMaskTouchMove" bindtouchend="onMaskTouchEnd" bindtouchcancel="onMaskTouchEnd">
         <image id="mask-image" class="case-mask-image" src="{{maskImage.originalPreviewUrl || maskImage.displayUrl}}" mode="widthFix" bindload="onMaskImageLoad" />
         <view wx:for="{{maskRegions}}" wx:key="index" class="case-mask-region" style="{{item ? maskRegionStyles[index] : ''}}"></view>

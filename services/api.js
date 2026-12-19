@@ -181,6 +181,10 @@ function getOwnerPrecheckReport(token) {
   return ownerRequest('/precheck', { header: { 'x-owner-token': token } });
 }
 
+function getOwnerTeardownReport(token) {
+  return ownerRequest('/teardown', { header: { 'x-owner-token': token } });
+}
+
 function getPrecheckReport(orderId) {
   return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-report' });
 }
@@ -205,6 +209,19 @@ function confirmOwnerDiagnosis(token, payload) {
   });
 }
 
+// 合并包：预检报告、拆检方案、拆检报价一次发送、一次确认。
+function getOwnerPackage(token) {
+  return ownerRequest('/package', { header: { 'x-owner-token': token } });
+}
+
+function confirmOwnerPackage(token, payload) {
+  return ownerRequest('/package/confirm', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || { confirmed: true }
+  });
+}
+
 function getOwnerQuote(token, quoteId) {
   const suffix = quoteId ? '/' + encodeURIComponent(quoteId) : '';
   return ownerRequest('/quotes' + suffix, { header: { 'x-owner-token': token } });
@@ -215,6 +232,19 @@ function decideOwnerQuote(token, quoteId, payload) {
     method: 'POST',
     header: { 'x-owner-token': token },
     data: payload || {}
+  });
+}
+
+function getOwnerQa(token) {
+  return ownerRequest('/qa', { header: { 'x-owner-token': token } });
+}
+
+function askOwnerQa(token, payload) {
+  return ownerRequest('/qa', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || {},
+    timeout: 60000
   });
 }
 
@@ -379,20 +409,79 @@ function updateOrder(orderId, patch) {
   });
 }
 
-function suggestQuoteLines(orderId) {
+// 演示环境没有 AI 草稿：返回空草稿视图，报价页按检测发现与手工填写继续。
+function emptyQuoteDraft(orderId) {
+  return {
+    orderId: orderId || '',
+    canDraft: false,
+    generated: false,
+    stale: false,
+    judgments: [],
+    findings: [],
+    counts: { total: 0, pending: 0, accepted: 0, rejected: 0 }
+  };
+}
+
+function getQuoteDraft(orderId) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/draft' });
+  }
+  return delay(60).then(() => emptyQuoteDraft(orderId));
+}
+
+function generateQuoteDraft(orderId, payload) {
   if (!useMock()) {
     return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/suggestions',
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/draft',
       method: 'POST',
-      data: {},
+      data: payload || {},
+      timeout: 40000
+    });
+  }
+  return delay(200).then(() => Object.assign(emptyQuoteDraft(orderId), { reused: false, undecided: [] }));
+}
+
+function decideQuoteDraftItem(orderId, judgmentId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/draft/judgments/'
+        + encodeURIComponent(judgmentId) + '/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgment: null, draft: emptyQuoteDraft(orderId) }));
+}
+
+// 演示环境没有 AI 预警：返回空预警视图，页面按手工流程继续。
+function emptyOrderAlerts(orderId) {
+  return {
+    orderId: orderId || '',
+    scannedAt: '',
+    aiUsed: false,
+    alerts: [],
+    history: [],
+    counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 }
+  };
+}
+
+function getOrderAlerts(orderId) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts' });
+  }
+  return delay(60).then(() => emptyOrderAlerts(orderId));
+}
+
+function scanOrderAlerts(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts/scan',
+      method: 'POST',
+      data: payload || {},
       timeout: 20000
     });
   }
-  return delay(300).then(() => ({
-    lines: [
-      { name: '检查并确认故障原因', note: '根据检测结果补充施工说明', reason: '由车主诉求生成的演示建议' }
-    ]
-  }));
+  return delay(120).then(() => emptyOrderAlerts(orderId));
 }
 
 function suggestPhotoCaption(orderId, payload) {
@@ -411,6 +500,201 @@ function suggestPhotoCaption(orderId, payload) {
     unclear: false,
     cached: false
   }));
+}
+
+function listAiJudgments(orderId, filters) {
+  const query = filters || {};
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/ai-judgments',
+      method: 'GET',
+      data: query
+    });
+  }
+  return delay(60).then(() => ({ judgments: [] }));
+}
+
+function decideAiJudgment(orderId, judgmentId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/ai-judgments/' + encodeURIComponent(judgmentId) + '/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ id: judgmentId, status: 'accepted' }));
+}
+
+function decideAiJudgments(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/ai-judgments/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgments: [] }));
+}
+
+// 演示环境没有 AI 编排：返回空编排，页面按默认清单检查。
+function emptyPrecheckPlan() {
+  return {
+    generated: false,
+    stale: false,
+    canGenerate: false,
+    items: [],
+    extras: [],
+    teardown: null,
+    summary: { total: 0, judged: 0, pending: 0, upgrade: 0, keep: 0, hide: 0, extrasPending: 0 }
+  };
+}
+
+function getPrecheckPlan(orderId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-plan',
+      method: 'GET'
+    });
+  }
+  return delay(60).then(emptyPrecheckPlan);
+}
+
+function generatePrecheckPlan(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-plan',
+      method: 'POST',
+      data: payload || {},
+      timeout: 40000
+    });
+  }
+  return delay(200).then(emptyPrecheckPlan);
+}
+
+function decidePrecheckPlanItem(orderId, judgmentId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-plan/judgments/'
+        + encodeURIComponent(judgmentId) + '/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgment: null, plan: emptyPrecheckPlan() }));
+}
+
+function decidePrecheckPlan(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/precheck-plan/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgments: [], plan: emptyPrecheckPlan() }));
+}
+
+// 拆检是独立环节：独立清单、独立授权、独立报告。演示环境没有拆检数据，返回空视图由页面手工登记。
+function emptyTeardown(orderId) {
+  const labels = ['预检', '授权', '拆检', '报告'];
+  return {
+    orderId: orderId || '',
+    plate: '',
+    vehicle: '',
+    finished: false,
+    precheckCompleted: false,
+    step: 0,
+    stepLabel: labels[0],
+    steps: labels.map((label, index) => ({ label, done: false, current: index === 0 })),
+    canDraft: false,
+    canEditItems: false,
+    canAuthorize: false,
+    canRecord: false,
+    canPublish: false,
+    abnormalItems: [],
+    items: [],
+    counts: { total: 0, unbound: 0, authorized: 0, pending: 0, missingResult: 0 },
+    missingResultParts: [],
+    authorizations: [],
+    judgments: [],
+    reports: [],
+    latestReport: null
+  };
+}
+
+function getTeardown(orderId) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown' });
+  }
+  return delay(60).then(() => emptyTeardown(orderId));
+}
+
+function generateTeardownPlan(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown/plan',
+      method: 'POST',
+      data: payload || {},
+      timeout: 40000
+    });
+  }
+  return delay(200).then(() => Object.assign(emptyTeardown(orderId), { reused: false, undecided: [] }));
+}
+
+function decideTeardownPlanItem(orderId, judgmentId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown/plan/judgments/'
+        + encodeURIComponent(judgmentId) + '/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgment: null, teardown: emptyTeardown(orderId) }));
+}
+
+function saveTeardownItems(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown/items',
+      method: 'PUT',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => emptyTeardown(orderId));
+}
+
+function createTeardownAuthorization(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown/authorizations',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => emptyTeardown(orderId));
+}
+
+function saveTeardownResults(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown/results',
+      method: 'PUT',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => emptyTeardown(orderId));
+}
+
+function publishTeardownReport(orderId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/teardown/report/publish',
+      method: 'POST',
+      data: {}
+    });
+  }
+  return delay(60).then(() => Object.assign(emptyTeardown(orderId), { id: '', version: 0 }));
 }
 
 function saveQuote(orderId, lines, options) {
@@ -685,6 +969,42 @@ function getLatestCaseReview(id) {
 }
 
 // imageId 必须是案例图片记录 ID；尚未创建记录时先调用 updateCase 保存选择。
+// 车牌自动识别：只给出候选打码区域，由店员核对后保存；演示环境不做识别，直接退回手动框选。
+function detectCaseImagePlates(id, imageId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/images/' + encodeURIComponent(imageId) + '/auto-mask',
+      method: 'POST',
+      data: payload || {},
+      timeout: 30000
+    });
+  }
+  return delay(200).then(() => ({
+    detected: false,
+    regions: [],
+    notice: '演示环境不做自动识别，请手动框选需要遮挡的位置'
+  }));
+}
+
+// 自动生成的段落标记「已核对」：不改内容、不影响检测结果。
+function markCaseSectionReviewed(id, sectionKey) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/sections/' + encodeURIComponent(sectionKey) + '/reviewed',
+      method: 'POST',
+      data: {}
+    });
+  }
+  return delay(60).then(() => {
+    const item = findCase(id);
+    if (!item) throw new Error('案例不存在');
+    const section = (item.sections || []).find((entry) => entry.key === sectionKey);
+    if (!section) throw new Error('案例正文分组不存在');
+    section.reviewedAt = Date.now();
+    return { item };
+  });
+}
+
 function maskCaseImage(id, imageId, payload) {
   if (!useMock()) {
     return request({
@@ -878,6 +1198,11 @@ function saveRecentFeeTerm(term) {
   return Promise.resolve({ terms: [] });
 }
 
+function getCommonParts() {
+  if (!useMock()) return request({ url: '/merchant/common-parts' });
+  return Promise.resolve({ parts: [] });
+}
+
 function listEmployees() {
   if (!useMock()) return request({ url: '/merchant/employees' });
   return merchantPost('/employees', {});
@@ -1000,6 +1325,160 @@ function workAi(orderId, payload) {
   }));
 }
 
+// 演示环境没有施工留证 AI 辅助：返回空视图，页面按手工流程继续。
+function emptyWorkAssist(orderId) {
+  const zero = { total: 0, pending: 0, accepted: 0, rejected: 0 };
+  return {
+    orderId: orderId || '',
+    canAssist: false,
+    stage: 'work',
+    stageLabel: '施工',
+    gaps: [],
+    notes: [],
+    photos: [],
+    history: [],
+    counts: { gaps: zero, notes: zero, photos: zero },
+    drafted: 0,
+    skipped: 0,
+    failures: [],
+    attributions: [],
+    visionUsed: false
+  };
+}
+
+function getWorkAssist(orderId) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-assist' });
+  }
+  return delay(60).then(() => emptyWorkAssist(orderId));
+}
+
+function scanWorkAssist(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-assist/scan',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(120).then(() => emptyWorkAssist(orderId));
+}
+
+function draftWorkNotes(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-assist/notes',
+      method: 'POST',
+      data: payload || {},
+      timeout: 60000
+    });
+  }
+  return delay(120).then(() => emptyWorkAssist(orderId));
+}
+
+function attributeWorkPhotos(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-assist/photos',
+      method: 'POST',
+      data: payload || {},
+      timeout: 60000
+    });
+  }
+  return delay(120).then(() => emptyWorkAssist(orderId));
+}
+
+function decideWorkAssist(orderId, judgmentId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/work-assist/judgments/'
+        + encodeURIComponent(judgmentId) + '/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgment: null, assist: emptyWorkAssist(orderId) }));
+}
+
+// 演示环境没有质检 AI 预填：返回空视图，页面按手工逐项核验继续。
+function emptyQualityAssist(orderId) {
+  return {
+    orderId: orderId || '',
+    canAssist: false,
+    stage: 'quality',
+    stageLabel: '质检',
+    groups: [],
+    counts: { total: 0, pending: 0, accepted: 0, rejected: 0, individual: 0 },
+    drafted: 0,
+    skipped: 0,
+    visionUsed: false
+  };
+}
+
+// 车主问答留痕：店员查看与答复；演示环境没有问答记录。
+function getOwnerQuestions(orderId) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/owner-questions' });
+  }
+  return delay(60).then(() => ({ orderId, pendingCount: 0, items: [] }));
+}
+
+function answerOwnerQuestion(orderId, questionId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/owner-questions/'
+        + encodeURIComponent(questionId) + '/answer',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return Promise.reject(new Error('演示环境没有车主问答记录'));
+}
+
+function getQualityAssist(orderId) {
+  if (!useMock()) {
+    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quality-assist' });
+  }
+  return delay(60).then(() => emptyQualityAssist(orderId));
+}
+
+function draftQualityAssist(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quality-assist',
+      method: 'POST',
+      data: payload || {},
+      timeout: 60000
+    });
+  }
+  return delay(120).then(() => emptyQualityAssist(orderId));
+}
+
+function decideQualityAssist(orderId, judgmentId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quality-assist/judgments/'
+        + encodeURIComponent(judgmentId) + '/decide',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => ({ judgment: null, assist: emptyQualityAssist(orderId) }));
+}
+
+// 交车报告全文默认起草：演示环境没有 AI，返回空草稿由页面按手工填写继续。
+function draftDeliveryReport(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/delivery-report/draft',
+      method: 'POST',
+      data: payload || {},
+      timeout: 60000
+    });
+  }
+  return delay(120).then(() => ({ aiUsed: false, notice: '', sections: [] }));
+}
+
 function suggestDeliveryReport(orderId, payload) {
   return merchantPost('/orders/' + encodeURIComponent(orderId) + '/delivery-report/ai', payload);
 }
@@ -1070,13 +1549,18 @@ module.exports = {
   getOwnerIntake,
   confirmOwnerIntake,
   getOwnerPrecheckReport,
+  getOwnerTeardownReport,
   getPrecheckReport,
   publishPrecheckReport,
   getOwnerQuote,
   decideOwnerQuote,
   getOwnerDiagnosis,
   confirmOwnerDiagnosis,
+  getOwnerPackage,
+  confirmOwnerPackage,
   getOwnerProgress,
+  getOwnerQa,
+  askOwnerQa,
   decideOwnerSupplement,
   getOwnerCompletion,
   getOwnerSettlement,
@@ -1093,8 +1577,26 @@ module.exports = {
   recognizeVehicleImage,
   decodeVin,
   saveQuote,
-  suggestQuoteLines,
+  getQuoteDraft,
+  generateQuoteDraft,
+  decideQuoteDraftItem,
+  getOrderAlerts,
+  scanOrderAlerts,
   suggestPhotoCaption,
+  listAiJudgments,
+  decideAiJudgment,
+  decideAiJudgments,
+  getPrecheckPlan,
+  generatePrecheckPlan,
+  decidePrecheckPlanItem,
+  decidePrecheckPlan,
+  getTeardown,
+  generateTeardownPlan,
+  decideTeardownPlanItem,
+  saveTeardownItems,
+  createTeardownAuthorization,
+  saveTeardownResults,
+  publishTeardownReport,
   confirmQuote,
   confirmQuoteById,
   rejectQuote,
@@ -1106,6 +1608,7 @@ module.exports = {
   updateStore,
   getRecentFeeTerms,
   saveRecentFeeTerm,
+  getCommonParts,
   listEmployees,
   listEmployeesForManage,
   createEmployee,
@@ -1118,7 +1621,18 @@ module.exports = {
   completeRepair,
   saveWorkEvidence,
   workAi,
+  getWorkAssist,
+  scanWorkAssist,
+  draftWorkNotes,
+  attributeWorkPhotos,
+  decideWorkAssist,
+  getQualityAssist,
+  getOwnerQuestions,
+  answerOwnerQuestion,
+  draftQualityAssist,
+  decideQualityAssist,
   suggestDeliveryReport,
+  draftDeliveryReport,
   qualityCheck,
   saveCompletion,
   settleOrder,
@@ -1130,6 +1644,8 @@ module.exports = {
   reviewCase,
   getLatestCaseReview,
   maskCaseImage,
+  detectCaseImagePlates,
+  markCaseSectionReviewed,
   getCasePublicPreview,
   confirmCasePublication,
   publishCase,

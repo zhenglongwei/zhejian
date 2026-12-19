@@ -385,6 +385,9 @@ function createCaseService(db) {
       }
       if (sections) {
         for (const section of sections) {
+          const old = (item.sections || []).find((entry) => entry.sectionKey === section.key);
+          // 未改动的段落保持原有来源与核对记录：自动生成的段落不会因为保存一次就变成人工改写。
+          if (old && !section.changed) continue;
           await tx.caseSection.upsert({
             where: { caseId_sectionKey: { caseId: id, sectionKey: section.key } },
             update: {
@@ -392,6 +395,8 @@ function createCaseService(db) {
               body: section.body,
               contentVersion: currentVersion,
               source: 'manual',
+              reviewedAt: null,
+              reviewedByName: null,
               editedById: auth.employeeId || null,
               editedByName: actorName(auth)
             },
@@ -445,6 +450,32 @@ function createCaseService(db) {
       });
     });
     if (!edited) return getCase(id, auth.storeId);
+    return getCase(id, auth.storeId);
+  }
+
+  // 自动生成的段落由店员标记「已核对」：不改内容、不推进内容版本、不影响已完成的检测结果。
+  async function markSectionReviewed(id, sectionKey, auth) {
+    const key = String(sectionKey || '').trim();
+    if (!key || !/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(key)) throw badRequest('案例正文分组不存在');
+    await db.$transaction(async (tx) => {
+      const item = await lockCase(tx, id, auth.storeId);
+      if (item.status === 'published') {
+        throw serviceError(409, 'CASE_PUBLISHED_READ_ONLY', '已发布案例为只读；请先撤回再修改');
+      }
+      const section = (item.sections || []).find((entry) => entry.sectionKey === key);
+      if (!section) throw badRequest('案例正文分组不存在');
+      if (section.source !== 'generated') throw badRequest('只有自动生成的段落需要标记核对');
+      await tx.caseSection.update({
+        where: { caseId_sectionKey: { caseId: id, sectionKey: key } },
+        data: { reviewedAt: new Date(), reviewedByName: actorName(auth) }
+      });
+      await recordAudit(tx, {
+        auth,
+        orderId: item.orderId,
+        action: 'case.section_reviewed',
+        text: `案例自动生成段落「${section.title}」已核对`
+      });
+    });
     return getCase(id, auth.storeId);
   }
 
@@ -666,7 +697,7 @@ function createCaseService(db) {
     return getCase(id, auth.storeId);
   }
 
-  return { listCases, getCase, edit, confirmPublication, publish, withdraw };
+  return { listCases, getCase, edit, markSectionReviewed, confirmPublication, publish, withdraw };
 }
 
 const defaultService = createCaseService(prisma);

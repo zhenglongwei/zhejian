@@ -46,14 +46,21 @@ function flush() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-test('AI 起草只填当前项目文本，不调用保存或完工接口', async () => {
+test('重新起草只更新待核对的初稿，不写施工记录也不调用保存接口', async () => {
   const api = require('../../services/api');
-  const original = api.workAi;
+  const original = api.draftWorkNotes;
+  const originalSave = api.saveWorkEvidence;
   let request = null;
   let saves = 0;
-  api.workAi = async (id, payload) => {
+  api.draftWorkNotes = async (id, payload) => {
     request = payload;
-    return { note: '已拆旧片并安装新片，验证结果待补充' };
+    return {
+      orderId: 'o1', canAssist: true, gaps: [], history: [], photos: [],
+      notes: [{
+        quoteLineId: 'l1', lineName: '刹车片更换', note: '已拆旧片并安装新片，验证结果待补充',
+        reason: '依据本单报价起草', confidenceLabel: '把握低', status: 'pending', statusLabel: '待确认', judgmentId: 'aj1'
+      }]
+    };
   };
   api.saveWorkEvidence = async () => { saves += 1; };
   const page = loadPage();
@@ -61,16 +68,15 @@ test('AI 起草只填当前项目文本，不调用保存或完工接口', async
     setup(page);
     page.generateWorkNote({ currentTarget: { dataset: { index: 0 } } });
     await flush();
-    assert.equal(request.action, 'note');
     assert.equal(request.quoteLineId, 'l1');
     assert.equal(page.data.items[0].note, '');
-    assert.equal(page.data.items[0].aiSuggestedNote, '已拆旧片并安装新片，验证结果待补充');
-    page.applyWorkNoteSuggestion({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.items[0].note, '已拆旧片并安装新片，验证结果待补充');
+    assert.equal(page.data.items[0].noteDraft.judgmentId, 'aj1');
+    assert.equal(page.data.items[0].noteDraft.note, '已拆旧片并安装新片，验证结果待补充');
     assert.equal(page.data.items[0].saving, false);
     assert.equal(saves, 0);
   } finally {
-    api.workAi = original;
+    api.draftWorkNotes = original;
+    api.saveWorkEvidence = originalSave;
     delete global.Page;
     delete global.wx;
     delete global.getApp;
@@ -112,13 +118,20 @@ test('留证检查合并新上传和已保存图片，并展示缺项与画面�
 
 test('旧请求返回不会覆盖切换后的另一个项目', async () => {
   const api = require('../../services/api');
-  const original = api.workAi;
+  const original = api.draftWorkNotes;
   let resolveFirst;
   let call = 0;
-  api.workAi = () => {
+  const viewFor = (quoteLineId, note) => ({
+    orderId: 'o1', canAssist: true, gaps: [], history: [], photos: [],
+    notes: [{
+      quoteLineId, lineName: quoteLineId, note, reason: '依据本单报价起草',
+      confidenceLabel: '把握低', status: 'pending', statusLabel: '待确认', judgmentId: 'aj_' + quoteLineId
+    }]
+  });
+  api.draftWorkNotes = (id, payload) => {
     call += 1;
     if (call === 1) return new Promise((resolve) => { resolveFirst = resolve; });
-    return Promise.resolve({ note: '第二项建议' });
+    return Promise.resolve(viewFor(payload.quoteLineId, '第二项建议'));
   };
   const page = loadPage();
   try {
@@ -130,14 +143,16 @@ test('旧请求返回不会覆盖切换后的另一个项目', async () => {
     page.generateWorkNote({ currentTarget: { dataset: { index: 1 } } });
     await flush();
     await flush();
-    assert.equal(page.data.items[1].aiSuggestedNote, '第二项建议');
-    resolveFirst({ note: '第一项结果' });
+    assert.equal(page.data.items[1].noteDraft.note, '第二项建议');
+    resolveFirst(viewFor('l1', '第一项结果'));
     await flush();
+    assert.equal(page.data.items[0].noteDraft.note, '第一项结果');
     assert.equal(page.data.items[0].note, '');
     assert.equal(page.data.items[1].note, '第二项原说明');
+    assert.equal(page.data.items[1].noteDraft.note, '第二项建议');
   } finally {
     page.onUnload();
-    api.workAi = original;
+    api.draftWorkNotes = original;
     delete global.Page;
     delete global.wx;
     delete global.getApp;
@@ -146,8 +161,8 @@ test('旧请求返回不会覆盖切换后的另一个项目', async () => {
 
 test('AI 失败显示可理解提示，不改变说明且不阻止手工保存', async () => {
   const api = require('../../services/api');
-  const original = api.workAi;
-  api.workAi = async () => { throw new Error('AI 助手尚未配置，可继续手工填写和保存'); };
+  const original = api.draftWorkNotes;
+  api.draftWorkNotes = async () => { throw new Error('AI 助手尚未配置，可继续手工填写和保存'); };
   const page = loadPage();
   try {
     setup(page);
@@ -161,7 +176,7 @@ test('AI 失败显示可理解提示，不改变说明且不阻止手工保存',
     assert.equal(page.data.items[0].note, '手工施工记录');
     assert.equal(page.data.items[0].aiError, false);
   } finally {
-    api.workAi = original;
+    api.draftWorkNotes = original;
     delete global.Page;
     delete global.wx;
     delete global.getApp;

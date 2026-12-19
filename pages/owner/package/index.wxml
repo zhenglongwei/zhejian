@@ -1,0 +1,101 @@
+<nav-bar title="检查报告与拆检方案" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-package page">
+  <view wx:if="{{loading}}" class="package-state">正在读取本次检查报告与拆检方案…</view>
+  <view wx:elif="{{error}}" class="package-state">
+    <view class="package-state__title">暂时无法打开</view>
+    <view class="package-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+  </view>
+
+  <block wx:elif="{{detail}}">
+    <view class="package-hero">
+      <text class="package-hero__store">{{detail.storeName || '服务门店'}}</text>
+      <text class="package-hero__title">检查报告与拆检方案</text>
+      <text class="package-hero__vehicle">{{detail.plate}} · {{detail.vehicle}}</text>
+      <text class="package-hero__amount">{{amountText}}</text>
+      <text class="package-hero__hint">报告、拆检方案、拆检费用一次看清；您确认后门店才会拆检。</text>
+    </view>
+
+    <view wx:if="{{detail.authorization.status === 'confirmed'}}" class="package-banner">
+      <text class="package-banner__title">已确认 · {{detail.authorization.channelLabel}}</text>
+      <text wx:if="{{confirmedText}}" class="package-banner__text">{{confirmedText}}<block wx:if="{{detail.authorization.confirmedByName}}"> · {{detail.authorization.confirmedByName}}</block></text>
+    </view>
+
+    <view class="package-card">
+      <view class="package-report-head" bindtap="toggleReport">
+        <view class="package-report-head__main">
+          <text class="package-card__title">车辆检查报告</text>
+          <view wx:if="{{precheckReport}}" class="package-report-stats">
+            <text class="package-tone-danger">现在必须做 {{precheckReport.summary.now}}</text>
+            <text class="package-tone-warning">可以再等等 {{precheckReport.summary.suggest}}</text>
+            <text class="package-tone-neutral">暂时不用管 {{precheckReport.summary.observe}}</text>
+          </view>
+        </view>
+        <text wx:if="{{precheckReport}}" class="package-report-head__toggle">{{reportExpanded ? '收起' : '展开完整报告'}}</text>
+      </view>
+
+      <view wx:if="{{!precheckReport}}" class="package-card__text">本次链接未附带检查报告，请联系门店核对后再确认。</view>
+      <block wx:elif="{{!reportExpanded}}">
+        <view wx:for="{{precheckReport.issues}}" wx:for-item="issue" wx:key="id" class="package-report-preview__item">
+          <text class="package-report-preview__name">{{issue.name}}</text>
+          <text class="package-report-preview__level package-tone-{{issue.groupTone}}">{{issue.handlingLabel || issue.groupTitle}}</text>
+        </view>
+        <view wx:if="{{!precheckReport.issues.length}}" class="package-card__note">本次已检查项目未记录异常。</view>
+        <view class="package-card__note">本拆检方案依据：{{precheckReport.scopeLabel || '检查报告'}}<text wx:if="{{precheckReport.unchecked.length}}"> · 本次未检查 {{precheckReport.unchecked.length}} 项</text></view>
+        <view class="package-card__note">展开可查看每项说明和照片。</view>
+      </block>
+      <precheck-report wx:if="{{precheckReport && reportExpanded}}" report="{{precheckReport}}" show-vehicle="{{false}}" show-call="{{true}}" compact="{{true}}" />
+    </view>
+
+    <view class="package-card">
+      <view class="package-card__title">本次要拆的部位</view>
+      <view wx:if="{{!detail.items.length}}" class="package-card__text">{{detail.authorization.scopeReason || '门店未填写拆检范围，请联系门店补充后再确认。'}}</view>
+      <view wx:for="{{detail.items}}" wx:key="part" class="package-item">
+        <text class="package-item__part">{{item.part}}</text>
+        <view class="package-item__line"><text class="package-item__label">为什么必须拆</text>{{item.reason}}</view>
+        <view class="package-item__line"><text class="package-item__label">拆完看什么</text>{{item.inspectTarget}}</view>
+        <view wx:if="{{item.sourceItemName}}" class="package-card__note">依据：{{item.sourceLabel}} · {{item.sourceItemName}}</view>
+      </view>
+    </view>
+
+    <view class="package-card">
+      <view class="package-card__title">拆检费用怎么收</view>
+      <view class="package-card__fee">{{amountText}}</view>
+      <view wx:if="{{detail.authorization.feeTerms}}" class="package-card__fee-terms">{{detail.authorization.feeTerms}}</view>
+      <view wx:else class="package-card__text">门店未填写费用约定，请联系门店补充后再确认。</view>
+      <view class="package-card__note">这笔费用已写明金额；后续维修项目和费用仍会另行报价，经您确认后才施工。</view>
+    </view>
+
+    <view wx:if="{{detail.authorization.risks}}" class="package-card">
+      <view class="package-card__title">可能存在的拆装风险</view>
+      <view class="package-card__text">{{detail.authorization.risks}}</view>
+    </view>
+
+    <view class="package-card">
+      <view class="package-card__title">请您留意</view>
+      <view class="package-card__text">{{detail.notice}}</view>
+      <view wx:if="{{detail.storePhone}}" class="package-call" bindtap="callStore">联系门店核对</view>
+    </view>
+
+    <view wx:if="{{detail.canConfirm}}" class="package-actions">
+      <view id="owner-package-agree" class="package-check {{agreed ? 'is-on' : ''}} {{fieldErrors.agreed ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-package-agree' ? 'form-field--focus' : ''}}" bindtap="toggleAgree">
+        <view class="package-check__box">{{agreed ? '✓' : ''}}</view>
+        <text>{{detail.confirmationStatement}}<text class="form-required">必确认</text></text>
+      </view>
+      <text wx:if="{{fieldErrors.agreed}}" class="field-error-text">{{fieldErrors.agreed}}</text>
+      <button class="package-btn" disabled="{{submitting}}" loading="{{submitting}}" bindtap="confirm">确认拆检 · {{amountText}}</button>
+      <view class="package-actions__tip">确认时间、拆检范围、费用约定和确认渠道会保存在本单记录中。</view>
+    </view>
+    <view wx:else class="package-actions__tip">本次拆检授权不可重复确认；如范围、费用或风险有变化，门店需要重新发起。</view>
+  </block>
+</view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>

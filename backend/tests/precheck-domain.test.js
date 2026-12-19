@@ -76,6 +76,15 @@ test('assertPrecheckComplete: 必检项确认未检（unchecked）时通过', ()
   assertPrecheckComplete({}, payload);
 });
 
+test('预检保存接口接受已确认的未检结果（unchecked）', () => {
+  const { parse, inspectionSchema } = require('../src/schemas/order');
+  const payload = parse(inspectionSchema, {
+    items: [{ name: '雾灯', checklistKey: 'light_fog', result: 'unchecked' }]
+  });
+  assert.equal(payload.items[0].result, 'unchecked');
+  assert.throws(() => parse(inspectionSchema, { items: [{ name: '雾灯', result: 'skipped' }] }));
+});
+
 test('assertPrecheckComplete: 完整模式必检项更多（备胎在完整模式必检）', () => {
   const quickOnly = requiredItems('full');
   assert.ok(quickOnly.find((item) => item.checklistKey === 'tire_spare'), '完整模式应包含备胎项');

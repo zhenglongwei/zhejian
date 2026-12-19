@@ -1,0 +1,246 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const prisma = require('../src/lib/prisma');
+const ownerService = require('../src/services/owner-service');
+const ownerAccess = require('../src/services/owner-access-service');
+
+function baseOrder(overrides = {}) {
+  return Object.assign({
+    id: 'o1', storeId: 's1', plateNumber: '浙A12345',
+    vehicle: { brand: '大众', model: '朗逸', vin: 'VIN1' },
+    store: { name: '测试店', phone: '0571-88888888' },
+    ownerRequest: '刹车异响', intakeMileage: 68000,
+    precheckCompletedAt: new Date('2026-12-18T00:00:00Z'),
+    inspectionItems: [{
+      id: 'i1', name: '刹车片厚度', groupName: '制动系统', result: 'abnormal',
+      handling: 'now', bodyPart: '前轮', note: '磨损接近极限', photoId: ''
+    }],
+    photos: [], quotes: [], intakeConfirmations: [], repairWorks: [], cases: [], audits: [],
+    diagnosticAuthorizations: [], teardownItems: [], teardownReports: [], precheckReports: [],
+    settlement: null, report: null, deliveredAt: null, cancelledAt: null, startedAt: null,
+    repairCompletedAt: null, qualityStatus: '', createdAt: new Date(), updatedAt: new Date()
+  }, overrides);
+}
+
+function publishedReport(id = 'r_pre', scope = 'precheck') {
+  return {
+    id, version: 1, scope, status: 'published', publishedAt: new Date('2026-12-18T01:00:00Z'),
+    snapshot: {
+      schemaVersion: 1, reportId: id, version: 1, scope, scopeLabel: '预检报告',
+      store: { name: '测试店', phone: '0571-88888888' },
+      vehicle: { plate: '浙A12345', brand: '大众', model: '朗逸', mileage: 68000 },
+      demand: '刹车异响',
+      summary: { total: 1, checked: 1, abnormal: 1, now: 1, suggest: 0, observe: 0, unchecked: 0 },
+      groups: [{
+        key: 'now', title: '现在必须做', description: '', tone: 'danger',
+        items: [{
+          id: 'i1', name: '刹车片厚度', groupName: '制动系统', handling: 'now',
+          handlingLabel: '现在必须做', bodyPart: '前轮', note: '磨损接近极限', photos: []
+        }]
+      }],
+      unchecked: [],
+      notice: '本报告记录本次到店检查所能看到的情况。'
+    }
+  };
+}
+
+function authorization(overrides = {}) {
+  return Object.assign({
+    id: 'da1', orderId: 'o1', kind: 'disassembly', amountCents: 20000,
+    feeTerms: '拆检费 200 元，维修时抵扣', scopeReason: '拆检部位：前刹车分泵',
+    risks: '拆装可能损坏卡扣', status: 'pending', confirmedAt: null, confirmedByName: '',
+    confirmChannel: 'pending', createdById: 'u1', createdByName: '陈师傅', createdAt: new Date()
+  }, overrides);
+}
+
+function teardownItem(overrides = {}) {
+  return Object.assign({
+    id: 'ti1', orderId: 'o1', part: '前刹车分泵', reason: '预检发现刹车片磨损接近极限',
+    inspectTarget: '分泵活塞是否卡滞、是否有渗漏', source: 'precheck', sourceItemName: '刹车片厚度',
+    result: '', finding: '', photoId: '', authorizationId: 'da1', sortOrder: 0
+  }, overrides);
+}
+
+function teardownReport() {
+  return {
+    id: 'tr1', version: 1, publishedAt: new Date('2026-12-18T03:00:00Z'),
+    snapshot: {
+      schemaVersion: 1, reportId: 'tr1', version: 1, publishedAt: '2026-12-18T03:00:00.000Z',
+      store: { name: '测试店', phone: '0571-88888888' },
+      vehicle: { plate: '浙A12345', brand: '大众', model: '朗逸', mileage: 68000 },
+      demand: '刹车异响',
+      authorizations: [{
+        id: 'da1', amount: 20000, feeTerms: '拆检费 200 元，维修时抵扣', risks: '拆装可能损坏卡扣',
+        confirmedAt: '2026-12-18T02:00:00.000Z', confirmChannel: 'owner_link', parts: ['前刹车分泵']
+      }],
+      findings: [{
+        id: 'ti1', part: '前刹车分泵', reason: '预检发现刹车片磨损接近极限',
+        inspectTarget: '分泵活塞是否卡滞', result: 'abnormal', resultLabel: '拆检发现异常',
+        finding: '活塞卡滞', photos: [{ id: 'p1', stableKey: 'https://img/1.jpg', caption: '分泵活塞' }]
+      }],
+      unchecked: [],
+      summary: { total: 1, abnormal: 1, normal: 0, unchecked: 0 },
+      notice: '本报告只记录本次已授权拆检范围内实际看到的情况。'
+    }
+  };
+}
+
+function mockOrderPersistence(t, order) {
+  const originalTransaction = prisma.$transaction;
+  const originalFindFirst = prisma.repairOrder.findFirst;
+  t.after(() => {
+    prisma.$transaction = originalTransaction;
+    prisma.repairOrder.findFirst = originalFindFirst;
+  });
+  prisma.repairOrder.findFirst = async () => order;
+  return prisma;
+}
+
+function confirmTx(record, audits) {
+  return {
+    $queryRaw: async () => [],
+    repairOrder: prisma.repairOrder,
+    diagnosticAuthorization: {
+      async updateMany({ where, data }) {
+        assert.equal(where.id, record.id);
+        assert.equal(where.status, 'pending');
+        if (record.status !== 'pending') return { count: 0 };
+        Object.assign(record, data);
+        return { count: 1 };
+      }
+    },
+    auditTrail: { async create({ data }) { audits.push(data); return data; } }
+  };
+}
+
+test('package token 绑定拆检授权与预检报告，路径正确且与其他 scope 隔离', async () => {
+  const link = ownerAccess.createOwnerToken({ id: 'o1', storeId: 's1' }, 'package', '', 'da1', 'r_pre');
+  const payload = ownerAccess.verifyOwnerToken(link.token);
+  assert.equal(payload.scope, 'package');
+  assert.equal(payload.authorizationId, 'da1');
+  assert.equal(payload.reportId, 'r_pre');
+  assert.match(link.path, /^\/pages\/owner\/package\/index\?token=/);
+
+  // 其他用途的链接不带报告编号，也不能打开合并包。
+  const quoteLink = ownerAccess.createOwnerToken({ id: 'o1', storeId: 's1' }, 'quote', 'q1');
+  assert.equal(ownerAccess.verifyOwnerToken(quoteLink.token).reportId, '');
+  const diagnosisToken = ownerAccess.createOwnerToken({ id: 'o1', storeId: 's1' }, 'diagnosis', '', 'da1').token;
+  await assert.rejects(() => ownerService.getPackage(diagnosisToken), (error) => error.status === 403);
+});
+
+test('合并包一次呈现预检报告、拆检方案与拆检报价', async () => {
+  const facts = await ownerService.packageFacts(baseOrder({
+    precheckReports: [publishedReport()],
+    diagnosticAuthorizations: [authorization()],
+    teardownItems: [teardownItem()]
+  }), 'da1', 'r_pre');
+
+  assert.equal(facts.authorization.kindLabel, '拆检授权');
+  assert.equal(facts.authorization.amount, 20000);
+  assert.equal(facts.authorization.feeTerms, '拆检费 200 元，维修时抵扣');
+  assert.equal(facts.authorization.risks, '拆装可能损坏卡扣');
+  assert.equal(facts.authorization.status, 'pending');
+  assert.equal(facts.canConfirm, true);
+  assert.deepEqual(facts.items, [{
+    part: '前刹车分泵',
+    reason: '预检发现刹车片磨损接近极限',
+    inspectTarget: '分泵活塞是否卡滞、是否有渗漏',
+    sourceLabel: '预检异常项',
+    sourceItemName: '刹车片厚度'
+  }]);
+  assert.equal(facts.precheckReport.id, 'r_pre');
+  assert.equal(facts.precheckReport.scopeLabel, '预检报告');
+  assert.match(facts.confirmationStatement, /检查报告、拆检方案与拆检费用/);
+  assert.match(facts.confirmationStatement, /200\.00 元/);
+  assert.match(facts.notice, /后续维修项目和费用仍会另行报价/);
+});
+
+test('合并包只认拆检授权；报告不属于本单时不附带报告', async () => {
+  await assert.rejects(
+    () => ownerService.packageFacts(baseOrder({
+      precheckReports: [publishedReport()],
+      diagnosticAuthorizations: [authorization({ kind: 'deep_diagnosis' })],
+      teardownItems: [teardownItem()]
+    }), 'da1', 'r_pre'),
+    /拆检授权不存在/
+  );
+
+  const facts = await ownerService.packageFacts(baseOrder({
+    precheckReports: [publishedReport('r_other')],
+    diagnosticAuthorizations: [authorization()],
+    teardownItems: [teardownItem()]
+  }), 'da1', 'r_missing');
+  assert.equal(facts.precheckReport, null);
+});
+
+test('车主一次确认即完成拆检授权：写 owner_link 与审计；重复提交和未勾选被拒', async (t) => {
+  const record = authorization();
+  const order = baseOrder({
+    precheckReports: [publishedReport()],
+    diagnosticAuthorizations: [record],
+    teardownItems: [teardownItem()]
+  });
+  const audits = [];
+  mockOrderPersistence(t, order);
+  prisma.$transaction = async (callback) => callback(confirmTx(record, audits));
+  const token = ownerAccess.createOwnerToken(order, 'package', '', 'da1', 'r_pre').token;
+
+  const confirmed = await ownerService.confirmPackage(token, { confirmed: true });
+  assert.equal(confirmed.authorization.status, 'confirmed');
+  assert.equal(record.confirmChannel, 'owner_link');
+  assert.equal(record.confirmedByName, '车主本人（专属链接）');
+  assert.ok(record.confirmedAt instanceof Date);
+  assert.equal(audits.length, 1);
+  assert.equal(audits[0].action, 'teardown.package_owner_confirmed');
+  assert.equal(audits[0].channel, 'owner_link');
+  assert.match(audits[0].text, /一次确认检查报告、拆检方案与拆检费用/);
+  assert.match(audits[0].text, /200\.00 元/);
+
+  await assert.rejects(() => ownerService.confirmPackage(token, { confirmed: true }), /已确认/);
+  assert.equal(audits.length, 1, '重复提交不得重复审计');
+  await assert.rejects(() => ownerService.confirmPackage(token, { confirmed: false }), /明确勾选/);
+});
+
+test('合并包不能确认深度诊断告知', async (t) => {
+  const record = authorization({ kind: 'deep_diagnosis' });
+  const order = baseOrder({ precheckReports: [publishedReport()], diagnosticAuthorizations: [record] });
+  const audits = [];
+  mockOrderPersistence(t, order);
+  prisma.$transaction = async (callback) => callback(confirmTx(record, audits));
+  const token = ownerAccess.createOwnerToken(order, 'package', '', 'da1', 'r_pre').token;
+
+  await assert.rejects(() => ownerService.confirmPackage(token, { confirmed: true }), /拆检授权不存在/);
+  assert.equal(record.status, 'pending');
+  assert.equal(audits.length, 0);
+});
+
+test('报价确认页同时带上拆检报告：报告、拆检记录、报价一次看清', async (t) => {
+  const order = baseOrder({
+    precheckReports: [publishedReport()],
+    diagnosticAuthorizations: [authorization({ status: 'confirmed', confirmedAt: new Date(), confirmChannel: 'owner_link' })],
+    teardownItems: [teardownItem({ result: 'abnormal', finding: '活塞卡滞' })],
+    teardownReports: [teardownReport()],
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'sent', version: 1, totalCents: 20000,
+      precheckReportId: 'r_pre', issuedAt: new Date('2026-12-18T04:00:00Z'), createdAt: new Date('2026-12-18T04:00:00Z'),
+      lines: [{ id: 'l1', kind: 'repair', name: '更换刹车片', qty: 1, priceCents: 20000 }]
+    }]
+  });
+  mockOrderPersistence(t, order);
+  const token = ownerAccess.createOwnerToken(order, 'quote', 'q1').token;
+
+  const detail = await ownerService.getQuote(token, '');
+  assert.equal(detail.precheckReport.id, 'r_pre');
+  assert.equal(detail.teardownReport.id, 'tr1');
+  assert.equal(detail.teardownReport.findings.length, 1);
+  assert.equal(detail.teardownReport.findings[0].part, '前刹车分泵');
+  assert.equal(detail.teardownReport.findings[0].resultLabel, '拆检发现异常');
+  assert.equal(detail.teardownReport.findings[0].photos[0].url, 'https://img/1.jpg');
+  assert.equal(detail.teardownReport.summary.abnormal, 1);
+
+  // 没有发布过拆检报告的工单不带该字段内容。
+  const plain = baseOrder({ quotes: order.quotes, precheckReports: [publishedReport()] });
+  prisma.repairOrder.findFirst = async () => plain;
+  const plainDetail = await ownerService.getQuote(ownerAccess.createOwnerToken(plain, 'quote', 'q1').token, '');
+  assert.equal(plainDetail.teardownReport, null);
+});

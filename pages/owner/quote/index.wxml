@@ -45,15 +45,55 @@
           <text class="quote-report-preview__name">{{issue.name}}</text>
           <text class="quote-report-preview__level pcr-tone-{{issue.groupTone}}">{{issue.handlingLabel || issue.groupTitle}}</text>
         </view>
-        <view wx:if="{{!precheckReport.issues.length}}" class="tiny">本次已检查项目未记录异常；展开可查看正常范围、未检查和不适用项目。</view>
-        <view class="tiny">本报价依据：{{precheckReport.scopeLabel || '检查报告'}} · 正常记录 {{precheckReport.summary.normal}} 项 · 未检查 / 不适用 {{precheckReport.summary.unchecked}} 项</view>
-        <view class="tiny">展开可查看每项理由、建议和照片。</view>
+        <view wx:if="{{!precheckReport.issues.length}}" class="tiny">本次已检查项目未记录异常。</view>
+        <view class="tiny">本报价依据：{{precheckReport.scopeLabel || '检查报告'}}<text wx:if="{{precheckReport.unchecked.length}}"> · 本次未检查 {{precheckReport.unchecked.length}} 项</text></view>
+        <view class="tiny">展开可查看每项说明和照片。</view>
       </view>
       <precheck-report wx:if="{{reportExpanded}}" report="{{precheckReport}}" show-vehicle="{{false}}" show-call="{{true}}" compact="{{true}}" />
     </view>
     <view wx:else class="owner-card quote-report-empty">
       <text class="owner-card__title">车辆检查报告</text>
       <view class="tiny">检查报告即将发布，请联系门店或稍后查看。</view>
+    </view>
+
+    <view wx:if="{{teardownReport}}" class="owner-card quote-report-card">
+      <view class="quote-report-head" bindtap="toggleTeardownReport">
+        <view>
+          <text class="owner-card__title">拆检报告</text>
+          <view class="quote-report-stats">
+            <text class="pcr-tone-danger">发现异常 {{teardownReport.summary.abnormal}}</text>
+            <text class="pcr-tone-neutral">未见异常 {{teardownReport.summary.normal}}</text>
+            <text wx:if="{{teardownReport.summary.unchecked}}" class="pcr-tone-neutral">本次未拆检 {{teardownReport.summary.unchecked}}</text>
+          </view>
+        </view>
+        <text class="quote-report-head__toggle">{{teardownExpanded ? '收起' : '展开拆检记录'}}</text>
+      </view>
+      <view wx:if="{{!teardownExpanded}}" class="quote-report-preview">
+        <view wx:for="{{teardownReport.findings}}" wx:for-item="finding" wx:key="id" class="quote-report-preview__item">
+          <text class="quote-report-preview__name">{{finding.part}}</text>
+          <text class="quote-report-preview__level {{finding.result === 'abnormal' ? 'pcr-tone-danger' : 'pcr-tone-neutral'}}">{{finding.resultLabel}}</text>
+        </view>
+        <view wx:if="{{!teardownReport.findings.length}}" class="tiny">本次授权范围内没有记录拆检情况。</view>
+        <view class="tiny">展开可查看每项拆检现象和照片。</view>
+      </view>
+      <view wx:if="{{teardownExpanded}}" class="quote-teardown">
+        <view wx:for="{{teardownReport.findings}}" wx:for-item="finding" wx:key="id" class="quote-teardown__item">
+          <view class="quote-line__top">
+            <text class="quote-line__name">{{finding.part}}</text>
+            <text class="quote-teardown__result {{finding.result === 'abnormal' ? 'pcr-tone-danger' : 'pcr-tone-neutral'}}">{{finding.resultLabel}}</text>
+          </view>
+          <view class="quote-line__evidence">为什么拆：{{finding.reason}}</view>
+          <view class="quote-line__evidence">拆完看什么：{{finding.inspectTarget}}</view>
+          <view wx:if="{{finding.finding}}" class="quote-line__evidence">拆检现象：{{finding.finding}}</view>
+          <view wx:if="{{finding.photos.length}}" class="quote-teardown__photos">
+            <image wx:for="{{finding.photos}}" wx:for-item="photo" wx:key="id" src="{{photo.url}}" mode="aspectFill" data-url="{{photo.url}}" bindtap="previewTeardownPhoto" />
+          </view>
+        </view>
+        <view wx:if="{{teardownReport.unchecked.length}}" class="quote-teardown__unchecked">
+          <view class="tiny">本次未拆检的部位</view>
+          <view wx:for="{{teardownReport.unchecked}}" wx:for-item="entry" wx:key="id" class="quote-line__evidence">{{entry.part}}<block wx:if="{{entry.reason}}"> · {{entry.reason}}</block></view>
+        </view>
+      </view>
     </view>
 
     <view class="owner-card">

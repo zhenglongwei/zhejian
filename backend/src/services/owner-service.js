@@ -17,6 +17,7 @@ const {
   matchesInspectionLine
 } = require('../domain/diagnostic-authorization');
 const { FINAL_CHECK_LABELS, completionDeclared, completionCheckDefinitions } = require('../domain/evidence');
+const { sharedWorks, effectiveFinishPhoto } = require('../../../constants/work-evidence');
 const {
   buildIntakeSnapshot,
   hashSnapshot,
@@ -29,6 +30,7 @@ const { recordAudit } = require('./audit-service');
 const ownerAccess = require('./owner-access-service');
 const storage = require('./storage-service');
 const precheckReports = require('./precheck-report-service');
+const teardown = require('./teardown-service');
 
 function requireScope(payload, scope) {
   if (payload.scope !== scope) throw new HttpError(403, '该链接不能打开此内容', 'OWNER_SCOPE_FORBIDDEN');
@@ -210,6 +212,8 @@ function diagnosisFacts(order, authorizationId) {
       confirmChannel: view.confirmChannel,
       channelLabel: view.channelLabel
     },
+    // 拆检授权必须让车主看到拆哪些部位、为什么必须拆、拆完看什么。
+    items: teardown.authorizationItemViews(order, authorization.id),
     canConfirm: authorization.status === 'pending' && !order.deliveredAt && !order.cancelledAt,
     notice: '本次确认只针对上述诊断/拆检范围、费用及可预见风险；后续维修项目和费用仍会另行报价，经您确认后才施工。',
     confirmationStatement: diagnosisStatement(authorization)
@@ -230,18 +234,84 @@ async function getDiagnosis(token) {
   return diagnosisFacts(order, authorizationId);
 }
 
-async function confirmDiagnosis(token, body) {
+function packageStatement(authorization) {
+  const amount = ((Number(authorization && authorization.amountCents) || 0) / 100).toFixed(2);
+  return `我已阅读本次车辆检查报告、拆检方案与拆检费用，明确同意按上述内容拆检，并按上述费用约定承担 ${amount} 元费用。`;
+}
+
+function findDisassemblyAuthorization(order, authorizationId) {
+  const authorization = findAuthorization(order, authorizationId);
+  if (!authorization || authorization.kind !== 'disassembly') throw notFound('拆检授权不存在');
+  return authorization;
+}
+
+// 合并包：预检报告、拆检方案、拆检报价一起呈现，车主一次确认即完成拆检授权。
+async function packageFacts(order, authorizationId, reportId = '') {
+  const authorization = findDisassemblyAuthorization(order, authorizationId);
+  const view = authorizationView(authorization);
+  const reports = order.precheckReports || [];
+  const targetReportId = reports.some((item) => item.id === reportId) ? reportId : '';
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    vehicle: `${order.vehicle.brand || ''} ${order.vehicle.model || ''}`.trim(),
+    storeName: order.store?.name || '',
+    storePhone: order.store?.phone || '',
+    authorization: {
+      id: view.id,
+      kind: view.kind,
+      kindLabel: '拆检授权',
+      amount: view.amount,
+      feeTerms: view.feeTerms,
+      scopeReason: view.scopeReason,
+      risks: view.risks,
+      status: view.status,
+      confirmedAt: view.confirmedAt || null,
+      confirmedByName: view.confirmedByName,
+      confirmChannel: view.confirmChannel,
+      channelLabel: view.channelLabel
+    },
+    items: teardown.authorizationItemViews(order, authorization.id),
+    precheckReport: targetReportId ? await precheckReports.getReportForOwner(order, targetReportId) : null,
+    canConfirm: authorization.status === 'pending' && !order.deliveredAt && !order.cancelledAt,
+    notice: '本次确认只针对上述检查报告、拆检范围、费用及可预见风险；后续维修项目和费用仍会另行报价，经您确认后才施工。',
+    confirmationStatement: packageStatement(authorization)
+  };
+}
+
+async function getPackage(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
-  requireScope(payload, 'diagnosis');
+  requireScope(payload, 'package');
+  const authorizationId = diagnosisAuthorizationId(payload);
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  return packageFacts(order, authorizationId, payload.reportId || '');
+}
+
+async function confirmDiagnosis(token, body) {
+  return confirmOwnerAuthorization(token, 'diagnosis', body);
+}
+
+async function confirmPackage(token, body) {
+  return confirmOwnerAuthorization(token, 'package', body);
+}
+
+// 车主本人确认：只能确认链接绑定的那一笔，且必须明确勾选，不接受批量或代确认。
+async function confirmOwnerAuthorization(token, scope, body) {
+  const isPackage = scope === 'package';
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, scope);
   const authorizationId = diagnosisAuthorizationId(payload);
   if (body.confirmed !== true && body.confirmed !== 'true') {
-    throw badRequest('请明确勾选并确认费用告知');
+    throw badRequest(isPackage ? '请明确勾选并确认拆检方案与费用' : '请明确勾选并确认费用告知');
   }
 
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
     ownerAccess.assertOwnerOrder(payload, order);
-    const authorization = findAuthorization(order, authorizationId);
+    const authorization = isPackage
+      ? findDisassemblyAuthorization(order, authorizationId)
+      : findAuthorization(order, authorizationId);
     if (!authorization) throw notFound('诊断/拆检告知不存在');
     if (authorization.status !== 'pending') {
       throw conflict('该告知已确认或已失效，请勿重复提交；如费用或范围有变化，请让门店重新发起');
@@ -264,12 +334,14 @@ async function confirmDiagnosis(token, body) {
       auth: { storeId: order.storeId, actorName: confirmedByName },
       actorId: null,
       orderId: order.id,
-      action: 'diagnostic.owner_confirmed',
-      text: `车主通过专属链接阅读并明确勾选确认${authorization.kind === 'disassembly' ? '拆检' : '深度诊断'}费 ${(authorization.amountCents / 100).toFixed(2)} 元；范围/原因：${authorization.scopeReason || '未填写'}；条款：${authorization.feeTerms}；确认声明：${diagnosisStatement(authorization)}；确认时间已记录`,
+      action: isPackage ? 'teardown.package_owner_confirmed' : 'diagnostic.owner_confirmed',
+      text: isPackage
+        ? `车主通过专属链接一次确认检查报告、拆检方案与拆检费用：拆检费 ${(authorization.amountCents / 100).toFixed(2)} 元；范围/原因：${authorization.scopeReason || '未填写'}；条款：${authorization.feeTerms}；确认声明：${packageStatement(authorization)}；确认时间已记录`
+        : `车主通过专属链接阅读并明确勾选确认${authorization.kind === 'disassembly' ? '拆检' : '深度诊断'}费 ${(authorization.amountCents / 100).toFixed(2)} 元；范围/原因：${authorization.scopeReason || '未填写'}；条款：${authorization.feeTerms}；确认声明：${diagnosisStatement(authorization)}；确认时间已记录`,
       channel: 'owner_link'
     });
   });
-  return getDiagnosis(token);
+  return isPackage ? getPackage(token) : getDiagnosis(token);
 }
 
 function quoteForOwner(order, quoteId) {
@@ -359,7 +431,9 @@ async function getQuote(token, quoteId) {
     canDecide: quote.status === 'sent' && !order.deliveredAt && !order.cancelledAt,
     precheckReport: reportId
       ? await precheckReports.getReportForOwner(order, reportId)
-      : null
+      : null,
+    // 拆检类工单的报价确认页同时带上拆检报告：预检报告、拆检报告、报价一次看清、一次确认。
+    teardownReport: teardown.getReportForOwner(order)
   };
 }
 
@@ -369,6 +443,23 @@ async function getPrecheckReport(token) {
   const order = await loadOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   const report = await precheckReports.getReportForOwner(order);
+  return {
+    orderId: order.id,
+    plate: order.plateNumber,
+    storePhone: order.store?.phone || '',
+    report,
+    quote: order.quotes.some((quote) => ['sent', 'confirmed'].includes(quote.status))
+      ? { available: true }
+      : { available: false, text: '维修方案和费用以门店另行提供的报价单为准。' }
+  };
+}
+
+async function getTeardownReport(token) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'teardown');
+  const order = await loadOrder(payload.orderId, payload.storeId);
+  ownerAccess.assertOwnerOrder(payload, order);
+  const report = teardown.getReportForOwner(order);
   return {
     orderId: order.id,
     plate: order.plateNumber,
@@ -449,8 +540,18 @@ function progressFacts(order) {
     const status = completed ? 'done' : (working ? 'working' : 'waiting');
     const photos = (work ? photosByWork.get(work.id) || [] : [])
       .slice()
-      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
-      .map((photo) => publicPhoto(photo, order.storeId));
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    // 同工位共用的完工照同样展示给车主，并注明来自哪一项，不隐藏证据来源。
+    const shared = work ? effectiveFinishPhoto(order.photos || [], sharedWorks(order.repairWorks), work) : null;
+    const sharedSource = shared ? (order.repairWorks || []).find((item) => item.id === shared.workId) : null;
+    const views = photos.map((photo) => publicPhoto(photo, order.storeId));
+    if (shared && !photos.some((photo) => photo.id === shared.id)) {
+      const view = publicPhoto(shared, order.storeId);
+      view.shared = true;
+      view.sharedFrom = sharedSource ? sharedSource.name : '';
+      view.label = sharedSource ? `完工照片（与「${sharedSource.name}」共用）` : '完工照片（同工位共用）';
+      views.push(view);
+    }
     return {
       id: line.id,
       workId: work ? work.id : '',
@@ -461,7 +562,7 @@ function progressFacts(order) {
       statusLabel: completed ? '已完成' : (working ? '施工中' : '待开工'),
       note: work && work.note || line.evidenceNote || '',
       completedAt: work && work.completedAt || null,
-      photos
+      photos: views
     };
   });
 
@@ -1123,8 +1224,12 @@ module.exports = {
   diagnosisFacts,
   getDiagnosis,
   confirmDiagnosis,
+  packageFacts,
+  getPackage,
+  confirmPackage,
   getQuote,
   getPrecheckReport,
+  getTeardownReport,
   fallbackReportIdForQuote,
   decideQuote,
   getProgress,

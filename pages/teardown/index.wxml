@@ -1,0 +1,275 @@
+<nav-bar title="拆检" show-back="{{true}}" bind:back="onBack">
+  <view slot="right" class="t2" wx:if="{{view.plate}}">{{view.plate}}</view>
+</nav-bar>
+
+<view class="page teardown">
+  <view wx:if="{{loading}}" class="teardown-state">正在读取拆检记录…</view>
+  <view wx:elif="{{error}}" class="teardown-state">
+    <view class="teardown-state__title">暂时无法打开拆检</view>
+    <view class="teardown-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+  </view>
+
+  <block wx:elif="{{view}}">
+    <view class="teardown-steps">
+      <view wx:for="{{steps}}" wx:key="label" class="teardown-step {{item.done ? 'is-done' : ''}} {{item.current ? 'is-current' : ''}}">
+        <view class="teardown-step__mark">{{item.done ? '✓' : (index + 1)}}</view>
+        <text class="teardown-step__label">{{item.label}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{!precheckCompleted}}" class="teardown-block teardown-block--warn">
+      <text class="teardown-block__title">预检尚未完成</text>
+      <text class="teardown-block__text">拆检是独立环节：先完成预检，确定一定要拆再发起授权。预检和拆检不能合并做。</text>
+      <view class="btn btn--secondary btn--sm" bindtap="goInspect">返回预检</view>
+    </view>
+
+    <view wx:if="{{finished}}" class="teardown-block">
+      <text class="teardown-block__title">工单已结束</text>
+      <text class="teardown-block__text">拆检记录与报告保持只读，可继续查看和分享。</text>
+    </view>
+
+    <!-- AI 清单草稿：逐项过目 -->
+    <view class="card">
+      <view class="between">
+        <view class="card-title">拆检清单草稿</view>
+        <text wx:if="{{canDraft && !finished}}" class="tiny teardown-link {{drafting ? 'is-disabled' : ''}}" data-force="{{judgments.length ? '1' : ''}}" bindtap="generatePlan">{{drafting ? '生成中…' : (judgments.length ? '重新生成' : '生成草稿')}}</text>
+      </view>
+      <view class="tiny teardown-hint">AI 只出草稿：以预检异常项为主、车型常见故障为补充。每个部位都要逐项过目，确认后才进入清单。</view>
+      <view wx:if="{{draftMessage}}" class="tiny teardown-hint">{{draftMessage}}</view>
+
+      <view wx:if="{{!judgments.length}}" class="emptynote">还没有草稿；AI 不可用时可直接手工登记部位</view>
+
+      <view wx:for="{{judgments}}" wx:key="judgmentId" class="teardown-judgment">
+        <view class="between">
+          <text class="teardown-judgment__part">{{item.part}}</text>
+          <text class="pill {{item.decided ? 'pill--success' : 'pill--warning'}}">{{item.statusLabel}}</text>
+        </view>
+        <view class="teardown-judgment__line"><text class="label">为什么必须拆</text>{{item.reason}}</view>
+        <view class="teardown-judgment__line"><text class="label">拆完看什么</text>{{item.inspectTarget}}</view>
+        <view class="teardown-judgment__line"><text class="label">依据</text>{{item.sourceText}}；{{item.basis}}</view>
+        <view class="tiny">把握：{{item.confidenceLabel}}<block wx:if="{{item.riskLabel}}"> · {{item.riskLabel}}</block><block wx:if="{{item.decidedByName}}"> · {{item.decidedByName}} 已处理</block></view>
+        <view wx:if="{{!item.decided && !finished}}" class="btns">
+          <view class="btn btn--sm" data-id="{{item.judgmentId}}" data-action="accept" bindtap="decidePlanItem">确认</view>
+          <view class="btn btn--secondary btn--sm" data-id="{{item.judgmentId}}" data-action="override" bindtap="decidePlanItem">改判</view>
+          <view class="btn btn--ghost btn--sm" data-id="{{item.judgmentId}}" data-action="reject" bindtap="decidePlanItem">否决</view>
+        </view>
+      </view>
+
+      <view wx:if="{{overrideForm.visible}}" class="teardown-form">
+        <view class="form-row">
+          <text class="form-label">拆检部位<text class="form-required">必填</text></text>
+          <input id="teardown-override-part" class="input {{fieldErrors.part ? 'input--error' : ''}}" value="{{overrideForm.part}}" data-field="part" bindinput="onOverrideInput" placeholder="如：前轮刹车卡钳" />
+        </view>
+        <view class="form-row">
+          <text class="form-label">为什么必须拆<text class="form-required">必填</text></text>
+          <textarea id="teardown-override-reason" class="input input--area {{fieldErrors.reason ? 'input--error' : ''}}" value="{{overrideForm.reason}}" data-field="reason" bindinput="onOverrideInput" placeholder="对应预检里的哪个疑点"></textarea>
+        </view>
+        <view class="form-row">
+          <text class="form-label">拆完看什么<text class="form-required">必填</text></text>
+          <textarea id="teardown-override-target" class="input input--area {{fieldErrors.inspectTarget ? 'input--error' : ''}}" value="{{overrideForm.inspectTarget}}" data-field="inspectTarget" bindinput="onOverrideInput" placeholder="拆开后要确认的情况"></textarea>
+        </view>
+        <view class="form-row">
+          <text class="form-label">说明<text class="form-label__optional">选填</text></text>
+          <input class="input" value="{{overrideForm.note}}" data-field="note" bindinput="onOverrideInput" placeholder="改判原因" />
+        </view>
+        <view class="btns">
+          <view class="btn btn--ghost" bindtap="closeOverride">取消</view>
+          <view class="btn" bindtap="submitOverride">按改判记入清单</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 拆检清单 -->
+    <view class="card">
+      <view class="between">
+        <view class="card-title">拆检清单</view>
+        <text wx:if="{{canEditItems && !finished}}" class="tiny teardown-link" bindtap="openItemForm">+ 手工登记</text>
+      </view>
+      <view wx:if="{{!items.length}}" class="emptynote">还没有拆检部位；确认草稿或手工登记后再发起授权</view>
+
+      <view wx:for="{{items}}" wx:key="id" class="teardown-item">
+        <view class="between">
+          <text class="teardown-item__part">{{item.part}}</text>
+          <text class="pill {{item.authorizationStatus === 'confirmed' ? 'pill--success' : (item.authorizationStatus === 'pending' ? 'pill--warning' : 'pill--gray')}}">{{item.authorizationStatusLabel}}</text>
+        </view>
+        <view class="teardown-item__line"><text class="label">为什么必须拆</text>{{item.reason}}</view>
+        <view class="teardown-item__line"><text class="label">拆完看什么</text>{{item.inspectTarget}}</view>
+        <view class="tiny">依据：{{item.sourceText}}<block wx:if="{{item.authorizationId}}"> · 授权费用 {{item.authorizationAmountText}}</block></view>
+        <view wx:if="{{item.result}}" class="tiny">结果：{{item.resultLabel}}<block wx:if="{{item.finding}}"> · {{item.finding}}</block></view>
+        <view wx:if="{{item.editable && !finished}}" class="btns">
+          <view class="btn btn--secondary btn--sm" data-id="{{item.id}}" bindtap="openItemForm">修改</view>
+          <view class="btn btn--ghost btn--sm" data-id="{{item.id}}" bindtap="removeItem">删除</view>
+        </view>
+      </view>
+
+      <view wx:if="{{itemForm.visible}}" class="teardown-form">
+        <view class="form-row">
+          <text class="form-label">拆检部位<text class="form-required">必填</text></text>
+          <input id="teardown-item-part" class="input {{fieldErrors.part ? 'input--error' : ''}}" value="{{itemForm.part}}" data-field="part" bindinput="onItemInput" placeholder="如：前轮刹车卡钳" />
+        </view>
+        <view class="form-row">
+          <text class="form-label">为什么必须拆<text class="form-required">必填</text></text>
+          <textarea id="teardown-item-reason" class="input input--area {{fieldErrors.reason ? 'input--error' : ''}}" value="{{itemForm.reason}}" data-field="reason" bindinput="onItemInput" placeholder="对应预检里的哪个疑点"></textarea>
+        </view>
+        <view class="form-row">
+          <text class="form-label">拆完看什么<text class="form-required">必填</text></text>
+          <textarea id="teardown-item-target" class="input input--area {{fieldErrors.inspectTarget ? 'input--error' : ''}}" value="{{itemForm.inspectTarget}}" data-field="inspectTarget" bindinput="onItemInput" placeholder="拆开后要确认的情况"></textarea>
+        </view>
+        <view class="form-row">
+          <text class="form-label">依据的预检异常项<text class="form-label__optional">选填</text></text>
+          <input class="input" value="{{itemForm.sourceItemName}}" data-field="sourceItemName" bindinput="onItemInput" placeholder="预检异常项名称" />
+        </view>
+        <view class="btns">
+          <view class="btn btn--ghost" bindtap="closeItemForm">取消</view>
+          <view class="btn {{savingItems ? 'btn--disabled' : ''}}" bindtap="submitItemForm">{{savingItems ? '保存中…' : '保存到清单'}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 拆检授权 -->
+    <view class="card" wx:if="{{!finished && precheckCompleted}}">
+      <view class="card-title">发起拆检授权</view>
+      <view class="tiny teardown-hint">确定一定要拆才发起授权；车主同意之后才能拆。授权金额就是明确费用，不做上限授权，也不做按实结算。</view>
+
+      <view id="teardown-auth-items" class="teardown-auth-items">
+        <view wx:if="{{!authRows.length}}" class="emptynote">没有待授权的部位；拆检中要扩大范围请先登记新部位，再走一次新的授权</view>
+        <view wx:for="{{authRows}}" wx:key="id" class="teardown-check {{item.selected ? 'is-on' : ''}}" data-index="{{index}}" bindtap="toggleAuthItem">
+          <view class="teardown-check__box">{{item.selected ? '✓' : ''}}</view>
+          <view class="teardown-check__main">
+            <text class="teardown-check__part">{{item.part}}</text>
+            <text class="tiny">{{item.reason}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="form-row">
+        <text class="form-label">拆检费用（元）<text class="form-required">必填</text></text>
+        <input id="teardown-auth-amount" class="input {{fieldErrors.amountYuan ? 'input--error' : ''}}" type="digit" value="{{authForm.amountYuan}}" data-field="amountYuan" bindinput="onAuthInput" placeholder="写明本次拆检的费用" />
+      </view>
+      <view class="form-row">
+        <text class="form-label">费用约定<text class="form-required">必填</text></text>
+        <input id="teardown-auth-terms" class="input {{fieldErrors.feeTerms ? 'input--error' : ''}}" value="{{authForm.feeTerms}}" data-field="feeTerms" bindinput="onAuthInput" placeholder="如：拆检费 200 元，维修时抵扣" />
+      </view>
+      <view class="form-row">
+        <text class="form-label">可预见风险<text class="form-required">必填</text></text>
+        <textarea id="teardown-auth-risks" class="input input--area {{fieldErrors.risks ? 'input--error' : ''}}" value="{{authForm.risks}}" data-field="risks" bindinput="onAuthInput" placeholder="拆装可能带来的风险"></textarea>
+      </view>
+      <view class="form-row">
+        <text class="form-label">确认方式</text>
+        <picker mode="selector" range="{{channelLabels}}" value="{{channelIndex}}" bindchange="onChannelChange">
+          <view class="input teardown-picker">{{channelLabels[channelIndex]}} ▾</view>
+        </picker>
+      </view>
+      <view class="btn btn--block {{(authorizing || !authRows.length) ? 'btn--disabled' : ''}}" bindtap="createAuthorization">{{authorizing ? '提交中…' : '发起授权'}}</view>
+    </view>
+
+    <view class="card" wx:if="{{authorizations.length}}">
+      <view class="card-title">授权记录</view>
+      <view wx:for="{{authorizations}}" wx:key="id" class="teardown-item">
+        <view class="between">
+          <text class="teardown-item__part">{{item.amountText}}</text>
+          <text class="pill {{item.status === 'confirmed' ? 'pill--success' : 'pill--warning'}}">{{item.statusLabel}}</text>
+        </view>
+        <view class="teardown-item__line"><text class="label">部位</text>{{item.partsText}}</view>
+        <view class="teardown-item__line"><text class="label">费用约定</text>{{item.feeTerms}}</view>
+        <view class="teardown-item__line"><text class="label">可预见风险</text>{{item.risks}}</view>
+        <view class="tiny">{{item.channelLabel}}</view>
+        <view wx:if="{{item.status === 'pending' && !finished}}" class="btn btn--secondary btn--sm" data-id="{{item.id}}" bindtap="sendAuthorizationLink">发送车主确认链接</view>
+      </view>
+    </view>
+
+    <!-- 拆检结果 -->
+    <view class="card" wx:if="{{recordRows.length && !finished}}">
+      <view class="card-title">记录拆检结果</view>
+      <view class="tiny teardown-hint">只有车主已同意授权的部位可以记录；发现异常要写明现象并至少拍一张现场照片。</view>
+
+      <view id="teardown-results">
+        <view wx:for="{{recordRows}}" wx:key="id" wx:for-index="rowIndex" class="teardown-record">
+          <view class="between">
+            <text class="teardown-item__part">{{item.part}}</text>
+            <text class="tiny">已授权 {{item.authorizationAmountText}}</text>
+          </view>
+          <view class="teardown-result-options">
+            <view
+              wx:for="{{resultOptions}}"
+              wx:for-item="option"
+              wx:key="value"
+              class="teardown-result {{item.draftResult === option.value ? 'is-on' : ''}}"
+              data-index="{{rowIndex}}"
+              data-result="{{option.value}}"
+              bindtap="setDraftResult"
+            >{{option.label}}</view>
+          </view>
+          <textarea
+            id="teardown-finding-{{rowIndex}}"
+            class="input input--area"
+            value="{{item.draftFinding}}"
+            data-index="{{rowIndex}}"
+            bindinput="onFindingInput"
+            placeholder="拆开后实际看到的情况"
+          ></textarea>
+          <view id="teardown-photo-{{rowIndex}}" class="photo-grid">
+            <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="photo-item">
+              <image src="{{photo.url}}" mode="aspectFill" data-url="{{photo.url}}" bindtap="previewPhoto" />
+            </view>
+            <view wx:for="{{item.draftPhotos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="url" class="photo-item teardown-photo-new">
+              <image src="{{photo.previewUrl}}" mode="aspectFill" data-url="{{photo.previewUrl}}" bindtap="previewPhoto" />
+              <view class="teardown-photo-remove" data-index="{{rowIndex}}" data-photo-index="{{photoIndex}}" catchtap="removeDraftPhoto">×</view>
+            </view>
+            <view class="photo-item teardown-photo-add {{item.uploading ? 'is-disabled' : ''}}" data-index="{{rowIndex}}" bindtap="choosePhoto">
+              <text>{{item.uploading ? '上传中…' : '+ 拍照'}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="btn btn--block {{savingResults ? 'btn--disabled' : ''}}" bindtap="saveResults">{{savingResults ? '保存中…' : '保存拆检结果'}}</view>
+    </view>
+
+    <view class="card" wx:if="{{items.length && !recordRows.length && !finished}}">
+      <view class="card-title">记录拆检结果</view>
+      <view class="emptynote">还没有车主已同意的拆检授权，暂不能记录拆检结果</view>
+    </view>
+
+    <!-- 拆检报告 -->
+    <view class="card" wx:if="{{view.counts.authorized || latestReport}}">
+      <view class="between">
+        <view class="card-title">拆检报告</view>
+        <text wx:if="{{latestReport}}" class="pill pill--success">已发布（第 {{latestReport.version}} 版）</text>
+      </view>
+      <view wx:if="{{missingResultParts.length}}" class="teardown-block teardown-block--warn">
+        <text class="teardown-block__title">还有 {{missingResultParts.length}} 个部位没有记录结果</text>
+        <text class="teardown-block__text">{{missingResultText}}</text>
+      </view>
+      <view wx:if="{{latestReport && latestReport.summary}}" class="tiny">
+        共 {{latestReport.summary.total}} 个部位：发现异常 {{latestReport.summary.abnormal}}、未见异常 {{latestReport.summary.normal}}、本次未拆检 {{latestReport.summary.unchecked}}
+      </view>
+      <view wx:if="{{!finished}}" class="btns">
+        <view class="btn {{(!canPublish || publishing) ? 'btn--disabled' : ''}}" bindtap="publishReport">{{publishing ? '发布中…' : (latestReport ? '重新发布' : '发布拆检报告')}}</view>
+        <view wx:if="{{latestReport}}" class="btn btn--secondary" bindtap="shareReport">发送给车主</view>
+      </view>
+      <view wx:elif="{{latestReport}}" class="btn btn--secondary btn--block" bindtap="shareReport">发送给车主</view>
+    </view>
+
+    <view class="btn btn--ghost btn--block" bindtap="goOrder">返回工单详情</view>
+  </block>
+</view>
+
+<form-error-panel
+  visible="{{formErrorVisible}}"
+  errors="{{formErrors}}"
+  title="{{formErrorTitle}}"
+  summary="{{formErrorSummary}}"
+  bind:close="closeFormErrors"
+  bind:locate="locateFormError"
+/>
+
+<view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeShare">
+  <view class="action-sheet" catchtap="noop">
+    <view class="card-title">发送{{shareTitle}}</view>
+    <view class="muted teardown-share-tip">车主只能查看本单已发起的内容，不能查看成本、内部提示或其他工单。</view>
+    <button class="btn btn--block teardown-share-button" open-type="share">发送给微信车主</button>
+    <view class="btn btn--secondary btn--block" bindtap="copyPath">复制小程序页面路径</view>
+    <view class="btn btn--ghost btn--block" bindtap="closeShare">关闭</view>
+  </view>
+</view>

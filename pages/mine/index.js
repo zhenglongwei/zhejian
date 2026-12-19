@@ -31,7 +31,7 @@ Page({
     currentRoles: [],
     editingStore: false,
     savingStore: false,
-    storeForm: { name: '', address: '', contactName: '', phone: '', city: '', openingHours: '', intro: '', servicesText: '', capabilitiesText: '', certificatesText: '' },
+    storeForm: { name: '', address: '', contactName: '', phone: '', city: '', openingHours: '', intro: '', servicesText: '', capabilitiesText: '', certificatesText: '', certificateNoteDefault: '' },
     fieldErrors: {},
     formErrors: [],
     formErrorVisible: false,
@@ -82,7 +82,8 @@ Page({
         intro: store.intro || '',
         servicesText: (store.services || []).join('、'),
         capabilitiesText: (store.capabilities || []).join('、'),
-        certificatesText: (store.certificates || []).join('、')
+        certificatesText: (store.certificates || []).join('、'),
+        certificateNoteDefault: store.certificateNoteDefault || ''
       }
     });
   },
@@ -146,7 +147,8 @@ Page({
         intro: String(form.intro || '').trim(),
         services: this.splitPublicList(form.servicesText),
         capabilities: this.splitPublicList(form.capabilitiesText),
-        certificates: this.splitPublicList(form.certificatesText)
+        certificates: this.splitPublicList(form.certificatesText),
+        certificateNoteDefault: String(form.certificateNoteDefault || '').trim()
       });
       const app = getApp();
       if (app.globalData.store.id !== scope.storeId || app.globalData.user.id !== scope.employeeId) return;

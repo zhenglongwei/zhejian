@@ -6,6 +6,7 @@ const { toOrderView } = require('../domain/view');
 const { confirmedMainQuote, isPrecheckCompleted } = require('../domain/workflow');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
+const storeKnowledge = require('./store-knowledge-service');
 const { DECISIONS } = require('../domain/owner-decisions');
 const { findAuthorization, quoteInspectionAuthorization, authorizationScopeSnapshot, authorizationScopeHash } = require('../domain/diagnostic-authorization');
 const { pickReportForQuote } = require('../../../utils/quote-report');
@@ -192,6 +193,7 @@ async function saveAndIssue(orderId, payload, auth) {
       }
     });
 
+    await storeKnowledge.rememberParts(tx, payload.lines, auth);
     await tx.repairOrder.update({ where: { id: orderId }, data: { intakeLocked: true } });
     await recordAudit(tx, {
       auth,

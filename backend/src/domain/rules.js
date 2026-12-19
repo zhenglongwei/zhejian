@@ -127,7 +127,7 @@ function assertQuoteLines(lines, photos) {
   }
 }
 
-const { assertCompletionReady } = require('./evidence');
+const { assertCompletionReady, completionCleaningConfirmed } = require('./evidence');
 
 function assertHandover(order, payload) {
   if (order.deliveredAt || order.report) throw conflict('本单已经交车');
@@ -140,7 +140,9 @@ function assertHandover(order, payload) {
     assertCompletionReady(order);
   }
   if (!settlement || settlement.status !== 'settled') throw conflict('收款结清后才能交车');
-  if (!payload.cleaned || !payload.settled) {
+  // 竣工已确认车容、工具与随车物品时，交车直接引用竣工结论，不再重复勾选。
+  const cleaningConfirmed = !diagnosisOnly && completionCleaningConfirmed(order);
+  if ((!payload.cleaned && !cleaningConfirmed) || !payload.settled) {
     throw badRequest(diagnosisOnly ? '请先确认车辆已复原、费用已结清' : '请先确认车辆清洁和结算');
   }
   parseFinalMileage(payload.finalMileage, order.intakeMileage);

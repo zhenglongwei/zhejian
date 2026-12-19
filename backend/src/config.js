@@ -156,6 +156,17 @@ const config = {
     model: envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL') || envStr('PHOTO_CAPTION_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('WORK_AI_TIMEOUT_MS', 30000)
   },
+  precheckAi: {
+    // 只读接车诉求与车辆信息做清单编排，不发送照片；未单独配置时复用门店文本模型。
+    enabled: envBool('PRECHECK_AI_ENABLED', Boolean(envStr('PRECHECK_AI_API_KEY') || envStr('WORK_AI_API_KEY')
+      || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'))),
+    baseUrl: (envStr('PRECHECK_AI_BASE_URL') || envStr('WORK_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL')
+      || envStr('PHOTO_CAPTION_BASE_URL')
+      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+    apiKey: envStr('PRECHECK_AI_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    model: envStr('PRECHECK_AI_MODEL') || envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
+    timeoutMs: envNumber('PRECHECK_AI_TIMEOUT_MS', 30000)
+  },
   workVision: {
     // 施工原图含车主与维修现场信息，禁止默认复用外部通用视觉通道。
     // 只有显式配置内部专用视觉服务后才发送图片；未配置时仅返回本地必缺项。
@@ -170,6 +181,24 @@ const config = {
     apiKey: envStr('REPORT_AI_API_KEY') || envStr('QUOTE_AI_API_KEY'),
     model: envStr('REPORT_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('REPORT_AI_TIMEOUT_MS', 30000)
+  },
+  ownerQa: {
+    // 车主问答只发送本单结构化事实与车主问题，不发送照片；未单独配置时复用门店文本模型。
+    baseUrl: (envStr('OWNER_QA_BASE_URL') || envStr('WORK_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL')
+      || envStr('REPORT_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')).replace(/\/$/, ''),
+    apiKey: envStr('OWNER_QA_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY')
+      || envStr('REPORT_AI_API_KEY') || envStr('PHOTO_CAPTION_API_KEY'),
+    model: envStr('OWNER_QA_MODEL') || envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
+    timeoutMs: envNumber('OWNER_QA_TIMEOUT_MS', 30000)
+  },
+  alertAi: {
+    // 只比对项目名称与检测发现是否对得上，不发送照片；未单独配置时复用门店文本模型。
+    enabled: envBool('ALERT_AI_ENABLED', Boolean(envStr('ALERT_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'))),
+    baseUrl: (envStr('ALERT_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')
+      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+    apiKey: envStr('ALERT_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    model: envStr('ALERT_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
+    timeoutMs: envNumber('ALERT_AI_TIMEOUT_MS', 12000)
   },
   aliyunVin: {
     appCode: envStr('ALIYUN_VIN_APPCODE'),

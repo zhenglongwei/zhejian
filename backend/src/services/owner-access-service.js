@@ -13,22 +13,24 @@ function ownerSecret() {
   return secret;
 }
 
-function createOwnerToken(order, scope, quoteId = '', authorizationId = '') {
-  const allowedScope = ['report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis'].includes(scope) ? scope : 'quote';
+function createOwnerToken(order, scope, quoteId = '', authorizationId = '', reportId = '') {
+  // package：预检报告、拆检方案、拆检报价打成一个包发给车主，一次确认。
+  const allowedScope = ['report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis', 'teardown', 'package'].includes(scope) ? scope : 'quote';
   const expiresIn = allowedScope === 'quote' ? QUOTE_TTL_SECONDS : REPORT_TTL_SECONDS;
   const token = jwt.sign(
     {
       storeId: order.storeId,
       orderId: order.id,
       quoteId: allowedScope === 'quote' ? String(quoteId || '') : '',
-      authorizationId: allowedScope === 'diagnosis' ? String(authorizationId || '') : '',
+      authorizationId: ['diagnosis', 'package'].includes(allowedScope) ? String(authorizationId || '') : '',
+      reportId: allowedScope === 'package' ? String(reportId || '') : '',
       tokenType: 'owner_order',
       scope: allowedScope
     },
     ownerSecret(),
     { issuer: ISSUER, audience: AUDIENCE, expiresIn, algorithm: 'HS256' }
   );
-  const page = { report: 'report', progress: 'progress', quote: 'quote', settlement: 'settlement', completion: 'completion', intake: 'intake', precheck: 'precheck', diagnosis: 'diagnosis' }[allowedScope];
+  const page = { report: 'report', progress: 'progress', quote: 'quote', settlement: 'settlement', completion: 'completion', intake: 'intake', precheck: 'precheck', diagnosis: 'diagnosis', teardown: 'teardown', package: 'package' }[allowedScope];
   return {
     token,
     scope: allowedScope,
@@ -45,7 +47,7 @@ function verifyOwnerToken(token) {
       algorithms: ['HS256']
     });
     if (payload.tokenType !== 'owner_order'
-      || !['quote', 'report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis'].includes(payload.scope)
+      || !['quote', 'report', 'progress', 'settlement', 'completion', 'intake', 'precheck', 'diagnosis', 'teardown', 'package'].includes(payload.scope)
       || !payload.orderId || !payload.storeId) {
       throw new Error('invalid owner token');
     }

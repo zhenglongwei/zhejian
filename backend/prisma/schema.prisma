@@ -21,6 +21,8 @@ model Store {
   capabilities   Json?
   certificates   Json?
   publicProfile  Boolean  @default(true)
+  // 竣工出厂合格证「未签发」说明的门店级默认值：竣工页选择未签发时自动带出，店员可改。
+  certificateNoteDefault String @default("") @db.VarChar(200)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -33,6 +35,7 @@ model Store {
   audits        AuditTrail[]
   appointments  Appointment[]
   feeTerms      StoreFeeTerm[]
+  parts         StorePart[]
 }
 
 model StoreRegistration {
@@ -165,6 +168,7 @@ model RepairOrder {
   intakeConfirmations      OwnerIntakeConfirmation[]
   photos                   Photo[]
   photoAiSuggestions       PhotoAiSuggestion[]
+  aiJudgments              AiJudgment[]
   repairWorks              RepairWork[]
   quotes                   RepairQuote[]
   report                   DeliveryReport?
@@ -173,7 +177,10 @@ model RepairOrder {
   appointments             Appointment[]
   diagnosticAuthorizations DiagnosticAuthorization[]
   precheckReports          PrecheckReport[]
+  teardownItems            TeardownItem[]
+  teardownReports          TeardownReport[]
   settlement               Settlement?
+  ownerQuestions           OwnerQuestion[]
 
   precheckCompletedAt  DateTime?
   precheckMode         String    @default("quick") @db.VarChar(20)
@@ -256,6 +263,51 @@ model DiagnosticAuthorization {
   settlement Settlement?
 
   @@index([orderId, createdAt])
+}
+
+// 拆检清单项：拆哪个部位、为什么必须拆、拆完看什么。挂在拆检授权下，授权确认之后才能记录结果。
+model TeardownItem {
+  id              String   @id @default(cuid())
+  orderId         String
+  // 归属的拆检授权；未发起授权时为空，店员可编辑。
+  authorizationId String   @default("") @db.VarChar(191)
+  part            String   @db.VarChar(60)
+  reason          String   @db.VarChar(300)
+  inspectTarget   String   @db.VarChar(300)
+  // precheck=预检异常项；vehicle=车型常见故障；manual=店员补充
+  source          String   @default("precheck") @db.VarChar(20)
+  sourceItemName  String   @default("") @db.VarChar(100)
+  // 空串=待拆检；normal / abnormal / unchecked
+  result          String   @default("") @db.VarChar(20)
+  finding         String   @default("") @db.VarChar(500)
+  photoId         String   @default("") @db.VarChar(191)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, sortOrder])
+  @@index([orderId, authorizationId])
+}
+
+// 拆检报告：独立于预检报告，只覆盖已确认授权下的部位。
+model TeardownReport {
+  id              String   @id @default(cuid())
+  orderId         String
+  storeId         String
+  version         Int      @default(1)
+  snapshot        Json
+  summary         Json?
+  publishedById   String   @default("") @db.VarChar(191)
+  publishedByName String   @default("") @db.VarChar(80)
+  publishedAt     DateTime @default(now())
+  createdAt       DateTime @default(now())
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, version])
+  @@index([orderId, publishedAt])
 }
 
 model Settlement {
@@ -351,6 +403,8 @@ model Photo {
   publicEligible        Boolean  @default(false)
   // 检查照片绑定检查项（纯字符串关联，不建外键）与异常部位
   inspectionItemId      String?  @db.VarChar(191)
+  // 拆检照片绑定拆检清单项（纯字符串关联，不建外键）
+  teardownItemId        String?  @db.VarChar(191)
   bodyPart              String   @default("") @db.VarChar(120)
   workId                String?  @db.VarChar(191)
   evidenceKind          String   @default("") @db.VarChar(30)
@@ -385,6 +439,36 @@ model PhotoAiSuggestion {
   @@index([orderId])
 }
 
+// AI 判断留痕：每条判断带依据、把握程度和风险类别，店员可确认或否决。
+// 同一输入指纹被否决后不再重试，避免 AI 反复给出同一个已被否掉的答案。
+model AiJudgment {
+  id           String    @id @default(cuid())
+  orderId      String
+  stage        String    @db.VarChar(30)
+  kind         String    @db.VarChar(60)
+  targetKey    String    @default("") @db.VarChar(120)
+  inputHash    String    @db.VarChar(64)
+  payload      Json
+  reason       String    @db.Text
+  confidence   String    @default("medium") @db.VarChar(10)
+  risk         String    @default("") @db.VarChar(10)
+  status       String    @default("pending") @db.VarChar(20)
+  decidedById  String    @default("") @db.VarChar(191)
+  decidedByName String   @default("") @db.VarChar(80)
+  decidedAt    DateTime?
+  decisionNote String    @default("") @db.VarChar(300)
+  // 店员改判：AI 的判断未被采纳时，记录店员自己的处置；AI 原判断保留在 payload。
+  override     Json?
+  model        String    @default("") @db.VarChar(120)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, stage, kind, targetKey, inputHash])
+  @@index([orderId, stage, status])
+}
+
 model RepairWork {
   id             String    @id @default(cuid())
   orderId        String
@@ -400,6 +484,10 @@ model RepairWork {
   oldPartsNote   String    @default("") @db.VarChar(300)
   // 只引用本单检查照片作为旧件依据，不移动或复制 Photo 记录；原图仍归检查档案。
   oldPartPhotoIds Json?
+  // 施工工位（如 1 号举升机）；同一工位连续施工的项目可以共用一张完工照。
+  station             String    @default("") @db.VarChar(40)
+  // 引用本单其他施工项的完工照 id；不复制照片，原图仍归原项目。
+  sharedFinishPhotoId String    @default("") @db.VarChar(80)
   completedAt    DateTime?
   completedById  String?
   createdAt      DateTime  @default(now())
@@ -603,6 +691,9 @@ model CaseSection {
   // 保存时与 PublicCase.contentVersion 对齐；未修改段落仍属于上一内容版本。
   contentVersion Int      @default(1)
   source         String   @default("generated") @db.VarChar(20)
+  // 自动生成段落由店员标记「已核对」的时间与姓名；内容改动后清空。
+  reviewedAt     DateTime?
+  reviewedByName String?  @db.VarChar(80)
   editedById     String?  @db.VarChar(191)
   editedByName   String?  @db.VarChar(80)
   createdAt      DateTime @default(now())
@@ -729,4 +820,46 @@ model StoreFeeTerm {
 
   @@unique([storeId, term])
   @@index([storeId, lastUsedAt])
+}
+
+// 门店常用配件：报价里用过的品牌 + 型号，门店级共享，最近用过的排最前。
+model StorePart {
+  id            String   @id @default(cuid())
+  storeId       String
+  name          String   @default("") @db.VarChar(120)
+  partBrand     String   @db.VarChar(80)
+  partModel     String   @db.VarChar(120)
+  createdById   String   @default("") @db.VarChar(191)
+  createdByName String   @default("") @db.VarChar(80)
+  createdAt     DateTime @default(now())
+  lastUsedAt    DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@unique([storeId, partBrand, partModel])
+  @@index([storeId, lastUsedAt])
+}
+
+// 车主问答留痕：车主问、AI 答或转交店员答复，全部沉淀为证据；facts 记录回答所依据的本单结构化事实。
+model OwnerQuestion {
+  id             String    @id @default(cuid())
+  orderId        String
+  storeId        String    @db.VarChar(191)
+  question       String    @db.Text
+  answer         String    @db.Text
+  // answered=AI 已答复；pending_staff=已转交门店待答复；answered_by_staff=门店已答复。
+  status         String    @default("answered") @db.VarChar(20)
+  handoff        Boolean   @default(false)
+  handoffReason  String    @default("") @db.VarChar(200)
+  factsHash      String    @default("") @db.VarChar(64)
+  facts          Json?
+  model          String    @default("") @db.VarChar(80)
+  askedAt        DateTime  @default(now())
+  answeredAt     DateTime?
+  answeredByName String    @default("") @db.VarChar(80)
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, askedAt])
+  @@index([storeId, status])
 }

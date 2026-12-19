@@ -138,6 +138,10 @@
         <view class="list-item-name">{{store.creditCode}}</view>
         <view class="list-item-desc">统一社会信用代码</view>
       </view>
+      <view class="list-item" wx:if="{{store.certificateNoteDefault}}">
+        <view class="list-item-name">{{store.certificateNoteDefault}}</view>
+        <view class="list-item-desc">合格证未签发默认说明（竣工页自动带出）</view>
+      </view>
     </block>
 
     <view wx:else class="mine-store__form">
@@ -179,6 +183,10 @@
       <view class="field">
         <text class="form-label">擅长品牌 / 车型</text>
         <input class="input" value="{{storeForm.capabilitiesText}}" data-field="capabilitiesText" bindinput="onStoreInput" placeholder="用顿号分隔，例如：宝马、丰田、大众" />
+      </view>
+      <view class="field">
+        <text class="form-label">合格证未签发默认说明 <text class="form-label__optional">竣工页自动带出</text></text>
+        <textarea class="input" auto-height value="{{storeForm.certificateNoteDefault}}" data-field="certificateNoteDefault" bindinput="onStoreInput" maxlength="200" placeholder="如：本店暂无二类以上维修资质，未签发竣工出厂合格证" />
       </view>
       <view class="mine-store__actions">
         <button class="btn btn--secondary btn--sm" disabled="{{savingStore}}" bindtap="cancelEditStore">取消</button>

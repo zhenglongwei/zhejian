@@ -48,7 +48,6 @@ function decorateReport(snapshot) {
     now: 0,
     suggest: 0,
     observe: 0,
-    normal: (snapshot.normal || []).length,
     unchecked: (snapshot.unchecked || []).length
   }, snapshot.summary || {});
   const vehicle = snapshot.vehicle || {};
@@ -64,7 +63,6 @@ function decorateReport(snapshot) {
     groups,
     issues,
     previewIssues: issues.slice(0, 2),
-    normal: snapshot.normal || [],
     unchecked: snapshot.unchecked || [],
     vehicleName: [vehicle.brand, vehicle.model].filter(Boolean).join(' ') || '车型未记录',
     mileageText: formatMileage(vehicle.mileage),

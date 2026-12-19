@@ -283,6 +283,32 @@
   font-weight: 600;
 }
 
+.case-body-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.case-body-section__head .case-body-section__title {
+  margin-bottom: 0;
+}
+
+.case-body-section__actions {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin: 8rpx 0 12rpx;
+  font-size: 25rpx;
+}
+
+.case-body-section__preview {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 26rpx;
+  line-height: 1.6;
+}
+
 .case-readonly__body {
   display: block;
   color: #4B4942;
@@ -855,6 +881,11 @@
   color: var(--color-text-secondary);
   font-size: 25rpx;
   line-height: 1.55;
+}
+
+.case-mask-tip--auto {
+  padding-top: 0;
+  color: var(--color-text-primary);
 }
 
 .case-mask-canvas {

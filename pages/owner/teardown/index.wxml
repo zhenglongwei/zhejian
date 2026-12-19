@@ -1,0 +1,89 @@
+<nav-bar title="拆检报告" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="owner-teardown page">
+  <view wx:if="{{loading}}" class="teardown-state">正在读取本次拆检记录…</view>
+  <view wx:elif="{{error}}" class="teardown-state">
+    <view class="teardown-state__title">报告暂时无法打开</view>
+    <view class="teardown-state__text">{{error}}</view>
+    <view class="btn btn--secondary btn--block" bindtap="onRetry">重新加载</view>
+    <view class="teardown-state__tip">若链接已过期，请联系门店重新发送拆检报告。</view>
+  </view>
+
+  <block wx:elif="{{report}}">
+    <view class="teardown-hero">
+      <text class="teardown-hero__store">{{report.store.name || '服务门店'}}</text>
+      <text class="teardown-hero__title">拆检报告</text>
+      <text class="teardown-hero__vehicle">{{report.vehicle.plate}}<block wx:if="{{report.vehicleText}}"> · {{report.vehicleText}}</block></text>
+      <text wx:if="{{report.mileageText}}" class="teardown-hero__meta">进店里程 {{report.mileageText}}</text>
+      <text wx:if="{{report.publishedAtText}}" class="teardown-hero__meta">发布于 {{report.publishedAtText}}</text>
+    </view>
+
+    <view wx:if="{{report.demand}}" class="teardown-card">
+      <view class="teardown-card__title">您反映的问题</view>
+      <view class="teardown-card__text">{{report.demand}}</view>
+    </view>
+
+    <view class="teardown-card">
+      <view class="teardown-card__title">本次拆检看到的情况</view>
+      <view class="teardown-summary">
+        <text class="teardown-summary__item">共 {{report.summary.total}} 个部位</text>
+        <text class="teardown-summary__item is-abnormal">发现异常 {{report.summary.abnormal}}</text>
+        <text class="teardown-summary__item">未见异常 {{report.summary.normal}}</text>
+        <text wx:if="{{report.summary.unchecked}}" class="teardown-summary__item">本次未拆检 {{report.summary.unchecked}}</text>
+      </view>
+
+      <view wx:if="{{!report.findings.length}}" class="teardown-empty">本次授权范围内没有记录拆检情况</view>
+
+      <view wx:for="{{report.findings}}" wx:key="id" class="teardown-finding">
+        <view class="between">
+          <text class="teardown-finding__part">{{item.part}}</text>
+          <text class="pill {{item.result === 'abnormal' ? 'pill--danger' : 'pill--success'}}">{{item.resultLabel}}</text>
+        </view>
+        <view class="teardown-finding__line"><text class="label">为什么拆</text>{{item.reason}}</view>
+        <view class="teardown-finding__line"><text class="label">拆完看什么</text>{{item.inspectTarget}}</view>
+        <view wx:if="{{item.finding}}" class="teardown-finding__text">{{item.finding}}</view>
+        <view wx:if="{{item.photos.length}}" class="photo-grid">
+          <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="photo-item">
+            <image src="{{photo.url}}" mode="aspectFill" data-url="{{photo.url}}" bindtap="previewPhoto" />
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{report.unchecked.length}}" class="teardown-card">
+      <view class="teardown-card__title">本次未拆检的部位</view>
+      <view wx:for="{{report.unchecked}}" wx:key="id" class="teardown-unchecked">
+        <text class="teardown-unchecked__part">{{item.part}}</text>
+        <text class="tiny">{{item.reason}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{report.authorizations.length}}" class="teardown-card">
+      <view class="teardown-card__title">您已同意的拆检授权</view>
+      <view wx:for="{{report.authorizations}}" wx:key="id" class="teardown-authorization">
+        <view class="between">
+          <text class="teardown-authorization__amount">{{item.amountText}}</text>
+          <text wx:if="{{item.confirmedAtText}}" class="tiny">{{item.confirmedAtText}}</text>
+        </view>
+        <view class="teardown-finding__line"><text class="label">部位</text>{{item.partsText}}</view>
+        <view class="teardown-finding__line"><text class="label">费用约定</text>{{item.feeTerms}}</view>
+        <view wx:if="{{item.risks}}" class="teardown-finding__line"><text class="label">可预见风险</text>{{item.risks}}</view>
+      </view>
+    </view>
+
+    <view class="teardown-card teardown-notice">
+      <view class="teardown-card__title">请您留意</view>
+      <view class="teardown-card__text">{{report.notice}}</view>
+      <view class="teardown-card__text">{{quote.available ? '如需确认维修项目，请在门店发送的报价单中逐项选择；本报告不替代报价确认。' : (quote.text || '报价由门店另行提供，本报告不构成维修合同或施工委托。')}}</view>
+      <view wx:if="{{storePhone || report.store.phone}}" class="teardown-call" bindtap="callStore">联系门店</view>
+    </view>
+
+    <view class="teardown-footer">辙见 · 让每一次检查都有据可查</view>
+  </block>
+
+  <view wx:else class="teardown-state">
+    <view class="teardown-state__title">报告尚未发布</view>
+    <view class="teardown-state__text">门店还在记录本次拆检情况，请稍后重新打开，或联系门店获取。</view>
+    <view wx:if="{{storePhone}}" class="btn btn--secondary btn--block" bindtap="callStore">联系门店</view>
+  </view>
+</view>

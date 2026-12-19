@@ -6,6 +6,7 @@ const { HttpError } = require('../lib/http-error');
 const { recordAudit } = require('./audit-service');
 const storage = require('./storage-service');
 const { processCaseImage, normalizeMaskRegions } = require('./case-image-processor');
+const { detectPlateRegions } = require('./plate-detector');
 
 const FORBIDDEN_STAGES = new Set(['intake', 'delivery', 'completion']);
 const FORBIDDEN_EVIDENCE = /certificate|invoice|document|id_card|license|bill|dashboard|belongings/i;
@@ -485,6 +486,34 @@ function createCaseImageService(db, options = {}) {
     return setExcluded(caseId, auth, payload, false);
   }
 
+  // 车牌自动识别：只读原图给出候选打码区域，不写库、不生成公开副本、不推进内容版本。
+  // 候选区域必须由店员在打码弹窗里核对、调整或撤销后保存才生效。
+  async function detectPlates(caseId, auth, payload) {
+    const storeId = assertStore(auth && auth.storeId);
+    const item = await loadCase(db, caseId, storeId);
+    const { photo, existing } = findPhoto(item, payload, storeId);
+    if (item.status === 'published') {
+      throw serviceError(409, 'CASE_PUBLISHED_READ_ONLY', '已发布案例为只读；请先撤回再修改图片');
+    }
+    const original = await readOriginal(photo, storeId);
+    const detector = options.detectPlates || detectPlateRegions;
+    const result = await detector(original);
+    const regions = Array.isArray(result && result.regions) ? result.regions : [];
+    return {
+      caseId: item.id,
+      imageId: existing ? existing.id : '',
+      sourcePhotoId: photo.id,
+      detected: !!(result && result.detected) && regions.length > 0,
+      regions,
+      width: Number(result && result.width) || 0,
+      height: Number(result && result.height) || 0,
+      reason: (result && result.reason) || '',
+      notice: result && result.detected && regions.length
+        ? '已自动识别车牌位置，请核对后保存；可调整或撤销'
+        : '未识别到车牌，请手动框选需要遮挡的位置'
+    };
+  }
+
   function assertPublishedCase(caseItem, settings = {}) {
     const item = caseItem;
     const version = Number(item && item.contentVersion || 1);
@@ -571,6 +600,7 @@ function createCaseImageService(db, options = {}) {
     setExcluded,
     excludeImage,
     restoreImage,
+    detectPlates,
     getPublicImageForAnonymous,
     readPublicImage: getPublicImageForAnonymous,
     assertPublishedCase,

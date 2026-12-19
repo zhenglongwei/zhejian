@@ -10,7 +10,7 @@ const SAFE_STORE = /^[a-zA-Z0-9_-]+$/;
 const SAFE_SEGMENT = /^[a-zA-Z0-9_-]{1,191}$/;
 const SAFE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/;
 const PUBLIC_CASE_PREFIX = 'public-cases/';
-const UPLOAD_METHODS = new Set(['intake', 'inspection', 'evidence', 'repair', 'quality', 'delivery', 'general', 'certification']);
+const UPLOAD_METHODS = new Set(['intake', 'inspection', 'teardown', 'evidence', 'repair', 'quality', 'delivery', 'general', 'certification']);
 const CRED_MAX_AGE_MS = 5 * 60 * 1000;
 const CRED_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 

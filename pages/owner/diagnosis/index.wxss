@@ -14,6 +14,11 @@ page { background: #F6F4EE; }
 .diagnosis-card__title { margin-bottom: 14rpx; color: #26372F; font-size: 29rpx; font-weight: 600; }
 .diagnosis-card__text { color: #525B54; font-size: 28rpx; line-height: 1.8; white-space: pre-wrap; word-break: break-word; }
 .diagnosis-card__fee { color: #8A4B22; font-size: 31rpx; font-weight: 600; line-height: 1.7; }
+.diagnosis-item { padding: 18rpx 0; border-top: 1rpx solid #EFEBE2; }
+.diagnosis-item:first-of-type { border-top: none; }
+.diagnosis-item__part { display: block; color: #1A1D1A; font-size: 29rpx; font-weight: 600; }
+.diagnosis-item__line { margin-top: 8rpx; color: #525B54; font-size: 26rpx; line-height: 1.7; }
+.diagnosis-item__line .label { margin-right: 12rpx; }
 .diagnosis-card__note { margin-top: 14rpx; color: #737970; font-size: 25rpx; line-height: 1.7; }
 .diagnosis-call { margin-top: 18rpx; color: #1F4E3D; font-size: 27rpx; font-weight: 600; }
 .diagnosis-actions { margin-top: 32rpx; }

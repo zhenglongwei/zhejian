@@ -1,6 +1,7 @@
 const { badRequest, conflict } = require('../lib/http-error');
 const { lineDecision } = require('./owner-decisions');
-const { buildProjectCheckDefinitions, qualityDimensionsForProjects, workNeedsActionBasis } = require('../../../constants/completion-checks');
+const { buildProjectCheckDefinitions, qualityDimensionsForProjects, workNeedsActionBasis, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
+const { cleanStation, isFinishPhoto, sharedWorks, effectiveFinishPhoto, shareableFinishPhoto } = require('../../../constants/work-evidence');
 
 const WORK_PHOTO_KINDS = ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'];
 const QUALITY_CHECK_LABELS = {
@@ -113,7 +114,8 @@ function workMissingEvidence(line, work, photos, options = {}) {
 
   if (!options.allowGeneratedNote && (!work || !String(work.note || '').trim())) missing.push('施工说明');
   if (!work || !work.completedAt) missing.push('逐项完工确认');
-  if (!hasPhoto('finish')) missing.push('完工照');
+  // 留证门槛放宽：纯工时项目可免完工照；同工位连续施工的项目可共用一张完工照。
+  if (workRequiresFinishPhoto(line) && !hasPhoto('finish') && !options.sharedFinishPhoto) missing.push('完工照');
   // 新确认完工的更换项目必须说明处理依据；历史已完工记录不在整单提交时追溯。
   if (options.requireActionBasis && workNeedsActionBasis(line)
     && !['confirmed_fault', 'replaced_recovered', 'owner_request', 'other'].includes(work.actionBasis)) {
@@ -143,6 +145,39 @@ function workMissingEvidence(line, work, photos, options = {}) {
   return missing;
 }
 
+// 已保存的共用完工照：只校验照片仍有效且仍是同工位；是否"连续"在选择那一刻判定。
+function storedSharedFinishPhoto(order, work) {
+  if (!work || !work.sharedFinishPhotoId) return null;
+  return effectiveFinishPhoto(order.photos || [], sharedWorks(order.repairWorks), {
+    id: work.id,
+    station: work.station || '',
+    sharedFinishPhotoId: work.sharedFinishPhotoId
+  });
+}
+
+// 店员主动选择共用完工照：必须是同一工位上最近完工那一项所用的完工照。
+function normalizeSharedFinishPhotoId(photoId, order, work, station) {
+  const id = String(photoId || '');
+  const photo = (order.photos || []).find((item) => item.id === id);
+  if (!photo || !isFinishPhoto(photo)) throw badRequest('只能选用本单已保存的完工照');
+  if (work && photo.workId === work.id) throw badRequest('本项自己的完工照直接上传即可，不需要共用');
+  const source = (order.repairWorks || []).find((item) => item.id === photo.workId);
+  if (!source) throw badRequest('只能选用本单其他施工项目的完工照');
+  if (!cleanStation(station)) throw badRequest('请先填写本项工位，才能沿用同一工位的完工照');
+  if (cleanStation(source.station) !== cleanStation(station)) {
+    throw badRequest(`只能沿用同一工位的完工照；「${source.name}」在${cleanStation(source.station) || '未填写工位'}`);
+  }
+  if (!source.completedAt) throw badRequest('只能沿用已完工项目的完工照');
+  const shareable = shareableFinishPhoto(order.photos || [], sharedWorks(order.repairWorks), {
+    workId: work ? work.id : '',
+    station
+  });
+  if (!shareable || shareable.photo.id !== id) {
+    throw badRequest('只能沿用同一工位上最近完工那一项的完工照');
+  }
+  return id;
+}
+
 function assertAllWorkEvidence(order) {
   const lines = confirmedRepairLines(order);
   if (!lines.length) throw conflict('报价中没有可施工的维修项目');
@@ -152,7 +187,10 @@ function assertAllWorkEvidence(order) {
   for (const { line } of lines) {
     const work = works.find((item) => item.quoteLineId === line.id);
     const photos = work ? photosForWork(order, work.id) : [];
-    const missing = workMissingEvidence(line, work, photos, { allowGeneratedNote: true });
+    const missing = workMissingEvidence(line, work, photos, {
+      allowGeneratedNote: true,
+      sharedFinishPhoto: work ? storedSharedFinishPhoto(order, work) : null
+    });
     if (missing.length) missingByLine.push({ name: line.name, missing });
   }
 
@@ -165,8 +203,18 @@ function assertAllWorkEvidence(order) {
 function normalizeProjectVerifications(payload, order) {
   const definitions = completionCheckDefinitions(order).projects;
   const raw = payload && Array.isArray(payload.projectChecks) ? payload.projectChecks : [];
+  const groups = payload && Array.isArray(payload.projectGroups) ? payload.projectGroups : [];
+  const methodKeys = new Set(definitions.map((project) => project.methodKey));
+  groups.forEach((entry) => {
+    if (!entry || !methodKeys.has(entry.methodKey)) {
+      throw badRequest('合并核验行与本单项目不一致，请刷新后重试');
+    }
+  });
   return definitions.map((project) => {
-    const saved = raw.find((entry) => entry && entry.quoteLineId === project.quoteLineId) || {};
+    // 逐项改的项目以 projectChecks 为准；未逐项改的按同一核验方法的合并行取值。
+    const saved = raw.find((entry) => entry && entry.quoteLineId === project.quoteLineId)
+      || groups.find((entry) => entry && entry.methodKey === project.methodKey)
+      || {};
     const result = ['passed', 'issue', 'not_checked'].includes(saved.result) ? saved.result : '';
     const note = String(saved.note || '').trim().slice(0, 300);
     const checks = {};
@@ -232,7 +280,7 @@ function normalizeQualityChecks(checks, order, projectVerifications) {
 }
 
 function assertQualityEvidence(payload, order) {
-  const projectMode = Array.isArray(payload.projectChecks);
+  const projectMode = Array.isArray(payload.projectChecks) || Array.isArray(payload.projectGroups);
   let projectVerifications = [];
   if (projectMode) {
     projectVerifications = normalizeProjectVerifications(payload, order);
@@ -366,6 +414,12 @@ function completionDeclared(order) {
   return !!(order.completionDeclaredAt && order.certificateIssued !== null && order.certificateIssued !== undefined);
 }
 
+// 竣工已确认「车容、工具与随车物品」时，交车页直接引用该结论，不再重复勾选。
+function completionCleaningConfirmed(order) {
+  if (!order || !completionDeclared(order)) return false;
+  return !!(order.finalChecks && order.finalChecks.cleaning === true);
+}
+
 function assertCompletionReady(order) {
   if (!completionDeclared(order)) {
     throw conflict('请先完成竣工自检并声明合格证有/无，再办理交车');
@@ -411,6 +465,7 @@ module.exports = {
   completionCheckDefinitions,
   assertCompletionPayload,
   completionDeclared,
+  completionCleaningConfirmed,
   assertCompletionReady,
   confirmedRepairLines,
   linePartInfo,
@@ -418,6 +473,8 @@ module.exports = {
   suggestWorkActionBasis,
   photosForWork,
   workMissingEvidence,
+  storedSharedFinishPhoto,
+  normalizeSharedFinishPhotoId,
   assertAllWorkEvidence,
   normalizeQualityChecks,
   assertQualityEvidence,

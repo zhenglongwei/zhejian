@@ -90,6 +90,13 @@ function workNeedsActionBasis(line) {
   return supplyType === 'parts' || /更换|替换|重装|翻新|修复/.test(name);
 }
 
+// 留证门槛：含配件的项目必须留完工照；纯工时项目可免，但涉及安全部位的项目仍需完工照。
+function workRequiresFinishPhoto(line) {
+  const supplyType = line && (line.supplyType || (line.partInfo && line.partInfo.supplyType));
+  if (supplyType === 'parts') return true;
+  return (projectCheckRule(line && line.name).qualityDimensions || []).includes('safety');
+}
+
 function buildProjectCheckDefinitions(lines) {
   const seen = new Set();
   return (Array.isArray(lines) ? lines : []).filter((line) => {
@@ -124,12 +131,43 @@ function qualityDimensionsForProjects(projects) {
   };
 }
 
+// 同一核验方法的项目合并为一行：组内项目的核验方法、提示与维度完全一致，合并不会丢信息。
+// 合并只是默认展示与默认提交方式；店员仍可逐项改（展开后按项目单独记录）。
+function groupProjectCheckDefinitions(projects) {
+  const groups = [];
+  const byKey = new Map();
+  (Array.isArray(projects) ? projects : []).forEach((project) => {
+    if (!project || !project.quoteLineId) return;
+    const key = project.methodKey || DEFAULT_PROJECT_CHECK.key;
+    let group = byKey.get(key);
+    if (!group) {
+      group = {
+        methodKey: key,
+        methodLabel: project.methodLabel || DEFAULT_PROJECT_CHECK.label,
+        hint: project.hint || '',
+        roadTest: !!project.roadTest,
+        qualityDimensions: (project.qualityDimensions || ['function']).slice(),
+        projects: []
+      };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.projects.push({ quoteLineId: project.quoteLineId, name: project.name });
+  });
+  return groups.map((group) => Object.assign({}, group, {
+    quoteLineIds: group.projects.map((project) => project.quoteLineId),
+    projectNames: group.projects.map((project) => project.name).join('、')
+  }));
+}
+
 module.exports = {
   PROJECT_CHECK_RULES,
   DEFAULT_PROJECT_CHECK,
   projectCheckRule,
   generatedWorkNote,
   workNeedsActionBasis,
+  workRequiresFinishPhoto,
   buildProjectCheckDefinitions,
+  groupProjectCheckDefinitions,
   qualityDimensionsForProjects
 };

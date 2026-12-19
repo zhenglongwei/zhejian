@@ -10,6 +10,7 @@
     "pages/employees/index",
     "pages/inspect/index",
     "pages/precheck-report/index",
+    "pages/teardown/index",
     "pages/quote/edit/index",
     "pages/settlement/index",
     "pages/work-evidence/index",
@@ -22,6 +23,8 @@
     "pages/owner/intake/index",
     "pages/owner/precheck/index",
     "pages/owner/diagnosis/index",
+    "pages/owner/teardown/index",
+    "pages/owner/package/index",
     "pages/owner/quote/index",
     "pages/owner/progress/index",
     "pages/owner/completion/index",
@@ -53,7 +56,8 @@
     "stamp": "/components/stamp/index",
     "empty-state": "/components/empty-state/index",
     "nav-bar": "/components/nav-bar/index",
-    "form-error-panel": "/components/form-error-panel/index"
+    "form-error-panel": "/components/form-error-panel/index",
+    "ai-alerts": "/components/ai-alerts/index"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

@@ -39,15 +39,11 @@
         <text class="pcr-summary__label">暂时不用管</text>
       </view>
     </view>
-    <view class="pcr-summary__foot">
-      <text>正常记录 {{report.summary.normal}} 项</text>
-      <text>未检查 / 不适用 {{report.summary.unchecked}} 项</text>
-    </view>
   </view>
 
   <view wx:if="{{!report.issues.length}}" class="pcr-card pcr-empty-issues">
     <view class="pcr-empty-issues__title">本次已检查项目中未记录异常</view>
-    <view class="pcr-muted">正常范围和未检查 / 不适用项目在下方分别列出；未检查项不代表正常。</view>
+    <view class="pcr-muted">未检查的项目不代表正常；如有未检查项，会在下方列出。</view>
   </view>
 
   <view wx:for="{{report.groups}}" wx:for-item="group" wx:key="key" class="pcr-group">
@@ -89,33 +85,16 @@
     </view>
   </view>
 
-  <view wx:if="{{report.normal.length}}" class="pcr-card pcr-normal">
-    <view class="pcr-disclosure" bindtap="toggleNormal">
-      <view class="pcr-disclosure__main">
-        <text class="pcr-section-title">正常项目</text>
-        <text class="pcr-disclosure__count">{{report.normal.length}} 项</text>
-      </view>
-      <text class="pcr-disclosure__action">{{normalExpanded ? '收起' : '展开'}}</text>
-    </view>
-    <view class="pcr-muted pcr-normal__hint">仅表示本次检查范围内记录为正常，不作未检查部位的推断。</view>
-    <view wx:if="{{normalExpanded}}" class="pcr-normal__list">
-      <view wx:for="{{report.normal}}" wx:for-item="item" wx:key="id" class="pcr-normal__item">
-        <text class="pcr-normal__name">{{item.name}}</text>
-        <text class="pcr-normal__group">{{item.groupName}}</text>
-      </view>
-    </view>
-  </view>
-
   <view wx:if="{{report.unchecked.length}}" class="pcr-card pcr-unchecked">
     <view class="pcr-section-head">
-      <text class="pcr-section-title">未检查 / 不适用</text>
+      <text class="pcr-section-title">本次未检查</text>
       <text class="pcr-section-aside">{{report.unchecked.length}} 项</text>
     </view>
-    <view class="pcr-muted pcr-unchecked__hint">以下项目没有记录为正常；无法举升、条件不足或不适用的情况如实保留。</view>
-    <view wx:for="{{report.unchecked}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+    <view class="pcr-muted pcr-unchecked__hint">以下项目本次没有检查，不代表正常。</view>
+    <view wx:for="{{report.unchecked}}" wx:for-item="item" wx:key="name" class="pcr-unchecked__item">
       <view class="pcr-unchecked__top">
         <text class="pcr-unchecked__name">{{item.name}}</text>
-        <text class="pcr-unchecked__tag">{{item.resultLabel}}</text>
+        <text class="pcr-unchecked__tag">{{item.resultLabel || '本次未检查'}}</text>
       </view>
       <text wx:if="{{item.reason}}" class="pcr-unchecked__reason">原因：{{item.reason}}</text>
       <text wx:if="{{item.groupName}}" class="pcr-unchecked__group">{{item.groupName}}</text>

@@ -7,6 +7,7 @@ const { compareConfirmedIntake } = require('./intake-confirmation');
 const { adviceHashOf } = require('./precheck-advice');
 const { authorizationView } = require('./diagnostic-authorization');
 const { classifyCaseInput, questionForSlug } = require('./case-taxonomy');
+const { completionCleaningConfirmed } = require('./evidence');
 const { handlingLabel, scopeLabel } = require('../../../constants/precheck-report');
 
 function millis(value) {
@@ -128,6 +129,8 @@ function toOrderView(order) {
     finalInspection: {
       declared: !!(order.completionDeclaredAt && order.certificateIssued !== null && order.certificateIssued !== undefined),
       checks: order.finalChecks || null,
+      // 竣工已确认车容、工具与随车物品时，交车页直接引用，不再重复勾选。
+      cleaningConfirmed: completionCleaningConfirmed(order),
       roadTestDistanceKm: order.roadTestDistanceKm === undefined ? null : order.roadTestDistanceKm,
       roadTestResult: order.roadTestResult || '',
       inspector: order.completionInspector || '',
@@ -192,6 +195,8 @@ function toOrderView(order) {
       oldPartsStatus: work.oldPartsStatus || '',
       oldPartsNote: work.oldPartsNote || '',
       oldPartPhotoIds: Array.isArray(work.oldPartPhotoIds) ? work.oldPartPhotoIds : [],
+      station: work.station || '',
+      sharedFinishPhotoId: work.sharedFinishPhotoId || '',
       completedAt: millis(work.completedAt),
       completedById: work.completedById || ''
     })),
@@ -242,6 +247,19 @@ function toOrderView(order) {
       confirmedAt: millis(item.confirmedAt),
       createdAt: millis(item.createdAt)
     })),
+    teardown: {
+      items: (order.teardownItems || []).map((item) => ({
+        id: item.id,
+        part: item.part,
+        result: item.result || '',
+        authorizationId: item.authorizationId || ''
+      })),
+      reports: (order.teardownReports || []).map((item) => ({
+        id: item.id,
+        version: item.version,
+        publishedAt: millis(item.publishedAt)
+      }))
+    },
     settlement: order.settlement ? {
       id: order.settlement.id,
       kind: order.settlement.kind,
@@ -755,6 +773,8 @@ function toCaseView(item) {
       sortOrder: section.sortOrder || 0,
       contentVersion: section.contentVersion || 1,
       source: section.source || 'generated',
+      reviewedAt: millis(section.reviewedAt),
+      reviewedByName: section.reviewedByName || '',
       editedByName: section.editedByName || ''
     })),
     evidenceGroups: photoGroups

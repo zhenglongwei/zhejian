@@ -237,7 +237,8 @@ function publishHarness(order) {
     prisma: db,
     loadOrder: async () => order,
     recordAudit: async () => {},
-    reloadOrder: async () => order
+    reloadOrder: async () => order,
+    planRows: []
   };
   return { order, creates, updates, auth, deps };
 }
@@ -246,7 +247,7 @@ test('I-5 preview：已有最新报告时 defaultScope 与快照沿用 latest.sc
   const order = publishOrder();
   order.quotes = [{ id: 'q1', kind: 'main', status: 'sent' }]; // 无确认授权 → deriveScope=precheck
   order.precheckReports = [{ id: 'r_diag', version: 1, scope: 'diagnosis', publishedAt: new Date() }];
-  const result = await reports.preview('o_pub', 's1', { loadOrder: async () => order });
+  const result = await reports.preview('o_pub', 's1', { loadOrder: async () => order, planRows: [] });
   assert.equal(result.defaultScope, 'diagnosis');
   assert.equal(result.scopeLabel, '深度诊断报告（拆检报告）');
   assert.equal(result.report.scope, 'diagnosis');

@@ -123,8 +123,15 @@ class RealFlow {
         return exact ? candidate === wanted : candidate.includes(wanted);
       });
       if (matches.length) {
-        // 优先选择文字最短的叶子控件，避免点到包含整块卡片的父容器。
-        matches.sort((a, b) => a.text.length - b.text.length);
+        // 优先点按钮类控件，其次文字最短的叶子节点；同长度时取更深的节点，
+        // 避免点到只是包住按钮、文字相同的父容器。
+        matches.sort((a, b) => {
+          const aBtn = /btn/.test(a.class || '') ? 0 : 1;
+          const bBtn = /btn/.test(b.class || '') ? 0 : 1;
+          if (aBtn !== bBtn) return aBtn - bBtn;
+          if (a.text.length !== b.text.length) return a.text.length - b.text.length;
+          return b.index - a.index;
+        });
         const target = matches[0];
         const page = await this.page();
         const elements = await page.$$(selector);

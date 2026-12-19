@@ -150,6 +150,8 @@ Page({
     previewCanPublish: false,
     maskVisible: false,
     maskSaving: false,
+    maskAutoDetecting: false,
+    maskAutoHint: '',
     maskError: '',
     maskImage: null,
     maskRegions: [],
@@ -250,11 +252,7 @@ Page({
     const questionIndex = Math.max(0, this.data.questionOptions.findIndex((item) => item.slug === form.questionSlug));
     const formSections = previousSections || asArray(raw.sections)
       .slice().sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-      .map((section) => ({
-        key: section.key || section.sectionKey,
-        title: section.title || '',
-        body: text(section.body)
-      }));
+      .map((section) => this.sectionView(section));
     const evidencePhotos = {};
     asArray(raw.evidenceGroups).forEach((group) => {
       asArray(group.photos).forEach((photo) => {
@@ -394,6 +392,60 @@ Page({
     }, derived));
     this.refreshDirty();
     this.syncPreviewGate();
+  },
+
+  // 自动生成的段落默认折叠并标注来源；只有店员标记核对后才写「已核对」。
+  sectionView(section) {
+    const generated = String(section.source || 'generated') === 'generated';
+    const reviewed = !!section.reviewedAt;
+    const body = text(section.body);
+    return {
+      key: section.key || section.sectionKey,
+      title: section.title || '',
+      body,
+      generated,
+      reviewed,
+      reviewedByName: text(section.reviewedByName),
+      reviewing: false,
+      collapsed: generated,
+      preview: body.length > 40 ? `${body.slice(0, 40)}…` : body,
+      label: generated ? (reviewed ? '自动生成，已核对' : '自动生成 · 待核对') : '人工修改'
+    };
+  },
+
+  toggleSectionCollapse(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    if (!Number.isInteger(index) || !this.data.formSections[index]) return;
+    this.setData({ [`formSections[${index}].collapsed`]: !this.data.formSections[index].collapsed });
+  },
+
+  // 标记核对只写留痕，不改内容、不影响已完成的检测；正文有未保存修改时先保存再标记。
+  async markSectionReviewed(event) {
+    if (!ensurePermission(this, PERMISSIONS.CASE_PUBLISH)) return;
+    if (!this.data.canEdit) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const section = this.data.formSections[index];
+    if (!section || !section.generated || section.reviewed || section.reviewing) return;
+    if (this.data.dirty) {
+      wx.showToast({ title: '有未保存修改，请先保存后再标记核对', icon: 'none' });
+      return;
+    }
+    this.setData({ [`formSections[${index}].reviewing`]: true });
+    try {
+      const response = await api.markCaseSectionReviewed(this.data.id, section.key);
+      const raw = itemOf(response) || response;
+      const saved = raw && asArray(raw.sections).find((entry) => (entry.key || entry.sectionKey) === section.key);
+      this.setData({
+        [`formSections[${index}].reviewed`]: true,
+        [`formSections[${index}].reviewedByName`]: text(saved && saved.reviewedByName),
+        [`formSections[${index}].label`]: '自动生成，已核对',
+        [`formSections[${index}].reviewing`]: false
+      });
+      wx.showToast({ title: '已标记核对', icon: 'none' });
+    } catch (error) {
+      this.setData({ [`formSections[${index}].reviewing`]: false });
+      this.showActionError(error, '标记核对未完成');
+    }
   },
 
   deriveState(raw, extra) {
@@ -986,13 +1038,53 @@ Page({
       maskDraft: null,
       maskDraftStyle: '',
       maskError: '',
+      maskAutoDetecting: false,
+      maskAutoHint: '',
       maskPendingText: pending.length > 1 && position >= 0 ? `第 ${position + 1} 张 / 共 ${pending.length} 张` : ''
     });
+    // 还没有打码区域时自动识别车牌位置，免去手动框选；识别结果只是候选，需店员核对后保存。
+    if (!regions.length && image.id) this.autoDetectMaskRegions(image.id);
+  },
+
+  async autoDetectMaskRegions(imageId) {
+    if (!imageId || this.data.maskAutoDetecting) return;
+    const token = (this._maskAutoToken || 0) + 1;
+    this._maskAutoToken = token;
+    this.setData({ maskAutoDetecting: true, maskAutoHint: '' });
+    try {
+      const result = await api.detectCaseImagePlates(this.data.id, imageId, {});
+      if (this._maskAutoToken !== token || !this.data.maskVisible) return;
+      const detected = result && result.detected && Array.isArray(result.regions) ? result.regions : [];
+      const patch = {
+        maskAutoDetecting: false,
+        maskAutoHint: text(result && result.notice) || (detected.length
+          ? '已自动识别车牌位置，请核对后保存；可调整或撤销'
+          : '未识别到车牌，请手动框选需要遮挡的位置')
+      };
+      // 店员已经手动框选时不覆盖。
+      if (detected.length && !this.data.maskRegions.length) {
+        const regions = detected.map((region) => ({
+          x: Number(region.x),
+          y: Number(region.y),
+          width: Number(region.width),
+          height: Number(region.height),
+          type: region.type || 'solid',
+          color: region.color || '#20242b'
+        })).filter((region) => [region.x, region.y, region.width, region.height].every(Number.isFinite));
+        patch.maskRegions = regions;
+        patch.maskRegionStyles = regions.map((region) => this.regionStyle(region));
+      }
+      this.setData(patch);
+    } catch (error) {
+      if (this._maskAutoToken !== token) return;
+      this.setData({ maskAutoDetecting: false, maskAutoHint: '自动识别不可用，请手动框选' });
+    }
   },
 
   closeMask() {
     if (this.data.maskSaving) return;
-    this.setData({ maskVisible: false, maskImage: null, maskDraft: null });
+    this._maskAutoToken = (this._maskAutoToken || 0) + 1;
+    this.setData({ maskVisible: false, maskImage: null, maskDraft: null, maskAutoDetecting: false, maskAutoHint: '' });
   },
 
   noop() {},

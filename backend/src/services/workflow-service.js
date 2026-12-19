@@ -29,6 +29,10 @@ async function authorizeDiagnostic(orderId, payload, auth) {
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
+    // 拆检是独立环节：授权必须绑定拆检清单（拆哪些部位、为什么必须拆、拆完看什么），只能在拆检环节发起。
+    if (payload.kind === 'disassembly') {
+      throw badRequest('拆检授权请在拆检环节发起：先登记拆检清单，再发起授权', 'TEARDOWN_AUTHORIZATION_SCOPE');
+    }
     // face/proxy 只作为旧客户端兼容入口，语义同样是店员核对线下确认，绝不写成车主本人小程序操作。
     if (payload.confirmChannel === 'owner_link') {
       throw badRequest('车主链接确认只能由车主本人提交，门店不能代填该渠道');
