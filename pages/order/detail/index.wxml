@@ -94,6 +94,11 @@
       <text class="od-vin__value">{{order.vin}}</text>
     </view>
     <view class="divider"></view>
+    <view class="between" bindtap="goVehicleArchive">
+      <text class="label">车辆档案</text>
+      <text class="muted">历次进店与 AI 对话 ›</text>
+    </view>
+    <view class="divider"></view>
     <view class="between">
       <text class="label">预计交车</text>
       <text class="muted">{{order.expectedText}}</text>

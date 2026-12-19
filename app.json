@@ -3,6 +3,7 @@
     "pages/workbench/index",
     "pages/orders/index",
     "pages/order/detail/index",
+    "pages/vehicle/index",
     "pages/appointment/index",
     "pages/onboarding/index",
     "pages/stores/index",

@@ -1,0 +1,22 @@
+.va-order {
+  margin-bottom: var(--space-md);
+}
+
+.va-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.va-row .label {
+  flex: 0 0 auto;
+}
+
+.va-row__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-body-sm);
+  line-height: 1.55;
+}

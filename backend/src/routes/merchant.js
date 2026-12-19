@@ -5,6 +5,7 @@ const { badRequest, HttpError } = require('../lib/http-error');
 const orders = require('../services/order-service');
 const vehicleOcr = require('../services/vehicle-ocr.service');
 const assistant = require('../services/assistant-service');
+const vehicleArchive = require('../services/vehicle-archive-service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
 const quotes = require('../services/quote-service');
@@ -272,6 +273,11 @@ router.post('/orders', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req
 
 router.get('/orders/:id', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, toOrderView(await orders.loadOrder(req.params.id, req.auth.storeId)));
+}));
+
+// 同一台车的统一档案：车辆信息 + 历次进店与 AI 对话摘要。
+router.get('/vehicles/:vehicleId/archive', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await vehicleArchive.getArchive(req.auth, req.params.vehicleId));
 }));
 
 router.patch('/orders/:id/intake', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {

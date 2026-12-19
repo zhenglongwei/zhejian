@@ -935,6 +935,16 @@ function assistantTrace(orderId, payload) {
   return delay(40).then(() => ({ recorded: false }));
 }
 
+// 同一台车的统一档案：车辆信息 + 历次进店与 AI 对话摘要。
+function vehicleArchive(vehicleId) {
+  if (!useMock()) return request({ url: `/merchant/vehicles/${encodeURIComponent(vehicleId)}/archive` });
+  return delay(80).then(() => ({
+    vehicle: { id: vehicleId, plate: '浙A·12345', vin: '', brand: '大众', model: '朗逸', modelYear: '2021', engineModel: '', chassisCode: '', displacement: '', gearbox: '' },
+    summary: { orderCount: 0, lastVisitAt: null, lastMileage: 0, aiMessageCount: 0 },
+    orders: []
+  }));
+}
+
 function listCases(filter) {
   if (!useMock()) return request({ url: '/merchant/cases?filter=' + encodeURIComponent(filter || 'all') });
   return delay(60).then(() => {
@@ -1630,6 +1640,7 @@ module.exports = {
   assistantRecognize,
   assistantMessages,
   assistantTrace,
+  vehicleArchive,
   saveQuote,
   getQuoteDraft,
   generateQuoteDraft,

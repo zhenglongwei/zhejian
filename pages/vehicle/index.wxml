@@ -1,0 +1,54 @@
+<view class="page vehicle-archive">
+  <view class="card" wx:if="{{vehicle}}">
+    <view class="between">
+      <view class="card-title">{{vehicle.plate}}</view>
+      <text class="tiny">共 {{summary.orderCount}} 次进店</text>
+    </view>
+    <view class="muted" wx:if="{{vehicle.brand || vehicle.model}}">{{vehicle.brand}} {{vehicle.model}} {{vehicle.modelYear}}</view>
+    <view class="muted" wx:if="{{vehicle.vin}}">车架号 {{vehicle.vin}}</view>
+    <view class="divider"></view>
+    <view class="between">
+      <text class="label">上次进店</text>
+      <text class="muted">{{lastVisitText || '—'}}{{summary.lastMileage ? ' · ' + summary.lastMileage + ' km' : ''}}</text>
+    </view>
+    <view class="between">
+      <text class="label">AI 对话</text>
+      <text class="muted">累计 {{summary.aiMessageCount}} 条</text>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="card">
+    <text class="muted">正在加载档案…</text>
+  </view>
+  <view wx:elif="{{error}}" class="card" bindtap="refresh">
+    <text class="muted">{{error}}，点这里重试</text>
+  </view>
+  <view wx:elif="{{!orders.length}}" class="card">
+    <text class="muted">这辆车还没有进店记录</text>
+  </view>
+
+  <view wx:for="{{orders}}" wx:key="id" class="card va-order" data-id="{{item.id}}" bindtap="goOrder">
+    <view class="between">
+      <view class="card-title">{{item.dateText}}</view>
+      <text class="pill {{item.statusText === '已交车' ? 'pill--success' : 'pill--primary'}}">{{item.statusText}}</text>
+    </view>
+    <view class="muted" wx:if="{{item.mileageText}}">进店里程 {{item.mileageText}}</view>
+    <view class="muted" wx:if="{{item.demand}}">诉求：{{item.demand}}</view>
+    <view class="va-row" wx:if="{{item.worksText}}">
+      <text class="label">施工</text>
+      <text class="va-row__text">{{item.worksText}}</text>
+    </view>
+    <view class="va-row" wx:if="{{item.abnormalText}}">
+      <text class="label">异常</text>
+      <text class="va-row__text">{{item.abnormalText}}</text>
+    </view>
+    <view class="va-row" wx:if="{{item.aiText}}">
+      <text class="label">AI 对话</text>
+      <text class="va-row__text">{{item.aiText}}</text>
+    </view>
+    <view class="va-row" wx:if="{{item.totalText}}">
+      <text class="label">金额</text>
+      <text class="va-row__text">{{item.totalText}}</text>
+    </view>
+  </view>
+</view>

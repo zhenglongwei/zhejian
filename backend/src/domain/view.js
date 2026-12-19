@@ -95,6 +95,7 @@ function toOrderView(order) {
 
   return {
     id: order.id,
+    vehicleId: order.vehicleId,
     plate: order.plateNumber,
     vin: order.vehicle.vin || '',
     brand: order.vehicle.brand,

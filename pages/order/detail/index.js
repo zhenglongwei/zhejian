@@ -1388,6 +1388,12 @@ Page({
     return { title: `维修工单 · ${this.data.order ? this.data.order.plate : '辙见'}`, path: '/pages/workbench/index' };
   },
 
+  goVehicleArchive() {
+    const vehicleId = this.data.order && this.data.order.vehicleId;
+    if (!vehicleId) return;
+    wx.navigateTo({ url: '/pages/vehicle/index?vehicleId=' + vehicleId });
+  },
+
   goInspect() {
     const locked = !!(this.data.order && (this.data.order.deliveredAt || this.data.order.cancelledAt));
     const canEdit = !locked && !!(this.data.perm && this.data.perm.precheckWrite);
