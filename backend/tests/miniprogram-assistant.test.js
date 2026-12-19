@@ -74,7 +74,7 @@ function findItem(page, checklistKey) {
 }
 
 function setupComponent() {
-  installWx();
+  const wxCalls = installWx();
   const definition = loadDefinition('components/ai-assistant/index.js', 'Component');
   const comp = Object.assign({}, definition.methods);
   comp.data = JSON.parse(JSON.stringify(definition.data));
@@ -82,6 +82,7 @@ function setupComponent() {
   comp.data.node = 'precheck';
   comp.data.context = { items: [{ name: '转向灯', result: '', safety: true }] };
   comp.events = [];
+  comp.wxCalls = wxCalls;
   comp.triggerEvent = function triggerEvent(name, detail) { comp.events.push({ name, detail }); };
   comp.setData = function setData(patch, callback) {
     applyPatch(this.data, patch);
@@ -358,6 +359,47 @@ test('没有照片也没有文字时不发起识别', () => {
   }
   assert.equal(calls.length, 0);
   assert.equal(comp.data.loading, false);
+});
+
+test('识别后追加照片：结果标记为已过期，重新识别后刷新', async () => {
+  const comp = setupComponent();
+  const originalUpload = api.uploadImage;
+  api.uploadImage = () => Promise.resolve({ url: 'storage://new', previewUrl: 'http://new' });
+  try {
+    comp.applyResult(ASSISTANT_VIEW, [{ url: 'storage://a', previewUrl: 'http://a' }]);
+    assert.equal(comp.data.dirty, false);
+    comp.addPhoto('/tmp/new.jpg');
+    assert.equal(comp.data.photos.length, 1);
+    assert.equal(comp.data.dirty, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(comp.data.photos[0].url, 'storage://new');
+    assert.equal(comp.data.photos[0].uploading, false);
+    assert.equal(comp.data.photoFull, false);
+
+    // 改文字同样标记为已过期；重新识别后恢复。
+    comp.onTextInput({ detail: { value: '补一张仪表盘' } });
+    assert.equal(comp.data.dirty, true);
+    comp.applyResult(ASSISTANT_VIEW, [{ url: 'storage://new', previewUrl: 'http://new' }]);
+    assert.equal(comp.data.dirty, false);
+    comp.discard();
+    assert.equal(comp.data.dirty, false);
+  } finally {
+    api.uploadImage = originalUpload;
+  }
+});
+
+test('照片达到上限时提示先删一张再添加', () => {
+  const comp = setupComponent();
+  comp.data.photos = Array.from({ length: 9 }, (unused, index) => ({
+    id: 'p' + index, url: 'storage://' + index, uploading: false, uploadError: false
+  }));
+  comp.choosePhotos();
+  assert.equal(comp.wxCalls.toasts.length, 1);
+  assert.match(comp.wxCalls.toasts[0].title, /先删一张再添加/);
+
+  comp.removePhoto({ currentTarget: { dataset: { index: 0 } } });
+  assert.equal(comp.data.photos.length, 8);
+  assert.equal(comp.data.photoFull, false);
 });
 
 test('识别失败时面板提示手工填写，不影响页面流程', async () => {

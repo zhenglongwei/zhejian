@@ -185,7 +185,7 @@ async function requestVision(images, prompt, options = {}) {
   const vision = options.config || config.assistant;
   const fetchImpl = options.fetchImpl || fetch;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), vision.timeoutMs || 60000);
+  const timer = setTimeout(() => controller.abort(), vision.timeoutMs || 90000);
   try {
     const response = await fetchImpl(`${vision.baseUrl}/chat/completions`, {
       method: 'POST',

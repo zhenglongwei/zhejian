@@ -907,7 +907,7 @@ function assistantRecognize(orderId, payload) {
       url: '/merchant/assistant/recognize',
       method: 'POST',
       data: Object.assign({ orderId }, payload || {}),
-      timeout: 90000
+      timeout: 120000
     });
   }
   return delay(300).then(() => emptyAssistantDraft((payload || {}).node));

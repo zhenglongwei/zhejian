@@ -11,18 +11,21 @@
     <view class="ai-panel__close" bindtap="close">×</view>
   </view>
 
-  <scroll-view scroll-y class="ai-panel__body">
-    <view class="ai-photos">
-      <view wx:for="{{photos}}" wx:key="id" class="ai-photo">
-        <image class="ai-photo__img" src="{{item.previewUrl || item.localPath}}" mode="aspectFill" />
-        <view wx:if="{{item.uploading}}" class="ai-photo__status">上传中</view>
-        <view wx:elif="{{item.uploadError}}" class="ai-photo__status ai-photo__status--error" data-index="{{index}}" bindtap="retryPhoto">失败，点重试</view>
-        <view class="ai-photo__del" data-index="{{index}}" catchtap="removePhoto">×</view>
-      </view>
-      <view wx:if="{{photos.length < maxPhotos}}" class="ai-photo ai-photo--add" bindtap="choosePhotos">
+  <!-- 照片与文字常驻在结果区上方，任何时候都能继续添加或修改。 -->
+  <view class="ai-input">
+    <view class="ai-input__row">
+      <view class="ai-photo ai-photo--add {{photoFull ? 'is-full' : ''}}" bindtap="choosePhotos">
         <text class="ai-photo__plus">＋</text>
-        <text class="ai-photo__add-label">拍照 / 选图</text>
+        <text class="ai-photo__add-label">{{photoFull ? '已满' : '拍照 / 选图'}}</text>
       </view>
+      <scroll-view wx:if="{{photos.length}}" scroll-x class="ai-photos">
+        <view wx:for="{{photos}}" wx:key="id" class="ai-photo">
+          <image class="ai-photo__img" src="{{item.previewUrl || item.localPath}}" mode="aspectFill" />
+          <view wx:if="{{item.uploading}}" class="ai-photo__status">上传中</view>
+          <view wx:elif="{{item.uploadError}}" class="ai-photo__status ai-photo__status--error" data-index="{{index}}" bindtap="retryPhoto">失败，点重试</view>
+          <view class="ai-photo__del" data-index="{{index}}" catchtap="removePhoto">×</view>
+        </view>
+      </scroll-view>
     </view>
 
     <textarea
@@ -33,7 +36,9 @@
       placeholder="补充说明（选填），如：行驶证、仪表盘、车身照"
       disabled="{{loading}}"
     />
+  </view>
 
+  <scroll-view scroll-y class="ai-panel__body">
     <view wx:if="{{error}}" class="ai-notice ai-notice--error">{{error}}</view>
 
     <view wx:if="{{result}}" class="ai-result">
@@ -79,7 +84,7 @@
   </scroll-view>
 
   <view class="ai-panel__foot">
-    <view class="ai-btn ai-btn--primary {{loading ? 'is-disabled' : ''}}" bindtap="recognize">{{loading ? '识别中…' : (result ? '重新识别' : '开始识别')}}</view>
+    <view class="ai-btn ai-btn--primary {{loading ? 'is-disabled' : ''}}" bindtap="recognize">{{loading ? '识别中…' : (dirty ? '识别新内容' : (result ? '重新识别' : '开始识别'))}}</view>
     <view wx:if="{{result && result.aiUsed}}" class="ai-btn ai-btn--ghost" bindtap="discard">放弃</view>
     <view wx:if="{{result && result.aiUsed}}" class="ai-btn ai-btn--primary" bindtap="applyAll">填入页面</view>
   </view>

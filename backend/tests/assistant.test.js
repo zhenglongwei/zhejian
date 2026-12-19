@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const assistant = require('../src/services/assistant-service');
+const { assistantRecognizeSchema } = require('../src/schemas/assistant');
 
 const STORE = 's1';
 const AUTH = { storeId: STORE, employeeId: 'u1', actorName: '测试员工' };
@@ -94,6 +95,13 @@ function payload(overrides = {}) {
     context: CONTEXT
   }, overrides);
 }
+
+test('一次最多 9 张照片', () => {
+  const base = { node: 'precheck', orderId: 'o1', text: '' };
+  const images = (count) => Array.from({ length: count }, (unused, index) => ({ url: `storage://merchant-photos/s1/inspection/${index}.jpg` }));
+  assert.equal(assistantRecognizeSchema.safeParse(Object.assign({}, base, { images: images(9) })).success, true);
+  assert.equal(assistantRecognizeSchema.safeParse(Object.assign({}, base, { images: images(10) })).success, false);
+});
 
 test('未配置视觉模型时降级提示，不发起调用', async () => {
   const { options, calls } = buildOptions('{}', { config: visionConfig({ enabled: false, apiKey: '' }) });

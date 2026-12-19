@@ -1,6 +1,6 @@
 const api = require('../../services/api');
 
-const MAX_PHOTOS = 6;
+const MAX_PHOTOS = 9;
 const FIELD_LABELS = { plate: '车牌', vin: '车架号', ownerName: '车主姓名', mileage: '里程', fuelLevel: '油量' };
 const CONFIDENCE_LABELS = { high: '高', medium: '中', low: '低' };
 
@@ -29,10 +29,13 @@ Component({
     open: false,
     maxPhotos: MAX_PHOTOS,
     photos: [],
+    photoFull: false,
     text: '',
     loading: false,
     error: '',
     result: null,
+    // 识别之后又改了照片或文字：结果已过期，按钮改为「识别新内容」。
+    dirty: false,
     vehicleFields: [],
     pendingText: ''
   },
@@ -53,8 +56,12 @@ Component({
     noop() {},
 
     choosePhotos() {
+      if (this.data.loading) return;
       const remain = MAX_PHOTOS - this.data.photos.length;
-      if (remain <= 0 || this.data.loading) return;
+      if (remain <= 0) {
+        wx.showToast({ title: `一次最多 ${MAX_PHOTOS} 张，先删一张再添加`, icon: 'none' });
+        return;
+      }
       wx.chooseMedia({
         count: remain,
         mediaType: ['image'],
@@ -75,8 +82,16 @@ Component({
         uploading: true,
         uploadError: false
       };
-      this.setData({ photos: this.data.photos.concat([photo]) });
+      this.setPhotos(this.data.photos.concat([photo]));
       this.uploadPhoto(photo.id, tempFilePath);
+    },
+
+    setPhotos(photos) {
+      this.setData({
+        photos,
+        photoFull: photos.length >= MAX_PHOTOS,
+        dirty: this.data.result ? true : this.data.dirty
+      });
     },
 
     uploadPhoto(id, filePath) {
@@ -111,11 +126,11 @@ Component({
       if (this.data.loading) return;
       const photos = this.data.photos.slice();
       photos.splice(Number(event.currentTarget.dataset.index), 1);
-      this.setData({ photos });
+      this.setPhotos(photos);
     },
 
     onTextInput(event) {
-      this.setData({ text: event.detail.value });
+      this.setData({ text: event.detail.value, dirty: this.data.result ? true : this.data.dirty });
     },
 
     recognize() {
@@ -182,7 +197,8 @@ Component({
         result: Object.assign({}, view, { checked }),
         vehicleFields,
         pendingText: (view.pending || []).join('、'),
-        error: ''
+        error: '',
+        dirty: false
       });
     },
 
@@ -215,7 +231,7 @@ Component({
 
     discard() {
       this.triggerEvent('discard');
-      this.setData({ result: null, vehicleFields: [], pendingText: '', error: '', open: false });
+      this.setData({ result: null, vehicleFields: [], pendingText: '', error: '', dirty: false, open: false });
     }
   }
 });

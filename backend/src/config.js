@@ -107,7 +107,7 @@ const config = {
       || envStr('INSP_VISION_API_KEY') || envStr('GEO_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
     model: envStr('ASSISTANT_VISION_MODEL') || envStr('OCR_VISION_MODEL')
       || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen-vl-plus'),
-    timeoutMs: envNumber('ASSISTANT_VISION_TIMEOUT_MS', 60000)
+    timeoutMs: envNumber('ASSISTANT_VISION_TIMEOUT_MS', 90000)
   },
   photoCaption: {
     enabled: envBool(

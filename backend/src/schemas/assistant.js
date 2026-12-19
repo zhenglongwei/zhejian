@@ -1,6 +1,6 @@
 const { z } = require('zod');
 
-const MAX_IMAGES = 6;
+const MAX_IMAGES = 9;
 const MAX_TEXT = 500;
 const MAX_ITEMS = 100;
 
