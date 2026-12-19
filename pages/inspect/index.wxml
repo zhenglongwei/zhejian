@@ -447,9 +447,11 @@
           <text wx:if="{{item.liftBlocked}}" class="check-badge check-badge--lift">待举升</text>
           <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
           <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
+          <text wx:if="{{item.aiAssistant}}" class="check-badge check-badge--ai">AI 推荐</text>
           <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
           <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="{{list}}" data-gi="{{gi}}" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
           <text wx:if="{{item.aiJudgmentId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
+          <text wx:if="{{item.aiAssistant && !readOnly}}" class="check-item__remove" data-item-key="{{item.key}}" catchtap="removeAssistantItem">删除</text>
         </view>
         <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">
           <view>为什么查：{{item.aiReason}}</view>
@@ -610,4 +612,6 @@
   applied="{{assistantApplied}}"
   bind:open="onAssistantOpen"
   bind:apply="onAssistantApply"
+  bind:loaded="onAssistantLoaded"
+  bind:resolve="onAssistantResolve"
 />

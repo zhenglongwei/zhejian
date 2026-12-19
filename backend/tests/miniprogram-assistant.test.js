@@ -52,6 +52,7 @@ function setupPage() {
   page.schedulePersistDraft = () => {};
   page.refreshIntakeVehicleMoreSummary = () => {};
   page.decodeVinModel = () => Promise.resolve(null);
+  page.autoSaveAndPlan = () => {};
   const built = page.buildChecklist([], false, false, false);
   page.data.checklist = built.checklist;
   page.data.extras = built.extras;
@@ -386,8 +387,14 @@ test('AI 直接应用：空白字段与检查项全部填入，留证与安全�
   assert.equal(page.data.intake.brand, '大众');
   assert.equal(page.data.intake.model, '朗逸 2021款');
   assert.equal(page.data.fuelLevel, '半箱油');
-  // 车主姓名已有内容，不覆盖。
+  // 车主姓名与页面已有内容不一致：不覆盖，交给店员选择。
   assert.equal(page.data.intake.ownerName, '李四');
+  assert.equal(applied.conflicts.length, 1);
+  assert.equal(applied.conflicts[0].kind, 'field');
+  assert.equal(applied.conflicts[0].field, 'intake.ownerName');
+  assert.equal(applied.conflicts[0].status, 'pending');
+  assert.match(applied.conflicts[0].currentText, /李四/);
+  assert.match(applied.conflicts[0].nextText, /张三/);
 
   const tire = findItem(page, 'tire_tread');
   const wiper = findItem(page, 'wiper');
@@ -404,7 +411,6 @@ test('AI 直接应用：空白字段与检查项全部填入，留证与安全�
   assert.match(applied.summary.itemsText, /胎纹深度、鼓包与偏磨（右前轮，异常）/);
   assert.match(applied.summary.itemsText, /雨刮与玻璃水（正常）/);
   assert.match(applied.summary.reviewText, /胎纹深度、鼓包与偏磨（安全项、需留证）/);
-  assert.match(applied.summary.skippedText, /车主姓名（已有内容）/);
   assert.match(applied.summary.evidenceText, /进店里程 \/ 油量/);
 
   // 仪表照片挂为进店留证，异常项挂上依据照片。
@@ -414,7 +420,7 @@ test('AI 直接应用：空白字段与检查项全部填入，留证与安全�
   assert.ok(page.data.photos.some((photo) => photo.itemKey === tire.key && photo.url === 'storage://a'));
 });
 
-test('已填写、已锁定与未举升的项目不改，只在回复里说明', () => {
+test('已锁定与未举升的项目不改；已有结论不一致时交给店员选择', () => {
   const page = setupPage();
   const light = findItem(page, 'light_low_high');
   const turn = findItem(page, 'light_turn');
@@ -433,9 +439,203 @@ test('已填写、已锁定与未举升的项目不改，只在回复里说明',
   assert.equal(turn.result, '');
   assert.equal(brake.result, 'unchecked', '未举升的举升组自动记为未检');
   assert.deepEqual(applied.items, []);
-  assert.match(applied.summary.skippedText, /远近光（已填写）/);
   assert.match(applied.summary.skippedText, /转向灯（已锁定）/);
   assert.match(applied.summary.skippedText, /刹车片\/刹车盘厚度（未举升）/);
+  assert.equal(applied.conflicts.length, 1);
+  assert.equal(applied.conflicts[0].kind, 'item');
+  assert.equal(applied.conflicts[0].label, '远近光');
+  assert.equal(applied.conflicts[0].checklistKey, 'light_low_high');
+  assert.equal(applied.conflicts[0].status, 'pending');
+  assert.match(applied.conflicts[0].currentText, /正常/);
+  assert.match(applied.conflicts[0].nextText, /异常/);
+});
+
+test('结论一致时只补空白的部位与说明，不算冲突', () => {
+  const page = setupPage();
+  const light = findItem(page, 'light_low_high');
+  light.result = 'normal';
+  const applied = page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [{ name: '远近光', result: 'normal', bodyPart: '左前大灯', note: '近光正常', confidence: 'high', sourceIndex: 1 }]
+  }, []);
+  assert.equal(applied.conflicts.length, 0);
+  assert.deepEqual(applied.items, []);
+  assert.equal(light.bodyPart, '左前大灯');
+  assert.equal(light.note, '近光正常');
+});
+
+test('按清单编号对应检查项：文字不一致也算同一项', () => {
+  const page = setupPage();
+  const applied = page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [{
+      checklistKey: 'body_parts',
+      name: '划痕',
+      result: 'abnormal',
+      bodyPart: '右前翼子板',
+      note: '约 10cm 划痕',
+      confidence: 'high',
+      sourceIndex: 1
+    }]
+  }, [{ url: 'storage://a', previewUrl: 'http://a' }]);
+  const body = findItem(page, 'body_parts');
+  assert.equal(body.result, 'abnormal');
+  assert.equal(body.bodyPart, '右前翼子板');
+  assert.deepEqual(applied.items, ['车身划痕、漆面与外观件']);
+  assert.equal(page.data.extras.length, 0);
+});
+
+test('清单之外的发现另建症状检测项，标注 AI 推荐并可删除', () => {
+  const page = setupPage();
+  const applied = page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    custom: [{
+      name: '发动机烧机油',
+      result: 'abnormal',
+      bodyPart: '发动机',
+      note: '排气管有蓝烟',
+      confidence: 'medium',
+      sourceIndex: 1
+    }]
+  }, [{ url: 'storage://a', previewUrl: 'http://a' }]);
+
+  const extra = page.data.extras.find((item) => item.name === '发动机烧机油');
+  assert.ok(extra);
+  assert.equal(extra.groupName, '症状检测');
+  assert.equal(extra.result, 'abnormal');
+  assert.equal(extra.bodyPart, '发动机');
+  assert.equal(extra.aiAssistant, true);
+  assert.deepEqual(applied.custom, ['发动机烧机油']);
+  assert.match(applied.summary.customText, /发动机烧机油（发动机，异常）/);
+  assert.ok(page.data.photos.some((photo) => photo.itemKey === extra.key && photo.url === 'storage://a'));
+
+  page.removeAssistantItem({ currentTarget: { dataset: { itemKey: extra.key } } });
+  assert.equal(page.data.extras.some((item) => item.name === '发动机烧机油'), false);
+  assert.equal(page.data.photos.some((photo) => photo.itemKey === extra.key), false);
+
+  // 删除后本次不再加回。
+  page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    custom: [{ name: '发动机烧机油', result: 'abnormal', confidence: 'medium', sourceIndex: 1 }]
+  }, []);
+  assert.equal(page.data.extras.some((item) => item.name === '发动机烧机油'), false);
+});
+
+test('对话框里说的诉求与故障条件填进接车单，并触发检测清单编排', () => {
+  const page = setupPage();
+  let planned = 0;
+  page.autoSaveAndPlan = () => { planned += 1; };
+  const applied = page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    intake: { demand: '刹车时有异响', symptomCondition: '冷车启动时' }
+  }, []);
+  assert.equal(page.data.intake.demand, '刹车时有异响');
+  assert.equal(page.data.symptomCondition, '冷车启动时');
+  assert.deepEqual(applied.fields, ['车主诉求', '故障出现时间与条件']);
+  assert.match(applied.summary.fieldsText, /车主诉求 刹车时有异响/);
+  assert.match(applied.summary.fieldsText, /故障出现时间与条件 冷车启动时/);
+  assert.equal(planned, 1);
+});
+
+test('结论不一致时由店员选择：采用新结论写回页面，保留原结论不动', () => {
+  const page = setupPage();
+  const calls = [];
+  const original = api.assistantTrace;
+  api.assistantTrace = (orderId, payload) => {
+    calls.push({ orderId, payload });
+    return Promise.resolve({ recorded: false });
+  };
+  try {
+    const light = findItem(page, 'light_low_high');
+    light.result = 'normal';
+    page.onAssistantApply({
+      detail: {
+        messageId: 'm1',
+        result: {
+          vehicle: {},
+          decoded: null,
+          checked: [{ name: '远近光', result: 'abnormal', bodyPart: '左前大灯', note: '近光不亮', confidence: 'high', sourceIndex: 1 }]
+        },
+        photos: [{ url: 'storage://a', previewUrl: 'http://a' }]
+      }
+    });
+    assert.equal(light.result, 'normal');
+    const conflict = page.data.assistantApplied.conflicts[0];
+    assert.equal(conflict.status, 'pending');
+
+    page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: conflict.id, decision: 'accept' } });
+    assert.equal(light.result, 'abnormal');
+    assert.equal(light.bodyPart, '左前大灯');
+    assert.equal(light.note, '近光不亮');
+    assert.equal(page.data.assistantApplied.conflicts[0].status, 'accepted');
+    assert.ok(page.data.photos.some((photo) => photo.itemKey === light.key && photo.url === 'storage://a'));
+
+    const wiper = findItem(page, 'wiper');
+    wiper.result = 'normal';
+    page.onAssistantApply({
+      detail: {
+        messageId: 'm2',
+        result: {
+          vehicle: {},
+          decoded: null,
+          checked: [{ name: '雨刮与玻璃水', result: 'abnormal', bodyPart: '主驾雨刮', note: '刮不干净', confidence: 'high', sourceIndex: 0 }]
+        },
+        photos: []
+      }
+    });
+    const second = page.data.assistantApplied.conflicts[0];
+    page.onAssistantResolve({ detail: { messageId: 'm2', conflictId: second.id, decision: 'keep' } });
+    assert.equal(wiper.result, 'normal');
+    assert.equal(page.data.assistantApplied.conflicts[0].status, 'kept');
+    // 每条回复各存一次应用结果，选择后再存一次。
+    assert.equal(calls.length, 4);
+  } finally {
+    api.assistantTrace = original;
+  }
+});
+
+test('对话加载后把待选择的冲突接回页面', () => {
+  const page = setupPage();
+  const light = findItem(page, 'light_low_high');
+  light.result = 'normal';
+  page.onAssistantLoaded({
+    detail: {
+      messages: [{
+        id: 'm1',
+        applied: {
+          fieldsText: '',
+          itemsText: '',
+          conflicts: [{
+            id: 'c1',
+            kind: 'item',
+            label: '远近光',
+            currentText: '正常',
+            nextText: '异常 · 左前大灯',
+            status: 'pending',
+            checklistKey: 'light_low_high',
+            name: '远近光',
+            result: 'abnormal',
+            bodyPart: '左前大灯',
+            note: '近光不亮',
+            photoUrl: '',
+            photoPreviewUrl: ''
+          }]
+        }
+      }]
+    }
+  });
+  page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: 'c1', decision: 'accept' } });
+  assert.equal(light.result, 'abnormal');
+  assert.equal(page.data.assistantApplied.messageId, 'm1');
+  assert.equal(page.data.assistantApplied.conflicts[0].status, 'accepted');
 });
 
 test('接车信息锁定时车辆字段不再改动', () => {
@@ -519,7 +719,55 @@ test('打开助手时带上当前清单上下文', () => {
   const entry = items.find((item) => item.name === light.name);
   assert.equal(entry.result, 'abnormal');
   assert.equal(entry.safety, true);
+  assert.equal(entry.checklistKey, 'light_turn');
   const wiper = items.find((item) => item.name === '雨刮与玻璃水');
   assert.equal(wiper.result, '');
   assert.equal(wiper.safety, false);
+  assert.equal(wiper.checklistKey, 'wiper');
+});
+
+test('应用结果里的冲突条目带上所属消息编号，旧对话补齐默认字段', async () => {
+  const comp = setupComponent();
+  const original = api.assistantMessages;
+  api.assistantMessages = () => Promise.resolve({
+    messages: [{
+      id: 'm_2',
+      role: 'ai',
+      text: '已填入页面。',
+      applied: { fieldsText: '车牌 浙A·12345', itemsText: '', reviewText: '', evidenceText: '', skippedText: '' }
+    }]
+  });
+  try {
+    comp.open();
+    await flush();
+  } finally {
+    api.assistantMessages = original;
+  }
+  assert.deepEqual(comp.data.messages[0].applied.conflicts, []);
+  assert.equal(comp.data.messages[0].applied.customText, '');
+  // 页面据此接回每条回复的应用结果。
+  const loaded = comp.events.find((event) => event.name === 'loaded');
+  assert.ok(loaded);
+  assert.equal(loaded.detail.messages[0].id, 'm_2');
+
+  comp.definition.properties.applied.observer.call(comp, {
+    seq: 1,
+    messageId: 'm_2',
+    fieldsText: '',
+    itemsText: '',
+    conflicts: [{ id: 'c1', kind: 'item', label: '远近光', currentText: '正常', nextText: '异常 · 左前大灯', status: 'pending' }]
+  });
+  const applied = comp.data.messages[0].applied;
+  assert.equal(applied.conflicts.length, 1);
+  assert.equal(applied.conflicts[0].messageId, 'm_2');
+});
+
+test('冲突条目由店员选择，交给页面写回或保留', () => {
+  const comp = setupComponent();
+  comp.resolveConflict({ currentTarget: { dataset: { messageId: 'm_2', conflictId: 'c1', decision: 'accept' } } });
+  comp.resolveConflict({ currentTarget: { dataset: { messageId: 'm_2', conflictId: 'c2', decision: 'keep' } } });
+  const events = comp.events.filter((event) => event.name === 'resolve');
+  assert.equal(events.length, 2);
+  assert.deepEqual(events[0].detail, { messageId: 'm_2', conflictId: 'c1', decision: 'accept' });
+  assert.deepEqual(events[1].detail, { messageId: 'm_2', conflictId: 'c2', decision: 'keep' });
 });

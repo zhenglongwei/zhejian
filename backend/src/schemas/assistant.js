@@ -4,13 +4,14 @@ const MAX_IMAGES = 9;
 const MAX_TEXT = 500;
 const MAX_ITEMS = 100;
 const MAX_SUMMARY = 400;
+const MAX_CONFLICTS = 30;
 
 const orderIdSchema = z.string().trim().min(1, '缺少工单编号').max(191);
 const nodeSchema = z.enum(['precheck', 'work', 'quality', 'completion', 'delivery', 'case']);
 // 对话记录编号由小程序生成，格式固定，避免把任意字符串写进主键。
 const messageIdSchema = z.string().trim().regex(/^m_\d{10,15}_[a-z0-9]{1,12}$/, '对话记录编号格式不对');
 
-// 页面把当前清单（名称、已记录结果、是否安全项）传进来，AI 只能在其中选择，不会自造项目名。
+// 页面把当前清单（编号、名称、已记录结果、是否安全项）传进来，AI 按编号对应清单项，不会自造项目名。
 const assistantRecognizeSchema = z.object({
   node: nodeSchema,
   orderId: orderIdSchema,
@@ -23,6 +24,8 @@ const assistantRecognizeSchema = z.object({
     plate: z.string().trim().max(20).optional().default(''),
     items: z.array(z.object({
       name: z.string().trim().min(1).max(100),
+      // 预检固定项的编号；清单外的项没有编号。
+      checklistKey: z.string().trim().max(60).optional().default(''),
       result: z.string().trim().max(20).optional().default(''),
       safety: z.boolean().optional().default(false)
     })).max(MAX_ITEMS).optional().default([])
@@ -38,18 +41,41 @@ const assistantMessagesQuerySchema = z.object({
   node: nodeSchema.optional().default('precheck')
 });
 
+// 与页面已有结论不一致的条目：店员选择「采用新结论」时按这里带的内容写回页面。
+const assistantConflictSchema = z.object({
+  id: z.string().trim().min(1).max(60),
+  kind: z.enum(['item', 'field']),
+  label: z.string().trim().max(100),
+  currentText: z.string().trim().max(200).optional().default(''),
+  nextText: z.string().trim().max(200).optional().default(''),
+  status: z.enum(['pending', 'accepted', 'kept']).optional().default('pending'),
+  checklistKey: z.string().trim().max(60).optional().default(''),
+  name: z.string().trim().max(100).optional().default(''),
+  field: z.string().trim().max(40).optional().default(''),
+  value: z.string().trim().max(500).optional().default(''),
+  result: z.string().trim().max(20).optional().default(''),
+  bodyPart: z.string().trim().max(200).optional().default(''),
+  note: z.string().trim().max(500).optional().default(''),
+  photoUrl: z.string().trim().max(500).optional().default(''),
+  photoPreviewUrl: z.string().trim().max(500).optional().default('')
+});
+
 // 应用留痕：记录 AI 应用了什么，并把应用结果写回对应的 AI 回复。
 const assistantTraceSchema = z.object({
   orderId: orderIdSchema,
   messageId: messageIdSchema.optional(),
   fields: z.array(z.string().trim().max(40)).max(30).optional().default([]),
   items: z.array(z.string().trim().max(100)).max(MAX_ITEMS).optional().default([]),
+  // 清单之外新建的 AI 推荐项。
+  custom: z.array(z.string().trim().max(100)).max(MAX_ITEMS).optional().default([]),
   summary: z.object({
     fieldsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     itemsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    customText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     reviewText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     evidenceText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
-    skippedText: z.string().trim().max(MAX_SUMMARY).optional().default('')
+    skippedText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    conflicts: z.array(assistantConflictSchema).max(MAX_CONFLICTS).optional().default([])
   }).optional()
 });
 
@@ -58,5 +84,6 @@ module.exports = {
   MAX_TEXT,
   assistantRecognizeSchema,
   assistantMessagesQuerySchema,
-  assistantTraceSchema
+  assistantTraceSchema,
+  assistantConflictSchema
 };

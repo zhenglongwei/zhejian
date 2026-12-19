@@ -85,20 +85,24 @@ const CONTENT = JSON.stringify({
     mileage: { value: '42300', confidence: 'high', sourceIndex: 2 },
     fuelLevel: { value: '半箱油', confidence: 'medium', sourceIndex: 2 }
   },
+  intake: { demand: '刹车时有异响', symptomCondition: '冷车启动时' },
   items: [
-    { name: '胎纹深度、鼓包与偏磨', result: 'abnormal', bodyPart: '右前轮', note: '胎纹剩 1.5mm；建议尽快复查', confidence: 'high', sourceIndex: 3 },
+    { checklistKey: 'tire_tread', name: '胎纹深度、鼓包与偏磨', result: 'abnormal', bodyPart: '右前轮', note: '胎纹剩 1.5mm；建议尽快复查', confidence: 'high', sourceIndex: 3 },
     { name: '转向灯', result: 'normal', confidence: 'low', sourceIndex: 3 },
     { name: '自造项目', result: 'abnormal', confidence: 'high', sourceIndex: 3 },
     { name: '远近光', result: 'unknown', confidence: 'high', sourceIndex: 3 }
+  ],
+  custom: [
+    { name: '发动机烧机油', result: 'abnormal', bodyPart: '发动机', note: '排气管有蓝烟；建议进一步检查', confidence: 'medium', sourceIndex: 3 }
   ]
 });
 
 const CONTEXT = {
   items: [
-    { name: '胎纹深度、鼓包与偏磨', result: '', safety: true },
-    { name: '转向灯', result: '', safety: true },
-    { name: '远近光', result: 'normal', safety: false },
-    { name: '雨刮与玻璃水', result: '', safety: false }
+    { name: '胎纹深度、鼓包与偏磨', checklistKey: 'tire_tread', result: '', safety: true },
+    { name: '转向灯', checklistKey: 'light_turn', result: '', safety: true },
+    { name: '远近光', checklistKey: 'light_low_high', result: 'normal', safety: false },
+    { name: '雨刮与玻璃水', checklistKey: 'wiper', result: '', safety: false }
   ]
 };
 
@@ -167,14 +171,27 @@ test('一次调用给出车辆信息、已检测项目建议与待检测项目',
   assert.equal(result.decoded.model, '朗逸 2021款');
   assert.equal(result.decoded.source, 'aliyun');
 
+  // 店员在对话框里说的诉求与故障条件也进结构化结果。
+  assert.deepEqual(result.intake, { demand: '刹车时有异响', symptomCondition: '冷车启动时' });
+
   assert.deepEqual(result.checked.map((item) => item.name), ['胎纹深度、鼓包与偏磨', '转向灯']);
+  assert.equal(result.checked[0].checklistKey, 'tire_tread');
+  assert.equal(result.checked[0].existingResult, '');
+  assert.equal(result.checked[0].conflict, false);
   assert.equal(result.checked[0].result, 'abnormal');
   assert.equal(result.checked[0].bodyPart, '右前轮');
   assert.equal(result.checked[0].sourceIndex, 3);
   assert.equal(result.checked[1].result, 'normal');
+  assert.equal(result.checked[1].checklistKey, 'light_turn');
   // 安全项与把握较低的项目必须逐项确认。
   assert.equal(result.checked[0].requiresIndividualReview, true);
   assert.equal(result.checked[1].requiresIndividualReview, true);
+
+  // 清单之外的发现不丢弃：模型自造的名称与 custom 里的发现都落到清单外发现。
+  assert.deepEqual(result.custom.map((item) => item.name), ['自造项目', '发动机烧机油']);
+  assert.equal(result.custom[1].result, 'abnormal');
+  assert.equal(result.custom[1].bodyPart, '发动机');
+  assert.equal(result.custom[1].requiresIndividualReview, true);
 
   assert.deepEqual(result.pending, ['雨刮与玻璃水']);
 
@@ -233,7 +250,7 @@ test('模型没给分段时，把长回复拆成短句', () => {
   assert.deepEqual(single.details, []);
 });
 
-test('清单之外或结果非法的项目直接丢弃，不编造项目名', async () => {
+test('清单之外的发现落到清单外结果，结果非法的项目不产出', async () => {
   const { options } = buildOptions(JSON.stringify({
     items: [
       { name: '发动机烧机油', result: 'abnormal', confidence: 'high', sourceIndex: 1 },
@@ -242,7 +259,58 @@ test('清单之外或结果非法的项目直接丢弃，不编造项目名', as
   }));
   const result = await assistant.recognize(AUTH, payload(), options);
   assert.deepEqual(result.checked, []);
+  assert.deepEqual(result.custom.map((item) => item.name), ['发动机烧机油']);
+  assert.equal(result.custom[0].result, 'abnormal');
   assert.deepEqual(result.pending, ['胎纹深度、鼓包与偏磨', '转向灯', '雨刮与玻璃水']);
+});
+
+test('按清单编号归一：文字不一致但编号对得上就算同一项', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [
+      { checklistKey: 'body_parts', name: '划痕', result: 'abnormal', bodyPart: '右前翼子板', note: '约 10cm 划痕', confidence: 'high', sourceIndex: 1 }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    context: {
+      items: [
+        { name: '车身划痕、漆面与外观件', checklistKey: 'body_parts', result: '', safety: false },
+        { name: '雨刮与玻璃水', checklistKey: 'wiper', result: '', safety: false }
+      ]
+    }
+  }), options);
+  assert.deepEqual(result.checked.map((item) => item.name), ['车身划痕、漆面与外观件']);
+  assert.equal(result.checked[0].checklistKey, 'body_parts');
+  assert.deepEqual(result.custom, []);
+  assert.deepEqual(result.pending, ['雨刮与玻璃水']);
+});
+
+test('清单里没有的编号不采信，按名称归一，仍对不上就落到清单外发现', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [
+      { checklistKey: 'not_exist', name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 1 },
+      { checklistKey: 'not_exist', name: '后备箱照明', result: 'abnormal', confidence: 'high', sourceIndex: 1 }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.deepEqual(result.checked.map((item) => item.name), ['转向灯']);
+  assert.deepEqual(result.custom.map((item) => item.name), ['后备箱照明']);
+});
+
+test('已经记录过结论的项目照常给出本次结论，并标记与页面不一致', async () => {
+  const { options, calls } = buildOptions(JSON.stringify({
+    items: [
+      { checklistKey: 'light_low_high', name: '远近光', result: 'abnormal', bodyPart: '左前大灯', note: '近光不亮', confidence: 'high', sourceIndex: 1 }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.equal(result.checked.length, 1);
+  assert.equal(result.checked[0].checklistKey, 'light_low_high');
+  assert.equal(result.checked[0].existingResult, 'normal');
+  assert.equal(result.checked[0].conflict, true);
+  assert.equal(result.checked[0].requiresIndividualReview, true);
+  // 已有结论的项目也要列进提示词，模型不能因为已有结论就跳过。
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /light_low_high｜远近光｜正常/);
 });
 
 test('模型把清单里的标注一起抄回来时仍能对上项目', async () => {
@@ -251,6 +319,7 @@ test('模型把清单里的标注一起抄回来时仍能对上项目', async ()
   }));
   const result = await assistant.recognize(AUTH, payload(), options);
   assert.deepEqual(result.checked.map((item) => item.name), ['转向灯']);
+  assert.equal(result.checked[0].checklistKey, 'light_turn');
   assert.deepEqual(result.pending, ['胎纹深度、鼓包与偏磨', '雨刮与玻璃水']);
 });
 
@@ -301,7 +370,9 @@ test('与修车流程无关时不在页面应用，只在对话里说明', async
   assert.equal(result.applicable, false);
   assert.match(result.reply, /无关/);
   assert.deepEqual(result.vehicle, {});
+  assert.deepEqual(result.intake, {});
   assert.deepEqual(result.checked, []);
+  assert.deepEqual(result.custom, []);
   assert.deepEqual(result.pending, []);
   assert.deepEqual(calls.decode, []);
 });
@@ -372,28 +443,37 @@ test('他店照片、证件照片、重复照片与外链图片都不能进入�
   );
 });
 
-test('提示词限定只写可见事实、不猜、不下安全结论、不写价格，要求按部位分段，只带待检查项目、本单事实与之前的对话', () => {
+test('提示词限定只写可见事实、不猜、不下安全结论、不写价格，要求按部位分段，列出全部清单项及其当前结论、本单事实与之前的对话', () => {
   const prompt = assistant.buildPrompt({
     text: '仪表盘和行驶证',
     imageCount: 2,
     facts: { plate: '浙A12345', vin: '', brand: '大众', model: '朗逸', mileage: '', fuelLevel: '' },
-    items: [{ name: '转向灯', result: '', safety: true }, { name: '远近光', result: 'normal', safety: false }],
+    items: [
+      { name: '转向灯', checklistKey: 'light_turn', result: '', safety: true },
+      { name: '远近光', checklistKey: 'light_low_high', result: 'normal', safety: false }
+    ],
     history: [{ role: 'user', text: '先看行驶证' }, { role: 'assistant', text: '车牌已填入' }]
   });
   assert.match(prompt, /不要猜测/);
   assert.match(prompt, /不下安全结论/);
   assert.match(prompt, /不写价格/);
-  assert.match(prompt, /名称完全一致/);
+  assert.match(prompt, /按实际意义判断，不要求文字一致/);
   assert.match(prompt, /无关时 applicable 填 false/);
-  assert.match(prompt, /details 只列照片里确实看到并能确定的内容，按部位或问题逐条写/);
+  assert.match(prompt, /details 只列确实看到或明确说过的内容，按部位或问题逐条写/);
   // 没有历史档案时不占提示词。
   assert.doesNotMatch(prompt, /历史档案/);
   assert.match(prompt, /不要提醒缺什么/);
   assert.match(prompt, /看不清或照片里没有的一律不写/);
-  assert.match(prompt, /待检查清单（只列还没记录的项目）：转向灯/);
+  // 全部清单项都要列出来，编号与当前结论一起给模型。
+  assert.match(prompt, /检查清单（编号｜名称｜当前结论）/);
+  assert.match(prompt, /light_turn｜转向灯｜未记录/);
+  assert.match(prompt, /light_low_high｜远近光｜正常/);
   assert.match(prompt, /其中安全项：转向灯/);
-  // 已记录的项目不会被覆盖，不写进提示词。
-  assert.doesNotMatch(prompt, /远近光/);
+  // 已有结论的项目也要照实给出本次结论；清单外的发现与诉求都要有去处。
+  assert.match(prompt, /已经记录过结论的项目也要照实给出这次看到的结论/);
+  assert.match(prompt, /清单之外确实看到的发现不能丢/);
+  assert.match(prompt, /intake\.demand 是车主诉求/);
+  assert.match(prompt, /intake\.symptomCondition 是故障出现的时间与条件/);
   assert.match(prompt, /车牌 浙A12345/);
   assert.match(prompt, /仪表盘和行驶证/);
   assert.match(prompt, /之前的对话/);
@@ -432,7 +512,15 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
     auditTrail: { create: async ({ data }) => { rows.push(data); return data; } },
     assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
-  const summary = { fieldsText: '车牌 浙A·12345', itemsText: '', reviewText: '', evidenceText: '', skippedText: '' };
+  const summary = {
+    fieldsText: '车牌 浙A·12345',
+    itemsText: '',
+    customText: '',
+    reviewText: '',
+    evidenceText: '',
+    skippedText: '',
+    conflicts: []
+  };
   await assistant.trace(AUTH, { orderId: 'o1', messageId: 'm_1797669028959_a1', fields: ['车牌', '车架号'], items: ['转向灯'], summary }, { db });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].action, 'ai.assistant_applied');
@@ -444,6 +532,45 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
   assert.deepEqual(updated[0].where, { id: 'm_1797669028959_a1', orderId: 'o1', storeId: STORE });
   assert.deepEqual(updated[0].data.applied, summary);
 
+  // 清单外新增与待选择的冲突一起留痕，冲突连同写回所需内容存下。
+  await assistant.trace(AUTH, {
+    orderId: 'o1',
+    messageId: 'm_1797669028961_a3',
+    fields: [],
+    items: [],
+    custom: ['发动机烧机油'],
+    summary: {
+      fieldsText: '',
+      itemsText: '',
+      customText: '发动机烧机油（发动机，异常）',
+      reviewText: '',
+      evidenceText: '',
+      skippedText: '',
+      conflicts: [{
+        id: 'c1',
+        kind: 'item',
+        label: '远近光',
+        currentText: '正常',
+        nextText: '异常 · 左前大灯',
+        status: 'pending',
+        checklistKey: 'light_low_high',
+        name: '远近光',
+        result: 'abnormal',
+        bodyPart: '左前大灯',
+        note: '近光不亮',
+        photoUrl: 'storage://a',
+        photoPreviewUrl: 'http://a'
+      }]
+    }
+  }, { db });
+  assert.equal(rows.length, 2);
+  assert.match(rows[1].text, /清单外新增 1 项（发动机烧机油）/);
+  assert.match(rows[1].text, /另有 1 项与页面结论不一致，待店员选择/);
+  assert.equal(updated.length, 2);
+  assert.equal(updated[1].data.applied.conflicts.length, 1);
+  assert.equal(updated[1].data.applied.conflicts[0].checklistKey, 'light_low_high');
+  assert.equal(updated[1].data.applied.conflicts[0].status, 'pending');
+
   // 没有可应用内容时仍把结果写回回复，但不写审计。
   await assistant.trace(AUTH, {
     orderId: 'o1',
@@ -452,8 +579,8 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
     items: [],
     summary: { fieldsText: '', itemsText: '', reviewText: '', evidenceText: '', skippedText: '刹车片/刹车盘厚度（未举升）' }
   }, { db });
-  assert.equal(rows.length, 1);
-  assert.equal(updated.length, 2);
+  assert.equal(rows.length, 2);
+  assert.equal(updated.length, 3);
 
   const missing = {
     repairOrder: { findFirst: async () => null },

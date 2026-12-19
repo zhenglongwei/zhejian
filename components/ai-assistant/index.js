@@ -15,6 +15,7 @@ function clock(value) {
 }
 
 function toMessage(raw) {
+  const applied = raw.applied && typeof raw.applied === 'object' ? raw.applied : null;
   return {
     id: raw.id,
     role: raw.role === 'ai' ? 'ai' : 'user',
@@ -24,9 +25,19 @@ function toMessage(raw) {
     applicable: raw.applicable !== false,
     notice: raw.notice || '',
     details: Array.isArray(raw.details) ? raw.details : [],
-    applied: raw.applied || null,
+    // 旧对话没有冲突与清单外新增字段，补齐默认值，渲染时不必再判断。
+    applied: applied ? withAppliedDefaults(applied, raw.id) : null,
     createdAt: raw.createdAt || Date.now()
   };
+}
+
+function withAppliedDefaults(applied, messageId) {
+  return Object.assign({}, applied, {
+    customText: applied.customText || '',
+    // 每条冲突自带所属消息编号，渲染时不必再向外层取。
+    conflicts: (Array.isArray(applied.conflicts) ? applied.conflicts : [])
+      .map((conflict) => Object.assign({}, conflict, { messageId }))
+  });
 }
 
 // 每条消息都带时间；与上一条间隔超过 3 分钟才显示，避免满屏时间。
@@ -102,6 +113,8 @@ Component({
           loading: false,
           scrollIntoView: messages.length ? 'msg-' + messages[messages.length - 1].id : ''
         });
+        // 页面据此接回每条回复的应用结果，重新进入页面后仍能处理待选择的冲突。
+        this.triggerEvent('loaded', { messages });
       }).catch(() => {
         // 加载失败不装作「没有历史」，让店员能看到并重试。
         this.setData({ loading: false, loadError: true });
@@ -269,8 +282,18 @@ Component({
       const index = this.data.messages.findIndex((message) => message.id === summary.messageId);
       if (index < 0) return;
       this.setData({
-        [`messages[${index}].applied`]: summary,
+        [`messages[${index}].applied`]: withAppliedDefaults(summary, summary.messageId),
         scrollIntoView: 'msg-' + summary.messageId
+      });
+    },
+
+    // 店员对「结论不一致」的条目做出选择：由页面写回或保留原结论。
+    resolveConflict(event) {
+      const dataset = event.currentTarget.dataset || {};
+      this.triggerEvent('resolve', {
+        messageId: dataset.messageId || '',
+        conflictId: dataset.conflictId || '',
+        decision: dataset.decision === 'accept' ? 'accept' : 'keep'
       });
     }
   }

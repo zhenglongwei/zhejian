@@ -392,6 +392,77 @@
   line-height: 1.55;
 }
 
+/* 结论不一致：页面已有结论与 AI 新结论各一行，由店员选择 */
+.ai-conflicts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+}
+
+.ai-conflict {
+  padding: 8px 10px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ai-conflict__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.ai-conflict__label {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ai-conflict__line {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.ai-conflict__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ai-conflict__btn {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--color-border);
+  border-radius: 15px;
+  background: #fff;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 30px;
+  text-align: center;
+}
+
+.ai-conflict__btn--primary {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.ai-conflict__done {
+  margin-top: 6px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 /* ---------- 待发附件 ---------- */
 .ai-tray {
   display: flex;

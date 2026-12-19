@@ -22,6 +22,7 @@ const NODE_LABELS = {
 // 第一阶段只开放预检节点；其余节点的结构化草稿留到第二阶段。
 const OPEN_NODES = new Set(['precheck']);
 const MAX_ITEMS = 40;
+const MAX_CUSTOM = 20;
 const MAX_DETAILS = 12;
 const MAX_LOAD = 60;
 // 上下文只带同一节点最近几条对话的短摘要：既能听懂指代，又不把整段历史重复送进模型。
@@ -105,6 +106,12 @@ function normalizeItemName(value) {
   return cleanText(value, 100).replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, '');
 }
 
+// 模型只允许给出「正常 / 异常」，其他写法一律当作没给结论。
+function normalizeResult(value) {
+  const text = String(value || '').trim();
+  return text === 'abnormal' || text === 'normal' ? text : '';
+}
+
 function firstSentence(text, max) {
   const value = cleanText(text, 300);
   const end = value.search(/[。！？；]/);
@@ -165,8 +172,10 @@ function emptyResult(node, notice) {
     reply: '',
     details: [],
     vehicle: {},
+    intake: {},
     decoded: null,
     checked: [],
+    custom: [],
     pending: []
   };
 }
@@ -190,10 +199,14 @@ function normalizeContextItems(context) {
   const items = [];
   (((context || {}).items) || []).forEach((raw) => {
     const name = cleanText(raw && raw.name, 100);
-    if (!name || seen.has(name)) return;
-    seen.add(name);
+    if (!name) return;
+    const checklistKey = cleanText(raw && raw.checklistKey, 60);
+    const id = checklistKey || `name:${normalizeItemName(name)}`;
+    if (seen.has(id)) return;
+    seen.add(id);
     items.push({
       name,
+      checklistKey,
       result: cleanText(raw && raw.result, 20),
       safety: !!(raw && raw.safety)
     });
@@ -222,29 +235,34 @@ function buildPrompt({ text, imageCount, facts, items, history, archive }) {
     facts.mileage ? `里程 ${facts.mileage}` : '',
     facts.fuelLevel ? `油量 ${facts.fuelLevel}` : ''
   ].filter(Boolean).join('；');
-  // 已记录的项目不会再被覆盖，写进提示词只是白花钱，所以只列还没记录的项目。
-  const openItems = items.filter((item) => !item.result);
-  const itemText = openItems.map((item) => item.name).join('；');
-  const safetyText = openItems.filter((item) => item.safety).map((item) => item.name).join('、');
+  // 全部清单项都要列出来：已经记录过结论的项目也要让模型照实给出本次结论，页面自己处理不一致。
+  const itemText = items.map((item) => {
+    const current = item.result ? (RESULT_LABELS[item.result] || item.result) : '未记录';
+    return `${item.checklistKey || '无编号'}｜${item.name}｜${current}`;
+  }).join('\n');
+  const safetyText = items.filter((item) => item.safety).map((item) => item.name).join('、');
   const historyText = (history || [])
     .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, HISTORY_TEXT)}`)
     .join('\n');
 
   return [
     `你是汽车维修门店的接车与预检记录助手，正在和店员对话。店员这次发来 ${imageCount} 张现场照片（编号 1 到 ${imageCount}）${text ? '，并写了一段文字' : ''}。`,
-    '请只依据照片中直接可见的内容和店员文字，输出结构化草稿，帮助店员减少手工录入。',
+    '请只依据照片中直接可见的内容和店员文字，输出结构化草稿，帮助店员减少手工录入。店员这次说的每一件事都要有去处，不能丢。',
     '要求：',
-    '1. 只写看得见的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。',
+    '1. 只写看得见或店员明确说过的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。',
     '2. plate 是车牌号码；vin 是 17 位车辆识别代号，逐字抄录，注意区分 0/O、1/I、5/S、8/B、2/Z；mileage 是仪表总里程；fuelLevel 是油量或电量（如「半箱油」「1/4」「60%」）；ownerName 是行驶证上的所有人。',
-    '3. items 只写照片或店员文字能直接对应的检查项，name 必须与下方「待检查清单」中的名称完全一致；只是相邻部位、无法确定对应哪一项的不要写；清单之外的发现不要编造名称，直接不写。',
-    '4. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写可见情况，再用分号写一条保守的处理建议（如建议进一步检查、清洁、紧固、更换或复查）；不判断故障原因，不下安全结论，不写价格。',
-    '5. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
-    '6. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
-    '7. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列照片里确实看到并能确定的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
-    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}]}',
-    '8. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
+    '3. intake.demand 是车主诉求：把店员文字里车主想解决什么照原话写出来，不改写、不扩写，照片里读不出诉求就留空；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。',
+    '4. items 写这次能对应到下方检查清单的项：checklistKey 照抄清单里的编号，没有编号的项把 name 写成清单里的名称。对应关系按实际意义判断，不要求文字一致——清单里的「车身划痕、漆面与外观件」与照片里的划痕是同一项；只是相邻部位、无法确定对应哪一项的不要写进 items。',
+    '5. 清单之外确实看到的发现不能丢：写进 custom，name 用 6 到 20 字描述这项发现（如「发动机烧机油」），不要编造清单里的名称，也不要放进 items。',
+    '6. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写可见情况，再用分号写一条保守的处理建议（如建议进一步检查、清洁、紧固、更换或复查）；不判断故障原因，不下安全结论，不写价格。',
+    '7. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
+    '8. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
+    '9. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
+    '10. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片和文字里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
+    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1}]}',
+    '11. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
-    `待检查清单（只列还没记录的项目）：${itemText || '暂无'}`,
+    `检查清单（编号｜名称｜当前结论）：\n${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
     historyText ? `之前的对话（同一节点，仅供理解指代，不要复述）：\n${historyText}` : '',
     archive ? `这台车的历史档案（门店记录，仅供参考）：\n${archive}` : '',
@@ -307,8 +325,10 @@ async function buildDraft(parsed, context) {
       reply,
       details,
       vehicle: {},
+      intake: {},
       decoded: null,
       checked: [],
+      custom: [],
       pending: [],
       notice: ''
     };
@@ -356,47 +376,105 @@ async function buildDraft(parsed, context) {
     }
   }
 
-  const byName = new Map(items.map((item) => [normalizeItemName(item.name), item]));
+  const byKey = new Map();
+  const byName = new Map();
+  items.forEach((item) => {
+    if (item.checklistKey) byKey.set(item.checklistKey, item);
+    byName.set(normalizeItemName(item.name), item);
+  });
+  const idOf = (item) => item.checklistKey || `name:${normalizeItemName(item.name)}`;
   const checked = [];
+  const custom = [];
   const seen = new Set();
-  (Array.isArray(parsed && parsed.items) ? parsed.items : []).slice(0, MAX_ITEMS).forEach((raw) => {
-    if (!raw || typeof raw !== 'object') return;
-    const name = cleanText(raw.name, 100);
+  const seenCustom = new Set();
+
+  const pushCustom = (raw) => {
+    const name = cleanText(raw.name, 60);
+    const result = normalizeResult(raw.result);
     const key = normalizeItemName(name);
-    const entry = byName.get(key);
-    if (!entry) {
-      // 模型写了清单之外的名称：不编造项目，只留一条日志，便于发现提示词或模型漂移。
-      console.warn('[assistant] item not in checklist', name);
-      return;
-    }
-    if (seen.has(key)) return;
-    const rawResult = String(raw.result || '').trim();
-    const result = rawResult === 'abnormal' || rawResult === 'normal' ? rawResult : '';
+    if (!name || !result || seenCustom.has(key)) return;
+    seenCustom.add(key);
+    custom.push({
+      name,
+      result,
+      bodyPart: cleanText(raw.bodyPart, 120),
+      note: cleanText(raw.note, 500),
+      confidence: confidenceOf(raw.confidence),
+      sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
+      // 清单之外新建的项没有既有结论可比，一律要店员过目。
+      requiresIndividualReview: true
+    });
+  };
+
+  const pushChecked = (entry, raw) => {
+    const id = idOf(entry);
+    if (seen.has(id)) return;
+    const result = normalizeResult(raw.result);
     if (!result) return;
-    seen.add(key);
+    seen.add(id);
     const confidence = confidenceOf(raw.confidence);
+    const conflict = !!entry.result && entry.result !== result;
     checked.push({
       name: entry.name,
+      checklistKey: entry.checklistKey,
       result,
       bodyPart: cleanText(raw.bodyPart, 120),
       note: cleanText(raw.note, 500),
       confidence,
       sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
       safety: entry.safety,
-      // 涉及安全或把握较低的判断不参与批量确认，必须逐项过目。
-      requiresIndividualReview: entry.safety || confidence === 'low'
+      existingResult: entry.result || '',
+      // 与页面已有结论不一致：页面必须提醒店员选择，不能静默跳过。
+      conflict,
+      // 涉及安全、把握较低或与已有结论冲突的判断必须逐项过目。
+      requiresIndividualReview: entry.safety || confidence === 'low' || conflict
     });
+  };
+
+  (Array.isArray(parsed && parsed.items) ? parsed.items : []).slice(0, MAX_ITEMS).forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const rawKey = cleanText(raw.checklistKey, 60);
+    const name = cleanText(raw.name, 100);
+    const entry = (rawKey && byKey.get(rawKey)) || (name && byName.get(normalizeItemName(name))) || null;
+    // 对不上任何清单项的发现不丢弃：按清单外发现输出，页面另建可删除的 AI 推荐项。
+    if (!entry) {
+      pushCustom(raw);
+      return;
+    }
+    pushChecked(entry, raw);
   });
 
-  const pending = items.filter((item) => !item.result && !seen.has(normalizeItemName(item.name))).map((item) => item.name);
+  (Array.isArray(parsed && parsed.custom) ? parsed.custom : []).slice(0, MAX_CUSTOM).forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const name = cleanText(raw.name, 100);
+    const entry = name ? byName.get(normalizeItemName(name)) : null;
+    // 模型把清单里已有的项写进 custom 时按清单项处理，避免同一件事建两次。
+    if (entry) {
+      pushChecked(entry, raw);
+      return;
+    }
+    pushCustom(raw);
+  });
+
+  // 店员在对话框里说的诉求与故障条件：页面要填进接车单并据此编排检测清单。
+  const intake = {};
+  const rawIntake = (parsed && parsed.intake) || {};
+  const demand = cleanText(rawIntake.demand, 300);
+  const symptomCondition = cleanText(rawIntake.symptomCondition, 200);
+  if (demand) intake.demand = demand;
+  if (symptomCondition) intake.symptomCondition = symptomCondition;
+
+  const pending = items.filter((item) => !item.result && !seen.has(idOf(item))).map((item) => item.name);
 
   return {
     applicable: true,
     reply,
     details,
     vehicle,
+    intake,
     decoded,
     checked,
+    custom,
     pending,
     notice
   };
@@ -442,7 +520,13 @@ function toMessage(row, storeId) {
     applicable: payload.applicable !== false,
     notice: payload.notice || '',
     details: Array.isArray(payload.details) ? payload.details : [],
-    applied,
+    // 旧对话没有冲突与清单外新增字段，补齐默认值，页面渲染时不必再判断。
+    applied: applied
+      ? Object.assign({}, applied, {
+        customText: applied.customText || '',
+        conflicts: Array.isArray(applied.conflicts) ? applied.conflicts : []
+      })
+      : null,
     createdAt: row.createdAt
   };
 }
@@ -536,8 +620,10 @@ async function recognize(auth, payload, options = {}) {
     reply: draft.reply,
     details: draft.details,
     vehicle: draft.vehicle,
+    intake: draft.intake,
     decoded: draft.decoded,
     checked: draft.checked,
+    custom: draft.custom,
     pending: draft.pending
   };
 }
@@ -569,6 +655,26 @@ async function trace(auth, payload, options = {}) {
 
   const fields = (payload.fields || []).map((field) => cleanText(field, 40)).filter(Boolean);
   const items = (payload.items || []).map((name) => cleanText(name, 100)).filter(Boolean);
+  const custom = (payload.custom || []).map((name) => cleanText(name, 100)).filter(Boolean);
+  // 与页面已有结论不一致的条目连同写回所需的内容一起存下，店员选择后仍能应用。
+  const conflicts = (((payload.summary || {}).conflicts) || []).map((conflict) => ({
+    id: cleanText(conflict.id, 60),
+    kind: conflict.kind === 'field' ? 'field' : 'item',
+    label: cleanText(conflict.label, 100),
+    currentText: cleanText(conflict.currentText, 200),
+    nextText: cleanText(conflict.nextText, 200),
+    status: ['pending', 'accepted', 'kept'].includes(conflict.status) ? conflict.status : 'pending',
+    checklistKey: cleanText(conflict.checklistKey, 60),
+    name: cleanText(conflict.name, 100),
+    field: cleanText(conflict.field, 40),
+    value: cleanText(conflict.value, 500),
+    result: cleanText(conflict.result, 20),
+    bodyPart: cleanText(conflict.bodyPart, 200),
+    note: cleanText(conflict.note, 500),
+    photoUrl: cleanText(conflict.photoUrl, 500),
+    photoPreviewUrl: cleanText(conflict.photoPreviewUrl, 500)
+  })).filter((conflict) => conflict.id && conflict.label);
+
   if (payload.messageId && payload.summary) {
     const summary = payload.summary;
     await db.assistantMessage.updateMany({
@@ -577,15 +683,18 @@ async function trace(auth, payload, options = {}) {
         applied: {
           fieldsText: cleanText(summary.fieldsText, 400),
           itemsText: cleanText(summary.itemsText, 400),
+          customText: cleanText(summary.customText, 400),
           reviewText: cleanText(summary.reviewText, 400),
           evidenceText: cleanText(summary.evidenceText, 400),
-          skippedText: cleanText(summary.skippedText, 400)
+          skippedText: cleanText(summary.skippedText, 400),
+          conflicts
         }
       }
     });
   }
-  if (!fields.length && !items.length) return { recorded: false };
+  if (!fields.length && !items.length && !custom.length) return { recorded: false };
 
+  const pendingConflicts = conflicts.filter((conflict) => conflict.status === 'pending').length;
   await recordAudit(db, {
     auth,
     orderId: payload.orderId,
@@ -593,7 +702,10 @@ async function trace(auth, payload, options = {}) {
     text: `AI 助手自动填入：车辆信息 ${fields.length} 项`
       + (fields.length ? `（${fields.join('、')}）` : '')
       + (items.length ? `，检查项 ${items.length} 项（${items.join('、')}）` : '')
-      + '；留证与安全项已在页面标记，待店员确认'
+      + (custom.length ? `，清单外新增 ${custom.length} 项（${custom.join('、')}）` : '')
+      + (pendingConflicts
+        ? `；另有 ${pendingConflicts} 项与页面结论不一致，待店员选择`
+        : '；留证与安全项已在页面标记，待店员确认')
   });
   return { recorded: true };
 }
