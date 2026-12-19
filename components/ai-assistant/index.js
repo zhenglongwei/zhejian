@@ -75,6 +75,7 @@ Component({
     sending: false,
     queued: false,
     loading: false,
+    loadError: false,
     scrollIntoView: ''
   },
 
@@ -93,7 +94,7 @@ Component({
     // 对话保存在服务端，每次打开都按当前工单和节点重新加载。
     loadMessages() {
       if (!this.data.orderId || this.data.sending) return;
-      this.setData({ loading: true });
+      this.setData({ loading: true, loadError: false });
       api.assistantMessages(this.data.orderId, this.data.node).then((result) => {
         const messages = withTime((((result || {}).messages) || []).map(toMessage));
         this.setData({
@@ -102,7 +103,8 @@ Component({
           scrollIntoView: messages.length ? 'msg-' + messages[messages.length - 1].id : ''
         });
       }).catch(() => {
-        this.setData({ loading: false });
+        // 加载失败不装作「没有历史」，让店员能看到并重试。
+        this.setData({ loading: false, loadError: true });
       });
     },
 

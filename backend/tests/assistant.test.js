@@ -90,8 +90,7 @@ const CONTENT = JSON.stringify({
     { name: '转向灯', result: 'normal', confidence: 'low', sourceIndex: 3 },
     { name: '自造项目', result: 'abnormal', confidence: 'high', sourceIndex: 3 },
     { name: '远近光', result: 'unknown', confidence: 'high', sourceIndex: 3 }
-  ],
-  unclear: [{ index: 2, reason: '仪表反光' }, { index: 9, reason: '越界' }]
+  ]
 });
 
 const CONTEXT = {
@@ -178,7 +177,6 @@ test('一次调用给出车辆信息、已检测项目建议与待检测项目',
   assert.equal(result.checked[1].requiresIndividualReview, true);
 
   assert.deepEqual(result.pending, ['雨刮与玻璃水']);
-  assert.deepEqual(result.unclear, [{ index: 2, reason: '仪表反光' }]);
 
   // 这次问答保存在服务端，下次打开可以直接加载。
   assert.equal(calls.saved.length, 2);
@@ -387,7 +385,9 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /不写价格/);
   assert.match(prompt, /名称完全一致/);
   assert.match(prompt, /无关时 applicable 填 false/);
-  assert.match(prompt, /details 按部位或问题逐条写/);
+  assert.match(prompt, /details 只列照片里确实看到并能确定的内容，按部位或问题逐条写/);
+  assert.match(prompt, /不要提醒缺什么/);
+  assert.match(prompt, /看不清或照片里没有的一律不写/);
   assert.match(prompt, /待检查清单（只列还没记录的项目）：转向灯/);
   assert.match(prompt, /其中安全项：转向灯/);
   // 已记录的项目不会被覆盖，不写进提示词。

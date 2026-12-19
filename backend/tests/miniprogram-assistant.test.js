@@ -234,6 +234,32 @@ test('打开对话时加载服务端保存的对话，页面应用结果回到�
   assert.equal(comp.data.messages[1].applied.fieldsText, '车牌 浙A·12345');
 });
 
+test('对话加载失败时给出重试入口，不装作没有历史', async () => {
+  const comp = setupComponent();
+  const original = api.assistantMessages;
+  let attempt = 0;
+  api.assistantMessages = () => {
+    attempt += 1;
+    return attempt === 1
+      ? Promise.reject(new Error('网络异常'))
+      : Promise.resolve({ messages: [{ id: 'm_1', role: 'user', text: '铭牌' }] });
+  };
+  try {
+    comp.open();
+    await flush();
+    assert.equal(comp.data.loadError, true);
+    assert.equal(comp.data.loading, false);
+    assert.equal(comp.data.messages.length, 0);
+
+    comp.loadMessages();
+    await flush();
+    assert.equal(comp.data.loadError, false);
+    assert.deepEqual(comp.data.messages.map((message) => message.id), ['m_1']);
+  } finally {
+    api.assistantMessages = original;
+  }
+});
+
 test('照片还在上传时点发送会排队，传完后自动发出', async () => {
   const comp = setupComponent();
   let release;

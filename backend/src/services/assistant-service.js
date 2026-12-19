@@ -166,8 +166,7 @@ function emptyResult(node, notice) {
     vehicle: {},
     decoded: null,
     checked: [],
-    pending: [],
-    unclear: []
+    pending: []
   };
 }
 
@@ -240,8 +239,8 @@ function buildPrompt({ text, imageCount, facts, items, history }) {
     '4. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写可见情况，再用分号写一条保守的处理建议（如建议进一步检查、清洁、紧固、更换或复查）；不判断故障原因，不下安全结论，不写价格。',
     '5. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
     '6. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
-    '7. reply 只写一句结论（不超过 40 字），说明看到了什么、需要店员做什么，不要写成一大段；只有写进 vehicle 和 items 的内容才会被填到页面，没写进这两处的不要在 reply 里说「已填入」「已记录」。details 按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「没看清」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清的照片写进 unclear。',
-    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"unclear":[{"index":1,"reason":""}]}',
+    '7. reply 只写一句结论（不超过 40 字），只说这次从照片里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列照片里确实看到并能确定的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
+    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}]}',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `待检查清单（只列还没记录的项目）：${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
@@ -308,7 +307,6 @@ async function buildDraft(parsed, context) {
       decoded: null,
       checked: [],
       pending: [],
-      unclear: [],
       notice: ''
     };
   }
@@ -388,12 +386,6 @@ async function buildDraft(parsed, context) {
   });
 
   const pending = items.filter((item) => !item.result && !seen.has(normalizeItemName(item.name))).map((item) => item.name);
-  const unclear = (Array.isArray(parsed && parsed.unclear) ? parsed.unclear : [])
-    .map((raw) => ({
-      index: sourceIndexOf(raw && raw.index, imageCount),
-      reason: cleanText(raw && raw.reason, 120)
-    }))
-    .filter((entry) => entry.index > 0 && entry.reason);
 
   return {
     applicable: true,
@@ -403,7 +395,6 @@ async function buildDraft(parsed, context) {
     decoded,
     checked,
     pending,
-    unclear,
     notice
   };
 }
@@ -529,8 +520,7 @@ async function recognize(auth, payload, options = {}) {
     vehicle: draft.vehicle,
     decoded: draft.decoded,
     checked: draft.checked,
-    pending: draft.pending,
-    unclear: draft.unclear
+    pending: draft.pending
   };
 }
 

@@ -898,8 +898,7 @@ function emptyAssistantDraft(node) {
     vehicle: {},
     decoded: null,
     checked: [],
-    pending: [],
-    unclear: []
+    pending: []
   };
 }
 

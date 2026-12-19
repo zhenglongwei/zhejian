@@ -20,6 +20,11 @@
       <view class="ai-empty__avatar">AI</view>
       <view class="ai-empty__title">正在加载对话…</view>
     </view>
+    <view wx:elif="{{loadError && !messages.length}}" class="ai-empty" bindtap="loadMessages">
+      <view class="ai-empty__avatar">AI</view>
+      <view class="ai-empty__title">对话没加载出来</view>
+      <view class="ai-empty__hint">点这里重试</view>
+    </view>
     <view wx:elif="{{!messages.length}}" class="ai-empty">
       <view class="ai-empty__avatar">AI</view>
       <view class="ai-empty__title">把现场照片发给我</view>
