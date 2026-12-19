@@ -85,6 +85,10 @@ function planView(checks, options = {}) {
   const rows = checks.map((check) => Object.assign({
     judgmentId: 'aj_' + check.name,
     name: check.name,
+    purpose: '启动时底盘异响可能来自启动机或支架松动',
+    beyondFixed: '固定项没有查启动机与支架',
+    relatedFixedItemKey: '',
+    relatedFixedItemName: '',
     why: '启动时底盘异响可能来自启动机或支架松动',
     method: 'visual',
     methodLabel: '目视 / 听诊',
@@ -165,6 +169,7 @@ test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认�
   assert.equal(added.result, '', '只建项目，不预填检查结果');
   assert.equal(added.aiJudgmentId, 'aj_启动机与发动机支架紧固');
   assert.equal(added.aiReason, '启动时底盘异响可能来自启动机或支架松动');
+  assert.equal(added.aiBeyondFixed, '固定项没有查启动机与支架');
   assert.equal(added.aiExpanded, false, '理由默认收起');
   assert.equal(page.data.extrasMeta.title, '症状检测');
 

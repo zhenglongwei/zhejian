@@ -356,12 +356,17 @@
             <view class="plan-item__head">
               <text class="plan-item__name">{{item.part}}</text>
               <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
+              <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
               <text class="check-badge {{item.recordable ? 'check-badge--required' : 'check-badge--lift'}}">{{item.recordable ? '车主已授权' : '需拆检 · 待车主授权'}}</text>
               <text wx:if="{{item.authorizationId && !item.recordable}}" class="plan-item__conf">{{item.authorizationStatusLabel}}</text>
               <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="teardown" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
               <text wx:if="{{item.aiJudgmentId && !item.authorizationId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
             </view>
-            <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">为什么查：{{item.aiReason}}<text wx:if="{{item.aiMethodLabel}}">（怎么查：{{item.aiMethodLabel}}）</text></view>
+            <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">
+              <view>为什么查：{{item.aiReason}}</view>
+              <view wx:if="{{item.aiBeyondFixed}}">固定项为什么不够：{{item.aiBeyondFixed}}</view>
+              <view wx:if="{{item.aiMethodLabel}}">怎么查：{{item.aiMethodLabel}}</view>
+            </view>
             <view class="plan-item__reason">为什么必须拆：{{item.reason}}</view>
             <view class="plan-item__reason">拆完看什么：{{item.inspectTarget}}</view>
             <view wx:if="{{item.result}}" class="plan-item__reason">拆后结论：{{item.resultLabel}}{{item.finding ? ' · ' + item.finding : ''}}</view>
@@ -442,10 +447,15 @@
           <text wx:if="{{item.liftBlocked}}" class="check-badge check-badge--lift">待举升</text>
           <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
           <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
+          <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
           <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="{{list}}" data-gi="{{gi}}" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
           <text wx:if="{{item.aiJudgmentId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
         </view>
-        <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">为什么查：{{item.aiReason}}<text wx:if="{{item.aiMethodLabel}}">（怎么查：{{item.aiMethodLabel}}）</text></view>
+        <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">
+          <view>为什么查：{{item.aiReason}}</view>
+          <view wx:if="{{item.aiBeyondFixed}}">固定项为什么不够：{{item.aiBeyondFixed}}</view>
+          <view wx:if="{{item.aiMethodLabel}}">怎么查：{{item.aiMethodLabel}}</view>
+        </view>
 
         <view class="check-seg" role="group" aria-label="{{item.name}}检查结果">
           <view

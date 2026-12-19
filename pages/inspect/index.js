@@ -150,6 +150,8 @@ function makeItemView(options) {
     hidden: false,
     aiJudgmentId: '',
     aiReason: '',
+    aiBeyondFixed: '',
+    aiRelatedFixed: '',
     aiMethodLabel: '',
     aiExpanded: false,
     locked: !!options.locked
@@ -551,7 +553,9 @@ Page({
       const ai = byPart.get(item.part);
       return Object.assign({}, item, {
         aiJudgmentId: ai ? ai.judgmentId : '',
-        aiReason: ai ? ai.why : '',
+        aiReason: ai ? (ai.purpose || ai.why || '') : '',
+        aiBeyondFixed: ai ? (ai.beyondFixed || '') : '',
+        aiRelatedFixed: ai ? (ai.relatedFixedItemName || '') : '',
         aiMethodLabel: ai ? ai.methodLabel : '',
         aiExpanded: false
       });
@@ -958,7 +962,9 @@ Page({
       const ai = aiMap.get(item.name);
       const next = {
         aiJudgmentId: ai ? ai.judgmentId : '',
-        aiReason: ai ? ai.why : '',
+        aiReason: ai ? (ai.purpose || ai.why || '') : '',
+        aiBeyondFixed: ai ? (ai.beyondFixed || '') : '',
+        aiRelatedFixed: ai ? (ai.relatedFixedItemName || '') : '',
         aiMethodLabel: ai ? ai.methodLabel : ''
       };
       Object.keys(next).forEach((key) => {

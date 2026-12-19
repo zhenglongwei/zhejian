@@ -31,7 +31,9 @@ function normalizeCheck(source) {
   const requiresTeardown = method === 'teardown';
   return {
     name: source.name || '',
-    why: source.why || '',
+    purpose: source.purpose || source.why || '',
+    beyondFixed: source.beyondFixed || '',
+    relatedFixedItemKey: source.relatedFixedItemKey || '',
     method,
     methodLabel: checkMethodLabel(method),
     requiresTeardown,

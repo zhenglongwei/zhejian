@@ -77,21 +77,23 @@ function buildPrompt(facts) {
     '2. 怎么查用 method 表示：visual=目视/听诊，lift=举升检查，road=路试，teardown=需拆检。',
     '3. 只有不拆就看不到、也无法确诊时才用 teardown；teardown 项必须写明 part（拆哪些部位）、teardownWhy（为什么必须拆）、lookFor（拆完看什么），并给出 risks（可预见风险）。',
     '4. 你不判断检查结果，不预填正常或异常，不定价，不下安全结论，也不替车主做决定。',
-    '5. 不要写预检固定项里已有的项目；没有需要补充的检测项就返回空数组。',
-    `6. 最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复。`,
-    '7. 同时判断本次是否需要路试：诉求或症状与行驶中的表现有关（异响、跑偏、抖动、制动、加速、换挡等）时 roadTest.required 为 true，否则为 false；必须写明理由。',
-    '8. 预检固定项已经覆盖的内容不要再写：如果某个检测项与任一固定项检查的是同一个对象（换了说法、只是更细的同一部件都算重复），不要输出它；确实与某个固定项重复但仍写了出来时，把该固定项的 key 填进 fixedItemKey，系统会自动去重；不确定是否重复就留空。',
-    '只输出 JSON：{"checks":[{"name":"查什么","why":"为什么查","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","fixedItemKey":"","confidence":"high|medium|low"}],'
+    '5. 判重看诊断目的，不看文字是否相似：如果这条检查要确认的问题，固定项在它的检查方式下已经能发现，就不要输出它。',
+    '6. 固定项发现不了的情况必须输出：需要启动瞬间、路试、举升等固定项没有的工况，或固定项没有覆盖的部件；这类项必须在 beyondFixed 里写清固定项为什么覆盖不了，写不出来的不要输出。',
+    '7. 同一部件需要在多种工况下检查时，name 里要写明每种工况都要查，例如「静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套」。',
+    `8. 最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复；relatedFixedItemKey 填与它相关的固定项 key（可为空），只用于在清单里标注补充关系，不代表重复。`,
+    '9. 同时判断本次是否需要路试：诉求或症状与行驶中的表现有关（异响、跑偏、抖动、制动、加速、换挡等）时 roadTest.required 为 true，否则为 false；必须写明理由。',
+    '只输出 JSON：{"checks":[{"name":"查什么（含工况）","purpose":"诊断目的：要确认什么","beyondFixed":"固定项为什么覆盖不了","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high|medium|low"}],'
       + '"roadTest":{"required":true,"reason":"理由","confidence":"high|medium|low"}}',
     `车主诉求：${facts.demand || '未填写'}`,
     `故障出现时间与条件：${facts.symptomCondition || '未填写'}`,
     `车辆：${[facts.brand, facts.model, facts.modelYear].filter(Boolean).join(' ') || '未填写'}；进店里程：${facts.mileage} 公里`,
-    `预检固定项（不得重复；fixedItemKey 只能填这里的 key）：\n${checklistItems().map((entry) => `- ${entry.groupName}｜${entry.key}｜${entry.name}`).join('\n')}`
+    `预检固定项（relatedFixedItemKey 只能填这里的 key）：\n${checklistItems().map((entry) => `- ${entry.groupName}｜${entry.key}｜${entry.name}`).join('\n')}`
   ].join('\n');
 }
 
-// 解析 AI 检测项：缺名称、缺理由或方式不明的行不记为判断；与预检固定项重复的、或彼此重复的行直接去重；
-// 需拆检却没写清拆哪里、为什么必须拆、拆完看什么的行不记为判断。
+// 解析 AI 检测项：缺名称、缺诊断目的或方式不明的行不记为判断；
+// 写不清「固定项为什么覆盖不了」的行不记为判断；名称与固定项完全相同、或彼此完全相同的行直接去重。
+// 名称相近但目的不同的项保留：例如同一部件在启动瞬间与静止状态下要查的东西并不一样。
 function parsePlan(content) {
   const parsed = parseJson(content);
   if (!parsed || typeof parsed !== 'object') {
@@ -103,31 +105,42 @@ function parsePlan(content) {
   const checks = [];
   const undecided = [];
   const deduped = [];
-  const landedNames = [];
+  const landedNames = new Set();
   (Array.isArray(parsed.checks) ? parsed.checks : []).forEach((row) => {
     if (checks.length >= MAX_SYMPOM_CHECKS) return;
     const name = cleanText(row && row.name, NAME_MAX);
-    const why = cleanText(row && row.why, REASON_MAX);
+    const purpose = cleanText(row && row.purpose, REASON_MAX);
+    const beyondFixed = cleanText(row && row.beyondFixed, REASON_MAX);
     const method = cleanText(row && row.method, 20);
-    if (name.length < 2 || !why || !isCheckMethod(method)) {
+    if (name.length < 2 || !purpose || !isCheckMethod(method)) {
       if (name) undecided.push(name);
       return;
     }
     const normalized = normalizeCheckName(name);
-    // 与预检固定项重复：换个说法也算重复；AI 自己标了对应固定项的同样去重，展示前就不进清单。
-    const overlapKey = cleanText(row && row.fixedItemKey, 80);
-    const fixedHit = fixedByName.get(normalized) || (overlapKey ? fixedByKey.get(overlapKey) : null);
+    // AI 照抄了固定项：名称完全相同，去重。
+    const fixedHit = fixedByName.get(normalized);
     if (fixedHit) {
       deduped.push({ name, fixedItem: fixedHit.name });
       return;
     }
-    // AI 项之间重复：只保留第一条。
-    if (landedNames.some((existing) => existing === normalized
-      || existing.includes(normalized) || normalized.includes(existing))) {
+    // AI 项之间名称完全相同：只保留第一条。
+    if (landedNames.has(normalized)) {
       deduped.push({ name, fixedItem: '' });
       return;
     }
-    const check = { name, why, method, confidence: normalizeConfidence(row && row.confidence) };
+    if (!beyondFixed) {
+      undecided.push(name);
+      return;
+    }
+    const relatedKey = cleanText(row && row.relatedFixedItemKey, 80);
+    const check = {
+      name,
+      purpose,
+      beyondFixed,
+      method,
+      relatedFixedItemKey: fixedByKey.has(relatedKey) ? relatedKey : '',
+      confidence: normalizeConfidence(row && row.confidence)
+    };
     if (method === 'teardown') {
       const part = cleanText(row && row.part, PART_MAX);
       const teardownReason = cleanText(row && row.teardownWhy, REASON_MAX);
@@ -141,7 +154,7 @@ function parsePlan(content) {
       check.lookFor = lookFor;
       check.risks = cleanText(row && row.risks, RISKS_MAX);
     }
-    landedNames.push(normalized);
+    landedNames.add(normalized);
     checks.push(check);
   });
 
@@ -259,11 +272,17 @@ function teardownItemViews(order) {
 
 function planViewOf(order, rows) {
   const facts = planFacts(order);
-  return Object.assign(buildPlanView(rows, {
+  const fixedNameByKey = new Map(checklistItems().map((entry) => [entry.key, entry.name]));
+  const view = buildPlanView(rows, {
     currentInputHash: aiJudgments.inputHashOf(facts),
     itemNames: new Set((order.inspectionItems || []).map((item) => item.name)),
     teardownParts: new Map((order.teardownItems || []).map((item) => [item.part, item.id]))
-  }), {
+  });
+  return Object.assign(view, {
+    // 补充的是哪一项固定项：只作提示，不作为去重依据。
+    checks: view.checks.map((check) => Object.assign({}, check, {
+      relatedFixedItemName: fixedNameByKey.get(check.relatedFixedItemKey) || ''
+    })),
     canGenerate: canGeneratePlan(order) && !!facts.demand,
     teardownItems: teardownItemViews(order)
   });
@@ -367,14 +386,16 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     input: facts,
     payload: {
       name: check.name,
-      why: check.why,
+      purpose: check.purpose,
+      beyondFixed: check.beyondFixed,
+      relatedFixedItemKey: check.relatedFixedItemKey || '',
       method: check.method,
       part: check.part || '',
       teardownReason: check.teardownReason || '',
       lookFor: check.lookFor || '',
       risks: check.risks || ''
     },
-    reason: check.why,
+    reason: check.purpose,
     confidence: check.confidence,
     // 拆检范围直接决定车主被授权的内容，按涉及价格留痕。
     risk: check.method === 'teardown' ? 'price' : '',

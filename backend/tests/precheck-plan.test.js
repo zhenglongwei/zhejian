@@ -154,11 +154,25 @@ function judgmentOf(client, name) {
 }
 
 const SYMPTOM_CHECKS = [
-  { name: '启动机与发动机支架紧固', why: '启动时底盘异响可能来自启动机或支架松动', method: 'visual', confidence: 'high' },
-  { name: '底盘护板与排气管固定', why: '护板松动会在启动抖动时敲击底盘', method: 'lift', confidence: 'medium' },
+  {
+    name: '启动机与发动机支架紧固',
+    purpose: '确认启动机与发动机支架是否松动',
+    beyondFixed: '固定项没有查启动机与支架',
+    method: 'visual',
+    confidence: 'high'
+  },
+  {
+    name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套',
+    purpose: '确认启动瞬间球头是否产生旷量或异响',
+    beyondFixed: '固定项在举升静止状态下查不出启动瞬间的旷量',
+    method: 'lift',
+    relatedFixedItemKey: 'suspension',
+    confidence: 'medium'
+  },
   {
     name: '变速箱与发动机连接处',
-    why: '启动瞬间异响可能来自连接处间隙',
+    purpose: '确认连接处间隙',
+    beyondFixed: '不拆看不到连接处内部',
     method: 'teardown',
     part: '变速箱与发动机连接处',
     teardownWhy: '不拆看不到连接处间隙',
@@ -169,43 +183,49 @@ const SYMPTOM_CHECKS = [
 ];
 const ROAD_NEEDED = { required: true, reason: '异响与行驶状态有关，需要路试确认', confidence: 'medium' };
 
-test('解析检测项：缺名称、理由或方式不记为判断；与预检固定项重复或彼此重复的直接去重；需拆检必须写清三件事', () => {
+test('解析检测项：按诊断目的判重；缺目的或缺「固定项为什么覆盖不了」不记为判断；名称完全相同才去重', () => {
   const fixedName = PRECHECK_CHECKLIST[0].items[0].name;
-  const exhaustName = PRECHECK_CHECKLIST.flatMap((group) => group.items).find((entry) => entry.key === 'exhaust').name;
   const parsed = parsePlan(JSON.stringify({
     checks: [
-      { name: '启动机紧固', why: '启动异响', method: 'visual', confidence: 'high' },
-      { name: '缺理由', why: '', method: 'visual' },
-      { name: '方式不明', why: '异响', method: 'maybe' },
-      { name: fixedName, why: '与固定项重名', method: 'visual' },
-      // 换个说法但检查对象相同：同样去重。
-      { name: '检查' + exhaustName, why: '与固定项同对象', method: 'lift' },
-      // AI 自己标注与某个固定项重复：去重。
-      { name: '悬挂胶套与球头旷量', why: '与固定项重复', method: 'lift', fixedItemKey: 'suspension' },
-      { name: '启动机紧固', why: '重复', method: 'visual' },
-      { name: '启动机紧固螺栓', why: '与上一条同对象', method: 'visual' },
-      { name: '拆检缺信息', why: '必须拆', method: 'teardown', part: '变速箱连接处' },
+      { name: '启动机紧固', purpose: '确认启动机固定是否松动', beyondFixed: '固定项没有查启动机', method: 'visual', confidence: 'high' },
+      { name: '缺目的', purpose: '', beyondFixed: '固定项没查', method: 'visual' },
+      { name: '方式不明', purpose: '确认异响来源', beyondFixed: '固定项没查', method: 'maybe' },
+      { name: fixedName, purpose: '照抄固定项', beyondFixed: '固定项没查', method: 'visual' },
+      { name: '启动机紧固', purpose: '重复', beyondFixed: '固定项没查', method: 'visual' },
+      { name: '缺覆盖理由', purpose: '确认球头旷量', beyondFixed: '', method: 'lift' },
       {
-        name: '拆检齐全', why: '必须拆', method: 'teardown', part: '变速箱连接处',
+        name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套',
+        purpose: '确认启动瞬间球头是否产生旷量异响',
+        beyondFixed: '固定项在举升静止状态下查不出启动瞬间的旷量',
+        method: 'lift',
+        relatedFixedItemKey: 'suspension',
+        confidence: 'medium'
+      },
+      { name: '无关固定项的 key', purpose: '确认某项', beyondFixed: '固定项没查', method: 'visual', relatedFixedItemKey: 'not_a_key' },
+      { name: '拆检缺信息', purpose: '必须拆', beyondFixed: '固定项查不到内部', method: 'teardown', part: '变速箱连接处' },
+      {
+        name: '拆检齐全', purpose: '确认连接处间隙', beyondFixed: '固定项查不到连接处内部',
+        method: 'teardown', part: '变速箱连接处',
         teardownWhy: '不拆看不到', lookFor: '螺栓是否松动', risks: '可能损坏密封垫', confidence: 'low'
       }
     ],
     roadTest: { required: true, reason: '' }
   }));
-  assert.deepEqual(parsed.checks.map((check) => check.name), ['启动机紧固', '拆检齐全']);
-  assert.deepEqual(parsed.undecided, ['缺理由', '方式不明', '拆检缺信息']);
-  assert.deepEqual(parsed.deduped.map((entry) => entry.name), [
-    fixedName, '检查' + exhaustName, '悬挂胶套与球头旷量', '启动机紧固', '启动机紧固螺栓'
+  assert.deepEqual(parsed.checks.map((check) => check.name), [
+    '启动机紧固', '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套', '无关固定项的 key', '拆检齐全'
   ]);
+  assert.deepEqual(parsed.undecided, ['缺目的', '方式不明', '缺覆盖理由', '拆检缺信息']);
+  // 只有名称完全相同才去重；换了工况、写法更细的补充项保留。
+  assert.deepEqual(parsed.deduped.map((entry) => entry.name), [fixedName, '启动机紧固']);
   assert.equal(parsed.deduped[0].fixedItem, fixedName);
-  assert.equal(parsed.deduped[1].fixedItem, exhaustName);
-  assert.equal(parsed.deduped[2].fixedItem, '悬挂、球头、摆臂胶套');
-  assert.equal(parsed.deduped[3].fixedItem, '', 'AI 项之间重复不关联固定项');
-  assert.equal(parsed.checks[1].part, '变速箱连接处');
-  assert.equal(parsed.checks[1].teardownReason, '不拆看不到');
-  assert.equal(parsed.checks[1].lookFor, '螺栓是否松动');
-  assert.equal(parsed.checks[1].risks, '可能损坏密封垫');
-  assert.equal(parsed.checks[1].confidence, 'low');
+  assert.equal(parsed.checks[1].beyondFixed, '固定项在举升静止状态下查不出启动瞬间的旷量');
+  assert.equal(parsed.checks[1].relatedFixedItemKey, 'suspension');
+  assert.equal(parsed.checks[2].relatedFixedItemKey, '', '无效的固定项 key 不记录');
+  assert.equal(parsed.checks[3].part, '变速箱连接处');
+  assert.equal(parsed.checks[3].teardownReason, '不拆看不到');
+  assert.equal(parsed.checks[3].lookFor, '螺栓是否松动');
+  assert.equal(parsed.checks[3].risks, '可能损坏密封垫');
+  assert.equal(parsed.checks[3].confidence, 'low');
   assert.equal(parsed.roadTest, null, '路试判断缺理由不算判断');
   assert.throws(() => parsePlan('不是 JSON'), /无法解析/);
 
@@ -214,7 +234,7 @@ test('解析检测项：缺名称、理由或方式不记为判断；与预检�
 
   const overflow = parsePlan(JSON.stringify({
     checks: Array.from({ length: MAX_SYMPOM_CHECKS + 3 }, (item, index) => ({
-      name: `检测项 ${index}`, why: '症状指向', method: 'visual'
+      name: `检测项 ${index}`, purpose: '症状指向', beyondFixed: '固定项没查', method: 'visual'
     }))
   }));
   assert.equal(overflow.checks.length, MAX_SYMPOM_CHECKS);
@@ -237,8 +257,13 @@ test('AI 推荐项直接进入同一份清单：不预填结果，拆检项进�
   assert.equal(plan.checks.filter((check) => !check.requiresTeardown).every((check) => check.inChecklist), true);
   assert.equal(plan.checks.find((check) => check.requiresTeardown).teardownItemId, client.teardownItems[0].id);
 
-  assert.deepEqual(client.items.map((item) => item.name), ['启动机与发动机支架紧固', '底盘护板与排气管固定']);
+  assert.deepEqual(client.items.map((item) => item.name), [
+    '启动机与发动机支架紧固', '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套'
+  ]);
   assert.equal(client.items.every((item) => item.groupName === '症状检测' && item.result === ''), true, '只建项目，不预填检查结果');
+  const supplement = plan.checks.find((check) => check.relatedFixedItemKey === 'suspension');
+  assert.equal(supplement.relatedFixedItemName, '悬挂、球头、摆臂胶套', '补充的是哪一项固定项要标出来');
+  assert.equal(supplement.beyondFixed, '固定项在举升静止状态下查不出启动瞬间的旷量');
   assert.equal(client.teardownItems.length, 1);
   assert.equal(client.teardownItems[0].part, '变速箱与发动机连接处');
   assert.equal(client.teardownItems[0].source, 'symptom');
@@ -331,15 +356,15 @@ test('AI 既没给检测项也没给路试判断时如实返回，不写入任�
 test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排也不再加回', async () => {
   const client = makeClient();
   await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
-  const row = judgmentOf(client, '底盘护板与排气管固定');
+  const row = judgmentOf(client, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套');
 
   const afterRemove = await removePlanItem('o1', row.id, AUTH, { client });
   assert.equal(client.items.length, 1);
   assert.equal(client.items[0].name, '启动机与发动机支架紧固');
-  assert.equal(judgmentOf(client, '底盘护板与排气管固定').status, 'rejected');
-  assert.equal(judgmentOf(client, '底盘护板与排气管固定').decisionNote, '店员删除');
-  assert.match(client.audits[client.audits.length - 1].text, /删除了 AI 推荐的检测项「底盘护板与排气管固定」/);
-  assert.equal(afterRemove.checks.find((check) => check.name === '底盘护板与排气管固定').deleted, true);
+  assert.equal(judgmentOf(client, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').status, 'rejected');
+  assert.equal(judgmentOf(client, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').decisionNote, '店员删除');
+  assert.match(client.audits[client.audits.length - 1].text, /删除了 AI 推荐的检测项「静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套」/);
+  assert.equal(afterRemove.checks.find((check) => check.name === '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').deleted, true);
   assert.equal(afterRemove.summary.rejected, 1);
 
   await assert.rejects(() => removePlanItem('o1', row.id, AUTH, { client }), /已经删除/);
@@ -348,8 +373,8 @@ test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排�
   const changed = makeClient({ ownerRequest: '启动时底盘异响，伴随抖动' });
   changed.judgments.push(...client.judgments.map((item) => Object.assign({}, item)));
   const next = await generatePlan('o1', AUTH, {}, { client: changed, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
-  assert.equal(changed.items.some((item) => item.name === '底盘护板与排气管固定'), false);
-  assert.equal(next.checks.find((check) => check.name === '底盘护板与排气管固定').deleted, true);
+  assert.equal(changed.items.some((item) => item.name === '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套'), false);
+  assert.equal(next.checks.find((check) => check.name === '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').deleted, true);
 });
 
 test('已记录结果的项、已随授权发出的拆检部位不能删除；路试判断不能单独删除', async () => {

@@ -2615,6 +2615,11 @@
   background: #FFFDF8;
 }
 
+.check-badge--related {
+  color: #3E5A7A;
+  background: #EDF2F8;
+}
+
 .check-item__remove {
   margin-left: auto;
   padding: 2px 8px;
