@@ -357,7 +357,12 @@ async function buildDraft(parsed, context) {
     if (!raw || typeof raw !== 'object') return;
     const name = cleanText(raw.name, 100);
     const entry = byName.get(name);
-    if (!entry || seen.has(name)) return;
+    if (!entry) {
+      // 模型写了清单之外的名称：不编造项目，只留一条日志，便于发现提示词或模型漂移。
+      console.warn('[assistant] item not in checklist', name);
+      return;
+    }
+    if (seen.has(name)) return;
     const rawResult = String(raw.result || '').trim();
     const result = rawResult === 'abnormal' || rawResult === 'normal' ? rawResult : '';
     if (!result) return;
