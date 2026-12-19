@@ -61,7 +61,7 @@
           <view wx:if="{{item.note}}" class="ai-item__line">说明：{{item.note}}</view>
           <view wx:if="{{item.requiresIndividualReview}}" class="ai-item__review">
             <text class="ai-item__review-text">涉及安全或把握较低，需逐项确认</text>
-            <text class="ai-item__apply {{item.applied ? 'is-applied' : ''}}" data-index="{{index}}" bindtap="applyItem">{{item.applied ? '已填入' : '填入这一项'}}</text>
+            <text class="ai-item__apply {{item.applied ? 'is-applied' : ''}}" data-index="{{index}}" bindtap="applyItem">{{item.applied ? '已处理' : '填入这一项'}}</text>
           </view>
         </view>
       </view>

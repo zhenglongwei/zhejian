@@ -238,6 +238,28 @@ test('采纳与放弃都留痕', async () => {
   assert.equal(wiperResult(page), 'normal');
 });
 
+test('什么都没填入时不算采纳，不写留痕', () => {
+  const page = setupPage();
+  const calls = [];
+  const original = api.assistantTrace;
+  api.assistantTrace = (orderId, payload) => {
+    calls.push({ orderId, payload });
+    return Promise.resolve({ recorded: true });
+  };
+  try {
+    page.onAssistantApply({
+      detail: {
+        result: { vehicle: {}, decoded: null, checked: [{ name: '雨刮与玻璃水', result: 'normal', confidence: 'medium', sourceIndex: 0 }] },
+        itemNames: [],
+        photos: []
+      }
+    });
+  } finally {
+    api.assistantTrace = original;
+  }
+  assert.equal(calls.length, 0);
+});
+
 function wiperResult(page) {
   return findItem(page, 'wiper').result;
 }

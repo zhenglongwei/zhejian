@@ -1932,6 +1932,8 @@ Page({
       icon: 'none',
       duration: 2400
     });
+    // 什么都没填入时不算采纳，不写留痕。
+    if (!count) return;
     api.assistantTrace(this.data.orderId, {
       action: 'applied',
       fields: applied.fields,
