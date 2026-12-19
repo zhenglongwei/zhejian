@@ -19,6 +19,8 @@ const assistantRecognizeSchema = z.object({
     url: z.string().trim().min(1).max(500)
   })).max(MAX_IMAGES, `一次最多 ${MAX_IMAGES} 张照片`).optional().default([]),
   context: z.object({
+    // 店员当前填的车牌：工单还没保存时按它找这台车的历史档案。
+    plate: z.string().trim().max(20).optional().default(''),
     items: z.array(z.object({
       name: z.string().trim().min(1).max(100),
       result: z.string().trim().max(20).optional().default(''),

@@ -20,6 +20,7 @@ Page({
     summary: null,
     lastVisitText: '',
     totalText: '',
+    digest: '',
     orders: []
   },
 
@@ -42,6 +43,7 @@ Page({
         summary,
         lastVisitText: dateText(summary.lastVisitAt),
         totalText: summary.totalCents ? formatMoney(summary.totalCents) : '',
+        digest: archive.digest || '',
         orders: (archive.orders || []).map((order) => ({
           id: order.id,
           dateText: dateText(order.createdAt),

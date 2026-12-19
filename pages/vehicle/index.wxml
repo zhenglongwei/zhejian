@@ -17,6 +17,11 @@
     </view>
   </view>
 
+  <view class="card" wx:if="{{digest}}">
+    <view class="card-title">车况摘要</view>
+    <view class="va-digest">{{digest}}</view>
+  </view>
+
   <view wx:if="{{loading}}" class="card">
     <text class="muted">正在加载档案…</text>
   </view>

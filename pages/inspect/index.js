@@ -1919,7 +1919,9 @@ Page({
   },
 
   buildAssistantContext() {
+    const plate = (this.data.intake && this.data.intake.plate) || '';
     return {
+      plate: plate.includes('待登记') ? '' : plate,
       items: this.allItems()
         .filter((item) => !this.isHiddenByPlan(item))
         .map((item) => ({ name: item.name, result: item.result || '', safety: !!item.safety }))

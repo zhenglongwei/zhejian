@@ -386,6 +386,8 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /名称完全一致/);
   assert.match(prompt, /无关时 applicable 填 false/);
   assert.match(prompt, /details 只列照片里确实看到并能确定的内容，按部位或问题逐条写/);
+  // 没有历史档案时不占提示词。
+  assert.doesNotMatch(prompt, /历史档案/);
   assert.match(prompt, /不要提醒缺什么/);
   assert.match(prompt, /看不清或照片里没有的一律不写/);
   assert.match(prompt, /待检查清单（只列还没记录的项目）：转向灯/);
@@ -397,6 +399,21 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /之前的对话/);
   assert.match(prompt, /店员：先看行驶证/);
   assert.match(prompt, /助手：车牌已填入/);
+});
+
+test('有历史档案时把摘要交给模型，并要求历史只作参考', () => {
+  const prompt = assistant.buildPrompt({
+    text: '右前轮再看看',
+    imageCount: 1,
+    facts: {},
+    items: [],
+    history: [],
+    archive: '车辆：起亚 赛拉图。\n历次进店：\n- 2026-06-01 42300km 常规保养'
+  });
+  assert.match(prompt, /这台车的历史档案（门店记录，仅供参考）/);
+  assert.match(prompt, /- 2026-06-01 42300km 常规保养/);
+  assert.match(prompt, /不要把历史异常当成本次发现/);
+  assert.match(prompt, /不相关就不要提历史/);
 });
 
 test('里程归一化只在有数字时给出，保留已有单位', () => {

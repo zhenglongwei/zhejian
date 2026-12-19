@@ -7,6 +7,7 @@ const storage = require('./storage-service');
 const vehicleOcr = require('./vehicle-ocr.service');
 const vinDecode = require('./vin-decode-service');
 const orderService = require('./order-service');
+const vehicleArchive = require('./vehicle-archive-service');
 const { recordAudit } = require('./audit-service');
 
 const NODE_LABELS = {
@@ -213,7 +214,7 @@ function factsOf(order) {
   };
 }
 
-function buildPrompt({ text, imageCount, facts, items, history }) {
+function buildPrompt({ text, imageCount, facts, items, history, archive }) {
   const factText = [
     facts.plate ? `车牌 ${facts.plate}` : '',
     facts.vin ? `车架号 ${facts.vin}` : '',
@@ -241,10 +242,12 @@ function buildPrompt({ text, imageCount, facts, items, history }) {
     '6. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
     '7. reply 只写一句结论（不超过 40 字），只说这次从照片里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列照片里确实看到并能确定的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
     '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}]}',
+    '8. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle 和 items；只有本次内容与历史明显相关时，才在 reply 里用一句话点明关联（如上次某部位异常、某配件上次更换的时间和里程），不相关就不要提历史。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `待检查清单（只列还没记录的项目）：${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
     historyText ? `之前的对话（同一节点，仅供理解指代，不要复述）：\n${historyText}` : '',
+    archive ? `这台车的历史档案（门店记录，仅供参考）：\n${archive}` : '',
     `店员这次说的话：${text || '无'}`
   ].filter(Boolean).join('\n');
 }
@@ -486,12 +489,27 @@ async function recognize(auth, payload, options = {}) {
   });
 
   const items = normalizeContextItems(payload.context);
+  // 这台车以前的进店记录压成摘要交给模型，辅助判断；拿不到就当没有，不影响本次识别。
+  let archiveText = '';
+  if (order.vehicleId) {
+    try {
+      archiveText = await vehicleArchive.getDigestText(auth, order.vehicleId, {
+        db,
+        excludeOrderId: payload.orderId,
+        plate: payload.context ? payload.context.plate : ''
+      });
+    } catch (error) {
+      console.warn('[assistant] vehicle archive unavailable');
+    }
+  }
+
   const content = await requestVision(loaded, buildPrompt({
     text,
     imageCount: images.length,
     facts: factsOf(order),
     items,
-    history: buildHistory(previous)
+    history: buildHistory(previous),
+    archive: archiveText
   }), options);
   const parsed = extractJson(content);
   if (!parsed) return emptyResult(node, NOTICE_UNAVAILABLE);
