@@ -80,7 +80,7 @@ test('VIN 视图回显档案值，旧档案缺失时返回空串', () => {
   assert.equal(toOrderView({ ...baseOrder, vehicle: {} }).vin, '');
 });
 
-test('updateIntake 切换已有车牌车辆时按传入值更新或保留 VIN', async (t) => {
+test('updateIntake 切换已有车牌车辆时有值才更新，空白不覆盖已有 VIN', async (t) => {
   const originalTransaction = prisma.$transaction;
   const originalRaw = prisma.$queryRaw;
   const originalFindFirst = prisma.repairOrder.findFirst;
@@ -124,9 +124,10 @@ test('updateIntake 切换已有车牌车辆时按传入值更新或保留 VIN', 
   await updateIntake('o1', payload, { storeId: 's1', employeeId: 'u1', actorName: '员工' });
   assert.deepEqual(updates[0], { brand: '大众', model: '帕萨特' });
 
+  // 空白表示这次没填，不能把车辆已有的车架号抹掉。
   payload.vin = '';
   await updateIntake('o1', payload, { storeId: 's1', employeeId: 'u1', actorName: '员工' });
-  assert.deepEqual(updates[1], { brand: '大众', model: '帕萨特', vin: '' });
+  assert.deepEqual(updates[1], { brand: '大众', model: '帕萨特' });
 
   payload.vin = VIN;
   await updateIntake('o1', payload, { storeId: 's1', employeeId: 'u1', actorName: '员工' });

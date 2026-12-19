@@ -134,6 +134,15 @@ function vehicleProfileData(payload) {
   return data;
 }
 
+// 车辆资料是这台车共用的：新工单或后续保存里的空白不能覆盖车辆已有的资料。
+function filledProfileData(payload) {
+  const data = vehicleProfileData(payload);
+  Object.keys(data).forEach((key) => {
+    if (String(data[key] === null || data[key] === undefined ? '' : data[key]).trim() === '') delete data[key];
+  });
+  return data;
+}
+
 async function updateIntake(orderId, payload, auth) {
   const normalizedPlate = normalizePlate(payload.plate || '');
   const hasRealPlate = !!normalizedPlate
@@ -189,7 +198,7 @@ async function updateIntake(orderId, payload, auth) {
     }) : null;
     const previousVehicleId = order.vehicleId;
 
-    const profileData = vehicleProfileData(payload);
+    const profileData = filledProfileData(payload);
 
     if (vehicle && vehicle.id !== previousVehicleId) {
       vehicle = await tx.vehicle.update({
