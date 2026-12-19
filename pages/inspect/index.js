@@ -507,6 +507,8 @@ Page({
       this.applyPlan(plan);
       if (plan.empty && plan.message) {
         wx.showToast({ title: plan.message, icon: 'none' });
+      } else if (plan.deduped) {
+        wx.showToast({ title: '已去重 ' + plan.deduped + ' 项与预检项目重复的内容', icon: 'none' });
       } else if (plan.undecided && plan.undecided.length) {
         wx.showToast({ title: '有 ' + plan.undecided.length + ' 项 AI 没写清楚，未加入清单', icon: 'none' });
       }

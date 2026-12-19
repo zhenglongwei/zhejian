@@ -18,7 +18,8 @@ const {
   PART_MAX,
   isPlanKind,
   isCheckMethod,
-  checklistItemNames
+  checklistItems,
+  normalizeCheckName
 } = require('../../../constants/precheck-plan');
 const { PART_MAX: TEARDOWN_PART_MAX, REASON_MAX: TEARDOWN_REASON_MAX, INSPECT_TARGET_MAX } = require('../../../constants/teardown');
 const { buildPlanView, effectiveCheck, latestPlanRows, roadTestOf } = require('../domain/precheck-plan');
@@ -79,25 +80,30 @@ function buildPrompt(facts) {
     '5. 不要写预检固定项里已有的项目；没有需要补充的检测项就返回空数组。',
     `6. 最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复。`,
     '7. 同时判断本次是否需要路试：诉求或症状与行驶中的表现有关（异响、跑偏、抖动、制动、加速、换挡等）时 roadTest.required 为 true，否则为 false；必须写明理由。',
-    '只输出 JSON：{"checks":[{"name":"查什么","why":"为什么查","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","confidence":"high|medium|low"}],'
+    '8. 预检固定项已经覆盖的内容不要再写：如果某个检测项与任一固定项检查的是同一个对象（换了说法、只是更细的同一部件都算重复），不要输出它；确实与某个固定项重复但仍写了出来时，把该固定项的 key 填进 fixedItemKey，系统会自动去重；不确定是否重复就留空。',
+    '只输出 JSON：{"checks":[{"name":"查什么","why":"为什么查","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","fixedItemKey":"","confidence":"high|medium|low"}],'
       + '"roadTest":{"required":true,"reason":"理由","confidence":"high|medium|low"}}',
     `车主诉求：${facts.demand || '未填写'}`,
     `故障出现时间与条件：${facts.symptomCondition || '未填写'}`,
     `车辆：${[facts.brand, facts.model, facts.modelYear].filter(Boolean).join(' ') || '未填写'}；进店里程：${facts.mileage} 公里`,
-    `预检固定项（不得重复）：${checklistItemNames().join('、')}`
+    `预检固定项（不得重复；fixedItemKey 只能填这里的 key）：\n${checklistItems().map((entry) => `- ${entry.groupName}｜${entry.key}｜${entry.name}`).join('\n')}`
   ].join('\n');
 }
 
-// 解析 AI 检测项：缺名称、缺理由或方式不明的行不记为判断；与固定项重名的直接丢弃；
-// 需拆检却没写清拆哪里、为什么必须拆、拆完看什么的行同样不记为判断。
+// 解析 AI 检测项：缺名称、缺理由或方式不明的行不记为判断；与预检固定项重复的、或彼此重复的行直接去重；
+// 需拆检却没写清拆哪里、为什么必须拆、拆完看什么的行不记为判断。
 function parsePlan(content) {
   const parsed = parseJson(content);
   if (!parsed || typeof parsed !== 'object') {
     throw new HttpError(502, 'AI 检测清单无法解析，可按默认清单检查', 'AI_INVALID_RESPONSE');
   }
+  const fixedItems = checklistItems();
+  const fixedByName = new Map(fixedItems.map((entry) => [normalizeCheckName(entry.name), entry]));
+  const fixedByKey = new Map(fixedItems.map((entry) => [entry.key, entry]));
   const checks = [];
   const undecided = [];
-  const names = new Set(checklistItemNames());
+  const deduped = [];
+  const landedNames = [];
   (Array.isArray(parsed.checks) ? parsed.checks : []).forEach((row) => {
     if (checks.length >= MAX_SYMPOM_CHECKS) return;
     const name = cleanText(row && row.name, NAME_MAX);
@@ -107,7 +113,20 @@ function parsePlan(content) {
       if (name) undecided.push(name);
       return;
     }
-    if (names.has(name)) return;
+    const normalized = normalizeCheckName(name);
+    // 与预检固定项重复：换个说法也算重复；AI 自己标了对应固定项的同样去重，展示前就不进清单。
+    const overlapKey = cleanText(row && row.fixedItemKey, 80);
+    const fixedHit = fixedByName.get(normalized) || (overlapKey ? fixedByKey.get(overlapKey) : null);
+    if (fixedHit) {
+      deduped.push({ name, fixedItem: fixedHit.name });
+      return;
+    }
+    // AI 项之间重复：只保留第一条。
+    if (landedNames.some((existing) => existing === normalized
+      || existing.includes(normalized) || normalized.includes(existing))) {
+      deduped.push({ name, fixedItem: '' });
+      return;
+    }
     const check = { name, why, method, confidence: normalizeConfidence(row && row.confidence) };
     if (method === 'teardown') {
       const part = cleanText(row && row.part, PART_MAX);
@@ -122,7 +141,7 @@ function parsePlan(content) {
       check.lookFor = lookFor;
       check.risks = cleanText(row && row.risks, RISKS_MAX);
     }
-    names.add(name);
+    landedNames.push(normalized);
     checks.push(check);
   });
 
@@ -132,7 +151,7 @@ function parsePlan(content) {
     ? { required: rawRoad.required, reason: roadReason, confidence: normalizeConfidence(rawRoad.confidence) }
     : null;
 
-  return { checks, undecided, roadTest };
+  return { checks, undecided, deduped, roadTest };
 }
 
 async function requestPlan(facts, options = {}) {
@@ -333,7 +352,10 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     return Object.assign(planViewOf(order, existing), {
       empty: true,
       undecided: plan.undecided,
-      message: 'AI 没有给出需要补充的检测项，可按默认清单检查'
+      deduped: plan.deduped.length,
+      message: plan.deduped.length
+        ? 'AI 给出的检测项与预检固定项重复，已自动去重'
+        : 'AI 没有给出需要补充的检测项，可按默认清单检查'
     });
   }
   const ai = options.aiConfig || config.precheckAi;
@@ -411,6 +433,7 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
   const view = planViewOf(latestOrder, await loadPlanRows(db, orderId));
   return Object.assign(view, {
     undecided: plan.undecided,
+    deduped: plan.deduped.length,
     skipped: saved.skipped.length
   });
 }

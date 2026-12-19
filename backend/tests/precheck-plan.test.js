@@ -169,15 +169,21 @@ const SYMPTOM_CHECKS = [
 ];
 const ROAD_NEEDED = { required: true, reason: '异响与行驶状态有关，需要路试确认', confidence: 'medium' };
 
-test('解析检测项：缺名称、理由或方式不记为判断；与固定项重名丢弃；需拆检必须写清三件事；路试判断缺理由不算', () => {
+test('解析检测项：缺名称、理由或方式不记为判断；与预检固定项重复或彼此重复的直接去重；需拆检必须写清三件事', () => {
   const fixedName = PRECHECK_CHECKLIST[0].items[0].name;
+  const exhaustName = PRECHECK_CHECKLIST.flatMap((group) => group.items).find((entry) => entry.key === 'exhaust').name;
   const parsed = parsePlan(JSON.stringify({
     checks: [
       { name: '启动机紧固', why: '启动异响', method: 'visual', confidence: 'high' },
       { name: '缺理由', why: '', method: 'visual' },
       { name: '方式不明', why: '异响', method: 'maybe' },
       { name: fixedName, why: '与固定项重名', method: 'visual' },
+      // 换个说法但检查对象相同：同样去重。
+      { name: '检查' + exhaustName, why: '与固定项同对象', method: 'lift' },
+      // AI 自己标注与某个固定项重复：去重。
+      { name: '悬挂胶套与球头旷量', why: '与固定项重复', method: 'lift', fixedItemKey: 'suspension' },
       { name: '启动机紧固', why: '重复', method: 'visual' },
+      { name: '启动机紧固螺栓', why: '与上一条同对象', method: 'visual' },
       { name: '拆检缺信息', why: '必须拆', method: 'teardown', part: '变速箱连接处' },
       {
         name: '拆检齐全', why: '必须拆', method: 'teardown', part: '变速箱连接处',
@@ -188,6 +194,13 @@ test('解析检测项：缺名称、理由或方式不记为判断；与固定�
   }));
   assert.deepEqual(parsed.checks.map((check) => check.name), ['启动机紧固', '拆检齐全']);
   assert.deepEqual(parsed.undecided, ['缺理由', '方式不明', '拆检缺信息']);
+  assert.deepEqual(parsed.deduped.map((entry) => entry.name), [
+    fixedName, '检查' + exhaustName, '悬挂胶套与球头旷量', '启动机紧固', '启动机紧固螺栓'
+  ]);
+  assert.equal(parsed.deduped[0].fixedItem, fixedName);
+  assert.equal(parsed.deduped[1].fixedItem, exhaustName);
+  assert.equal(parsed.deduped[2].fixedItem, '悬挂、球头、摆臂胶套');
+  assert.equal(parsed.deduped[3].fixedItem, '', 'AI 项之间重复不关联固定项');
   assert.equal(parsed.checks[1].part, '变速箱连接处');
   assert.equal(parsed.checks[1].teardownReason, '不拆看不到');
   assert.equal(parsed.checks[1].lookFor, '螺栓是否松动');

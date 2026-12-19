@@ -43,6 +43,23 @@ function checklistItemNames() {
   return PRECHECK_CHECKLIST.flatMap((group) => group.items.map((entry) => entry.name));
 }
 
+// 固定项清单（带 key 与分组）：AI 判断是否与固定项重复时按 key 引用。
+function checklistItems() {
+  return PRECHECK_CHECKLIST.flatMap((group) => group.items.map((entry) => ({
+    key: entry.key,
+    name: entry.name,
+    groupName: group.groupName
+  })));
+}
+
+// 名称比对前先去掉空白、标点、括号和「检查/检测/查」这类前缀，避免换个说法就当成新项目。
+const NAME_NOISE = /[\s·、，,。.;；:：!！?？()（）【】[\]“”"'‘’/\\\-—_]/g;
+const NAME_PREFIX = /^(检查一下|检查|检测|查看|查|确认|观察|排查|评估)+/;
+
+function normalizeCheckName(value) {
+  return String(value || '').replace(NAME_NOISE, '').replace(NAME_PREFIX, '').toLowerCase();
+}
+
 module.exports = {
   PLAN_KIND_CHECK,
   PLAN_KIND_ROAD,
@@ -57,5 +74,7 @@ module.exports = {
   isPlanKind,
   isCheckMethod,
   checkMethodLabel,
-  checklistItemNames
+  checklistItemNames,
+  checklistItems,
+  normalizeCheckName
 };
