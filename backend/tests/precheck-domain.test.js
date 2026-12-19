@@ -166,6 +166,20 @@ test('assertPrecheckComplete: 举升后可正常记录举升组', () => {
   assertPrecheckComplete({}, payload);
 });
 
+test('assertPrecheckComplete: 未举升时举升组必检项未填也通过（整组视为未检）', () => {
+  const payload = basePayload();
+  payload.items = payload.items.filter((item) => item.checklistKey !== 'brake_thickness');
+  assertPrecheckComplete({}, payload);
+});
+
+test('assertPrecheckComplete: 举升后举升组必检项未填仍拒绝', () => {
+  const payload = basePayload({ liftDone: true });
+  payload.items = payload.items.filter((item) => item.checklistKey !== 'brake_thickness');
+  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
+    return err.status === 400 && /刹车片/.test(err.message);
+  });
+});
+
 test('assertPrecheckComplete: 自由发现项异常同样需要证据', () => {
   const payload = basePayload();
   payload.items.push({ key: 'k_extra', name: '左前叶子板变形', result: 'abnormal', handling: 'suggest', note: '叶子板变形' });

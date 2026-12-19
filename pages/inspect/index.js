@@ -89,17 +89,27 @@ function makeItemView(options) {
   const liftBlocked = !!(options.liftRequired && !options.liftDone);
   const savedHandling = saved.handling
     || (saved.state === 'fix' ? 'now' : (saved.state === 'watch' ? 'suggest' : ''));
+  let result = saved.result
+    || (['fix', 'watch'].includes(saved.state) ? 'abnormal' : (saved.state === 'ok' ? 'normal' : ''));
+  let handling = savedHandling;
+  // 未举升时举升组整组自动记为未检：不阻塞完成预检，举升后恢复为待检查。
+  let autoUnchecked = false;
+  if (liftBlocked && result !== 'unchecked' && result !== 'na') {
+    result = 'unchecked';
+    handling = '';
+    autoUnchecked = true;
+  }
   return {
     key: options.key,
     id: saved.id || '',
     name: options.name,
     groupName: options.groupName,
     checklistKey: entry ? entry.key : '',
-    result: saved.result
-      || (['fix', 'watch'].includes(saved.state) ? 'abnormal' : (saved.state === 'ok' ? 'normal' : '')),
-    handling: savedHandling,
-    handlingLabel: saved.handlingLabel || handlingLabel(savedHandling),
-    handlingDescription: (HANDLING_META[savedHandling] || {}).desc || '',
+    result,
+    handling,
+    handlingLabel: autoUnchecked ? '' : (saved.handlingLabel || handlingLabel(handling)),
+    handlingDescription: autoUnchecked ? '' : ((HANDLING_META[handling] || {}).desc || ''),
+    autoUnchecked,
     note: saved.note || '',
     bodyPart: saved.bodyPart || '',
     boundPhotos: [],
@@ -407,11 +417,12 @@ Page({
   },
 
   // 隐藏只对当前模式下非必检、且尚未记录结果的项生效；已有结果的项不隐藏，避免把真实记录藏起来。
+  // 未举升时自动记的未检不是真实记录，仍允许被编排隐藏。
   isHiddenByPlan(item) {
     if (!item || !item.checklistKey) return false;
     if (this.planDecisionOf(item.checklistKey) !== 'hide') return false;
     if (this.data.precheckMode === 'full' ? item.fullRequired : item.quickRequired) return false;
-    return !item.result;
+    return !item.result || item.autoUnchecked === true;
   },
 
   async ensurePlan() {
@@ -640,6 +651,7 @@ Page({
       handling: item.handling || '',
       note: item.note || '',
       bodyPart: item.bodyPart || '',
+      autoUnchecked: !!item.autoUnchecked,
       isExtra: !item.checklistKey
     }));
     return {
@@ -713,7 +725,11 @@ Page({
     built.checklist.forEach((group) => group.items.forEach((item) => {
       const d = byKey.get(item.checklistKey) || byName.get(item.name);
       if (!d) return;
-      if (d.result) item.result = d.result;
+      if (d.result) {
+        item.result = d.result;
+        // 草稿里的结果以草稿为准：是否系统自动记的未检也一并回填。
+        item.autoUnchecked = !!d.autoUnchecked;
+      }
       if (d.handling) item.handling = d.handling;
       if (d.note) item.note = d.note;
       if (d.bodyPart) item.bodyPart = d.bodyPart;
@@ -1310,19 +1326,55 @@ Page({
 
   onLiftChange(event) {
     if (this.data.recordsLocked || this.data.readOnly) return;
-    const liftDone = event.detail.value;
+    const liftDone = !!event.detail.value;
     const patch = { liftDone };
     this.data.checklist.forEach((group, gi) => {
       if (!group.liftRequired) return;
       group.items.forEach((item, ii) => {
-        patch[`checklist[${gi}].items[${ii}].liftBlocked`] = !liftDone;
-        if (!liftDone && (item.result === 'normal' || item.result === 'abnormal')) {
-          patch[`checklist[${gi}].items[${ii}].result`] = '';
-          patch[`checklist[${gi}].items[${ii}].handling`] = '';
+        const path = `checklist[${gi}].items[${ii}]`;
+        patch[path + '.liftBlocked'] = !liftDone;
+        if (liftDone) {
+          // 举升后自动记的未检恢复为待检查，由店员逐项填写。
+          if (item.autoUnchecked) {
+            patch[path + '.result'] = '';
+            patch[path + '.autoUnchecked'] = false;
+          }
+          return;
         }
+        // 未举升：整组自动记为未检；店员手动填过的未检与不适用保持不变。
+        if (item.result === 'unchecked' || item.result === 'na') return;
+        patch[path + '.result'] = 'unchecked';
+        patch[path + '.handling'] = '';
+        patch[path + '.handlingLabel'] = '';
+        patch[path + '.handlingDescription'] = '';
+        patch[path + '.autoUnchecked'] = true;
+        patch[path + '.invalid'] = false;
+        patch[path + '.errorText'] = '';
       });
     });
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+  },
+
+  // 兜底：未举升时把举升组里仍未表态的项补记为未检（草稿回填、编排变化后可能漏掉）。
+  syncLiftAutoUnchecked() {
+    if (this.data.liftDone || this.data.readOnly || this.data.recordsLocked) return;
+    const patch = {};
+    this.data.checklist.forEach((group, gi) => {
+      if (!group.liftRequired) return;
+      group.items.forEach((item, ii) => {
+        if (item.locked || this.isHiddenByPlan(item)) return;
+        if (item.result === 'unchecked' || item.result === 'na') return;
+        const path = `checklist[${gi}].items[${ii}]`;
+        patch[path + '.result'] = 'unchecked';
+        patch[path + '.handling'] = '';
+        patch[path + '.handlingLabel'] = '';
+        patch[path + '.handlingDescription'] = '';
+        patch[path + '.autoUnchecked'] = true;
+        patch[path + '.invalid'] = false;
+        patch[path + '.errorText'] = '';
+      });
+    });
+    if (Object.keys(patch).length) this.setData(patch);
   },
 
   onLiftTap(event) {
@@ -1330,43 +1382,6 @@ Page({
     const disabled = event.currentTarget.dataset.disabled;
     if (disabled) return;
     this.onLiftChange({ detail: { value: !this.data.liftDone } });
-  },
-
-  fillLiftGroupNa(event) {
-    if (this.data.recordsLocked || this.data.readOnly || this.data.liftDone) return;
-    const gi = Number(event.currentTarget.dataset.gi);
-    const group = this.data.checklist[gi];
-    if (!group || !group.liftRequired) return;
-    const pending = group.items.filter((item) => !item.result && !item.locked);
-    if (!pending.length) {
-      wx.showToast({ title: '本组已填写，请逐项核对', icon: 'none' });
-      return;
-    }
-    wx.showModal({
-      title: '整组不适用（' + pending.length + ' 项）',
-      editable: true,
-      placeholderText: '填写无法举升的原因，如：场地限制',
-      confirmText: '确认填写',
-      success: (res) => {
-        if (!res.confirm) return;
-        const reason = String(res.content || '').trim();
-        if (!reason) {
-          wx.showToast({ title: '请填写无法检查的原因', icon: 'none' });
-          return;
-        }
-        const patch = {};
-        group.items.forEach((item, ii) => {
-          if (item.result || item.locked) return;
-          patch[`checklist[${gi}].items[${ii}].result`] = 'na';
-          patch[`checklist[${gi}].items[${ii}].note`] = reason;
-          patch[`checklist[${gi}].items[${ii}].handling`] = '';
-          patch[`checklist[${gi}].items[${ii}].invalid`] = false;
-          patch[`checklist[${gi}].items[${ii}].errorText`] = '';
-        });
-        this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
-        wx.showToast({ title: '已填写 ' + pending.length + ' 项', icon: 'none' });
-      }
-    });
   },
 
   setResult(event) {
@@ -1383,6 +1398,8 @@ Page({
     const nextResult = item.result === result ? '' : result;
     const patch = {};
     patch[path + '.result'] = nextResult;
+    // 店员动手选过之后不再是系统自动记的未检，举升后不会自动清空。
+    patch[path + '.autoUnchecked'] = false;
     if (nextResult === 'abnormal') {
       if (!item.handling) patch[path + '.handling'] = item.defaultAction || 'suggest';
     } else {
@@ -2035,11 +2052,11 @@ Page({
       const item = ref.item;
       // 已有结果或已填文字的项目不覆盖；未举升的项目不能直接记正常或异常。
       if (item.locked) { skipped.push(`${item.name}（已锁定）`); return; }
+      if (item.liftBlocked) { skipped.push(`${item.name}（未举升）`); return; }
       if (item.result || String(item.note || '').trim() || String(item.bodyPart || '').trim()) {
         skipped.push(`${item.name}（已填写）`);
         return;
       }
-      if (item.liftBlocked) { skipped.push(`${item.name}（未举升）`); return; }
       patch[ref.path + '.result'] = suggestion.result;
       if (suggestion.result === 'abnormal') {
         const handling = item.defaultAction || 'suggest';
@@ -2597,6 +2614,8 @@ Page({
 
   completePrecheck(options) {
     const opts = options || {};
+    // 未举升时举升组整组记为未检，店员不必逐项表态就能完成预检。
+    this.syncLiftAutoUnchecked();
     // 先校验接车基础资料，再校验检查清单；否则新空单会先被必检项错误带到清单区，
     // 反而漏掉车牌、里程和诉求这些更优先的建档信息。
     if (!this.validateIntake()) return;

@@ -278,3 +278,50 @@ test('预检已完成或只读时不再发起编排', async () => {
     delete global.wx;
   }
 });
+
+test('未举升时举升组整组自动记为未检，不再阻塞完成预检', () => {
+  installWx();
+  const page = setupPage();
+  const liftGroup = page.data.checklist.find((group) => group.liftRequired);
+  assert.ok(liftGroup.items.length > 0);
+  liftGroup.items.forEach((item) => {
+    assert.equal(item.result, 'unchecked');
+    assert.equal(item.autoUnchecked, true);
+    assert.equal(item.liftBlocked, true);
+  });
+  const blocking = page.allItems().filter((item) => page.isRequiredNow(item) && !item.result);
+  assert.ok(!blocking.some((item) => item.liftRequired), '举升组必检项不再阻塞完成预检');
+
+  // 举升后自动记的未检恢复为待检查，由店员逐项填写。
+  page.onLiftChange({ detail: { value: true } });
+  assert.equal(findItem(page, 'brake_thickness').result, '');
+  assert.equal(findItem(page, 'brake_thickness').autoUnchecked, false);
+
+  // 再关掉举升：整组重新记为未检。
+  page.onLiftChange({ detail: { value: false } });
+  assert.equal(findItem(page, 'brake_thickness').result, 'unchecked');
+  assert.equal(findItem(page, 'brake_thickness').autoUnchecked, true);
+  delete global.wx;
+});
+
+test('店员手动填过的举升项不被举升开关覆盖', () => {
+  installWx();
+  const page = setupPage();
+  const liftGi = page.data.checklist.findIndex((group) => group.liftRequired);
+  page.setResult({ currentTarget: { dataset: { list: 'checklist', gi: liftGi, ii: 0, result: 'na' } } });
+  page.onItemNoteInput({ currentTarget: { dataset: { list: 'checklist', gi: liftGi, ii: 0 } }, detail: { value: '场地限制' } });
+  assert.equal(page.data.checklist[liftGi].items[0].result, 'na');
+  assert.equal(page.data.checklist[liftGi].items[0].autoUnchecked, false);
+
+  page.onLiftChange({ detail: { value: true } });
+  assert.equal(page.data.checklist[liftGi].items[0].result, 'na', '手动填的不适用不因举升被清空');
+  delete global.wx;
+});
+
+test('举升组整组不适用入口已移除', () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.js'), 'utf8');
+  assert.doesNotMatch(wxml, /lift-bulk/);
+  assert.doesNotMatch(wxml, /fillLiftGroupNa/);
+  assert.doesNotMatch(source, /fillLiftGroupNa/);
+});

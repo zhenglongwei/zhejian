@@ -431,7 +431,7 @@ test('已填写、已锁定与未举升的项目不改，只在回复里说明',
   }, []);
   assert.equal(light.result, 'normal');
   assert.equal(turn.result, '');
-  assert.equal(brake.result, '');
+  assert.equal(brake.result, 'unchecked', '未举升的举升组自动记为未检');
   assert.deepEqual(applied.items, []);
   assert.match(applied.summary.skippedText, /远近光（已填写）/);
   assert.match(applied.summary.skippedText, /转向灯（已锁定）/);

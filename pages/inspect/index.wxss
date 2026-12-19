@@ -867,21 +867,6 @@
   margin-bottom: 0;
 }
 
-.lift-bulk {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 0 0 4px;
-  padding: 6px 2px 7px;
-  color: var(--color-text-tertiary);
-  font-size: 10px;
-}
-
-.lift-bulk__action {
-  color: #8A6A35;
-  font-weight: var(--weight-medium);
-}
-
 .check-fee-note {
   margin-top: 12px;
   padding-top: 10px;

@@ -76,9 +76,12 @@ function assertPrecheckComplete(order, payload, options = {}) {
   const itemByName = new Map(items.map((item) => [String(item.name || '').trim(), item]));
 
   for (const group of PRECHECK_CHECKLIST) {
+    // 未举升时举升组整组视为未检：不再要求逐项确认，避免不举升就交不了预检。
+    const liftSkipped = !!group.liftRequired && !liftDone;
     for (const entry of group.items) {
       const level = mode === 'full' ? entry.full : entry.quick;
       if (!itemRequirement(entry, mode, effects).required) continue;
+      if (liftSkipped) continue;
 
       const saved = itemByName.get(entry.name);
       // 「未检」（unchecked）是已确认结果；只有未选（空值）才算未确认。

@@ -365,13 +365,9 @@
             </view>
             <view class="lift-row__main">
               <text class="lift-row__label">车辆已举升</text>
-              <text class="lift-row__desc">{{liftDone ? '本组项目可记正常 / 异常' : '未举升时只能记未检或不适用；无法举升请填写原因'}}</text>
+              <text class="lift-row__desc">{{liftDone ? '本组项目可记正常 / 异常' : '未举升，本组自动记为未检'}}</text>
             </view>
             <switch checked="{{liftDone}}" bindchange="onLiftChange" disabled="{{recordsLocked || readOnly}}" color="#1F4E3D" class="lift-switch" />
-          </view>
-          <view wx:if="{{group.liftRequired && !liftDone && !recordsLocked && !readOnly}}" class="lift-bulk" data-gi="{{gi}}" bindtap="fillLiftGroupNa">
-            <text>无法举升？整组填写不适用原因</text>
-            <text class="lift-bulk__action">填写</text>
           </view>
           <block wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
             <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />
