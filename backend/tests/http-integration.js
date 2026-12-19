@@ -1972,10 +1972,28 @@ async function cleanup() {
   }));
   assert.equal(notOpenNode.aiUsed, false, '非预检节点暂不开放');
   assert.match(notOpenNode.notice, /下一阶段/);
+  const badMessageId = await request('/merchant/assistant/recognize', {
+    method: 'POST',
+    body: { node: 'precheck', orderId: simplifyCreated.id, text: '行驶证', userMessageId: 'abc' }
+  });
+  assert.equal(badMessageId.status, 400, '对话记录编号格式不对被拒');
+
+  const assistantMessages = expectSuccess(await request(
+    `/merchant/assistant/messages?orderId=${encodeURIComponent(simplifyCreated.id)}&node=precheck`
+  ));
+  assert.ok(Array.isArray(assistantMessages.messages), '按工单和节点读取对话');
+  const missingMessages = await request('/merchant/assistant/messages?orderId=o_not_exist&node=precheck');
+  assert.equal(missingMessages.status, 404, '不存在的工单读不到对话');
 
   const assistantApplied = expectSuccess(await request('/merchant/assistant/trace', {
     method: 'POST',
-    body: { orderId: simplifyCreated.id, fields: ['车牌'], items: ['转向灯'] }
+    body: {
+      orderId: simplifyCreated.id,
+      messageId: 'm_1797669028959_a1',
+      fields: ['车牌'],
+      items: ['转向灯'],
+      summary: { fieldsText: '车牌 浙A·12345', itemsText: '转向灯（正常）', reviewText: '', evidenceText: '', skippedText: '' }
+    }
   }));
   assert.equal(assistantApplied.recorded, true);
   const assistantAudit = await prisma.auditTrail.findFirst({
@@ -1984,7 +2002,7 @@ async function cleanup() {
   assert.ok(assistantAudit, '应用留痕');
   assert.match(assistantAudit.text, /转向灯/);
   assert.match(assistantAudit.text, /待店员确认/);
-  console.log('28. 对话式 AI 助手：参数校验、未配置模型如实降级、应用留痕: ok');
+  console.log('28. 对话式 AI 助手：参数校验、未配置模型如实降级、对话读取、应用留痕: ok');
 
   console.log('HTTP integration: all checks passed');
 })()

@@ -1,3 +1,4 @@
+const crypto = require('node:crypto');
 const config = require('../config');
 const prisma = require('../lib/prisma');
 const { badRequest, notFound } = require('../lib/http-error');
@@ -20,6 +21,11 @@ const NODE_LABELS = {
 // 第一阶段只开放预检节点；其余节点的结构化草稿留到第二阶段。
 const OPEN_NODES = new Set(['precheck']);
 const MAX_ITEMS = 40;
+const MAX_DETAILS = 12;
+const MAX_LOAD = 60;
+// 上下文只带同一节点最近几条对话的短摘要：既能听懂指代，又不把整段历史重复送进模型。
+const HISTORY_TURNS = 6;
+const HISTORY_TEXT = 80;
 const CONFIDENCE_LEVELS = ['high', 'medium', 'low'];
 const RESULT_LABELS = { normal: '正常', abnormal: '异常', unchecked: '未检查', na: '不适用' };
 const NOTICE_UNAVAILABLE = 'AI 暂不可用，请手工填写';
@@ -93,6 +99,55 @@ function extractJson(content) {
   }
 }
 
+function firstSentence(text, max) {
+  const value = cleanText(text, 300);
+  const end = value.search(/[。！？；]/);
+  const cut = end > 0 ? value.slice(0, end + 1) : value;
+  return cut.length > max ? `${cut.slice(0, max)}…` : cut;
+}
+
+function splitSentences(text) {
+  return String(text || '')
+    .split(/[。！？；;!?\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function normalizeDetails(raw) {
+  const details = [];
+  (Array.isArray(raw) ? raw : []).slice(0, MAX_DETAILS).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const text = cleanText(entry.text, 80);
+    if (!text) return;
+    details.push({ label: cleanText(entry.label, 20), text });
+  });
+  return details;
+}
+
+// 回复按部位或问题分段：模型给了 details 就直接用；没给就把长段落拆成短句，避免一大段文字。
+function segmentReply(reply, rawDetails) {
+  const text = cleanText(reply, 300);
+  const details = normalizeDetails(rawDetails);
+  if (details.length) return { reply: firstSentence(text, 60), details };
+  const sentences = splitSentences(text);
+  if (sentences.length <= 1) return { reply: text, details: [] };
+  return {
+    reply: firstSentence(text, 60),
+    details: sentences.slice(1, MAX_DETAILS + 1).map((sentence) => ({ label: '', text: cleanText(sentence, 80) }))
+  };
+}
+
+function buildHistory(rows) {
+  return (rows || []).slice(-HISTORY_TURNS).map((row) => ({
+    role: row.role === 'ai' ? 'assistant' : 'user',
+    text: row.role === 'ai' ? firstSentence(row.text, HISTORY_TEXT) : (cleanText(row.text, HISTORY_TEXT) || '（只发了照片）')
+  }));
+}
+
+function newMessageId() {
+  return `m_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+}
+
 function emptyResult(node, notice) {
   return {
     node,
@@ -102,6 +157,7 @@ function emptyResult(node, notice) {
     model: '',
     notice,
     reply: '',
+    details: [],
     vehicle: {},
     decoded: null,
     checked: [],
@@ -161,11 +217,13 @@ function buildPrompt({ text, imageCount, facts, items, history }) {
     facts.mileage ? `里程 ${facts.mileage}` : '',
     facts.fuelLevel ? `油量 ${facts.fuelLevel}` : ''
   ].filter(Boolean).join('；');
+  // 已记录的项目不会再被覆盖，写进提示词只是白花钱，所以只列还没记录的项目。
   const itemText = items
-    .map((item) => `${item.name}${item.result ? `（已记录：${RESULT_LABELS[item.result] || item.result}）` : '（未检查）'}${item.safety ? '（安全项）' : ''}`)
+    .filter((item) => !item.result)
+    .map((item) => `${item.name}${item.safety ? '（安全项）' : ''}`)
     .join('；');
   const historyText = (history || [])
-    .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, 200)}`)
+    .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, HISTORY_TEXT)}`)
     .join('\n');
 
   return [
@@ -174,15 +232,15 @@ function buildPrompt({ text, imageCount, facts, items, history }) {
     '要求：',
     '1. 只写看得见的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。',
     '2. plate 是车牌号码；vin 是 17 位车辆识别代号，逐字抄录，注意区分 0/O、1/I、5/S、8/B、2/Z；mileage 是仪表总里程；fuelLevel 是油量或电量（如「半箱油」「1/4」「60%」）；ownerName 是行驶证上的所有人。',
-    '3. items 只写照片或店员文字能直接对应的检查项，name 必须与下方「预检清单」中的名称完全一致；只是相邻部位、无法确定对应哪一项的不要写；清单之外的发现不要编造名称，直接不写。',
+    '3. items 只写照片或店员文字能直接对应的检查项，name 必须与下方「待检查清单」中的名称完全一致；只是相邻部位、无法确定对应哪一项的不要写；清单之外的发现不要编造名称，直接不写。',
     '4. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写可见情况，再用分号写一条保守的处理建议（如建议进一步检查、清洁、紧固、更换或复查）；不判断故障原因，不下安全结论，不写价格。',
     '5. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
     '6. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
-    '7. reply 用口语和店员说话，说明看到了什么、哪些内容已填入页面、哪些需要店员确认；某张照片看不清时写进 unclear。',
-    '只输出 JSON：{"applicable":true,"reply":"","vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"unclear":[{"index":1,"reason":""}]}',
+    '7. reply 只写一句结论（不超过 40 字），不要写成一大段；details 按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「没看清」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清的照片写进 unclear。',
+    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"unclear":[{"index":1,"reason":""}]}',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
-    `预检清单（名称｜状态）：${itemText || '暂无'}`,
-    historyText ? `之前的对话（仅供理解指代，不要复述）：\n${historyText}` : '',
+    `待检查清单（只列还没记录的项目）：${itemText || '暂无'}`,
+    historyText ? `之前的对话（同一节点，仅供理解指代，不要复述）：\n${historyText}` : '',
     `店员这次说的话：${text || '无'}`
   ].filter(Boolean).join('\n');
 }
@@ -234,11 +292,13 @@ async function requestVision(images, prompt, options = {}) {
 
 async function buildDraft(parsed, context) {
   const { auth, order, items, imageCount, options } = context;
+  const { reply, details } = segmentReply(parsed && parsed.reply, parsed && parsed.details);
   // 模型明确判定与修车流程无关时，不产出任何草稿，只在对话里说明。
   if (parsed && parsed.applicable === false) {
     return {
       applicable: false,
-      reply: cleanText(parsed.reply, 300),
+      reply,
+      details,
       vehicle: {},
       decoded: null,
       checked: [],
@@ -326,7 +386,8 @@ async function buildDraft(parsed, context) {
 
   return {
     applicable: true,
-    reply: cleanText(parsed && parsed.reply, 300),
+    reply,
+    details,
     vehicle,
     decoded,
     checked,
@@ -336,10 +397,56 @@ async function buildDraft(parsed, context) {
   };
 }
 
-// 统一识别入口：只产出草稿，不写任何业务数据；店员采纳后由页面既有保存动作落库。
+async function loadRecentMessages(db, orderId, node) {
+  try {
+    const rows = await db.assistantMessage.findMany({
+      where: { orderId, node },
+      orderBy: { createdAt: 'desc' },
+      take: HISTORY_TURNS
+    });
+    return rows.reverse();
+  } catch (error) {
+    // 读不到历史只影响指代理解，不影响这一次识别。
+    console.warn('[assistant] history unavailable', error.code || error.name);
+    return [];
+  }
+}
+
+async function saveMessage(db, record) {
+  try {
+    await db.assistantMessage.create({ data: record });
+  } catch (error) {
+    // 对话记录保存失败不影响本次识别；编号已存在视为重复提交，直接跳过。
+    console.warn('[assistant] message not saved', error.code || error.name);
+  }
+}
+
+function toMessage(row, storeId) {
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const applied = row.applied && typeof row.applied === 'object' ? row.applied : null;
+  return {
+    id: row.id,
+    role: row.role === 'ai' ? 'ai' : 'user',
+    status: 'done',
+    text: row.text || '',
+    // 预览地址每次读取时重新签名，过期后仍能显示。
+    photos: (Array.isArray(row.photos) ? row.photos : []).map((photo) => ({
+      url: photo.url,
+      previewUrl: storage.displayUrl(photo.url, storeId)
+    })),
+    applicable: payload.applicable !== false,
+    notice: payload.notice || '',
+    details: Array.isArray(payload.details) ? payload.details : [],
+    applied,
+    createdAt: row.createdAt
+  };
+}
+
+// 统一识别入口：只产出草稿，不写任何业务数据；对话过程按工单和节点保存在服务端。
 async function recognize(auth, payload, options = {}) {
   const node = payload.node;
-  const order = options.order || await orderService.loadOrder(payload.orderId, auth.storeId, options.db);
+  const db = options.db || prisma;
+  const order = options.order || await orderService.loadOrder(payload.orderId, auth.storeId, db);
   if (!OPEN_NODES.has(node)) return emptyResult(node, NOTICE_NOT_OPEN);
 
   const images = resolveImages(payload, auth.storeId);
@@ -362,18 +469,43 @@ async function recognize(auth, payload, options = {}) {
   }
   if (images.length && !loaded.length) return emptyResult(node, NOTICE_UNAVAILABLE);
 
+  // 不同节点各聊各的：上下文只取同一节点的最近几条，不把别的节点带进来。
+  const previous = await loadRecentMessages(db, payload.orderId, node);
+  await saveMessage(db, {
+    id: payload.userMessageId || newMessageId(),
+    orderId: payload.orderId,
+    storeId: auth.storeId,
+    node,
+    role: 'user',
+    text,
+    photos: images.map((image) => ({ url: image.url })),
+    payload: null,
+    applied: null
+  });
+
   const items = normalizeContextItems(payload.context);
   const content = await requestVision(loaded, buildPrompt({
     text,
     imageCount: images.length,
     facts: factsOf(order),
     items,
-    history: payload.history
+    history: buildHistory(previous)
   }), options);
   const parsed = extractJson(content);
   if (!parsed) return emptyResult(node, NOTICE_UNAVAILABLE);
 
   const draft = await buildDraft(parsed, { auth, order, items, imageCount: images.length, options });
+  await saveMessage(db, {
+    id: payload.replyMessageId || newMessageId(),
+    orderId: payload.orderId,
+    storeId: auth.storeId,
+    node,
+    role: 'ai',
+    text: draft.reply,
+    photos: null,
+    payload: { applicable: draft.applicable, notice: draft.notice, details: draft.details },
+    applied: null
+  });
   return {
     node,
     nodeLabel: NODE_LABELS[node],
@@ -382,6 +514,7 @@ async function recognize(auth, payload, options = {}) {
     model: vision.model,
     notice: draft.notice,
     reply: draft.reply,
+    details: draft.details,
     vehicle: draft.vehicle,
     decoded: draft.decoded,
     checked: draft.checked,
@@ -390,7 +523,23 @@ async function recognize(auth, payload, options = {}) {
   };
 }
 
-// AI 直接把内容应用到页面，这里只记录应用了什么；留证与安全项由页面标记提醒店员确认。
+// 下次打开对话时直接加载某个节点已保存的对话。
+async function listMessages(auth, query, options = {}) {
+  const db = options.db || prisma;
+  const order = await db.repairOrder.findFirst({
+    where: { id: query.orderId, storeId: auth.storeId },
+    select: { id: true }
+  });
+  if (!order) throw notFound('维修单不存在');
+  const rows = await db.assistantMessage.findMany({
+    where: { orderId: query.orderId, node: query.node },
+    orderBy: { createdAt: 'desc' },
+    take: MAX_LOAD
+  });
+  return { messages: rows.reverse().map((row) => toMessage(row, auth.storeId)) };
+}
+
+// AI 直接把内容应用到页面，这里记录应用了什么，并把应用结果写回对应的 AI 回复。
 async function trace(auth, payload, options = {}) {
   const db = options.db || prisma;
   const order = await db.repairOrder.findFirst({
@@ -401,6 +550,23 @@ async function trace(auth, payload, options = {}) {
 
   const fields = (payload.fields || []).map((field) => cleanText(field, 40)).filter(Boolean);
   const items = (payload.items || []).map((name) => cleanText(name, 100)).filter(Boolean);
+  if (payload.messageId && payload.summary) {
+    const summary = payload.summary;
+    await db.assistantMessage.updateMany({
+      where: { id: payload.messageId, orderId: payload.orderId, storeId: auth.storeId },
+      data: {
+        applied: {
+          fieldsText: cleanText(summary.fieldsText, 400),
+          itemsText: cleanText(summary.itemsText, 400),
+          reviewText: cleanText(summary.reviewText, 400),
+          evidenceText: cleanText(summary.evidenceText, 400),
+          skippedText: cleanText(summary.skippedText, 400)
+        }
+      }
+    });
+  }
+  if (!fields.length && !items.length) return { recorded: false };
+
   await recordAudit(db, {
     auth,
     orderId: payload.orderId,
@@ -415,8 +581,11 @@ async function trace(auth, payload, options = {}) {
 
 module.exports = {
   recognize,
+  listMessages,
   trace,
   buildPrompt,
+  buildHistory,
+  segmentReply,
   extractJson,
   normalizeMileage,
   normalizeContextItems,

@@ -53,7 +53,7 @@ const {
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
 const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
 const { alertScanSchema } = require('../schemas/ai-alert');
-const { assistantRecognizeSchema, assistantTraceSchema } = require('../schemas/assistant');
+const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
 const {
   workAssistScanSchema,
   workAssistNoteSchema,
@@ -154,6 +154,10 @@ router.post('/vehicle/vin-decode', permit(PERMISSIONS.PRECHECK_WRITE), asyncHand
 // 悬浮 AI 助手：统一识别入口，只返回草稿；采纳与否单独留痕。
 router.post('/assistant/recognize', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await assistant.recognize(req.auth, parse(assistantRecognizeSchema, req.body)));
+}));
+
+router.get('/assistant/messages', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await assistant.listMessages(req.auth, parse(assistantMessagesQuerySchema, req.query)));
 }));
 
 router.post('/assistant/trace', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {

@@ -111,7 +111,11 @@ const ASSISTANT_VIEW = {
   applicable: true,
   model: 'qwen-vl-plus',
   notice: '',
-  reply: '行驶证、铭牌和仪表盘都看清了，车牌、车架号、里程和油量已填到页面上。',
+  reply: '铭牌和仪表盘都看清了。',
+  details: [
+    { label: '车架号', text: '已抄录 LSVAM4187C2184847' },
+    { label: '仪表盘', text: '里程 42300 公里' }
+  ],
   vehicle: VEHICLE_DRAFT,
   decoded: { brand: '大众', model: '朗逸 2021款', modelYear: '2021', engineModel: 'EA211', chassisCode: '', displacement: '', gearbox: '', source: 'aliyun' },
   checked: [
@@ -148,8 +152,11 @@ test('发送后形成一问一答，并把可应用的内容交给页面直接�
     assert.equal(calls[0].payload.node, 'precheck');
     assert.equal(calls[0].payload.text, '行驶证和仪表盘');
     assert.deepEqual(calls[0].payload.images, [{ url: 'storage://a' }]);
-    assert.deepEqual(calls[0].payload.history, []);
     assert.deepEqual(calls[0].payload.context, { items: [{ name: '转向灯', result: '', safety: true }] });
+    // 之前的对话由服务端读取，前端只带这一次的消息编号。
+    assert.equal(calls[0].payload.history, undefined);
+    assert.equal(calls[0].payload.userMessageId, comp.data.messages[0].id);
+    assert.equal(calls[0].payload.replyMessageId, comp.data.messages[1].id);
   });
 
   assert.equal(comp.data.messages.length, 2);
@@ -159,6 +166,7 @@ test('发送后形成一问一答，并把可应用的内容交给页面直接�
   assert.equal(comp.data.messages[1].role, 'ai');
   assert.equal(comp.data.messages[1].status, 'done');
   assert.equal(comp.data.messages[1].text, ASSISTANT_VIEW.reply);
+  assert.deepEqual(comp.data.messages[1].details, ASSISTANT_VIEW.details);
   assert.equal(comp.data.attachments.length, 0);
   assert.equal(comp.data.text, '');
   assert.equal(comp.data.sending, false);
@@ -170,40 +178,103 @@ test('发送后形成一问一答，并把可应用的内容交给页面直接�
   assert.equal(applyEvent.detail.result, ASSISTANT_VIEW);
 });
 
-test('后续对话带上之前的问答，页面应用结果回到对应的回复里', async () => {
+test('打开对话时加载服务端保存的对话，页面应用结果回到对应的回复里', async () => {
   const comp = setupComponent();
-  comp.data.attachments = [{ id: 'a1', url: 'storage://a', previewUrl: 'http://a', uploading: false, uploadError: false }];
-  comp.data.text = '行驶证和仪表盘';
-  await withRecognize(ASSISTANT_VIEW, async () => {
-    comp.send();
+  const calls = [];
+  const original = api.assistantMessages;
+  api.assistantMessages = (orderId, node) => {
+    calls.push({ orderId, node });
+    return Promise.resolve({
+      messages: [
+        { id: 'm_1', role: 'user', text: '铭牌', photos: [{ url: 'storage://a', previewUrl: 'http://a' }], createdAt: '2026-12-19T01:00:00.000Z' },
+        {
+          id: 'm_2',
+          role: 'ai',
+          text: '已填入页面。',
+          details: [{ label: '车架号', text: '已抄录' }],
+          applied: { fieldsText: '车架号 LSVAM4187C2184847', itemsText: '', reviewText: '', evidenceText: '', skippedText: '' },
+          createdAt: '2026-12-19T01:00:05.000Z'
+        }
+      ]
+    });
+  };
+  try {
+    comp.open();
     await flush();
-  });
+  } finally {
+    api.assistantMessages = original;
+  }
 
-  comp.data.text = '右前轮再看看';
-  await withRecognize(ASSISTANT_VIEW, async (calls) => {
-    comp.send();
-    await flush();
-    assert.equal(calls[0].payload.history.length, 2);
-    assert.deepEqual(calls[0].payload.history[0], { role: 'user', text: '行驶证和仪表盘' });
-    assert.equal(calls[0].payload.history[1].role, 'assistant');
-    assert.equal(calls[0].payload.history[1].text, ASSISTANT_VIEW.reply);
-  });
+  assert.deepEqual(calls, [{ orderId: 'o1', node: 'precheck' }]);
+  assert.equal(comp.data.open, true);
+  assert.equal(comp.data.nodeLabel, '预检');
+  assert.equal(comp.data.loading, false);
+  assert.equal(comp.events.filter((event) => event.name === 'open').length, 1);
+  assert.deepEqual(comp.data.messages.map((message) => message.id), ['m_1', 'm_2']);
+  assert.equal(comp.data.messages[0].showTime, true);
+  // 5 秒内的两条消息不重复显示时间。
+  assert.equal(comp.data.messages[1].showTime, false);
+  assert.equal(comp.data.messages[0].photos[0].previewUrl, 'http://a');
+  assert.deepEqual(comp.data.messages[1].details, [{ label: '车架号', text: '已抄录' }]);
+  assert.equal(comp.data.messages[1].applied.fieldsText, '车架号 LSVAM4187C2184847');
 
-  const lastId = comp.data.messages[comp.data.messages.length - 1].id;
   comp.definition.properties.applied.observer.call(comp, {
     seq: 1,
-    messageId: lastId,
+    messageId: 'm_2',
     fieldsText: '车牌 浙A·12345',
-    itemsText: '雨刮与玻璃水（正常）',
+    itemsText: '',
     reviewText: '',
     evidenceText: '',
-    skippedText: '车主姓名（已有内容）'
+    skippedText: ''
   });
-  assert.equal(comp.data.messages[comp.data.messages.length - 1].applied.fieldsText, '车牌 浙A·12345');
+  assert.equal(comp.data.messages[1].applied.fieldsText, '车牌 浙A·12345');
 
   // 对不上消息的结果直接忽略。
   comp.definition.properties.applied.observer.call(comp, { seq: 2, messageId: 'm_unknown', fieldsText: '车牌 粤B12345' });
-  assert.equal(comp.data.messages[comp.data.messages.length - 1].applied.fieldsText, '车牌 浙A·12345');
+  assert.equal(comp.data.messages[1].applied.fieldsText, '车牌 浙A·12345');
+});
+
+test('照片还在上传时点发送会排队，传完后自动发出', async () => {
+  const comp = setupComponent();
+  let release;
+  const originalUpload = api.uploadImage;
+  api.uploadImage = () => new Promise((resolve) => { release = () => resolve({ url: 'storage://new', previewUrl: 'http://new' }); });
+  comp.addAttachment('/tmp/new.jpg');
+  assert.equal(comp.data.attachments[0].uploading, true);
+
+  comp.data.text = '铭牌';
+  comp.send();
+  // 记下这次发送要求，既不拦截也不提示。
+  assert.equal(comp.data.queued, true);
+  assert.equal(comp.data.messages.length, 0);
+  assert.deepEqual(comp.wxCalls.toasts, []);
+
+  await withRecognize(ASSISTANT_VIEW, async (calls) => {
+    try {
+      release();
+      await flush();
+      await flush();
+      assert.equal(comp.data.queued, false);
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0].payload.images, [{ url: 'storage://new' }]);
+      assert.equal(comp.data.messages.length, 2);
+      assert.equal(comp.data.messages[1].status, 'done');
+    } finally {
+      api.uploadImage = originalUpload;
+    }
+  });
+});
+
+test('没有内容或照片全部上传失败时不发送', () => {
+  const comp = setupComponent();
+  comp.send();
+  assert.equal(comp.data.messages.length, 0);
+  assert.match(comp.wxCalls.toasts[0].title, /请先选择照片或输入文字/);
+
+  comp.data.attachments = [{ id: 'a1', uploading: false, uploadError: true }];
+  comp.send();
+  assert.match(comp.wxCalls.toasts[1].title, /上传失败/);
+  assert.equal(comp.data.messages.length, 0);
 });
 
 test('与修车流程无关时只在对话里说明，不交给页面应用', async () => {
@@ -212,7 +283,8 @@ test('与修车流程无关时只在对话里说明，不交给页面应用', as
   await withRecognize({
     aiUsed: true,
     applicable: false,
-    reply: '这张是午饭照片，和修车流程无关，我没有填到页面上。'
+    reply: '这张是午饭照片，和修车流程无关，我没有填到页面上。',
+    details: []
   }, async () => {
     comp.send();
     await flush();
@@ -250,23 +322,7 @@ test('AI 不可用或请求失败时在对话里提示手工填写，不影响�
   assert.equal(failed.data.sending, false);
 });
 
-test('没有内容、照片上传中或上传失败时不发送', () => {
-  const comp = setupComponent();
-  comp.send();
-  assert.equal(comp.data.messages.length, 0);
-  assert.match(comp.wxCalls.toasts[0].title, /请先选择照片或输入文字/);
-
-  comp.data.attachments = [{ id: 'a1', uploading: true, uploadError: false }];
-  comp.send();
-  assert.match(comp.wxCalls.toasts[1].title, /正在上传/);
-
-  comp.data.attachments = [{ id: 'a1', uploading: false, uploadError: true }];
-  comp.send();
-  assert.match(comp.wxCalls.toasts[2].title, /上传失败/);
-  assert.equal(comp.data.messages.length, 0);
-});
-
-test('附件上传成功后才能发送，失败可重试或删除', async () => {
+test('附件可删除，满 9 张时提示先删一张', async () => {
   const comp = setupComponent();
   const originalUpload = api.uploadImage;
   api.uploadImage = () => Promise.resolve({ url: 'storage://new', previewUrl: 'http://new' });
@@ -367,7 +423,7 @@ test('接车信息锁定时车辆字段不再改动', () => {
   assert.match(applied.summary.skippedText, /车牌（接车信息已锁定）/);
 });
 
-test('应用结果回到对话，并写入留痕', () => {
+test('应用结果回到对话，并连同结果一起存回服务端', () => {
   const page = setupPage();
   const calls = [];
   const original = api.assistantTrace;
@@ -389,15 +445,21 @@ test('应用结果回到对话，并写入留痕', () => {
     assert.match(page.data.assistantApplied.reviewText, /安全项、需留证/);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].orderId, 'o1');
+    assert.equal(calls[0].payload.messageId, 'm1');
     assert.equal(calls[0].payload.fields[0], '车牌');
     assert.deepEqual(calls[0].payload.items, ['胎纹深度、鼓包与偏磨', '雨刮与玻璃水']);
+    assert.equal(calls[0].payload.summary.fieldsText, page.data.assistantApplied.fieldsText);
+    assert.equal(calls[0].payload.summary.reviewText, page.data.assistantApplied.reviewText);
 
-    // 没有任何可应用内容时仍回复结果，但不写留痕。
+    // 没有任何可应用内容时也要把结果存回这条回复，下次打开仍能看到。
     page.onAssistantApply({ detail: { messageId: 'm2', result: { vehicle: {}, decoded: null, checked: [] }, photos: [] } });
     assert.equal(page.data.assistantApplied.seq, 2);
     assert.equal(page.data.assistantApplied.messageId, 'm2');
     assert.equal(page.data.assistantApplied.fieldsText, '');
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].payload.messageId, 'm2');
+    assert.deepEqual(calls[1].payload.fields, []);
+    assert.deepEqual(calls[1].payload.items, []);
   } finally {
     api.assistantTrace = original;
   }

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const assistant = require('../src/services/assistant-service');
-const { assistantRecognizeSchema } = require('../src/schemas/assistant');
+const { assistantRecognizeSchema, assistantMessagesQuerySchema } = require('../src/schemas/assistant');
 
 const STORE = 's1';
 const AUTH = { storeId: STORE, employeeId: 'u1', actorName: '测试员工' };
@@ -31,9 +31,21 @@ function visionConfig(overrides = {}) {
 }
 
 function buildOptions(content, extra = {}) {
-  const calls = { fetch: 0, decode: [], bodies: [] };
+  const calls = { fetch: 0, decode: [], bodies: [], saved: [], updated: [], audits: [], queries: [] };
+  const historyRows = extra.historyRows || [];
+  const db = {
+    assistantMessage: {
+      // 服务端按时间倒序取最近几条，这里照此返回。
+      findMany: async (args) => { calls.queries.push(args); return historyRows.slice().reverse(); },
+      create: async ({ data }) => { calls.saved.push(data); return data; },
+      updateMany: async (args) => { calls.updated.push(args); return { count: 1 }; }
+    },
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => { calls.audits.push(data); return data; } }
+  };
   const options = Object.assign({
     order: order(),
+    db,
     config: visionConfig(),
     readImageBuffer: async () => ({ buffer: Buffer.from('img'), contentType: 'image/jpeg' }),
     fetchImpl: async (url, init) => {
@@ -61,6 +73,11 @@ function buildOptions(content, extra = {}) {
 
 const CONTENT = JSON.stringify({
   reply: '行驶证、仪表盘与右前轮照片',
+  details: [
+    { label: '车架号', text: '已抄录 LSVAM4187C2184847' },
+    { label: '仪表盘', text: '里程 42300 公里，油量半箱' },
+    { label: '空白', text: '' }
+  ],
   vehicle: {
     plate: { value: '浙A·12345', confidence: 'high', sourceIndex: 1 },
     vin: { value: 'lsvam4187c2184847', confidence: 'medium', sourceIndex: 1 },
@@ -92,7 +109,9 @@ function payload(overrides = {}) {
     orderId: 'o1',
     text: '',
     images: [{ url: URL('a') }, { url: URL('b') }, { url: URL('c') }],
-    context: CONTEXT
+    context: CONTEXT,
+    userMessageId: 'm_1797669028958_u1',
+    replyMessageId: 'm_1797669028959_a1'
   }, overrides);
 }
 
@@ -101,6 +120,13 @@ test('一次最多 9 张照片', () => {
   const images = (count) => Array.from({ length: count }, (unused, index) => ({ url: `storage://merchant-photos/s1/inspection/${index}.jpg` }));
   assert.equal(assistantRecognizeSchema.safeParse(Object.assign({}, base, { images: images(9) })).success, true);
   assert.equal(assistantRecognizeSchema.safeParse(Object.assign({}, base, { images: images(10) })).success, false);
+});
+
+test('对话记录编号格式固定，读取对话默认预检节点', () => {
+  const base = { node: 'precheck', orderId: 'o1', images: [] };
+  assert.equal(assistantRecognizeSchema.safeParse(Object.assign({}, base, { userMessageId: 'm_1797669028958_ab12' })).success, true);
+  assert.equal(assistantRecognizeSchema.safeParse(Object.assign({}, base, { replyMessageId: 'abc' })).success, false);
+  assert.equal(assistantMessagesQuerySchema.safeParse({ orderId: 'o1' }).data.node, 'precheck');
 });
 
 test('未配置视觉模型时降级提示，不发起调用', async () => {
@@ -122,6 +148,10 @@ test('一次调用给出车辆信息、已检测项目建议与待检测项目',
   assert.equal(result.model, 'qwen-vl-plus');
   assert.equal(result.notice, '');
   assert.equal(result.reply, '行驶证、仪表盘与右前轮照片');
+  assert.deepEqual(result.details, [
+    { label: '车架号', text: '已抄录 LSVAM4187C2184847' },
+    { label: '仪表盘', text: '里程 42300 公里，油量半箱' }
+  ]);
   assert.equal(calls.fetch, 1);
   assert.equal(calls.bodies[0].messages[0].content.filter((part) => part.type === 'image_url').length, 3);
 
@@ -149,6 +179,60 @@ test('一次调用给出车辆信息、已检测项目建议与待检测项目',
 
   assert.deepEqual(result.pending, ['雨刮与玻璃水']);
   assert.deepEqual(result.unclear, [{ index: 2, reason: '仪表反光' }]);
+
+  // 这次问答保存在服务端，下次打开可以直接加载。
+  assert.equal(calls.saved.length, 2);
+  assert.deepEqual(calls.saved[0], {
+    id: 'm_1797669028958_u1',
+    orderId: 'o1',
+    storeId: STORE,
+    node: 'precheck',
+    role: 'user',
+    text: '',
+    photos: [{ url: URL('a') }, { url: URL('b') }, { url: URL('c') }],
+    payload: null,
+    applied: null
+  });
+  assert.equal(calls.saved[1].id, 'm_1797669028959_a1');
+  assert.equal(calls.saved[1].role, 'ai');
+  assert.equal(calls.saved[1].text, '行驶证、仪表盘与右前轮照片');
+  assert.deepEqual(calls.saved[1].payload, {
+    applicable: true,
+    notice: '',
+    details: result.details
+  });
+});
+
+test('上下文只取同一节点的最近几条对话，并压成短摘要', async () => {
+  const historyRows = [];
+  for (let index = 1; index <= 8; index += 1) {
+    historyRows.push({ role: 'user', text: `第${index}次提问` });
+    historyRows.push({ role: 'ai', text: `第${index}次回答的第一句。第二句不该带进上下文。` });
+  }
+  const { options, calls } = buildOptions(CONTENT, { historyRows });
+  await assistant.recognize(AUTH, payload(), options);
+  assert.deepEqual(calls.queries[0].where, { orderId: 'o1', node: 'precheck' });
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /之前的对话（同一节点/);
+  assert.doesNotMatch(prompt, /第1次提问/);
+  assert.doesNotMatch(prompt, /第5次提问/);
+  assert.match(prompt, /店员：第6次提问/);
+  assert.match(prompt, /助手：第8次回答的第一句。/);
+  assert.doesNotMatch(prompt, /第二句不该带进上下文/);
+  // 图片只送这一次消息里的，不重复送历史图片。
+  assert.equal(calls.bodies[0].messages[0].content.filter((part) => part.type === 'image_url').length, 3);
+});
+
+test('模型没给分段时，把长回复拆成短句', () => {
+  const split = assistant.segmentReply('铭牌和仪表盘都看清了。车架号已填入页面。里程 42300 公里也已填入。', null);
+  assert.equal(split.reply, '铭牌和仪表盘都看清了。');
+  assert.deepEqual(split.details, [
+    { label: '', text: '车架号已填入页面' },
+    { label: '', text: '里程 42300 公里也已填入' }
+  ]);
+  const single = assistant.segmentReply('已填入页面。', []);
+  assert.equal(single.reply, '已填入页面。');
+  assert.deepEqual(single.details, []);
 });
 
 test('清单之外或结果非法的项目直接丢弃，不编造项目名', async () => {
@@ -281,7 +365,7 @@ test('他店照片、证件照片、重复照片与外链图片都不能进入�
   );
 });
 
-test('提示词限定只写可见事实、不猜、不下安全结论、不写价格，先判断是否与修车流程有关，并带上清单、本单事实与之前的对话', () => {
+test('提示词限定只写可见事实、不猜、不下安全结论、不写价格，要求按部位分段，只带待检查项目、本单事实与之前的对话', () => {
   const prompt = assistant.buildPrompt({
     text: '仪表盘和行驶证',
     imageCount: 2,
@@ -294,9 +378,11 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /不写价格/);
   assert.match(prompt, /名称完全一致/);
   assert.match(prompt, /无关时 applicable 填 false/);
-  assert.match(prompt, /预检清单/);
-  assert.match(prompt, /转向灯（未检查）（安全项）/);
-  assert.match(prompt, /远近光（已记录：正常）/);
+  assert.match(prompt, /details 按部位或问题逐条写/);
+  assert.match(prompt, /待检查清单/);
+  assert.match(prompt, /转向灯（安全项）/);
+  // 已记录的项目不会被覆盖，不写进提示词。
+  assert.doesNotMatch(prompt, /远近光/);
   assert.match(prompt, /车牌 浙A12345/);
   assert.match(prompt, /仪表盘和行驶证/);
   assert.match(prompt, /之前的对话/);
@@ -312,26 +398,82 @@ test('里程归一化只在有数字时给出，保留已有单位', () => {
   assert.equal(assistant.normalizeMileage('看不清'), '');
 });
 
-test('应用留痕记录 AI 自动填了什么', async () => {
+test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应的回复', async () => {
   const rows = [];
+  const updated = [];
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
-    auditTrail: { create: async ({ data }) => { rows.push(data); return data; } }
+    auditTrail: { create: async ({ data }) => { rows.push(data); return data; } },
+    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
-  await assistant.trace(AUTH, { orderId: 'o1', fields: ['车牌', '车架号'], items: ['转向灯'] }, { db });
+  const summary = { fieldsText: '车牌 浙A·12345', itemsText: '', reviewText: '', evidenceText: '', skippedText: '' };
+  await assistant.trace(AUTH, { orderId: 'o1', messageId: 'm_1797669028959_a1', fields: ['车牌', '车架号'], items: ['转向灯'], summary }, { db });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].action, 'ai.assistant_applied');
   assert.equal(rows[0].storeId, STORE);
   assert.match(rows[0].text, /车辆信息 2 项（车牌、车架号）/);
   assert.match(rows[0].text, /检查项 1 项（转向灯）/);
   assert.match(rows[0].text, /待店员确认/);
+  assert.equal(updated.length, 1);
+  assert.deepEqual(updated[0].where, { id: 'm_1797669028959_a1', orderId: 'o1', storeId: STORE });
+  assert.deepEqual(updated[0].data.applied, summary);
+
+  // 没有可应用内容时仍把结果写回回复，但不写审计。
+  await assistant.trace(AUTH, {
+    orderId: 'o1',
+    messageId: 'm_1797669028960_a2',
+    fields: [],
+    items: [],
+    summary: { fieldsText: '', itemsText: '', reviewText: '', evidenceText: '', skippedText: '刹车片/刹车盘厚度（未举升）' }
+  }, { db });
+  assert.equal(rows.length, 1);
+  assert.equal(updated.length, 2);
 
   const missing = {
     repairOrder: { findFirst: async () => null },
-    auditTrail: { create: async () => {} }
+    auditTrail: { create: async () => {} },
+    assistantMessage: { updateMany: async () => ({ count: 0 }) }
   };
   await assert.rejects(
     () => assistant.trace(AUTH, { orderId: 'o2', fields: [], items: [] }, { db: missing }),
+    (error) => error.status === 404
+  );
+});
+
+test('下次打开时加载已保存的对话', async () => {
+  const rows = [
+    { id: 'm_1', role: 'user', text: '铭牌', photos: [{ url: URL('a') }], payload: null, applied: null, createdAt: new Date('2026-12-19T01:00:00Z') },
+    {
+      id: 'm_2',
+      role: 'ai',
+      text: '已填入页面。',
+      photos: null,
+      payload: { applicable: true, notice: '', details: [{ label: '车架号', text: '已抄录' }] },
+      applied: { fieldsText: '车架号 LSVAM4187C2184847', itemsText: '', reviewText: '', evidenceText: '', skippedText: '' },
+      createdAt: new Date('2026-12-19T01:00:01Z')
+    },
+    { id: 'm_3', role: 'ai', text: '和修车流程无关。', photos: null, payload: { applicable: false }, applied: null, createdAt: new Date('2026-12-19T01:00:02Z') }
+  ];
+  const queries = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    assistantMessage: { findMany: async (args) => { queries.push(args); return rows.slice().reverse(); } }
+  };
+  const result = await assistant.listMessages(AUTH, { orderId: 'o1', node: 'precheck' }, { db });
+  assert.deepEqual(queries[0].where, { orderId: 'o1', node: 'precheck' });
+  assert.deepEqual(result.messages.map((message) => message.id), ['m_1', 'm_2', 'm_3']);
+  assert.equal(result.messages[0].role, 'user');
+  assert.equal(result.messages[0].photos.length, 1);
+  assert.match(result.messages[0].photos[0].previewUrl, /key=/);
+  assert.equal(result.messages[1].applicable, true);
+  assert.deepEqual(result.messages[1].details, [{ label: '车架号', text: '已抄录' }]);
+  assert.equal(result.messages[1].applied.fieldsText, '车架号 LSVAM4187C2184847');
+  assert.equal(result.messages[2].applicable, false);
+  assert.equal(result.messages[2].applied, null);
+
+  const missing = { repairOrder: { findFirst: async () => null } };
+  await assert.rejects(
+    () => assistant.listMessages(AUTH, { orderId: 'o2', node: 'precheck' }, { db: missing }),
     (error) => error.status === 404
   );
 });

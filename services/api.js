@@ -894,6 +894,7 @@ function emptyAssistantDraft(node) {
     model: '',
     notice: '演示环境没有 AI 助手，请手工填写',
     reply: '',
+    details: [],
     vehicle: {},
     decoded: null,
     checked: [],
@@ -912,6 +913,16 @@ function assistantRecognize(orderId, payload) {
     });
   }
   return delay(300).then(() => emptyAssistantDraft((payload || {}).node));
+}
+
+// 读取某个节点已保存的对话，下次打开直接加载。
+function assistantMessages(orderId, node) {
+  if (!useMock()) {
+    return request({
+      url: `/merchant/assistant/messages?orderId=${encodeURIComponent(orderId)}&node=${encodeURIComponent(node || 'precheck')}`
+    });
+  }
+  return delay(60).then(() => ({ messages: [] }));
 }
 
 function assistantTrace(orderId, payload) {
@@ -1618,6 +1629,7 @@ module.exports = {
   recognizeVehicleImage,
   decodeVin,
   assistantRecognize,
+  assistantMessages,
   assistantTrace,
   saveQuote,
   getQuoteDraft,

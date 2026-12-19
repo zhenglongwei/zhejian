@@ -181,6 +181,7 @@ model RepairOrder {
   teardownReports          TeardownReport[]
   settlement               Settlement?
   ownerQuestions           OwnerQuestion[]
+  assistantMessages        AssistantMessage[]
 
   precheckCompletedAt  DateTime?
   precheckMode         String    @default("quick") @db.VarChar(20)
@@ -862,4 +863,23 @@ model OwnerQuestion {
 
   @@index([orderId, askedAt])
   @@index([storeId, status])
+}
+
+// 店员与 AI 助手的对话记录：按工单和节点分别保存，下次打开直接加载。
+// id 由小程序生成，applied 记录这条回复在页面上应用了什么。
+model AssistantMessage {
+  id        String   @id @db.VarChar(40)
+  orderId   String
+  storeId   String   @db.VarChar(191)
+  node      String   @db.VarChar(20)
+  role      String   @db.VarChar(12)
+  text      String   @db.Text
+  photos    Json?
+  payload   Json?
+  applied   Json?
+  createdAt DateTime @default(now())
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, node, createdAt])
 }

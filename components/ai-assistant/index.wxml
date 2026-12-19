@@ -6,44 +6,95 @@
 <view wx:if="{{open}}" class="ai-mask" bindtap="close"></view>
 
 <view wx:if="{{open}}" class="ai-panel">
-  <view class="ai-panel__head">
-    <view class="ai-panel__title">AI 助手</view>
-    <view class="ai-panel__close" bindtap="close">×</view>
+  <view class="ai-head">
+    <view class="ai-head__avatar">AI</view>
+    <view class="ai-head__meta">
+      <view class="ai-head__title">AI 助手</view>
+      <view class="ai-head__sub">{{nodeLabel ? nodeLabel + ' · ' : ''}}发照片或写一句话</view>
+    </view>
+    <view class="ai-head__close" bindtap="close">×</view>
   </view>
 
   <scroll-view scroll-y scroll-with-animation scroll-into-view="{{scrollIntoView}}" class="ai-chat">
-    <view wx:for="{{messages}}" wx:key="id" id="msg-{{item.id}}" class="ai-msg ai-msg--{{item.role}}">
-      <view wx:if="{{item.role === 'user'}}" class="ai-bubble ai-bubble--user">
-        <view wx:if="{{item.photos.length}}" class="ai-bubble__photos">
-          <image
-            wx:for="{{item.photos}}"
-            wx:for-item="photo"
-            wx:key="url"
-            class="ai-bubble__photo"
-            src="{{photo.previewUrl || photo.url}}"
-            mode="aspectFill"
-          />
-        </view>
-        <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
-      </view>
-
-      <view wx:else class="ai-bubble ai-bubble--ai">
-        <text wx:if="{{item.status === 'sending'}}" class="ai-bubble__text ai-bubble__text--muted">正在识别…</text>
-        <block wx:else>
-          <text class="ai-bubble__text">{{item.text}}</text>
-          <view wx:if="{{item.notice}}" class="ai-msg__line ai-msg__line--warn">{{item.notice}}</view>
-          <view wx:if="{{item.applied}}" class="ai-msg__applied">
-            <view wx:if="{{item.applied.fieldsText}}" class="ai-msg__line">已填入：{{item.applied.fieldsText}}</view>
-            <view wx:if="{{item.applied.itemsText}}" class="ai-msg__line">已记检查项：{{item.applied.itemsText}}</view>
-            <view wx:if="{{item.applied.reviewText}}" class="ai-msg__line ai-msg__line--warn">请重点确认：{{item.applied.reviewText}}</view>
-            <view wx:if="{{item.applied.evidenceText}}" class="ai-msg__line">已附留证照片：{{item.applied.evidenceText}}</view>
-            <view wx:if="{{item.applied.skippedText}}" class="ai-msg__line ai-msg__line--muted">未改动：{{item.applied.skippedText}}</view>
-            <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText}}" class="ai-msg__line ai-msg__line--muted">没有可填入页面的内容</view>
-          </view>
-          <view wx:elif="{{item.applicable === false}}" class="ai-msg__line ai-msg__line--muted">未应用到页面</view>
-        </block>
-      </view>
+    <view wx:if="{{loading && !messages.length}}" class="ai-empty">
+      <view class="ai-empty__avatar">AI</view>
+      <view class="ai-empty__title">正在加载对话…</view>
     </view>
+    <view wx:elif="{{!messages.length}}" class="ai-empty">
+      <view class="ai-empty__avatar">AI</view>
+      <view class="ai-empty__title">把现场照片发给我</view>
+      <view class="ai-empty__hint">行驶证、铭牌、仪表盘、轮胎、灯光都可以</view>
+      <view class="ai-empty__hint">能用的内容直接填到页面，留证项和安全项会标出来请你确认</view>
+    </view>
+
+    <block wx:for="{{messages}}" wx:key="id">
+      <view wx:if="{{item.showTime}}" class="ai-time">{{item.time}}</view>
+      <view id="msg-{{item.id}}" class="ai-msg ai-msg--{{item.role}}">
+        <view wx:if="{{item.role === 'ai'}}" class="ai-avatar">AI</view>
+
+        <view wx:if="{{item.role === 'user'}}" class="ai-bubble ai-bubble--user">
+          <view wx:if="{{item.photos.length}}" class="ai-photos">
+            <image
+              wx:for="{{item.photos}}"
+              wx:for-item="photo"
+              wx:key="url"
+              class="ai-photos__item"
+              src="{{photo.previewUrl || photo.url}}"
+              mode="aspectFill"
+            />
+          </view>
+          <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
+        </view>
+
+        <view wx:else class="ai-bubble ai-bubble--ai">
+          <view wx:if="{{item.status === 'sending'}}" class="ai-typing">
+            <view class="ai-typing__dot"></view>
+            <view class="ai-typing__dot"></view>
+            <view class="ai-typing__dot"></view>
+          </view>
+          <block wx:else>
+            <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
+
+            <view wx:if="{{item.details.length}}" class="ai-segs">
+              <view wx:for="{{item.details}}" wx:for-item="seg" wx:key="index" class="ai-seg">
+                <text wx:if="{{seg.label}}" class="ai-seg__label">{{seg.label}}</text>
+                <text class="ai-seg__text">{{seg.text}}</text>
+              </view>
+            </view>
+
+            <view wx:if="{{item.notice}}" class="ai-note ai-note--warn">{{item.notice}}</view>
+
+            <view wx:if="{{item.applied}}" class="ai-applied">
+              <view wx:if="{{item.applied.fieldsText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--ok">已填入</text>
+                <text class="ai-applied__text">{{item.applied.fieldsText}}</text>
+              </view>
+              <view wx:if="{{item.applied.itemsText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--ok">已记项</text>
+                <text class="ai-applied__text">{{item.applied.itemsText}}</text>
+              </view>
+              <view wx:if="{{item.applied.reviewText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--warn">请确认</text>
+                <text class="ai-applied__text">{{item.applied.reviewText}}</text>
+              </view>
+              <view wx:if="{{item.applied.evidenceText}}" class="ai-applied__row">
+                <text class="ai-applied__tag">留证</text>
+                <text class="ai-applied__text">{{item.applied.evidenceText}}</text>
+              </view>
+              <view wx:if="{{item.applied.skippedText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--muted">未改动</text>
+                <text class="ai-applied__text">{{item.applied.skippedText}}</text>
+              </view>
+              <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--muted">无改动</text>
+                <text class="ai-applied__text">没有可填入页面的内容</text>
+              </view>
+            </view>
+            <view wx:elif="{{item.applicable === false}}" class="ai-note ai-note--muted">未应用到页面</view>
+          </block>
+        </view>
+      </view>
+    </block>
   </scroll-view>
 
   <view wx:if="{{attachments.length}}" class="ai-tray">
@@ -55,6 +106,8 @@
     </view>
   </view>
 
+  <view wx:if="{{queued}}" class="ai-queued">照片上传完成后自动发送</view>
+
   <view class="ai-bar">
     <view class="ai-bar__add" bindtap="choosePhotos">＋</view>
     <textarea
@@ -65,6 +118,6 @@
       placeholder="发照片或写一句话"
       disabled="{{sending}}"
     />
-    <view class="ai-bar__send {{sending ? 'is-disabled' : ''}}" bindtap="send">{{sending ? '发送中' : '发送'}}</view>
+    <view class="ai-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send">{{sending ? '发送中' : (queued ? '待发送' : '发送')}}</view>
   </view>
 </view>

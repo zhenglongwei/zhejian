@@ -1938,10 +1938,12 @@ Page({
     this.setData({
       assistantApplied: Object.assign({ seq: this.assistantSeq, messageId: detail.messageId || '' }, applied.summary)
     });
-    if (!applied.fields.length && !applied.items.length) return;
+    // 应用结果同时存回服务端这条回复上，下次打开对话仍能看到；有实际填入时才写审计。
     api.assistantTrace(this.data.orderId, {
+      messageId: detail.messageId || undefined,
       fields: applied.fields,
-      items: applied.items
+      items: applied.items,
+      summary: applied.summary
     }).catch(() => {});
   },
 

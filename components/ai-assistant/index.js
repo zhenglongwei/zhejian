@@ -1,10 +1,43 @@
 const api = require('../../services/api');
 
 const MAX_PHOTOS = 9;
-const MAX_HISTORY = 8;
+const NODE_LABELS = { precheck: '预检', work: '施工', quality: '质检', completion: '竣工', delivery: '交车', case: '案例' };
+const TIME_GAP = 3 * 60 * 1000;
 
 function messageId() {
   return 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+}
+
+function clock(value) {
+  const date = value ? new Date(value) : new Date();
+  const pad = (part) => (part < 10 ? '0' + part : String(part));
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function toMessage(raw) {
+  return {
+    id: raw.id,
+    role: raw.role === 'ai' ? 'ai' : 'user',
+    status: raw.status || 'done',
+    text: raw.text || '',
+    photos: Array.isArray(raw.photos) ? raw.photos : [],
+    applicable: raw.applicable !== false,
+    notice: raw.notice || '',
+    details: Array.isArray(raw.details) ? raw.details : [],
+    applied: raw.applied || null,
+    createdAt: raw.createdAt || Date.now()
+  };
+}
+
+// 每条消息都带时间；与上一条间隔超过 3 分钟才显示，避免满屏时间。
+function withTime(messages) {
+  let previous = 0;
+  return messages.map((message) => {
+    const at = new Date(message.createdAt).getTime() || Date.now();
+    const showTime = !previous || at - previous >= TIME_GAP;
+    previous = at;
+    return Object.assign({}, message, { time: clock(message.createdAt), showTime });
+  });
 }
 
 // 对话式 AI 助手：店员发照片和文字，AI 回复并把能用的内容直接应用到页面，应用结果回到对话里。
@@ -35,22 +68,42 @@ Component({
   data: {
     open: false,
     maxPhotos: MAX_PHOTOS,
+    nodeLabel: '',
     messages: [],
     attachments: [],
     text: '',
     sending: false,
+    queued: false,
+    loading: false,
     scrollIntoView: ''
   },
 
   methods: {
     open() {
-      this.setData({ open: true });
+      this.setData({ open: true, nodeLabel: NODE_LABELS[this.data.node] || '' });
       // 宿主页面在打开时刷新清单上下文，保证草稿对得上当前页面状态。
       this.triggerEvent('open');
+      this.loadMessages();
     },
 
     close() {
       this.setData({ open: false });
+    },
+
+    // 对话保存在服务端，每次打开都按当前工单和节点重新加载。
+    loadMessages() {
+      if (!this.data.orderId || this.data.sending) return;
+      this.setData({ loading: true });
+      api.assistantMessages(this.data.orderId, this.data.node).then((result) => {
+        const messages = withTime((((result || {}).messages) || []).map(toMessage));
+        this.setData({
+          messages,
+          loading: false,
+          scrollIntoView: messages.length ? 'msg-' + messages[messages.length - 1].id : ''
+        });
+      }).catch(() => {
+        this.setData({ loading: false });
+      });
     },
 
     choosePhotos() {
@@ -93,6 +146,8 @@ Component({
         });
       }).catch(() => {
         this.patchAttachment(id, { uploading: false, uploadError: true });
+      }).then(() => {
+        this.flushQueue();
       });
     },
 
@@ -115,6 +170,15 @@ Component({
       const attachments = this.data.attachments.slice();
       attachments.splice(Number(event.currentTarget.dataset.index), 1);
       this.setData({ attachments });
+      this.flushQueue();
+    },
+
+    // 店员在上传途中点了发送：等最后一张传完就自动发出，不用再点一次。
+    flushQueue() {
+      if (!this.data.queued || this.data.sending) return;
+      if (this.data.attachments.some((item) => item.uploading)) return;
+      this.setData({ queued: false });
+      this.send();
     },
 
     onTextInput(event) {
@@ -130,7 +194,7 @@ Component({
         return;
       }
       if (attachments.some((item) => item.uploading)) {
-        wx.showToast({ title: '照片正在上传，请稍候', icon: 'none' });
+        if (!this.data.queued) this.setData({ queued: true });
         return;
       }
       const ready = attachments.filter((item) => item.url && !item.uploadError);
@@ -139,36 +203,26 @@ Component({
         return;
       }
 
-      const history = this.data.messages
-        .filter((message) => (message.role === 'user' ? (message.text || message.photos.length) : message.status === 'done'))
-        .slice(-MAX_HISTORY)
-        .map((message) => ({
-          role: message.role === 'ai' ? 'assistant' : 'user',
-          text: message.text || '（发了照片）'
-        }));
-      const userMessage = {
-        id: messageId(),
-        role: 'user',
-        status: 'done',
-        text,
-        photos: ready.map((item) => ({ url: item.url, previewUrl: item.previewUrl }))
-      };
-      const aiMessage = { id: messageId(), role: 'ai', status: 'sending', text: '', photos: [] };
+      const photos = ready.map((item) => ({ url: item.url, previewUrl: item.previewUrl }));
+      const userMessage = toMessage({ id: messageId(), role: 'user', text, photos });
+      const aiMessage = toMessage({ id: messageId(), role: 'ai', status: 'sending', text: '' });
       this.setData({
-        messages: this.data.messages.concat([userMessage, aiMessage]),
+        messages: withTime(this.data.messages.concat([userMessage, aiMessage])),
         attachments: [],
         text: '',
         sending: true,
+        queued: false,
         scrollIntoView: 'msg-' + aiMessage.id
       });
 
-      const photos = ready.map((item) => ({ url: item.url, previewUrl: item.previewUrl }));
+      // 之前的对话由服务端按工单和节点读取，前端只发这一次的内容。
       api.assistantRecognize(this.data.orderId, {
         node: this.data.node,
         text,
         images: photos.map((photo) => ({ url: photo.url })),
         context: this.data.context || { items: [] },
-        history
+        userMessageId: userMessage.id,
+        replyMessageId: aiMessage.id
       }).then((result) => {
         this.finishMessage(aiMessage.id, result, photos);
       }).catch((error) => {
@@ -192,6 +246,7 @@ Component({
         status: 'done',
         text: view.reply || '',
         notice: view.notice || '',
+        details: Array.isArray(view.details) ? view.details : [],
         applicable
       });
       // 有关修车流程的内容直接应用到页面，由页面回传应用结果。
