@@ -220,12 +220,26 @@ test('拆检清单草稿必须逐项过目：范围涉及价格，不允许批�
   assert.equal(created.reason, '店员核对后确认要拆球头');
 });
 
-test('预检未完成不能登记拆检清单或发起授权：预检和拆检不能合并做', async () => {
+test('预检未完成也能登记拆检项并发起授权；未获车主授权仍不能记录拆检结果', async () => {
   const db = createDb(baseOrder({ precheckCompletedAt: null }));
-  await assert.rejects(() => addItem(db), (error) => error.code === 'TEARDOWN_PRECHECK_REQUIRED');
-  await assert.rejects(() => teardown.createAuthorization('o1', {
+  const view = await addItem(db);
+  assert.equal(view.items.length, 1);
+  assert.equal(view.canAuthorize, true, '拆检项已并入同一份检测清单，预检未完成也能发起授权');
+
+  const pending = await teardown.createAuthorization('o1', {
     amount: 20000, feeTerms: '不修也要付', risks: '可能损坏卡扣'
-  }, AUTH, { client: db }), (error) => error.code === 'TEARDOWN_PRECHECK_REQUIRED');
+  }, AUTH, { client: db });
+  assert.equal(pending.authorizations[0].status, 'pending');
+  await assert.rejects(() => teardown.saveResults('o1', {
+    items: [{ id: pending.items[0].id, result: 'normal' }]
+  }, AUTH, { client: db }), (error) => error.code === 'TEARDOWN_NOT_AUTHORIZED');
+
+  // AI 拆检草稿以预检异常项为依据，仍要等预检完成。
+  await assert.rejects(() => teardown.draftPlan('o1', {}, AUTH, {
+    client: db,
+    aiConfig: AI_CONFIG,
+    fetchImpl: aiReply([])
+  }), (error) => error.code === 'TEARDOWN_PRECHECK_REQUIRED');
 });
 
 test('授权绑定清单并写明部位；车主确认之前不能记录任何拆检结果', async () => {

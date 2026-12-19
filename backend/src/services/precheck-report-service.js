@@ -2,11 +2,9 @@ const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound } = require('../lib/http-error');
 const { HANDLING_META, HANDLING_ORDER, scopeLabel, scopeOptions, isValidScope } = require('../../../constants/precheck-report');
-const { PRECHECK_CHECKLIST } = require('../../../constants/precheck-checklist');
 const { adviceHashOf, isItemLockedByQuoteReport, buildOwnerAdviceDraft } = require('../domain/precheck-advice');
-const { planEffects, itemRequirement } = require('../domain/precheck-plan');
+const teardownDomain = require('../domain/teardown');
 const { loadOrder } = require('./order-service');
-const precheckPlan = require('./precheck-plan-service');
 const { recordAudit } = require('./audit-service');
 const storage = require('./storage-service');
 
@@ -61,32 +59,62 @@ function isoDate(value) {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
-// 被编排隐藏、且没有任何检查记录的清单项：报告按实际未检查如实列出。
-function hiddenUncheckedEntries(order, planRows) {
-  const effects = planEffects(planRows || []);
-  if (!effects.size) return [];
-  const mode = order.precheckMode || 'quick';
-  const byKey = new Set();
-  const byName = new Set();
-  (order.inspectionItems || []).forEach((item) => {
-    if (item.checklistKey) byKey.add(item.checklistKey);
-    byName.add(item.name);
-  });
-  const entries = [];
-  PRECHECK_CHECKLIST.forEach((group) => group.items.forEach((entry) => {
-    if (!itemRequirement(entry, mode, effects).hidden) return;
-    // 已保存的项由检查项清单覆盖：有结果的不算未检查，空结果已在未检查清单里。
-    if (byKey.has(entry.key) || byName.has(entry.name)) return;
-    entries.push({
-      id: '',
-      name: entry.name,
-      groupName: group.groupName,
-      result: 'unchecked',
-      resultLabel: '本次未检查',
-      reason: ''
-    });
-  }));
-  return entries;
+// 拆检部分单独成段：只记录已获车主授权并实际拆检后看到的情况；未授权的部位如实列出，不得拆检。
+function teardownSection(order) {
+  const items = order.teardownItems || [];
+  if (!items.length) return null;
+  const authorizations = (order.diagnosticAuthorizations || []).filter((item) => item.kind === 'disassembly');
+  const views = items.map((item) => teardownDomain.itemView(item, authorizations, { signedPhotos: false }));
+  const authorized = views.filter((view) => view.recordable);
+  const findings = authorized
+    .filter((view) => view.result === 'normal' || view.result === 'abnormal')
+    .map((view) => ({
+      id: view.id,
+      part: view.part,
+      reason: view.reason,
+      inspectTarget: view.inspectTarget,
+      result: view.result,
+      resultLabel: view.resultLabel,
+      finding: view.finding
+    }));
+  const unchecked = authorized
+    .filter((view) => view.result === 'unchecked')
+    .map((view) => ({ id: view.id, part: view.part, reason: view.reason, inspectTarget: view.inspectTarget }));
+  const pending = views
+    .filter((view) => !view.recordable)
+    .map((view) => ({
+      id: view.id,
+      part: view.part,
+      reason: view.reason,
+      inspectTarget: view.inspectTarget,
+      statusLabel: view.authorizationStatus === 'pending' ? '待车主确认' : '未发起授权'
+    }));
+  const usedAuthorizations = authorizations
+    .filter((authorization) => authorization.status === 'confirmed'
+      && authorized.some((view) => view.authorizationId === authorization.id))
+    .map((authorization) => ({
+      id: authorization.id,
+      amount: Number(authorization.amountCents) || 0,
+      feeTerms: authorization.feeTerms || '',
+      risks: authorization.risks || '',
+      confirmedAt: isoDate(authorization.confirmedAt),
+      confirmChannel: authorization.confirmChannel || '',
+      parts: authorized.filter((view) => view.authorizationId === authorization.id).map((view) => view.part)
+    }));
+  return {
+    authorizations: usedAuthorizations,
+    findings,
+    unchecked,
+    pending,
+    summary: {
+      total: views.length,
+      abnormal: findings.filter((item) => item.result === 'abnormal').length,
+      normal: findings.filter((item) => item.result === 'normal').length,
+      unchecked: unchecked.length,
+      pending: pending.length
+    },
+    notice: '本段只记录本次已获您授权、并实际拆检后看到的情况，与上方不拆就能看到的检查结论分开记录；未获授权的部位本次没有拆检。'
+  };
 }
 
 function buildSnapshot(order, reportMeta = {}, options = {}) {
@@ -117,10 +145,10 @@ function buildSnapshot(order, reportMeta = {}, options = {}) {
       resultLabel: '本次未检查',
       reason: item.note || ''
     }));
-  const hiddenEntries = hiddenUncheckedEntries(order, options.planRows);
-  const unchecked = savedUnchecked.concat(hiddenEntries);
-  const total = allItems.length + hiddenEntries.length;
+  const unchecked = savedUnchecked;
+  const total = allItems.length;
   const checked = allItems.filter((item) => ['normal', 'abnormal', 'na'].includes(item.result)).length;
+  const teardown = teardownSection(order);
   return {
     schemaVersion: 1,
     reportId: reportMeta.id || '',
@@ -152,6 +180,7 @@ function buildSnapshot(order, reportMeta = {}, options = {}) {
     },
     groups,
     unchecked,
+    teardown,
     notice: '本报告记录本次到店检查所能看到的情况，不代表车辆以后不会发生故障，也不替代必要的拆检和进一步诊断。是否维修及具体费用，以门店另行出具并由您确认的报价单为准。'
   };
 }
@@ -177,20 +206,13 @@ function isReportPinnedByQuote(order, reportId) {
   );
 }
 
-// 报告快照要带上已拍板的清单编排：被隐藏且没查的项按未检查列出。
-async function planRowsOf(deps, db, orderId) {
-  if (deps && Array.isArray(deps.planRows)) return deps.planRows;
-  return precheckPlan.planRowsForValidation(db, orderId);
-}
-
 async function preview(orderId, storeId, deps = {}) {
   const load = deps.loadOrder || loadOrder;
   const order = await load(orderId, storeId);
   const latest = (order.precheckReports || [])[0] || null;
   // 已有报告时优先沿用其范围，避免预览徽标与最新已发布报告/重发选择不一致。
   const defaultScope = (latest && latest.scope) || deriveScope(order);
-  const planRows = await planRowsOf(deps, deps.prisma || prisma, orderId);
-  const snapshot = buildSnapshot(order, { scope: defaultScope }, { planRows });
+  const snapshot = buildSnapshot(order, { scope: defaultScope });
   // 现象说明已含处理建议，发布只校验异常项是否选了处理结论。
   const missingHandling = (order.inspectionItems || [])
     .filter((item) => item.result === 'abnormal' && !HANDLING_META[item.handling])
@@ -241,8 +263,7 @@ async function publish(orderId, auth, scope, deps = {}) {
     }
     const latest = (order.precheckReports || [])[0];
     finalScope = requestedScope || deriveScope(order);
-    const planRows = await planRowsOf(deps, tx, orderId);
-    const currentSnapshot = buildSnapshot(order, { publishedAt: latest?.publishedAt, scope: finalScope }, { signedPhotos: false, planRows });
+    const currentSnapshot = buildSnapshot(order, { publishedAt: latest?.publishedAt, scope: finalScope }, { signedPhotos: false });
     if (latest) {
       const previousContent = JSON.parse(JSON.stringify(latest.snapshot || {}));
       const currentContent = JSON.parse(JSON.stringify(currentSnapshot));
@@ -278,7 +299,7 @@ async function publish(orderId, auth, scope, deps = {}) {
     version = (latest?.version || 0) + 1;
     reportId = `pr_${crypto.randomUUID()}`;
     const publishedAt = new Date();
-    const snapshot = buildSnapshot(order, { id: reportId, version, publishedAt, scope: finalScope }, { signedPhotos: false, planRows });
+    const snapshot = buildSnapshot(order, { id: reportId, version, publishedAt, scope: finalScope }, { signedPhotos: false });
     await tx.precheckReport.create({
       data: {
         id: reportId,

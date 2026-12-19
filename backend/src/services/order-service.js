@@ -17,7 +17,6 @@ const {
   legacyToResultHandling
 } = require('../domain/precheck');
 const { recordAudit } = require('./audit-service');
-const precheckPlan = require('./precheck-plan-service');
 const { adviceHashOf, isItemLockedByQuoteReport } = require('../domain/precheck-advice');
 
 const orderInclude = {
@@ -176,7 +175,7 @@ async function updateIntake(orderId, payload, auth) {
           inspectionItemId: photo.inspectionItemId || '',
           bodyPart: photo.bodyPart || ''
         }))
-      }, { planRows: await precheckPlan.planRowsForValidation(tx, orderId) });
+      });
     }
 
     const isDraft = payload.draft === true;
@@ -242,6 +241,7 @@ async function updateIntake(orderId, payload, auth) {
         ownerPhone: payload.ownerPhone !== undefined ? payload.ownerPhone : order.ownerPhone,
         intakeMileage: mileage,
         ownerRequest: payload.demand !== undefined ? payload.demand : order.ownerRequest,
+        ...(payload.symptomCondition !== undefined ? { symptomCondition: payload.symptomCondition } : {}),
         expectedDeliveryAt: payload.expectedDeliveryAt ? new Date(payload.expectedDeliveryAt) : null,
         ...(payload.fuelLevel !== undefined ? { fuelLevel: payload.fuelLevel } : {}),
         ...(payload.belongings !== undefined ? { belongings: payload.belongings } : {}),
@@ -596,7 +596,7 @@ async function updateInspection(orderId, payload, auth) {
         ...payload,
         items: payload.items || existingItems,
         photos: photosForItems
-      }, { planRows: await precheckPlan.planRowsForValidation(tx, orderId) });
+      });
     }
 
     const items = (await saveItems(tx, order, payload, photosForItems, quoteIssued)) || [];

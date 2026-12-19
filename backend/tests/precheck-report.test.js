@@ -92,22 +92,51 @@ test('报告只列实际未检查的项目：不列已检查清单，不适用�
   assert.equal(snapshot.store.phone, '0571-12345678');
 });
 
-test('已确认未检与未选都算未检查；被编排隐藏且没查的项如实列出', () => {
+test('已确认未检与未选都算未检查；没有拆检项时不输出拆检段', () => {
   const items = [
     { id: 'i1', name: '雾灯', groupName: '车外环检', checklistKey: 'light_fog', result: 'unchecked', handling: '' },
     { id: 'i2', name: '备胎与随车工具', groupName: '车外环检', checklistKey: 'tire_spare', result: '', handling: '', note: '车主未留钥匙' },
     { id: 'i3', name: '防冻液液位', groupName: '舱内/机舱', checklistKey: 'fluid_coolant', result: '', handling: '' }
   ];
-  const planRows = [
-    { kind: 'checklist_item', targetKey: 'battery', status: 'accepted', payload: { decision: 'hide' }, inputHash: 'h1' },
-    { kind: 'checklist_item', targetKey: 'fluid_coolant', status: 'accepted', payload: { decision: 'hide' }, inputHash: 'h1' }
-  ];
-  const snapshot = buildSnapshot(order(items), {}, { planRows });
-  assert.deepEqual(snapshot.unchecked.map((entry) => entry.name), ['雾灯', '备胎与随车工具', '防冻液液位', '电瓶状态']);
-  assert.equal(snapshot.summary.unchecked, 4);
-  assert.equal(snapshot.summary.total, 4);
+  const snapshot = buildSnapshot(order(items));
+  assert.deepEqual(snapshot.unchecked.map((entry) => entry.name), ['雾灯', '备胎与随车工具', '防冻液液位']);
+  assert.equal(snapshot.summary.unchecked, 3);
+  assert.equal(snapshot.summary.total, 3);
   assert.equal(snapshot.unchecked[1].reason, '车主未留钥匙');
-  assert.equal(snapshot.unchecked[3].resultLabel, '本次未检查');
+  assert.equal(snapshot.teardown, null);
+});
+
+test('拆检部分单独成段：只记录已授权并实际拆检的部位，未授权部位如实列出', () => {
+  const base = order([item()]);
+  base.teardownItems = [
+    {
+      id: 't1', orderId: 'o1', part: '前刹车分泵', reason: '预检磨损接近极限', inspectTarget: '活塞是否卡滞',
+      source: 'symptom', sourceItemName: '刹车片厚度', result: 'abnormal', finding: '活塞卡滞', photoId: '', authorizationId: 'da_1'
+    },
+    {
+      id: 't2', orderId: 'o1', part: '刹车盘', reason: '磨损', inspectTarget: '厚度与跳动',
+      source: 'manual', sourceItemName: '', result: '', finding: '', photoId: '', authorizationId: 'da_2'
+    },
+    {
+      id: 't3', orderId: 'o1', part: '转向拉杆', reason: '异响', inspectTarget: '球头旷量',
+      source: 'manual', sourceItemName: '', result: '', finding: '', photoId: '', authorizationId: ''
+    }
+  ];
+  base.diagnosticAuthorizations = [
+    { id: 'da_1', kind: 'disassembly', status: 'confirmed', amountCents: 20000, feeTerms: '不修也要付', risks: '可能损坏卡扣', confirmedAt: new Date('2026-12-09T03:00:00Z'), confirmChannel: 'owner_link' },
+    { id: 'da_2', kind: 'disassembly', status: 'pending', amountCents: 10000, feeTerms: '不修也要付', risks: '可能损坏卡扣', confirmedAt: null, confirmChannel: 'pending' }
+  ];
+  const snapshot = buildSnapshot(base);
+  assert.equal(snapshot.teardown.summary.total, 3);
+  assert.equal(snapshot.teardown.summary.abnormal, 1);
+  assert.equal(snapshot.teardown.summary.pending, 2);
+  assert.deepEqual(snapshot.teardown.findings.map((entry) => entry.part), ['前刹车分泵']);
+  assert.equal(snapshot.teardown.findings[0].finding, '活塞卡滞');
+  assert.equal(snapshot.teardown.authorizations.length, 1, '待确认的授权不进报告');
+  assert.deepEqual(snapshot.teardown.pending.map((entry) => entry.part), ['刹车盘', '转向拉杆']);
+  assert.equal(snapshot.teardown.pending[0].statusLabel, '待车主确认');
+  assert.equal(snapshot.teardown.pending[1].statusLabel, '未发起授权');
+  assert.match(snapshot.teardown.notice, /实际拆检后看到的情况/);
 });
 
 test('历史快照对外不再输出已检查清单与不适用条目', async () => {

@@ -1,6 +1,6 @@
-// 拆检环节口径：门店端与后端共用。
-// 拆检是独立环节：独立清单、独立授权、独立报告。预检和拆检不能合并做；
-// 授权必须写明拆哪些部位、为什么必须拆、拆完看什么、费用和可预见风险，车主同意之后才能拆。
+// 拆检口径：门店端与后端共用。
+// 拆检项写进同一份检测清单：独立授权、独立结果、独立报告段。
+// 授权必须写明拆哪些部位、为什么必须拆、拆完看什么、费用和可预见风险，车主同意之后才能拆、才能记录结果。
 // AI 只出清单草稿，不判断拆检结果、不定价、不下安全结论。
 
 const TEARDOWN_STAGE = 'teardown';
@@ -9,10 +9,11 @@ const TEARDOWN_STAGE = 'teardown';
 const TEARDOWN_KIND_PART = 'teardown_part';
 const TEARDOWN_KINDS = [TEARDOWN_KIND_PART];
 
-// 清单推导依据：以预检异常项为主，车型常见故障为补充，店员可手工补充。
-const TEARDOWN_SOURCES = ['precheck', 'vehicle', 'manual'];
+// 清单推导依据：症状推导、预检异常项、车型常见故障，店员可手工补充。
+const TEARDOWN_SOURCES = ['symptom', 'precheck', 'vehicle', 'manual'];
 
 const TEARDOWN_SOURCE_LABELS = {
+  symptom: '症状推导',
   precheck: '预检异常项',
   vehicle: '车型常见故障',
   manual: '店员补充'

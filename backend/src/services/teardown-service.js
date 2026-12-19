@@ -1,6 +1,6 @@
-// 拆检环节：独立清单、独立授权、独立报告。
+// 拆检：与预检同一份检测清单里的拆检项，独立授权、独立结果、独立报告段。
 // AI 只出清单草稿（以预检异常项为主、车型常见故障为补充），店员逐项拍板；
-// 车主确认授权之前不能记录任何拆检结果；拆检中扩大范围必须重新发起授权。
+// 车主确认授权之前不能拆、不能记录任何拆检结果；拆检中扩大范围必须重新发起授权。
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const config = require('../config');
@@ -9,9 +9,6 @@ const aiJudgments = require('./ai-judgment-service');
 const storage = require('./storage-service');
 const { recordAudit } = require('./audit-service');
 const { loadOrder } = require('./order-service');
-const precheckPlan = require('./precheck-plan-service');
-const { latestPlanRows } = require('../domain/precheck-plan');
-const { PLAN_KIND_TEARDOWN } = require('../../../constants/precheck-plan');
 const teardown = require('../domain/teardown');
 const { authorizationView } = require('../domain/diagnostic-authorization');
 const {
@@ -94,8 +91,8 @@ function abnormalItemsOf(order) {
     }));
 }
 
-// 拆检清单推导依据：预检异常项为主，车型常见故障为补充；预检阶段的拆检提示只作内部参考。
-function planFacts(order, hint) {
+// 拆检清单推导依据：预检异常项为主，车型常见故障为补充。
+function planFacts(order) {
   const vehicle = order.vehicle || {};
   return {
     demand: cleanText(order.ownerRequest, 300),
@@ -108,8 +105,7 @@ function planFacts(order, hint) {
       name: cleanText(item.name, 100),
       bodyPart: cleanText(item.bodyPart, 120),
       note: cleanText(item.note, 300)
-    })),
-    hint: hint ? { parts: hint.parts, reason: hint.reason } : null
+    }))
   };
 }
 
@@ -129,10 +125,7 @@ function buildPrompt(facts) {
     `车主诉求：${facts.demand || '未填写'}`,
     `故障出现时间与条件：${facts.symptomCondition || '未填写'}`,
     `车辆：${[facts.brand, facts.model, facts.modelYear].filter(Boolean).join(' ') || '未填写'}；进店里程：${facts.mileage} 公里`,
-    `预检异常项：\n${abnormalText}`,
-    facts.hint && facts.hint.parts && facts.hint.parts.length
-      ? `预检阶段的内部拆检提示（仅供参考，不作为对外依据）：${facts.hint.parts.join('、')}；${facts.hint.reason || ''}`
-      : ''
+    `预检异常项：\n${abnormalText}`
   ].filter(Boolean).join('\n');
 }
 
@@ -291,7 +284,8 @@ function buildView(order, rows, options = {}) {
   const latest = reports[0] || null;
   const finished = !!(order.deliveredAt || order.report || order.cancelledAt);
   const precheckCompleted = !!order.precheckCompletedAt;
-  const step = !precheckCompleted ? 0 : (authorized.length ? (missing.length ? 2 : 3) : 1);
+  // 拆检项已并入同一份检测清单：清单里有部位或预检已完成即可进入授权；车主确认授权之后才能拆、才能记录结果。
+  const step = authorized.length ? (missing.length ? 2 : 3) : (items.length || precheckCompleted ? 1 : 0);
 
   return {
     orderId: order.id,
@@ -303,8 +297,8 @@ function buildView(order, rows, options = {}) {
     stepLabel: STEP_LABELS[step],
     steps: STEP_LABELS.map((label, index) => ({ label, done: index < step, current: index === step })),
     canDraft: !finished && precheckCompleted,
-    canEditItems: !finished && precheckCompleted,
-    canAuthorize: !finished && precheckCompleted && unbound.length > 0,
+    canEditItems: !finished,
+    canAuthorize: !finished && unbound.length > 0,
     canRecord: !finished && authorized.length > 0,
     canPublish: !finished && authorized.length > 0 && missing.length === 0,
     abnormalItems: abnormalItemsOf(order),
@@ -340,25 +334,14 @@ async function getTeardown(orderId, auth, options = {}) {
   return buildView(order, await loadRows(db, orderId));
 }
 
-async function teardownHint(db, orderId) {
-  const rows = latestPlanRows(await precheckPlan.loadPlanRows(db, orderId));
-  const row = rows.find((item) => item.kind === PLAN_KIND_TEARDOWN);
-  if (!row) return null;
-  const payload = row.payload || {};
-  return {
-    parts: Array.isArray(payload.parts) ? payload.parts : [],
-    reason: row.reason || ''
-  };
-}
-
 async function draftPlan(orderId, payload, auth, options = {}) {
   const db = client(options);
   const order = await loadOrder(orderId, auth.storeId, db);
   ensureActive(order);
   if (!order.precheckCompletedAt) {
-    throw conflict('请先完成预检，再推导拆检清单；预检和拆检不能合并做', 'TEARDOWN_PRECHECK_REQUIRED');
+    throw conflict('AI 拆检草稿以预检异常项为依据，请先完成预检', 'TEARDOWN_PRECHECK_REQUIRED');
   }
-  const facts = planFacts(order, await teardownHint(db, orderId));
+  const facts = planFacts(order);
   const existing = await loadRows(db, orderId);
   const inputHash = aiJudgments.inputHashOf(facts);
   // 同一份预检事实已有草稿时直接复用；店员明确要求重来才重新生成。
@@ -467,9 +450,6 @@ async function saveItems(orderId, payload, auth, options = {}) {
   await db.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
-    if (!order.precheckCompletedAt) {
-      throw conflict('请先完成预检，再登记拆检清单；预检和拆检不能合并做', 'TEARDOWN_PRECHECK_REQUIRED');
-    }
     const source = payload || {};
     const items = order.teardownItems || [];
     const byId = new Map(items.map((item) => [item.id, item]));
@@ -529,9 +509,6 @@ async function createAuthorization(orderId, payload, auth, options = {}) {
   await db.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
-    if (!order.precheckCompletedAt) {
-      throw conflict('请先完成预检，再发起拆检授权；预检和拆检不能合并做', 'TEARDOWN_PRECHECK_REQUIRED');
-    }
     const source = payload || {};
     teardown.assertAuthorizationTerms(source);
     if (source.confirmChannel === 'owner_link') {

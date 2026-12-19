@@ -20,7 +20,7 @@
 
     <view wx:if="{{!precheckCompleted}}" class="teardown-block teardown-block--warn">
       <text class="teardown-block__title">预检尚未完成</text>
-      <text class="teardown-block__text">拆检是独立环节：先完成预检，确定一定要拆再发起授权。预检和拆检不能合并做。</text>
+      <text class="teardown-block__text">拆检项已写进同一份检测清单；车主授权之后才能拆、才能记录结果。AI 拆检草稿以预检异常项为依据，预检完成后再生成。</text>
       <view class="btn btn--secondary btn--sm" bindtap="goInspect">返回预检</view>
     </view>
 
@@ -128,7 +128,7 @@
     </view>
 
     <!-- 拆检授权 -->
-    <view class="card" wx:if="{{!finished && precheckCompleted}}">
+    <view class="card" wx:if="{{!finished}}">
       <view class="card-title">发起拆检授权</view>
       <view class="tiny teardown-hint">确定一定要拆才发起授权；车主同意之后才能拆。授权金额就是明确费用，不做上限授权，也不做按实结算。</view>
 

@@ -34,6 +34,8 @@ const intakeSchema = z.object({
   gearbox: z.string().trim().max(80).optional(),
   mileage: z.union([z.string(), z.number()]).optional().default(''),
   demand: z.string().trim().max(300).optional().default(''),
+  // 故障出现时间与条件：与诉求一起自动保存，供 AI 编排检测清单。
+  symptomCondition: z.string().trim().max(300).optional(),
   ownerName: z.string().trim().max(40).optional(),
   ownerPhone: z.string().trim().max(20).optional(),
   expectedDeliveryAt: z.number().int().positive().nullable().optional(),

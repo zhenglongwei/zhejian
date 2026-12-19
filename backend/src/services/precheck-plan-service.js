@@ -1,27 +1,28 @@
-// 预检清单 AI 编排：接车记完诉求后，AI 给出 16 项可选与按需项各自的处置和清单外增量项。
-// AI 只出草稿：待确认与否决都不改变清单，店员确认或改判之后才生效；不预填任何检查结果。
+// 预检清单 AI 编排：接车记完诉求后，AI 依据诉求/症状给出针对性检测项。
+// 预检固定项不变；AI 只出草稿，店员确认、改判或否决之后检测项才进入清单；不预填任何检查结果。
+// 需拆检的项进入拆检清单并带车主授权关口：未获授权前不能拆、不能记录结果。
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const config = require('../config');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
 const aiJudgments = require('./ai-judgment-service');
 const {
-  PLAN_KIND_ITEM,
-  PLAN_KIND_EXTRA,
-  PLAN_KIND_TEARDOWN,
+  PLAN_KIND_CHECK,
   PLAN_KINDS,
-  MAX_EXTRA_ITEMS,
-  MAX_TEARDOWN_PARTS,
-  isPlanDecision,
+  MAX_SYMPOM_CHECKS,
+  NAME_MAX,
+  REASON_MAX,
+  RISKS_MAX,
+  PART_MAX,
   isPlanKind,
-  planDecisionLabel,
-  planableChecklistItems,
+  isCheckMethod,
   checklistItemNames
 } = require('../../../constants/precheck-plan');
-const { buildPlanView, latestPlanRows } = require('../domain/precheck-plan');
+const { PART_MAX: TEARDOWN_PART_MAX, REASON_MAX: TEARDOWN_REASON_MAX, INSPECT_TARGET_MAX } = require('../../../constants/teardown');
+const { buildPlanView, effectiveCheck } = require('../domain/precheck-plan');
+const teardownDomain = require('../domain/teardown');
 
-const NAME_MAX = 60;
-const REASON_MAX = 300;
+const SYMPTOM_GROUP_NAME = '症状检测';
 
 function client(options) {
   return (options && options.client) || prisma;
@@ -64,80 +65,68 @@ function planFacts(order) {
   };
 }
 
-function buildPrompt(facts, planable) {
+function buildPrompt(facts) {
   return [
-    '你是汽车维修门店的预检编排助手。门店的 13 项基础必检固定不变，你只负责下面列出的可选与按需项，以及车主诉求带来的清单外增量项。',
-    '判定规则：',
-    '1. 判定倾向偏向升级为必检；只有与车主诉求完全不相关的项目才隐藏。',
-    '2. 每一项都必须给出处置和一句理由，理由写清依据（诉求、故障条件或车型常识）。',
-    '3. 你不判断检查结果，不预填正常或异常，不下安全结论，不定价。',
-    '4. 增量项只写清单里没有、且按诉求应当检查的项目；没有就返回空数组。',
-    '5. 拆检可能性只是门店内部提示，不产生任何对外动作；没有把握时 likely 为 false。',
-    '只输出 JSON：{"items":[{"key":"项目key","decision":"upgrade|keep|hide","reason":"理由","confidence":"high|medium|low"}],'
-      + '"extras":[{"name":"增量项名称","reason":"理由","confidence":"high|medium|low"}],'
-      + '"teardown":{"likely":false,"parts":["可能需要拆检的部位"],"reason":"理由","confidence":"high|medium|low"}}',
+    '你是汽车维修门店的预检编排助手。门店的预检固定项已经确定，店员会照常逐项检查；你只负责依据车主诉求/症状，给出固定项之外还需要针对性检查的项目。',
+    '规则：',
+    '1. 只写与诉求/症状直接相关的检测项，每项写清查什么、为什么查（依据症状推测的故障点位）、怎么查。',
+    '2. 怎么查用 method 表示：visual=目视/听诊，lift=举升检查，road=路试，teardown=需拆检。',
+    '3. 只有不拆就看不到、也无法确诊时才用 teardown；teardown 项必须写明 part（拆哪些部位）、teardownWhy（为什么必须拆）、lookFor（拆完看什么），并给出 risks（可预见风险）。',
+    '4. 你不判断检查结果，不预填正常或异常，不定价，不下安全结论，也不替车主做决定。',
+    '5. 不要写预检固定项里已有的项目；没有需要补充的检测项就返回空数组。',
+    `6. 最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复。`,
+    '只输出 JSON：{"checks":[{"name":"查什么","why":"为什么查","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","confidence":"high|medium|low"}]}',
     `车主诉求：${facts.demand || '未填写'}`,
     `故障出现时间与条件：${facts.symptomCondition || '未填写'}`,
     `车辆：${[facts.brand, facts.model, facts.modelYear].filter(Boolean).join(' ') || '未填写'}；进店里程：${facts.mileage} 公里`,
-    `可选与按需项：\n${planable.map((entry) => `- key=${entry.key}；名称=${entry.name}；分组=${entry.groupName}；级别=${entry.levelLabel}；安全项=${entry.safety ? '是' : '否'}`).join('\n')}`,
-    `清单全部项目（增量项不得与之重复）：${checklistItemNames().join('、')}`
+    `预检固定项（不得重复）：${checklistItemNames().join('、')}`
   ].join('\n');
 }
 
-// 解析 AI 编排：缺处置或缺理由的项不记为判断，保持默认；重复或与清单重名的增量项丢弃。
-function parsePlan(content, planable) {
+// 解析 AI 检测项：缺名称、缺理由或方式不明的行不记为判断；与固定项重名的直接丢弃；
+// 需拆检却没写清拆哪里、为什么必须拆、拆完看什么的行同样不记为判断。
+function parsePlan(content) {
   const parsed = parseJson(content);
   if (!parsed || typeof parsed !== 'object') {
-    throw new HttpError(502, 'AI 编排结果无法解析，可按默认清单检查', 'AI_INVALID_RESPONSE');
+    throw new HttpError(502, 'AI 检测清单无法解析，可按默认清单检查', 'AI_INVALID_RESPONSE');
   }
-  const byKey = new Map((Array.isArray(parsed.items) ? parsed.items : [])
-    .map((row) => [cleanText(row && row.key, 80), row]));
-  const items = [];
+  const checks = [];
   const undecided = [];
-  planable.forEach((entry) => {
-    const row = byKey.get(entry.key);
-    const decision = cleanText(row && row.decision, 20);
-    const reason = cleanText(row && row.reason, REASON_MAX);
-    if (!isPlanDecision(decision) || !reason) {
-      undecided.push(entry.key);
+  const names = new Set(checklistItemNames());
+  (Array.isArray(parsed.checks) ? parsed.checks : []).forEach((row) => {
+    if (checks.length >= MAX_SYMPOM_CHECKS) return;
+    const name = cleanText(row && row.name, NAME_MAX);
+    const why = cleanText(row && row.why, REASON_MAX);
+    const method = cleanText(row && row.method, 20);
+    if (name.length < 2 || !why || !isCheckMethod(method)) {
+      if (name) undecided.push(name);
       return;
     }
-    items.push({ key: entry.key, decision, reason, confidence: normalizeConfidence(row.confidence) });
-  });
-
-  const extras = [];
-  const names = new Set(checklistItemNames());
-  (Array.isArray(parsed.extras) ? parsed.extras : []).forEach((row) => {
-    if (extras.length >= MAX_EXTRA_ITEMS) return;
-    const name = cleanText(row && row.name, NAME_MAX);
-    const reason = cleanText(row && row.reason, REASON_MAX);
-    if (name.length < 2 || !reason || names.has(name)) return;
-    names.add(name);
-    extras.push({ name, reason, confidence: normalizeConfidence(row.confidence) });
-  });
-
-  const rawTeardown = parsed.teardown && typeof parsed.teardown === 'object' ? parsed.teardown : null;
-  const teardownReason = cleanText(rawTeardown && rawTeardown.reason, REASON_MAX);
-  const teardown = rawTeardown && teardownReason
-    ? {
-      likely: rawTeardown.likely === true,
-      parts: (Array.isArray(rawTeardown.parts) ? rawTeardown.parts : [])
-        .map((part) => cleanText(part, 40)).filter(Boolean).slice(0, MAX_TEARDOWN_PARTS),
-      reason: teardownReason,
-      confidence: normalizeConfidence(rawTeardown.confidence)
+    if (names.has(name)) return;
+    const check = { name, why, method, confidence: normalizeConfidence(row && row.confidence) };
+    if (method === 'teardown') {
+      const part = cleanText(row && row.part, PART_MAX);
+      const teardownReason = cleanText(row && row.teardownWhy, REASON_MAX);
+      const lookFor = cleanText(row && row.lookFor, REASON_MAX);
+      if (!part || !teardownReason || !lookFor) {
+        undecided.push(name);
+        return;
+      }
+      check.part = part;
+      check.teardownReason = teardownReason;
+      check.lookFor = lookFor;
+      check.risks = cleanText(row && row.risks, RISKS_MAX);
     }
-    : null;
-
-  if (!items.length && !extras.length && !teardown) {
-    throw new HttpError(502, 'AI 没有给出可用的编排，可按默认清单检查', 'AI_INVALID_RESPONSE');
-  }
-  return { items, extras, teardown, undecided };
+    names.add(name);
+    checks.push(check);
+  });
+  return { checks, undecided };
 }
 
-async function requestPlan(facts, planable, options = {}) {
+async function requestPlan(facts, options = {}) {
   const ai = options.aiConfig || config.precheckAi;
   if (!ai || ai.enabled === false || !ai.baseUrl || !ai.apiKey) {
-    throw new HttpError(503, 'AI 编排尚未配置，可按默认清单检查', 'AI_NOT_CONFIGURED');
+    throw new HttpError(503, 'AI 检测清单尚未配置，可按默认清单检查', 'AI_NOT_CONFIGURED');
   }
   const fetchImpl = options.fetchImpl || fetch;
   const controller = new AbortController();
@@ -157,20 +146,20 @@ async function requestPlan(facts, planable, options = {}) {
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: '只输出合法 JSON，不输出 Markdown。' },
-          { role: 'user', content: buildPrompt(facts, planable) }
+          { role: 'user', content: buildPrompt(facts) }
         ]
       }),
       signal: controller.signal
     });
-    if (!response.ok) throw new HttpError(502, 'AI 编排暂时不可用，可按默认清单检查', 'AI_UPSTREAM_ERROR');
+    if (!response.ok) throw new HttpError(502, 'AI 检测清单暂时不可用，可按默认清单检查', 'AI_UPSTREAM_ERROR');
     const body = await response.json();
     return body.choices?.[0]?.message?.content || '';
   } catch (error) {
     if (error instanceof HttpError) throw error;
     if (error.name === 'AbortError') {
-      throw new HttpError(504, 'AI 编排超时，可按默认清单检查', 'AI_TIMEOUT');
+      throw new HttpError(504, 'AI 检测清单超时，可按默认清单检查', 'AI_TIMEOUT');
     }
-    throw new HttpError(502, 'AI 编排暂时不可用，可按默认清单检查', 'AI_UPSTREAM_ERROR');
+    throw new HttpError(502, 'AI 检测清单暂时不可用，可按默认清单检查', 'AI_UPSTREAM_ERROR');
   } finally {
     clearTimeout(timer);
   }
@@ -182,6 +171,8 @@ async function loadPlanOrder(orderId, storeId, db) {
     include: {
       vehicle: { select: { brand: true, model: true, modelYear: true } },
       inspectionItems: { select: { name: true } },
+      teardownItems: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] },
+      diagnosticAuthorizations: { orderBy: { createdAt: 'desc' } },
       quotes: { select: { status: true } }
     }
   });
@@ -196,23 +187,49 @@ async function loadPlanRows(db, orderId) {
   });
 }
 
-// 完成预检时的校验依据：只认最近一次编排里已拍板的判断。
-async function planRowsForValidation(db, orderId) {
-  return latestPlanRows(await loadPlanRows(db, orderId));
-}
-
 function canGeneratePlan(order) {
   if (order.deliveredAt || order.cancelledAt || order.precheckCompletedAt) return false;
   return !(order.quotes || []).some((quote) => ['sent', 'confirmed', 'paid'].includes(quote.status));
+}
+
+function authorizationStatusLabel(status) {
+  if (status === 'confirmed') return '车主已授权';
+  if (status === 'pending') return '待车主确认';
+  return '未发起授权';
+}
+
+// 同一份清单里的拆检项：部位、为什么必须拆、拆完看什么、授权状态与拆后结论。
+function teardownItemViews(order) {
+  const authorizations = (order.diagnosticAuthorizations || []).filter((item) => item.kind === 'disassembly');
+  return (order.teardownItems || []).map((item) => {
+    const view = teardownDomain.itemView(item, authorizations, { signedPhotos: false });
+    return {
+      id: view.id,
+      part: view.part,
+      reason: view.reason,
+      inspectTarget: view.inspectTarget,
+      sourceLabel: view.sourceLabel,
+      sourceItemName: view.sourceItemName,
+      result: view.result,
+      resultLabel: view.resultLabel,
+      finding: view.finding,
+      authorizationId: view.authorizationId,
+      authorizationStatus: view.authorizationStatus,
+      authorizationStatusLabel: authorizationStatusLabel(view.authorizationStatus),
+      recordable: view.recordable
+    };
+  });
 }
 
 function planViewOf(order, rows) {
   const facts = planFacts(order);
   return Object.assign(buildPlanView(rows, {
     currentInputHash: aiJudgments.inputHashOf(facts),
-    itemNames: new Set((order.inspectionItems || []).map((item) => item.name))
+    itemNames: new Set((order.inspectionItems || []).map((item) => item.name)),
+    teardownParts: new Map((order.teardownItems || []).map((item) => [item.part, item.id]))
   }), {
-    canGenerate: canGeneratePlan(order) && !!facts.demand
+    canGenerate: canGeneratePlan(order) && !!facts.demand,
+    teardownItems: teardownItemViews(order)
   });
 }
 
@@ -225,9 +242,9 @@ async function getPlan(orderId, auth, options = {}) {
 async function generatePlan(orderId, auth, payload = {}, options = {}) {
   const db = client(options);
   const order = await loadPlanOrder(orderId, auth.storeId, db);
-  if (!canGeneratePlan(order)) throw conflict('工单已结束、预检已完成或报价已发出，预检清单不能再编排');
+  if (!canGeneratePlan(order)) throw conflict('工单已结束、预检已完成或报价已发出，检测清单不能再编排');
   const facts = planFacts(order);
-  if (!facts.demand) throw badRequest('请先登记车主诉求，再让 AI 编排清单');
+  if (!facts.demand) throw badRequest('请先登记车主诉求，再让 AI 编排检测清单');
 
   const existing = await loadPlanRows(db, orderId);
   const inputHash = aiJudgments.inputHashOf(facts);
@@ -236,59 +253,36 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     return planViewOf(order, existing);
   }
 
-  const planable = planableChecklistItems();
-  const content = await requestPlan(facts, planable, options);
-  const plan = parsePlan(content, planable);
-  const ai = options.aiConfig || config.precheckAi;
-  const planableByKey = new Map(planable.map((entry) => [entry.key, entry]));
-  const entries = [];
-  plan.items.forEach((item) => {
-    const entry = planableByKey.get(item.key);
-    entries.push({
-      stage: 'precheck',
-      kind: PLAN_KIND_ITEM,
-      targetKey: item.key,
-      input: facts,
-      payload: {
-        decision: item.decision,
-        itemKey: item.key,
-        itemName: entry.name,
-        groupName: entry.groupName,
-        safety: entry.safety
-      },
-      reason: item.reason,
-      confidence: item.confidence,
-      // 安全项的处置必须逐项过目，不能批量确认。
-      risk: entry.safety ? 'safety' : '',
-      model: ai && ai.model ? ai.model : ''
-    });
-  });
-  plan.extras.forEach((extra) => {
-    entries.push({
-      stage: 'precheck',
-      kind: PLAN_KIND_EXTRA,
-      targetKey: extra.name,
-      input: facts,
-      payload: { name: extra.name },
-      reason: extra.reason,
-      confidence: extra.confidence,
-      risk: '',
-      model: ai && ai.model ? ai.model : ''
-    });
-  });
-  if (plan.teardown) {
-    entries.push({
-      stage: 'precheck',
-      kind: PLAN_KIND_TEARDOWN,
-      targetKey: '',
-      input: facts,
-      payload: { likely: plan.teardown.likely, parts: plan.teardown.parts },
-      reason: plan.teardown.reason,
-      confidence: plan.teardown.confidence,
-      risk: '',
-      model: ai && ai.model ? ai.model : ''
+  const content = await requestPlan(facts, options);
+  const plan = parsePlan(content);
+  if (!plan.checks.length) {
+    return Object.assign(planViewOf(order, existing), {
+      empty: true,
+      undecided: plan.undecided,
+      message: 'AI 没有给出需要补充的检测项，可按默认清单检查'
     });
   }
+  const ai = options.aiConfig || config.precheckAi;
+  const entries = plan.checks.map((check) => ({
+    stage: 'precheck',
+    kind: PLAN_KIND_CHECK,
+    targetKey: check.name,
+    input: facts,
+    payload: {
+      name: check.name,
+      why: check.why,
+      method: check.method,
+      part: check.part || '',
+      teardownReason: check.teardownReason || '',
+      lookFor: check.lookFor || '',
+      risks: check.risks || ''
+    },
+    reason: check.why,
+    confidence: check.confidence,
+    // 拆检范围直接决定车主被授权的内容，按涉及价格处理：必须逐项过目，不能批量确认。
+    risk: check.method === 'teardown' ? 'price' : '',
+    model: ai && ai.model ? ai.model : ''
+  }));
 
   const saved = await aiJudgments.saveJudgments(orderId, entries, auth, options);
   const view = planViewOf(order, await loadPlanRows(db, orderId));
@@ -301,28 +295,78 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
 async function assertPlanJudgment(db, orderId, judgmentId) {
   const row = await db.aiJudgment.findFirst({ where: { id: judgmentId, orderId } });
   if (!row) throw notFound('AI 判断不存在或不属于本维修单');
-  if (row.stage !== 'precheck' || !isPlanKind(row.kind)) throw badRequest('这条判断不属于预检清单编排');
+  if (row.stage !== 'precheck' || !isPlanKind(row.kind)) throw badRequest('这条判断不属于预检检测清单编排');
   return row;
 }
 
-// 增量项被采纳后写入检查项，店员照常逐项点选结果。
-async function ensureExtraItem(db, orderId, row) {
-  const name = cleanText(row.payload && row.payload.name, NAME_MAX);
-  if (!name) return;
-  const existing = await db.inspectionItem.findFirst({ where: { orderId, name }, select: { id: true } });
+// 非拆检项拍板后写入检查项，店员照常逐项记录结果（拆前结论）。
+async function ensureCheckItem(db, orderId, name) {
+  const itemName = cleanText(name, NAME_MAX);
+  if (!itemName) return;
+  const existing = await db.inspectionItem.findFirst({ where: { orderId, name: itemName }, select: { id: true } });
   if (existing) return;
   const maxSort = await db.inspectionItem.aggregate({ _max: { sortOrder: true }, where: { orderId } });
   await db.inspectionItem.create({
     data: {
       id: `i_${crypto.randomUUID()}`,
       orderId,
-      name,
-      groupName: '其他发现',
+      name: itemName,
+      groupName: SYMPTOM_GROUP_NAME,
       sortOrder: (maxSort._max.sortOrder === null || maxSort._max.sortOrder === undefined
         ? -1
         : maxSort._max.sortOrder) + 1
     }
   });
+}
+
+// 需拆检项拍板后写入拆检清单：未获车主授权前不能拆、不能记录结果。
+async function ensureTeardownItem(db, orderId, check) {
+  const part = cleanText(check.part, TEARDOWN_PART_MAX);
+  if (!part) return;
+  const existing = await db.teardownItem.findFirst({ where: { orderId, part }, select: { id: true } });
+  if (existing) return;
+  const maxSort = await db.teardownItem.aggregate({ _max: { sortOrder: true }, where: { orderId } });
+  await db.teardownItem.create({
+    data: {
+      id: `ti_${crypto.randomUUID()}`,
+      orderId,
+      part,
+      reason: cleanText(check.teardownReason, TEARDOWN_REASON_MAX),
+      inspectTarget: cleanText(check.lookFor, INSPECT_TARGET_MAX),
+      source: 'symptom',
+      sourceItemName: cleanText(check.name, 100),
+      sortOrder: (maxSort._max.sortOrder === null || maxSort._max.sortOrder === undefined
+        ? -1
+        : maxSort._max.sortOrder) + 1
+    }
+  });
+}
+
+async function landCheck(db, orderId, row) {
+  const check = effectiveCheck(row);
+  if (!check.name) return;
+  if (check.requiresTeardown) await ensureTeardownItem(db, orderId, check);
+  else await ensureCheckItem(db, orderId, check.name);
+}
+
+function overrideCheckOf(source) {
+  const method = cleanText(source.method, 20);
+  const check = {
+    name: cleanText(source.name, NAME_MAX),
+    why: cleanText(source.why, REASON_MAX),
+    method,
+    part: cleanText(source.part, PART_MAX),
+    teardownReason: cleanText(source.teardownReason, REASON_MAX),
+    lookFor: cleanText(source.lookFor, REASON_MAX),
+    risks: cleanText(source.risks, RISKS_MAX)
+  };
+  if (check.name.length < 2) throw badRequest('请写明查什么');
+  if (!check.why) throw badRequest('请写明为什么查');
+  if (!isCheckMethod(method)) throw badRequest('请选择怎么查');
+  if (method === 'teardown' && (!check.part || !check.teardownReason || !check.lookFor)) {
+    throw badRequest('需拆检的项必须写明拆哪些部位、为什么必须拆、拆完看什么');
+  }
+  return Object.assign(check, { label: check.name });
 }
 
 async function decidePlanItem(orderId, judgmentId, payload, auth, options = {}) {
@@ -331,18 +375,17 @@ async function decidePlanItem(orderId, judgmentId, payload, auth, options = {}) 
   const source = payload || {};
   const action = cleanText(source.action, 20);
   if (!['accept', 'reject', 'override'].includes(action)) throw badRequest('请选择确认、否决或改判');
-  const decision = cleanText(source.decision, 20);
-  if (action === 'override') {
-    if (row.kind !== PLAN_KIND_ITEM) throw badRequest('只有清单项可以改判');
-    if (!isPlanDecision(decision)) throw badRequest('请选择改判后的处置');
-    if (decision === (row.payload && row.payload.decision)) throw badRequest('改判后的处置与 AI 判定相同，直接确认即可');
-  }
+  const override = action === 'override' ? overrideCheckOf(source) : null;
   const judgment = await aiJudgments.decideJudgment(orderId, judgmentId, {
     action: action === 'accept' ? 'accept' : 'reject',
     note: cleanText(source.note, 300),
-    override: action === 'override' ? { decision, label: planDecisionLabel(decision) } : null
+    override
   }, auth, options);
-  if (action === 'accept' && row.kind === PLAN_KIND_EXTRA) await ensureExtraItem(db, orderId, row);
+  if (action !== 'reject') {
+    await landCheck(db, orderId, override
+      ? { payload: row.payload, status: 'rejected', override }
+      : { payload: row.payload, status: 'accepted' });
+  }
   const order = await loadPlanOrder(orderId, auth.storeId, db);
   return { judgment, plan: planViewOf(order, await loadPlanRows(db, orderId)) };
 }
@@ -356,7 +399,7 @@ async function decidePlanBatch(orderId, payload, auth, options = {}) {
   if (!ids.length) throw badRequest('请选择需要处理的 AI 判断');
   const rows = await db.aiJudgment.findMany({ where: { id: { in: ids }, orderId } });
   if (rows.some((row) => row.stage !== 'precheck' || !isPlanKind(row.kind))) {
-    throw badRequest('只能批量处理预检清单编排的判断');
+    throw badRequest('只能批量处理预检检测清单的判断');
   }
   const action = source.action === 'reject' ? 'reject' : 'accept';
   const result = await aiJudgments.decideJudgments(orderId, {
@@ -366,8 +409,8 @@ async function decidePlanBatch(orderId, payload, auth, options = {}) {
   }, auth, options);
   if (action === 'accept') {
     const acceptedIds = new Set(result.judgments.map((item) => item.id));
-    for (const row of rows.filter((item) => item.kind === PLAN_KIND_EXTRA && acceptedIds.has(item.id))) {
-      await ensureExtraItem(db, orderId, row);
+    for (const row of rows.filter((item) => acceptedIds.has(item.id))) {
+      await landCheck(db, orderId, row);
     }
   }
   const order = await loadPlanOrder(orderId, auth.storeId, db);
@@ -375,12 +418,12 @@ async function decidePlanBatch(orderId, payload, auth, options = {}) {
 }
 
 module.exports = {
+  SYMPTOM_GROUP_NAME,
   planFacts,
   buildPrompt,
   parsePlan,
   requestPlan,
   loadPlanRows,
-  planRowsForValidation,
   getPlan,
   generatePlan,
   decidePlanItem,

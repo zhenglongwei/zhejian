@@ -1,19 +1,21 @@
 const { z } = require('zod');
-const { PLAN_DECISIONS } = require('../../../constants/precheck-plan');
 
 const precheckPlanGenerateSchema = z.object({
   // 同一份接车事实已有编排时默认复用；店员明确要求重来才重新生成。
   force: z.boolean().optional().default(false)
 });
 
+// 改判 = 店员给出自己的检测项（AI 原判断保留）；必填项由服务端按口径校验并给出可读提示。
 const precheckPlanDecisionSchema = z.object({
   action: z.enum(['accept', 'reject', 'override']),
-  decision: z.string().trim().max(20).optional().default(''),
+  name: z.string().trim().max(60).optional().default(''),
+  why: z.string().trim().max(300).optional().default(''),
+  method: z.string().trim().max(20).optional().default(''),
+  part: z.string().trim().max(60).optional().default(''),
+  teardownReason: z.string().trim().max(300).optional().default(''),
+  lookFor: z.string().trim().max(300).optional().default(''),
+  risks: z.string().trim().max(300).optional().default(''),
   note: z.string().trim().max(300, '说明不能超过 300 个字').optional().default('')
-}).superRefine((value, ctx) => {
-  if (value.action === 'override' && !PLAN_DECISIONS.includes(value.decision)) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['decision'], message: '请选择改判后的处置' });
-  }
 });
 
 const precheckPlanBatchSchema = z.object({

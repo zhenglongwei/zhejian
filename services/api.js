@@ -536,16 +536,15 @@ function decideAiJudgments(orderId, payload) {
   return delay(60).then(() => ({ judgments: [] }));
 }
 
-// 演示环境没有 AI 编排：返回空编排，页面按默认清单检查。
+// 演示环境没有 AI 编排：返回空清单，页面按预检固定项检查。
 function emptyPrecheckPlan() {
   return {
     generated: false,
     stale: false,
     canGenerate: false,
-    items: [],
-    extras: [],
-    teardown: null,
-    summary: { total: 0, judged: 0, pending: 0, upgrade: 0, keep: 0, hide: 0, extrasPending: 0 }
+    checks: [],
+    teardownItems: [],
+    summary: { total: 0, pending: 0, landed: 0, rejected: 0, teardown: 0 }
   };
 }
 

@@ -85,6 +85,35 @@
     </view>
   </view>
 
+  <view wx:if="{{report.teardown}}" class="pcr-card pcr-teardown">
+    <view class="pcr-section-head">
+      <text class="pcr-section-title">拆检情况</text>
+      <text class="pcr-section-aside">已拆检 {{report.teardown.summary.abnormal + report.teardown.summary.normal}} 项 · 待授权 {{report.teardown.summary.pending}} 项</text>
+    </view>
+    <view class="pcr-muted pcr-unchecked__hint">{{report.teardown.notice}}</view>
+    <view wx:for="{{report.teardown.findings}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+      <view class="pcr-unchecked__top">
+        <text class="pcr-unchecked__name">{{item.part}}</text>
+        <text class="pcr-unchecked__tag">{{item.resultLabel}}</text>
+      </view>
+      <text wx:if="{{item.finding}}" class="pcr-unchecked__reason">拆检看到：{{item.finding}}</text>
+      <text wx:if="{{item.inspectTarget}}" class="pcr-unchecked__group">拆完看什么：{{item.inspectTarget}}</text>
+    </view>
+    <view wx:for="{{report.teardown.unchecked}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+      <view class="pcr-unchecked__top">
+        <text class="pcr-unchecked__name">{{item.part}}</text>
+        <text class="pcr-unchecked__tag">本次未拆检</text>
+      </view>
+    </view>
+    <view wx:for="{{report.teardown.pending}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+      <view class="pcr-unchecked__top">
+        <text class="pcr-unchecked__name">{{item.part}}</text>
+        <text class="pcr-unchecked__tag">{{item.statusLabel}}</text>
+      </view>
+      <text class="pcr-unchecked__reason">未获授权，本次没有拆检。</text>
+    </view>
+  </view>
+
   <view wx:if="{{report.unchecked.length}}" class="pcr-card pcr-unchecked">
     <view class="pcr-section-head">
       <text class="pcr-section-title">本次未检查</text>

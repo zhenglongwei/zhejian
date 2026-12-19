@@ -2569,3 +2569,48 @@
   font-size: 22rpx;
   color: #6B5B4A;
 }
+
+.plan-chip--visual {
+  color: #5E6B64;
+  background: #EEF2EF;
+}
+
+.plan-chip--lift {
+  color: #2F5C4A;
+  background: #E9F2EE;
+}
+
+.plan-chip--road {
+  color: #3E5A7A;
+  background: #EDF2F8;
+}
+
+.plan-chip--teardown {
+  color: #8C6A31;
+  background: #F9F5E8;
+}
+
+.plan-item__reason--warn {
+  color: #8C6A31;
+}
+
+.teardown-item {
+  padding: 10px;
+  border: 1px dashed #D8C49B;
+  border-radius: 6px;
+  background: #FBF8F0;
+}
+
+.teardown-item + .teardown-item {
+  margin-top: 8px;
+}
+
+.plan-override-sheet .form-row {
+  margin-bottom: 10px;
+}
+
+.plan-override-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
