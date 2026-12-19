@@ -53,6 +53,29 @@ function setupPage() {
   page.refreshIntakeVehicleMoreSummary = () => {};
   page.decodeVinModel = () => Promise.resolve(null);
   page.autoSaveAndPlan = () => {};
+  page.applyPlan = (view) => { page.landedPlan = view; };
+  // 对话框来源的诉求：存进接车单、编排落地都由对话框这次结果驱动。
+  const apiCalls = { updateOrder: [], generatePrecheckPlan: [] };
+  page.apiCalls = apiCalls;
+  api.updateOrder = (orderId, payload) => {
+    apiCalls.updateOrder.push({ orderId, payload });
+    return Promise.resolve({});
+  };
+  api.generatePrecheckPlan = (orderId, payload) => {
+    apiCalls.generatePrecheckPlan.push({ orderId, payload });
+    const plan = (payload && payload.plan) || {};
+    return Promise.resolve({
+      checks: (plan.checks || []).map((check, index) => Object.assign({}, check, {
+        judgmentId: 'j' + index,
+        requiresTeardown: check.method === 'teardown'
+      })),
+      teardownItems: [],
+      roadTest: plan.roadTest
+        ? { decided: true, required: !!plan.roadTest.required, reason: plan.roadTest.reason || '' }
+        : { decided: false, required: false, reason: '' },
+      summary: {}
+    });
+  };
   const built = page.buildChecklist([], false, false, false);
   page.data.checklist = built.checklist;
   page.data.extras = built.extras;
@@ -374,9 +397,9 @@ test('附件可删除，满 9 张时提示先删一张', async () => {
   assert.match(comp.wxCalls.toasts[comp.wxCalls.toasts.length - 1].title, /先删一张再添加/);
 });
 
-test('AI 直接应用：空白字段与检查项全部填入，留证与安全项重点标记', () => {
+test('AI 直接应用：空白字段与检查项全部填入，留证与安全项重点标记', async () => {
   const page = setupPage();
-  const applied = page.applyAssistantDraft(
+  const applied = await page.applyAssistantDraft(
     { vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: ASSISTANT_VIEW.checked },
     [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }]
   );
@@ -420,7 +443,7 @@ test('AI 直接应用：空白字段与检查项全部填入，留证与安全�
   assert.ok(page.data.photos.some((photo) => photo.itemKey === tire.key && photo.url === 'storage://a'));
 });
 
-test('已锁定与未举升的项目不改；已有结论不一致时交给店员选择', () => {
+test('已锁定与未举升的项目不改；已有结论不一致时交给店员选择', async () => {
   const page = setupPage();
   const light = findItem(page, 'light_low_high');
   const turn = findItem(page, 'light_turn');
@@ -428,7 +451,7 @@ test('已锁定与未举升的项目不改；已有结论不一致时交给店�
   light.result = 'normal';
   turn.locked = true;
   brake.liftBlocked = true;
-  const applied = page.applyAssistantDraft({
+  const applied = await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [light.name, turn.name, brake.name].map((name) => ({
@@ -450,11 +473,11 @@ test('已锁定与未举升的项目不改；已有结论不一致时交给店�
   assert.match(applied.conflicts[0].nextText, /异常/);
 });
 
-test('结论一致时只补空白的部位与说明，不算冲突', () => {
+test('结论一致时只补空白的部位与说明，不算冲突', async () => {
   const page = setupPage();
   const light = findItem(page, 'light_low_high');
   light.result = 'normal';
-  const applied = page.applyAssistantDraft({
+  const applied = await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [{ name: '远近光', result: 'normal', bodyPart: '左前大灯', note: '近光正常', confidence: 'high', sourceIndex: 1 }]
@@ -465,9 +488,9 @@ test('结论一致时只补空白的部位与说明，不算冲突', () => {
   assert.equal(light.note, '近光正常');
 });
 
-test('按清单编号对应检查项：文字不一致也算同一项', () => {
+test('按清单编号对应检查项：文字不一致也算同一项', async () => {
   const page = setupPage();
-  const applied = page.applyAssistantDraft({
+  const applied = await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [{
@@ -487,9 +510,9 @@ test('按清单编号对应检查项：文字不一致也算同一项', () => {
   assert.equal(page.data.extras.length, 0);
 });
 
-test('清单之外的发现另建症状检测项，标注 AI 推荐并可删除', () => {
+test('清单之外的发现另建症状检测项，标注 AI 推荐并可删除', async () => {
   const page = setupPage();
-  const applied = page.applyAssistantDraft({
+  const applied = await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [],
@@ -518,7 +541,7 @@ test('清单之外的发现另建症状检测项，标注 AI 推荐并可删除'
   assert.equal(page.data.photos.some((photo) => photo.itemKey === extra.key), false);
 
   // 删除后本次不再加回。
-  page.applyAssistantDraft({
+  await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [],
@@ -527,25 +550,126 @@ test('清单之外的发现另建症状检测项，标注 AI 推荐并可删除'
   assert.equal(page.data.extras.some((item) => item.name === '发动机烧机油'), false);
 });
 
-test('对话框里说的诉求与故障条件填进接车单，并触发检测清单编排', () => {
+test('对话框里说的诉求与故障条件填进接车单，编排由对话框这次结果落地，不再走页面自动编排', async () => {
   const page = setupPage();
-  let planned = 0;
-  page.autoSaveAndPlan = () => { planned += 1; };
-  const applied = page.applyAssistantDraft({
+  let autoPlanned = 0;
+  page.autoSaveAndPlan = () => { autoPlanned += 1; };
+  const applied = await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [],
-    intake: { demand: '刹车时有异响', symptomCondition: '冷车启动时' }
+    intake: { demand: '刹车时有异响', symptomCondition: '冷车启动时' },
+    plan: {
+      checks: [{ name: '冷车启动时检查发动机异响', purpose: '确认异响来源', beyondFixed: '固定项只查静止状态', method: 'visual' }],
+      roadTest: { required: false, reason: '异响只在冷车启动时出现' }
+    }
   }, []);
   assert.equal(page.data.intake.demand, '刹车时有异响');
   assert.equal(page.data.symptomCondition, '冷车启动时');
   assert.deepEqual(applied.fields, ['车主诉求', '故障出现时间与条件']);
   assert.match(applied.summary.fieldsText, /车主诉求 刹车时有异响/);
   assert.match(applied.summary.fieldsText, /故障出现时间与条件 冷车启动时/);
-  assert.equal(planned, 1);
+  assert.equal(autoPlanned, 0, '对话框来源的诉求不再触发页面「AI 检测建议」');
+  assert.equal(page.apiCalls.updateOrder.length, 1);
+  assert.equal(page.apiCalls.updateOrder[0].payload.demand, '刹车时有异响');
+  assert.equal(page.apiCalls.generatePrecheckPlan.length, 1);
+  assert.equal(page.apiCalls.generatePrecheckPlan[0].payload.plan.checks[0].name, '冷车启动时检查发动机异响');
+  assert.ok(page.landedPlan);
+  assert.match(applied.summary.planText, /已编排 1 项：冷车启动时检查发动机异响/);
+  assert.match(applied.summary.planText, /本次不需要路试/);
 });
 
-test('结论不一致时由店员选择：采用新结论写回页面，保留原结论不动', () => {
+test('先落地这次编排出来的检测项，再把结论挂上去', async () => {
+  const page = setupPage();
+  page.applyPlan = (view) => {
+    page.landedPlan = view;
+    page.data.extras = page.data.extras.concat([{
+      key: 'plan_1',
+      name: '冷车启动时检查发动机异响',
+      groupName: '症状检测',
+      checklistKey: '',
+      result: '',
+      handling: '',
+      handlingLabel: '',
+      handlingDescription: '',
+      note: '',
+      bodyPart: '',
+      safety: false,
+      liftBlocked: false,
+      locked: false,
+      defaultAction: 'suggest',
+      aiState: 'idle',
+      aiApplied: false,
+      aiReview: '',
+      aiJudgmentId: 'j0',
+      aiAssistant: false
+    }]);
+  };
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [{
+      name: '冷车启动时检查发动机异响',
+      result: 'abnormal',
+      bodyPart: '发动机舱',
+      note: '启动瞬间有哒哒声',
+      confidence: 'high',
+      sourceIndex: 1
+    }],
+    intake: { demand: '冷车启动时有异响' },
+    plan: {
+      checks: [{ name: '冷车启动时检查发动机异响', purpose: '确认异响来源', beyondFixed: '固定项只查静止状态', method: 'visual' }],
+      roadTest: null
+    }
+  }, [{ url: 'storage://a', previewUrl: 'http://a' }]);
+
+  const landed = page.data.extras.find((item) => item.name === '冷车启动时检查发动机异响');
+  assert.equal(landed.result, 'abnormal');
+  assert.equal(landed.bodyPart, '发动机舱');
+  assert.deepEqual(applied.items, ['冷车启动时检查发动机异响']);
+  // 结论挂到了编排出来的项目上，不再另建清单外发现。
+  assert.deepEqual(applied.custom, []);
+  assert.equal(page.data.extras.length, 1);
+});
+
+test('诉求与页面已有内容不一致时，采用新结论后才落地编排', async () => {
+  const page = setupPage();
+  const original = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  try {
+    page.data.intake.demand = '常规保养';
+    await page.onAssistantApply({
+      detail: {
+        messageId: 'm1',
+        result: {
+          vehicle: {},
+          decoded: null,
+          checked: [],
+          intake: { demand: '冷车启动时有异响' },
+          plan: {
+            checks: [{ name: '冷车启动时检查发动机异响', purpose: '确认异响来源', beyondFixed: '固定项只查静止状态', method: 'visual' }],
+            roadTest: null
+          }
+        },
+        photos: []
+      }
+    });
+    assert.equal(page.data.intake.demand, '常规保养');
+    assert.equal(page.apiCalls.generatePrecheckPlan.length, 0, '待店员选择前不落地编排');
+    const conflict = page.data.assistantApplied.conflicts[0];
+    assert.equal(conflict.field, 'intake.demand');
+
+    await page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: conflict.id, decision: 'accept' } });
+    assert.equal(page.data.intake.demand, '冷车启动时有异响');
+    assert.equal(page.apiCalls.updateOrder.length, 1);
+    assert.equal(page.apiCalls.generatePrecheckPlan.length, 1);
+    assert.equal(page.data.assistantApplied.conflicts[0].status, 'accepted');
+  } finally {
+    api.assistantTrace = original;
+  }
+});
+
+test('结论不一致时由店员选择：采用新结论写回页面，保留原结论不动', async () => {
   const page = setupPage();
   const calls = [];
   const original = api.assistantTrace;
@@ -556,7 +680,7 @@ test('结论不一致时由店员选择：采用新结论写回页面，保留�
   try {
     const light = findItem(page, 'light_low_high');
     light.result = 'normal';
-    page.onAssistantApply({
+    await page.onAssistantApply({
       detail: {
         messageId: 'm1',
         result: {
@@ -571,7 +695,7 @@ test('结论不一致时由店员选择：采用新结论写回页面，保留�
     const conflict = page.data.assistantApplied.conflicts[0];
     assert.equal(conflict.status, 'pending');
 
-    page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: conflict.id, decision: 'accept' } });
+    await page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: conflict.id, decision: 'accept' } });
     assert.equal(light.result, 'abnormal');
     assert.equal(light.bodyPart, '左前大灯');
     assert.equal(light.note, '近光不亮');
@@ -580,7 +704,7 @@ test('结论不一致时由店员选择：采用新结论写回页面，保留�
 
     const wiper = findItem(page, 'wiper');
     wiper.result = 'normal';
-    page.onAssistantApply({
+    await page.onAssistantApply({
       detail: {
         messageId: 'm2',
         result: {
@@ -592,7 +716,7 @@ test('结论不一致时由店员选择：采用新结论写回页面，保留�
       }
     });
     const second = page.data.assistantApplied.conflicts[0];
-    page.onAssistantResolve({ detail: { messageId: 'm2', conflictId: second.id, decision: 'keep' } });
+    await page.onAssistantResolve({ detail: { messageId: 'm2', conflictId: second.id, decision: 'keep' } });
     assert.equal(wiper.result, 'normal');
     assert.equal(page.data.assistantApplied.conflicts[0].status, 'kept');
     // 每条回复各存一次应用结果，选择后再存一次。
@@ -602,7 +726,7 @@ test('结论不一致时由店员选择：采用新结论写回页面，保留�
   }
 });
 
-test('对话加载后把待选择的冲突接回页面', () => {
+test('对话加载后把待选择的冲突接回页面', async () => {
   const page = setupPage();
   const light = findItem(page, 'light_low_high');
   light.result = 'normal';
@@ -632,24 +756,24 @@ test('对话加载后把待选择的冲突接回页面', () => {
       }]
     }
   });
-  page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: 'c1', decision: 'accept' } });
+  await page.onAssistantResolve({ detail: { messageId: 'm1', conflictId: 'c1', decision: 'accept' } });
   assert.equal(light.result, 'abnormal');
   assert.equal(page.data.assistantApplied.messageId, 'm1');
   assert.equal(page.data.assistantApplied.conflicts[0].status, 'accepted');
 });
 
-test('接车信息锁定时车辆字段不再改动', () => {
+test('接车信息锁定时车辆字段不再改动', async () => {
   const page = setupPage();
   page.data.intakeLocked = true;
   page.data.recordsLocked = true;
-  const applied = page.applyAssistantDraft({ vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: [] }, []);
+  const applied = await page.applyAssistantDraft({ vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: [] }, []);
   assert.deepEqual(applied.fields, []);
   assert.equal(page.data.intake.plate, '');
   assert.equal(page.data.fuelLevel, '');
   assert.match(applied.summary.skippedText, /车牌（接车信息已锁定）/);
 });
 
-test('应用结果回到对话，并连同结果一起存回服务端', () => {
+test('应用结果回到对话，并连同结果一起存回服务端', async () => {
   const page = setupPage();
   const calls = [];
   const original = api.assistantTrace;
@@ -658,7 +782,7 @@ test('应用结果回到对话，并连同结果一起存回服务端', () => {
     return Promise.resolve({ recorded: true });
   };
   try {
-    page.onAssistantApply({
+    await page.onAssistantApply({
       detail: {
         messageId: 'm1',
         result: { vehicle: VEHICLE_DRAFT, decoded: null, checked: ASSISTANT_VIEW.checked },
@@ -678,7 +802,7 @@ test('应用结果回到对话，并连同结果一起存回服务端', () => {
     assert.equal(calls[0].payload.summary.reviewText, page.data.assistantApplied.reviewText);
 
     // 没有任何可应用内容时也要把结果存回这条回复，下次打开仍能看到。
-    page.onAssistantApply({ detail: { messageId: 'm2', result: { vehicle: {}, decoded: null, checked: [] }, photos: [] } });
+    await page.onAssistantApply({ detail: { messageId: 'm2', result: { vehicle: {}, decoded: null, checked: [] }, photos: [] } });
     assert.equal(page.data.assistantApplied.seq, 2);
     assert.equal(page.data.assistantApplied.messageId, 'm2');
     assert.equal(page.data.assistantApplied.fieldsText, '');
@@ -691,9 +815,9 @@ test('应用结果回到对话，并连同结果一起存回服务端', () => {
   }
 });
 
-test('店员动手修改后，AI 的重点标记随之取消', () => {
+test('店员动手修改后，AI 的重点标记随之取消', async () => {
   const page = setupPage();
-  page.applyAssistantDraft({
+  await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
     checked: [{ name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 0 }]

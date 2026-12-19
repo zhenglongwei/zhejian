@@ -2037,10 +2037,12 @@ Page({
     const messages = ((event && event.detail) || {}).messages || [];
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantPlans = this.assistantPlans || {};
     messages.forEach((message) => {
       if (!message || !message.id || !message.applied) return;
       this.assistantSummaries[message.id] = message.applied;
       this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      if (message.applied.plan) this.assistantPlans[message.id] = message.applied.plan;
     });
   },
 
@@ -2058,12 +2060,16 @@ Page({
     };
   },
 
-  onAssistantApply(event) {
+  async onAssistantApply(event) {
     if (this.data.readOnly) return;
     const detail = (event && event.detail) || {};
     const messageId = detail.messageId || '';
-    const applied = this.applyAssistantDraft(
-      detail.result || {},
+    const result = detail.result || {};
+    // 这次一并给出的编排先记下来：诉求与页面不一致时，等店员采用新结论后再落地。
+    this.assistantPlans = this.assistantPlans || {};
+    if (result.plan) this.assistantPlans[messageId] = result.plan;
+    const applied = await this.applyAssistantDraft(
+      result,
       Array.isArray(detail.photos) ? detail.photos : []
     );
     // 应用结果回到对话里，让店员看到 AI 改了页面上的哪些内容。
@@ -2080,12 +2086,12 @@ Page({
       fields: applied.fields,
       items: applied.items,
       custom: applied.custom,
-      summary: applied.summary
+      summary
     }).catch(() => {});
   },
 
   // 店员对「结论不一致」的条目做出选择：采用新结论就写回页面，保留原结论只更新状态。
-  onAssistantResolve(event) {
+  async onAssistantResolve(event) {
     if (this.data.readOnly) return;
     const detail = (event && event.detail) || {};
     const messageId = detail.messageId || '';
@@ -2095,7 +2101,7 @@ Page({
     if (!conflict || conflict.status !== 'pending') return;
 
     if (detail.decision === 'accept') {
-      const blocked = this.applyAssistantConflict(conflict);
+      const blocked = await this.applyAssistantConflict(conflict, messageId);
       // 写不回页面时保持待选状态，并告诉店员原因。
       if (blocked) {
         wx.showToast({ title: blocked, icon: 'none' });
@@ -2124,7 +2130,7 @@ Page({
   },
 
   // 采用新结论：写回对应字段或检查项；写不回去时返回原因。
-  applyAssistantConflict(conflict) {
+  async applyAssistantConflict(conflict, messageId) {
     if (conflict.kind === 'field') {
       const path = conflict.field;
       if (!path) return '这条内容已失效';
@@ -2137,11 +2143,15 @@ Page({
         this.vinDecodePromise = null;
         this.lastDecodedVin = '';
       }
-      this.setData({ [path]: conflict.value }, () => {
-        this.refreshIntakeVehicleMoreSummary();
-        this.schedulePersistDraft();
-        if (path === 'intake.demand' || path === 'symptomCondition') this.autoSaveAndPlan();
-      });
+      this.setData({ [path]: conflict.value });
+      this.refreshIntakeVehicleMoreSummary();
+      this.schedulePersistDraft();
+      if (path === 'intake.demand' || path === 'symptomCondition') {
+        // 采用新诉求：存进接车单，再按这份诉求落地这次给出的编排。
+        await this.saveAssistantIntake();
+        const plan = (this.assistantPlans || {})[messageId];
+        if (plan) await this.landAssistantPlan(plan);
+      }
       return '';
     }
 
@@ -2171,6 +2181,43 @@ Page({
       this.schedulePersistDraft();
     });
     return '';
+  },
+
+  // 对话框填入的诉求与故障条件存进接车单：编排按这份内容落地。
+  async saveAssistantIntake() {
+    if (this.data.intakeLocked || !this.data.orderId) return;
+    try {
+      await api.updateOrder(this.data.orderId, {
+        demand: String(this.data.intake.demand || '').trim(),
+        symptomCondition: this.data.symptomCondition || '',
+        draft: true
+      });
+      // 同一份诉求已由对话框编排过，页面不再重复编排。
+      this._lastAutoPlanSignature = String(this.data.intake.demand || '').trim() + '|' + (this.data.symptomCondition || '');
+    } catch (error) {
+      // 保存失败不阻塞这次应用；店员保存预检时会再存一次。
+    }
+  },
+
+  // 对话框这次给出的编排：按现有口径落地到同一份清单，先落地结论才挂得上。
+  async landAssistantPlan(plan) {
+    const draft = plan && Array.isArray(plan.checks) ? plan : null;
+    if (!draft || (!draft.checks.length && !draft.roadTest)) return { text: '', skipped: '' };
+    if (this.planReadOnly()) return { text: '', skipped: '检测清单已锁定，不能再编排' };
+    try {
+      const view = await api.generatePrecheckPlan(this.data.orderId, {
+        plan: { checks: draft.checks, roadTest: draft.roadTest || null }
+      });
+      this.applyPlan(view);
+      const names = (((view || {}).checks) || []).filter((check) => !check.deleted).map((check) => check.name);
+      const road = view && view.roadTest && view.roadTest.decided ? view.roadTest : null;
+      const parts = [];
+      if (names.length) parts.push(`已编排 ${names.length} 项：${names.join('、')}`);
+      if (road) parts.push(`本次${road.required ? '需要' : '不需要'}路试`);
+      return { text: parts.join('；'), skipped: '' };
+    } catch (error) {
+      return { text: '', skipped: `检测清单编排未完成（${(error && error.message) || '稍后重试'}）` };
+    }
   },
 
   // 把一条 AI 结论写进某个检查项：结果、处理结论、部位、说明与待确认标记。
@@ -2266,7 +2313,8 @@ Page({
     });
   },
 
-  applyAssistantDraft(result, photos) {
+  async applyAssistantDraft(result, photos) {
+    const fieldPatch = {};
     const patch = {};
     const fields = [];
     const fieldLines = [];
@@ -2339,7 +2387,7 @@ Page({
       }
       const current = currentOf(target.path);
       if (!current) {
-        patch[target.path] = text;
+        fieldPatch[target.path] = text;
         fields.push(target.label);
         fieldLines.push(`${target.label} ${text}`);
         if (target.path === 'intake.vin') vinFilled = text;
@@ -2357,10 +2405,25 @@ Page({
       });
     });
 
+    // 字段先落地：诉求要存进接车单，编排才有依据。
+    if (Object.keys(fieldPatch).length) {
+      this.setData(fieldPatch);
+      this.refreshIntakeVehicleMoreSummary();
+    }
+    if (intakeTouched) await this.saveAssistantIntake();
+
+    // 这次一并给出的编排先落地，结论才挂得上刚编排出来的项目；不再触发页面「AI 检测建议」。
+    // 诉求与页面已有内容不一致时先等店员选择，采用新结论后再落地。
+    const intakeConflict = conflicts.some((conflict) => conflict.kind === 'field'
+      && (conflict.field === 'intake.demand' || conflict.field === 'symptomCondition'));
+    const planNote = intakeConflict ? { text: '', skipped: '' } : await this.landAssistantPlan(result.plan);
+    const planText = planNote.text;
+    if (planNote.skipped) skipped.push(planNote.skipped);
+
     // 里程或油量来自照片时，把那张照片挂为进店留证。
     const dashboardSource = photoAt((vehicle.mileage && vehicle.mileage.sourceIndex)
       || (vehicle.fuelLevel && vehicle.fuelLevel.sourceIndex) || 0);
-    if (dashboardSource && dashboardSource.url && (patch['intake.mileage'] || patch.fuelLevel)
+    if (dashboardSource && dashboardSource.url && (fieldPatch['intake.mileage'] || fieldPatch.fuelLevel)
       && !nextPhotos.some((photo) => photo.url === dashboardSource.url && photo.evidenceKind === 'dashboard')) {
       nextPhotos.push({
         id: 'new_assistant_dash_' + Date.now(),
@@ -2513,11 +2576,14 @@ Page({
       fieldsText: fieldLines.join('、'),
       itemsText: itemLines.join('、'),
       customText: customLines.join('、'),
+      planText,
       reviewText: review.join('、'),
       evidenceText: evidence.join('、'),
       skippedText: skipped.join('、'),
       conflicts
     };
+    // 这次给出的编排草稿随应用结果存回：重新进入页面后仍能按店员的选择落地。
+    if (result.plan && Array.isArray(result.plan.checks)) summary.plan = result.plan;
     if (vinFilled) {
       this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
       this.vinDecodePromise = null;
@@ -2525,12 +2591,9 @@ Page({
     }
     if (!Object.keys(patch).length) return { fields, items, custom, conflicts, summary };
     this.setData(patch, () => {
-      this.refreshIntakeVehicleMoreSummary();
       this.syncItemPhotos();
       this.refreshGroupSummaries();
       this.schedulePersistDraft();
-      // 诉求或故障条件进了接车单：照常自动保存并触发检测清单编排。
-      if (intakeTouched) this.autoSaveAndPlan();
       if (vinFilled && !decoded && !(this.data.intake.brand && this.data.intake.model)) {
         this.decodeVinModel({ silent: true });
       }

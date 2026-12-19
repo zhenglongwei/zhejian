@@ -69,19 +69,26 @@ function planFacts(order) {
   };
 }
 
+// 编排规则：页面编排与对话框编排共用同一套口径，避免两处各写一份。
+function planRules() {
+  return [
+    '只写与诉求/症状直接相关的检测项，每项写清查什么、为什么查（依据症状推测的故障点位）、怎么查。',
+    '怎么查用 method 表示：visual=目视/听诊，lift=举升检查，road=路试，teardown=需拆检。',
+    '只有不拆就看不到、也无法确诊时才用 teardown；teardown 项必须写明 part（拆哪些部位）、teardownWhy（为什么必须拆）、lookFor（拆完看什么），并给出 risks（可预见风险）。',
+    '你不判断检查结果，不预填正常或异常，不定价，不下安全结论，也不替车主做决定。',
+    '判重看诊断目的，不看文字是否相似：如果这条检查要确认的问题，固定项在它的检查方式下已经能发现，就不要输出它。',
+    '固定项发现不了的情况必须输出：需要启动瞬间、路试、举升等固定项没有的工况，或固定项没有覆盖的部件；这类项必须在 beyondFixed 里写清固定项为什么覆盖不了，写不出来的不要输出。',
+    '同一部件需要在多种工况下检查时，name 里要写明每种工况都要查，例如「静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套」。',
+    `最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复；relatedFixedItemKey 填与它相关的固定项 key（可为空），只用于在清单里标注补充关系，不代表重复。`,
+    '同时判断本次是否需要路试：诉求或症状与行驶中的表现有关（异响、跑偏、抖动、制动、加速、换挡等）时 roadTest.required 为 true，否则为 false；必须写明理由。'
+  ];
+}
+
 function buildPrompt(facts) {
   return [
     '你是汽车维修门店的预检编排助手。门店的预检固定项已经确定，店员会照常逐项检查；你只负责依据车主诉求/症状，给出固定项之外还需要针对性检查的项目。',
     '规则：',
-    '1. 只写与诉求/症状直接相关的检测项，每项写清查什么、为什么查（依据症状推测的故障点位）、怎么查。',
-    '2. 怎么查用 method 表示：visual=目视/听诊，lift=举升检查，road=路试，teardown=需拆检。',
-    '3. 只有不拆就看不到、也无法确诊时才用 teardown；teardown 项必须写明 part（拆哪些部位）、teardownWhy（为什么必须拆）、lookFor（拆完看什么），并给出 risks（可预见风险）。',
-    '4. 你不判断检查结果，不预填正常或异常，不定价，不下安全结论，也不替车主做决定。',
-    '5. 判重看诊断目的，不看文字是否相似：如果这条检查要确认的问题，固定项在它的检查方式下已经能发现，就不要输出它。',
-    '6. 固定项发现不了的情况必须输出：需要启动瞬间、路试、举升等固定项没有的工况，或固定项没有覆盖的部件；这类项必须在 beyondFixed 里写清固定项为什么覆盖不了，写不出来的不要输出。',
-    '7. 同一部件需要在多种工况下检查时，name 里要写明每种工况都要查，例如「静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套」。',
-    `8. 最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复；relatedFixedItemKey 填与它相关的固定项 key（可为空），只用于在清单里标注补充关系，不代表重复。`,
-    '9. 同时判断本次是否需要路试：诉求或症状与行驶中的表现有关（异响、跑偏、抖动、制动、加速、换挡等）时 roadTest.required 为 true，否则为 false；必须写明理由。',
+    ...planRules().map((rule, index) => `${index + 1}. ${rule}`),
     '只输出 JSON：{"checks":[{"name":"查什么（含工况）","purpose":"诊断目的：要确认什么","beyondFixed":"固定项为什么覆盖不了","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high|medium|low"}],'
       + '"roadTest":{"required":true,"reason":"理由","confidence":"high|medium|low"}}',
     `车主诉求：${facts.demand || '未填写'}`,
@@ -365,7 +372,11 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     return planViewOf(order, existing);
   }
 
-  const content = await requestPlan(facts, options);
+  // 对话框这一次调用已经给出编排草稿时直接采用，不再另调模型；否则按诉求调模型编排。
+  const supplied = payload && payload.plan ? payload.plan : null;
+  const content = supplied
+    ? JSON.stringify({ checks: supplied.checks || [], roadTest: supplied.roadTest || null })
+    : await requestPlan(facts, options);
   const plan = parsePlan(content);
   if (!plan.checks.length && !plan.roadTest) {
     return Object.assign(planViewOf(order, existing), {
@@ -378,7 +389,7 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     });
   }
   const ai = options.aiConfig || config.precheckAi;
-  const model = ai && ai.model ? ai.model : '';
+  const model = supplied ? cleanText(payload.model, 40) : (ai && ai.model ? ai.model : '');
   const entries = plan.checks.map((check) => ({
     stage: 'precheck',
     kind: PLAN_KIND_CHECK,
@@ -512,6 +523,7 @@ async function removePlanItem(orderId, judgmentId, auth, options = {}) {
 module.exports = {
   SYMPTOM_GROUP_NAME,
   planFacts,
+  planRules,
   buildPrompt,
   parsePlan,
   requestPlan,

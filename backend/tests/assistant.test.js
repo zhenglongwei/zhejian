@@ -313,6 +313,54 @@ test('已经记录过结论的项目照常给出本次结论，并标记与页�
   assert.match(prompt, /light_low_high｜远近光｜正常/);
 });
 
+test('这次一并给出的检测编排按现有口径归一，结论可以挂在编排出的项目上', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    intake: { demand: '冷车启动时有异响' },
+    plan: {
+      checks: [
+        { name: '冷车启动时检查发动机异响', purpose: '确认异响来源', beyondFixed: '固定项只查静止状态', method: 'visual', confidence: 'high' },
+        {
+          name: '拆检正时罩盖',
+          purpose: '确认正时链条磨损',
+          beyondFixed: '不拆看不到',
+          method: 'teardown',
+          part: '正时罩盖',
+          teardownWhy: '异响来源在罩盖内部',
+          lookFor: '链条与张紧器磨损',
+          risks: '拆装后需更换密封件',
+          confidence: 'medium'
+        },
+        { name: '再查一遍全车灯光', purpose: '确认灯光', method: 'visual' }
+      ],
+      roadTest: { required: false, reason: '异响只在冷车启动时出现', confidence: 'high' }
+    },
+    items: [
+      { name: '冷车启动时检查发动机异响', result: 'abnormal', bodyPart: '发动机舱', note: '启动瞬间有哒哒声', confidence: 'high', sourceIndex: 1 },
+      { name: '拆检正时罩盖', result: 'abnormal', confidence: 'high', sourceIndex: 1 }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  // 要素齐全的项落地，写不清「固定项为什么覆盖不了」的项不落地。
+  assert.deepEqual(result.plan.checks.map((check) => check.name), ['冷车启动时检查发动机异响', '拆检正时罩盖']);
+  assert.equal(result.plan.checks[1].method, 'teardown');
+  assert.equal(result.plan.roadTest.required, false);
+  assert.match(result.plan.roadTest.reason, /冷车启动/);
+  // 结论挂到编排出来的项目上；需拆检的项未获车主授权前不记结果。
+  assert.deepEqual(result.checked.map((item) => item.name), ['冷车启动时检查发动机异响']);
+  assert.equal(result.checked[0].checklistKey, '');
+  assert.deepEqual(result.custom, []);
+});
+
+test('编排草稿不合规时不产出编排，不影响其余结果', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    plan: { checks: '不是数组', roadTest: '不是对象' },
+    items: [{ name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 1 }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.deepEqual(result.plan, { checks: [], roadTest: null });
+  assert.deepEqual(result.checked.map((item) => item.name), ['转向灯']);
+});
+
 test('模型把清单里的标注一起抄回来时仍能对上项目', async () => {
   const { options } = buildOptions(JSON.stringify({
     items: [{ name: '转向灯（安全项）', result: 'normal', confidence: 'high', sourceIndex: 1 }]
@@ -474,6 +522,10 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /清单之外确实看到的发现不能丢/);
   assert.match(prompt, /intake\.demand 是车主诉求/);
   assert.match(prompt, /intake\.symptomCondition 是故障出现的时间与条件/);
+  // 编排规则与页面编排共用同一套口径，结论可以引用这次编排出来的项目。
+  assert.match(prompt, /plan 是针对车主诉求的检测编排/);
+  assert.match(prompt, /判重看诊断目的/);
+  assert.match(prompt, /items 里可以引用你这次在 plan\.checks 里给出的检测项/);
   assert.match(prompt, /车牌 浙A12345/);
   assert.match(prompt, /仪表盘和行驶证/);
   assert.match(prompt, /之前的对话/);
@@ -516,6 +568,7 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
     fieldsText: '车牌 浙A·12345',
     itemsText: '',
     customText: '',
+    planText: '',
     reviewText: '',
     evidenceText: '',
     skippedText: '',
@@ -530,7 +583,7 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
   assert.match(rows[0].text, /待店员确认/);
   assert.equal(updated.length, 1);
   assert.deepEqual(updated[0].where, { id: 'm_1797669028959_a1', orderId: 'o1', storeId: STORE });
-  assert.deepEqual(updated[0].data.applied, summary);
+  assert.deepEqual(updated[0].data.applied, Object.assign({ plan: null }, summary));
 
   // 清单外新增与待选择的冲突一起留痕，冲突连同写回所需内容存下。
   await assistant.trace(AUTH, {

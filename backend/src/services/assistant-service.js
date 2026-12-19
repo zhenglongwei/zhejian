@@ -8,6 +8,7 @@ const vehicleOcr = require('./vehicle-ocr.service');
 const vinDecode = require('./vin-decode-service');
 const orderService = require('./order-service');
 const vehicleArchive = require('./vehicle-archive-service');
+const precheckPlan = require('./precheck-plan-service');
 const { recordAudit } = require('./audit-service');
 
 const NODE_LABELS = {
@@ -176,6 +177,7 @@ function emptyResult(node, notice) {
     decoded: null,
     checked: [],
     custom: [],
+    plan: { checks: [], roadTest: null },
     pending: []
   };
 }
@@ -259,8 +261,11 @@ function buildPrompt({ text, imageCount, facts, items, history, archive }) {
     '8. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
     '9. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
     '10. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片和文字里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
-    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1}]}',
+    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
     '11. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
+    '12. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null：',
+    ...precheckPlan.planRules().map((rule, index) => `（${index + 1}）${rule}`),
+    '13. items 里可以引用你这次在 plan.checks 里给出的检测项：checklistKey 留空，name 写成那一项的 name；需拆检的项不要写结论。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `检查清单（编号｜名称｜当前结论）：\n${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
@@ -286,7 +291,7 @@ async function requestVision(images, prompt, options = {}) {
         model: vision.model,
         temperature: 0,
         enable_thinking: false,
-        max_tokens: 2000,
+        max_tokens: 3200,
         response_format: { type: 'json_object' },
         messages: [{
           role: 'user',
@@ -329,6 +334,7 @@ async function buildDraft(parsed, context) {
       decoded: null,
       checked: [],
       custom: [],
+      plan: { checks: [], roadTest: null },
       pending: [],
       notice: ''
     };
@@ -376,11 +382,35 @@ async function buildDraft(parsed, context) {
     }
   }
 
+  // 这次一并给出的检测编排：按现有编排口径归一（要素齐全、按诊断目的判重、拆检项要素）。
+  let plan = { checks: [], roadTest: null };
+  if (parsed && parsed.plan && typeof parsed.plan === 'object') {
+    try {
+      const normalized = precheckPlan.parsePlan(JSON.stringify({
+        checks: Array.isArray(parsed.plan.checks) ? parsed.plan.checks : [],
+        roadTest: parsed.plan.roadTest || null
+      }));
+      plan = { checks: normalized.checks, roadTest: normalized.roadTest };
+    } catch (error) {
+      console.warn('[assistant] plan draft invalid');
+    }
+  }
+
   const byKey = new Map();
   const byName = new Map();
   items.forEach((item) => {
     if (item.checklistKey) byKey.set(item.checklistKey, item);
     byName.set(normalizeItemName(item.name), item);
+  });
+  // 这次编排出来的检测项也要能被结论引用：页面先落地编排，再挂结论。
+  const teardownNames = new Set();
+  plan.checks.forEach((check) => {
+    const key = normalizeItemName(check.name);
+    if (check.method === 'teardown') {
+      teardownNames.add(key);
+      return;
+    }
+    if (!byName.has(key)) byName.set(key, { name: check.name, checklistKey: '', result: '', safety: false });
   });
   const idOf = (item) => item.checklistKey || `name:${normalizeItemName(item.name)}`;
   const checked = [];
@@ -393,6 +423,8 @@ async function buildDraft(parsed, context) {
     const result = normalizeResult(raw.result);
     const key = normalizeItemName(name);
     if (!name || !result || seenCustom.has(key)) return;
+    // 需拆检的项未获车主授权前不能记录结果，不产出结论。
+    if (teardownNames.has(key)) return;
     seenCustom.add(key);
     custom.push({
       name,
@@ -475,6 +507,7 @@ async function buildDraft(parsed, context) {
     decoded,
     checked,
     custom,
+    plan,
     pending,
     notice
   };
@@ -624,6 +657,7 @@ async function recognize(auth, payload, options = {}) {
     decoded: draft.decoded,
     checked: draft.checked,
     custom: draft.custom,
+    plan: draft.plan,
     pending: draft.pending
   };
 }
@@ -684,9 +718,13 @@ async function trace(auth, payload, options = {}) {
           fieldsText: cleanText(summary.fieldsText, 400),
           itemsText: cleanText(summary.itemsText, 400),
           customText: cleanText(summary.customText, 400),
+          planText: cleanText(summary.planText, 400),
           reviewText: cleanText(summary.reviewText, 400),
           evidenceText: cleanText(summary.evidenceText, 400),
           skippedText: cleanText(summary.skippedText, 400),
+          plan: summary.plan
+            ? { checks: summary.plan.checks || [], roadTest: summary.plan.roadTest || null }
+            : null,
           conflicts
         }
       }

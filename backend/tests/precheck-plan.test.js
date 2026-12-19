@@ -456,3 +456,30 @@ test('只认最近一次编排：旧版本的判断不再影响清单', () => {
   assert.deepEqual(view.checks.map((check) => check.name), ['空调压力']);
   assert.equal(view.roadTest.required, false);
 });
+
+test('对话框给出编排草稿时直接落地，不再另调模型', async () => {
+  const client = makeClient();
+  const plan = await generatePlan('o1', AUTH, {
+    plan: {
+      checks: [{
+        name: '冷车启动时检查发动机异响',
+        purpose: '确认异响来源',
+        beyondFixed: '固定项只查静止状态',
+        method: 'visual',
+        confidence: 'high'
+      }],
+      roadTest: { required: false, reason: '异响只在冷车启动时出现' }
+    },
+    model: 'qwen-vl-plus'
+  }, {
+    client,
+    aiConfig: AI,
+    fetchImpl: () => { throw new Error('给了草稿就不应再调模型'); }
+  });
+  assert.equal(plan.generated, true);
+  assert.deepEqual(plan.checks.map((check) => check.name), ['冷车启动时检查发动机异响']);
+  assert.equal(plan.roadTest.decided, true);
+  assert.equal(plan.roadTest.required, false);
+  assert.deepEqual(client.items.map((item) => item.name), ['冷车启动时检查发动机异响']);
+  assert.equal(client.items.every((item) => item.groupName === '症状检测' && item.result === ''), true);
+});

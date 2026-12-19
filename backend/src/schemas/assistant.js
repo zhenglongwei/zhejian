@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { planCheckSchema } = require('./precheck-plan');
 
 const MAX_IMAGES = 9;
 const MAX_TEXT = 500;
@@ -72,9 +73,19 @@ const assistantTraceSchema = z.object({
     fieldsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     itemsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     customText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    planText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     reviewText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     evidenceText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     skippedText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 这次给出的编排草稿：店员稍后选择采用新诉求时仍能落地。
+    plan: z.object({
+      checks: z.array(planCheckSchema).max(20).optional().default([]),
+      roadTest: z.object({
+        required: z.boolean().optional(),
+        reason: z.string().trim().max(400).optional().default(''),
+        confidence: z.string().trim().max(10).optional().default('')
+      }).nullable().optional()
+    }).optional(),
     conflicts: z.array(assistantConflictSchema).max(MAX_CONFLICTS).optional().default([])
   }).optional()
 });
