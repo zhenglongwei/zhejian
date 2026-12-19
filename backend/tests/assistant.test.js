@@ -361,6 +361,75 @@ test('编排草稿不合规时不产出编排，不影响其余结果', async ()
   assert.deepEqual(result.checked.map((item) => item.name), ['转向灯']);
 });
 
+test('需要拆检才能确定的结论自动补出拆检项，并写明下一步', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{
+      checklistKey: 'engine_leak',
+      name: '发动机渗油',
+      result: 'abnormal',
+      bodyPart: '底盘/发动机区域',
+      note: '底盘可见明显油液渗漏痕迹；需要拆检才能确定渗漏点',
+      confidence: 'high',
+      sourceIndex: 1,
+      followUp: {
+        kind: 'teardown',
+        part: '发动机油底壳',
+        teardownWhy: '渗漏点在油底壳内部，目视看不到',
+        lookFor: '密封垫与螺栓处渗漏',
+        risks: '拆装后需更换密封垫'
+      }
+    }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    context: { items: [{ name: '发动机渗油', checklistKey: 'engine_leak', result: '', safety: false }] }
+  }), options);
+  assert.equal(result.checked.length, 1);
+  assert.equal(result.checked[0].followUp.kind, 'teardown');
+  assert.equal(result.checked[0].unclear, false);
+  assert.deepEqual(result.plan.checks.map((check) => check.method), ['teardown']);
+  assert.equal(result.plan.checks[0].part, '发动机油底壳');
+  assert.equal(result.nextSteps.length, 1);
+  assert.equal(result.nextSteps[0].kind, 'teardown');
+  assert.match(result.nextSteps[0].text, /需拆检才能确定：拆发动机油底壳/);
+  assert.deepEqual(result.unclear, []);
+});
+
+test('只写「需要进一步检测」却没有下一步的结论被点名', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{
+      name: '转向灯',
+      result: 'abnormal',
+      bodyPart: '左转向灯',
+      note: '灯罩有裂纹；建议进一步检测',
+      confidence: 'high',
+      sourceIndex: 1
+    }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.equal(result.checked[0].unclear, true);
+  assert.deepEqual(result.unclear, ['转向灯']);
+  assert.deepEqual(result.nextSteps, []);
+});
+
+test('需要补拍照片的结论写明拍什么部位、什么角度', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{
+      name: '转向灯',
+      result: 'abnormal',
+      bodyPart: '左转向灯',
+      note: '照片反光，看不清灯罩',
+      confidence: 'medium',
+      sourceIndex: 1,
+      followUp: { kind: 'photo', what: '左前转向灯灯罩', angle: '正对灯罩的近景' }
+    }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.equal(result.checked[0].unclear, false);
+  assert.equal(result.nextSteps.length, 1);
+  assert.equal(result.nextSteps[0].kind, 'photo');
+  assert.match(result.nextSteps[0].text, /还需补拍照片：左前转向灯灯罩，正对灯罩的近景/);
+});
+
 test('模型把清单里的标注一起抄回来时仍能对上项目', async () => {
   const { options } = buildOptions(JSON.stringify({
     items: [{ name: '转向灯（安全项）', result: 'normal', confidence: 'high', sourceIndex: 1 }]
@@ -526,6 +595,10 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /plan 是针对车主诉求的检测编排/);
   assert.match(prompt, /判重看诊断目的/);
   assert.match(prompt, /items 里可以引用你这次在 plan\.checks 里给出的检测项/);
+  // 结论必须明确可执行：要么说清故障在哪，要么说清怎么才能确定。
+  assert.match(prompt, /结论必须明确、可执行/);
+  assert.match(prompt, /禁止只写「需要进一步检测」/);
+  assert.match(prompt, /followUp 写这一项的下一步/);
   assert.match(prompt, /车牌 浙A12345/);
   assert.match(prompt, /仪表盘和行驶证/);
   assert.match(prompt, /之前的对话/);
@@ -569,6 +642,8 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
     itemsText: '',
     customText: '',
     planText: '',
+    nextText: '',
+    unclearText: '',
     reviewText: '',
     evidenceText: '',
     skippedText: '',

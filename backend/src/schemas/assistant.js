@@ -74,6 +74,8 @@ const assistantTraceSchema = z.object({
     itemsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     customText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     planText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    nextText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    unclearText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     reviewText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     evidenceText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     skippedText: z.string().trim().max(MAX_SUMMARY).optional().default(''),

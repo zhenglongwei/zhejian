@@ -86,6 +86,14 @@
                 <text class="ai-applied__tag ai-applied__tag--ok">已编排</text>
                 <text class="ai-applied__text">{{item.applied.planText}}</text>
               </view>
+              <view wx:if="{{item.applied.nextText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--warn">下一步</text>
+                <text class="ai-applied__text">{{item.applied.nextText}}</text>
+              </view>
+              <view wx:if="{{item.applied.unclearText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--warn">结论待明确</text>
+                <text class="ai-applied__text">{{item.applied.unclearText}}</text>
+              </view>
               <view wx:if="{{item.applied.reviewText}}" class="ai-applied__row">
                 <text class="ai-applied__tag ai-applied__tag--warn">请确认</text>
                 <text class="ai-applied__text">{{item.applied.reviewText}}</text>
@@ -102,11 +110,11 @@
               <view wx:if="{{item.applied.conflicts.length}}" class="ai-conflicts">
                 <view wx:for="{{item.applied.conflicts}}" wx:for-item="conflict" wx:key="id" class="ai-conflict">
                   <view class="ai-conflict__head">
-                    <text class="ai-applied__tag ai-applied__tag--warn">结论不一致</text>
+                    <text class="ai-applied__tag ai-applied__tag--warn">与原来不一致</text>
                     <text class="ai-conflict__label">{{conflict.label}}</text>
                   </view>
-                  <view class="ai-conflict__line">页面：{{conflict.currentText}}</view>
-                  <view class="ai-conflict__line">AI：{{conflict.nextText}}</view>
+                  <view class="ai-conflict__line">{{conflict.currentText}}</view>
+                  <view class="ai-conflict__line">{{conflict.nextText}}</view>
                   <view wx:if="{{conflict.status === 'pending'}}" class="ai-conflict__actions">
                     <text class="ai-conflict__btn ai-conflict__btn--primary" data-message-id="{{conflict.messageId}}" data-conflict-id="{{conflict.id}}" data-decision="accept" catchtap="resolveConflict">采用新结论</text>
                     <text class="ai-conflict__btn" data-message-id="{{conflict.messageId}}" data-conflict-id="{{conflict.id}}" data-decision="keep" catchtap="resolveConflict">保留原结论</text>
@@ -115,7 +123,7 @@
                 </view>
               </view>
 
-              <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.conflicts.length}}" class="ai-applied__row">
+              <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.conflicts.length}}" class="ai-applied__row">
                 <text class="ai-applied__tag ai-applied__tag--muted">无改动</text>
                 <text class="ai-applied__text">{{item.applied.skippedText ? '这次读到的内容页面上都已有，未改动' : '这次没有可填入页面的内容'}}</text>
               </view>

@@ -35,6 +35,8 @@ function withAppliedDefaults(applied, messageId) {
   return Object.assign({}, applied, {
     customText: applied.customText || '',
     planText: applied.planText || '',
+    nextText: applied.nextText || '',
+    unclearText: applied.unclearText || '',
     // 每条冲突自带所属消息编号，渲染时不必再向外层取。
     conflicts: (Array.isArray(applied.conflicts) ? applied.conflicts : [])
       .map((conflict) => Object.assign({}, conflict, { messageId }))

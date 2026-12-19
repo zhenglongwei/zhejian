@@ -416,8 +416,8 @@ test('AI 直接应用：空白字段与检查项全部填入，留证与安全�
   assert.equal(applied.conflicts[0].kind, 'field');
   assert.equal(applied.conflicts[0].field, 'intake.ownerName');
   assert.equal(applied.conflicts[0].status, 'pending');
-  assert.match(applied.conflicts[0].currentText, /李四/);
-  assert.match(applied.conflicts[0].nextText, /张三/);
+  assert.equal(applied.conflicts[0].currentText, '原来的车主姓名是「李四」');
+  assert.equal(applied.conflicts[0].nextText, '按照您上传的照片识别，车主姓名是「张三」');
 
   const tire = findItem(page, 'tire_tread');
   const wiper = findItem(page, 'wiper');
@@ -469,8 +469,25 @@ test('已锁定与未举升的项目不改；已有结论不一致时交给店�
   assert.equal(applied.conflicts[0].label, '远近光');
   assert.equal(applied.conflicts[0].checklistKey, 'light_low_high');
   assert.equal(applied.conflicts[0].status, 'pending');
-  assert.match(applied.conflicts[0].currentText, /正常/);
-  assert.match(applied.conflicts[0].nextText, /异常/);
+  assert.equal(applied.conflicts[0].currentText, '原来的检测结论是「正常」');
+  assert.equal(applied.conflicts[0].nextText, '按照您上传的照片分析，结论是「异常」，部位「部位」，说明「现象」');
+});
+
+test('下一步与结论待明确写进应用结果', async () => {
+  const page = setupPage();
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    nextSteps: [{
+      name: '发动机渗油',
+      kind: 'teardown',
+      text: '需拆检才能确定：拆发动机油底壳，看密封垫（已生成拆检项，待车主授权）'
+    }],
+    unclear: ['转向灯']
+  }, []);
+  assert.match(applied.summary.nextText, /「发动机渗油」需拆检才能确定：拆发动机油底壳/);
+  assert.match(applied.summary.unclearText, /「转向灯」只写了需要进一步检测/);
 });
 
 test('结论一致时只补空白的部位与说明，不算冲突', async () => {

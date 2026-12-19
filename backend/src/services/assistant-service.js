@@ -113,6 +113,27 @@ function normalizeResult(value) {
   return text === 'abnormal' || text === 'normal' ? text : '';
 }
 
+const FOLLOWUP_KINDS = ['none', 'photo', 'teardown', 'lift', 'road'];
+// 结论里没有下文的说法：必须逼出能照着做的下一步。
+const VAGUE_NOTE_RE = /(进一步检测|进一步检查|进一步确认|需要检测|建议检测|待检测|待查|需进一步)/;
+
+// 下一步怎么才能确定真正的故障：补拍写清部位与角度，拆检写清拆哪里、看什么。
+function followUpOf(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const follow = {
+    kind: FOLLOWUP_KINDS.includes(source.kind) ? source.kind : 'none',
+    what: cleanText(source.what, 120),
+    angle: cleanText(source.angle, 120),
+    part: cleanText(source.part, 120),
+    teardownWhy: cleanText(source.teardownWhy, 300),
+    lookFor: cleanText(source.lookFor, 300),
+    risks: cleanText(source.risks, 300)
+  };
+  // 说要拆检却没写拆哪里：没法执行，按没有下一步处理。
+  if (follow.kind === 'teardown' && !follow.part) follow.kind = 'none';
+  return follow;
+}
+
 function firstSentence(text, max) {
   const value = cleanText(text, 300);
   const end = value.search(/[。！？；]/);
@@ -178,6 +199,8 @@ function emptyResult(node, notice) {
     checked: [],
     custom: [],
     plan: { checks: [], roadTest: null },
+    nextSteps: [],
+    unclear: [],
     pending: []
   };
 }
@@ -256,16 +279,18 @@ function buildPrompt({ text, imageCount, facts, items, history, archive }) {
     '3. intake.demand 是车主诉求：把店员文字里车主想解决什么照原话写出来，不改写、不扩写，照片里读不出诉求就留空；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。',
     '4. items 写这次能对应到下方检查清单的项：checklistKey 照抄清单里的编号，没有编号的项把 name 写成清单里的名称。对应关系按实际意义判断，不要求文字一致——清单里的「车身划痕、漆面与外观件」与照片里的划痕是同一项；只是相邻部位、无法确定对应哪一项的不要写进 items。',
     '5. 清单之外确实看到的发现不能丢：写进 custom，name 用 6 到 20 字描述这项发现（如「发动机烧机油」），不要编造清单里的名称，也不要放进 items。',
-    '6. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写可见情况，再用分号写一条保守的处理建议（如建议进一步检查、清洁、紧固、更换或复查）；不判断故障原因，不下安全结论，不写价格。',
-    '7. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
-    '8. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
-    '9. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
-    '10. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片和文字里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
-    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
-    '11. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
-    '12. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null：',
+    '6. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
+    '7. 结论必须明确、可执行，只有两种写法：① 明确说故障就在这里——写清部位和看到的现象；② 明确说怎么才能确定真正的故障——需要拆检就写拆哪里、拆完看什么，需要补拍照片就写拍什么部位、什么角度，需要举升或路试就写清怎么查。禁止只写「需要进一步检测」「建议检查」「待查」这类没有下文的说法。',
+    '8. followUp 写这一项的下一步：kind 填 none（结论已经明确）、photo（要补拍照片，what 写拍什么部位、angle 写什么角度）、teardown（必须拆检才能确定，part 写拆哪些部位、teardownWhy 写为什么必须拆、lookFor 写拆完看什么、risks 写可预见风险）、lift（举升后检查）或 road（路试确认）；没有下一步就填 none。followUp 为 teardown 时，plan.checks 里必须给出对应的需拆检项。之前提示过要补拍的项目，这次发来的照片就是补拍，按那一项归一。',
+    '9. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
+    '10. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
+    '11. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
+    '12. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片和文字里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
+    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
+    '13. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
+    '14. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null：',
     ...precheckPlan.planRules().map((rule, index) => `（${index + 1}）${rule}`),
-    '13. items 里可以引用你这次在 plan.checks 里给出的检测项：checklistKey 留空，name 写成那一项的 name；需拆检的项不要写结论。',
+    '15. items 里可以引用你这次在 plan.checks 里给出的检测项：checklistKey 留空，name 写成那一项的 name；需拆检的项不要写结论。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `检查清单（编号｜名称｜当前结论）：\n${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
@@ -335,6 +360,8 @@ async function buildDraft(parsed, context) {
       checked: [],
       custom: [],
       plan: { checks: [], roadTest: null },
+      nextSteps: [],
+      unclear: [],
       pending: [],
       notice: ''
     };
@@ -382,18 +409,46 @@ async function buildDraft(parsed, context) {
     }
   }
 
+  const rawItems = Array.isArray(parsed && parsed.items) ? parsed.items : [];
+  const rawCustom = Array.isArray(parsed && parsed.custom) ? parsed.custom : [];
+  const rawPlan = parsed && parsed.plan && typeof parsed.plan === 'object' ? parsed.plan : {};
+  const rawChecks = Array.isArray(rawPlan.checks) ? rawPlan.checks.slice() : [];
+
+  // 先看这次各项的下一步：需要拆检的要把拆检项补进编排，结论才有可执行的去处。
+  const seenParts = new Set(rawChecks
+    .filter((row) => row && String(row.method || '').trim() === 'teardown')
+    .map((row) => normalizeItemName(cleanText(row.part, 120))));
+  rawItems.concat(rawCustom).forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const follow = followUpOf(raw.followUp);
+    if (follow.kind !== 'teardown') return;
+    const partKey = normalizeItemName(follow.part);
+    if (!partKey || seenParts.has(partKey)) return;
+    seenParts.add(partKey);
+    const name = cleanText(raw.name, 60) || '异常项';
+    rawChecks.push({
+      name: `拆检${follow.part}，确认${name}的具体故障点`,
+      purpose: `确认${name}的具体故障点与原因`,
+      beyondFixed: '照片与目视看不到内部，不拆无法确认',
+      method: 'teardown',
+      part: follow.part,
+      teardownWhy: follow.teardownWhy || '不拆看不到内部',
+      lookFor: follow.lookFor || '具体故障点',
+      risks: follow.risks,
+      confidence: 'medium'
+    });
+  });
+
   // 这次一并给出的检测编排：按现有编排口径归一（要素齐全、按诊断目的判重、拆检项要素）。
   let plan = { checks: [], roadTest: null };
-  if (parsed && parsed.plan && typeof parsed.plan === 'object') {
-    try {
-      const normalized = precheckPlan.parsePlan(JSON.stringify({
-        checks: Array.isArray(parsed.plan.checks) ? parsed.plan.checks : [],
-        roadTest: parsed.plan.roadTest || null
-      }));
-      plan = { checks: normalized.checks, roadTest: normalized.roadTest };
-    } catch (error) {
-      console.warn('[assistant] plan draft invalid');
-    }
+  try {
+    const normalized = precheckPlan.parsePlan(JSON.stringify({
+      checks: rawChecks,
+      roadTest: rawPlan.roadTest || null
+    }));
+    plan = { checks: normalized.checks, roadTest: normalized.roadTest };
+  } catch (error) {
+    console.warn('[assistant] plan draft invalid');
   }
 
   const byKey = new Map();
@@ -415,8 +470,28 @@ async function buildDraft(parsed, context) {
   const idOf = (item) => item.checklistKey || `name:${normalizeItemName(item.name)}`;
   const checked = [];
   const custom = [];
+  const nextSteps = [];
+  const unclear = [];
   const seen = new Set();
   const seenCustom = new Set();
+
+  // 下一步必须能照着做：补拍写清部位与角度，拆检写清拆哪里、看什么。
+  const pushStep = (name, follow) => {
+    if (follow.kind === 'none') return;
+    let text = '';
+    if (follow.kind === 'photo') {
+      text = `还需补拍照片：${[follow.what, follow.angle].filter(Boolean).join('，') || '异常部位的近景'}`;
+    } else if (follow.kind === 'teardown') {
+      text = `需拆检才能确定：拆${follow.part}，看${follow.lookFor || '具体故障点'}（已生成拆检项，待车主授权）`;
+    } else if (follow.kind === 'lift') {
+      text = `需举升后检查${follow.what ? `：${follow.what}` : ''}`;
+    } else {
+      text = `需路试确认${follow.what ? `：${follow.what}` : ''}`;
+    }
+    nextSteps.push({ name, kind: follow.kind, text });
+  };
+  // 只写了「需要进一步检测」却没有下一步：点名让店员补写，不当作可执行结论。
+  const isVague = (note, follow) => follow.kind === 'none' && VAGUE_NOTE_RE.test(note);
 
   const pushCustom = (raw) => {
     const name = cleanText(raw.name, 60);
@@ -426,13 +501,20 @@ async function buildDraft(parsed, context) {
     // 需拆检的项未获车主授权前不能记录结果，不产出结论。
     if (teardownNames.has(key)) return;
     seenCustom.add(key);
+    const note = cleanText(raw.note, 500);
+    const follow = followUpOf(raw.followUp);
+    const vague = isVague(note, follow);
+    if (vague) unclear.push(name);
+    pushStep(name, follow);
     custom.push({
       name,
       result,
       bodyPart: cleanText(raw.bodyPart, 120),
-      note: cleanText(raw.note, 500),
+      note,
       confidence: confidenceOf(raw.confidence),
       sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
+      followUp: follow,
+      unclear: vague,
       // 清单之外新建的项没有既有结论可比，一律要店员过目。
       requiresIndividualReview: true
     });
@@ -446,24 +528,31 @@ async function buildDraft(parsed, context) {
     seen.add(id);
     const confidence = confidenceOf(raw.confidence);
     const conflict = !!entry.result && entry.result !== result;
+    const note = cleanText(raw.note, 500);
+    const follow = followUpOf(raw.followUp);
+    const vague = isVague(note, follow);
+    if (vague) unclear.push(entry.name);
+    pushStep(entry.name, follow);
     checked.push({
       name: entry.name,
       checklistKey: entry.checklistKey,
       result,
       bodyPart: cleanText(raw.bodyPart, 120),
-      note: cleanText(raw.note, 500),
+      note,
       confidence,
       sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
       safety: entry.safety,
       existingResult: entry.result || '',
+      followUp: follow,
+      unclear: vague,
       // 与页面已有结论不一致：页面必须提醒店员选择，不能静默跳过。
       conflict,
-      // 涉及安全、把握较低或与已有结论冲突的判断必须逐项过目。
-      requiresIndividualReview: entry.safety || confidence === 'low' || conflict
+      // 涉及安全、把握较低、与已有结论冲突或结论不够明确的判断必须逐项过目。
+      requiresIndividualReview: entry.safety || confidence === 'low' || conflict || vague
     });
   };
 
-  (Array.isArray(parsed && parsed.items) ? parsed.items : []).slice(0, MAX_ITEMS).forEach((raw) => {
+  rawItems.slice(0, MAX_ITEMS).forEach((raw) => {
     if (!raw || typeof raw !== 'object') return;
     const rawKey = cleanText(raw.checklistKey, 60);
     const name = cleanText(raw.name, 100);
@@ -476,7 +565,7 @@ async function buildDraft(parsed, context) {
     pushChecked(entry, raw);
   });
 
-  (Array.isArray(parsed && parsed.custom) ? parsed.custom : []).slice(0, MAX_CUSTOM).forEach((raw) => {
+  rawCustom.slice(0, MAX_CUSTOM).forEach((raw) => {
     if (!raw || typeof raw !== 'object') return;
     const name = cleanText(raw.name, 100);
     const entry = name ? byName.get(normalizeItemName(name)) : null;
@@ -508,6 +597,8 @@ async function buildDraft(parsed, context) {
     checked,
     custom,
     plan,
+    nextSteps,
+    unclear,
     pending,
     notice
   };
@@ -557,6 +648,9 @@ function toMessage(row, storeId) {
     applied: applied
       ? Object.assign({}, applied, {
         customText: applied.customText || '',
+        planText: applied.planText || '',
+        nextText: applied.nextText || '',
+        unclearText: applied.unclearText || '',
         conflicts: Array.isArray(applied.conflicts) ? applied.conflicts : []
       })
       : null,
@@ -658,6 +752,8 @@ async function recognize(auth, payload, options = {}) {
     checked: draft.checked,
     custom: draft.custom,
     plan: draft.plan,
+    nextSteps: draft.nextSteps,
+    unclear: draft.unclear,
     pending: draft.pending
   };
 }
@@ -719,6 +815,8 @@ async function trace(auth, payload, options = {}) {
           itemsText: cleanText(summary.itemsText, 400),
           customText: cleanText(summary.customText, 400),
           planText: cleanText(summary.planText, 400),
+          nextText: cleanText(summary.nextText, 400),
+          unclearText: cleanText(summary.unclearText, 400),
           reviewText: cleanText(summary.reviewText, 400),
           evidenceText: cleanText(summary.evidenceText, 400),
           skippedText: cleanText(summary.skippedText, 400),

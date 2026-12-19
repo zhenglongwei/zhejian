@@ -36,6 +36,24 @@ const FILTERS = [
 // 结论不一致时给店员看的说法：页面已有结论与 AI 新结论各写一行。
 const RESULT_TEXT = { normal: '正常', abnormal: '异常', unchecked: '未检查', na: '不适用' };
 
+// 冲突说明要写清新结论的来源：照片识别、车架号解析，还是店员在对话框里说的。
+const FIELD_ORIGIN = {
+  'intake.plate': 'photo',
+  'intake.vin': 'photo',
+  'intake.ownerName': 'photo',
+  'intake.mileage': 'photo',
+  fuelLevel: 'photo',
+  'intake.brand': 'vin',
+  'intake.model': 'vin',
+  'intake.modelYear': 'vin',
+  'intake.engineModel': 'vin',
+  'intake.chassisCode': 'vin',
+  'intake.displacement': 'vin',
+  'intake.gearbox': 'vin',
+  'intake.demand': 'text',
+  symptomCondition: 'text'
+};
+
 const GROUP_CODES = ['A', 'B', 'C', 'D'];
 
 // AI 依据症状给出的检测项落在同一份清单的这个分组里。
@@ -2346,10 +2364,15 @@ Page({
     const currentOf = (path) => (path.indexOf('intake.') === 0
       ? String(intake[path.slice(7)] || '').trim()
       : String(this.data[path] || '').trim());
-    const describe = (result, bodyPart, note) => [RESULT_TEXT[result] || '未记录', bodyPart, note]
-      .filter(Boolean)
-      .join(' · ')
-      .slice(0, 200);
+    // 新内容的来源写明白：按您上传的照片识别、按车架号解析，还是按您在对话框里说的。
+    const originOf = (path) => {
+      const kind = FIELD_ORIGIN[path] || 'text';
+      if (kind === 'vin') return '按照车架号解析';
+      if (kind === 'text') return '按照您在对话框里说的';
+      const key = path.indexOf('intake.') === 0 ? path.slice(7) : path;
+      const entry = vehicle[key];
+      return entry && entry.sourceIndex > 0 ? '按照您上传的照片识别' : '按照您在对话框里说的';
+    };
 
     // 字段：空白直接填；已有内容且与 AI 读到的不一致时提醒店员选择，不静默跳过。
     const fieldTargets = [
@@ -2398,8 +2421,8 @@ Page({
       addConflict({
         kind: 'field',
         label: target.label,
-        currentText: current.slice(0, 200),
-        nextText: text.slice(0, 200),
+        currentText: `原来的${target.label}是「${current}」`.slice(0, 200),
+        nextText: `${originOf(target.path)}，${target.label}是「${text}」`.slice(0, 200),
         field: target.path,
         value: text
       });
@@ -2505,11 +2528,12 @@ Page({
       const existing = String(item.result || '');
       if (existing && existing !== suggestion.result) {
         // 与页面已有结论不一致：不覆盖，交给店员选择采用新结论还是保留原结论。
+        const origin = suggestion.sourceIndex > 0 ? '按照您上传的照片分析' : '按照您在对话框里说的';
         addConflict({
           kind: 'item',
           label: item.name,
-          currentText: describe(existing, item.bodyPart, item.note),
-          nextText: describe(suggestion.result, suggestion.bodyPart, suggestion.note),
+          currentText: `原来的检测结论是「${RESULT_TEXT[existing] || '未记录'}」${item.bodyPart ? `，部位「${item.bodyPart}」` : ''}${item.note ? `，说明「${item.note}」` : ''}`.slice(0, 200),
+          nextText: `${origin}，结论是「${RESULT_TEXT[suggestion.result] || suggestion.result}」${suggestion.bodyPart ? `，部位「${suggestion.bodyPart}」` : ''}${suggestion.note ? `，说明「${suggestion.note}」` : ''}`.slice(0, 200),
           checklistKey: item.checklistKey || '',
           name: item.name,
           result: suggestion.result,
@@ -2572,11 +2596,18 @@ Page({
     if (newExtras.length) patch.extras = this.data.extras.concat(newExtras);
     if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
 
+    const nextSteps = Array.isArray(result.nextSteps) ? result.nextSteps : [];
+    const unclearNames = Array.isArray(result.unclear) ? result.unclear : [];
     const summary = {
       fieldsText: fieldLines.join('、'),
       itemsText: itemLines.join('、'),
       customText: customLines.join('、'),
       planText,
+      nextText: nextSteps.map((step) => `「${step.name}」${step.text}`).join('；').slice(0, 400),
+      unclearText: unclearNames
+        .map((name) => `「${name}」只写了需要进一步检测，没写清是拆检还是补拍照片，请补写下一步`)
+        .join('；')
+        .slice(0, 400),
       reviewText: review.join('、'),
       evidenceText: evidence.join('、'),
       skippedText: skipped.join('、'),
