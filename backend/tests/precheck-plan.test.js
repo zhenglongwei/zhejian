@@ -220,6 +220,9 @@ test('AI 推荐项直接进入同一份清单：不预填结果，拆检项进�
   assert.equal(plan.summary.landed, 3);
   assert.equal(plan.summary.rejected, 0);
   assert.equal(plan.checks.every((check) => !check.deleted && check.inChecklist !== undefined), true);
+  // 视图必须反映刚写入的清单：页面据此把 AI 推荐项显示出来。
+  assert.equal(plan.checks.filter((check) => !check.requiresTeardown).every((check) => check.inChecklist), true);
+  assert.equal(plan.checks.find((check) => check.requiresTeardown).teardownItemId, client.teardownItems[0].id);
 
   assert.deepEqual(client.items.map((item) => item.name), ['启动机与发动机支架紧固', '底盘护板与排气管固定']);
   assert.equal(client.items.every((item) => item.groupName === '症状检测' && item.result === ''), true, '只建项目，不预填检查结果');

@@ -406,7 +406,9 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
       + (plan.roadTest ? `；本次${plan.roadTest.required ? '需要' : '不需要'}路试` : '')
   });
 
-  const view = planViewOf(order, await loadPlanRows(db, orderId));
+  // 落库后重新读取工单：清单视图必须反映刚写入的检查项与拆检项，页面据此把它们显示出来。
+  const latestOrder = await loadPlanOrder(orderId, auth.storeId, db);
+  const view = planViewOf(latestOrder, await loadPlanRows(db, orderId));
   return Object.assign(view, {
     undecided: plan.undecided,
     skipped: saved.skipped.length

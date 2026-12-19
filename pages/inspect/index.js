@@ -505,7 +505,6 @@ Page({
     try {
       const plan = await api.generatePrecheckPlan(this.data.orderId, { force: !!force });
       this.applyPlan(plan);
-      this.addPlanChecks(plan);
       if (plan.empty && plan.message) {
         wx.showToast({ title: plan.message, icon: 'none' });
       } else if (plan.undecided && plan.undecided.length) {
@@ -572,6 +571,7 @@ Page({
         summary: source.summary || this.data.plan.summary
       }
     }, () => this.refreshGroupSummaries());
+    this.addPlanChecks(source);
   },
 
   // 店员删除 AI 推荐项：清单里去掉，AI 判断记为否决留痕，后续不再自动加回。
@@ -610,7 +610,7 @@ Page({
   // AI 推荐的检测项已由服务端直接写入清单；页面同步补一条本地项，店员照常逐项记录结果。
   addPlanChecks(plan) {
     const landed = ((plan || {}).checks || [])
-      .filter((check) => !check.deleted && !check.requiresTeardown && check.inChecklist && check.name);
+      .filter((check) => !check.deleted && !check.requiresTeardown && check.name);
     if (!landed.length) return;
     const existing = new Set(this.allItems().map((item) => item.name));
     const additions = landed.filter((check) => !existing.has(check.name));

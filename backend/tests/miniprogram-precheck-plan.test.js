@@ -158,7 +158,6 @@ test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认�
   const page = setupPage();
   const plan = planView([{ name: '启动机与发动机支架紧固' }]);
   page.applyPlan(plan);
-  page.addPlanChecks(plan);
 
   const added = page.data.extras.find((item) => item.name === '启动机与发动机支架紧固');
   assert.ok(added, 'AI 推荐项直接出现在同一份清单里');
