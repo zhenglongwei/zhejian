@@ -83,12 +83,17 @@ function setupComponent() {
   comp.data.context = { items: [{ name: '转向灯', result: '', safety: true }] };
   comp.events = [];
   comp.wxCalls = wxCalls;
+  comp.definition = definition;
   comp.triggerEvent = function triggerEvent(name, detail) { comp.events.push({ name, detail }); };
   comp.setData = function setData(patch, callback) {
     applyPatch(this.data, patch);
     if (callback) callback();
   };
   return comp;
+}
+
+function flush() {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 const VEHICLE_DRAFT = {
@@ -103,9 +108,10 @@ const ASSISTANT_VIEW = {
   node: 'precheck',
   nodeLabel: '预检',
   aiUsed: true,
+  applicable: true,
   model: 'qwen-vl-plus',
   notice: '',
-  reply: '行驶证、仪表盘与右前轮照片',
+  reply: '行驶证、铭牌和仪表盘都看清了，车牌、车架号、里程和油量已填到页面上。',
   vehicle: VEHICLE_DRAFT,
   decoded: { brand: '大众', model: '朗逸 2021款', modelYear: '2021', engineModel: 'EA211', chassisCode: '', displacement: '', gearbox: '', source: 'aliyun' },
   checked: [
@@ -113,133 +119,255 @@ const ASSISTANT_VIEW = {
     { name: '雨刮与玻璃水', result: 'normal', bodyPart: '', note: '', confidence: 'medium', sourceIndex: 2, safety: false, requiresIndividualReview: false }
   ],
   pending: ['转向灯', '远近光'],
-  unclear: [{ index: 2, reason: '仪表反光' }]
+  unclear: []
 };
 
-test('车辆信息草稿只填空白字段，不覆盖已填内容', () => {
+async function withRecognize(view, run) {
+  const calls = [];
+  const original = api.assistantRecognize;
+  api.assistantRecognize = (orderId, payload) => {
+    calls.push({ orderId, payload });
+    return typeof view === 'function' ? view(payload) : Promise.resolve(view);
+  };
+  try {
+    await run(calls);
+  } finally {
+    api.assistantRecognize = original;
+  }
+}
+
+test('发送后形成一问一答，并把可应用的内容交给页面直接应用', async () => {
+  const comp = setupComponent();
+  comp.data.attachments = [{ id: 'a1', url: 'storage://a', previewUrl: 'http://a', uploading: false, uploadError: false }];
+  comp.data.text = '行驶证和仪表盘';
+  await withRecognize(ASSISTANT_VIEW, async (calls) => {
+    comp.send();
+    await flush();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].orderId, 'o1');
+    assert.equal(calls[0].payload.node, 'precheck');
+    assert.equal(calls[0].payload.text, '行驶证和仪表盘');
+    assert.deepEqual(calls[0].payload.images, [{ url: 'storage://a' }]);
+    assert.deepEqual(calls[0].payload.history, []);
+    assert.deepEqual(calls[0].payload.context, { items: [{ name: '转向灯', result: '', safety: true }] });
+  });
+
+  assert.equal(comp.data.messages.length, 2);
+  assert.equal(comp.data.messages[0].role, 'user');
+  assert.equal(comp.data.messages[0].text, '行驶证和仪表盘');
+  assert.equal(comp.data.messages[0].photos.length, 1);
+  assert.equal(comp.data.messages[1].role, 'ai');
+  assert.equal(comp.data.messages[1].status, 'done');
+  assert.equal(comp.data.messages[1].text, ASSISTANT_VIEW.reply);
+  assert.equal(comp.data.attachments.length, 0);
+  assert.equal(comp.data.text, '');
+  assert.equal(comp.data.sending, false);
+
+  const applyEvent = comp.events.find((event) => event.name === 'apply');
+  assert.ok(applyEvent);
+  assert.equal(applyEvent.detail.messageId, comp.data.messages[1].id);
+  assert.deepEqual(applyEvent.detail.photos, [{ url: 'storage://a', previewUrl: 'http://a' }]);
+  assert.equal(applyEvent.detail.result, ASSISTANT_VIEW);
+});
+
+test('后续对话带上之前的问答，页面应用结果回到对应的回复里', async () => {
+  const comp = setupComponent();
+  comp.data.attachments = [{ id: 'a1', url: 'storage://a', previewUrl: 'http://a', uploading: false, uploadError: false }];
+  comp.data.text = '行驶证和仪表盘';
+  await withRecognize(ASSISTANT_VIEW, async () => {
+    comp.send();
+    await flush();
+  });
+
+  comp.data.text = '右前轮再看看';
+  await withRecognize(ASSISTANT_VIEW, async (calls) => {
+    comp.send();
+    await flush();
+    assert.equal(calls[0].payload.history.length, 2);
+    assert.deepEqual(calls[0].payload.history[0], { role: 'user', text: '行驶证和仪表盘' });
+    assert.equal(calls[0].payload.history[1].role, 'assistant');
+    assert.equal(calls[0].payload.history[1].text, ASSISTANT_VIEW.reply);
+  });
+
+  const lastId = comp.data.messages[comp.data.messages.length - 1].id;
+  comp.definition.properties.applied.observer.call(comp, {
+    seq: 1,
+    messageId: lastId,
+    fieldsText: '车牌 浙A·12345',
+    itemsText: '雨刮与玻璃水（正常）',
+    reviewText: '',
+    evidenceText: '',
+    skippedText: '车主姓名（已有内容）'
+  });
+  assert.equal(comp.data.messages[comp.data.messages.length - 1].applied.fieldsText, '车牌 浙A·12345');
+
+  // 对不上消息的结果直接忽略。
+  comp.definition.properties.applied.observer.call(comp, { seq: 2, messageId: 'm_unknown', fieldsText: '车牌 粤B12345' });
+  assert.equal(comp.data.messages[comp.data.messages.length - 1].applied.fieldsText, '车牌 浙A·12345');
+});
+
+test('与修车流程无关时只在对话里说明，不交给页面应用', async () => {
+  const comp = setupComponent();
+  comp.data.text = '午饭照片';
+  await withRecognize({
+    aiUsed: true,
+    applicable: false,
+    reply: '这张是午饭照片，和修车流程无关，我没有填到页面上。'
+  }, async () => {
+    comp.send();
+    await flush();
+  });
+  const reply = comp.data.messages[1];
+  assert.equal(reply.status, 'done');
+  assert.equal(reply.applicable, false);
+  assert.match(reply.text, /无关/);
+  assert.equal(comp.events.filter((event) => event.name === 'apply').length, 0);
+});
+
+test('AI 不可用或请求失败时在对话里提示手工填写，不影响页面', async () => {
+  const unavailable = setupComponent();
+  unavailable.data.text = '行驶证';
+  await withRecognize({ aiUsed: false, applicable: false, notice: 'AI 暂不可用，请手工填写' }, async () => {
+    unavailable.send();
+    await flush();
+  });
+  assert.equal(unavailable.data.messages[1].status, 'error');
+  assert.match(unavailable.data.messages[1].text, /手工填写/);
+  assert.equal(unavailable.events.filter((event) => event.name === 'apply').length, 0);
+
+  const failed = setupComponent();
+  failed.data.text = '行驶证';
+  const original = api.assistantRecognize;
+  api.assistantRecognize = () => Promise.reject(new Error('网络连接异常，请稍后重试'));
+  try {
+    failed.send();
+    await flush();
+  } finally {
+    api.assistantRecognize = original;
+  }
+  assert.equal(failed.data.messages[1].status, 'error');
+  assert.match(failed.data.messages[1].text, /网络/);
+  assert.equal(failed.data.sending, false);
+});
+
+test('没有内容、照片上传中或上传失败时不发送', () => {
+  const comp = setupComponent();
+  comp.send();
+  assert.equal(comp.data.messages.length, 0);
+  assert.match(comp.wxCalls.toasts[0].title, /请先选择照片或输入文字/);
+
+  comp.data.attachments = [{ id: 'a1', uploading: true, uploadError: false }];
+  comp.send();
+  assert.match(comp.wxCalls.toasts[1].title, /正在上传/);
+
+  comp.data.attachments = [{ id: 'a1', uploading: false, uploadError: true }];
+  comp.send();
+  assert.match(comp.wxCalls.toasts[2].title, /上传失败/);
+  assert.equal(comp.data.messages.length, 0);
+});
+
+test('附件上传成功后才能发送，失败可重试或删除', async () => {
+  const comp = setupComponent();
+  const originalUpload = api.uploadImage;
+  api.uploadImage = () => Promise.resolve({ url: 'storage://new', previewUrl: 'http://new' });
+  try {
+    comp.addAttachment('/tmp/new.jpg');
+    assert.equal(comp.data.attachments.length, 1);
+    assert.equal(comp.data.attachments[0].uploading, true);
+    await flush();
+    assert.equal(comp.data.attachments[0].url, 'storage://new');
+    assert.equal(comp.data.attachments[0].uploading, false);
+
+    comp.removeAttachment({ currentTarget: { dataset: { index: 0 } } });
+    assert.equal(comp.data.attachments.length, 0);
+  } finally {
+    api.uploadImage = originalUpload;
+  }
+
+  comp.data.attachments = Array.from({ length: 9 }, (unused, index) => ({
+    id: 'p' + index, url: 'storage://' + index, uploading: false, uploadError: false
+  }));
+  comp.choosePhotos();
+  assert.match(comp.wxCalls.toasts[comp.wxCalls.toasts.length - 1].title, /先删一张再添加/);
+});
+
+test('AI 直接应用：空白字段与检查项全部填入，留证与安全项重点标记', () => {
   const page = setupPage();
-  const applied = page.applyAssistantDraft({ vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: [] }, [], []);
+  const applied = page.applyAssistantDraft(
+    { vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: ASSISTANT_VIEW.checked },
+    [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }]
+  );
+
   assert.equal(page.data.intake.plate, '浙A·12345');
   assert.equal(page.data.intake.vin, 'LSVAM4187C2184847');
   assert.equal(page.data.intake.mileage, '42300 km');
   assert.equal(page.data.intake.brand, '大众');
   assert.equal(page.data.intake.model, '朗逸 2021款');
-  assert.equal(page.data.intake.modelYear, '2021');
-  assert.equal(page.data.intake.engineModel, 'EA211');
   assert.equal(page.data.fuelLevel, '半箱油');
-  // 车主姓名已有内容，保持原样。
+  // 车主姓名已有内容，不覆盖。
   assert.equal(page.data.intake.ownerName, '李四');
-  assert.deepEqual(applied.fields.sort(), ['brand', 'engineModel', 'fuelLevel', 'mileage', 'model', 'modelYear', 'plate', 'vin']);
-  assert.deepEqual(applied.items, []);
-});
 
-test('接车信息锁定后不再回填车辆字段与油量', () => {
-  const page = setupPage();
-  page.data.intakeLocked = true;
-  page.data.recordsLocked = true;
-  const applied = page.applyAssistantDraft({ vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: [] }, [], []);
-  assert.deepEqual(applied.fields, []);
-  assert.equal(page.data.intake.plate, '');
-  assert.equal(page.data.fuelLevel, '');
-});
-
-test('检查项草稿填入空白项，异常项带处理结论并挂上依据照片', () => {
-  const page = setupPage();
   const tire = findItem(page, 'tire_tread');
-  const light = findItem(page, 'light_low_high');
   const wiper = findItem(page, 'wiper');
-  light.result = 'normal';
-  const result = {
-    vehicle: {},
-    decoded: null,
-    checked: [
-      { name: tire.name, result: 'abnormal', bodyPart: '右前轮', note: '胎纹剩 1.5mm；建议尽快复查', confidence: 'high', sourceIndex: 1 },
-      { name: light.name, result: 'abnormal', bodyPart: '左前大灯', note: '不亮', confidence: 'high', sourceIndex: 1 },
-      { name: wiper.name, result: 'normal', confidence: 'medium', sourceIndex: 2 }
-    ]
-  };
-  const photos = [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }];
-  const applied = page.applyAssistantDraft(result, [tire.name, light.name, wiper.name], photos);
-
-  assert.deepEqual(applied.items, [tire.name, wiper.name]);
   assert.equal(tire.result, 'abnormal');
   assert.equal(tire.handling, 'now');
   assert.equal(tire.bodyPart, '右前轮');
-  assert.equal(tire.note, '胎纹剩 1.5mm；建议尽快复查');
-  assert.equal(tire.aiMessage, 'AI 草稿，请核对');
+  assert.equal(tire.aiReview, 'both');
   assert.equal(wiper.result, 'normal');
-  // 已有结果的项目不被覆盖。
-  assert.equal(light.result, 'normal');
-  assert.equal(light.bodyPart, '');
+  assert.equal(wiper.aiReview, '');
 
-  assert.equal(page.data.photos.length, 1);
-  assert.equal(page.data.photos[0].url, 'storage://a');
-  assert.equal(page.data.photos[0].itemKey, tire.key);
-  assert.equal(page.data.photos[0].caption, '右前轮 · 胎纹剩 1.5mm；建议尽快复查');
-  assert.equal(page.data.photos[0].isNew, true);
+  assert.deepEqual(applied.fields, ['车牌', '车架号', '里程', '品牌', '车型', '年款', '发动机型号', '油量']);
+  assert.deepEqual(applied.items, ['胎纹深度、鼓包与偏磨', '雨刮与玻璃水']);
+  assert.match(applied.summary.fieldsText, /车牌 浙A·12345/);
+  assert.match(applied.summary.itemsText, /胎纹深度、鼓包与偏磨（右前轮，异常）/);
+  assert.match(applied.summary.itemsText, /雨刮与玻璃水（正常）/);
+  assert.match(applied.summary.reviewText, /胎纹深度、鼓包与偏磨（安全项、需留证）/);
+  assert.match(applied.summary.skippedText, /车主姓名（已有内容）/);
+  assert.match(applied.summary.evidenceText, /进店里程 \/ 油量/);
+
+  // 仪表照片挂为进店留证，异常项挂上依据照片。
+  const dashboard = page.data.photos.find((photo) => photo.evidenceKind === 'dashboard');
+  assert.ok(dashboard);
+  assert.equal(dashboard.url, 'storage://b');
+  assert.ok(page.data.photos.some((photo) => photo.itemKey === tire.key && photo.url === 'storage://a'));
 });
 
-test('锁定项、已填文字项与未举升项不接收草稿', () => {
+test('已填写、已锁定与未举升的项目不改，只在回复里说明', () => {
   const page = setupPage();
-  const locked = findItem(page, 'light_turn');
-  const noted = findItem(page, 'light_fog');
-  const lift = findItem(page, 'brake_thickness');
-  locked.locked = true;
-  noted.note = '店员已写';
-  lift.liftBlocked = true;
-  const result = {
+  const light = findItem(page, 'light_low_high');
+  const turn = findItem(page, 'light_turn');
+  const brake = findItem(page, 'brake_thickness');
+  light.result = 'normal';
+  turn.locked = true;
+  brake.liftBlocked = true;
+  const applied = page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
-    checked: [locked.name, noted.name, lift.name].map((name) => ({
+    checked: [light.name, turn.name, brake.name].map((name) => ({
       name, result: 'abnormal', bodyPart: '部位', note: '现象', confidence: 'high', sourceIndex: 1
     }))
-  };
-  const applied = page.applyAssistantDraft(result, [locked.name, noted.name, lift.name], []);
+  }, []);
+  assert.equal(light.result, 'normal');
+  assert.equal(turn.result, '');
+  assert.equal(brake.result, '');
   assert.deepEqual(applied.items, []);
-  assert.equal(locked.result, '');
-  assert.equal(noted.result, '');
-  assert.equal(lift.result, '');
+  assert.match(applied.summary.skippedText, /远近光（已填写）/);
+  assert.match(applied.summary.skippedText, /转向灯（已锁定）/);
+  assert.match(applied.summary.skippedText, /刹车片\/刹车盘厚度（未举升）/);
 });
 
-test('没有任何空白项时不产生变更', () => {
+test('接车信息锁定时车辆字段不再改动', () => {
   const page = setupPage();
-  const applied = page.applyAssistantDraft({ vehicle: {}, decoded: null, checked: [] }, [], []);
+  page.data.intakeLocked = true;
+  page.data.recordsLocked = true;
+  const applied = page.applyAssistantDraft({ vehicle: VEHICLE_DRAFT, decoded: ASSISTANT_VIEW.decoded, checked: [] }, []);
   assert.deepEqual(applied.fields, []);
-  assert.deepEqual(applied.items, []);
-  assert.equal(page.data.photos.length, 0);
+  assert.equal(page.data.intake.plate, '');
+  assert.equal(page.data.fuelLevel, '');
+  assert.match(applied.summary.skippedText, /车牌（接车信息已锁定）/);
 });
 
-test('采纳与放弃都留痕', async () => {
-  const page = setupPage();
-  const calls = [];
-  const original = api.assistantTrace;
-  api.assistantTrace = (orderId, payload) => {
-    calls.push({ orderId, payload });
-    return Promise.resolve({ recorded: true });
-  };
-  try {
-    const wiper = findItem(page, 'wiper');
-    page.onAssistantApply({
-      detail: {
-        result: { vehicle: {}, decoded: null, checked: [{ name: wiper.name, result: 'normal', confidence: 'medium', sourceIndex: 0 }] },
-        itemNames: [wiper.name],
-        photos: []
-      }
-    });
-    page.onAssistantDiscard();
-    await new Promise((resolve) => setImmediate(resolve));
-  } finally {
-    api.assistantTrace = original;
-  }
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].orderId, 'o1');
-  assert.equal(calls[0].payload.action, 'applied');
-  assert.deepEqual(calls[0].payload.items, ['雨刮与玻璃水']);
-  assert.equal(calls[1].payload.action, 'discarded');
-  assert.equal(wiperResult(page), 'normal');
-});
-
-test('什么都没填入时不算采纳，不写留痕', () => {
+test('应用结果回到对话，并写入留痕', () => {
   const page = setupPage();
   const calls = [];
   const original = api.assistantTrace;
@@ -250,20 +378,48 @@ test('什么都没填入时不算采纳，不写留痕', () => {
   try {
     page.onAssistantApply({
       detail: {
-        result: { vehicle: {}, decoded: null, checked: [{ name: '雨刮与玻璃水', result: 'normal', confidence: 'medium', sourceIndex: 0 }] },
-        itemNames: [],
-        photos: []
+        messageId: 'm1',
+        result: { vehicle: VEHICLE_DRAFT, decoded: null, checked: ASSISTANT_VIEW.checked },
+        photos: [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }]
       }
     });
+    assert.equal(page.data.assistantApplied.seq, 1);
+    assert.equal(page.data.assistantApplied.messageId, 'm1');
+    assert.match(page.data.assistantApplied.fieldsText, /车牌 浙A·12345/);
+    assert.match(page.data.assistantApplied.reviewText, /安全项、需留证/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].orderId, 'o1');
+    assert.equal(calls[0].payload.fields[0], '车牌');
+    assert.deepEqual(calls[0].payload.items, ['胎纹深度、鼓包与偏磨', '雨刮与玻璃水']);
+
+    // 没有任何可应用内容时仍回复结果，但不写留痕。
+    page.onAssistantApply({ detail: { messageId: 'm2', result: { vehicle: {}, decoded: null, checked: [] }, photos: [] } });
+    assert.equal(page.data.assistantApplied.seq, 2);
+    assert.equal(page.data.assistantApplied.messageId, 'm2');
+    assert.equal(page.data.assistantApplied.fieldsText, '');
+    assert.equal(calls.length, 1);
   } finally {
     api.assistantTrace = original;
   }
-  assert.equal(calls.length, 0);
 });
 
-function wiperResult(page) {
-  return findItem(page, 'wiper').result;
-}
+test('店员动手修改后，AI 的重点标记随之取消', () => {
+  const page = setupPage();
+  page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [{ name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 0 }]
+  }, []);
+  const turn = findItem(page, 'light_turn');
+  assert.equal(turn.aiReview, 'safety');
+  const ref = page.itemRefs().find((entry) => entry.item === turn);
+  const matched = ref.path.match(/checklist\[(\d+)\]\.items\[(\d+)\]/);
+  page.setResult({
+    currentTarget: { dataset: { list: 'checklist', gi: Number(matched[1]), ii: Number(matched[2]), result: 'abnormal' } }
+  });
+  assert.equal(turn.result, 'abnormal');
+  assert.equal(turn.aiReview, '');
+});
 
 test('打开助手时带上当前清单上下文', () => {
   const page = setupPage();
@@ -278,142 +434,4 @@ test('打开助手时带上当前清单上下文', () => {
   const wiper = items.find((item) => item.name === '雨刮与玻璃水');
   assert.equal(wiper.result, '');
   assert.equal(wiper.safety, false);
-});
-
-test('面板展示草稿来源与把握程度，并区分需逐项确认的项目', () => {
-  const comp = setupComponent();
-  comp.applyResult(ASSISTANT_VIEW, [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }]);
-  const labels = comp.data.vehicleFields.map((field) => field.label);
-  assert.deepEqual(labels, ['车牌', '车架号', '车主姓名', '里程', '油量', '车型']);
-  assert.equal(comp.data.vehicleFields[0].sourceLabel, '第 1 张照片');
-  assert.equal(comp.data.vehicleFields[0].confidenceLabel, '高');
-  assert.equal(comp.data.vehicleFields[5].value, '大众 朗逸 2021款');
-  assert.equal(comp.data.result.checked[0].sourceLabel, '第 1 张照片');
-  assert.equal(comp.data.result.checked[0].confidenceLabel, '高');
-  assert.equal(comp.data.pendingText, '转向灯、远近光');
-});
-
-test('批量填入只带可批量确认的项目，逐项填入一次一项', () => {
-  const comp = setupComponent();
-  comp.applyResult(ASSISTANT_VIEW, [{ url: 'storage://a' }, { url: 'storage://b' }]);
-
-  comp.applyItem({ currentTarget: { dataset: { index: 0 } } });
-  assert.equal(comp.events.length, 1);
-  assert.equal(comp.events[0].name, 'apply');
-  assert.deepEqual(comp.events[0].detail.itemNames, ['胎纹深度、鼓包与偏磨']);
-  assert.equal(comp.events[0].detail.photos.length, 2);
-  assert.equal(comp.data.result.checked[0].applied, true);
-  assert.equal(comp.data.open, false);
-
-  comp.data.open = true;
-  comp.applyAll();
-  assert.equal(comp.events.length, 2);
-  assert.deepEqual(comp.events[1].detail.itemNames, ['雨刮与玻璃水']);
-  assert.equal(comp.data.open, false);
-
-  comp.data.open = true;
-  comp.discard();
-  assert.equal(comp.events[2].name, 'discard');
-  assert.equal(comp.data.result, null);
-  assert.equal(comp.data.open, false);
-});
-
-test('识别请求带上节点、照片、文字与清单上下文', async () => {
-  const comp = setupComponent();
-  const calls = [];
-  const original = api.assistantRecognize;
-  api.assistantRecognize = (orderId, payload) => {
-    calls.push({ orderId, payload });
-    return Promise.resolve(ASSISTANT_VIEW);
-  };
-  comp.data.photos = [{ id: 'p1', url: 'storage://a', previewUrl: 'http://a', uploading: false, uploadError: false }];
-  comp.data.text = '仪表盘';
-  try {
-    comp.recognize();
-    await new Promise((resolve) => setImmediate(resolve));
-  } finally {
-    api.assistantRecognize = original;
-  }
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].orderId, 'o1');
-  assert.equal(calls[0].payload.node, 'precheck');
-  assert.equal(calls[0].payload.text, '仪表盘');
-  assert.deepEqual(calls[0].payload.images, [{ url: 'storage://a' }]);
-  assert.deepEqual(calls[0].payload.context, { items: [{ name: '转向灯', result: '', safety: true }] });
-  assert.equal(comp.data.loading, false);
-  assert.equal(comp.data.result.aiUsed, true);
-});
-
-test('没有照片也没有文字时不发起识别', () => {
-  const comp = setupComponent();
-  const calls = [];
-  const original = api.assistantRecognize;
-  api.assistantRecognize = (orderId, payload) => {
-    calls.push({ orderId, payload });
-    return Promise.resolve(ASSISTANT_VIEW);
-  };
-  try {
-    comp.recognize();
-  } finally {
-    api.assistantRecognize = original;
-  }
-  assert.equal(calls.length, 0);
-  assert.equal(comp.data.loading, false);
-});
-
-test('识别后追加照片：结果标记为已过期，重新识别后刷新', async () => {
-  const comp = setupComponent();
-  const originalUpload = api.uploadImage;
-  api.uploadImage = () => Promise.resolve({ url: 'storage://new', previewUrl: 'http://new' });
-  try {
-    comp.applyResult(ASSISTANT_VIEW, [{ url: 'storage://a', previewUrl: 'http://a' }]);
-    assert.equal(comp.data.dirty, false);
-    comp.addPhoto('/tmp/new.jpg');
-    assert.equal(comp.data.photos.length, 1);
-    assert.equal(comp.data.dirty, true);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(comp.data.photos[0].url, 'storage://new');
-    assert.equal(comp.data.photos[0].uploading, false);
-    assert.equal(comp.data.photoFull, false);
-
-    // 改文字同样标记为已过期；重新识别后恢复。
-    comp.onTextInput({ detail: { value: '补一张仪表盘' } });
-    assert.equal(comp.data.dirty, true);
-    comp.applyResult(ASSISTANT_VIEW, [{ url: 'storage://new', previewUrl: 'http://new' }]);
-    assert.equal(comp.data.dirty, false);
-    comp.discard();
-    assert.equal(comp.data.dirty, false);
-  } finally {
-    api.uploadImage = originalUpload;
-  }
-});
-
-test('照片达到上限时提示先删一张再添加', () => {
-  const comp = setupComponent();
-  comp.data.photos = Array.from({ length: 9 }, (unused, index) => ({
-    id: 'p' + index, url: 'storage://' + index, uploading: false, uploadError: false
-  }));
-  comp.choosePhotos();
-  assert.equal(comp.wxCalls.toasts.length, 1);
-  assert.match(comp.wxCalls.toasts[0].title, /先删一张再添加/);
-
-  comp.removePhoto({ currentTarget: { dataset: { index: 0 } } });
-  assert.equal(comp.data.photos.length, 8);
-  assert.equal(comp.data.photoFull, false);
-});
-
-test('识别失败时面板提示手工填写，不影响页面流程', async () => {
-  const comp = setupComponent();
-  const original = api.assistantRecognize;
-  api.assistantRecognize = () => Promise.reject(new Error('网络连接异常，请稍后重试'));
-  comp.data.text = '行驶证';
-  try {
-    comp.recognize();
-    await new Promise((resolve) => setImmediate(resolve));
-  } finally {
-    api.assistantRecognize = original;
-  }
-  assert.equal(comp.data.result, null);
-  assert.match(comp.data.error, /网络/);
-  assert.equal(comp.data.loading, false);
 });

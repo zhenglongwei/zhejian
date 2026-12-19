@@ -126,6 +126,8 @@ function makeItemView(options) {
     aiProposal: null,
     aiCached: false,
     aiApplied: false,
+    // AI 助手直接填写后重点标记：safety 安全项 / evidence 需留证 / both 两者都有。
+    aiReview: '',
     locked: !!options.locked
   };
 }
@@ -224,7 +226,8 @@ Page({
     vinRecognizing: false,
     vinDecoding: false,
     saving: false,
-    assistantContext: { items: [] }
+    assistantContext: { items: [] },
+    assistantApplied: null
   },
 
   onBack() {
@@ -787,8 +790,8 @@ Page({
     const patch = {};
     const nextSignatures = {};
     const last = this.lastBoundSignatures || {};
-    const aiMetaKeys = ['aiState', 'aiMessage', 'aiProposal', 'aiCached', 'aiApplied'];
-    const aiDefaults = { aiState: 'idle', aiMessage: '', aiProposal: null, aiCached: false, aiApplied: false };
+    const aiMetaKeys = ['aiState', 'aiMessage', 'aiProposal', 'aiCached', 'aiApplied', 'aiReview'];
+    const aiDefaults = { aiState: 'idle', aiMessage: '', aiProposal: null, aiCached: false, aiApplied: false, aiReview: '' };
     const apply = (item, path) => {
       const bound = byItemKey.get(item.key) || [];
       const sig = bound.map((photo) => [photo.id, photo.url, photo.caption || '', photo.captionSource || '', photo.locked ? 1 : 0, photo.uploading ? 1 : 0, photo.uploadError ? 1 : 0].join(':')).join('|');
@@ -1392,6 +1395,8 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
+    // 店员动手改过，AI 的重点标记随之取消。
+    if (item.aiReview) patch[path + '.aiReview'] = '';
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -1412,6 +1417,7 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
+    if (item.aiReview) patch[path + '.aiReview'] = '';
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -1421,6 +1427,7 @@ Page({
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
     const note = event.detail.value;
     const patch = { [path + '.note']: note };
+    if (item && item.aiReview) patch[path + '.aiReview'] = '';
     if (item && item.result === 'abnormal') {
       const caption = [String(item.bodyPart || '').trim(), note.trim()].filter(Boolean).join(' · ');
       this.data.photos.forEach((photo, index) => {
@@ -1445,6 +1452,7 @@ Page({
     const value = event.detail.value;
     const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
     const patch = { [path + '.bodyPart']: value };
+    if (item.aiReview) patch[path + '.aiReview'] = '';
     if (item.invalid) {
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
@@ -1905,7 +1913,7 @@ Page({
     });
   },
 
-  // ---------- 悬浮 AI 助手：草稿回填，不覆盖已填内容，采纳与否留痕 ----------
+  // ---------- 对话式 AI 助手：AI 直接把内容应用到页面，留证与安全项标记待确认 ----------
   onAssistantOpen() {
     this.setData({ assistantContext: this.buildAssistantContext() });
   },
@@ -1923,32 +1931,29 @@ Page({
     const detail = (event && event.detail) || {};
     const applied = this.applyAssistantDraft(
       detail.result || {},
-      Array.isArray(detail.itemNames) ? detail.itemNames : [],
       Array.isArray(detail.photos) ? detail.photos : []
     );
-    const count = applied.fields.length + applied.items.length;
-    wx.showToast({
-      title: count ? `已填入 ${count} 项，请核对后保存` : '没有可填入的空白项，请人工核对',
-      icon: 'none',
-      duration: 2400
+    // 应用结果回到对话里，让店员看到 AI 改了页面上的哪些内容。
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.setData({
+      assistantApplied: Object.assign({ seq: this.assistantSeq, messageId: detail.messageId || '' }, applied.summary)
     });
-    // 什么都没填入时不算采纳，不写留痕。
-    if (!count) return;
+    if (!applied.fields.length && !applied.items.length) return;
     api.assistantTrace(this.data.orderId, {
-      action: 'applied',
       fields: applied.fields,
       items: applied.items
     }).catch(() => {});
   },
 
-  onAssistantDiscard() {
-    api.assistantTrace(this.data.orderId, { action: 'discarded' }).catch(() => {});
-  },
-
-  applyAssistantDraft(result, names, photos) {
+  applyAssistantDraft(result, photos) {
     const patch = {};
     const fields = [];
+    const fieldLines = [];
     const items = [];
+    const itemLines = [];
+    const review = [];
+    const evidence = [];
+    const skipped = [];
     const intake = this.data.intake;
     const vehicle = result.vehicle || {};
     const decoded = result.decoded || null;
@@ -1956,45 +1961,81 @@ Page({
       const entry = vehicle[field];
       return entry && entry.value ? String(entry.value).trim() : '';
     };
+    const photoAt = (sourceIndex) => (sourceIndex > 0 ? photos[sourceIndex - 1] : null);
+    const nextPhotos = this.data.photos.slice();
     let vinFilled = '';
 
-    if (!this.data.intakeLocked) {
-      const setIntake = (field, value) => {
-        const text = String(value || '').trim();
-        if (!text || String(intake[field] || '').trim()) return;
-        patch[`intake.${field}`] = text;
-        fields.push(field);
-      };
-      setIntake('plate', formatRecognizedPlate(valueOf('plate')));
-      setIntake('ownerName', valueOf('ownerName'));
-      setIntake('mileage', valueOf('mileage'));
-      const vin = normalizeVin(valueOf('vin'));
-      if (VIN_RE.test(vin) && !String(intake.vin || '').trim()) {
-        patch['intake.vin'] = vin;
-        fields.push('vin');
-        vinFilled = vin;
-      }
-      if (decoded) {
-        ['brand', 'model', 'modelYear', 'engineModel', 'chassisCode', 'displacement', 'gearbox']
-          .forEach((field) => setIntake(field, decoded[field]));
-      }
-    }
+    const intakeFields = [
+      ['plate', '车牌', formatRecognizedPlate(valueOf('plate'))],
+      ['vin', '车架号', normalizeVin(valueOf('vin'))],
+      ['ownerName', '车主姓名', valueOf('ownerName')],
+      ['mileage', '里程', valueOf('mileage')],
+      ['brand', '品牌', decoded ? decoded.brand : ''],
+      ['model', '车型', decoded ? decoded.model : ''],
+      ['modelYear', '年款', decoded ? decoded.modelYear : ''],
+      ['engineModel', '发动机型号', decoded ? decoded.engineModel : ''],
+      ['chassisCode', '底盘代号', decoded ? decoded.chassisCode : ''],
+      ['displacement', '排量', decoded ? decoded.displacement : ''],
+      ['gearbox', '变速箱', decoded ? decoded.gearbox : '']
+    ];
+    intakeFields.forEach(([field, label, value]) => {
+      const text = String(value || '').trim();
+      if (!text) return;
+      if (this.data.intakeLocked) { skipped.push(`${label}（接车信息已锁定）`); return; }
+      if (String(intake[field] || '').trim()) { skipped.push(`${label}（已有内容）`); return; }
+      patch[`intake.${field}`] = text;
+      fields.push(label);
+      fieldLines.push(`${label} ${text}`);
+      if (field === 'vin') vinFilled = text;
+    });
     const fuel = valueOf('fuelLevel');
-    if (fuel && !this.data.recordsLocked && !String(this.data.fuelLevel || '').trim()) {
-      patch.fuelLevel = fuel;
-      fields.push('fuelLevel');
+    if (fuel) {
+      if (this.data.recordsLocked) skipped.push('油量（已锁定）');
+      else if (String(this.data.fuelLevel || '').trim()) skipped.push('油量（已有内容）');
+      else {
+        patch.fuelLevel = fuel;
+        fields.push('油量');
+        fieldLines.push(`油量 ${fuel}`);
+      }
     }
 
-    const nextPhotos = this.data.photos.slice();
+    // 里程或油量来自照片时，把那张照片挂为进店留证。
+    const dashboardSource = photoAt((vehicle.mileage && vehicle.mileage.sourceIndex)
+      || (vehicle.fuelLevel && vehicle.fuelLevel.sourceIndex) || 0);
+    if (dashboardSource && dashboardSource.url && (patch['intake.mileage'] || patch.fuelLevel)
+      && !nextPhotos.some((photo) => photo.url === dashboardSource.url && photo.evidenceKind === 'dashboard')) {
+      nextPhotos.push({
+        id: 'new_assistant_dash_' + Date.now(),
+        url: dashboardSource.url,
+        previewUrl: dashboardSource.previewUrl || dashboardSource.url,
+        caption: '进店里程 / 油量留证',
+        hasCaption: true,
+        captionStatus: 'confirmed',
+        captionSource: 'auto',
+        stage: 'intake',
+        itemKey: '',
+        bodyPart: '仪表里程与油量',
+        evidenceKind: 'dashboard',
+        isNew: true,
+        uploading: false,
+        uploadError: false,
+        locked: false
+      });
+      evidence.push('进店里程 / 油量');
+    }
+
     const refs = this.itemRefs();
-    names.forEach((name, index) => {
-      const ref = refs.find((entry) => entry.item.name === name);
-      const suggestion = ((result.checked || []).find((entry) => entry.name === name)) || null;
-      if (!ref || !suggestion || ref.item.locked) return;
+    (result.checked || []).forEach((suggestion, index) => {
+      const ref = refs.find((entry) => entry.item.name === suggestion.name);
+      if (!ref) return;
       const item = ref.item;
       // 已有结果或已填文字的项目不覆盖；未举升的项目不能直接记正常或异常。
-      if (item.result || String(item.note || '').trim() || String(item.bodyPart || '').trim()) return;
-      if (item.liftBlocked) return;
+      if (item.locked) { skipped.push(`${item.name}（已锁定）`); return; }
+      if (item.result || String(item.note || '').trim() || String(item.bodyPart || '').trim()) {
+        skipped.push(`${item.name}（已填写）`);
+        return;
+      }
+      if (item.liftBlocked) { skipped.push(`${item.name}（未举升）`); return; }
       patch[ref.path + '.result'] = suggestion.result;
       if (suggestion.result === 'abnormal') {
         const handling = item.defaultAction || 'suggest';
@@ -2005,16 +2046,28 @@ Page({
       if (suggestion.bodyPart) patch[ref.path + '.bodyPart'] = suggestion.bodyPart;
       if (suggestion.note) patch[ref.path + '.note'] = suggestion.note;
       patch[ref.path + '.aiState'] = 'success';
-      patch[ref.path + '.aiMessage'] = 'AI 草稿，请核对';
+      patch[ref.path + '.aiMessage'] = '';
       patch[ref.path + '.aiProposal'] = null;
       patch[ref.path + '.aiApplied'] = true;
       patch[ref.path + '.invalid'] = false;
       patch[ref.path + '.errorText'] = '';
-      items.push(name);
+      // 安全项与需要照片作证的异常项重点标记，提醒店员查看确认。
+      const needsEvidence = suggestion.result === 'abnormal';
+      const reviewKind = item.safety ? (needsEvidence ? 'both' : 'safety') : (needsEvidence ? 'evidence' : '');
+      patch[ref.path + '.aiReview'] = reviewKind;
+      items.push(item.name);
+      const resultLabel = suggestion.result === 'abnormal' ? '异常' : '正常';
+      itemLines.push(`${item.name}（${suggestion.bodyPart ? `${suggestion.bodyPart}，` : ''}${resultLabel}）`);
+      if (reviewKind) {
+        const reasons = [];
+        if (item.safety) reasons.push('安全项');
+        if (needsEvidence) reasons.push('需留证');
+        review.push(`${item.name}（${reasons.join('、')}）`);
+      }
 
       // 异常项需要现场照片：把依据的那张照片挂到该项目下，避免店员重拍。
-      const source = photos[suggestion.sourceIndex - 1];
-      if (suggestion.result === 'abnormal' && source && source.url
+      const source = photoAt(suggestion.sourceIndex);
+      if (needsEvidence && source && source.url
         && !nextPhotos.some((photo) => photo.url === source.url && photo.itemKey === item.key)) {
         const caption = [suggestion.bodyPart, suggestion.note].filter(Boolean).join(' · ');
         nextPhotos.push({
@@ -2034,16 +2087,24 @@ Page({
           uploadError: false,
           locked: false
         });
+        evidence.push(`${item.name}现场照片`);
       }
     });
     if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
 
+    const summary = {
+      fieldsText: fieldLines.join('、'),
+      itemsText: itemLines.join('、'),
+      reviewText: review.join('、'),
+      evidenceText: evidence.join('、'),
+      skippedText: skipped.join('、')
+    };
     if (vinFilled) {
       this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
       this.vinDecodePromise = null;
       this.lastDecodedVin = '';
     }
-    if (!Object.keys(patch).length) return { fields, items };
+    if (!Object.keys(patch).length) return { fields, items, summary };
     this.setData(patch, () => {
       this.refreshIntakeVehicleMoreSummary();
       this.syncItemPhotos();
@@ -2053,7 +2114,7 @@ Page({
         this.decodeVinModel({ silent: true });
       }
     });
-    return { fields, items };
+    return { fields, items, summary };
   },
 
   recognizeUnboundPhoto(event) {

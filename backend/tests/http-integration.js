@@ -1975,19 +1975,16 @@ async function cleanup() {
 
   const assistantApplied = expectSuccess(await request('/merchant/assistant/trace', {
     method: 'POST',
-    body: { orderId: simplifyCreated.id, action: 'applied', fields: ['plate'], items: ['转向灯'] }
+    body: { orderId: simplifyCreated.id, fields: ['车牌'], items: ['转向灯'] }
   }));
   assert.equal(assistantApplied.recorded, true);
   const assistantAudit = await prisma.auditTrail.findFirst({
     where: { orderId: simplifyCreated.id, action: 'ai.assistant_applied' }
   });
-  assert.ok(assistantAudit, '采纳留痕');
+  assert.ok(assistantAudit, '应用留痕');
   assert.match(assistantAudit.text, /转向灯/);
-  const assistantDiscarded = expectSuccess(await request('/merchant/assistant/trace', {
-    method: 'POST', body: { orderId: simplifyCreated.id, action: 'discarded' }
-  }));
-  assert.equal(assistantDiscarded.recorded, true);
-  console.log('28. 悬浮 AI 助手：参数校验、未配置模型如实降级、采纳与否留痕: ok');
+  assert.match(assistantAudit.text, /待店员确认/);
+  console.log('28. 对话式 AI 助手：参数校验、未配置模型如实降级、应用留痕: ok');
 
   console.log('HTTP integration: all checks passed');
 })()

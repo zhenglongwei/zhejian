@@ -20,13 +20,17 @@ const assistantRecognizeSchema = z.object({
       result: z.string().trim().max(20).optional().default(''),
       safety: z.boolean().optional().default(false)
     })).max(MAX_ITEMS).optional().default([])
-  }).optional().default({})
+  }).optional().default({}),
+  // 之前的对话文字（不含图片），用于理解「这张」「刚才那辆」之类的指代。
+  history: z.array(z.object({
+    role: z.enum(['user', 'assistant']),
+    text: z.string().trim().max(MAX_TEXT)
+  })).max(8).optional().default([])
 });
 
-// 采纳与否都留痕：只记录店员做了什么，不记录草稿全文。
+// 应用留痕：只记录 AI 应用了什么，不记录对话全文。
 const assistantTraceSchema = z.object({
   orderId: orderIdSchema,
-  action: z.enum(['applied', 'discarded']),
   fields: z.array(z.string().trim().max(40)).max(30).optional().default([]),
   items: z.array(z.string().trim().max(100)).max(MAX_ITEMS).optional().default([])
 });

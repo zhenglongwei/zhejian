@@ -453,7 +453,7 @@
 <template name="checkItem">
   <view
     id="item-{{item.key}}"
-    class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
+    class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{item.aiReview ? 'check-item--ai-review' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
     hidden="{{!item.visible}}"
   >
     <view class="check-item__head">
@@ -466,6 +466,7 @@
           <text wx:if="{{item.requiredNow}}" class="check-badge check-badge--required">必检</text>
           <text wx:else class="check-badge check-badge--optional">选检</text>
           <text wx:if="{{item.liftBlocked}}" class="check-badge check-badge--lift">待举升</text>
+          <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
         </view>
 
         <view class="check-seg" role="group" aria-label="{{item.name}}检查结果">
@@ -618,7 +619,7 @@
   node="precheck"
   order-id="{{orderId}}"
   context="{{assistantContext}}"
+  applied="{{assistantApplied}}"
   bind:open="onAssistantOpen"
   bind:apply="onAssistantApply"
-  bind:discard="onAssistantDiscard"
 />

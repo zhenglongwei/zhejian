@@ -890,6 +890,7 @@ function emptyAssistantDraft(node) {
     node: node || 'precheck',
     nodeLabel: '预检',
     aiUsed: false,
+    applicable: false,
     model: '',
     notice: '演示环境没有 AI 助手，请手工填写',
     reply: '',

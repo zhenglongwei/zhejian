@@ -118,6 +118,7 @@ test('一次调用给出车辆信息、已检测项目建议与待检测项目',
   const result = await assistant.recognize(AUTH, payload(), options);
 
   assert.equal(result.aiUsed, true);
+  assert.equal(result.applicable, true);
   assert.equal(result.model, 'qwen-vl-plus');
   assert.equal(result.notice, '');
   assert.equal(result.reply, '行驶证、仪表盘与右前轮照片');
@@ -197,6 +198,23 @@ test('车型解析失败不影响其余草稿', async () => {
   assert.equal(result.vehicle.plate.value, '浙A12345');
 });
 
+test('与修车流程无关时不在页面应用，只在对话里说明', async () => {
+  const { options, calls } = buildOptions(JSON.stringify({
+    applicable: false,
+    reply: '这张是午饭照片，和修车流程无关，我没有填到页面上。',
+    vehicle: { plate: { value: '浙A12345', confidence: 'high', sourceIndex: 1 } },
+    items: [{ name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 1 }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.equal(result.aiUsed, true);
+  assert.equal(result.applicable, false);
+  assert.match(result.reply, /无关/);
+  assert.deepEqual(result.vehicle, {});
+  assert.deepEqual(result.checked, []);
+  assert.deepEqual(result.pending, []);
+  assert.deepEqual(calls.decode, []);
+});
+
 test('模型返回无法解析时降级提示', async () => {
   const { options } = buildOptions('抱歉，我无法识别');
   const result = await assistant.recognize(AUTH, payload(), options);
@@ -263,22 +281,27 @@ test('他店照片、证件照片、重复照片与外链图片都不能进入�
   );
 });
 
-test('提示词限定只写可见事实、不猜、不下安全结论、不写价格，并带上清单与本单事实', () => {
+test('提示词限定只写可见事实、不猜、不下安全结论、不写价格，先判断是否与修车流程有关，并带上清单、本单事实与之前的对话', () => {
   const prompt = assistant.buildPrompt({
     text: '仪表盘和行驶证',
     imageCount: 2,
     facts: { plate: '浙A12345', vin: '', brand: '大众', model: '朗逸', mileage: '', fuelLevel: '' },
-    items: [{ name: '转向灯', result: '', safety: true }, { name: '远近光', result: 'normal', safety: false }]
+    items: [{ name: '转向灯', result: '', safety: true }, { name: '远近光', result: 'normal', safety: false }],
+    history: [{ role: 'user', text: '先看行驶证' }, { role: 'assistant', text: '车牌已填入' }]
   });
   assert.match(prompt, /不要猜测/);
   assert.match(prompt, /不下安全结论/);
   assert.match(prompt, /不写价格/);
   assert.match(prompt, /名称完全一致/);
+  assert.match(prompt, /无关时 applicable 填 false/);
   assert.match(prompt, /预检清单/);
   assert.match(prompt, /转向灯（未检查）（安全项）/);
   assert.match(prompt, /远近光（已记录：正常）/);
   assert.match(prompt, /车牌 浙A12345/);
   assert.match(prompt, /仪表盘和行驶证/);
+  assert.match(prompt, /之前的对话/);
+  assert.match(prompt, /店员：先看行驶证/);
+  assert.match(prompt, /助手：车牌已填入/);
 });
 
 test('里程归一化只在有数字时给出，保留已有单位', () => {
@@ -289,29 +312,26 @@ test('里程归一化只在有数字时给出，保留已有单位', () => {
   assert.equal(assistant.normalizeMileage('看不清'), '');
 });
 
-test('采纳与放弃都写入审计留痕', async () => {
+test('应用留痕记录 AI 自动填了什么', async () => {
   const rows = [];
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
     auditTrail: { create: async ({ data }) => { rows.push(data); return data; } }
   };
-  await assistant.trace(AUTH, { orderId: 'o1', action: 'applied', fields: ['plate', 'vin'], items: ['转向灯'] }, { db });
-  await assistant.trace(AUTH, { orderId: 'o1', action: 'discarded' }, { db });
-  assert.equal(rows.length, 2);
+  await assistant.trace(AUTH, { orderId: 'o1', fields: ['车牌', '车架号'], items: ['转向灯'] }, { db });
+  assert.equal(rows.length, 1);
   assert.equal(rows[0].action, 'ai.assistant_applied');
   assert.equal(rows[0].storeId, STORE);
-  assert.equal(rows[0].actorName, '测试员工');
-  assert.match(rows[0].text, /2 个车辆字段/);
-  assert.match(rows[0].text, /转向灯/);
-  assert.equal(rows[1].action, 'ai.assistant_discarded');
-  assert.match(rows[1].text, /放弃/);
+  assert.match(rows[0].text, /车辆信息 2 项（车牌、车架号）/);
+  assert.match(rows[0].text, /检查项 1 项（转向灯）/);
+  assert.match(rows[0].text, /待店员确认/);
 
   const missing = {
     repairOrder: { findFirst: async () => null },
     auditTrail: { create: async () => {} }
   };
   await assert.rejects(
-    () => assistant.trace(AUTH, { orderId: 'o2', action: 'discarded' }, { db: missing }),
+    () => assistant.trace(AUTH, { orderId: 'o2', fields: [], items: [] }, { db: missing }),
     (error) => error.status === 404
   );
 });

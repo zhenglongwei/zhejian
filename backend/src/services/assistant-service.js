@@ -98,6 +98,7 @@ function emptyResult(node, notice) {
     node,
     nodeLabel: NODE_LABELS[node] || '',
     aiUsed: false,
+    applicable: false,
     model: '',
     notice,
     reply: '',
@@ -152,7 +153,7 @@ function factsOf(order) {
   };
 }
 
-function buildPrompt({ text, imageCount, facts, items }) {
+function buildPrompt({ text, imageCount, facts, items, history }) {
   const factText = [
     facts.plate ? `车牌 ${facts.plate}` : '',
     facts.vin ? `车架号 ${facts.vin}` : '',
@@ -163,9 +164,12 @@ function buildPrompt({ text, imageCount, facts, items }) {
   const itemText = items
     .map((item) => `${item.name}${item.result ? `（已记录：${RESULT_LABELS[item.result] || item.result}）` : '（未检查）'}${item.safety ? '（安全项）' : ''}`)
     .join('；');
+  const historyText = (history || [])
+    .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, 200)}`)
+    .join('\n');
 
   return [
-    `你是汽车维修门店的接车与预检记录助手。店员按顺序上传了 ${imageCount} 张现场照片（编号 1 到 ${imageCount}）${text ? '，并附了一段文字' : ''}。`,
+    `你是汽车维修门店的接车与预检记录助手，正在和店员对话。店员这次发来 ${imageCount} 张现场照片（编号 1 到 ${imageCount}）${text ? '，并写了一段文字' : ''}。`,
     '请只依据照片中直接可见的内容和店员文字，输出结构化草稿，帮助店员减少手工录入。',
     '要求：',
     '1. 只写看得见的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。',
@@ -173,12 +177,14 @@ function buildPrompt({ text, imageCount, facts, items }) {
     '3. items 只写照片或店员文字能直接对应的检查项，name 必须与下方「预检清单」中的名称完全一致；只是相邻部位、无法确定对应哪一项的不要写；清单之外的发现不要编造名称，直接不写。',
     '4. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写可见情况，再用分号写一条保守的处理建议（如建议进一步检查、清洁、紧固、更换或复查）；不判断故障原因，不下安全结论，不写价格。',
     '5. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
-    '6. reply 用一句话说明这批照片和文字里看到了什么；某张照片看不清时写进 unclear。',
-    '只输出 JSON：{"reply":"","vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"unclear":[{"index":1,"reason":""}]}',
+    '6. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
+    '7. reply 用口语和店员说话，说明看到了什么、哪些内容已填入页面、哪些需要店员确认；某张照片看不清时写进 unclear。',
+    '只输出 JSON：{"applicable":true,"reply":"","vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1}],"unclear":[{"index":1,"reason":""}]}',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `预检清单（名称｜状态）：${itemText || '暂无'}`,
-    `店员文字：${text || '无'}`
-  ].join('\n');
+    historyText ? `之前的对话（仅供理解指代，不要复述）：\n${historyText}` : '',
+    `店员这次说的话：${text || '无'}`
+  ].filter(Boolean).join('\n');
 }
 
 async function requestVision(images, prompt, options = {}) {
@@ -228,6 +234,19 @@ async function requestVision(images, prompt, options = {}) {
 
 async function buildDraft(parsed, context) {
   const { auth, order, items, imageCount, options } = context;
+  // 模型明确判定与修车流程无关时，不产出任何草稿，只在对话里说明。
+  if (parsed && parsed.applicable === false) {
+    return {
+      applicable: false,
+      reply: cleanText(parsed.reply, 300),
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      pending: [],
+      unclear: [],
+      notice: ''
+    };
+  }
   const rawVehicle = (parsed && parsed.vehicle) || {};
   const vehicle = {};
   const plate = fieldDraft(rawVehicle.plate, imageCount, normalizePlate);
@@ -306,7 +325,8 @@ async function buildDraft(parsed, context) {
     .filter((entry) => entry.index > 0 && entry.reason);
 
   return {
-    reply: cleanText(parsed && parsed.reply, 200),
+    applicable: true,
+    reply: cleanText(parsed && parsed.reply, 300),
     vehicle,
     decoded,
     checked,
@@ -347,7 +367,8 @@ async function recognize(auth, payload, options = {}) {
     text,
     imageCount: images.length,
     facts: factsOf(order),
-    items
+    items,
+    history: payload.history
   }), options);
   const parsed = extractJson(content);
   if (!parsed) return emptyResult(node, NOTICE_UNAVAILABLE);
@@ -357,6 +378,7 @@ async function recognize(auth, payload, options = {}) {
     node,
     nodeLabel: NODE_LABELS[node],
     aiUsed: true,
+    applicable: draft.applicable,
     model: vision.model,
     notice: draft.notice,
     reply: draft.reply,
@@ -368,6 +390,7 @@ async function recognize(auth, payload, options = {}) {
   };
 }
 
+// AI 直接把内容应用到页面，这里只记录应用了什么；留证与安全项由页面标记提醒店员确认。
 async function trace(auth, payload, options = {}) {
   const db = options.db || prisma;
   const order = await db.repairOrder.findFirst({
@@ -376,19 +399,16 @@ async function trace(auth, payload, options = {}) {
   });
   if (!order) throw notFound('维修单不存在');
 
-  const actorName = auth.actorName || auth.name || '门店员工';
-  const applied = payload.action === 'applied';
   const fields = (payload.fields || []).map((field) => cleanText(field, 40)).filter(Boolean);
   const items = (payload.items || []).map((name) => cleanText(name, 100)).filter(Boolean);
   await recordAudit(db, {
     auth,
     orderId: payload.orderId,
-    action: applied ? 'ai.assistant_applied' : 'ai.assistant_discarded',
-    text: applied
-      ? `店员${actorName}采用 AI 助手草稿：回填 ${fields.length} 个车辆字段`
-        + (items.length ? `、${items.length} 个检查项（${items.join('、')}）` : '')
-        + '，待店员核对后保存'
-      : `店员${actorName}放弃了 AI 助手草稿`
+    action: 'ai.assistant_applied',
+    text: `AI 助手自动填入：车辆信息 ${fields.length} 项`
+      + (fields.length ? `（${fields.join('、')}）` : '')
+      + (items.length ? `，检查项 ${items.length} 项（${items.join('、')}）` : '')
+      + '；留证与安全项已在页面标记，待店员确认'
   });
   return { recorded: true };
 }
