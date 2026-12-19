@@ -61,7 +61,7 @@ test('车辆档案汇总历次进店的施工、异常项与 AI 对话', async (
   assert.equal(result.summary.orderCount, 2);
   assert.equal(result.summary.lastVisitAt.toISOString(), '2026-12-19T02:00:00.000Z');
   assert.equal(result.summary.lastMileage, 52000);
-  assert.equal(result.summary.aiMessageCount, 4);
+  assert.equal(result.summary.totalCents, 68000);
 
   const [latest, older] = result.orders;
   assert.equal(latest.id, 'o2');

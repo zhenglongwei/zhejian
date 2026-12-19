@@ -12,8 +12,8 @@
       <text class="muted">{{lastVisitText || '—'}}{{summary.lastMileage ? ' · ' + summary.lastMileage + ' km' : ''}}</text>
     </view>
     <view class="between">
-      <text class="label">AI 对话</text>
-      <text class="muted">累计 {{summary.aiMessageCount}} 条</text>
+      <text class="label">累计金额</text>
+      <text class="muted">{{totalText || '—'}}</text>
     </view>
   </view>
 
@@ -42,13 +42,13 @@
       <text class="label">异常</text>
       <text class="va-row__text">{{item.abnormalText}}</text>
     </view>
-    <view class="va-row" wx:if="{{item.aiText}}">
-      <text class="label">AI 对话</text>
-      <text class="va-row__text">{{item.aiText}}</text>
-    </view>
     <view class="va-row" wx:if="{{item.totalText}}">
       <text class="label">金额</text>
       <text class="va-row__text">{{item.totalText}}</text>
+    </view>
+    <view class="va-row va-row--sub" wx:if="{{item.aiText}}">
+      <text class="label">AI 对话</text>
+      <text class="va-row__text">{{item.aiText}}</text>
     </view>
   </view>
 </view>

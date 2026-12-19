@@ -20,3 +20,10 @@
   font-size: var(--font-body-sm);
   line-height: 1.55;
 }
+
+/* AI 对话只是工单的一部分，放在最后并弱化。 */
+.va-row--sub .label,
+.va-row--sub .va-row__text {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-micro);
+}

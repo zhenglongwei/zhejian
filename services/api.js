@@ -940,7 +940,7 @@ function vehicleArchive(vehicleId) {
   if (!useMock()) return request({ url: `/merchant/vehicles/${encodeURIComponent(vehicleId)}/archive` });
   return delay(80).then(() => ({
     vehicle: { id: vehicleId, plate: '浙A·12345', vin: '', brand: '大众', model: '朗逸', modelYear: '2021', engineModel: '', chassisCode: '', displacement: '', gearbox: '' },
-    summary: { orderCount: 0, lastVisitAt: null, lastMileage: 0, aiMessageCount: 0 },
+    summary: { orderCount: 0, lastVisitAt: null, lastMileage: 0, totalCents: 0 },
     orders: []
   }));
 }

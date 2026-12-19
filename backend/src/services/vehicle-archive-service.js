@@ -72,7 +72,7 @@ async function getArchive(auth, vehicleId, options = {}) {
       orderCount: orders.length,
       lastVisitAt: orders.length ? orders[0].createdAt : null,
       lastMileage: orders.length ? orders[0].mileage : 0,
-      aiMessageCount: orders.reduce((sum, order) => sum + order.ai.count, 0)
+      totalCents: orders.reduce((sum, order) => sum + order.totalCents, 0)
     },
     orders
   };
