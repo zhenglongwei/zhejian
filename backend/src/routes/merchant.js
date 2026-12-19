@@ -4,6 +4,7 @@ const { asyncHandler, sendData } = require('../lib/response');
 const { badRequest, HttpError } = require('../lib/http-error');
 const orders = require('../services/order-service');
 const vehicleOcr = require('../services/vehicle-ocr.service');
+const assistant = require('../services/assistant-service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
 const quotes = require('../services/quote-service');
@@ -52,6 +53,7 @@ const {
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
 const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
 const { alertScanSchema } = require('../schemas/ai-alert');
+const { assistantRecognizeSchema, assistantTraceSchema } = require('../schemas/assistant');
 const {
   workAssistScanSchema,
   workAssistNoteSchema,
@@ -147,6 +149,15 @@ router.post('/vehicle/ocr', permit(PERMISSIONS.PRECHECK_WRITE), uploadOcrImage, 
 router.post('/vehicle/vin-decode', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(vinDecodeSchema, req.body);
   sendData(res, await vinDecode.decodeVin(req.auth.storeId, payload.vin));
+}));
+
+// 悬浮 AI 助手：统一识别入口，只返回草稿；采纳与否单独留痕。
+router.post('/assistant/recognize', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await assistant.recognize(req.auth, parse(assistantRecognizeSchema, req.body)));
+}));
+
+router.post('/assistant/trace', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await assistant.trace(req.auth, parse(assistantTraceSchema, req.body)));
 }));
 
 router.get('/orders/todo', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {

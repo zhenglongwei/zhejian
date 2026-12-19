@@ -612,3 +612,13 @@
   bind:close="closeFormErrors"
   bind:locate="locateFormError"
 />
+
+<ai-assistant
+  wx:if="{{order && !readOnly}}"
+  node="precheck"
+  order-id="{{orderId}}"
+  context="{{assistantContext}}"
+  bind:open="onAssistantOpen"
+  bind:apply="onAssistantApply"
+  bind:discard="onAssistantDiscard"
+/>

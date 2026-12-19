@@ -223,7 +223,8 @@ Page({
     plateRecognizing: false,
     vinRecognizing: false,
     vinDecoding: false,
-    saving: false
+    saving: false,
+    assistantContext: { items: [] }
   },
 
   onBack() {
@@ -1902,6 +1903,155 @@ Page({
       aiProposal: null,
       aiMessage: '已保留原填写内容'
     });
+  },
+
+  // ---------- 悬浮 AI 助手：草稿回填，不覆盖已填内容，采纳与否留痕 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  buildAssistantContext() {
+    return {
+      items: this.allItems()
+        .filter((item) => !this.isHiddenByPlan(item))
+        .map((item) => ({ name: item.name, result: item.result || '', safety: !!item.safety }))
+    };
+  },
+
+  onAssistantApply(event) {
+    if (this.data.readOnly) return;
+    const detail = (event && event.detail) || {};
+    const applied = this.applyAssistantDraft(
+      detail.result || {},
+      Array.isArray(detail.itemNames) ? detail.itemNames : [],
+      Array.isArray(detail.photos) ? detail.photos : []
+    );
+    const count = applied.fields.length + applied.items.length;
+    wx.showToast({
+      title: count ? `已填入 ${count} 项，请核对后保存` : '没有可填入的空白项，请人工核对',
+      icon: 'none',
+      duration: 2400
+    });
+    api.assistantTrace(this.data.orderId, {
+      action: 'applied',
+      fields: applied.fields,
+      items: applied.items
+    }).catch(() => {});
+  },
+
+  onAssistantDiscard() {
+    api.assistantTrace(this.data.orderId, { action: 'discarded' }).catch(() => {});
+  },
+
+  applyAssistantDraft(result, names, photos) {
+    const patch = {};
+    const fields = [];
+    const items = [];
+    const intake = this.data.intake;
+    const vehicle = result.vehicle || {};
+    const decoded = result.decoded || null;
+    const valueOf = (field) => {
+      const entry = vehicle[field];
+      return entry && entry.value ? String(entry.value).trim() : '';
+    };
+    let vinFilled = '';
+
+    if (!this.data.intakeLocked) {
+      const setIntake = (field, value) => {
+        const text = String(value || '').trim();
+        if (!text || String(intake[field] || '').trim()) return;
+        patch[`intake.${field}`] = text;
+        fields.push(field);
+      };
+      setIntake('plate', formatRecognizedPlate(valueOf('plate')));
+      setIntake('ownerName', valueOf('ownerName'));
+      setIntake('mileage', valueOf('mileage'));
+      const vin = normalizeVin(valueOf('vin'));
+      if (VIN_RE.test(vin) && !String(intake.vin || '').trim()) {
+        patch['intake.vin'] = vin;
+        fields.push('vin');
+        vinFilled = vin;
+      }
+      if (decoded) {
+        ['brand', 'model', 'modelYear', 'engineModel', 'chassisCode', 'displacement', 'gearbox']
+          .forEach((field) => setIntake(field, decoded[field]));
+      }
+    }
+    const fuel = valueOf('fuelLevel');
+    if (fuel && !this.data.recordsLocked && !String(this.data.fuelLevel || '').trim()) {
+      patch.fuelLevel = fuel;
+      fields.push('fuelLevel');
+    }
+
+    const nextPhotos = this.data.photos.slice();
+    const refs = this.itemRefs();
+    names.forEach((name, index) => {
+      const ref = refs.find((entry) => entry.item.name === name);
+      const suggestion = ((result.checked || []).find((entry) => entry.name === name)) || null;
+      if (!ref || !suggestion || ref.item.locked) return;
+      const item = ref.item;
+      // 已有结果或已填文字的项目不覆盖；未举升的项目不能直接记正常或异常。
+      if (item.result || String(item.note || '').trim() || String(item.bodyPart || '').trim()) return;
+      if (item.liftBlocked) return;
+      patch[ref.path + '.result'] = suggestion.result;
+      if (suggestion.result === 'abnormal') {
+        const handling = item.defaultAction || 'suggest';
+        patch[ref.path + '.handling'] = handling;
+        patch[ref.path + '.handlingLabel'] = handlingLabel(handling);
+        patch[ref.path + '.handlingDescription'] = (HANDLING_META[handling] || {}).desc || '';
+      }
+      if (suggestion.bodyPart) patch[ref.path + '.bodyPart'] = suggestion.bodyPart;
+      if (suggestion.note) patch[ref.path + '.note'] = suggestion.note;
+      patch[ref.path + '.aiState'] = 'success';
+      patch[ref.path + '.aiMessage'] = 'AI 草稿，请核对';
+      patch[ref.path + '.aiProposal'] = null;
+      patch[ref.path + '.aiApplied'] = true;
+      patch[ref.path + '.invalid'] = false;
+      patch[ref.path + '.errorText'] = '';
+      items.push(name);
+
+      // 异常项需要现场照片：把依据的那张照片挂到该项目下，避免店员重拍。
+      const source = photos[suggestion.sourceIndex - 1];
+      if (suggestion.result === 'abnormal' && source && source.url
+        && !nextPhotos.some((photo) => photo.url === source.url && photo.itemKey === item.key)) {
+        const caption = [suggestion.bodyPart, suggestion.note].filter(Boolean).join(' · ');
+        nextPhotos.push({
+          id: 'new_assistant_' + Date.now() + '_' + index,
+          url: source.url,
+          previewUrl: source.previewUrl || source.url,
+          caption,
+          hasCaption: !!caption,
+          captionStatus: caption ? 'confirmed' : 'pending',
+          captionSource: caption ? 'auto' : '',
+          stage: 'inspect',
+          itemKey: item.key,
+          bodyPart: suggestion.bodyPart || '',
+          evidenceKind: '',
+          isNew: true,
+          uploading: false,
+          uploadError: false,
+          locked: false
+        });
+      }
+    });
+    if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
+
+    if (vinFilled) {
+      this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
+      this.vinDecodePromise = null;
+      this.lastDecodedVin = '';
+    }
+    if (!Object.keys(patch).length) return { fields, items };
+    this.setData(patch, () => {
+      this.refreshIntakeVehicleMoreSummary();
+      this.syncItemPhotos();
+      this.refreshGroupSummaries();
+      this.schedulePersistDraft();
+      if (vinFilled && !decoded && !(this.data.intake.brand && this.data.intake.model)) {
+        this.decodeVinModel({ silent: true });
+      }
+    });
+    return { fields, items };
   },
 
   recognizeUnboundPhoto(event) {

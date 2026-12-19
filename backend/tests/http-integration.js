@@ -1929,6 +1929,66 @@ async function cleanup() {
   assert.equal(crossAnswer.status, 404, '不能答复其他工单的问题');
   console.log('27. 车主端 AI 问答：未配置模型如实转交、对话沉淀为证据、店员答复后车主可见: ok');
 
+  // 28. 悬浮 AI 助手：统一入口只出草稿；未配置模型时如实降级；采纳与否留痕。
+  const emptyAssistant = await request('/merchant/assistant/recognize', {
+    method: 'POST', body: { node: 'precheck', orderId: simplifyCreated.id, images: [], text: '' }
+  });
+  assert.equal(emptyAssistant.status, 400, '没有照片也没有文字被拒');
+  const unknownNode = await request('/merchant/assistant/recognize', {
+    method: 'POST', body: { node: 'unknown', orderId: simplifyCreated.id, text: '行驶证' }
+  });
+  assert.equal(unknownNode.status, 400, '未知节点被拒');
+  const missingOrder = await request('/merchant/assistant/recognize', {
+    method: 'POST', body: { node: 'precheck', orderId: 'o_not_exist', text: '行驶证' }
+  });
+  assert.equal(missingOrder.status, 404, '不存在的工单被拒');
+  const foreignImage = await request('/merchant/assistant/recognize', {
+    method: 'POST',
+    body: {
+      node: 'precheck',
+      orderId: simplifyCreated.id,
+      images: [{ url: 'storage://merchant-photos/s_other/inspection/a.jpg' }]
+    }
+  });
+  assert.equal(foreignImage.status, 404, '他店照片被拒');
+
+  const assistantDraft = expectSuccess(await request('/merchant/assistant/recognize', {
+    method: 'POST',
+    body: {
+      node: 'precheck',
+      orderId: simplifyCreated.id,
+      text: '行驶证和仪表盘',
+      context: { items: [{ name: '转向灯', result: '', safety: true }] }
+    }
+  }));
+  if (assistantDraft.aiUsed) {
+    assert.ok(Array.isArray(assistantDraft.checked));
+  } else {
+    assert.match(assistantDraft.notice, /手工填写/);
+    assert.deepEqual(assistantDraft.checked, []);
+  }
+  const notOpenNode = expectSuccess(await request('/merchant/assistant/recognize', {
+    method: 'POST', body: { node: 'work', orderId: simplifyCreated.id, text: '施工照片' }
+  }));
+  assert.equal(notOpenNode.aiUsed, false, '非预检节点暂不开放');
+  assert.match(notOpenNode.notice, /下一阶段/);
+
+  const assistantApplied = expectSuccess(await request('/merchant/assistant/trace', {
+    method: 'POST',
+    body: { orderId: simplifyCreated.id, action: 'applied', fields: ['plate'], items: ['转向灯'] }
+  }));
+  assert.equal(assistantApplied.recorded, true);
+  const assistantAudit = await prisma.auditTrail.findFirst({
+    where: { orderId: simplifyCreated.id, action: 'ai.assistant_applied' }
+  });
+  assert.ok(assistantAudit, '采纳留痕');
+  assert.match(assistantAudit.text, /转向灯/);
+  const assistantDiscarded = expectSuccess(await request('/merchant/assistant/trace', {
+    method: 'POST', body: { orderId: simplifyCreated.id, action: 'discarded' }
+  }));
+  assert.equal(assistantDiscarded.recorded, true);
+  console.log('28. 悬浮 AI 助手：参数校验、未配置模型如实降级、采纳与否留痕: ok');
+
   console.log('HTTP integration: all checks passed');
 })()
   .catch((error) => {

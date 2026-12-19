@@ -884,6 +884,46 @@ function decodeVin(vin) {
   }));
 }
 
+// 演示环境没有 AI 助手：返回空草稿，页面按手工流程继续。
+function emptyAssistantDraft(node) {
+  return {
+    node: node || 'precheck',
+    nodeLabel: '预检',
+    aiUsed: false,
+    model: '',
+    notice: '演示环境没有 AI 助手，请手工填写',
+    reply: '',
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    pending: [],
+    unclear: []
+  };
+}
+
+function assistantRecognize(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/assistant/recognize',
+      method: 'POST',
+      data: Object.assign({ orderId }, payload || {}),
+      timeout: 90000
+    });
+  }
+  return delay(300).then(() => emptyAssistantDraft((payload || {}).node));
+}
+
+function assistantTrace(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/assistant/trace',
+      method: 'POST',
+      data: Object.assign({ orderId }, payload || {})
+    });
+  }
+  return delay(40).then(() => ({ recorded: false }));
+}
+
 function listCases(filter) {
   if (!useMock()) return request({ url: '/merchant/cases?filter=' + encodeURIComponent(filter || 'all') });
   return delay(60).then(() => {
@@ -1576,6 +1616,8 @@ module.exports = {
   submitCertification,
   recognizeVehicleImage,
   decodeVin,
+  assistantRecognize,
+  assistantTrace,
   saveQuote,
   getQuoteDraft,
   generateQuoteDraft,

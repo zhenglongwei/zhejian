@@ -94,6 +94,21 @@ const config = {
     model: envStr('OCR_VISION_MODEL') || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen-vl-plus'),
     timeoutMs: envNumber('OCR_VISION_TIMEOUT_MS', 20000)
   },
+  assistant: {
+    // 悬浮 AI 助手：一次调用综合多张照片与文字，输出结构化草稿；未单独配置时复用车辆视觉通道。
+    enabled: envBool(
+      'ASSISTANT_VISION_ENABLED',
+      Boolean(envStr('ASSISTANT_VISION_API_KEY') || envStr('OCR_VISION_API_KEY') || envStr('INSP_VISION_API_KEY')
+        || envStr('GEO_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'))
+    ),
+    baseUrl: (envStr('ASSISTANT_VISION_BASE_URL')
+      || envStr('OCR_VISION_BASE_URL', 'https://dashscope.aliyuncs.com/compatible-mode/v1')).replace(/\/$/, ''),
+    apiKey: envStr('ASSISTANT_VISION_API_KEY') || envStr('OCR_VISION_API_KEY')
+      || envStr('INSP_VISION_API_KEY') || envStr('GEO_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    model: envStr('ASSISTANT_VISION_MODEL') || envStr('OCR_VISION_MODEL')
+      || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen-vl-plus'),
+    timeoutMs: envNumber('ASSISTANT_VISION_TIMEOUT_MS', 60000)
+  },
   photoCaption: {
     enabled: envBool(
       'PHOTO_CAPTION_ENABLED',
