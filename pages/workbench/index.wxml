@@ -79,7 +79,7 @@
 
   <view class="sec sec--last">
     <view class="wb-actions">
-      <view wx:if="{{perm.orderCreate}}" class="btn btn--block wb-intake" bindtap="goNewOrder"><text class="wb-intake__plus">+</text> 直接到店</view>
+      <view wx:if="{{perm.orderCreate}}" class="btn btn--block wb-intake {{creatingOrder ? 'btn--disabled' : ''}}" bindtap="goNewOrder"><text class="wb-intake__plus">+</text> 直接到店</view>
       <view wx:if="{{perm.appointmentWrite}}" class="btn btn--secondary wb-appointment-btn" bindtap="goAppointments">预约</view>
     </view>
     <view class="emptynote wb-done"><text class="wb-done__check">✓</text> 今日已完成 {{doneCount}} 台</view>

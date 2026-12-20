@@ -13,6 +13,8 @@ const ADVANCE_ACTIONS = {
 };
 // 预检沿用原来的按钮文案，节点之外才用通用文案。
 const PRECHECK_ADVANCE_LABELS = { continue: '继续预检', force: '仍然报价' };
+// 未记录项的处置方式：店员说「全部好了」但还有没记录的项目时逐项询问。
+const GAP_ACTIONS = { unchecked: '未检', normal: '已检正常', abnormal: '已检异常', inspect: '现在去检测' };
 // 下一步入口的默认文案：报价页沿用原文案，其他节点说「进入下一步」。
 const DEFAULT_ADVANCE_URL_LABEL = '进入下一步';
 const QUOTE_URL_LABEL = '去报价页确认';
@@ -53,6 +55,17 @@ function withAppliedDefaults(applied, messageId, node) {
     progressText: applied.progressText || '',
     quoteText: applied.quoteText || '',
     advance: normalizeAdvance(applied.advance, node),
+    // 改判回执：改了哪一项、原来是什么、现在是什么，店员照着能核对，也能撤回。
+    corrections: (Array.isArray(applied.corrections) ? applied.corrections : [])
+      .map((correction) => Object.assign({}, correction, {
+        messageId,
+        kind: correction.kind === 'remove' ? 'remove' : 'correct'
+      })),
+    // 店员说「全部好了」时逐项协商的未记录项。
+    gaps: (Array.isArray(applied.gaps) ? applied.gaps : [])
+      .map((gap) => Object.assign({}, gap, { messageId })),
+    undoable: !!applied.undoable,
+    undoneText: applied.undoneText || '',
     // 每条冲突自带所属消息编号，渲染时不必再向外层取。
     conflicts: (Array.isArray(applied.conflicts) ? applied.conflicts : [])
       .map((conflict) => Object.assign({}, conflict, { messageId }))
@@ -207,7 +220,7 @@ Component({
       api.uploadImage(filePath, 'inspection').then((uploaded) => {
         this.patchAttachment(id, {
           url: uploaded.url,
-          previewUrl: uploaded.previewUrl || filePath,
+          previewUrl: uploaded.previewUrl || uploaded.url,
           uploading: false,
           uploadError: false
         });
@@ -356,6 +369,27 @@ Component({
       if (!action) return;
       this.triggerEvent('advance', {
         messageId: dataset.messageId || '',
+        action
+      });
+    },
+
+    // 撤回这次应用：页面按应用前留的快照恢复，组件只把店员的选择交回去。
+    undoApplied(event) {
+      const dataset = event.currentTarget.dataset || {};
+      if (!dataset.messageId) return;
+      this.triggerEvent('undo', { messageId: dataset.messageId });
+    },
+
+    // 未记录项逐项处置：未检、已检正常、已检异常、现在去检测，落地由页面执行。
+    chooseGap(event) {
+      const dataset = event.currentTarget.dataset || {};
+      const action = GAP_ACTIONS[dataset.action] ? dataset.action : '';
+      if (!action) return;
+      this.triggerEvent('gap', {
+        messageId: dataset.messageId || '',
+        itemKey: dataset.itemKey || '',
+        checklistKey: dataset.checklistKey || '',
+        name: dataset.name || '',
         action
       });
     },

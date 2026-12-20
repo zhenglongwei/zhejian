@@ -1,4 +1,5 @@
 const { tokenKeyFor } = require('../config/env');
+const { removeTempFile } = require('./temp-files');
 
 let appInstance = null;
 
@@ -224,7 +225,11 @@ function upload(options) {
           return;
         }
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          resolve(body.code === 0 && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body);
+          const data = body.code === 0 && Object.prototype.hasOwnProperty.call(body, 'data') ? body.data : body;
+          // 上传成功后页面与草稿只保留服务端地址，本地临时文件不再被引用：顺手删掉，避免存储被撑爆。
+          // 失败 / 中断时文件要留着，页面还要重试上传，所以只在成功分支清理。
+          removeTempFile(config.filePath);
+          resolve(data);
           return;
         }
         failWith(httpError(body, res.statusCode, '识别失败，请手工填写'));

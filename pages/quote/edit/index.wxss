@@ -54,6 +54,19 @@
   line-height: 1.55;
 }
 
+.quote-supplement-links {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.quote-supplement-link {
+  margin-right: 14px;
+  color: var(--color-primary, #1f4e3d);
+  font-size: 13px;
+  text-decoration: underline;
+}
+
 .supplement-reason-card {
   margin-bottom: 16px;
 }

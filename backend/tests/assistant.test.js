@@ -885,7 +885,15 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
   assert.match(rows[0].text, /待店员确认/);
   assert.equal(updated.length, 1);
   assert.deepEqual(updated[0].where, { id: 'm_1797669028959_a1', orderId: 'o1', storeId: STORE });
-  assert.deepEqual(updated[0].data.applied, Object.assign({ plan: null }, summary));
+  assert.deepEqual(updated[0].data.applied, Object.assign({
+    plan: null,
+    // 改判回执、未记录项协商与撤回快照：这次都没有，存空值。
+    corrections: [],
+    gaps: [],
+    undoable: false,
+    undoneText: '',
+    undo: null
+  }, summary));
 
   // 清单外新增与待选择的冲突一起留痕，冲突连同写回所需内容存下。
   await assistant.trace(AUTH, {
@@ -1081,4 +1089,152 @@ test('各节点的推进按钮与下一步入口随应用结果存回：进入�
   assert.equal(advance.nextLabel, '提交质检');
   assert.equal(advance.nextUrl, '/pages/handover/index?id=o1');
   assert.equal(advance.nextUrlLabel, '去交车页');
+});
+
+test('改判：店员纠正已有记录时产出更正与原值，同一项不重复记为新记录', async () => {
+  const content = JSON.stringify({
+    reply: '明白了，是泥渍不是划痕。',
+    intent: 'correct',
+    corrections: [{
+      checklistKey: 'body_parts',
+      name: '车身划痕、漆面与外观件',
+      result: 'abnormal',
+      bodyPart: '右前翼子板',
+      note: '右前翼子板有泥渍，可清洗掉，不是划痕',
+      reason: '店员说不是划痕，是泥渍',
+      confidence: 'high',
+      sourceIndex: 1
+    }],
+    items: [{
+      checklistKey: 'body_parts',
+      name: '车身划痕、漆面与外观件',
+      result: 'abnormal',
+      bodyPart: '右前翼子板',
+      note: '右前翼子板有泥渍，可清洗掉，不是划痕',
+      confidence: 'high',
+      sourceIndex: 1
+    }]
+  });
+  const { options } = buildOptions(content);
+  const result = await assistant.recognize(AUTH, payload({
+    text: '不是划痕，是泥渍',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [{
+        name: '车身划痕、漆面与外观件',
+        checklistKey: 'body_parts',
+        result: 'abnormal',
+        bodyPart: '右前翼子板',
+        note: '右前翼子板有约 10cm 划痕'
+      }]
+    }
+  }), options);
+
+  assert.equal(result.intent, 'correct');
+  assert.equal(result.corrections.length, 1);
+  const fix = result.corrections[0];
+  assert.equal(fix.checklistKey, 'body_parts');
+  assert.equal(fix.previous.result, 'abnormal');
+  assert.equal(fix.previous.note, '右前翼子板有约 10cm 划痕');
+  assert.equal(fix.note, '右前翼子板有泥渍，可清洗掉，不是划痕');
+  assert.match(fix.reason, /泥渍/);
+  // 同一项已经在更正里处理过，不再当作这次的新记录重复落地。
+  assert.deepEqual(result.checked.map((item) => item.name), []);
+});
+
+test('删除与「全部好了」如实带回：只清已有记录，不替店员补齐未记录项', async () => {
+  const content = JSON.stringify({
+    reply: '好，我先记下你已经检查完的部分。',
+    intent: 'claim_complete',
+    removals: [{ checklistKey: 'wiper', name: '雨刮与玻璃水', reason: '店员说不是雨刮的问题，删掉这条' }],
+    claimComplete: { claimed: true, reason: '店员说预检全部好了' }
+  });
+  const { options } = buildOptions(content);
+  const result = await assistant.recognize(AUTH, payload({
+    text: '预检全部好了，刚才雨刮那条不是雨刮的问题，删掉',
+    images: [],
+    context: {
+      items: [
+        { name: '雨刮与玻璃水', checklistKey: 'wiper', result: 'abnormal', note: '喷水无力' },
+        { name: '转向灯', checklistKey: 'light_turn', result: '' }
+      ]
+    }
+  }), options);
+
+  assert.equal(result.intent, 'claim_complete');
+  assert.equal(result.claimComplete.claimed, true);
+  assert.match(result.claimComplete.reason, /全部好了/);
+  assert.equal(result.removals.length, 1);
+  assert.equal(result.removals[0].checklistKey, 'wiper');
+  assert.equal(result.removals[0].previous.result, 'abnormal');
+  assert.equal(result.removals[0].previous.note, '喷水无力');
+  // 没提到的项目保持未记录，不因为「全部好了」被自动填结论。
+  assert.deepEqual(result.checked, []);
+  assert.deepEqual(result.pending, ['转向灯']);
+});
+
+test('改判回执、逐项协商与撤回快照随应用结果存回，旧对话补默认值', async () => {
+  const { assistantTraceSchema } = require('../src/schemas/assistant');
+  const summary = {
+    fieldsText: '',
+    itemsText: '',
+    corrections: [{
+      id: 'f1',
+      label: '车身划痕、漆面与外观件',
+      currentText: '原来的检测结论是「异常」，说明「约 10cm 划痕」',
+      nextText: '按照您上传的照片分析，结论是「异常」，说明「有泥渍，可清洗掉」',
+      reason: '店员说不是划痕，是泥渍'
+    }],
+    gaps: [{ key: 'c_light_turn', checklistKey: 'light_turn', name: '转向灯' }],
+    undoable: true,
+    undo: {
+      fields: [],
+      items: [{
+        checklistKey: 'body_parts',
+        name: '车身划痕、漆面与外观件',
+        result: 'abnormal',
+        handling: 'now',
+        bodyPart: '右前翼子板',
+        note: '右前翼子板有约 10cm 划痕'
+      }],
+      extrasAdded: [],
+      extrasRemoved: [],
+      photoUrls: []
+    },
+    conflicts: []
+  };
+  const payload = { orderId: 'o1', messageId: 'm_1797669028959_a4', fields: [], items: [], summary };
+  const parsed = assistantTraceSchema.parse(payload).summary;
+  assert.equal(parsed.corrections[0].reason, '店员说不是划痕，是泥渍');
+  assert.equal(parsed.gaps[0].checklistKey, 'light_turn');
+  assert.equal(parsed.undo.items[0].note, '右前翼子板有约 10cm 划痕');
+
+  const updated = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => data },
+    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+  };
+  await assistant.trace(AUTH, payload, { db });
+  const applied = updated[0].data.applied;
+  assert.equal(applied.corrections.length, 1);
+  assert.equal(applied.gaps[0].name, '转向灯');
+  assert.equal(applied.undoable, true);
+  assert.equal(applied.undo.items[0].result, 'abnormal');
+
+  // 旧对话没有这些字段：读取时补默认值，页面渲染不必再判断。
+  const rows = [{
+    id: 'm_2', role: 'ai', text: '已填入页面。', photos: null,
+    payload: { applicable: true }, applied: { fieldsText: '车架号 LSVAM4187C2184847' },
+    createdAt: new Date('2026-12-19T01:00:01Z')
+  }];
+  const readDb = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    assistantMessage: { findMany: async () => rows.slice().reverse() }
+  };
+  const read = await assistant.listMessages(AUTH, { orderId: 'o1', node: 'precheck' }, { db: readDb });
+  assert.deepEqual(read.messages[0].applied.corrections, []);
+  assert.deepEqual(read.messages[0].applied.gaps, []);
+  assert.equal(read.messages[0].applied.undoable, false);
+  assert.equal(read.messages[0].applied.undoneText, '');
 });

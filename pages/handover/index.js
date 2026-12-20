@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
+const tempFiles = require('../../utils/temp-files');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const { handlingLabel } = require('../../constants/precheck-report');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
@@ -488,6 +489,13 @@ Page({
     const photos = (this.data.photos || [])
       .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
       .map((photo) => ({ url: photo.url, previewUrl: photo.previewUrl, evidenceKind: photo.evidenceKind, clientId: photo.clientId }));
+    // 没上传完的照片：保留本地临时路径，下次进来重新排队上传。
+    const pendingPhotos = (this.data.photos || [])
+      .filter((photo) => !photo.saved && !photo.url && photo.localPath)
+      .map((photo) => ({
+        localPath: photo.localPath, previewUrl: photo.previewUrl || photo.localPath,
+        evidenceKind: photo.evidenceKind, clientId: photo.clientId
+      }));
     const sections = (this.data.reportSections || []).map((section) => ({
       key: section.key,
       value: section.value,
@@ -511,7 +519,8 @@ Page({
       fuelLevel: this.data.fuelLevel,
       note: this.data.note,
       sections,
-      photos
+      photos,
+      pendingPhotos
     };
   },
 
@@ -566,12 +575,39 @@ Page({
         })));
       }
     }
+    // 上次没上传完的照片：临时文件还在就恢复并重新排队上传，被清理掉的丢弃并提示重拍。
+    const draftPending = (payload.pendingPhotos || []).filter((photo) => photo && photo.localPath);
+    let missingPending = 0;
+    if (draftPending.length) {
+      const base = patch.photos || this.data.photos || [];
+      const candidates = draftPending.filter((photo) => !base.some((item) => (photo.clientId && item.clientId === photo.clientId)
+        || (photo.localPath && item.localPath === photo.localPath)));
+      const restorable = candidates.filter((photo) => tempFiles.exists(photo.localPath));
+      missingPending = candidates.length - restorable.length;
+      if (restorable.length) {
+        patch.photos = base.concat(restorable.map((photo) => ({
+          clientId: photo.clientId || ('hd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+          url: '',
+          previewUrl: photo.previewUrl || photo.localPath,
+          localPath: photo.localPath,
+          evidenceKind: photo.evidenceKind || 'delivery',
+          saved: false,
+          uploading: true,
+          uploadError: false
+        })));
+      }
+    }
     if (!Object.keys(patch).length) {
       if (this.draft) this.draft.markApplied();
+      if (missingPending) wx.showToast({ title: `有 ${missingPending} 张照片没能恢复，请重新拍摄`, icon: 'none', duration: 2600 });
       return false;
     }
-    this.setData(patch);
+    this.setData(patch, () => {
+      // 恢复出来的待上传照片重新排队。
+      (patch.photos || []).filter((photo) => photo.localPath && !photo.url && photo.uploading).forEach((photo) => this.enqueueUpload(photo));
+    });
     if (this.draft) this.draft.markApplied();
+    if (missingPending) wx.showToast({ title: `有 ${missingPending} 张照片没能恢复，请重新拍摄`, icon: 'none', duration: 2600 });
     return true;
   },
 

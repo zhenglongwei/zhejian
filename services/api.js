@@ -305,8 +305,18 @@ function getOrder(id) {
   });
 }
 
+let pendingCreateOrder = null;
+
 function createOrder() {
-  if (!useMock()) return request({ url: '/merchant/orders', method: 'POST', data: {} });
+  // 建单是重操作，预发/弱网下经常超过默认 15 秒；这里单独放宽到 25 秒，减少「点了没反应」。
+  // 不做自动重放：写请求重放会重复建单，超时后由页面先认领已建好的工单再决定是否重试。
+  // 连点会叠出多个建单页并发请求：同一时刻只放行一次，其余复用同一个请求，从根上避免重复工单。
+  if (!useMock()) {
+    if (pendingCreateOrder) return pendingCreateOrder;
+    pendingCreateOrder = request({ url: '/merchant/orders', method: 'POST', data: {}, timeout: 25000 })
+      .finally(() => { pendingCreateOrder = null; });
+    return pendingCreateOrder;
+  }
   const id = 'o_' + Date.now();
   const order = {
     id,

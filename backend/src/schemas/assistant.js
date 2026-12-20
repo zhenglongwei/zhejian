@@ -65,6 +65,49 @@ const assistantConflictSchema = z.object({
   photoPreviewUrl: z.string().trim().max(500).optional().default('')
 });
 
+// 改判回执：改了哪一项、原来是什么、现在是什么。
+const assistantCorrectionSchema = z.object({
+  id: z.string().trim().max(60).optional().default(''),
+  // correct=改了记录，remove=删了记录。
+  kind: z.enum(['correct', 'remove']).optional().default('correct'),
+  label: z.string().trim().max(100),
+  currentText: z.string().trim().max(200).optional().default(''),
+  nextText: z.string().trim().max(200).optional().default(''),
+  reason: z.string().trim().max(200).optional().default('')
+});
+
+// 店员说「全部好了」时逐项协商的未记录项。
+const assistantGapSchema = z.object({
+  key: z.string().trim().max(60).optional().default(''),
+  checklistKey: z.string().trim().max(60).optional().default(''),
+  name: z.string().trim().max(100)
+});
+
+// 撤回快照：改动前的原值，重新进入页面后仍能撤回。
+const assistantUndoSchema = z.object({
+  fields: z.array(z.object({
+    path: z.string().trim().max(40),
+    value: z.string().trim().max(500).optional().default('')
+  })).max(40).optional().default([]),
+  items: z.array(z.object({
+    checklistKey: z.string().trim().max(60).optional().default(''),
+    name: z.string().trim().max(100).optional().default(''),
+    result: z.string().trim().max(20).optional().default(''),
+    handling: z.string().trim().max(20).optional().default(''),
+    bodyPart: z.string().trim().max(120).optional().default(''),
+    note: z.string().trim().max(500).optional().default('')
+  })).max(MAX_ITEMS).optional().default([]),
+  extrasAdded: z.array(z.string().trim().max(100)).max(20).optional().default([]),
+  extrasRemoved: z.array(z.object({
+    name: z.string().trim().max(100),
+    result: z.string().trim().max(20).optional().default(''),
+    handling: z.string().trim().max(20).optional().default(''),
+    bodyPart: z.string().trim().max(120).optional().default(''),
+    note: z.string().trim().max(500).optional().default('')
+  })).max(20).optional().default([]),
+  photoUrls: z.array(z.string().trim().max(500)).max(60).optional().default([])
+});
+
 // 应用留痕：记录 AI 应用了什么，并把应用结果写回对应的 AI 回复。
 const assistantTraceSchema = z.object({
   orderId: orderIdSchema,
@@ -111,6 +154,12 @@ const assistantTraceSchema = z.object({
         confidence: z.string().trim().max(10).optional().default('')
       }).nullable().optional()
     }).optional(),
+    // 改判回执、未记录项协商与撤回：店员在对话里看到改了什么、怎么撤回。
+    corrections: z.array(assistantCorrectionSchema).max(30).optional().default([]),
+    gaps: z.array(assistantGapSchema).max(MAX_ITEMS).optional().default([]),
+    undoable: z.boolean().optional().default(false),
+    undoneText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    undo: assistantUndoSchema.nullable().optional(),
     conflicts: z.array(assistantConflictSchema).max(MAX_CONFLICTS).optional().default([])
   }).optional()
 });

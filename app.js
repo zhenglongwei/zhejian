@@ -75,6 +75,19 @@ App({
     // onLaunch 期间 getApp() 可能尚未注册，必须显式注入实例。
     setRequestAppInstance(this);
     auth.setAppInstance(this);
+    // 清理选图 / 拍照留下的临时文件：只删没有被草稿引用的（草稿会保留待上传照片的本地路径）。
+    // 删除失败（开发者工具模拟器会拒绝）不影响业务，真机上才会真正释放存储。
+    try {
+      const tempFiles = require('./utils/temp-files');
+      const keep = tempFiles.collectDraftTempPaths();
+      // 留 5 分钟宽限：刚产生的临时文件可能属于仍在进行的上传，下一次启动再清。
+      const result = tempFiles.pruneTempFiles(keep, { maxAgeMs: 5 * 60 * 1000 });
+      if (result.removed) {
+        console.info('[temp-files] 已清理临时文件', result.removed, '个，约', result.bytes, '字节；保留', result.kept, '个草稿引用文件');
+      }
+    } catch (error) {
+      // 清理失败不阻塞启动
+    }
     const runtime = runtimeEnvironment();
     let launchOptions = options;
     try {

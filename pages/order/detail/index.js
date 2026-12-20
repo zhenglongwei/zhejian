@@ -92,6 +92,8 @@ Page({
     quoteStatusText: '未报价',
     quoteStatusClass: 'pill--danger',
     loading: true,
+    createError: '',
+    loadError: '',
     employees: [],
     workflowActions: [],
     moreActions: [],
@@ -167,18 +169,71 @@ Page({
         this.setData({ loading: false });
         return;
       }
-      wx.showLoading({ title: '正在建预检单', mask: true });
-      api.createOrder().then((order) => {
-        wx.hideLoading();
-        wx.redirectTo({ url: '/pages/inspect/index?id=' + order.id });
-      }).catch((error) => {
-        wx.hideLoading();
-        this.setData({ loading: false });
-        wx.showToast({ title: error.message || '新建失败，请重试', icon: 'none' });
-      });
+      this.startCreateOrder();
     } else {
       this.refresh();
     }
+  },
+
+  // 建单只发一次请求：同一页面实例重复进入（连点、重进）不再重复发，避免一次点击产生 2–3 个重复工单。
+  startCreateOrder() {
+    if (this._creatingOrder) return;
+    this._creatingOrder = true;
+    this._createStartedAt = Date.now();
+    this.setData({ loading: true, createError: '' });
+    wx.showLoading({ title: '正在建预检单', mask: true });
+    api.createOrder().then((order) => {
+      this.finishCreateOrder();
+      wx.redirectTo({ url: '/pages/inspect/index?id=' + encodeURIComponent(order.id) });
+    }).catch((error) => {
+      // 超时/断网时请求可能已经在后端建好工单：先认领回来，避免店员重试时重复建单。
+      this.recoverCreatedOrder(error).then((recovered) => {
+        this.finishCreateOrder();
+        if (recovered) {
+          wx.redirectTo({ url: '/pages/inspect/index?id=' + encodeURIComponent(recovered.id) });
+          return;
+        }
+        this.setData({
+          loading: false,
+          createError: (error && error.message) || '新建预检单失败，请重试'
+        });
+        wx.showToast({ title: '建单没成功，可点重试', icon: 'none' });
+      });
+    });
+  },
+
+  finishCreateOrder() {
+    this._creatingOrder = false;
+    wx.hideLoading();
+  },
+
+  retryCreateOrder() {
+    if (this._creatingOrder) return;
+    this.startCreateOrder();
+  },
+
+  backToWorkbench() {
+    wx.reLaunch({ url: '/pages/workbench/index' });
+  },
+
+  // 只在网络类失败（超时/断网，statusCode 为 0）时才去找；服务端明确报错时直接让店员重试。
+  // 只认「本次点击之后新建、还没人动过」的空白工单，避免把别人刚建的工单认领走。
+  recoverCreatedOrder(error) {
+    if (error && error.statusCode) return Promise.resolve(null);
+    return api.listOrders('all').then((orders) => {
+      const list = Array.isArray(orders) ? orders : ((orders && orders.items) || []);
+      const startedAt = this._createStartedAt || 0;
+      return list.find((order) => {
+        if (!order || !order.id) return false;
+        const intakeAt = Number(order.intakeAt || 0);
+        if (!intakeAt || intakeAt < startedAt - 2000) return false;
+        if (order.plate && order.plate !== '浙A·待登记') return false;
+        if (order.mainQuote || (order.quotes || []).length) return false;
+        if ((order.photos || []).length) return false;
+        if (order.precheckCompletedAt || order.precheckCompleted) return false;
+        return true;
+      }) || null;
+    }).catch(() => null);
   },
 
   onShow() {
@@ -190,13 +245,21 @@ Page({
   refresh() {
     refreshPermissions(this);
     if (!this.orderId) return;
+    this.setData({ loading: true, loadError: '' });
     api.getOrder(this.orderId).then((order) => {
       this.applyOrder(order, false);
       this.loadOwnerQuestions();
-    }).catch(() => {
-      this.setData({ loading: false });
-      wx.showToast({ title: '维修单不存在', icon: 'none' });
+    }).catch((error) => {
+      this.setData({
+        loading: false,
+        loadError: (error && error.message) || '维修单没打开，请重试'
+      });
+      wx.showToast({ title: '维修单没打开，可点重新加载', icon: 'none' });
     });
+  },
+
+  retryLoad() {
+    this.refresh();
   },
 
   // 车主问答留痕：AI 答不了的会落在这里等店员答复。
@@ -299,7 +362,8 @@ Page({
       discountTotalText: moneyText(Number(amounts.inspectionDiscount || 0) + Number(amounts.otherDiscount || 0)),
       paidText: moneyText(amounts.paid)
     };
-    const supplements = (order.supplements || []).map((quote) => Object.assign({}, quote, {
+    // 作废的中间版本不展示：店员只需要看到当前有效和已确认/已拒绝的增项。
+    const supplements = (order.supplements || []).filter((quote) => quote.status !== 'void').map((quote) => Object.assign({}, quote, {
       totalText: quote.total ? formatMoney(quote.total) : ''
     }));
     const intakeConfirmation = order.ownerIntakeConfirmation ? {
@@ -1736,6 +1800,8 @@ Page({
     const quoteId = datasetQuoteId || (scope === 'quote' && order.mainQuote && order.mainQuote.status === 'sent'
       ? order.mainQuote.id : '');
     const picker = scope === 'quote' ? this.reportPickerForQuote(quoteId) : {};
+    // 报价已经钉住报告时沿用那一份（车主看到的依据不变，避免重复发送时被静默换成另一份）；
+    // 没有钉住时才用默认项。店员仍可在面板里改选其他版本并重新生成链接。
     const reportId = picker.selectedReportId || '';
     api.createOwnerLink(this.orderId, scope, quoteId, '', reportId).then((link) => {
       if (scope === 'precheck' && link.token) {
@@ -1855,6 +1921,16 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
     if (this.data.order.deliveredAt || this.data.order.cancelledAt) return;
     wx.navigateTo({ url: '/pages/quote/edit/index?id=' + this.orderId });
+  },
+
+  // 查看某一版增项（只读）：已确认/已拒绝的那一版保持原样；需要新增费用时从报价页「新建增项」进入。
+  openSupplementDetail(event) {
+    const quoteId = (event && event.currentTarget && event.currentTarget.dataset.quoteId) || '';
+    if (!quoteId || !this.orderId) return;
+    wx.navigateTo({
+      url: '/pages/quote/edit/index?id=' + encodeURIComponent(this.orderId)
+        + '&kind=supplement&quoteId=' + encodeURIComponent(quoteId)
+    });
   },
 
   // 报价发出后的补录仍走预检页，避免把历史接车证据当作可覆盖草稿。

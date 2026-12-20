@@ -1161,6 +1161,13 @@
   border-radius: 8px;
 }
 
+/* 「现在去检测」定位到这一项：短暂高亮，拍完照片继续对话 */
+.check-item--ai-focus {
+  box-shadow: 0 0 0 3px var(--color-primary-border);
+  border-radius: 8px;
+  background: var(--color-primary-light);
+}
+
 /* AI 助手直接填写后的重点标记：留证项与安全项需要店员查看确认 */
 .check-item.check-item--ai-review {
   margin: 0 -10px;

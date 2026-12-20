@@ -88,6 +88,7 @@ Page({
     appointments: [],
     doneCount: 0,
     loading: true,
+    creatingOrder: false,
     ownerLink: null,
     ownerLinkTitle: '',
     ownerLinkTip: '',
@@ -190,7 +191,19 @@ Page({
 
   goNewOrder() {
     if (!ensurePermission(this, PERMISSIONS.ORDER_CREATE)) return;
-    wx.navigateTo({ url: '/pages/order/detail/index?id=new' });
+    // 连点会叠出多个建单页，每个页面都会发一次建单请求：这里锁住，只放行第一次点击。
+    if (this._creatingOrder) return;
+    this._creatingOrder = true;
+    this.setData({ creatingOrder: true });
+    wx.navigateTo({
+      url: '/pages/order/detail/index?id=new',
+      complete: () => {
+        setTimeout(() => {
+          this._creatingOrder = false;
+          this.setData({ creatingOrder: false });
+        }, 800);
+      }
+    });
   },
 
   goAppointments() {
@@ -228,6 +241,14 @@ Page({
     }
     const quote = (focus.quotes || []).find((item) => item.id === quoteId) || null;
     const picker = buildReportPicker({ precheckReports: focus.precheckReports, quotes: focus.quotes }, quote);
+    // 发报价时同步把最新的检测报告一起发给车主；店员仍可在面板里改选其他版本。
+    const latestOption = (picker.availableReports || [])[0];
+    if (latestOption) {
+      picker.selectedReportIndex = 0;
+      picker.selectedReportId = latestOption.id;
+      picker.selectedReportLabel = latestOption.scopeLabel || '';
+      picker.selectedReportPublishedAtText = latestOption.publishedAtText || '';
+    }
     const reportId = picker.selectedReportId || '';
     this.setData({ ownerLinkSubmitting: true });
     wx.showLoading({ title: '生成分享入口', mask: true });

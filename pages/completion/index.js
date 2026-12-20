@@ -1,6 +1,7 @@
 const api = require('../../services/api');
 const storage = require('../../utils/storage');
 const orderDraft = require('../../utils/order-draft');
+const tempFiles = require('../../utils/temp-files');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
 const { buildProjectCheckDefinitions } = require('../../constants/completion-checks');
@@ -159,6 +160,7 @@ Page({
       }, () => {
         if (this.draft && this.draft.apply()) {
           wx.showToast({ title: '已恢复上次未保存的竣工内容', icon: 'none', duration: 2000 });
+          this.resumeCertificatePhoto();
         }
         this.prefillCertificateNote();
         if (hasQualityResults) {
@@ -302,21 +304,63 @@ Page({
       success: (result) => {
         const file = result.tempFiles && result.tempFiles[0];
         if (!file || !file.tempFilePath) return;
-        this.setData({ uploading: true });
+        // 先把本地临时路径写进页面数据：草稿会保留它，下次进来能重新排队上传。
+        this.setData({
+          uploading: true,
+          certificatePhoto: {
+            id: '',
+            url: '',
+            previewUrl: file.tempFilePath,
+            localPath: file.tempFilePath,
+            saved: false,
+            uploading: true
+          }
+        });
+        if (this.draft) this.draft.schedule();
         api.uploadImage(file.tempFilePath, 'completion').then((uploaded) => {
           this.setData({
             certificatePhoto: {
               id: '',
               url: uploaded.url,
               previewUrl: uploaded.previewUrl || uploaded.url,
-              saved: false
+              localPath: file.tempFilePath,
+              saved: false,
+              uploading: false
             }
           });
           if (this.draft) this.draft.schedule();
-        }).catch((error) => wx.showToast({ title: error.message || '照片上传失败', icon: 'none' }))
-          .finally(() => this.setData({ uploading: false }));
+        }).catch((error) => {
+          this.setData({ certificatePhoto: Object.assign({}, this.data.certificatePhoto, { uploading: false, uploadError: true }) });
+          wx.showToast({ title: error.message || '照片上传失败', icon: 'none' });
+        }).finally(() => this.setData({ uploading: false }));
       }
     });
+  },
+
+  // 草稿恢复后：合格证照片如果只有本地路径（上次没上传完），重新上传一次。
+  resumeCertificatePhoto() {
+    const photo = this.data.certificatePhoto;
+    if (!photo || !photo.localPath || photo.url || photo.uploading) return;
+    if (!tempFiles.exists(photo.localPath)) {
+      this.setData({ certificatePhoto: null });
+      wx.showToast({ title: '合格证照片没能恢复，请重新拍摄', icon: 'none', duration: 2600 });
+      return;
+    }
+    this.setData({ uploading: true, certificatePhoto: Object.assign({}, photo, { uploading: true, uploadError: false }) });
+    api.uploadImage(photo.localPath, 'completion').then((uploaded) => {
+      this.setData({
+        certificatePhoto: Object.assign({}, this.data.certificatePhoto, {
+          url: uploaded.url,
+          previewUrl: uploaded.previewUrl || uploaded.url,
+          uploading: false,
+          uploadError: false
+        })
+      });
+      if (this.draft) this.draft.schedule();
+    }).catch((error) => {
+      this.setData({ certificatePhoto: Object.assign({}, this.data.certificatePhoto, { uploading: false, uploadError: true }) });
+      wx.showToast({ title: error.message || '照片上传失败', icon: 'none' });
+    }).finally(() => this.setData({ uploading: false }));
   },
 
   previewCertificatePhoto() {
@@ -875,6 +919,12 @@ Page({
         { key: 'certificateNo', label: '合格证证号', target: 'completion-certificate-no' },
         { key: 'inspector', label: '质检员姓名', target: 'completion-inspector' }
       );
+      // 照片还在上传（或上次没上传完）时不能提交，否则合格证照片会被悄悄丢掉。
+      const pending = this.data.certificatePhoto;
+      if (pending && pending.localPath && !pending.url) {
+        wx.showToast({ title: '合格证照片还没上传完成，请稍候或重新拍摄', icon: 'none', duration: 2600 });
+        return;
+      }
     }
     if (values.certificateMode === 'no') {
       rules.push({ key: 'certificateNote', label: '未签发说明', target: 'completion-certificate-note' });

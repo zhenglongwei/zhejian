@@ -155,6 +155,15 @@
     </view>
   </view>
 
+  <view class="card" wx:if="{{order.precheckReports && order.precheckReports.length}}">
+    <view class="between">
+      <view class="card-title">检查报告</view>
+      <text class="tiny">已发布 {{order.precheckReports.length}} 版</text>
+    </view>
+    <view class="tiny">车主可只读查看；发错可以随时再发一次，每次都会生成新的车主链接。</view>
+    <view class="btn btn--secondary btn--block" data-scope="precheck" bindtap="openOwnerLink">发送检查报告给车主</view>
+  </view>
+
   <view class="card" wx:if="{{order.precheckCompletedAt}}">
     <view class="between">
       <view class="card-title">拆检</view>
@@ -269,6 +278,7 @@
         <view class="supplement-row__right">
           <text>{{item.totalText}}</text>
           <text wx:if="{{item.status === 'sent'}}" class="supplement-share" data-scope="quote" data-quote-id="{{item.id}}" bindtap="openOwnerLink">发车主</text>
+          <text wx:else class="supplement-share supplement-view" data-quote-id="{{item.id}}" bindtap="openSupplementDetail">查看</text>
         </view>
       </view>
     </view>
@@ -509,6 +519,16 @@
       <view wx:if="{{canDiagnosisEnd}}" class="btn btn--secondary btn--block" bindtap="goDiagnosisSettlement">先结诊断费</view>
       <view class="btn btn--ghost btn--block" bindtap="closeEnd">取消</view>
     </scroll-view>
+  </view>
+</view>
+
+<view wx:if="{{!order && !loading}}" class="page order-detail">
+  <view class="card">
+    <view class="card-title">{{createError ? '工单还没建好' : '工单没打开'}}</view>
+    <view class="t2">{{createError || loadError || '加载失败，请重试。'}}</view>
+    <view wx:if="{{createError}}" class="btn btn--block" bindtap="retryCreateOrder">重试建单</view>
+    <view wx:else class="btn btn--block" bindtap="retryLoad">重新加载</view>
+    <view class="btn btn--secondary btn--block" bindtap="backToWorkbench">返回工作台</view>
   </view>
 </view>
 

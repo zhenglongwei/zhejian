@@ -108,13 +108,12 @@ async function saveAndIssue(orderId, payload, auth) {
     const kind = payload.kind === 'supplement' ? 'supplement' : 'main';
     const previous = currentOfKind(order, kind);
 
-    const confirmedInChain = kind === 'supplement'
-      ? quotesOfKind(order, kind).some((quote) => quote.status === 'confirmed')
-      : (previous && previous.status === 'confirmed');
-    if (confirmedInChain) {
-      throw conflict(kind === 'main'
-        ? '车主已确认的主报价不能修改；新增项目请走补充报价'
-        : '本单已有车主确认的增项报价，不能再次发版或重复累计；如确有新增费用，请由主管按新的独立变更流程处理');
+    // 主报价经车主确认后只能走增项；增项允许多次发版：
+    // 已确认的增项原样保留（不会被作废，也不会被改写），新一版作为独立增项发出，
+    // 结算只累计车主已同意的增项（见 domain/workflow.js settlementAmounts）。
+    // 同一时刻仍只允许一个待确认增项：上一版还在待确认时会被作废重发（见下方 void 分支）。
+    if (kind === 'main' && previous && previous.status === 'confirmed') {
+      throw conflict('车主已确认的主报价不能修改；新增项目请走补充报价');
     }
     if (kind === 'supplement' && !confirmedMainQuote(order)) {
       throw conflict('主报价确认后才能发起增项报价');

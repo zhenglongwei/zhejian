@@ -1571,3 +1571,258 @@ test('案例页：标题概述与段落未填时列缺口，补齐后保存并�
   }
 });
 
+
+test('改判：店员纠正已有记录时直接改并给出回执，撤回后恢复原样', async () => {
+  const page = setupPage();
+  const body = findItem(page, 'body_parts');
+  body.result = 'abnormal';
+  body.bodyPart = '右前翼子板';
+  body.note = '约 10cm 划痕';
+  body.handling = 'suggest';
+
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    corrections: [{
+      checklistKey: 'body_parts',
+      name: '车身划痕、漆面与外观件',
+      result: 'abnormal',
+      bodyPart: '右前翼子板',
+      note: '有泥渍，可清洗掉，不是划痕',
+      reason: '店员说不是划痕，是泥渍',
+      confidence: 'high',
+      sourceIndex: 0
+    }]
+  }, [], 'm_fix');
+
+  assert.equal(body.result, 'abnormal');
+  assert.equal(body.note, '有泥渍，可清洗掉，不是划痕');
+  assert.equal(applied.summary.corrections.length, 1);
+  const receipt = applied.summary.corrections[0];
+  assert.equal(receipt.kind, 'correct');
+  assert.equal(receipt.label, '车身划痕、漆面与外观件');
+  assert.match(receipt.currentText, /约 10cm 划痕/);
+  assert.match(receipt.nextText, /泥渍/);
+  assert.match(receipt.reason, /泥渍/);
+  assert.equal(applied.summary.undoable, true);
+  // 同一项已经在更正里处理过，不再重复计入这次记录。
+  assert.deepEqual(applied.items, []);
+
+  // 撤回：按快照回到改动前的记录，回执换成已撤回。
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  try {
+    page.assistantSummaries = { m_fix: Object.assign({ messageId: 'm_fix' }, applied.summary) };
+    const outcome = await page.undoAssistantApply('m_fix');
+    assert.equal(outcome.done, true);
+    assert.deepEqual(outcome.names, ['车身划痕、漆面与外观件']);
+    assert.equal(body.note, '约 10cm 划痕');
+    assert.equal(page.assistantSummaries.m_fix.undoable, false);
+    assert.match(page.assistantSummaries.m_fix.undoneText, /已撤回/);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('删除：清掉已有记录、去掉 AI 推荐项，撤回可恢复', async () => {
+  const page = setupPage();
+  const wiper = findItem(page, 'wiper');
+  wiper.result = 'abnormal';
+  wiper.note = '喷水无力';
+  wiper.handling = 'now';
+  await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    custom: [{ name: '发动机烧机油', result: 'abnormal', bodyPart: '发动机', note: '排气管有蓝烟', sourceIndex: 0 }]
+  }, [], 'm_add');
+  assert.ok(page.data.extras.some((item) => item.name === '发动机烧机油'));
+
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    removals: [
+      { checklistKey: 'wiper', name: '雨刮与玻璃水', reason: '店员说不是雨刮的问题' },
+      { name: '发动机烧机油', reason: '店员说不是烧机油' }
+    ]
+  }, [], 'm_remove');
+
+  assert.equal(wiper.result, '');
+  assert.equal(wiper.note, '');
+  assert.equal(page.data.extras.some((item) => item.name === '发动机烧机油'), false);
+  assert.equal(applied.summary.corrections.length, 2);
+  assert.deepEqual(applied.summary.corrections.map((entry) => entry.kind), ['remove', 'remove']);
+  assert.equal(applied.summary.undoable, true);
+
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  try {
+    page.assistantSummaries = { m_remove: Object.assign({ messageId: 'm_remove' }, applied.summary) };
+    await page.undoAssistantApply('m_remove');
+    assert.equal(wiper.result, 'abnormal');
+    assert.equal(wiper.note, '喷水无力');
+    const restored = page.data.extras.find((item) => item.name === '发动机烧机油');
+    assert.ok(restored);
+    assert.equal(restored.result, 'abnormal');
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('店员说撤销时按上一次应用的快照恢复，本次回复只说明撤回结果', async () => {
+  const page = setupPage();
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  try {
+    await page.onAssistantApply({
+      detail: {
+        messageId: 'm1',
+        result: { vehicle: {}, decoded: null, checked: [{ name: '转向灯', result: 'normal', sourceIndex: 0 }] },
+        photos: []
+      }
+    });
+    assert.equal(findItem(page, 'light_turn').result, 'normal');
+    assert.equal(page.assistantSummaries.m1.undoable, true);
+
+    await page.onAssistantApply({
+      detail: { messageId: 'm2', result: { vehicle: {}, decoded: null, checked: [], corrections: [], intent: 'undo' }, photos: [] }
+    });
+    assert.equal(findItem(page, 'light_turn').result, '');
+    assert.equal(page.assistantSummaries.m1.undoable, false);
+    assert.match(page.data.assistantApplied.undoneText, /已撤回上一次改动/);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('店员说「全部好了」时逐项协商：未记录项给四个选择，选完从缺口里去掉', async () => {
+  const page = setupPage();
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    claimComplete: { claimed: true, reason: '店员说预检全部好了' }
+  }, [], 'm_all');
+  assert.ok(applied.summary.gaps.length > 0);
+  const gap = applied.summary.gaps[0];
+  assert.ok(gap.name);
+
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  try {
+    page.assistantSummaries = { m_all: Object.assign({ messageId: 'm_all' }, applied.summary) };
+    await page.onAssistantGap({
+      detail: { messageId: 'm_all', itemKey: gap.key, checklistKey: gap.checklistKey, name: gap.name, action: 'unchecked' }
+    });
+    const item = page.allItems().find((entry) => (gap.checklistKey
+      ? entry.checklistKey === gap.checklistKey
+      : entry.name === gap.name));
+    assert.equal(item.result, 'unchecked');
+    assert.equal(page.assistantSummaries.m_all.gaps.some((entry) => entry.name === gap.name), false);
+    // 处置过程也在这条回复里可撤回。
+    assert.equal(page.assistantSummaries.m_all.undoable, true);
+    assert.ok(page.assistantSummaries.m_all.undo.items.some((entry) => entry.name === gap.name));
+
+    // 现在去检测：只定位与高亮，不改记录。
+    const located = [];
+    page.locateItem = (item2) => located.push(item2.key);
+    const nextGap = page.assistantSummaries.m_all.gaps[0];
+    await page.onAssistantGap({
+      detail: { messageId: 'm_all', itemKey: nextGap.key, checklistKey: nextGap.checklistKey, name: nextGap.name, action: 'inspect' }
+    });
+    assert.deepEqual(located, [nextGap.key]);
+    const locatedItem = page.allItems().find((entry) => entry.name === nextGap.name);
+    assert.equal(locatedItem.result, '');
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('组件把撤回与逐项处置的选择交回页面，回执与缺口补默认值', () => {
+  const comp = setupComponent();
+  comp.data.messages = [{ id: 'm_2', role: 'ai', applied: null }];
+  comp.attachApplied({
+    seq: 1,
+    messageId: 'm_2',
+    corrections: [{ id: 'f1', label: '车身划痕', currentText: '原来的检测结论是「异常」', nextText: '现在的检测结论是「异常」，说明「泥渍」' }],
+    gaps: [{ key: 'c_light_turn', checklistKey: 'light_turn', name: '转向灯' }],
+    undoable: true
+  });
+  const applied = comp.data.messages[0].applied;
+  assert.equal(applied.corrections[0].messageId, 'm_2');
+  assert.equal(applied.corrections[0].kind, 'correct');
+  assert.equal(applied.gaps[0].messageId, 'm_2');
+  assert.equal(applied.undoable, true);
+  assert.equal(applied.undoneText, '');
+
+  comp.undoApplied({ currentTarget: { dataset: { messageId: 'm_2' } } });
+  comp.undoApplied({ currentTarget: { dataset: {} } });
+  comp.chooseGap({
+    currentTarget: {
+      dataset: { messageId: 'm_2', itemKey: 'c_light_turn', checklistKey: 'light_turn', name: '转向灯', action: 'normal' }
+    }
+  });
+  comp.chooseGap({ currentTarget: { dataset: { messageId: 'm_2', action: 'unknown' } } });
+
+  assert.deepEqual(comp.events.filter((event) => event.name === 'undo').map((event) => event.detail), [{ messageId: 'm_2' }]);
+  assert.deepEqual(comp.events.filter((event) => event.name === 'gap').map((event) => event.detail), [{
+    messageId: 'm_2',
+    itemKey: 'c_light_turn',
+    checklistKey: 'light_turn',
+    name: '转向灯',
+    action: 'normal'
+  }]);
+
+  // 旧对话没有这些字段时补默认值，不渲染回执与缺口。
+  comp.attachApplied({ seq: 2, messageId: 'm_2', fieldsText: '车牌 浙A·12345' });
+  assert.deepEqual(comp.data.messages[0].applied.corrections, []);
+  assert.deepEqual(comp.data.messages[0].applied.gaps, []);
+  assert.equal(comp.data.messages[0].applied.undoable, false);
+});
+
+test('改判与撤回受锁定与未举升拦截：已锁定不改、未举升不改、接车锁定后不能撤回', async () => {
+  const page = setupPage();
+  const turn = findItem(page, 'light_turn');
+  const brake = findItem(page, 'brake_thickness');
+  turn.locked = true;
+  turn.result = 'normal';
+  brake.result = 'unchecked';
+  brake.liftBlocked = true;
+
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    corrections: [
+      { checklistKey: 'light_turn', name: '转向灯', result: 'abnormal', note: '左后不亮' },
+      { checklistKey: 'brake_thickness', name: '刹车片/刹车盘厚度', result: 'abnormal', note: '磨损到极限' }
+    ]
+  }, [], 'm_locked');
+
+  assert.equal(turn.result, 'normal');
+  assert.equal(brake.result, 'unchecked');
+  assert.match(applied.summary.skippedText, /转向灯（已锁定，未改）/);
+  assert.match(applied.summary.skippedText, /刹车片\/刹车盘厚度（未举升，未改）/);
+  assert.deepEqual(applied.summary.corrections, []);
+
+  // 接车信息锁定后不能撤回。
+  page.assistantSummaries = {
+    m_locked: {
+      messageId: 'm_locked',
+      undoable: true,
+      undo: { fields: [{ path: 'intake.plate', value: '' }], items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] }
+    }
+  };
+  page.data.intakeLocked = true;
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  try {
+    const outcome = await page.undoAssistantApply('m_locked');
+    assert.equal(outcome.done, false);
+    assert.match(outcome.reason, /锁定/);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});

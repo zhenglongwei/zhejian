@@ -70,6 +70,17 @@
             <view wx:if="{{item.notice}}" class="ai-note ai-note--warn">{{item.notice}}</view>
 
             <view wx:if="{{item.applied}}" class="ai-applied">
+              <view wx:if="{{item.applied.corrections.length}}" class="ai-fixes">
+                <view wx:for="{{item.applied.corrections}}" wx:for-item="fix" wx:key="id" class="ai-fix">
+                  <view class="ai-fix__head">
+                    <text class="ai-applied__tag ai-applied__tag--ok">{{fix.kind === 'remove' ? '已删除' : '已更正'}}</text>
+                    <text class="ai-fix__label">{{fix.label}}</text>
+                  </view>
+                  <view class="ai-fix__line">{{fix.currentText}}</view>
+                  <view class="ai-fix__line">{{fix.nextText}}</view>
+                  <view wx:if="{{fix.reason}}" class="ai-fix__reason">依据：{{fix.reason}}</view>
+                </view>
+              </view>
               <view wx:if="{{item.applied.fieldsText}}" class="ai-applied__row">
                 <text class="ai-applied__tag ai-applied__tag--ok">已填入</text>
                 <text class="ai-applied__text">{{item.applied.fieldsText}}</text>
@@ -131,6 +142,27 @@
                 </view>
               </view>
 
+              <view wx:if="{{item.applied.gaps.length}}" class="ai-gaps">
+                <view class="ai-gaps__title">还有 {{item.applied.gaps.length}} 项没有记录，请逐项说明</view>
+                <view wx:for="{{item.applied.gaps}}" wx:for-item="gap" wx:key="key" class="ai-gap">
+                  <text class="ai-gap__name">{{gap.name}}</text>
+                  <view class="ai-gap__actions">
+                    <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="unchecked" catchtap="chooseGap">未检</text>
+                    <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="normal" catchtap="chooseGap">已检正常</text>
+                    <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="abnormal" catchtap="chooseGap">已检异常</text>
+                    <text class="ai-gap__btn ai-gap__btn--primary" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="inspect" catchtap="chooseGap">现在去检测</text>
+                  </view>
+                </view>
+              </view>
+
+              <view wx:if="{{item.applied.undoneText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--muted">已撤回</text>
+                <text class="ai-applied__text">{{item.applied.undoneText}}</text>
+              </view>
+              <view wx:if="{{item.applied.undoable}}" class="ai-undo">
+                <text class="ai-undo__btn" data-message-id="{{item.id}}" catchtap="undoApplied">撤回这次改动</text>
+              </view>
+
               <view wx:if="{{item.applied.advance}}" class="ai-advance">
                 <view wx:if="{{item.applied.advance.hint}}" class="ai-advance__hint">{{item.applied.advance.hint}}</view>
                 <view wx:if="{{item.applied.advance.choices.length}}" class="ai-advance__actions">
@@ -152,7 +184,7 @@
                 >{{item.applied.advance.nextLabel}}</view>
               </view>
 
-              <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.conflicts.length}}" class="ai-applied__row">
+              <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.corrections.length && !item.applied.gaps.length && !item.applied.conflicts.length}}" class="ai-applied__row">
                 <text class="ai-applied__tag ai-applied__tag--muted">无改动</text>
                 <text class="ai-applied__text">{{item.applied.skippedText ? '这次读到的内容页面上都已有，未改动' : '这次没有可填入页面的内容'}}</text>
               </view>

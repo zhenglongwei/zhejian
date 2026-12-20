@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
+const tempFiles = require('../../utils/temp-files');
 const { refreshPermissions, ensurePermission, can, rolesOf, PERMISSIONS } = require('../../constants/permissions');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 const validation = require('../../utils/form-validation');
@@ -469,7 +470,16 @@ Page({
           .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
           .map((photo) => ({ kind: group.kind, url: photo.url, previewUrl: photo.previewUrl, clientId: photo.clientId }))
       ), []);
+      // 没上传完的照片：保留本地临时路径，下次进来重新排队上传。
+      const pendingPhotos = (item.groups || []).reduce((acc, group) => acc.concat(
+        (group.photos || [])
+          .filter((photo) => !photo.saved && !photo.url && photo.localPath)
+          .map((photo) => ({
+            kind: group.kind, localPath: photo.localPath, previewUrl: photo.previewUrl || photo.localPath, clientId: photo.clientId
+          }))
+      ), []);
       const hasContent = unsavedPhotos.length
+        || pendingPhotos.length
         || String(item.note || '').trim()
         || String(item.actionBasis || '')
         || String(item.actionBasisNote || '').trim()
@@ -490,7 +500,8 @@ Page({
           oldPartsStatus: item.oldPartsStatus || '',
           oldPartsNote: item.oldPartsNote || '',
           station: item.station || '',
-          photos: unsavedPhotos
+          photos: unsavedPhotos,
+          pendingPhotos
         });
       }
     });
@@ -503,6 +514,7 @@ Page({
     if (!list.length) return false;
     const byId = new Map(list.map((entry) => [entry.quoteLineId, entry]));
     let changed = false;
+    let missingPending = 0;
     const nextItems = this.data.items.map((item) => {
       const saved = byId.get(item.quoteLineId);
       if (!saved) return item;
@@ -561,13 +573,51 @@ Page({
         });
         patch.groups = groups;
       }
+      // 上次没上传完的照片：临时文件还在就恢复并重新排队上传，被清理掉的丢弃并提示重拍。
+      const draftPending = saved.pendingPhotos || [];
+      if (draftPending.length) {
+        const baseGroups = patch.groups || item.groups || [];
+        const groups = baseGroups.map((group) => {
+          const candidates = draftPending.filter((ph) => ph.kind === group.kind && ph.localPath)
+            .filter((ph) => !group.photos.some((p) => (ph.clientId && p.clientId === ph.clientId)
+              || (ph.localPath && p.localPath === ph.localPath)));
+          const toAdd = candidates.filter((ph) => tempFiles.exists(ph.localPath));
+          missingPending += candidates.length - toAdd.length;
+          if (!toAdd.length) return group;
+          changed = true;
+          return Object.assign({}, group, {
+            photos: group.photos.concat(toAdd.map((ph) => ({
+              clientId: ph.clientId || ('draft_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+              url: '',
+              previewUrl: ph.previewUrl || ph.localPath,
+              localPath: ph.localPath,
+              evidenceKind: group.kind,
+              isNew: true,
+              saved: false,
+              uploading: true,
+              uploadError: false
+            })))
+          });
+        });
+        patch.groups = groups;
+      }
       return Object.keys(patch).length ? Object.assign({}, item, patch) : item;
     });
     const anyChanged = nextItems.some((it, index) => it !== this.data.items[index]);
     if (anyChanged) {
       this.setData({ items: nextItems }, () => {
-        nextItems.forEach((item, index) => this.refreshShareState(index));
+        nextItems.forEach((item, index) => {
+          this.refreshShareState(index);
+          (item.groups || []).forEach((group) => {
+            (group.photos || [])
+              .filter((photo) => photo.localPath && !photo.url && photo.uploading && !photo.saved)
+              .forEach((photo) => this.enqueueUpload(index, group.kind, photo));
+          });
+        });
       });
+    }
+    if (missingPending) {
+      wx.showToast({ title: `有 ${missingPending} 张照片没能恢复，请重新拍摄`, icon: 'none', duration: 2600 });
     }
     if (this.draft) this.draft.markApplied();
     return anyChanged;

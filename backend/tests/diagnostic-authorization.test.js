@@ -91,13 +91,13 @@ test('车主确认入口缺少 decisions 直接拒绝，不进入整单同意兼
   }), (error) => error.status === 400 && /逐项确认/.test(error.message));
 });
 
-test('已确认增项不能再次发版；拒绝后的增项仍允许重发', async (t) => {
+test('已确认增项存在时仍可发起新的增项；质检通过后仍禁止；拒绝后的增项仍允许重发', async (t) => {
   const originalTransaction = prisma.$transaction;
   const originalFindFirst = prisma.repairOrder.findFirst;
   t.after(() => { prisma.$transaction = originalTransaction; prisma.repairOrder.findFirst = originalFindFirst; });
   const order = {
     id: 'o1', storeId: 's1', cancelledAt: null, deliveredAt: null, report: null,
-    precheckCompletedAt: new Date(), qualityStatus: 'passed', quotes: [{
+    precheckCompletedAt: new Date(), qualityStatus: 'repairing', quotes: [{
       id: 'q_main', kind: 'main', version: 1, status: 'confirmed', issuedAt: new Date()
     }, {
       id: 'q_sup', kind: 'supplement', version: 1, status: 'confirmed', issuedAt: new Date()
@@ -106,13 +106,20 @@ test('已确认增项不能再次发版；拒绝后的增项仍允许重发', as
   prisma.repairOrder.findFirst = async () => order;
   prisma.$transaction = async (callback) => callback({ $queryRaw: async () => [], repairOrder: prisma.repairOrder });
   const payload = { kind: 'supplement', changeReason: '新的原因', lines: [{ kind: 'repair', name: '追加项目', qty: 1, price: 10000, supplyType: 'service', evidence: { photoId: 'p1', note: '依据' } }] };
-  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /已有车主确认的增项报价/);
+  // 允许多次增项：不再被「已有车主确认的增项」拦下，继续走到后面的证据校验（照片不存在）。
+  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }),
+    (error) => !/已有车主确认的增项报价/.test(error.message));
+  // 旧的已确认增项被更新的「暂不处理」版本遮蔽时，同样允许再发一版。
   order.quotes.push({ id: 'q_sup_v2', kind: 'supplement', version: 2, status: 'rejected', issuedAt: new Date() });
-  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /已有车主确认的增项报价/, '旧 confirmed 被新 rejected 遮蔽时仍禁止');
+  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }),
+    (error) => !/已有车主确认的增项报价/.test(error.message));
+  // 质检已通过仍禁止发起增项（防止完工后再加钱）。
+  order.qualityStatus = 'passed';
+  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /质检已通过/);
   order.quotes = order.quotes.filter((quote) => quote.kind !== 'supplement');
   order.quotes.push({ id: 'q_sup', kind: 'supplement', version: 1, status: 'rejected', issuedAt: new Date() });
   order.qualityStatus = 'repairing';
-  // 只有拒绝历史时不被“已确认”门槛拦截；后续证据校验继续生效。
+  // 只有拒绝历史时同样不被拦；后续证据校验继续生效。
   await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /照片|依据|不存在/);
 });
 

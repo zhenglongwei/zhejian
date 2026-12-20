@@ -432,7 +432,7 @@
 <template name="checkItem">
   <view
     id="item-{{item.key}}"
-    class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{item.aiReview ? 'check-item--ai-review' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
+    class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{item.aiReview ? 'check-item--ai-review' : ''}} {{item.aiFocus ? 'check-item--ai-focus' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
     hidden="{{!item.visible}}"
   >
     <view class="check-item__head">
@@ -615,4 +615,6 @@
   bind:loaded="onAssistantLoaded"
   bind:resolve="onAssistantResolve"
   bind:advance="onAssistantAdvance"
+  bind:undo="onAssistantUndo"
+  bind:gap="onAssistantGap"
 />

@@ -88,8 +88,12 @@
         "type": "glob"
       },
       {
+        "value": "/minitest",
+        "type": "folder"
+      },
+      {
         "type": "folder",
-        "value": "/minitest"
+        "value": "minitest/"
       }
     ],
     "include": []

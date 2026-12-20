@@ -32,6 +32,8 @@ const HISTORY_TURNS = 6;
 const HISTORY_TEXT = 80;
 const CONFIDENCE_LEVELS = ['high', 'medium', 'low'];
 const RESULT_LABELS = { normal: '正常', abnormal: '异常', unchecked: '未检查', na: '不适用' };
+// 店员这句话在干什么：新记录、改判已有记录、撤销上一次应用、删掉记录、声称全部做完，还是只在问问题。
+const INTENTS = ['record', 'correct', 'undo', 'delete', 'claim_complete', 'ask'];
 const NOTICE_UNAVAILABLE = 'AI 暂不可用，请手工填写';
 const NOTICE_NOT_OPEN = '该节点的 AI 草稿将在下一阶段开放，请先手工填写';
 
@@ -42,6 +44,11 @@ function cleanText(value, max) {
 function confidenceOf(value) {
   const text = String(value || '').trim().toLowerCase();
   return CONFIDENCE_LEVELS.includes(text) ? text : 'medium';
+}
+
+function normalizeIntent(value) {
+  const text = String(value || '').trim().toLowerCase();
+  return INTENTS.includes(text) ? text : 'record';
 }
 
 // 来源编号：1..N 是照片序号，0 表示依据店员文字。
@@ -241,6 +248,7 @@ function normalizeContextItems(context) {
       // 预检以外的节点用 status 保存本节点自己的结论取值（通过/有问题、完成/未完成等）。
       status: cleanText(raw && raw.status, 20),
       note: cleanText(raw && raw.note, 500),
+      bodyPart: cleanText(raw && raw.bodyPart, 120),
       text: cleanText(raw && raw.text, 1000),
       safety: !!(raw && raw.safety)
     });
@@ -295,11 +303,14 @@ function buildPrompt({ text, imageCount, facts, items, history, archive }) {
     '10. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
     '11. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
     '12. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片和文字里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
-    '只输出 JSON：{"applicable":true,"reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
+    '只输出 JSON：{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"corrections":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","reason":"","confidence":"","sourceIndex":1}],"removals":[{"checklistKey":"","name":"","reason":""}],"claimComplete":{"claimed":false,"reason":""},"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
     '13. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
     '14. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null：',
     ...precheckPlan.planRules().map((rule, index) => `（${index + 1}）${rule}`),
     '15. items 里可以引用你这次在 plan.checks 里给出的检测项：checklistKey 留空，name 写成那一项的 name；需拆检的项不要写结论。',
+    '16. 先判断店员这次在干什么，intent 只能填以下一个：record（新记录这次看到的内容）、correct（店员在纠正页面已有的记录，例如「不是划痕，是泥渍」「刚才那项写错了」）、undo（店员要求撤销你上一次的改动）、delete（店员说某项记录不对、不是这个问题、删掉它）、claim_complete（店员说「预检全部好了」「都检查完了」「全部正常」这类声称全部做完的话）、ask（只是问问题，不涉及页面记录）。',
+    '17. corrections 只写页面已有记录、并且店员明确要改的那几项：result 只能是 normal 或 abnormal；店员只改说明或部位时，result 沿用页面现有结论；reason 用一句话写清店员是怎么说的（如「店员说不是划痕，是泥渍」）。这次新看到的发现不要写进 corrections。removals 只写店员明确说不对、要删掉的已有记录：name 照抄页面上的名称，reason 写店员的意思。店员没有明确说到已有记录不对时，corrections 和 removals 都填空数组，不要凭猜测去改。',
+    '18. claimComplete.claimed 只在店员确实说全部做完、全部正常时为 true，reason 用一句话写店员原话；店员没这么说时 claimed 填 false。不要因为店员没有逐项提到就把项目当作已完成，也不要替店员补结论。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     `检查清单（编号｜名称｜当前结论）：\n${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
@@ -371,6 +382,7 @@ async function buildDraft(parsed, context) {
   if (parsed && parsed.applicable === false) {
     return {
       applicable: false,
+      intent: normalizeIntent(parsed && parsed.intent),
       reply,
       details,
       vehicle: {},
@@ -378,6 +390,9 @@ async function buildDraft(parsed, context) {
       decoded: null,
       checked: [],
       custom: [],
+      corrections: [],
+      removals: [],
+      claimComplete: { claimed: false, reason: '' },
       plan: { checks: [], roadTest: null },
       nextSteps: [],
       unclear: [],
@@ -489,10 +504,83 @@ async function buildDraft(parsed, context) {
   const idOf = (item) => item.checklistKey || `name:${normalizeItemName(item.name)}`;
   const checked = [];
   const custom = [];
+  const corrections = [];
+  const removals = [];
   const nextSteps = [];
   const unclear = [];
   const seen = new Set();
   const seenCustom = new Set();
+
+  // 页面已有的那一项：能按编号或名称对上才改，对不上就不动，避免改错项。
+  const entryOf = (raw) => {
+    const key = cleanText(raw && raw.checklistKey, 60);
+    const name = cleanText(raw && raw.name, 100);
+    return (key && byKey.get(key)) || (name && byName.get(normalizeItemName(name))) || null;
+  };
+
+  // 改判：店员明确说页面上的记录不对，包括「结论没变但说明或部位不对」。做完可撤回，页面负责留快照。
+  (Array.isArray(parsed && parsed.corrections) ? parsed.corrections : []).slice(0, MAX_ITEMS).forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const entry = entryOf(raw);
+    if (!entry) return;
+    const id = idOf(entry);
+    if (seen.has(id)) return;
+    const result = normalizeResult(raw.result);
+    const note = cleanText(raw.note, 500);
+    const bodyPart = cleanText(raw.bodyPart, 120);
+    const previous = {
+      result: entry.result || '',
+      bodyPart: cleanText(entry.bodyPart, 120),
+      note: cleanText(entry.note, 500)
+    };
+    // 与页面记录完全一致：没有真正改判，不产出。
+    const changesResult = !!result && result !== previous.result;
+    const changesBodyPart = !!bodyPart && bodyPart !== previous.bodyPart;
+    const changesNote = !!note && note !== previous.note;
+    if (!changesResult && !changesBodyPart && !changesNote) return;
+    // 需拆检的项未获车主授权前不能记录结果，改判同样不落地。
+    if (teardownNames.has(normalizeItemName(entry.name))) return;
+    seen.add(id);
+    corrections.push({
+      name: entry.name,
+      checklistKey: entry.checklistKey,
+      result: changesResult ? result : previous.result,
+      bodyPart,
+      note,
+      previous,
+      reason: cleanText(raw.reason, 200),
+      confidence: confidenceOf(raw.confidence),
+      sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
+      safety: entry.safety
+    });
+  });
+
+  // 删除：店员说某项记录不对、不是这个问题、删掉它。只清页面上的记录，不动清单本身。
+  (Array.isArray(parsed && parsed.removals) ? parsed.removals : []).slice(0, MAX_CUSTOM).forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    const entry = entryOf(raw);
+    if (!entry) return;
+    const id = idOf(entry);
+    if (seen.has(id)) return;
+    seen.add(id);
+    removals.push({
+      name: entry.name,
+      checklistKey: entry.checklistKey,
+      previous: {
+        result: entry.result || '',
+        bodyPart: cleanText(entry.bodyPart, 120),
+        note: cleanText(entry.note, 500)
+      },
+      reason: cleanText(raw.reason, 200)
+    });
+  });
+
+  // 店员声称全部做完：只如实带回去，由页面逐项核对缺口并让店员自己处置。
+  const rawClaim = parsed && parsed.claimComplete && typeof parsed.claimComplete === 'object' ? parsed.claimComplete : {};
+  const claimComplete = {
+    claimed: rawClaim.claimed === true,
+    reason: cleanText(rawClaim.reason, 200)
+  };
 
   // 下一步必须能照着做：补拍写清部位与角度，拆检写清拆哪里、看什么。
   const pushStep = (name, follow) => {
@@ -621,6 +709,7 @@ async function buildDraft(parsed, context) {
 
   return {
     applicable: true,
+    intent: normalizeIntent(parsed && parsed.intent),
     reply,
     details,
     vehicle,
@@ -628,6 +717,9 @@ async function buildDraft(parsed, context) {
     decoded,
     checked,
     custom,
+    corrections,
+    removals,
+    claimComplete,
     plan,
     nextSteps,
     unclear,
@@ -686,6 +778,10 @@ function toMessage(row, storeId) {
         progressText: applied.progressText || '',
         quoteText: applied.quoteText || '',
         advance: applied.advance && typeof applied.advance === 'object' ? applied.advance : null,
+        corrections: Array.isArray(applied.corrections) ? applied.corrections : [],
+        gaps: Array.isArray(applied.gaps) ? applied.gaps : [],
+        undoable: !!applied.undoable,
+        undoneText: applied.undoneText || '',
         conflicts: Array.isArray(applied.conflicts) ? applied.conflicts : []
       })
       : null,
@@ -786,6 +882,7 @@ async function recognize(auth, payload, options = {}) {
     nodeLabel: NODE_LABELS[node],
     aiUsed: true,
     applicable: draft.applicable,
+    intent: draft.intent || 'record',
     model: vision.model,
     notice: draft.notice || '',
     reply: draft.reply,
@@ -795,6 +892,9 @@ async function recognize(auth, payload, options = {}) {
     decoded: draft.decoded || null,
     checked: draft.checked || [],
     custom: draft.custom || [],
+    corrections: draft.corrections || [],
+    removals: draft.removals || [],
+    claimComplete: draft.claimComplete || { claimed: false, reason: '' },
     plan: draft.plan || { checks: [], roadTest: null },
     nextSteps: draft.nextSteps || [],
     unclear: draft.unclear || [],
@@ -866,6 +966,52 @@ async function trace(auth, payload, options = {}) {
       skippedText: cleanText(summary.skippedText, 400),
       plan: summary.plan
         ? { checks: summary.plan.checks || [], roadTest: summary.plan.roadTest || null }
+        : null,
+      // 改判回执：改了哪一项、原来是什么、现在是什么，店员照着能核对，也能撤回。
+      corrections: (Array.isArray(summary.corrections) ? summary.corrections : []).slice(0, 30).map((entry) => ({
+        id: cleanText(entry && entry.id, 60),
+        kind: entry && entry.kind === 'remove' ? 'remove' : 'correct',
+        label: cleanText(entry && entry.label, 100),
+        currentText: cleanText(entry && entry.currentText, 200),
+        nextText: cleanText(entry && entry.nextText, 200),
+        reason: cleanText(entry && entry.reason, 200)
+      })).filter((entry) => entry.label),
+      // 店员说「全部好了」时逐项协商的未记录项：页面按这些项给出未检／已检／现在去检测的选择。
+      gaps: (Array.isArray(summary.gaps) ? summary.gaps : []).slice(0, MAX_ITEMS).map((entry) => ({
+        key: cleanText(entry && entry.key, 60),
+        checklistKey: cleanText(entry && entry.checklistKey, 60),
+        name: cleanText(entry && entry.name, 100)
+      })).filter((entry) => entry.name),
+      // 这次改动能不能撤回、已经撤回时怎么说。
+      undoable: !!summary.undoable,
+      undoneText: cleanText(summary.undoneText, 400),
+      // 撤回快照：改动前的原值，重新进入页面后仍能撤回。
+      undo: summary.undo && typeof summary.undo === 'object'
+        ? {
+          fields: (Array.isArray(summary.undo.fields) ? summary.undo.fields : []).slice(0, 40).map((entry) => ({
+            path: cleanText(entry && entry.path, 40),
+            value: cleanText(entry && entry.value, 500)
+          })).filter((entry) => entry.path),
+          items: (Array.isArray(summary.undo.items) ? summary.undo.items : []).slice(0, MAX_ITEMS).map((entry) => ({
+            checklistKey: cleanText(entry && entry.checklistKey, 60),
+            name: cleanText(entry && entry.name, 100),
+            result: cleanText(entry && entry.result, 20),
+            handling: cleanText(entry && entry.handling, 20),
+            bodyPart: cleanText(entry && entry.bodyPart, 120),
+            note: cleanText(entry && entry.note, 500)
+          })).filter((entry) => entry.checklistKey || entry.name),
+          extrasAdded: (Array.isArray(summary.undo.extrasAdded) ? summary.undo.extrasAdded : []).slice(0, MAX_CUSTOM)
+            .map((name) => cleanText(name, 100)).filter(Boolean),
+          extrasRemoved: (Array.isArray(summary.undo.extrasRemoved) ? summary.undo.extrasRemoved : []).slice(0, MAX_CUSTOM).map((entry) => ({
+            name: cleanText(entry && entry.name, 100),
+            result: cleanText(entry && entry.result, 20),
+            handling: cleanText(entry && entry.handling, 20),
+            bodyPart: cleanText(entry && entry.bodyPart, 120),
+            note: cleanText(entry && entry.note, 500)
+          })).filter((entry) => entry.name),
+          photoUrls: (Array.isArray(summary.undo.photoUrls) ? summary.undo.photoUrls : []).slice(0, MAX_LOAD)
+            .map((url) => cleanText(url, 500)).filter(Boolean)
+        }
         : null,
       conflicts
     };

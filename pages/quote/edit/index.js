@@ -350,7 +350,13 @@ Page({
     formErrorTitle: '',
     formErrorSummary: '',
     formErrorFocus: '',
-    supplementPhotoLineKey: ''
+    supplementPhotoLineKey: '',
+    // 增项多次发版：最新一版已被车主确认时，本次是「新建增项」；带 quoteId 进来是「查看某一版」（只读）。
+    supplementNew: false,
+    viewQuoteId: '',
+    viewQuoteVersion: 0,
+    confirmedSupplements: [],
+    confirmedSupplementTotalText: ''
   },
 
   onShow() {
@@ -366,6 +372,24 @@ Page({
 
   onBack() {
     wx.navigateBack();
+  },
+
+  // 查看某一版增项（只读）：已确认的那一版保持原样，不能改。
+  openSupplementView(event) {
+    const quoteId = (event && event.currentTarget && event.currentTarget.dataset.quoteId) || '';
+    if (!quoteId || !this.data.orderId) return;
+    wx.redirectTo({
+      url: '/pages/quote/edit/index?id=' + encodeURIComponent(this.data.orderId)
+        + '&kind=supplement&quoteId=' + encodeURIComponent(quoteId)
+    });
+  },
+
+  // 从只读查看切回「新建增项」。
+  startNewSupplement() {
+    if (!this.data.orderId) return;
+    wx.redirectTo({
+      url: '/pages/quote/edit/index?id=' + encodeURIComponent(this.data.orderId) + '&kind=supplement'
+    });
   },
 
   noop() {},
@@ -450,22 +474,18 @@ Page({
 
   onLoad(options) {
     const isSupplement = options.kind === 'supplement';
+    const viewQuoteId = options.quoteId || '';
     this.setData({
       orderId: options.id,
       quoteKind: isSupplement ? 'supplement' : 'main',
       isSupplement,
+      viewQuoteId,
       forceWithoutPrecheck: options.force === '1',
       changeReason: '',
       recentParts: readRecentParts()
     });
     this.loadRecentFeeTerms();
     this.loadCommonParts();
-    this.draft = orderDraft.create(this, {
-      node: 'quote',
-      keys: ['changeReason', 'lines', 'detectionEnabled', 'selectedAuthorizationId', 'detectionPrice', 'detectionPriceText', 'detectionStandardChecked', 'detectionCustomTerms'],
-      getOrder: () => this.data.order,
-      isLocked: () => this.data.readOnly || this.data.quoteLocked
-    });
     const perm = refreshPermissions(this);
     if (!perm.quoteWrite) {
       this.setData({ readOnly: true, canWrite: false, canAuthorize: false });
@@ -475,8 +495,16 @@ Page({
       const latestPerm = refreshPermissions(this);
       const photos = confirmedEvidencePhotos(order);
       const mainQuote = order.mainQuote;
+      const supplements = (order.supplements || [])
+        .filter((quote) => quote.status !== 'void')
+        .slice()
+        .sort((a, b) => (a.version || 0) - (b.version || 0));
+      const latestSupplement = supplements.length ? supplements[supplements.length - 1] : null;
+      const viewQuote = viewQuoteId ? (supplements.find((quote) => quote.id === viewQuoteId) || null) : null;
+      // 允许多次增项：最新一版已被车主确认时，本次是「新建增项」，已确认那版保持只读不动。
+      const supplementNew = isSupplement && !viewQuote && !!latestSupplement && latestSupplement.status === 'confirmed';
       const currentSupplement = isSupplement
-        ? (order.supplements || []).filter((quote) => quote.status !== 'void').slice(-1)[0]
+        ? (viewQuote || (supplementNew ? null : latestSupplement))
         : null;
       // 已确认报价仍需在只读页展示真实明细，不能用空白草稿替代。
       const quoteLines = isSupplement
@@ -509,15 +537,25 @@ Page({
 
       lines = withAutoEvidencePhotos(order, lines, photos);
 
-      const hasConfirmedSupplement = isSupplement && (order.supplements || []).some((quote) => quote.status === 'confirmed');
+      // 查看某一版增项时整页只读；新建增项不再因为「已有已确认增项」而锁死。
+      const confirmedSupplements = supplements.filter((quote) => quote.status === 'confirmed');
       const quoteLocked = !!order.deliveredAt || !!order.cancelledAt
         || (!isSupplement && !!mainQuote && mainQuote.status === 'confirmed')
-        || hasConfirmedSupplement;
+        || (isSupplement && !!viewQuote);
       const readOnly = quoteLocked || !latestPerm.quoteWrite;
       const savedTermsState = detectionTermsState(detection ? detection.feeTerms : '');
       const authorizations = order.diagnosticAuthorizations || [];
       const linkedAuthorizationId = detection && mainQuote ? mainQuote.diagnosticAuthorizationId : '';
       const selectedAuthorization = authorizations.find((item) => item.id === linkedAuthorizationId && item.status === 'confirmed');
+      // 草稿按「主报价 / 编辑现有增项 / 新建增项」分开存，避免上一版的内容串到新一版里。
+      this.draft = orderDraft.create(this, {
+        node: isSupplement
+          ? (viewQuote ? 'quote-supplement-view' : (supplementNew ? 'quote-supplement-new' : 'quote-supplement'))
+          : 'quote',
+        keys: ['changeReason', 'lines', 'detectionEnabled', 'selectedAuthorizationId', 'detectionPrice', 'detectionPriceText', 'detectionStandardChecked', 'detectionCustomTerms'],
+        getOrder: () => this.data.order,
+        isLocked: () => this.data.readOnly || this.data.quoteLocked
+      });
       this.setData({
         order,
         changeReason: currentSupplement ? (currentSupplement.changeReason || '') : '',
@@ -530,6 +568,15 @@ Page({
         photos,
         quoteLocked,
         readOnly,
+        supplementNew,
+        viewQuoteId: viewQuote ? viewQuote.id : '',
+        viewQuoteVersion: viewQuote ? (viewQuote.version || 0) : 0,
+        confirmedSupplements: confirmedSupplements.map((quote) => ({
+          id: quote.id,
+          version: quote.version || 0,
+          totalText: formatMoney(quote.total || 0)
+        })),
+        confirmedSupplementTotalText: formatMoney(confirmedSupplements.reduce((sum, quote) => sum + (Number(quote.total) || 0), 0)),
         detectionPrice: detection ? detection.price : 0,
         detectionPriceText: detection ? (detection.price / 100).toFixed(2) : '',
         detectionStandardChecked: savedTermsState.detectionStandardChecked,
@@ -1409,6 +1456,7 @@ Page({
 
     this.setData({ submitting: true });
     let quoteIssued = false;
+    let reportMissing = false;
     api.saveQuote(this.data.orderId, lines, {
       kind: this.data.quoteKind,
       changeReason,
@@ -1421,33 +1469,58 @@ Page({
       rememberRecentParts(repairCandidates);
       if (this.draft) this.draft.clear();
       const issuedQuote = (order && order.quotes || []).find((quote) => quote.kind === this.data.quoteKind && quote.status === 'sent')
-        || (this.data.isSupplement ? (order && order.supplements || [])[0] : (order && order.mainQuote));
+        || (this.data.isSupplement
+          ? (order && order.supplements || []).slice().sort((a, b) => (a.version || 0) - (b.version || 0)).slice(-1)[0]
+          : (order && order.mainQuote));
       const quoteId = issuedQuote && issuedQuote.id ? issuedQuote.id : '';
-      const reports = (order && order.precheckReports || []).slice();
-      if (!reports.length) {
-        this.setData({ submitting: false });
-        wx.showModal({
-          title: '请先发布检查报告',
-          content: '请先发布车辆检查报告，再将报价发给车主。报价已保存，可在发布报告后重新发送。',
-          showCancel: false,
-          confirmText: '去发布',
-          success: () => wx.redirectTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(this.data.orderId) })
-        });
-        return;
-      }
-      const picker = buildReportPicker(order, issuedQuote);
-      const availableReports = picker.availableReports;
-      this.setData(picker);
-      const defaultReportId = picker.selectedReportId;
-      return api.createOwnerLink(this.data.orderId, 'quote', quoteId, '', defaultReportId).then((link) => {
-        this.setData({
-          quoteOwnerLink: Object.assign({}, link, { quoteId }),
-          quoteOwnerLinkTitle: this.data.isSupplement ? '增项已发出，发送给车主本人确认' : '报价已发出，发送给车主本人确认',
-          quoteOwnerLinkTip: '请通过微信把页面发给车主，由车主本人逐项确认。链接 7 天内有效；车主就在店里时，也可选择下方“门店当面代确认”。',
-          submitting: false
+      // 报价和检测报告一起发：还没有报告就先自动发布一份，发布不了才明确拦下并给出下一步。
+      return this.ensureLatestReport(order).catch((error) => {
+        reportMissing = true;
+        throw error;
+      }).then((freshOrder) => {
+        const picker = buildReportPicker(freshOrder, issuedQuote);
+        // 默认带最新的检测报告（availableReports 已按发布时间倒序）；店员仍可在面板里改选。
+        const latest = picker.availableReports[0] || null;
+        const selection = latest ? {
+          selectedReportIndex: 0,
+          selectedReportId: latest.id,
+          selectedReportLabel: latest.scopeLabel || '',
+          selectedReportPublishedAtText: latest.publishedAtText || ''
+        } : {};
+        this.setData(Object.assign({}, picker, selection));
+        const defaultReportId = selection.selectedReportId || picker.selectedReportId || '';
+        return api.createOwnerLink(this.data.orderId, 'quote', quoteId, '', defaultReportId).then((link) => {
+          this.setData({
+            quoteOwnerLink: Object.assign({}, link, { quoteId }),
+            quoteOwnerLinkTitle: this.data.isSupplement ? '增项已发出，发送给车主本人确认' : '报价已发出，发送给车主本人确认',
+            quoteOwnerLinkTip: '请通过微信把页面发给车主，由车主本人逐项确认。链接 7 天内有效；车主就在店里时，也可选择下方“门店当面代确认”。',
+            submitting: false
+          });
         });
       });
     }).catch((error) => {
+      if (quoteIssued && !reportMissing) {
+        // 报价已发出、只是分享入口生成失败：页面锁成只读，绝不允许再点一次（会重复发版、重复报价）。
+        this.setData({ quoteLocked: true, readOnly: true });
+      } else {
+        // 保存失败，或报价已落库但报告还没发出去：补发报告后可以在本页重新发送（上一版会作废，不会重复报价）。
+        this.setData({ submitting: false });
+      }
+      if (reportMissing) {
+        wx.showModal({
+          title: '报价已保存，报告还没发出',
+          content: ((error && error.message) ? error.message + '。' : '')
+            + '车主现在看不到这份报价。请先补齐并发布检查报告，再回工单详情点「发车主确认」重新发送。',
+          confirmText: '发布报告',
+          cancelText: '稍后',
+          success: (res) => {
+            if (res.confirm) {
+              wx.redirectTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(this.data.orderId) });
+            }
+          }
+        });
+        return;
+      }
       if (quoteIssued) {
         wx.showModal({
           title: '报价已发出',
@@ -1457,9 +1530,15 @@ Page({
           success: () => wx.navigateBack()
         });
       } else {
-        this.setData({ submitting: false });
         wx.showToast({ title: error.message || '保存失败', icon: 'none' });
       }
     });
+  },
+
+  // 发报价必须带检查报告：已有报告直接沿用；没有就先按后端默认范围发布一份，再取回最新工单。
+  ensureLatestReport(order) {
+    const reports = (order && order.precheckReports) || [];
+    if (reports.length) return Promise.resolve(order);
+    return api.publishPrecheckReport(this.data.orderId).then(() => api.getOrder(this.data.orderId));
   }
 });
