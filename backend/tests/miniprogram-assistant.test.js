@@ -1387,14 +1387,16 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
     assert.match(progress.text, /竣工已满足提交条件/);
     assert.equal(progress.advance.status, 'ready');
     assert.deepEqual(progress.advance.choices, ['next']);
-    assert.equal(progress.advance.nextLabel, '提交竣工进入交车');
+    assert.equal(progress.advance.nextLabel, '提交竣工进入结算');
 
     page.submit = () => { page.calls.push('completion'); page.setData({ submitting: true }); };
     await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
     assert.deepEqual(page.calls, ['completion']);
     assert.equal(page.data.assistantApplied.advance.status, 'done');
-    assert.match(page.data.assistantApplied.advance.hint, /竣工已完成，可以进入交车/);
-    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/handover/index?id=o1');
+    // 竣工之后先结算、再交车：下一步是结算页。
+    assert.match(page.data.assistantApplied.advance.hint, /竣工已完成，可以进入结算/);
+    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/settlement/index?id=o1');
+    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '去结算');
     assertNoBypass(page);
 
     page.data.submitting = false;
@@ -1407,7 +1409,7 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
   }
 });
 
-test('交车页：按本页交车校验列缺口，补齐后确认交车并给出结算入口', async () => {
+test('交车页：按本页交车校验列缺口，补齐后确认交车并给出案例入口', async () => {
   const originalTrace = api.assistantTrace;
   api.assistantTrace = () => Promise.resolve({ recorded: false });
   const page = setupAssistantPage('pages/handover/index.js', {
@@ -1481,8 +1483,14 @@ test('交车页：按本页交车校验列缺口，补齐后确认交车并给�
     await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
     assert.deepEqual(page.calls, ['handover']);
     assert.equal(page.data.assistantApplied.advance.status, 'done');
-    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/settlement/index?id=o1');
-    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '去结算');
+    // 交车是结算之后的一步：交完只剩案例，没有案例草稿就回工单。
+    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/order/detail/index?id=o1');
+    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '回工单');
+    page.setData({ caseId: 'c1' });
+    assert.deepEqual(page.assistantDoneLink(), {
+      nextUrl: '/pages/case/detail/index?id=c1',
+      nextUrlLabel: '去看案例'
+    });
     assertNoBypass(page);
   } finally {
     api.assistantTrace = originalTrace;

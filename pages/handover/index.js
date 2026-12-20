@@ -1225,7 +1225,8 @@ Page({
     const parts = [];
     if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
     if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
-    if (this.data.delivered) parts.push('交车已完成，可以去结算');
+    // 交车是结算之后的一步：交完只剩案例，案例草稿已生成就直接指过去。
+    if (this.data.delivered) parts.push(this.data.caseId ? '交车已完成，可以去看本次案例' : '交车已完成，工单可以归档');
     else if (blocking.length) parts.push(`还不能交车：${blocking.map((gap) => gap.text).join('；')}`);
     else parts.push('交车资料已齐全，可以确认交车');
     return {
@@ -1237,14 +1238,25 @@ Page({
         choices: this.data.delivered ? [] : (blocking.length ? ['continue'] : ['next']),
         nextLabel: '确认交车',
         hint: this.data.delivered
-          ? '交车已完成，可以去结算'
+          ? (this.data.caseId ? '交车已完成，可以去看本次案例' : '交车已完成')
           : (blocking.length
             ? '交车资料还没齐：补齐上面列出的缺口后再确认交车'
             : '交车资料已齐全，可以确认交车')
-      }, this.data.delivered ? {
-        nextUrl: '/pages/settlement/index?id=' + this.data.orderId + (this.data.diagnosisOnly ? '&mode=diagnosis' : ''),
-        nextUrlLabel: '去结算'
-      } : {})
+      }, this.data.delivered ? this.assistantDoneLink() : {})
+    };
+  },
+
+  // 交车完成后的下一步：有案例草稿去看案例，没有就回工单。
+  assistantDoneLink() {
+    if (this.data.caseId) {
+      return {
+        nextUrl: '/pages/case/detail/index?id=' + this.data.caseId,
+        nextUrlLabel: '去看案例'
+      };
+    }
+    return {
+      nextUrl: '/pages/order/detail/index?id=' + this.data.orderId,
+      nextUrlLabel: '回工单'
     };
   },
 
@@ -1288,13 +1300,11 @@ Page({
       this.pushAssistantApplied(messageId, {
         progressText: this.assistantProgress().text,
         advance: started
-          ? {
+          ? Object.assign({
             status: 'done',
             choices: [],
-            hint: '交车已完成，可以去结算',
-            nextUrl: '/pages/settlement/index?id=' + this.data.orderId + (this.data.diagnosisOnly ? '&mode=diagnosis' : ''),
-            nextUrlLabel: '去结算'
-          }
+            hint: this.data.caseId ? '交车已完成，可以去看本次案例' : '交车已完成'
+          }, this.assistantDoneLink())
           : { status: 'blocked', choices: ['continue'], hint: '提交没成功：请按页面提示处理后重试' }
       });
     } finally {

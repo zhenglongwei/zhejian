@@ -704,9 +704,10 @@ Page({
     const parts = [];
     if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
     if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
-    if (this.data.declared) parts.push('竣工记录已留档，可以进入交车');
+    // 竣工之后是先结算、再交车：交车必须结清，所以这里指向结算页。
+    if (this.data.declared) parts.push('竣工记录已留档，可以进入结算；结算收款后才能交车');
     else if (blocking.length) parts.push(`还不能提交竣工：${blocking.map((gap) => gap.text).join('；')}`);
-    else parts.push('竣工已满足提交条件，可以提交并进入交车');
+    else parts.push('竣工已满足提交条件，可以提交并进入结算');
     return {
       text: parts.join('。').slice(0, 400),
       gaps,
@@ -714,15 +715,15 @@ Page({
       advance: Object.assign({
         status: this.data.declared ? 'done' : (blocking.length ? 'blocked' : 'ready'),
         choices: this.data.declared ? [] : (blocking.length ? ['continue'] : ['next']),
-        nextLabel: '提交竣工进入交车',
+        nextLabel: '提交竣工进入结算',
         hint: this.data.declared
-          ? '竣工已完成，可以进入交车'
+          ? '竣工已完成，可以进入结算；结算收款后才能交车'
           : (blocking.length
             ? '竣工还没满足提交条件：补齐上面列出的缺口后再提交'
-            : '竣工已满足提交条件，可以提交并进入交车')
+            : '竣工已满足提交条件，可以提交并进入结算')
       }, this.data.declared ? {
-        nextUrl: '/pages/handover/index?id=' + this.data.orderId,
-        nextUrlLabel: '去交车页'
+        nextUrl: '/pages/settlement/index?id=' + this.data.orderId,
+        nextUrlLabel: '去结算'
       } : {})
     };
   },
@@ -755,9 +756,9 @@ Page({
           advance: {
             status: 'done',
             choices: [],
-            hint: '竣工已完成，可以进入交车',
-            nextUrl: '/pages/handover/index?id=' + this.data.orderId,
-            nextUrlLabel: '去交车页'
+            hint: '竣工已完成，可以进入结算；结算收款后才能交车',
+            nextUrl: '/pages/settlement/index?id=' + this.data.orderId,
+            nextUrlLabel: '去结算'
           }
         });
         return;
@@ -783,9 +784,9 @@ Page({
           ? {
             status: 'done',
             choices: [],
-            hint: '竣工已完成，可以进入交车',
-            nextUrl: '/pages/handover/index?id=' + this.data.orderId,
-            nextUrlLabel: '去交车页'
+            hint: '竣工已完成，可以进入结算；结算收款后才能交车',
+            nextUrl: '/pages/settlement/index?id=' + this.data.orderId,
+            nextUrlLabel: '去结算'
           }
           : { status: 'blocked', choices: ['continue'], hint: '提交没成功：请按页面提示处理后重试' }
       });
