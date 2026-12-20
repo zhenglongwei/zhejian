@@ -262,10 +262,16 @@ test('车主报价页带出本次未检查项目：没查过的项目如实列�
   const token = ownerAccess.createOwnerToken(order, 'quote', 'q1').token;
 
   const detail = await ownerService.getQuote(token, '');
-  assert.equal(detail.uncheckedItems.length, 2);
-  assert.deepEqual(detail.uncheckedItems.map((item) => item.name), ['后备箱随车工具', '底盘管路']);
-  assert.match(detail.uncheckedItems[0].reason, /未开后备箱/);
-  assert.equal(detail.uncheckedItems[1].reason, '本次未检查');
-  // 已达成的异常项不混进未检查清单。
-  assert.ok(detail.uncheckedItems.every((item) => item.name !== '刹车片厚度'));
+  const names = detail.uncheckedItems.map((item) => item.name);
+  const reasonOf = (name) => (detail.uncheckedItems.find((item) => item.name === name) || {}).reason;
+  // 清单里必检、但这次没记录的项目要列出来，车主才知道哪些没查。
+  assert.ok(names.includes('远近光'));
+  assert.equal(reasonOf('远近光'), '本次未检查');
+  // 明确记为未检查的项目带上店员写的原因。
+  assert.ok(names.includes('后备箱随车工具'));
+  assert.match(reasonOf('后备箱随车工具'), /未开后备箱/);
+  // 清单外新增的项没有结论时也如实列出。
+  assert.ok(names.includes('底盘管路'));
+  // 已经记过结论的异常项不混进未检查清单。
+  assert.ok(!names.includes('刹车片厚度'));
 });

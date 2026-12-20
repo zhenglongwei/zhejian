@@ -58,6 +58,25 @@ const FIELD_ORIGIN = {
 
 const GROUP_CODES = ['A', 'B', 'C', 'D'];
 
+// 撤回时告诉店员撤回了哪几项：接车信息用中文名，不用字段路径。
+const UNDO_FIELD_LABELS = {
+  'intake.plate': '车牌',
+  'intake.vin': '车架号',
+  'intake.ownerName': '车主姓名',
+  'intake.ownerPhone': '联系电话',
+  'intake.mileage': '进店里程',
+  'intake.brand': '品牌',
+  'intake.model': '车型',
+  'intake.modelYear': '年款',
+  'intake.engineModel': '发动机型号',
+  'intake.chassisCode': '底盘代号',
+  'intake.displacement': '排量',
+  'intake.gearbox': '变速箱',
+  'intake.demand': '车主诉求',
+  fuelLevel: '进店油量',
+  symptomCondition: '故障现象'
+};
+
 // AI 依据症状给出的检测项落在同一份清单的这个分组里。
 const SYMPTOM_GROUP_NAME = '症状检测';
 
@@ -3186,6 +3205,7 @@ Page({
     (snapshot.fields || []).forEach((entry) => {
       if (!entry || !entry.path) return;
       patch[entry.path] = entry.value || '';
+      if (UNDO_FIELD_LABELS[entry.path]) names.push(UNDO_FIELD_LABELS[entry.path]);
     });
     (snapshot.items || []).forEach((entry) => {
       const ref = this.assistantItemRef(entry);

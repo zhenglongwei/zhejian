@@ -5,6 +5,7 @@ const orderDraft = require('../../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
 const storage = require('../../../utils/storage');
 const validation = require('../../../utils/form-validation');
+const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
 
 // 报价依据照片必须是已确认说明的真实照片；检查项 photoId 可能是尚未落库的临时 ID。
 function confirmedEvidencePhotos(order) {
@@ -538,14 +539,11 @@ Page({
 
       const hasInspection = !!((order.inspectionItems || []).length || (order.findings || []).length);
       // 本次未检查的项目：报价前先列清，发出后车主也会看到同一份清单。
-      const uncheckedItems = (order.inspectionItems || [])
-        .filter((item) => !item.result || item.result === 'unchecked')
-        .map((item) => ({
-          name: item.name,
-          groupName: item.groupName || '',
-          reason: item.result === 'unchecked' && item.note ? item.note : '本次未检查'
-        }))
-        .slice(0, 60);
+      const uncheckedItems = uncheckedItemsFor({
+        inspectionItems: order.inspectionItems || [],
+        precheckMode: order.precheckMode,
+        liftDone: order.liftDone
+      });
 
       lines = withAutoEvidencePhotos(order, lines, photos);
 

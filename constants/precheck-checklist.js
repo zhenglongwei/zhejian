@@ -99,8 +99,62 @@ const PRECHECK_RULES = {
   paidDiagnosisRequiresPriorAuthorization: true
 };
 
+// 本次没有检查的项目：报价前门店看得见，发给车主后车主报价页也看得见。
+// 只列「必检但没记录」和「已明确记为未检查」的项目；选检与按需项没做时不算缺口，避免把清单当成缺陷表。
+// 未举升时举升组整组算未检查，原因写清是未举升，避免车主以为查过。
+function uncheckedItemsFor(options = {}) {
+  const items = Array.isArray(options.inspectionItems) ? options.inspectionItems : [];
+  const mode = options.precheckMode === 'full' ? 'full' : 'quick';
+  const liftDone = !!options.liftDone;
+  const savedByName = new Map(items.map((item) => [String(item.name || '').trim(), item]));
+  const list = [];
+  const listed = new Set();
+
+  PRECHECK_CHECKLIST.forEach((group) => {
+    const liftBlocked = !!group.liftRequired && !liftDone;
+    group.items.forEach((entry) => {
+      const saved = savedByName.get(entry.name);
+      listed.add(entry.name);
+      if (saved && saved.result === 'unchecked') {
+        list.push({
+          name: entry.name,
+          groupName: group.groupName,
+          reason: String(saved.note || '').trim()
+            || (liftBlocked ? '未举升，底盘项本次未检查' : '本次未检查')
+        });
+        return;
+      }
+      if (saved && saved.result) return;
+      if (liftBlocked) {
+        list.push({ name: entry.name, groupName: group.groupName, reason: '未举升，底盘项本次未检查' });
+        return;
+      }
+      // 路试与按需项没触发时不算缺口，避免把没必要做的项目列给车主。
+      if (group.group === 'road') return;
+      const level = mode === 'full' ? entry.full : entry.quick;
+      if (level !== 'required') return;
+      list.push({ name: entry.name, groupName: group.groupName, reason: '本次未检查' });
+    });
+  });
+
+  // 清单外新增的检查项（AI 推荐、店员补记）没有结论时也要如实列出。
+  items.forEach((item) => {
+    const name = String(item.name || '').trim();
+    if (!name || listed.has(name)) return;
+    if (item.result && item.result !== 'unchecked') return;
+    list.push({
+      name,
+      groupName: item.groupName || '清单外新增',
+      reason: String(item.note || '').trim() || '本次未检查'
+    });
+  });
+
+  return list.slice(0, 60);
+}
+
 module.exports = {
   PRECHECK_CHECKLIST,
   PRECHECK_INTAKE_FIELDS,
-  PRECHECK_RULES
+  PRECHECK_RULES,
+  uncheckedItemsFor
 };

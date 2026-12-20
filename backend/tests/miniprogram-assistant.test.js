@@ -1856,6 +1856,8 @@ test('接车信息被改判也能撤回：采用新结论先记原值，撤回�
     assert.equal(outcome.done, true);
     assert.equal(page.data.intake.plate, '浙A·11111');
     assert.equal(page.assistantSummaries.m_plate.undoable, false);
+    // 回执写中文名，店员一眼看出撤回的是车牌。
+    assert.match(page.assistantSummaries.m_plate.undoneText, /车牌/);
   } finally {
     api.assistantTrace = originalTrace;
   }

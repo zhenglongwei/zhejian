@@ -199,9 +199,16 @@ test('报价页列出本次未检查项目，发送前先看清哪些没查', as
   try {
     page.onLoad({ id: 'o_prefill' });
     await flush();
-    assert.deepEqual(page.data.uncheckedItems.map((item) => item.name), ['底盘管路', '后备箱随车工具']);
-    assert.equal(page.data.uncheckedItems[0].reason, '本次未检查');
-    assert.equal(page.data.uncheckedItems[1].reason, '车主不在场，未开后备箱');
+    const names = page.data.uncheckedItems.map((item) => item.name);
+    const reasonOf = (name) => (page.data.uncheckedItems.find((item) => item.name === name) || {}).reason;
+    // 必检项没记录的要列出来；明确记未检的带原因；清单外新增项也如实列出。
+    assert.ok(names.includes('远近光'));
+    assert.equal(reasonOf('远近光'), '本次未检查');
+    assert.ok(names.includes('后备箱随车工具'));
+    assert.equal(reasonOf('后备箱随车工具'), '车主不在场，未开后备箱');
+    assert.ok(names.includes('底盘管路'));
+    // 记过结论的项不混进未检查清单。
+    assert.ok(!names.includes('右前刹车片'));
     assert.equal(page.data.uncheckedExpanded, false);
     page.toggleUnchecked();
     assert.equal(page.data.uncheckedExpanded, true);

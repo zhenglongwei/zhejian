@@ -31,6 +31,7 @@ const ownerAccess = require('./owner-access-service');
 const storage = require('./storage-service');
 const precheckReports = require('./precheck-report-service');
 const teardown = require('./teardown-service');
+const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
 
 function requireScope(payload, scope) {
   if (payload.scope !== scope) throw new HttpError(403, '该链接不能打开此内容', 'OWNER_SCOPE_FORBIDDEN');
@@ -402,15 +403,17 @@ function publicLine(line, quote, order) {
 }
 
 // 本次没有检查、也没有记录结论的项目：车主确认报价前就要看到，避免把「没查」当成「正常」。
+// 与预算同源：按共用清单判定必检项与未检项，未举升的底盘项如实写清原因。
 function uncheckedItemsForOwner(order) {
-  return (order.inspectionItems || [])
-    .filter((item) => !item.result || item.result === 'unchecked')
-    .map((item) => ({
-      name: item.name,
-      groupName: item.groupName || '',
-      reason: item.result === 'unchecked' && item.note ? item.note : '本次未检查'
-    }))
-    .slice(0, 60);
+  return uncheckedItemsFor({
+    inspectionItems: order.inspectionItems || [],
+    precheckMode: order.precheckMode,
+    liftDone: order.liftDone
+  }).map((item) => ({
+    name: item.name,
+    groupName: item.groupName || '',
+    reason: item.reason || '本次未检查'
+  }));
 }
 
 async function getQuote(token, quoteId) {
