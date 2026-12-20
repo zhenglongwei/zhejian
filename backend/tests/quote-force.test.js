@@ -140,6 +140,21 @@ test('强行报价的标记接在增项原因之后，店员填写的原因不�
   assert.match(created[0].changeReason, /^拆检发现新的渗漏点｜预检未完成强行报价/);
 });
 
+test('报价发出时把本次未检查清单固化进这一版报价，不再随预检变化', async (t) => {
+  const order = incompleteOrder();
+  const { created } = mockQuoteWrite(t, order);
+  await quotes.saveAndIssue('o1', { kind: 'main', forceWithoutPrecheck: true, lines: [line()] }, AUTH);
+
+  const snapshot = created[0].uncheckedSnapshot;
+  assert.ok(Array.isArray(snapshot), '报价单上固化了未检查清单');
+  assert.deepEqual(snapshot, quotes.uncheckedSnapshotOf(order));
+  assert.ok(snapshot.some((item) => item.name === '远近光' && item.reason === '本次未检查'));
+  // 未举升时底盘项如实写清原因，车主看得到。
+  assert.ok(snapshot.some((item) => /未举升/.test(item.reason)));
+  // 已记录结论的异常项不进入未检查清单。
+  assert.ok(!snapshot.some((item) => item.name === '胎纹深度、鼓包与偏磨'));
+});
+
 test('报价与报价草稿的入参接受强行报价标记', () => {
   const base = { lines: [{ name: '更换前刹车片', qty: 1, price: 38000, supplyType: 'service' }] };
   assert.equal(quoteSchema.parse(base).forceWithoutPrecheck, false);

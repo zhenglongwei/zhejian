@@ -63,6 +63,10 @@ router.post('/quotes/:quoteId/decision', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.decideQuote(tokenOf(req), req.params.quoteId, req.body || {}));
 }));
 
+router.post('/quotes/:quoteId/unchecked-ack', asyncHandler(async (req, res) => {
+  sendData(res, await ownerService.ackUnchecked(tokenOf(req), req.params.quoteId, req.body || {}));
+}));
+
 router.get('/progress', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.getProgress(tokenOf(req)));
 }));

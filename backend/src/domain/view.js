@@ -20,6 +20,25 @@ function mileageText(value) {
   return `${Number(value).toLocaleString('en-US')} km`;
 }
 
+const UNCHECKED_ACK_LABELS = {
+  acknowledged: '车主已知悉未检查项目',
+  requested: '车主要求补检未检查项目'
+};
+
+// 车主对「本次未检查项目」的回执：门店报价页与车主报价页共用同一口径。
+function uncheckedAckView(ack) {
+  if (!ack || typeof ack !== 'object') return null;
+  const status = ack.status === 'requested' ? 'requested' : (ack.status === 'acknowledged' ? 'acknowledged' : '');
+  if (!status) return null;
+  return {
+    status,
+    statusLabel: UNCHECKED_ACK_LABELS[status],
+    note: String(ack.note || ''),
+    itemCount: Number(ack.itemCount) || 0,
+    at: ack.at || null
+  };
+}
+
 function quoteView(quote) {
   if (!quote) return null;
   return {
@@ -38,6 +57,9 @@ function quoteView(quote) {
     rejectedAt: millis(quote.rejectedAt),
     diagnosticAuthorizationId: quote.diagnosticAuthorizationId || '',
     precheckReportId: quote.precheckReportId || '',
+    // 车主对本次未检查项目的回执（已知悉 / 要求补检），门店在报价页可见。
+    uncheckedAck: uncheckedAckView(quote.uncheckedAck),
+    uncheckedCount: Array.isArray(quote.uncheckedSnapshot) ? quote.uncheckedSnapshot.length : null,
     lines: (quote.lines || []).map((line) => ({
       id: line.id,
       kind: line.kind,
@@ -786,6 +808,8 @@ module.exports = {
   toOrderView,
   toCaseView,
   millis,
+  quoteView,
+  uncheckedAckView,
   caseAmountSummary,
   caseGeneratedContent,
   publicMileageKm,

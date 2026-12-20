@@ -520,6 +520,10 @@ model RepairQuote {
   diagnosticAuthorizationId String?
   // 报价发出时绑定的预检报告版本，保证车主看到的依据不被后续编辑静默改变。
   precheckReportId          String?
+  // 报价发出时固化的「本次未检查项目」清单：发出后预检再补，车主看到的仍是发出时那一份。
+  uncheckedSnapshot         Json?
+  // 车主对未检查项的回执：{ status: 'acknowledged' | 'requested', note, itemCount, at }。
+  uncheckedAck              Json?
   createdAt                 DateTime  @default(now())
   updatedAt                 DateTime  @updatedAt
 

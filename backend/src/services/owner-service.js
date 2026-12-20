@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
-const { toOrderView } = require('../domain/view');
+const { toOrderView, uncheckedAckView } = require('../domain/view');
 const {
   settlementAmounts,
   workflowOf,
@@ -416,6 +416,20 @@ function uncheckedItemsForOwner(order) {
   }));
 }
 
+// 报价发出时已把未检查清单固化在本版报价里，车主看到和回执的都以那一份为准；
+// 早期没有快照的报价退回按当前预检情况实时计算，避免空白。
+function uncheckedItemsOfQuote(quote, order) {
+  const snapshot = quote && quote.uncheckedSnapshot;
+  if (!Array.isArray(snapshot)) return uncheckedItemsForOwner(order);
+  return snapshot
+    .map((item) => ({
+      name: String((item && item.name) || ''),
+      groupName: String((item && item.groupName) || ''),
+      reason: String((item && item.reason) || '本次未检查')
+    }))
+    .filter((item) => item.name);
+}
+
 async function getQuote(token, quoteId) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'quote');
@@ -427,6 +441,8 @@ async function getQuote(token, quoteId) {
   }
   const quote = quoteForOwner(order, selectedQuoteId);
   const reportId = quote.precheckReportId || fallbackReportIdForQuote(order, quote);
+  const uncheckedItems = uncheckedItemsOfQuote(quote, order);
+  const quoteOpen = ['sent', 'confirmed'].includes(quote.status) && !order.deliveredAt && !order.cancelledAt;
   return {
     orderId: order.id,
     plate: order.plateNumber,
@@ -445,7 +461,10 @@ async function getQuote(token, quoteId) {
     },
     canDecide: quote.status === 'sent' && !order.deliveredAt && !order.cancelledAt,
     // 未检查项目随报价一起给车主：报价不含这些项目，车上也不代表已经查过。
-    uncheckedItems: uncheckedItemsForOwner(order),
+    uncheckedItems,
+    // 车主可对这份清单回执「已知悉」或「要求补检」；已回执时展示时间与内容。
+    canAckUnchecked: quoteOpen && uncheckedItems.length > 0,
+    uncheckedAck: uncheckedAckView(quote.uncheckedAck),
     precheckReport: reportId
       ? await precheckReports.getReportForOwner(order, reportId)
       : null,
@@ -516,6 +535,58 @@ async function decideQuote(token, quoteId, body) {
     }
   }
   return getQuote(token, quote.id);
+}
+
+const UNCHECKED_ACK_ACTIONS = {
+  acknowledge: 'acknowledged',
+  request_recheck: 'requested'
+};
+
+// 车主对「本次未检查项目」的回执：已知悉 / 要求补检。重复提交同一回执不重复留痕。
+async function ackUnchecked(token, quoteId, body = {}) {
+  const payload = ownerAccess.verifyOwnerToken(token);
+  requireScope(payload, 'quote');
+  const targetQuoteId = quoteId || payload.quoteId || '';
+  if (payload.quoteId && targetQuoteId !== payload.quoteId) {
+    throw new HttpError(403, '该链接只能查看对应的报价单', 'OWNER_QUOTE_SCOPE_FORBIDDEN');
+  }
+  const status = UNCHECKED_ACK_ACTIONS[body.action];
+  if (!status) throw badRequest('请选择「已知悉」或「请门店补检」');
+  const note = String(body.note || '').trim().slice(0, 200);
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    ownerAccess.assertOwnerOrder(payload, order);
+    if (order.deliveredAt || order.cancelledAt) throw conflict('工单已结束，不能再反馈');
+    const quote = order.quotes.find((item) => item.id === targetQuoteId);
+    if (!quote) throw notFound('报价不存在');
+    if (!['sent', 'confirmed'].includes(quote.status)) throw conflict('当前报价不在可反馈状态');
+    const items = uncheckedItemsOfQuote(quote, order);
+    if (!items.length) throw conflict('本次没有未检查项目，无需回执');
+    const existing = quote.uncheckedAck && typeof quote.uncheckedAck === 'object' ? quote.uncheckedAck : null;
+    if (existing && existing.status === status && String(existing.note || '') === note) return;
+    await tx.repairQuote.update({
+      where: { id: quote.id },
+      data: {
+        uncheckedAck: {
+          status,
+          note,
+          itemCount: items.length,
+          at: new Date().toISOString()
+        }
+      }
+    });
+    await recordAudit(tx, {
+      auth: { storeId: order.storeId, actorName: '车主本人（专属链接）' },
+      actorId: null,
+      orderId: order.id,
+      action: 'quote.unchecked_ack',
+      text: status === 'acknowledged'
+        ? `车主通过专属链接确认已知悉本次未检查的 ${items.length} 项（未检查不等于正常）${note ? `；车主备注：${note}` : ''}`
+        : `车主通过专属链接要求补检本次未检查的 ${items.length} 项${note ? `；车主说明：${note}` : ''}`,
+      channel: 'owner_link'
+    });
+  });
+  return getQuote(token, targetQuoteId);
 }
 
 const WORK_PHOTO_LABELS = {
@@ -1249,6 +1320,7 @@ module.exports = {
   getTeardownReport,
   fallbackReportIdForQuote,
   decideQuote,
+  ackUnchecked,
   getProgress,
   decideProgressSupplement,
   progressFacts,

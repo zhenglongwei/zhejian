@@ -1029,6 +1029,23 @@
   gap: 16rpx;
 }
 
+.quote-unchecked-ack {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  border-left: 4rpx solid var(--color-border);
+  margin-top: 8rpx;
+  padding-left: 12rpx;
+  color: var(--color-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+
+.quote-unchecked-ack--requested {
+  border-left-color: #c0392b;
+  color: #c0392b;
+}
+
 .quote-unchecked-list {
   display: flex;
   flex-direction: column;

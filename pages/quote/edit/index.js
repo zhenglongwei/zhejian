@@ -1,5 +1,5 @@
 const api = require('../../../services/api');
-const { formatMoney } = require('../../../utils/format');
+const { formatMoney, formatDate } = require('../../../utils/format');
 const { buildReportPicker } = require('../../../utils/quote-report');
 const orderDraft = require('../../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
@@ -311,6 +311,8 @@ Page({
     // 本次未检查项目清单（报价前可见，随报价给车主）。
     uncheckedItems: [],
     uncheckedExpanded: false,
+    // 车主对未检查项目的回执：已知悉 / 要求补检。
+    uncheckedAck: null,
     detectionEnabled: false,
     detectionPriceText: '',
     detectionPrice: 0,
@@ -544,6 +546,16 @@ Page({
         precheckMode: order.precheckMode,
         liftDone: order.liftDone
       });
+      // 车主对未检查项目的回执展示在当前查看的这一版报价上。
+      const ackSource = isSupplement ? currentSupplement : mainQuote;
+      const uncheckedAck = ackSource && ackSource.uncheckedAck
+        ? {
+            ...ackSource.uncheckedAck,
+            atText: ackSource.uncheckedAck.at
+              ? formatDate(new Date(ackSource.uncheckedAck.at).getTime(), true)
+              : ''
+          }
+        : null;
 
       lines = withAutoEvidencePhotos(order, lines, photos);
 
@@ -578,6 +590,7 @@ Page({
         photos,
         uncheckedItems,
         uncheckedExpanded: false,
+        uncheckedAck,
         quoteLocked,
         readOnly,
         supplementNew,

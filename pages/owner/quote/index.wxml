@@ -114,6 +114,15 @@
         </view>
       </view>
       <view wx:else class="tiny">没检查过不代表正常，如需补检请联系门店。</view>
+
+      <view wx:if="{{uncheckedAck}}" class="quote-unchecked__ack quote-unchecked__ack--{{uncheckedAck.status}}">
+        <text>{{uncheckedAck.statusLabel}}<block wx:if="{{uncheckedAck.atText}}"> · {{uncheckedAck.atText}}</block></text>
+        <text wx:if="{{uncheckedAck.note}}" class="tiny">您的说明：{{uncheckedAck.note}}</text>
+      </view>
+      <view wx:if="{{canAck}}" class="quote-unchecked__actions">
+        <view class="quote-unchecked__btn" data-action="acknowledge" bindtap="ackUnchecked">{{ackSubmitting ? '提交中…' : '知道了'}}</view>
+        <view class="quote-unchecked__btn quote-unchecked__btn--primary" data-action="request_recheck" bindtap="ackUnchecked">请门店补检</view>
+      </view>
     </view>
 
     <view class="owner-card">

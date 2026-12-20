@@ -11,6 +11,7 @@ const storeKnowledge = require('./store-knowledge-service');
 const { DECISIONS } = require('../domain/owner-decisions');
 const { findAuthorization, quoteInspectionAuthorization, authorizationScopeSnapshot, authorizationScopeHash } = require('../domain/diagnostic-authorization');
 const { pickReportForQuote } = require('../../../utils/quote-report');
+const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
 
 function quotesOfKind(order, kind) {
   return order.quotes
@@ -54,6 +55,19 @@ function resolveQuoteReportPairing(order, { quoteId = '', reportId = '' } = {}) 
     targetReportId = pickReportForQuote(quote, order);
   }
   return { quote, reportId: targetReportId };
+}
+
+// 报价发出那一刻的未检查项清单：固化进本版报价，之后预检补录也不会改变车主已看到的版本。
+function uncheckedSnapshotOf(order) {
+  return uncheckedItemsFor({
+    inspectionItems: order.inspectionItems || [],
+    precheckMode: order.precheckMode,
+    liftDone: order.liftDone
+  }).map((item) => ({
+    name: item.name,
+    groupName: item.groupName || '',
+    reason: item.reason || '本次未检查'
+  }));
 }
 
 function validateFeeSplits(lines) {
@@ -174,6 +188,7 @@ async function saveAndIssue(orderId, payload, auth) {
         version,
         diagnosticAuthorizationId: authorization ? authorization.id : null,
         precheckReportId: currentReportId || null,
+        uncheckedSnapshot: uncheckedSnapshotOf(order),
         issuedAt: new Date(),
         lines: {
           create: payload.lines.map((line, index) => ({
@@ -411,5 +426,6 @@ module.exports = {
   resolveQuoteReportPairing,
   normalizeDecisions,
   assertCanConfirmDecisions,
-  resolveInspectionAuthorization
+  resolveInspectionAuthorization,
+  uncheckedSnapshotOf
 };

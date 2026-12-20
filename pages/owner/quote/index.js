@@ -20,6 +20,10 @@ Page({
     // 本次未检查项目（随报价一起下发）与展开状态。
     uncheckedItems: [],
     uncheckedExpanded: false,
+    // 车主对未检查项目的回执：已知悉 / 请门店补检。
+    canAck: false,
+    uncheckedAck: null,
+    ackSubmitting: false,
     lines: [],
     hasInspection: false,
     canDecide: false,
@@ -78,6 +82,15 @@ Page({
         // 本次未检查项目：让车主在确认前就知道哪些地方这次没有查过。
         uncheckedItems: Array.isArray(detail.uncheckedItems) ? detail.uncheckedItems : [],
         uncheckedExpanded: false,
+        canAck: !!detail.canAckUnchecked,
+        uncheckedAck: detail.uncheckedAck
+          ? {
+              ...detail.uncheckedAck,
+              atText: detail.uncheckedAck.at
+                ? formatDate(new Date(detail.uncheckedAck.at).getTime(), true)
+                : ''
+            }
+          : null,
         lines,
         hasInspection: lines.some((line) => line.kind === 'inspection'),
         canDecide: !!detail.canDecide,
@@ -100,6 +113,40 @@ Page({
   // 未检查项目默认收起，车主需要时展开逐项看。
   toggleUnchecked() {
     this.setData({ uncheckedExpanded: !this.data.uncheckedExpanded });
+  },
+
+  // 车主对未检查项目的回执：让门店知道车主已经看过，或希望补检。
+  ackUnchecked(event) {
+    if (!this.data.canAck || this.data.ackSubmitting) return;
+    const action = (event && event.currentTarget && event.currentTarget.dataset.action) || '';
+    const quoteId = this.data.detail && this.data.detail.quote ? this.data.detail.quote.id : '';
+    if (!action || !quoteId) return;
+    const send = (note) => {
+      this.setData({ ackSubmitting: true });
+      api.ackOwnerUnchecked(this.data.token, quoteId, { action, note: note || '' })
+        .then(() => {
+          wx.showToast({ title: action === 'request_recheck' ? '已反馈门店' : '已记录', icon: 'success' });
+          this.load();
+        })
+        .catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 }))
+        .finally(() => this.setData({ ackSubmitting: false }));
+    };
+    if (action === 'acknowledge') {
+      wx.showModal({
+        title: '确认已知悉？',
+        content: '门店会看到您已了解这些项目本次没有检查。未检查不代表正常，之后仍可联系门店补检。',
+        confirmText: '已知悉',
+        success: (res) => { if (res.confirm) send(''); }
+      });
+      return;
+    }
+    wx.showModal({
+      title: '请门店补检',
+      editable: true,
+      placeholderText: '希望补检哪些项目？可留空',
+      confirmText: '提交',
+      success: (res) => { if (res.confirm) send(String(res.content || '').trim()); }
+    });
   },
 
   previewTeardownPhoto(event) {

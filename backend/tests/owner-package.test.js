@@ -275,3 +275,79 @@ test('车主报价页带出本次未检查项目：没查过的项目如实列�
   // 已经记过结论的异常项不混进未检查清单。
   assert.ok(!names.includes('刹车片厚度'));
 });
+
+test('报价发出时已固化的未检查清单优先，预检之后补录不改动车主看到的那一份', async (t) => {
+  const order = baseOrder({
+    inspectionItems: [
+      { id: 'i1', name: '刹车片厚度', groupName: '制动系统', result: 'normal', handling: '', note: '' },
+      { id: 'i2', name: '远近光', groupName: '灯光', result: 'normal', handling: '', note: '' }
+    ],
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'sent', version: 1, totalCents: 20000,
+      issuedAt: new Date('2026-12-18T04:00:00Z'), createdAt: new Date('2026-12-18T04:00:00Z'),
+      // 发出时固化的清单：只列了当时没检查的远近光。
+      uncheckedSnapshot: [{ name: '远近光', groupName: '灯光', reason: '本次未检查' }],
+      lines: [{ id: 'l1', kind: 'repair', name: '更换刹车片', qty: 1, priceCents: 20000 }]
+    }]
+  });
+  mockOrderPersistence(t, order);
+  const token = ownerAccess.createOwnerToken(order, 'quote', 'q1').token;
+
+  const detail = await ownerService.getQuote(token, '');
+  assert.deepEqual(detail.uncheckedItems, [{ name: '远近光', groupName: '灯光', reason: '本次未检查' }]);
+  assert.equal(detail.canAckUnchecked, true);
+  assert.equal(detail.uncheckedAck, null);
+});
+
+test('车主可对未检查项回执：已知悉或要求补检，重复回执不重复留痕', async (t) => {
+  const quote = {
+    id: 'q1', kind: 'main', status: 'sent', version: 1, totalCents: 20000,
+    issuedAt: new Date('2026-12-18T04:00:00Z'), createdAt: new Date('2026-12-18T04:00:00Z'),
+    uncheckedSnapshot: [{ name: '远近光', groupName: '灯光', reason: '本次未检查' }],
+    lines: [{ id: 'l1', kind: 'repair', name: '更换刹车片', qty: 1, priceCents: 20000 }]
+  };
+  const order = baseOrder({ quotes: [quote] });
+  mockOrderPersistence(t, order);
+  const updates = [];
+  const audits = [];
+  const originalTransaction = prisma.$transaction;
+  t.after(() => { prisma.$transaction = originalTransaction; });
+  prisma.$transaction = async (callback) => callback({
+    $queryRaw: async () => [],
+    repairOrder: { findFirst: async () => order, update: async () => ({}) },
+    repairQuote: {
+      async update({ where, data }) {
+        updates.push({ where, data });
+        Object.assign(quote, data);
+        return quote;
+      }
+    },
+    auditTrail: { async create({ data }) { audits.push(data); return data; } }
+  });
+  const token = ownerAccess.createOwnerToken(order, 'quote', 'q1').token;
+
+  const first = await ownerService.ackUnchecked(token, 'q1', { action: 'acknowledge' });
+  assert.equal(first.uncheckedAck.status, 'acknowledged');
+  assert.equal(first.uncheckedAck.statusLabel, '车主已知悉未检查项目');
+  assert.equal(first.uncheckedAck.itemCount, 1);
+  assert.equal(updates.length, 1);
+  assert.match(audits[0].text, /已知悉本次未检查的 1 项/);
+
+  // 同一回执重复提交：幂等，不重复写库也不重复留痕。
+  await ownerService.ackUnchecked(token, 'q1', { action: 'acknowledge' });
+  assert.equal(updates.length, 1);
+  assert.equal(audits.length, 1);
+
+  // 车主改主意要求补检：记录说明，门店可看到。
+  const changed = await ownerService.ackUnchecked(token, 'q1', { action: 'request_recheck', note: '希望补查底盘' });
+  assert.equal(changed.uncheckedAck.status, 'requested');
+  assert.equal(changed.uncheckedAck.statusLabel, '车主要求补检未检查项目');
+  assert.equal(changed.uncheckedAck.note, '希望补查底盘');
+  assert.equal(updates.length, 2);
+  assert.match(audits[1].text, /要求补检本次未检查的 1 项/);
+  assert.match(audits[1].text, /希望补查底盘/);
+
+  // 回执动作不合法时明确拒绝。
+  await assert.rejects(() => ownerService.ackUnchecked(token, 'q1', { action: 'unknown' }), /已知悉/);
+});
+

@@ -235,6 +235,14 @@ function decideOwnerQuote(token, quoteId, payload) {
   });
 }
 
+function ackOwnerUnchecked(token, quoteId, payload) {
+  return ownerRequest('/quotes/' + encodeURIComponent(quoteId) + '/unchecked-ack', {
+    method: 'POST',
+    header: { 'x-owner-token': token },
+    data: payload || {}
+  });
+}
+
 function getOwnerQa(token) {
   return ownerRequest('/qa', { header: { 'x-owner-token': token } });
 }
@@ -1613,6 +1621,7 @@ module.exports = {
   publishPrecheckReport,
   getOwnerQuote,
   decideOwnerQuote,
+  ackOwnerUnchecked,
   getOwnerDiagnosis,
   confirmOwnerDiagnosis,
   getOwnerPackage,

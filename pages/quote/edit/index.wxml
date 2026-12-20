@@ -193,6 +193,11 @@
       </view>
       <text class="quote-tool">{{uncheckedExpanded ? '收起' : '展开'}}</text>
     </view>
+    <view wx:if="{{uncheckedAck}}" class="quote-unchecked-ack quote-unchecked-ack--{{uncheckedAck.status}}">
+      <text>{{uncheckedAck.statusLabel}}<block wx:if="{{uncheckedAck.atText}}"> · {{uncheckedAck.atText}}</block><block wx:if="{{uncheckedAck.itemCount}}">（{{uncheckedAck.itemCount}} 项）</block></text>
+      <text wx:if="{{uncheckedAck.note}}" class="tiny">车主说明：{{uncheckedAck.note}}</text>
+    </view>
+    <view wx:elif="{{!readOnly && uncheckedItems.length}}" class="tiny">发给车主后，车主可在这份清单回执「已知悉」或「请门店补检」。</view>
     <view wx:if="{{uncheckedExpanded}}" class="quote-unchecked-list">
       <view wx:for="{{uncheckedItems}}" wx:for-item="entry" wx:key="name" class="quote-unchecked-item">
         <text class="quote-unchecked-name">{{entry.name}}</text>
