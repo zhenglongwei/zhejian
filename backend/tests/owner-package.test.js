@@ -244,3 +244,28 @@ test('报价确认页同时带上拆检报告：报告、拆检记录、报价�
   const plainDetail = await ownerService.getQuote(ownerAccess.createOwnerToken(plain, 'quote', 'q1').token, '');
   assert.equal(plainDetail.teardownReport, null);
 });
+
+test('车主报价页带出本次未检查项目：没查过的项目如实列出，不和异常混在一起', async (t) => {
+  const order = baseOrder({
+    inspectionItems: [
+      { id: 'i1', name: '刹车片厚度', groupName: '制动系统', result: 'abnormal', handling: 'now', note: '磨损接近极限' },
+      { id: 'i2', name: '后备箱随车工具', groupName: '随车物品', result: 'unchecked', handling: '', note: '车主不在场，未开后备箱' },
+      { id: 'i3', name: '底盘管路', groupName: '底盘', result: '', handling: '', note: '' }
+    ],
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'sent', version: 1, totalCents: 20000,
+      issuedAt: new Date('2026-12-18T04:00:00Z'), createdAt: new Date('2026-12-18T04:00:00Z'),
+      lines: [{ id: 'l1', kind: 'repair', name: '更换刹车片', qty: 1, priceCents: 20000 }]
+    }]
+  });
+  mockOrderPersistence(t, order);
+  const token = ownerAccess.createOwnerToken(order, 'quote', 'q1').token;
+
+  const detail = await ownerService.getQuote(token, '');
+  assert.equal(detail.uncheckedItems.length, 2);
+  assert.deepEqual(detail.uncheckedItems.map((item) => item.name), ['后备箱随车工具', '底盘管路']);
+  assert.match(detail.uncheckedItems[0].reason, /未开后备箱/);
+  assert.equal(detail.uncheckedItems[1].reason, '本次未检查');
+  // 已达成的异常项不混进未检查清单。
+  assert.ok(detail.uncheckedItems.every((item) => item.name !== '刹车片厚度'));
+});

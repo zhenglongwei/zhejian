@@ -96,6 +96,26 @@
       </view>
     </view>
 
+    <!-- 本次未检查项目：报价不含这些项目，没查过不等于正常 -->
+    <view wx:if="{{uncheckedItems.length}}" class="owner-card quote-unchecked">
+      <view class="quote-report-head" bindtap="toggleUnchecked">
+        <view>
+          <text class="owner-card__title">本次未检查 {{uncheckedItems.length}} 项</text>
+          <view class="quote-report-stats">
+            <text class="pcr-tone-neutral">这些项目这次没有检查，报价不包含相关维修</text>
+          </view>
+        </view>
+        <text class="quote-report-head__toggle">{{uncheckedExpanded ? '收起' : '展开查看'}}</text>
+      </view>
+      <view wx:if="{{uncheckedExpanded}}" class="quote-unchecked__list">
+        <view wx:for="{{uncheckedItems}}" wx:for-item="entry" wx:key="name" class="quote-unchecked__item">
+          <text class="quote-unchecked__name">{{entry.name}}</text>
+          <text class="quote-unchecked__reason">{{entry.reason}}</text>
+        </view>
+      </view>
+      <view wx:else class="tiny">没检查过不代表正常，如需补检请联系门店。</view>
+    </view>
+
     <view class="owner-card">
       <view class="owner-card__head">
         <text class="owner-card__title">报价明细</text>

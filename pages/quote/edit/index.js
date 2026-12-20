@@ -307,6 +307,9 @@ Page({
     recentParts: [],
     recentFeeTerms: [],
     photos: [],
+    // 本次未检查项目清单（报价前可见，随报价给车主）。
+    uncheckedItems: [],
+    uncheckedExpanded: false,
     detectionEnabled: false,
     detectionPriceText: '',
     detectionPrice: 0,
@@ -534,6 +537,15 @@ Page({
       }
 
       const hasInspection = !!((order.inspectionItems || []).length || (order.findings || []).length);
+      // 本次未检查的项目：报价前先列清，发出后车主也会看到同一份清单。
+      const uncheckedItems = (order.inspectionItems || [])
+        .filter((item) => !item.result || item.result === 'unchecked')
+        .map((item) => ({
+          name: item.name,
+          groupName: item.groupName || '',
+          reason: item.result === 'unchecked' && item.note ? item.note : '本次未检查'
+        }))
+        .slice(0, 60);
 
       lines = withAutoEvidencePhotos(order, lines, photos);
 
@@ -566,6 +578,8 @@ Page({
         lines,
         linesEmptyHint: hasInspection ? '检测未发现异常项，暂无维修项目' : '暂无检测结果，可手动添加项目',
         photos,
+        uncheckedItems,
+        uncheckedExpanded: false,
         quoteLocked,
         readOnly,
         supplementNew,
@@ -1074,6 +1088,11 @@ Page({
     this.setData({ lines: this.data.lines.concat([blankLine()]) });
     if (this.draft) this.draft.schedule();
     this.scanAlerts();
+  },
+
+  // 未检查项目默认收起，避免挤占报价编辑空间。
+  toggleUnchecked() {
+    this.setData({ uncheckedExpanded: !this.data.uncheckedExpanded });
   },
 
   useFindings() {

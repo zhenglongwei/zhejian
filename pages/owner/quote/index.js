@@ -17,6 +17,9 @@ Page({
     reportExpanded: false,
     teardownReport: null,
     teardownExpanded: false,
+    // 本次未检查项目（随报价一起下发）与展开状态。
+    uncheckedItems: [],
+    uncheckedExpanded: false,
     lines: [],
     hasInspection: false,
     canDecide: false,
@@ -72,6 +75,9 @@ Page({
         detail,
         precheckReport: decorateReport(detail.precheckReport),
         teardownReport: detail.teardownReport || null,
+        // 本次未检查项目：让车主在确认前就知道哪些地方这次没有查过。
+        uncheckedItems: Array.isArray(detail.uncheckedItems) ? detail.uncheckedItems : [],
+        uncheckedExpanded: false,
         lines,
         hasInspection: lines.some((line) => line.kind === 'inspection'),
         canDecide: !!detail.canDecide,
@@ -89,6 +95,11 @@ Page({
 
   toggleTeardownReport() {
     this.setData({ teardownExpanded: !this.data.teardownExpanded });
+  },
+
+  // 未检查项目默认收起，车主需要时展开逐项看。
+  toggleUnchecked() {
+    this.setData({ uncheckedExpanded: !this.data.uncheckedExpanded });
   },
 
   previewTeardownPhoto(event) {

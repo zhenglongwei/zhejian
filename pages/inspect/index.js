@@ -2218,12 +2218,19 @@ Page({
       conflict.status = 'kept';
     }
 
+    const undo = this.assistantUndoOf(messageId);
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
       seq: this.assistantSeq,
       messageId,
       conflicts: list
     });
+    // 采用了新结论就是真的改了页面：这条回复出现「撤回这次改动」，撤回后回到原值。
+    if (detail.decision === 'accept' && undo
+      && (undo.fields.length || undo.items.length || undo.photoUrls.length)) {
+      summary.undoable = true;
+      summary.undo = undo;
+    }
     this.assistantSummaries[messageId] = summary;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
@@ -2244,6 +2251,15 @@ Page({
         ? this.data.recordsLocked
         : this.data.intakeLocked;
       if (locked) return '已锁定，不能修改';
+      // 接车信息的改判也要能撤回：先记下原来的值。
+      const previous = path.indexOf('intake.') === 0
+        ? String((this.data.intake || {})[path.slice(7)] || '')
+        : String(this.data[path] || '');
+      const undo = this.assistantUndoOf(messageId);
+      if (!undo.fields.some((entry) => entry.path === path)) {
+        undo.fields.push({ path, value: previous });
+      }
+      this.assistantUndo[messageId] = undo;
       if (path === 'intake.vin') {
         this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
         this.vinDecodePromise = null;
@@ -2268,6 +2284,9 @@ Page({
     if (ref.item.liftBlocked) return '这一项需要举升后才能记录';
 
     const patch = {};
+    // 采用新结论也算改判：先记下改动前的原值，店员事后一样能撤回。
+    const undo = this.assistantUndoOf(messageId);
+    this.recordAssistantUndoItem(undo, ref.item);
     this.fillAssistantItem(patch, ref, {
       result: conflict.result,
       bodyPart: conflict.bodyPart,
@@ -2281,6 +2300,7 @@ Page({
       }, ref.item.key, conflict);
       patch.photos = nextPhotos;
     }
+    this.assistantUndo[messageId] = undo;
     this.setData(patch, () => {
       this.syncItemPhotos();
       this.refreshGroupSummaries();

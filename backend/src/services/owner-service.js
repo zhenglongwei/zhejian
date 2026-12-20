@@ -401,6 +401,18 @@ function publicLine(line, quote, order) {
   };
 }
 
+// 本次没有检查、也没有记录结论的项目：车主确认报价前就要看到，避免把「没查」当成「正常」。
+function uncheckedItemsForOwner(order) {
+  return (order.inspectionItems || [])
+    .filter((item) => !item.result || item.result === 'unchecked')
+    .map((item) => ({
+      name: item.name,
+      groupName: item.groupName || '',
+      reason: item.result === 'unchecked' && item.note ? item.note : '本次未检查'
+    }))
+    .slice(0, 60);
+}
+
 async function getQuote(token, quoteId) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'quote');
@@ -429,6 +441,8 @@ async function getQuote(token, quoteId) {
       lines: (quote.lines || []).map((line) => publicLine(line, quote, order))
     },
     canDecide: quote.status === 'sent' && !order.deliveredAt && !order.cancelledAt,
+    // 未检查项目随报价一起给车主：报价不含这些项目，车上也不代表已经查过。
+    uncheckedItems: uncheckedItemsForOwner(order),
     precheckReport: reportId
       ? await precheckReports.getReportForOwner(order, reportId)
       : null,

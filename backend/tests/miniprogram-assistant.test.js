@@ -1826,3 +1826,37 @@ test('改判与撤回受锁定与未举升拦截：已锁定不改、未举升�
     api.assistantTrace = originalTrace;
   }
 });
+
+test('接车信息被改判也能撤回：采用新结论先记原值，撤回后回到原值', async () => {
+  const page = setupPage();
+  page.data.intake.plate = '浙A·11111';
+
+  const applied = await page.applyAssistantDraft({
+    vehicle: { plate: { value: '浙A·22222', confidence: 'high', sourceIndex: 0 } },
+    decoded: null,
+    checked: []
+  }, [], 'm_plate');
+  const conflict = (applied.conflicts || []).find((entry) => entry.kind === 'field' && entry.field === 'intake.plate');
+  assert.ok(conflict, '车牌不一致应生成待选');
+  assert.equal(page.data.intake.plate, '浙A·11111', '未确认前不能直接改');
+  assert.notEqual(applied.summary.undoable, true, '只是待选，还没有改动');
+
+  page.assistantSummaries = { m_plate: Object.assign({ messageId: 'm_plate' }, applied.summary) };
+  page.assistantConflicts = { m_plate: applied.conflicts };
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  try {
+    await page.onAssistantResolve({
+      detail: { messageId: 'm_plate', conflictId: conflict.id, decision: 'accept' }
+    });
+    assert.equal(page.data.intake.plate, '浙A·22222');
+    assert.equal(page.assistantSummaries.m_plate.undoable, true);
+
+    const outcome = await page.undoAssistantApply('m_plate');
+    assert.equal(outcome.done, true);
+    assert.equal(page.data.intake.plate, '浙A·11111');
+    assert.equal(page.assistantSummaries.m_plate.undoable, false);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});

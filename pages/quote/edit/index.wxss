@@ -1016,3 +1016,46 @@
   font-size: 23rpx;
   line-height: 1.5;
 }
+
+/* 本次未检查项目：报价前先看清哪些没查 */
+.quote-unchecked-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.quote-unchecked-head {
+  align-items: flex-start;
+  gap: 16rpx;
+}
+
+.quote-unchecked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  border-top: 1rpx dashed var(--color-border);
+  padding-top: 12rpx;
+}
+
+.quote-unchecked-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.quote-unchecked-name {
+  color: var(--color-text-primary);
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.quote-submit-note {
+  margin-bottom: 12rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 8rpx;
+  background: #FFFEFB;
+  color: var(--color-text-secondary);
+  font-size: 23rpx;
+  line-height: 1.5;
+}

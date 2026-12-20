@@ -733,3 +733,32 @@ page {
 .owner-sheet__actions .owner-btn {
   flex: 1;
 }
+
+/* 本次未检查项目：没查过不等于正常 */
+.quote-unchecked__list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  border-top: 1rpx dashed var(--color-border);
+  padding-top: 16rpx;
+}
+
+.quote-unchecked__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.quote-unchecked__name {
+  color: var(--color-text-primary);
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.quote-unchecked__reason {
+  color: var(--color-text-secondary);
+  font-size: 24rpx;
+  line-height: 1.5;
+}

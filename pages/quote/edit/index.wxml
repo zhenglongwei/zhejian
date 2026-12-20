@@ -184,6 +184,23 @@
 
   <ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{readOnly}}" bind:rescan="onAlertsRescan"></ai-alerts>
 
+  <!-- 本次未检查项目：报价前先看清哪些没查，报价页会一并告知车主 -->
+  <view wx:if="{{uncheckedItems.length}}" class="card quote-unchecked-card">
+    <view class="between quote-unchecked-head" bindtap="toggleUnchecked">
+      <view>
+        <text class="card-title">本次未检查 {{uncheckedItems.length}} 项</text>
+        <view class="tiny">这些项目这次没有检查，报价不包含相关维修；发给车主后，车主报价页会一并看到。</view>
+      </view>
+      <text class="quote-tool">{{uncheckedExpanded ? '收起' : '展开'}}</text>
+    </view>
+    <view wx:if="{{uncheckedExpanded}}" class="quote-unchecked-list">
+      <view wx:for="{{uncheckedItems}}" wx:for-item="entry" wx:key="name" class="quote-unchecked-item">
+        <text class="quote-unchecked-name">{{entry.name}}</text>
+        <text class="tiny">{{entry.reason}}</text>
+      </view>
+    </view>
+  </view>
+
   <view id="quote-lines" class="card quote-lines-card {{formErrorFocus === 'quote-lines' ? 'form-field--focus' : ''}}">
     <view class="between quote-lines-head">
       <view class="card-title">维修项目</view>
@@ -442,6 +459,7 @@
   </view>
 
   <view wx:if="{{!readOnly && canWrite}}" class="quote-submit-bar">
+    <view wx:if="{{uncheckedItems.length}}" class="quote-submit-note">本次有 {{uncheckedItems.length}} 项未检查，发送后车主在报价页会看到这份清单。</view>
     <view class="btn btn--block quote-submit {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '发送中…' : (isSupplement ? '发送增项给车主确认' : '发给车主确认')}}</view>
   </view>
   <view wx:else class="quote-readonly">{{canWrite === false && !quoteLocked ? '当前角色仅可查看报价与施工依据。' : (viewQuoteId ? '正在查看已发出的增项，仅可查看。需要新增项目请点上方「新建增项」。' : '报价已发出或已确认，仅可查看。需要调整时，请返回维修单重新报价。')}}</view>

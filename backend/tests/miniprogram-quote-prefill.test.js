@@ -184,3 +184,31 @@ test('恢复本机草稿时丢弃完全空白的行', async () => {
     delete global.Page;
   }
 });
+
+test('报价页列出本次未检查项目，发送前先看清哪些没查', async () => {
+  installWx();
+  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
+  const restore = withOrder(precheckOrder({
+    inspectionItems: [
+      { id: 'i1', name: '右前刹车片', result: 'abnormal', handling: 'now', note: '厚度不足' },
+      { id: 'i2', name: '底盘管路', result: '', handling: '', note: '' },
+      { id: 'i3', name: '后备箱随车工具', result: 'unchecked', handling: '', note: '车主不在场，未开后备箱' }
+    ]
+  }));
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_prefill' });
+    await flush();
+    assert.deepEqual(page.data.uncheckedItems.map((item) => item.name), ['底盘管路', '后备箱随车工具']);
+    assert.equal(page.data.uncheckedItems[0].reason, '本次未检查');
+    assert.equal(page.data.uncheckedItems[1].reason, '车主不在场，未开后备箱');
+    assert.equal(page.data.uncheckedExpanded, false);
+    page.toggleUnchecked();
+    assert.equal(page.data.uncheckedExpanded, true);
+  } finally {
+    restore();
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+  }
+});
