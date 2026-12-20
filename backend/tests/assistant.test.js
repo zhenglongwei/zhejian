@@ -1043,3 +1043,42 @@ test('进度盘点、推荐报价与进入报价的按钮状态随应用结果�
   assert.equal(result.messages[0].applied.quoteText, '');
   assert.equal(result.messages[0].applied.advance, null);
 });
+
+test('各节点的推进按钮与下一步入口随应用结果存回：进入下一步、按钮文案与竣工页入口都保留', async () => {
+  const { assistantTraceSchema } = require('../src/schemas/assistant');
+  const payload = {
+    orderId: 'o1',
+    messageId: 'm_1797669028959_a2',
+    fields: [],
+    items: [],
+    summary: {
+      progressText: '这次确认 2 项核验。竣工已满足提交条件，可以提交并进入交车',
+      advance: {
+        status: 'done',
+        choices: ['next'],
+        nextLabel: '提交质检',
+        nextUrl: '/pages/handover/index?id=o1',
+        nextUrlLabel: '去交车页',
+        hint: '竣工已完成，可以进入交车'
+      }
+    }
+  };
+  const parsed = assistantTraceSchema.parse(payload).summary.advance;
+  assert.deepEqual(parsed.choices, ['next']);
+  assert.equal(parsed.nextLabel, '提交质检');
+  assert.equal(parsed.nextUrl, '/pages/handover/index?id=o1');
+  assert.equal(parsed.nextUrlLabel, '去交车页');
+
+  const updated = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => data },
+    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+  };
+  await assistant.trace(AUTH, payload, { db });
+  const advance = updated[0].data.applied.advance;
+  assert.deepEqual(advance.choices, ['next']);
+  assert.equal(advance.nextLabel, '提交质检');
+  assert.equal(advance.nextUrl, '/pages/handover/index?id=o1');
+  assert.equal(advance.nextUrlLabel, '去交车页');
+});

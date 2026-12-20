@@ -609,8 +609,15 @@ Page({
         patch[`projectChecks[${index}].checked`] === undefined ? item.checked : patch[`projectChecks[${index}].checked`]
       )).length;
     }
+    const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
     if (!Object.keys(patch).length) {
-      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+      return {
+        fields: [],
+        items: [],
+        custom: [],
+        conflicts: outcome.conflicts,
+        summary: this.withAssistantProgress(outcome.summary, counts)
+      };
     }
     this.setData(patch, () => {
       if (this.draft) this.draft.schedule();
@@ -620,8 +627,191 @@ Page({
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
-      summary: outcome.summary
+      // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能提交竣工。
+      summary: this.withAssistantProgress(outcome.summary, counts)
     };
+  },
+
+  // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能提交竣工 ----------
+  // 缺口口径与「竣工记录留档」提交时的校验一致，只是不改页面状态、不弹面板。
+  assistantGaps() {
+    const gaps = [];
+    const order = this.data.order || {};
+    if (this.data.declared) return gaps;
+    if (order.qualityStatus !== 'passed') {
+      gaps.push({ blocking: true, text: '质检还没合格：质检合格后才能填写竣工声明' });
+      return gaps;
+    }
+    const distance = Number(this.data.roadTestDistance);
+    const projectMode = this.data.checkMode === 'projects';
+    const names = (list) => list.slice(0, 5).join('、') + (list.length > 5 ? ' 等' : '');
+    const unchecked = [];
+    const fromQuality = [];
+    if (projectMode) {
+      (this.data.projectChecks || []).forEach((item) => {
+        if (item.checked) return;
+        (item.fromQuality ? fromQuality : unchecked).push(item.name);
+      });
+    } else {
+      (this.data.checks || []).forEach((check) => {
+        // 未路试是合法状态：不勾选时由下面里程与结论共同约束。
+        if (check.key === 'roadTest' || check.checked) return;
+        unchecked.push(check.label);
+      });
+    }
+    if (fromQuality.length) {
+      gaps.push({ blocking: true, text: `「${names(fromQuality)}」尚无质检合格结果，请回质检确认` });
+    }
+    if (unchecked.length) {
+      gaps.push({ blocking: true, text: `核验项未确认 ${unchecked.length} 项（${names(unchecked)}）` });
+    }
+    if (projectMode && !this.data.cleaningChecked) gaps.push({ blocking: true, text: '车容与物品还没确认' });
+    if (this.data.roadTestDistance === '' || !Number.isFinite(distance) || distance < 0 || distance > 1000) {
+      gaps.push({ blocking: true, text: '路试里程未填或不真实（0–1000 公里）' });
+    }
+    const roadTestResult = String(this.data.roadTestResult || '').trim();
+    if (!roadTestResult) {
+      gaps.push({ blocking: true, text: '路试结论未填：未路试也要写明原因' });
+    } else if ((distance > 0 || !this.data.roadTestChecked) && roadTestResult.length < 5) {
+      gaps.push({ blocking: true, text: '路试结论太短，请写清实际路试情况或未路试原因' });
+    }
+    if (distance > 0 && !this.data.roadTestChecked) {
+      gaps.push({ blocking: true, text: '有路试里程但没勾选「已路试」：未路试请把里程填 0' });
+    }
+    if (!this.data.certificateMode) {
+      gaps.push({ blocking: true, text: '合格证声明还没选（已签发 / 本店未签发）' });
+    }
+    if (this.data.certificateMode === 'yes') {
+      if (!String(this.data.certificateNo || '').trim()) gaps.push({ blocking: true, text: '合格证证号未填' });
+      if (!String(this.data.inspector || '').trim()) gaps.push({ blocking: true, text: '质检员姓名未填' });
+    }
+    if (this.data.certificateMode === 'no' && !String(this.data.certificateNote || '').trim()) {
+      gaps.push({ blocking: true, text: '本店未签发合格证，未签发说明未填' });
+    }
+    return gaps;
+  },
+
+  // 进度说明与进入交车的按钮状态：满足竣工条件时主动提醒提交并进入交车。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const doneParts = [];
+    if (done.fields) doneParts.push(`填入 ${done.fields} 项竣工内容`);
+    if (done.items) doneParts.push(`确认 ${done.items} 项核验`);
+    if (done.custom) doneParts.push(`点名 ${done.custom} 项清单外发现`);
+    if (done.photos) doneParts.push(`留存 ${done.photos} 张照片`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    if (this.data.declared) parts.push('竣工记录已留档，可以进入交车');
+    else if (blocking.length) parts.push(`还不能提交竣工：${blocking.map((gap) => gap.text).join('；')}`);
+    else parts.push('竣工已满足提交条件，可以提交并进入交车');
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking,
+      advance: Object.assign({
+        status: this.data.declared ? 'done' : (blocking.length ? 'blocked' : 'ready'),
+        choices: this.data.declared ? [] : (blocking.length ? ['continue'] : ['next']),
+        nextLabel: '提交竣工进入交车',
+        hint: this.data.declared
+          ? '竣工已完成，可以进入交车'
+          : (blocking.length
+            ? '竣工还没满足提交条件：补齐上面列出的缺口后再提交'
+            : '竣工已满足提交条件，可以提交并进入交车')
+      }, this.data.declared ? {
+        nextUrl: '/pages/handover/index?id=' + this.data.orderId,
+        nextUrlLabel: '去交车页'
+      } : {})
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求进入下一步：先按本页校验盘点，再交由页面原有的提交执行。
+  async onAssistantAdvance(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      // 只提示，不改状态：缺口仍按盘点结果留在对话框里。
+      wx.showToast({ title: '继续补齐竣工资料：补齐上面列出的缺口后再提交', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if (this.data.declared) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'done',
+            choices: [],
+            hint: '竣工已完成，可以进入交车',
+            nextUrl: '/pages/handover/index?id=' + this.data.orderId,
+            nextUrlLabel: '去交车页'
+          }
+        });
+        return;
+      }
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'blocked',
+            choices: ['continue'],
+            hint: '竣工还没满足提交条件：补齐上面列出的缺口后再提交'
+          }
+        });
+        return;
+      }
+      // 提交仍走页面原有的「提交」：校验、留档与状态推进都不变。
+      this.submit();
+      // 页面校验没过时不会进入提交中状态，据此如实回报是否推进成功。
+      const started = this.data.submitting === true || this.data.declared === true;
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: started
+          ? {
+            status: 'done',
+            choices: [],
+            hint: '竣工已完成，可以进入交车',
+            nextUrl: '/pages/handover/index?id=' + this.data.orderId,
+            nextUrlLabel: '去交车页'
+          }
+          : { status: 'blocked', choices: ['continue'], hint: '提交没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
   },
 
   submit() {

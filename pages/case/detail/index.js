@@ -831,8 +831,15 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
     if (!Object.keys(patch).length) {
-      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+      return {
+        fields: [],
+        items: [],
+        custom: [],
+        conflicts: outcome.conflicts,
+        summary: this.withAssistantProgress(outcome.summary, counts)
+      };
     }
     this.setData(patch, () => {
       this.refreshDirty();
@@ -843,8 +850,177 @@ Page({
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
-      summary: outcome.summary
+      // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能送审。
+      summary: this.withAssistantProgress(outcome.summary, counts)
     };
+  },
+
+  // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能送审 ----------
+  // 缺口口径与案例页「保存并检测」一致：能否改、文案是否齐全、检测是否在跑。
+  assistantGaps() {
+    const gaps = [];
+    const item = this.data.item || {};
+    if (item.status === 'published') {
+      gaps.push({ blocking: true, text: '案例已公开：公开稿只读，需撤回后才能再送审' });
+      return gaps;
+    }
+    if (!this.data.canEdit) {
+      gaps.push({ blocking: true, text: '当前角色不能修改案例，无法送审' });
+      return gaps;
+    }
+    if (item.summarySaveRequired) {
+      gaps.push({ blocking: true, text: '旧草稿的汇总还没更新，需先保存一次' });
+    }
+    if (this.data.reviewing) {
+      gaps.push({ blocking: true, text: '图文检测进行中：等结果回来再继续' });
+    }
+    const form = this.data.form || {};
+    const missing = [];
+    [
+      ['title', '标题'],
+      ['summary', '一句话概述'],
+      ['serviceName', '服务项目'],
+      ['symptom', '故障现象'],
+      ['solution', '解决方案']
+    ].forEach(([key, label]) => {
+      if (!text(form[key])) missing.push(label);
+    });
+    if (missing.length) {
+      gaps.push({ blocking: true, text: `${missing.join('、')}还没内容：送审前要补齐` });
+    }
+    const sections = asArray(this.data.formSections);
+    const names = (list) => list.slice(0, 5).join('、') + (list.length > 5 ? ' 等' : '');
+    const emptySections = sections.filter((section) => !text(section.body)).map((section) => section.title || section.key);
+    if (emptySections.length) {
+      gaps.push({ blocking: true, text: `案例段落没内容 ${emptySections.length} 段（${names(emptySections)}）` });
+    }
+    // 自动生成的段落要不要留「已核对」由店员决定，只提醒不挡送审。
+    const unreviewed = sections.filter((section) => section.generated && !section.reviewed)
+      .map((section) => section.title || section.key);
+    if (unreviewed.length) {
+      gaps.push({
+        blocking: false,
+        text: `自动生成段落还没标核对 ${unreviewed.length} 段（${names(unreviewed)}），建议核对后再送审`
+      });
+    }
+    if (this.data.missingCopyCount) {
+      gaps.push({ blocking: false, text: `还有 ${this.data.missingCopyCount} 张入选图片没生成公开副本，公开前需处理` });
+    }
+    if (this.data.dirty) {
+      gaps.push({ blocking: false, text: '有未保存的修改：送审会先保存再检测' });
+    }
+    return gaps;
+  },
+
+  // 进度说明与送审的按钮状态：文案齐全时主动提醒保存并送审。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const published = (this.data.item || {}).status === 'published';
+    const settled = published || this.data.reviewPassed;
+    const doneParts = [];
+    if (done.fields) doneParts.push(`填入 ${done.fields} 处文案`);
+    if (done.items) doneParts.push(`更新 ${done.items} 段文案`);
+    if (done.custom) doneParts.push(`点名 ${done.custom} 项清单外发现`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    if (published) parts.push('案例已公开');
+    else if (this.data.reviewing) parts.push('已送审，图文检测进行中，等结果回来再继续');
+    else if (this.data.reviewPassed) parts.push('图文检测已通过，可以预览并公开');
+    else if (blocking.length) parts.push(`还不能送审：${blocking.map((gap) => gap.text).join('；')}`);
+    else parts.push('案例文案已齐全，可以保存并送审');
+    let advance;
+    if (published || this.data.reviewPassed || this.data.reviewing) {
+      advance = {
+        status: 'done',
+        choices: [],
+        hint: published
+          ? '案例已公开'
+          : (this.data.reviewPassed ? '图文检测已通过，可以预览并公开' : '已送审，检测进行中，等结果回来再继续')
+      };
+    } else {
+      advance = {
+        status: blocking.length ? 'blocked' : 'ready',
+        choices: blocking.length ? ['continue'] : ['next'],
+        nextLabel: '保存并送审',
+        hint: blocking.length
+          ? '案例还没满足送审条件：补齐上面列出的缺口后再送审'
+          : '案例文案已齐全，可以保存并送审'
+      };
+    }
+    return { text: parts.join('。').slice(0, 400), gaps, blocking, advance };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求进入下一步：先按本页校验盘点，再交由页面原有的保存与送审执行。
+  async onAssistantAdvance(event) {
+    if (!this.data.canEdit) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      // 只提示，不改状态：缺口仍按盘点结果留在对话框里。
+      wx.showToast({ title: '继续补齐案例：补齐上面列出的缺口后再送审', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'blocked',
+            choices: ['continue'],
+            hint: '案例还没满足送审条件：补齐上面列出的缺口后再送审'
+          }
+        });
+        return;
+      }
+      // 保存与送审仍走页面原有的「检测文字与图片」：保存、检测与留痕都不变。
+      await this.startReview();
+      const errors = asArray(this.data.actionErrors).filter(Boolean);
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: errors.length
+          ? { status: 'blocked', choices: ['continue'], hint: `送审没通过：${text(errors[0])}` }
+          : { status: 'done', choices: [], hint: '已保存并送审，等图文检测结果' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch) {
+    const orderId = (this.data.item && this.data.item.orderId) || this.assistantOrderId || '';
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    if (orderId) {
+      api.assistantTrace(orderId, {
+        messageId: messageId || undefined,
+        fields: [],
+        items: [],
+        custom: [],
+        summary
+      }).catch(() => {});
+    }
+    return summary;
   },
 
   onQuestionChange(event) {

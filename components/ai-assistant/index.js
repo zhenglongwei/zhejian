@@ -3,12 +3,19 @@ const api = require('../../services/api');
 const MAX_PHOTOS = 9;
 const NODE_LABELS = { precheck: '预检', work: '施工', quality: '质检', completion: '竣工', delivery: '交车', case: '案例' };
 const TIME_GAP = 3 * 60 * 1000;
-// 进入报价的三个选择：是否满足完成条件由页面校验，这里只负责把店员的选择交回去。
+// 推进按钮：是否满足推进条件由各页面自己校验，这里只负责把店员的选择交回去。
+// 不满足时各节点只给「继续补齐」；只有预检有「仍然报价」这一条留痕放行的路。
 const ADVANCE_ACTIONS = {
+  next: { label: '进入下一步', primary: true },
   quote: { label: '进入报价', primary: true },
-  continue: { label: '继续预检', primary: false },
-  force: { label: '仍然报价', primary: false }
+  continue: { label: '继续补齐', primary: false },
+  force: { label: '仍然提交', primary: false }
 };
+// 预检沿用原来的按钮文案，节点之外才用通用文案。
+const PRECHECK_ADVANCE_LABELS = { continue: '继续预检', force: '仍然报价' };
+// 下一步入口的默认文案：报价页沿用原文案，其他节点说「进入下一步」。
+const DEFAULT_ADVANCE_URL_LABEL = '进入下一步';
+const QUOTE_URL_LABEL = '去报价页确认';
 
 function messageId() {
   return 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -20,7 +27,7 @@ function clock(value) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function toMessage(raw) {
+function toMessage(raw, node) {
   const applied = raw.applied && typeof raw.applied === 'object' ? raw.applied : null;
   return {
     id: raw.id,
@@ -32,12 +39,12 @@ function toMessage(raw) {
     notice: raw.notice || '',
     details: Array.isArray(raw.details) ? raw.details : [],
     // 旧对话没有冲突与清单外新增字段，补齐默认值，渲染时不必再判断。
-    applied: applied ? withAppliedDefaults(applied, raw.id) : null,
+    applied: applied ? withAppliedDefaults(applied, raw.id, node) : null,
     createdAt: raw.createdAt || Date.now()
   };
 }
 
-function withAppliedDefaults(applied, messageId) {
+function withAppliedDefaults(applied, messageId, node) {
   return Object.assign({}, applied, {
     customText: applied.customText || '',
     planText: applied.planText || '',
@@ -45,30 +52,43 @@ function withAppliedDefaults(applied, messageId) {
     unclearText: applied.unclearText || '',
     progressText: applied.progressText || '',
     quoteText: applied.quoteText || '',
-    advance: normalizeAdvance(applied.advance),
+    advance: normalizeAdvance(applied.advance, node),
     // 每条冲突自带所属消息编号，渲染时不必再向外层取。
     conflicts: (Array.isArray(applied.conflicts) ? applied.conflicts : [])
       .map((conflict) => Object.assign({}, conflict, { messageId }))
   });
 }
 
-// 进入报价的按钮状态由应用结果驱动：没有可点的按钮也没有报价页入口时不渲染这一块。
-function normalizeAdvance(raw) {
+// 按钮文案优先用页面给的字（例如 nextLabel / continueLabel / forceLabel），没有才用默认。
+function advanceLabel(action, raw, node) {
+  const given = String(raw[`${action}Label`] || '').trim();
+  if (given) return given;
+  if (node === 'precheck' && PRECHECK_ADVANCE_LABELS[action]) return PRECHECK_ADVANCE_LABELS[action];
+  return ADVANCE_ACTIONS[action].label;
+}
+
+// 推进按钮与下一步入口由应用结果驱动：没有可点的按钮也没有入口时不渲染这一块。
+function normalizeAdvance(raw, node) {
   if (!raw || typeof raw !== 'object') return null;
   const choices = (Array.isArray(raw.choices) ? raw.choices : [])
     .filter((action) => ADVANCE_ACTIONS[action])
     .map((action) => ({
       action,
-      label: ADVANCE_ACTIONS[action].label,
+      label: advanceLabel(action, raw, node),
       primary: ADVANCE_ACTIONS[action].primary
     }));
-  const quoteUrl = raw.quoteUrl || '';
-  if (!choices.length && !quoteUrl) return null;
+  // quoteUrl 是老写法，nextUrl 是各节点通用的下一步入口，两者都按同一入口跳转。
+  const nextUrl = raw.nextUrl || raw.quoteUrl || '';
+  const nextLabel = String(raw.nextUrlLabel || '').trim()
+    || (raw.quoteUrl && !raw.nextUrl ? QUOTE_URL_LABEL : DEFAULT_ADVANCE_URL_LABEL);
+  if (!choices.length && !nextUrl) return null;
   return {
     status: ['ready', 'blocked', 'done'].includes(raw.status) ? raw.status : 'ready',
     hint: raw.hint || '',
     choices,
-    quoteUrl
+    nextUrl,
+    nextLabel,
+    quoteUrl: raw.quoteUrl || ''
   };
 }
 
@@ -139,7 +159,7 @@ Component({
       if (!this.data.orderId || this.data.sending) return;
       this.setData({ loading: true, loadError: false });
       api.assistantMessages(this.data.orderId, this.data.node).then((result) => {
-        const messages = withTime((((result || {}).messages) || []).map(toMessage));
+        const messages = withTime((((result || {}).messages) || []).map((raw) => toMessage(raw, this.data.node)));
         this.setData({
           messages,
           loading: false,
@@ -314,7 +334,7 @@ Component({
       const index = this.data.messages.findIndex((message) => message.id === summary.messageId);
       if (index < 0) return;
       this.setData({
-        [`messages[${index}].applied`]: withAppliedDefaults(summary, summary.messageId),
+        [`messages[${index}].applied`]: withAppliedDefaults(summary, summary.messageId, this.data.node),
         scrollIntoView: 'msg-' + summary.messageId
       });
     },
@@ -329,7 +349,7 @@ Component({
       });
     },
 
-    // 店员在对话框里选择进入报价、继续预检或仍然报价：校验与推进都由页面执行。
+    // 店员在对话框里选择进入下一步、继续补齐或仍然报价：校验与推进都由页面执行。
     chooseAdvance(event) {
       const dataset = event.currentTarget.dataset || {};
       const action = ADVANCE_ACTIONS[dataset.action] ? dataset.action : '';
@@ -340,7 +360,7 @@ Component({
       });
     },
 
-    // 推荐报价单给出后由店员自己进报价页确认：报价仍由店员发出，组件只负责跳转。
+    // 下一步入口（报价页、竣工页、结算页等）由店员自己进去确认：组件只负责跳转。
     openQuotePage(event) {
       const dataset = event.currentTarget.dataset || {};
       if (!dataset.url) return;

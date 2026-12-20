@@ -145,11 +145,11 @@
                   >{{choice.label}}</text>
                 </view>
                 <view
-                  wx:if="{{item.applied.advance.quoteUrl}}"
+                  wx:if="{{item.applied.advance.nextUrl}}"
                   class="ai-advance__link"
-                  data-url="{{item.applied.advance.quoteUrl}}"
+                  data-url="{{item.applied.advance.nextUrl}}"
                   catchtap="openQuotePage"
-                >去报价页确认</view>
+                >{{item.applied.advance.nextLabel}}</view>
               </view>
 
               <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.conflicts.length}}" class="ai-applied__row">

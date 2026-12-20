@@ -323,6 +323,7 @@
   bind:apply="onAssistantApply"
   bind:loaded="onAssistantLoaded"
   bind:resolve="onAssistantResolve"
+  bind:advance="onAssistantAdvance"
 />
 
 <form-error-panel

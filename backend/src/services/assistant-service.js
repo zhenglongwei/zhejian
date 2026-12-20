@@ -869,16 +869,25 @@ async function trace(auth, payload, options = {}) {
         : null,
       conflicts
     };
-    // 进度盘点、推荐报价与进入报价的按钮状态随应用结果一起存回；旧结果没有这些字段时保持原样。
+    // 进度盘点、推荐报价与推进按钮状态随应用结果一起存回；旧结果没有这些字段时保持原样。
     if (summary.progressText) applied.progressText = cleanText(summary.progressText, 400);
     if (summary.quoteText) applied.quoteText = cleanText(summary.quoteText, 400);
     if (summary.advance) {
-      applied.advance = {
+      const advance = {
         status: ['ready', 'blocked', 'done'].includes(summary.advance.status) ? summary.advance.status : 'ready',
-        choices: (summary.advance.choices || []).filter((choice) => ['quote', 'continue', 'force'].includes(choice)),
+        choices: (summary.advance.choices || [])
+          .filter((choice) => ['next', 'quote', 'continue', 'force'].includes(choice)),
         hint: cleanText(summary.advance.hint, 200),
+        nextUrl: cleanText(summary.advance.nextUrl, 300),
+        nextUrlLabel: cleanText(summary.advance.nextUrlLabel, 20),
         quoteUrl: cleanText(summary.advance.quoteUrl, 300)
       };
+      // 按钮文案按节点区分：页面给了就存下来，重新打开对话仍按同一套文案渲染。
+      ['nextLabel', 'quoteLabel', 'continueLabel', 'forceLabel'].forEach((key) => {
+        const label = cleanText(summary.advance[key], 20);
+        if (label) advance[key] = label;
+      });
+      applied.advance = advance;
     }
     await db.assistantMessage.updateMany({
       where: { id: payload.messageId, orderId: payload.orderId, storeId: auth.storeId },

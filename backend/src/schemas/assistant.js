@@ -87,11 +87,19 @@ const assistantTraceSchema = z.object({
     progressText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     // 推荐报价单摘要：逐项写名称与依据；AI 只给草稿，报价仍由店员在报价页确认后发出。
     quoteText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
-    // 进入报价的按钮状态：ready=已满足完成条件；blocked=未满足，给出继续预检与仍然报价两个选择；done=已推进，给出报价页入口。
+    // 推进按钮状态：ready=已满足推进条件；blocked=未满足，只给继续补齐；done=已推进，给出下一步入口。
+    // 各节点的推进动作不同（进入下一步 / 进入报价），按钮文案由页面给的标签决定。
     advance: z.object({
       status: z.enum(['ready', 'blocked', 'done']).optional().default('ready'),
-      choices: z.array(z.enum(['quote', 'continue', 'force'])).max(3).optional().default([]),
+      choices: z.array(z.enum(['next', 'quote', 'continue', 'force'])).max(4).optional().default([]),
       hint: z.string().trim().max(200).optional().default(''),
+      nextLabel: z.string().trim().max(20).optional().default(''),
+      quoteLabel: z.string().trim().max(20).optional().default(''),
+      continueLabel: z.string().trim().max(20).optional().default(''),
+      forceLabel: z.string().trim().max(20).optional().default(''),
+      // 下一步入口：报价页、竣工页、结算页等；quoteUrl 为老写法的报价页入口。
+      nextUrl: z.string().trim().max(300).optional().default(''),
+      nextUrlLabel: z.string().trim().max(20).optional().default(''),
       quoteUrl: z.string().trim().max(300).optional().default('')
     }).nullable().optional(),
     // 这次给出的编排草稿：店员稍后选择采用新诉求时仍能落地。

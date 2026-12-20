@@ -1314,8 +1314,15 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
     if (!Object.keys(patch).length) {
-      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+      return {
+        fields: [],
+        items: [],
+        custom: [],
+        conflicts: outcome.conflicts,
+        summary: this.withAssistantProgress(outcome.summary, counts)
+      };
     }
     this.setData(patch, () => this.afterQualityAssistantPatch([...new Set(touched)]));
     return {
@@ -1323,8 +1330,205 @@ Page({
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
-      summary: outcome.summary
+      // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能进入竣工。
+      summary: this.withAssistantProgress(outcome.summary, counts)
     };
+  },
+
+  // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能进入竣工 ----------
+  // 缺口口径与质检页「确认提交（合格）」的校验一致，只是不改页面状态、不弹面板。
+  assistantGaps() {
+    const gaps = [];
+    const order = this.data.order || {};
+    if (order.qualityStatus === 'passed') return gaps;
+    if (!this.data.qualityPassed) {
+      gaps.push({ blocking: true, text: '当前填写的是「不合格 · 退回返工」：对话框只在质检合格时提醒并推进到竣工' });
+      return gaps;
+    }
+    const names = (list) => list.slice(0, 5).join('、') + (list.length > 5 ? ' 等' : '');
+    if (this.data.qualityLegacyMode) {
+      // 没有逐项核验项目的老工单按维度的合格 / 不适用核验。
+      const unchecked = [];
+      const naWithoutNote = [];
+      (this.data.qualityChecks || []).forEach((item) => {
+        const label = item.label || item.key;
+        if (!item.result) unchecked.push(label);
+        else if (item.result === 'na' && !String(item.note || '').trim()) naWithoutNote.push(label);
+      });
+      if (unchecked.length) {
+        gaps.push({ blocking: true, text: `核验项未选择合格或不适用 ${unchecked.length} 项（${names(unchecked)}）` });
+      }
+      if (naWithoutNote.length) {
+        gaps.push({ blocking: true, text: `选择「不适用」未填原因 ${naWithoutNote.length} 项（${names(naWithoutNote)}）` });
+      }
+    } else {
+      const unchecked = [];
+      const issues = [];
+      const issueWithoutNote = [];
+      const pendingReview = [];
+      (this.data.qualityProjectChecks || []).forEach((item, index) => {
+        const groupIndex = (this.data.qualityGroups || []).findIndex((group) => group.indices.indexOf(index) >= 0);
+        const group = groupIndex >= 0 ? this.data.qualityGroups[groupIndex] : null;
+        // 涉及安全或把握较低的预填必须店员逐项过目，不能随提交一起批量确认。
+        if (group && group.prefill && group.prefill.status === 'pending'
+          && group.prefill.requiresIndividualReview && !group.reviewed
+          && !pendingReview.includes(group.methodLabel || item.name)) {
+          pendingReview.push(group.methodLabel || item.name);
+        }
+        if (!item.result) unchecked.push(item.name);
+        else if (item.result !== 'passed') {
+          issues.push(item.name);
+          if (!String(item.note || '').trim()) issueWithoutNote.push(item.name);
+        }
+      });
+      if (unchecked.length) {
+        gaps.push({ blocking: true, text: `复验结果未选择 ${unchecked.length} 项（${names(unchecked)}）` });
+      }
+      if (issues.length) {
+        gaps.push({
+          blocking: true,
+          text: `复验未通过 ${issues.length} 项（${names(issues)}）：需返工后重新质检，未全部合格不能进入竣工`
+        });
+      }
+      if (issueWithoutNote.length) {
+        gaps.push({ blocking: true, text: `异常项未写实际情况与处理 ${issueWithoutNote.length} 项（${names(issueWithoutNote)}）` });
+      }
+      if (pendingReview.length) {
+        gaps.push({ blocking: true, text: `AI 预填涉及安全或把握较低，还未逐项过目 ${pendingReview.length} 项（${names(pendingReview)}）` });
+      }
+    }
+    const photos = this.data.qualityPhotos || [];
+    if (!photos.length) gaps.push({ blocking: true, text: '还没有本轮质检照片，质检不能沿用施工照' });
+    if (photos.some((photo) => photo.uploading)) gaps.push({ blocking: true, text: '质检照片还在上传，传完再提交' });
+    if (photos.some((photo) => photo.uploadError || !photo.url)) {
+      gaps.push({ blocking: true, text: '有质检照片上传失败，请删除或重试' });
+    }
+    return gaps;
+  },
+
+  // 进度说明与进入竣工的按钮状态：全部合格时主动提醒提交并进入竣工。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const order = this.data.order || {};
+    const passed = order.qualityStatus === 'passed';
+    const doneParts = [];
+    if (done.fields) doneParts.push(`填入 ${done.fields} 项质检内容`);
+    if (done.items) doneParts.push(`记录 ${done.items} 项核验结论`);
+    if (done.custom) doneParts.push(`点名 ${done.custom} 项清单外发现`);
+    if (done.photos) doneParts.push(`留存 ${done.photos} 张质检照片`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    if (passed) parts.push('质检已合格，可以进入竣工');
+    else if (blocking.length) parts.push(`还不能进入竣工：${blocking.map((gap) => gap.text).join('；')}`);
+    else parts.push('质检已全部合格，可以提交并进入竣工');
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking,
+      advance: Object.assign({
+        status: passed ? 'done' : (blocking.length ? 'blocked' : 'ready'),
+        choices: passed ? [] : (blocking.length ? ['continue'] : ['next']),
+        nextLabel: '提交质检进入竣工',
+        hint: passed
+          ? '质检已合格，可以进入竣工'
+          : (blocking.length
+            ? '质检还没全部通过：补齐上面列出的缺口后再提交，未通过的项需返工后重新质检'
+            : '质检已全部合格，可以提交并进入竣工')
+      }, passed ? {
+        nextUrl: '/pages/completion/index?id=' + this.orderId,
+        nextUrlLabel: '去竣工页'
+      } : {})
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求进入下一步：先按本页校验盘点，再交由页面原有的质检提交执行。
+  async onAssistantAdvance(event) {
+    if (!this.data.showQuality || !this.data.qualityPassed) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      // 只提示，不改状态：缺口仍按盘点结果留在对话框里。
+      wx.showToast({ title: '继续质检：补齐上面列出的缺口后再提交', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if ((this.data.order || {}).qualityStatus === 'passed') {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'done',
+            choices: [],
+            hint: '质检已合格，可以进入竣工',
+            nextUrl: '/pages/completion/index?id=' + this.orderId,
+            nextUrlLabel: '去竣工页'
+          }
+        });
+        return;
+      }
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'blocked',
+            choices: ['continue'],
+            hint: '质检还没全部通过：补齐上面列出的缺口后再提交，未通过的项需返工后重新质检'
+          }
+        });
+        return;
+      }
+      // 提交仍走页面原有的「确认提交」：核验结论、AI 判断留痕与状态推进都不变。
+      this.submitQuality();
+      // 页面校验没过时会留着质检面板并在页面上列明缺口，据此如实回报是否推进成功。
+      const started = this.data.showQuality === false;
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: started
+          ? {
+            status: 'done',
+            choices: [],
+            hint: '已提交质检合格，进入竣工',
+            nextUrl: '/pages/completion/index?id=' + this.orderId,
+            nextUrlLabel: '去竣工页'
+          }
+          : { status: 'blocked', choices: ['continue'], hint: '提交没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
   },
 
   onQualityInput(event) {

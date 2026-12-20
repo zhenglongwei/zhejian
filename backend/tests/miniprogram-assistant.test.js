@@ -1091,3 +1091,475 @@ test('满足完成条件时确认后完成预检、推进到报价并给出推�
     api.generateQuoteDraft = originalDraft;
   }
 });
+
+// ---------- 各节点通用：进度盘点、进入下一步与推进 ----------
+// 页面桩：同一套写法加载各节点页面，data 按用例需要直接铺好。
+function setupAssistantPage(relativePath, data) {
+  installWx();
+  global.getApp = () => ({
+    globalData: { user: { id: 'u_001', roles: ['owner'] }, store: { id: 's_001' }, authMode: 'mock' }
+  });
+  const definition = loadDefinition(relativePath, 'Page');
+  const page = Object.assign({}, definition);
+  page.data = JSON.parse(JSON.stringify(definition.data));
+  page.setData = function setData(patch, callback) {
+    applyPatch(this.data, patch);
+    if (callback) callback();
+  };
+  page.calls = [];
+  page.toasts = [];
+  global.wx.showToast = (options) => page.toasts.push(options);
+  Object.assign(page.data, data || {});
+  page.orderId = page.data.orderId || '';
+  return page;
+}
+
+// 未通过的节点不提供任何绕过按钮，只留「继续补齐」。
+function assertNoBypass(page) {
+  const advance = page.data.assistantApplied && page.data.assistantApplied.advance;
+  if (!advance) return;
+  assert.ok(!advance.choices.includes('force'), '不提供仍然提交');
+  assert.ok(!advance.choices.includes('quote'), '不提供进入报价');
+}
+
+function workItem(overrides) {
+  return Object.assign({
+    quoteLineId: 'l1',
+    name: '更换前刹车片',
+    note: '',
+    actionBasis: '',
+    actionBasisNote: '',
+    needsActionBasis: false,
+    requiresFinish: true,
+    supplyType: 'service',
+    oldPartsStatus: '',
+    oldPartPhotoIds: [],
+    completedAt: 0,
+    editable: true,
+    locked: false,
+    saving: false,
+    groups: [
+      { kind: 'finish', label: '完工照', required: true, photos: [] },
+      { kind: 'new_part', photos: [] },
+      { kind: 'old_part', photos: [] }
+    ]
+  }, overrides);
+}
+
+test('组件：按钮文案优先用页面给的标签，下一步入口既能用 nextUrl 也兼容 quoteUrl', () => {
+  const comp = setupComponent();
+  comp.data.node = 'work';
+  comp.data.messages = [{ id: 'm_1', role: 'ai', applied: null }];
+  comp.attachApplied({
+    seq: 1,
+    messageId: 'm_1',
+    progressText: '施工已全部完工，可以提交质检',
+    advance: {
+      status: 'ready',
+      choices: ['next', 'continue'],
+      nextLabel: '提交质检',
+      continueLabel: '继续施工',
+      nextUrl: '/pages/handover/index?id=o1',
+      nextUrlLabel: '去交车页'
+    }
+  });
+  let applied = comp.data.messages[0].applied;
+  assert.deepEqual(applied.advance.choices.map((choice) => choice.action), ['next', 'continue']);
+  assert.deepEqual(applied.advance.choices.map((choice) => choice.label), ['提交质检', '继续施工']);
+  assert.equal(applied.advance.choices[0].primary, true);
+  assert.equal(applied.advance.nextUrl, '/pages/handover/index?id=o1');
+  assert.equal(applied.advance.nextLabel, '去交车页');
+
+  // 没有给标签时用通用默认：进入下一步、继续补齐。
+  comp.attachApplied({ seq: 2, messageId: 'm_1', advance: { status: 'blocked', choices: ['next', 'continue'] } });
+  applied = comp.data.messages[0].applied;
+  assert.deepEqual(applied.advance.choices.map((choice) => choice.label), ['进入下一步', '继续补齐']);
+  assert.equal(applied.advance.nextUrl, '');
+  assert.equal(applied.advance.nextLabel, '进入下一步');
+
+  // 预检沿用原按钮文案：继续预检、仍然报价。
+  comp.data.node = 'precheck';
+  comp.attachApplied({ seq: 3, messageId: 'm_1', advance: { status: 'blocked', choices: ['continue', 'force'] } });
+  applied = comp.data.messages[0].applied;
+  assert.deepEqual(applied.advance.choices.map((choice) => choice.label), ['继续预检', '仍然报价']);
+
+  // 老写法的 quoteUrl 仍按同一入口跳转，文案保持原文案。
+  comp.attachApplied({ seq: 4, messageId: 'm_1', advance: { status: 'done', choices: [], quoteUrl: '/pages/quote/edit/index?id=o1' } });
+  applied = comp.data.messages[0].applied;
+  assert.equal(applied.advance.nextUrl, '/pages/quote/edit/index?id=o1');
+  assert.equal(applied.advance.nextLabel, '去报价页确认');
+
+  const navigated = [];
+  global.wx.navigateTo = (options) => { navigated.push(options); };
+  comp.openQuotePage({ currentTarget: { dataset: { url: applied.advance.nextUrl } } });
+  assert.deepEqual(navigated, [{ url: '/pages/quote/edit/index?id=o1' }]);
+
+  // next 也交回页面处理，认不出的动作依旧不交。
+  comp.chooseAdvance({ currentTarget: { dataset: { messageId: 'm_1', action: 'next' } } });
+  comp.chooseAdvance({ currentTarget: { dataset: { messageId: 'm_1', action: 'bypass' } } });
+  assert.deepEqual(comp.events.filter((event) => event.name === 'advance').map((event) => event.detail.action), ['next']);
+});
+
+test('施工页：盘点未完工与缺留证的项目，补齐后给出进入下一步并调用原有的提交质检', async () => {
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  const page = setupAssistantPage('pages/work-evidence/index.js', {
+    orderId: 'o1',
+    canWrite: true,
+    locked: false,
+    order: { id: 'o1', qualityStatus: 'rework', qualityCheckedAt: 0 },
+    items: [workItem(), workItem({ quoteLineId: 'l2', name: '更换空滤', supplyType: 'parts' })]
+  });
+  try {
+    const gaps = page.assistantGaps();
+    const text = gaps.map((gap) => gap.text).join('；');
+    assert.ok(gaps.every((gap) => gap.blocking));
+    assert.match(text, /未完工 2 项/);
+    assert.match(text, /缺完工照/);
+    // 配件项目还要旧件去向。
+    assert.match(text, /旧件去向/);
+
+    let progress = page.assistantProgress({ fields: 0, items: 1, custom: 0, photos: 1 });
+    assert.match(progress.text, /这次更新 1 项施工记录/);
+    assert.match(progress.text, /还不能提交质检/);
+    assert.equal(progress.advance.status, 'blocked');
+    assert.deepEqual(progress.advance.choices, ['continue']);
+
+    // 不满足时推进：只列出缺口，不提交。
+    page.submitForQuality = () => { page.calls.push('submit'); page.setData({ completing: true }); };
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
+    assert.equal(page.calls.length, 0, '缺口未补齐时不提交质检');
+    assert.equal(page.data.assistantApplied.advance.status, 'blocked');
+    assert.deepEqual(page.data.assistantApplied.advance.choices, ['continue']);
+    assert.match(page.data.assistantApplied.progressText, /未完工/);
+
+    // 继续补齐：只提示，不改状态。
+    const before = JSON.stringify(page.data.assistantApplied);
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'continue' } });
+    assert.equal(JSON.stringify(page.data.assistantApplied), before);
+    assertNoBypass(page);
+    assert.match(page.toasts[page.toasts.length - 1].title, /继续施工/);
+
+    // 全部完工：出现进入下一步，推进时调用页面原有的提交质检。
+    page.data.items = [
+      workItem({ completedAt: Date.now(), requiresFinish: false }),
+      workItem({ quoteLineId: 'l2', name: '更换空滤', completedAt: Date.now(), requiresFinish: false })
+    ];
+    progress = page.assistantProgress();
+    assert.deepEqual(progress.blocking, []);
+    assert.equal(progress.advance.status, 'ready');
+    assert.deepEqual(progress.advance.choices, ['next']);
+    assert.equal(progress.advance.nextLabel, '提交质检');
+    assert.match(progress.advance.hint, /可以提交质检/);
+
+    await page.onAssistantAdvance({ detail: { messageId: 'm2', action: 'next' } });
+    assert.deepEqual(page.calls, ['submit']);
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.match(page.data.assistantApplied.advance.hint, /已提交质检/);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('质检页：有问题或未核验时只给继续补齐，全部合格才提交并进入竣工', async () => {
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  const page = setupAssistantPage('pages/order/detail/index.js', {
+    orderId: 'o1',
+    order: { id: 'o1', qualityStatus: 'pending' },
+    showQuality: true,
+    qualityPassed: true,
+    qualityLegacyMode: false,
+    qualityPhotos: [{ clientId: 'q1', url: 'storage://q', uploading: false, uploadError: false }],
+    qualityChecks: [],
+    qualityProjectChecks: [
+      { quoteLineId: 'l1', name: '更换前刹车片', result: '', note: '' },
+      { quoteLineId: 'l2', name: '更换空滤', result: '', note: '' }
+    ],
+    qualityGroups: [
+      { methodKey: 'brake', methodLabel: '刹车复验', indices: [0], prefill: null, reviewed: false },
+      { methodKey: 'filter', methodLabel: '滤芯复验', indices: [1], prefill: null, reviewed: false }
+    ]
+  });
+  try {
+    let gaps = page.assistantGaps();
+    assert.match(gaps.map((gap) => gap.text).join('；'), /复验结果未选择 2 项（更换前刹车片、更换空滤）/);
+    assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
+
+    // 有问题的项不能推进到竣工，缺口写清哪几项、怎么处理。
+    page.data.qualityProjectChecks[0].result = 'issue';
+    page.data.qualityProjectChecks[1].result = 'passed';
+    gaps = page.assistantGaps();
+    const issueText = gaps.map((gap) => gap.text).join('；');
+    assert.match(issueText, /复验未通过 1 项（更换前刹车片）：需返工后重新质检/);
+    assert.match(issueText, /异常项未写实际情况与处理 1 项（更换前刹车片）/);
+    assert.equal(page.assistantProgress().advance.status, 'blocked');
+
+    // 不合格模式（退回返工）时不提醒进入竣工。
+    page.data.qualityPassed = false;
+    assert.match(page.assistantGaps()[0].text, /退回返工/);
+    page.data.qualityPassed = true;
+
+    // 全部合格：给出进入下一步，推进时调用页面原有的质检提交。
+    page.data.qualityProjectChecks[0].note = '已返工并复验';
+    page.data.qualityProjectChecks[0].result = 'passed';
+    gaps = page.assistantGaps();
+    assert.deepEqual(gaps, []);
+    const progress = page.assistantProgress({ fields: 0, items: 2, custom: 0, photos: 1 });
+    assert.match(progress.text, /质检已全部合格/);
+    assert.equal(progress.advance.status, 'ready');
+    assert.deepEqual(progress.advance.choices, ['next']);
+    assert.equal(progress.advance.nextLabel, '提交质检进入竣工');
+
+    page.submitQuality = () => { page.calls.push('quality'); page.setData({ showQuality: false }); };
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
+    assert.deepEqual(page.calls, ['quality']);
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.match(page.data.assistantApplied.advance.hint, /进入竣工/);
+    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/completion/index?id=o1');
+    assertNoBypass(page);
+
+    // 已经质检合格：再次要求推进时如实说已合格并给出竣工入口。
+    page.data.order.qualityStatus = 'passed';
+    await page.onAssistantAdvance({ detail: { messageId: 'm2', action: 'next' } });
+    assert.equal(page.calls.length, 1, '已合格不重复提交');
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/completion/index?id=o1');
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('竣工页：未确认核验项、路试与合格证时列明缺口，补齐后提交并给出交车入口', async () => {
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  const page = setupAssistantPage('pages/completion/index.js', {
+    orderId: 'o1',
+    canWrite: true,
+    readOnly: false,
+    declared: false,
+    order: { id: 'o1', qualityStatus: 'passed' },
+    checkMode: 'standard',
+    checks: [
+      { key: 'torque', label: '扭矩复紧', checked: false },
+      { key: 'roadTest', label: '路试', checked: false },
+      { key: 'cleaning', label: '车内清洁', checked: false }
+    ],
+    roadTestDistance: '',
+    roadTestResult: '',
+    roadTestChecked: false,
+    certificateMode: '',
+    certificateNo: '',
+    inspector: '',
+    certificateNote: ''
+  });
+  try {
+    const text = page.assistantGaps().map((gap) => gap.text).join('；');
+    assert.match(text, /核验项未确认 2 项（扭矩复紧、车内清洁）/);
+    assert.match(text, /路试里程未填/);
+    assert.match(text, /路试结论未填/);
+    assert.match(text, /合格证声明还没选/);
+    assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
+
+    // 质检还没合格时只提醒先回质检。
+    page.data.order.qualityStatus = 'pending';
+    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['质检还没合格：质检合格后才能填写竣工声明']);
+    page.data.order.qualityStatus = 'passed';
+
+    // 已签发还要证号与质检员姓名，未签发要写原因。
+    page.data.checks = [
+      { key: 'torque', label: '扭矩复紧', checked: true },
+      { key: 'roadTest', label: '路试', checked: false },
+      { key: 'cleaning', label: '车内清洁', checked: true }
+    ];
+    page.data.roadTestDistance = '0';
+    page.data.roadTestResult = '本次未安排道路试验';
+    page.data.certificateMode = 'yes';
+    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['合格证证号未填', '质检员姓名未填']);
+
+    page.data.certificateMode = 'no';
+    page.data.certificateNote = '';
+    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['本店未签发合格证，未签发说明未填']);
+
+    page.data.certificateNote = '本店未签发竣工出厂合格证';
+    assert.deepEqual(page.assistantGaps(), []);
+    const progress = page.assistantProgress({ fields: 1, items: 2, custom: 0, photos: 0 });
+    assert.match(progress.text, /竣工已满足提交条件/);
+    assert.equal(progress.advance.status, 'ready');
+    assert.deepEqual(progress.advance.choices, ['next']);
+    assert.equal(progress.advance.nextLabel, '提交竣工进入交车');
+
+    page.submit = () => { page.calls.push('completion'); page.setData({ submitting: true }); };
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
+    assert.deepEqual(page.calls, ['completion']);
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.match(page.data.assistantApplied.advance.hint, /竣工已完成，可以进入交车/);
+    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/handover/index?id=o1');
+    assertNoBypass(page);
+
+    page.data.submitting = false;
+    page.data.declared = true;
+    await page.onAssistantAdvance({ detail: { messageId: 'm2', action: 'next' } });
+    assert.equal(page.calls.length, 1, '已留档不重复提交');
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('交车页：按本页交车校验列缺口，补齐后确认交车并给出结算入口', async () => {
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  const page = setupAssistantPage('pages/handover/index.js', {
+    orderId: 'o1',
+    canHandover: true,
+    delivered: false,
+    formUnlocked: true,
+    readiness: { ready: true, items: [] },
+    diagnosisOnly: false,
+    reportSections: [],
+    pendingItems: [],
+    pendingConfirmed: true,
+    warrantyConfirmed: false,
+    photos: [],
+    finalMileage: '',
+    intakeMileage: '',
+    cleaned: false,
+    cleaningFromCompletion: false,
+    settled: false,
+    ownerConfirmed: false
+  });
+  try {
+    const text = page.assistantGaps().map((gap) => gap.text).join('；');
+    assert.match(text, /质保告知：请确认已向车主告知质保与后续事项/);
+    assert.match(text, /交接照片：请至少拍一张车况或交接照/);
+    assert.match(text, /交车里程：请填写交车里程/);
+    assert.match(text, /费用结清：请确认维修结算已完成/);
+    assert.match(text, /车主现场确认/);
+    assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
+
+    // 交车准备没做完时表单还没解锁，先列出准备事项。
+    page.data.formUnlocked = false;
+    page.data.readiness = {
+      ready: false,
+      items: [
+        { key: 'quality', label: '质检合格', done: false },
+        { key: 'settlement', label: '维修结算已结清', done: false },
+        { key: 'quote', label: '车主已确认主报价', done: true }
+      ]
+    };
+    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), [
+      '交车准备未完成 2 项（质检合格、维修结算已结清）：请先在工单里补齐'
+    ]);
+    page.data.formUnlocked = true;
+    page.data.readiness = { ready: true, items: [] };
+
+    // 报告段未确认也要点名。
+    page.data.reportSections = [
+      { key: 'repair', field: 'repairSummary', title: '维修说明', value: '', required: true, confirmed: false }
+    ];
+    assert.match(page.assistantGaps().map((gap) => gap.text).join('；'), /维修说明：请填写本段内容/);
+    page.data.reportSections = [];
+
+    // 全部补齐：给出进入下一步，推进时调用页面原有的交车提交。
+    Object.assign(page.data, {
+      warrantyConfirmed: true,
+      photos: [{ clientId: 'p1', url: 'storage://p1', evidenceKind: 'delivery', uploading: false, uploadError: false }],
+      finalMileage: '12000',
+      intakeMileage: '11800',
+      cleaned: true,
+      settled: true,
+      ownerConfirmed: true
+    });
+    assert.deepEqual(page.assistantGaps(), []);
+    const progress = page.assistantProgress({ fields: 2, items: 3, custom: 0, photos: 1 });
+    assert.match(progress.text, /交车资料已齐全/);
+    assert.deepEqual(progress.advance.choices, ['next']);
+    assert.equal(progress.advance.nextLabel, '确认交车');
+
+    page.submit = () => { page.calls.push('handover'); page.setData({ submitting: true }); };
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
+    assert.deepEqual(page.calls, ['handover']);
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/settlement/index?id=o1');
+    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '去结算');
+    assertNoBypass(page);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+
+test('案例页：标题概述与段落未填时列缺口，补齐后保存并送审', async () => {
+  const originalTrace = api.assistantTrace;
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  const page = setupAssistantPage('pages/case/detail/index.js', {
+    id: 'c1',
+    item: { status: 'draft', orderId: 'o1', summarySaveRequired: false },
+    canEdit: true,
+    reviewPassed: false,
+    reviewing: false,
+    dirty: false,
+    missingCopyCount: 0,
+    form: {
+      title: '', summary: '', questionSlug: '', questionTitle: '',
+      serviceName: '', symptom: '', solution: ''
+    },
+    formSections: [
+      { key: 'repair', title: '施工过程', body: '', generated: true, reviewed: false }
+    ]
+  });
+  try {
+    const text = page.assistantGaps().map((gap) => gap.text).join('；');
+    assert.match(text, /标题、一句话概述、服务项目、故障现象、解决方案还没内容/);
+    assert.match(text, /案例段落没内容 1 段（施工过程）/);
+    assert.match(text, /自动生成段落还没标核对 1 段（施工过程）/);
+    assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
+
+    // 已公开的案例只读，先撤回再送审。
+    page.data.item = { status: 'published', orderId: 'o1' };
+    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['案例已公开：公开稿只读，需撤回后才能再送审']);
+    page.data.item = { status: 'draft', orderId: 'o1' };
+
+    // 文案齐全：未核对段落只提醒，不挡送审。
+    page.data.form = {
+      title: '刹车异响一次解决',
+      summary: '右前刹车片磨到极限，更换后异响消失',
+      questionSlug: '',
+      questionTitle: '',
+      serviceName: '更换前刹车片',
+      symptom: '刹车时有金属摩擦声',
+      solution: '更换前刹车片并复验'
+    };
+    page.data.formSections = [
+      { key: 'repair', title: '施工过程', body: '拆检右前轮，更换刹车片', generated: true, reviewed: false }
+    ];
+    const gaps = page.assistantGaps();
+    assert.deepEqual(gaps.filter((gap) => gap.blocking), []);
+    assert.match(gaps.map((gap) => gap.text).join('；'), /建议核对后再送审/);
+    const progress = page.assistantProgress({ fields: 5, items: 1, custom: 0, photos: 0 });
+    assert.match(progress.text, /案例文案已齐全/);
+    assert.equal(progress.advance.status, 'ready');
+    assert.deepEqual(progress.advance.choices, ['next']);
+    assert.equal(progress.advance.nextLabel, '保存并送审');
+
+    page.startReview = () => { page.calls.push('review'); page.setData({ actionErrors: [] }); return Promise.resolve(); };
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
+    assert.deepEqual(page.calls, ['review']);
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.match(page.data.assistantApplied.advance.hint, /已保存并送审/);
+    assertNoBypass(page);
+
+    // 送审有检测问题时如实回报，仍只给继续补齐。
+    page.startReview = () => {
+      page.setData({ actionErrors: ['标题：含有夸大表述'] });
+      return Promise.resolve();
+    };
+    await page.onAssistantAdvance({ detail: { messageId: 'm2', action: 'next' } });
+    assert.equal(page.data.assistantApplied.advance.status, 'blocked');
+    assert.match(page.data.assistantApplied.advance.hint, /送审没通过：标题：含有夸大表述/);
+    assert.deepEqual(page.data.assistantApplied.advance.choices, ['continue']);
+  } finally {
+    api.assistantTrace = originalTrace;
+  }
+});
+

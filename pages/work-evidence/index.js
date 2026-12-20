@@ -1414,6 +1414,161 @@ Page({
     return '';
   },
 
+  // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能提交质检 ----------
+  // 缺口口径与「逐项完工 → 提交质检」的校验一致，只是不改页面状态、不弹面板。
+  assistantGaps() {
+    const gaps = [];
+    const order = this.data.order || {};
+    // 已经送检（或已质检合格）就不再有施工缺口。
+    if (['pending', 'passed'].includes(order.qualityStatus)) return gaps;
+    const items = this.data.items || [];
+    if (!items.length) {
+      gaps.push({ blocking: true, text: '还没有可施工项目：报价经车主确认后才会生成施工记录' });
+      return gaps;
+    }
+    const reworkSince = order.qualityStatus === 'rework' && order.qualityCheckedAt
+      ? Number(order.qualityCheckedAt)
+      : 0;
+    const unfinished = [];
+    const missingByName = {};
+    const uploading = [];
+    items.forEach((item) => {
+      const completedAt = Number(item.completedAt || 0);
+      if (!completedAt || (reworkSince && completedAt < reworkSince)) unfinished.push(item.name);
+      // 逐项完工的必填项与页面留证审核同一口径：说明、处理依据、完工照、旧件去向。
+      const missing = this.computeLocalAudit(item).missing;
+      if (missing.length) {
+        const key = missing.join('、');
+        missingByName[key] = (missingByName[key] || []).concat(item.name);
+      }
+      if ((item.groups || []).some((group) => (group.photos || []).some((photo) => photo.uploading))) {
+        uploading.push(item.name);
+      }
+    });
+    const names = (list) => list.slice(0, 5).join('、') + (list.length > 5 ? ' 等' : '');
+    if (unfinished.length) {
+      gaps.push({ blocking: true, text: `未完工 ${unfinished.length} 项（${names(unfinished)}）：需逐项填写说明并确认完工` });
+    }
+    Object.keys(missingByName).forEach((key) => {
+      gaps.push({ blocking: true, text: `「${names(missingByName[key])}」缺${key}` });
+    });
+    if (uploading.length) {
+      gaps.push({ blocking: true, text: `「${names(uploading)}」的照片还在上传，传完再确认完工` });
+    }
+    return gaps;
+  },
+
+  // 进度说明与提交质检的按钮状态：满足全部完工条件时主动提醒提交质检。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const order = this.data.order || {};
+    const submitted = ['pending', 'passed'].includes(order.qualityStatus);
+    const doneParts = [];
+    if (done.fields) doneParts.push(`填入 ${done.fields} 项施工内容`);
+    if (done.items) doneParts.push(`更新 ${done.items} 项施工记录`);
+    if (done.custom) doneParts.push(`点名 ${done.custom} 项清单外发现`);
+    if (done.photos) doneParts.push(`留存 ${done.photos} 张照片`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    if (submitted) parts.push('已提交质检，等质检结论');
+    else if (blocking.length) parts.push(`还不能提交质检：${blocking.map((gap) => gap.text).join('；')}`);
+    else parts.push('施工已全部完工，可以提交质检');
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking,
+      advance: {
+        status: submitted ? 'done' : (blocking.length ? 'blocked' : 'ready'),
+        choices: submitted ? [] : (blocking.length ? ['continue'] : ['next']),
+        nextLabel: '提交质检',
+        hint: submitted
+          ? '施工已提交质检，等质检结论出来再往下走'
+          : (blocking.length
+            ? '施工还没全部完工：补齐上面列出的缺口后再提交质检'
+            : '施工已全部完工，可以提交质检')
+      }
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求进入下一步：先按本页校验盘点，再交由页面原有的「提交质检」执行。
+  async onAssistantAdvance(event) {
+    if (this.data.locked || !this.data.canWrite) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      // 只提示，不改状态：缺口仍按盘点结果留在对话框里。
+      wx.showToast({ title: '继续施工：补齐上面列出的缺口后再提交质检', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      this.refreshNextStep();
+      const submitted = ['pending', 'passed'].includes((this.data.order || {}).qualityStatus);
+      if (submitted) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: { status: 'done', choices: [], hint: '施工已提交质检，等质检结论出来再往下走' }
+        });
+        return;
+      }
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'blocked',
+            choices: ['continue'],
+            hint: '施工还没全部完工：补齐上面列出的缺口后再提交质检'
+          }
+        });
+        return;
+      }
+      // 提交仍走页面原有的「提交质检」：校验、状态推进与留痕都不变。
+      this.submitForQuality();
+      const started = this.data.completing === true;
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: started
+          ? { status: 'done', choices: [], hint: '已提交质检，等质检结论' }
+          : { status: 'blocked', choices: ['continue'], hint: '提交没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
+  },
+
   // 把对话框草稿落到施工页：字段先填、照片归到项目、清单外发现只提示不建项。
   applyAssistantDraft(result, photos) {
     const applier = createApplier({ photos });
@@ -1590,9 +1745,16 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
 
     if (!Object.keys(patch).length) {
-      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+      return {
+        fields: [],
+        items: [],
+        custom: [],
+        conflicts: outcome.conflicts,
+        summary: this.withAssistantProgress(outcome.summary, counts)
+      };
     }
     this.setData(patch, () => {
       touched.forEach((index) => this.refreshLocalAudit(index));
@@ -1606,7 +1768,8 @@ Page({
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
-      summary: outcome.summary
+      // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能提交质检。
+      summary: this.withAssistantProgress(outcome.summary, counts)
     };
   },
 

@@ -1166,8 +1166,15 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
     if (!Object.keys(plain).length) {
-      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+      return {
+        fields: [],
+        items: [],
+        custom: [],
+        conflicts: outcome.conflicts,
+        summary: this.withAssistantProgress(outcome.summary, counts)
+      };
     }
     this.setData(plain, () => {
       this.refreshMileageHint();
@@ -1179,8 +1186,140 @@ Page({
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
-      summary: outcome.summary
+      // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能交车。
+      summary: this.withAssistantProgress(outcome.summary, counts)
     };
+  },
+
+  // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能交车 ----------
+  // 缺口口径与「交车前校验」一致：直接用页面自己的 collectSubmitErrors。
+  assistantGaps() {
+    const gaps = [];
+    if (this.data.delivered) return gaps;
+    const readiness = this.data.readiness;
+    if (!this.data.formUnlocked && readiness && !readiness.ready) {
+      // 交车准备没做完时表单还没解锁，逐个列出还没做的准备事项。
+      const pending = (readiness.items || []).filter((item) => !item.done).map((item) => item.label);
+      gaps.push({
+        blocking: true,
+        text: `交车准备未完成 ${pending.length} 项（${pending.join('、')}）：请先在工单里补齐`
+      });
+      return gaps;
+    }
+    this.collectSubmitErrors().forEach((error) => {
+      gaps.push({ blocking: true, text: `${error.label}：${error.message}` });
+    });
+    return gaps;
+  },
+
+  // 进度说明与交车的按钮状态：满足交车条件时主动提醒确认交车。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const doneParts = [];
+    if (done.fields) doneParts.push(`填入 ${done.fields} 项交车内容`);
+    if (done.items) doneParts.push(`确认 ${done.items} 项交车核验`);
+    if (done.custom) doneParts.push(`点名 ${done.custom} 项清单外发现`);
+    if (done.photos) doneParts.push(`留存 ${done.photos} 张照片`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    if (this.data.delivered) parts.push('交车已完成，可以去结算');
+    else if (blocking.length) parts.push(`还不能交车：${blocking.map((gap) => gap.text).join('；')}`);
+    else parts.push('交车资料已齐全，可以确认交车');
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking,
+      advance: Object.assign({
+        status: this.data.delivered ? 'done' : (blocking.length ? 'blocked' : 'ready'),
+        choices: this.data.delivered ? [] : (blocking.length ? ['continue'] : ['next']),
+        nextLabel: '确认交车',
+        hint: this.data.delivered
+          ? '交车已完成，可以去结算'
+          : (blocking.length
+            ? '交车资料还没齐：补齐上面列出的缺口后再确认交车'
+            : '交车资料已齐全，可以确认交车')
+      }, this.data.delivered ? {
+        nextUrl: '/pages/settlement/index?id=' + this.data.orderId + (this.data.diagnosisOnly ? '&mode=diagnosis' : ''),
+        nextUrlLabel: '去结算'
+      } : {})
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求进入下一步：先按本页校验盘点，再交由页面原有的交车提交执行。
+  async onAssistantAdvance(event) {
+    if (this.data.delivered || !this.data.canHandover) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      // 只提示，不改状态：缺口仍按盘点结果留在对话框里。
+      wx.showToast({ title: '继续补齐交车资料：补齐上面列出的缺口后再确认交车', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'blocked',
+            choices: ['continue'],
+            hint: '交车资料还没齐：补齐上面列出的缺口后再确认交车'
+          }
+        });
+        return;
+      }
+      // 提交仍走页面原有的「提交」：校验、交车记录与状态推进都不变。
+      this.submit();
+      // 页面校验没过时不会进入提交中状态，据此如实回报是否推进成功。
+      const started = this.data.submitting === true || this.data.delivered === true;
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: started
+          ? {
+            status: 'done',
+            choices: [],
+            hint: '交车已完成，可以去结算',
+            nextUrl: '/pages/settlement/index?id=' + this.data.orderId + (this.data.diagnosisOnly ? '&mode=diagnosis' : ''),
+            nextUrlLabel: '去结算'
+          }
+          : { status: 'blocked', choices: ['continue'], hint: '提交没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
   },
 
   previewOwnerSignature() {
