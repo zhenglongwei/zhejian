@@ -1,4 +1,7 @@
 {
   "navigationStyle": "custom",
-  "navigationBarTitleText": "维修单"
+  "navigationBarTitleText": "维修单",
+  "usingComponents": {
+    "ai-assistant": "/components/ai-assistant/index"
+  }
 }

@@ -4,6 +4,7 @@ const { badRequest, conflict, notFound } = require('../lib/http-error');
 const { assertQuoteLines, assertOrderNotDelivered } = require('../domain/rules');
 const { toOrderView } = require('../domain/view');
 const { confirmedMainQuote, isPrecheckCompleted } = require('../domain/workflow');
+const { precheckGaps } = require('../domain/precheck');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const storeKnowledge = require('./store-knowledge-service');
@@ -77,6 +78,13 @@ function nextVersion(order, kind) {
   return quotesOfKind(order, kind).reduce((max, quote) => Math.max(max, quote.version || 0), 0) + 1;
 }
 
+// 预检未完成仍要报价时的留痕标记：写清「预检未完成强行报价」与当时缺哪些项。
+function forcedWithoutPrecheckMark(order) {
+  const gaps = precheckGaps(order);
+  const detail = gaps.map((gap) => gap.text).join('；');
+  return `预检未完成强行报价${detail ? `；当时缺：${detail}` : ''}`;
+}
+
 function resolveInspectionAuthorization(order, lines, authorizationId) {
   const inspectionLine = (lines || []).find((line) => line.kind === 'inspection');
   if (!inspectionLine || !authorizationId) return null;
@@ -114,13 +122,20 @@ async function saveAndIssue(orderId, payload, auth) {
     if (kind === 'supplement' && order.qualityStatus === 'passed') {
       throw conflict('质检已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
     }
+    // 预检未完成时默认拦住；店员本人选择「仍然报价」时放行，并把「预检未完成强行报价」与当时缺哪些项留在报价单和审计里。
+    let forcedMark = '';
     if (!isPrecheckCompleted(order)) {
-      throw conflict('请先完成预检，再进入报价');
+      if (!payload.forceWithoutPrecheck) throw conflict('请先完成预检，再进入报价');
+      forcedMark = forcedWithoutPrecheckMark(order);
     }
     assertQuoteLines(payload.lines, order.photos);
     const currentReportId = pickReportForQuote({ kind }, order);
 
     const changeReason = kind === 'supplement' ? String(payload.changeReason || '').trim() : '';
+    // 主报价的变更原因平时为空；强行报价时用它留下可查的标记，增项则接在店员填写的原因之后。
+    const quoteChangeReason = forcedMark
+      ? (changeReason ? `${changeReason}｜${forcedMark}` : forcedMark).slice(0, 500)
+      : changeReason;
     if (kind === 'supplement') {
       if (changeReason.length < 2) throw badRequest('请填写增项原因，便于车主核对');
       const hasEvidence = payload.lines.some((line) => line.evidence && line.evidence.photoId);
@@ -156,7 +171,7 @@ async function saveAndIssue(orderId, payload, auth) {
         kind,
         status: 'sent',
         totalCents,
-        changeReason,
+        changeReason: quoteChangeReason,
         version,
         diagnosticAuthorizationId: authorization ? authorization.id : null,
         precheckReportId: currentReportId || null,
@@ -201,6 +216,14 @@ async function saveAndIssue(orderId, payload, auth) {
       action: kind === 'supplement' ? 'quote.supplement_issued' : 'quote.issued',
       text: `${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已发出，等待车主确认`
     });
+    if (forcedMark) {
+      await recordAudit(tx, {
+        auth,
+        orderId,
+        action: 'quote.forced_without_precheck',
+        text: `${forcedMark}；${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已发出，等待车主确认`
+      });
+    }
   });
 
   return toOrderView(await loadOrder(orderId, auth.storeId));
@@ -379,6 +402,7 @@ async function rejectQuote(orderId, quoteId, reason, auth, options = {}) {
 module.exports = {
   saveAndIssue,
   validateFeeSplits,
+  forcedWithoutPrecheckMark,
   confirm,
   confirmQuoteById,
   rejectQuote,

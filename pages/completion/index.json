@@ -2,6 +2,7 @@
   "navigationStyle": "custom",
   "navigationBarTitleText": "竣工核验",
   "usingComponents": {
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "ai-assistant": "/components/ai-assistant/index"
   }
 }

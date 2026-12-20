@@ -6,6 +6,7 @@ const validation = require('../../utils/form-validation');
 const { workNeedsActionBasis, workRequiresFinishPhoto, generatedWorkNote } = require('../../constants/completion-checks');
 const { allowedPhotoKinds, photoKindLabel } = require('../../constants/work-assist');
 const { cleanStation, effectiveFinishPhoto, shareableFinishPhoto } = require('../../constants/work-evidence');
+const { createApplier } = require('../../utils/assistant-draft');
 
 const ACTION_BASIS_OPTIONS = [
   { value: 'confirmed_fault', label: '检测确认故障', hint: '沿用检查 / 拆检依据' },
@@ -30,6 +31,8 @@ const GROUPS = [
   { kind: 'torque', label: '扭矩 / 标记（如适用）', actionText: '拍扭矩/标记', optional: true },
   { kind: 'before', label: '施工前状态', actionText: '拍施工前', optional: true, hiddenUpload: true }
 ];
+
+const OLD_PART_LABELS = { take: '车主带走', keep: '门店留存', not_applicable: '无旧件' };
 
 function sourceLabel(value) {
   return { store: '门店提供', customer: '车主自带', other: '其他来源' }[value] || '';
@@ -185,7 +188,9 @@ Page({
       pickerKind: '',
       pickerLines: [],
       pickerKinds: []
-    }
+    },
+    assistantContext: { items: [] },
+    assistantApplied: null
   },
 
   onShow() {
@@ -1276,6 +1281,333 @@ Page({
       this.updateItem(index, { saving: false });
       wx.showToast({ title: error.message || '保存失败', icon: 'none', duration: 2600 });
     });
+  },
+
+  // ---------- 悬浮 AI 对话框：施工记录 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  // 对话加载完成后把每条回复的应用结果接回来：重新进入页面仍能处理待选择的冲突。
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+    });
+  },
+
+  // 本节点全部施工项目连同当前记录一起给模型：已有内容也要照实给结论，不一致由页面处理。
+  buildAssistantContext() {
+    const order = this.data.order || {};
+    return {
+      plate: order.plateNumber || '',
+      items: (this.data.items || []).map((item) => ({
+        name: item.name,
+        checklistKey: item.quoteLineId,
+        note: [
+          item.note ? `说明：${item.note}` : '',
+          item.actionBasisLabel ? `处理依据：${item.actionBasisLabel}` : '',
+          item.station ? `工位：${item.station}` : '',
+          item.oldPartsStatus ? `旧件：${OLD_PART_LABELS[item.oldPartsStatus] || item.oldPartsStatus}` : ''
+        ].filter(Boolean).join('；')
+      }))
+    };
+  },
+
+  async onAssistantApply(event) {
+    if (this.data.locked || !this.data.canWrite) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const result = detail.result || {};
+    const applied = this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : []);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    this.setData({ assistantApplied: summary });
+    // 应用结果写回这条回复并记审计：没有实际填入时服务端不记审计。
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  // 店员对「与原来不一致」的内容做出选择：采用新内容才写回页面，保留原内容只更新状态。
+  async onAssistantResolve(event) {
+    if (this.data.locked || !this.data.canWrite) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+  },
+
+  // 采用新内容：写回对应施工项目的说明、处理依据、工位或旧件去向；写不回去时返回原因。
+  applyAssistantConflict(conflict) {
+    const index = this.data.items.findIndex((item) => (conflict.checklistKey && item.quoteLineId === conflict.checklistKey)
+      || (conflict.name && item.name === conflict.name));
+    if (index < 0) return '施工项目已不在清单里';
+    const item = this.data.items[index];
+    if (item.locked) return '这一项已锁定，不能修改';
+    if (!item.editable) return '这一项已完工，不能再修改';
+    const field = String(conflict.field || '');
+    const value = String(conflict.value || '').trim();
+    if (!field || !value) return '这条内容已失效';
+    const patch = {};
+    if (field === 'actionBasis') {
+      patch[`items[${index}].actionBasis`] = value;
+      patch[`items[${index}].actionBasisLabel`] = ACTION_BASIS_LABELS[value] || '';
+      patch[`items[${index}].actionBasisAuto`] = false;
+      patch[`items[${index}].actionBasisDefault`] = false;
+      patch[`items[${index}].actionBasisAutoText`] = '';
+    } else if (field === 'station') {
+      patch[`items[${index}].station`] = cleanStation(value);
+    } else if (field === 'oldPartsStatus') {
+      patch[`items[${index}].oldPartsStatus`] = value;
+    } else if (field === 'note' || field === 'actionBasisNote' || field === 'oldPartsNote') {
+      patch[`items[${index}].${field}`] = value;
+    } else {
+      return '这条内容已失效';
+    }
+    this.setData(patch, () => {
+      this.refreshLocalAudit(index);
+      this.refreshOldPartsBulk();
+      if (this.draft) this.draft.schedule();
+    });
+    return '';
+  },
+
+  // 把对话框草稿落到施工页：字段先填、照片归到项目、清单外发现只提示不建项。
+  applyAssistantDraft(result, photos) {
+    const applier = createApplier({ photos });
+    const patch = {};
+    const stagedPhotos = {};
+    const touched = new Set();
+    const at = (index, field) => `items[${index}].${field}`;
+    const indexOf = (draft) => {
+      // 草稿条目用 key，冲突记录用 checklistKey，两种来源都要认。
+      const key = String(draft.checklistKey || draft.key || '').trim();
+      if (key) {
+        const byKey = this.data.items.findIndex((item) => item.quoteLineId === key);
+        if (byKey >= 0) return byKey;
+      }
+      const name = String(draft.name || '').trim();
+      return name ? this.data.items.findIndex((item) => item.name === name) : -1;
+    };
+    const writeField = (index, field, value) => {
+      if (field === 'actionBasis') {
+        patch[at(index, 'actionBasis')] = value;
+        patch[at(index, 'actionBasisLabel')] = ACTION_BASIS_LABELS[value] || '';
+        patch[at(index, 'actionBasisAuto')] = false;
+        patch[at(index, 'actionBasisDefault')] = false;
+        patch[at(index, 'actionBasisAutoText')] = '';
+      } else if (field === 'station') {
+        patch[at(index, 'station')] = cleanStation(value);
+      } else {
+        patch[at(index, field)] = value;
+      }
+      touched.add(index);
+    };
+
+    (result.items || []).forEach((draft) => {
+      const index = indexOf(draft);
+      // 施工项来自已确认报价，不在对话框里新建；对不上的只提示，不静默丢掉。
+      if (index < 0) {
+        applier.addReview(`${draft.name}（施工项来自已确认报价，需另行确认）`);
+        return;
+      }
+      const item = this.data.items[index];
+      const blocked = item.locked ? '已锁定' : (!item.editable ? '已完工，不能修改' : '');
+      if (blocked) {
+        applier.addSkipped(`${item.name}（${blocked}）`);
+        return;
+      }
+
+      // 施工说明：占位提示词视为空白；已有内容与这次看到的不一致时生成待选。
+      const noteValue = String(draft.note || '').trim();
+      if (noteValue) {
+        const currentNote = findNotePlaceholder(item.note) ? '' : String(item.note || '').trim();
+        applier.field({
+          label: `${item.name}施工说明`,
+          key: 'note',
+          name: item.name,
+          checklistKey: item.quoteLineId,
+          value: noteValue,
+          current: currentNote,
+          originIndex: draft.sourceIndex,
+          write: (value) => writeField(index, 'note', value)
+        });
+      }
+      // 处理依据：页面自动带出的不算店员确认过，按空白处理。
+      if (draft.actionBasis) {
+        applier.field({
+          label: `${item.name}处理依据`,
+          key: 'actionBasis',
+          name: item.name,
+          checklistKey: item.quoteLineId,
+          value: ACTION_BASIS_LABELS[draft.actionBasis] || '',
+          current: item.actionBasisAuto ? '' : (item.actionBasisLabel || ''),
+          originIndex: draft.sourceIndex,
+          // 待选写回的是枚举值，不是展示文案。
+          conflictValue: draft.actionBasis,
+          write: () => writeField(index, 'actionBasis', draft.actionBasis)
+        });
+      }
+      if (draft.actionBasisNote) {
+        applier.field({
+          label: `${item.name}处理依据说明`,
+          key: 'actionBasisNote',
+          name: item.name,
+          checklistKey: item.quoteLineId,
+          value: draft.actionBasisNote,
+          current: item.actionBasisNote,
+          originIndex: draft.sourceIndex,
+          write: (value) => writeField(index, 'actionBasisNote', value)
+        });
+      }
+      if (draft.station) {
+        applier.field({
+          label: `${item.name}工位`,
+          key: 'station',
+          name: item.name,
+          checklistKey: item.quoteLineId,
+          value: draft.station,
+          current: item.station,
+          same: (a, b) => cleanStation(a) === cleanStation(b),
+          originIndex: draft.sourceIndex,
+          write: (value) => writeField(index, 'station', value)
+        });
+      }
+      if (draft.oldPartsStatus) {
+        applier.field({
+          label: `${item.name}旧件去向`,
+          key: 'oldPartsStatus',
+          name: item.name,
+          checklistKey: item.quoteLineId,
+          value: OLD_PART_LABELS[draft.oldPartsStatus] || '',
+          current: OLD_PART_LABELS[item.oldPartsStatus] || '',
+          originIndex: draft.sourceIndex,
+          conflictValue: draft.oldPartsStatus,
+          write: () => writeField(index, 'oldPartsStatus', draft.oldPartsStatus)
+        });
+      }
+      if (draft.oldPartsNote) {
+        applier.field({
+          label: `${item.name}旧件说明`,
+          key: 'oldPartsNote',
+          name: item.name,
+          checklistKey: item.quoteLineId,
+          value: draft.oldPartsNote,
+          current: item.oldPartsNote,
+          originIndex: draft.sourceIndex,
+          write: (value) => writeField(index, 'oldPartsNote', value)
+        });
+      }
+    });
+
+    // 这次发来的照片按类别归到对应施工项目；归不上的留作其它项目的照片。
+    (result.photos || []).forEach((entry) => {
+      const photo = applier.photoAt(entry.sourceIndex);
+      if (!photo || !photo.url) return;
+      const index = indexOf(entry);
+      if (index < 0) return;
+      const item = this.data.items[index];
+      const groupIndex = (item.groups || []).findIndex((group) => group.kind === entry.kind);
+      if (groupIndex < 0) return;
+      if (item.locked || !item.editable) {
+        applier.addSkipped(`${item.name}（${item.locked ? '已锁定' : '已完工'}，照片未挂上）`);
+        return;
+      }
+      const stageKey = `${index}|${entry.kind}`;
+      if (!stagedPhotos[stageKey]) {
+        stagedPhotos[stageKey] = { index, groupIndex, photos: (item.groups[groupIndex].photos || []).slice() };
+      }
+      const bucket = stagedPhotos[stageKey];
+      if (bucket.photos.some((photo2) => photo2.url === photo.url)) return;
+      bucket.photos.push({
+        clientId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        url: photo.url,
+        previewUrl: photo.previewUrl || photo.url,
+        localPath: '',
+        evidenceKind: entry.kind,
+        isNew: true,
+        saved: false,
+        uploading: false,
+        uploadError: false
+      });
+      touched.add(index);
+      applier.addEvidence(`${item.name}${(GROUPS.find((group) => group.kind === entry.kind) || {}).label || ''}`);
+    });
+    Object.keys(stagedPhotos).forEach((stageKey) => {
+      const bucket = stagedPhotos[stageKey];
+      patch[`items[${bucket.index}].groups[${bucket.groupIndex}].photos`] = bucket.photos;
+      patch[`items[${bucket.index}].groups[${bucket.groupIndex}].visiblePhotos`] = bucket.photos.slice(0, 3);
+      patch[`items[${bucket.index}].groups[${bucket.groupIndex}].hiddenPhotoCount`] = Math.max(0, bucket.photos.length - 3);
+    });
+
+    // 清单之外的发现不能丢：施工项不能自建，只在对话里点名让店员确认。
+    (result.custom || []).forEach((entry) => {
+      applier.addReview(`${entry.name}${entry.note ? `（${entry.note}）` : ''}（清单外发现，需另行确认是否增项）`);
+    });
+
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+    const outcome = applier.result();
+
+    if (!Object.keys(patch).length) {
+      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+    }
+    this.setData(patch, () => {
+      touched.forEach((index) => this.refreshLocalAudit(index));
+      touched.forEach((index) => this.refreshShareState(index));
+      this.refreshOldPartsBulk();
+      this.refreshNextStep();
+      if (this.draft) this.draft.schedule();
+    });
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: outcome.custom,
+      conflicts: outcome.conflicts,
+      summary: outcome.summary
+    };
   },
 
   canDecideJudgments() {

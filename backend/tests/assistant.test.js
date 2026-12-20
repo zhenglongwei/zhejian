@@ -430,6 +430,47 @@ test('需要补拍照片的结论写明拍什么部位、什么角度', async ()
   assert.match(result.nextSteps[0].text, /还需补拍照片：左前转向灯灯罩，正对灯罩的近景/);
 });
 
+test('只看到外观、没点亮灯时不记正常，只留下下一步补拍', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{
+      checklistKey: 'light_low_high',
+      name: '远近光',
+      result: '',
+      bodyPart: '左前大灯总成',
+      note: '只看到灯罩外观完好，未通电无法确认点亮与光型',
+      confidence: 'low',
+      sourceIndex: 1,
+      followUp: { kind: 'photo', what: '点亮后的左前大灯', angle: '车头正前方' }
+    }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  // 没看到就不能记结论：既不产出 normal，也不当作已检测。
+  assert.deepEqual(result.checked, []);
+  assert.deepEqual(result.unclear, []);
+  assert.equal(result.nextSteps.length, 1);
+  assert.equal(result.nextSteps[0].kind, 'photo');
+  assert.match(result.nextSteps[0].text, /还需补拍照片：点亮后的左前大灯/);
+});
+
+test('给了正常却要求补拍照片时不当正常，按结论待明确处理', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{
+      checklistKey: 'light_low_high',
+      name: '远近光',
+      result: 'normal',
+      bodyPart: '左前大灯总成',
+      note: '灯罩外观完好',
+      confidence: 'high',
+      sourceIndex: 1,
+      followUp: { kind: 'photo', what: '点亮后的远近光', angle: '车头正前方' }
+    }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.deepEqual(result.checked, []);
+  assert.deepEqual(result.unclear, []);
+  assert.equal(result.nextSteps[0].kind, 'photo');
+});
+
 test('模型把清单里的标注一起抄回来时仍能对上项目', async () => {
   const { options } = buildOptions(JSON.stringify({
     items: [{ name: '转向灯（安全项）', result: 'normal', confidence: 'high', sourceIndex: 1 }]
@@ -523,12 +564,198 @@ test('照片全部读取失败时降级提示', async () => {
   assert.equal(calls.fetch, 0);
 });
 
-test('非预检节点暂不开放结构化草稿', async () => {
+test('未开放的节点仍提示手工填写，不发起调用', async () => {
   const { options, calls } = buildOptions(CONTENT);
-  const result = await assistant.recognize(AUTH, payload({ node: 'work' }), options);
+  const result = await assistant.recognize(AUTH, payload({ node: 'unknown' }), options);
   assert.equal(result.aiUsed, false);
   assert.equal(result.notice, assistant.NOTICE_NOT_OPEN);
   assert.equal(calls.fetch, 0);
+});
+
+test('施工节点：照片按六类归到项目，起草说明与处理依据，清单外发现不丢', async () => {
+  const { options, calls } = buildOptions(JSON.stringify({
+    reply: '刹车片与旧件照片',
+    details: [{ label: '右前轮', text: '刹车片已拆下，旧件明显磨薄' }],
+    items: [{
+      name: '更换前刹车片',
+      note: '拆下右前轮，更换前刹车片，复紧扭矩后做了防松标记',
+      actionBasis: 'replace',
+      actionBasisNote: '预检发现刹车片磨损到极限',
+      station: '1号举升机',
+      oldPartsStatus: 'take',
+      oldPartsNote: '旧件已装袋交给车主',
+      confidence: 'high',
+      sourceIndex: 1
+    }],
+    photos: [
+      { sourceIndex: 1, name: '更换前刹车片', kind: 'old_part' },
+      { sourceIndex: 2, name: '更换前刹车片', kind: 'finish' },
+      { sourceIndex: 3, name: '更换前刹车片', kind: 'unknown' }
+    ],
+    custom: [{ name: '右前减震器渗油', note: '减震器外壳有油迹，建议下次进店复查', confidence: 'medium', sourceIndex: 1 }],
+    nextSteps: [{ name: '右前减震器渗油', text: '下次进店复查减震器是否继续渗油' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'work',
+    context: {
+      items: [
+        { name: '更换前刹车片', checklistKey: 'ql1', note: '施工说明：；处理依据：' },
+        { name: '更换机油机滤', checklistKey: 'ql2' }
+      ]
+    }
+  }), options);
+
+  assert.equal(result.aiUsed, true);
+  assert.equal(result.nodeLabel, '施工');
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].key, 'ql1');
+  assert.equal(result.items[0].actionBasis, 'replace');
+  assert.equal(result.items[0].station, '1号举升机');
+  assert.equal(result.items[0].oldPartsStatus, 'take');
+  // 非法照片类别不采信，合法的按项目挂上。
+  assert.deepEqual(result.photos.map((photo) => `${photo.sourceIndex}:${photo.kind}`), ['1:old_part', '2:finish']);
+  assert.equal(result.photos[0].name, '更换前刹车片');
+  // 清单外发现与下一步都要有去处。
+  assert.deepEqual(result.custom.map((item) => item.name), ['右前减震器渗油']);
+  assert.equal(result.nextSteps.length, 1);
+  assert.match(result.nextSteps[0].text, /复查减震器/);
+  // 提示词带施工项目的当前记录，并要求按六类归照片。
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /ql1｜更换前刹车片｜未记录/);
+  assert.match(prompt, /施工记录助手/);
+  assert.match(prompt, /old_part（拆下的旧件）/);
+});
+
+test('质检节点：按项目给通过/有问题，非法取值不产出，结论与页面不一致要标记', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [
+      { name: '更换前刹车片', status: 'passed', note: '片厚均匀，无异响', confidence: 'high', sourceIndex: 1 },
+      { name: '更换机油机滤', status: 'done', note: '随便写的', confidence: 'high', sourceIndex: 1 },
+      { name: '四轮定位', status: 'issue', note: '方向盘偏左约 5 度', confidence: 'medium', sourceIndex: 2 }
+    ],
+    photos: [{ sourceIndex: 1, kind: 'quality' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'quality',
+    context: {
+      items: [
+        { name: '更换前刹车片', checklistKey: 'ql1', status: 'issue', note: '右前轮有异响' },
+        { name: '更换机油机滤', checklistKey: 'ql2', status: '', note: '' }
+      ]
+    }
+  }), options);
+
+  assert.deepEqual(result.items.map((item) => item.name), ['更换前刹车片']);
+  assert.equal(result.items[0].status, 'passed');
+  assert.equal(result.items[0].existingStatus, 'issue');
+  assert.equal(result.items[0].conflict, true);
+  assert.equal(result.photos.length, 1);
+  // 对不上清单项且本节点没有结论取值的项目落到清单外，不丢弃。
+  assert.deepEqual(result.custom.map((item) => item.name), ['四轮定位']);
+});
+
+test('竣工节点：复验结论、路试与合格证字段一起给出，枚举外的值留空', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    fields: {
+      roadTestDistance: { value: '3.2 km', confidence: 'high', sourceIndex: 0 },
+      roadTestResult: { value: '制动正常，无异响', confidence: 'high', sourceIndex: 0 },
+      inspector: { value: '王师傅', confidence: 'medium', sourceIndex: 0 },
+      certificateMode: { value: 'maybe', confidence: 'low', sourceIndex: 0 },
+      certificateNote: { value: '本店暂未签发合格证', confidence: 'high', sourceIndex: 0 }
+    },
+    items: [
+      { name: '扭矩复紧', status: 'pass', note: '四轮防松标记已核对', confidence: 'high', sourceIndex: 1 },
+      { name: '更换前刹车片', status: 'fail', note: '左前轮防松标记缺失', confidence: 'medium', sourceIndex: 1 }
+    ],
+    photos: [{ sourceIndex: 1, kind: 'completion' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'completion',
+    context: { items: [{ name: '更换前刹车片', checklistKey: 'ql1' }] }
+  }), options);
+
+  const keys = result.fields.map((field) => field.key);
+  assert.deepEqual(keys, ['roadTestDistance', 'roadTestResult', 'inspector', 'certificateNote']);
+  assert.equal(result.fields[0].value, '3.2');
+  // 竣工固定三项不进项目列表，避免页面找不到对应项。
+  assert.deepEqual(result.items.map((item) => item.name), ['更换前刹车片']);
+  assert.equal(result.items[0].status, 'fail');
+});
+
+test('竣工节点：模型把编号写进 name 时仍能对回核验项，不落到清单外', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [
+      { name: 'torque', status: 'pass', note: '防松标记已核对', confidence: 'high', sourceIndex: 1 },
+      { name: 'ql1', status: 'pass', note: '近光复测正常', confidence: 'high', sourceIndex: 1 }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'completion',
+    context: {
+      items: [
+        { name: '扭矩复紧', checklistKey: 'torque' },
+        { name: '路试', checklistKey: 'roadTest' },
+        { name: '车内清洁', checklistKey: 'cleaning' },
+        { name: '更换前刹车片', checklistKey: 'ql1' }
+      ]
+    }
+  }), options);
+  assert.deepEqual(result.items.map((item) => item.name), ['扭矩复紧', '更换前刹车片']);
+  assert.deepEqual(result.items.map((item) => item.key), ['torque', 'ql1']);
+  assert.deepEqual(result.custom, []);
+});
+
+test('交车节点：只起草报告各段与里程油量，不估算金额', async () => {
+  const { options, calls } = buildOptions(JSON.stringify({
+    fields: {
+      warrantyNote: { value: '刹车片质保 6 个月或 1 万公里', confidence: 'high', sourceIndex: 0 },
+      settlementNote: { value: '微信支付已结清', confidence: 'high', sourceIndex: 0 },
+      finalMileage: { value: '42,380', confidence: 'high', sourceIndex: 1 }
+    },
+    photos: [{ sourceIndex: 1, kind: 'delivery' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'delivery',
+    context: { items: [{ name: '质保与后续', checklistKey: 'warranty', text: '' }] }
+  }), options);
+  assert.deepEqual(result.fields.map((field) => field.key), ['warrantyNote', 'settlementNote', 'finalMileage']);
+  assert.equal(result.fields[2].value, '42380');
+  assert.equal(result.photos.length, 1);
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /金额不能估算/);
+});
+
+test('案例节点：起草标题与各段内容，照片不接进案例图片', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    fields: {
+      title: { value: '朗逸刹车异响更换前刹车片', confidence: 'high', sourceIndex: 0 },
+      'section.faq': { value: '刹车片多久换一次？\n一般 4 万公里检查。', confidence: 'medium', sourceIndex: 0 }
+    },
+    photos: [{ sourceIndex: 1, kind: 'delivery' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'case',
+    context: { items: [{ name: '标题', checklistKey: 'title', text: '' }] }
+  }), options);
+  assert.deepEqual(result.fields.map((field) => field.key), ['title', 'section.faq']);
+  assert.deepEqual(result.photos, []);
+  assert.deepEqual(result.items, []);
+});
+
+test('与修车流程无关时各节点都不产出草稿', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    applicable: false,
+    reply: '这张照片和本次施工无关，没有填到页面上。',
+    items: [{ name: '更换前刹车片', note: '随便写' }],
+    photos: [{ sourceIndex: 1, kind: 'finish' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'work',
+    context: { items: [{ name: '更换前刹车片', checklistKey: 'ql1' }] }
+  }), options);
+  assert.equal(result.applicable, false);
+  assert.deepEqual(result.items, []);
+  assert.deepEqual(result.photos, []);
 });
 
 test('没有照片也没有文字时直接拒绝', async () => {
@@ -653,8 +880,8 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
   assert.equal(rows.length, 1);
   assert.equal(rows[0].action, 'ai.assistant_applied');
   assert.equal(rows[0].storeId, STORE);
-  assert.match(rows[0].text, /车辆信息 2 项（车牌、车架号）/);
-  assert.match(rows[0].text, /检查项 1 项（转向灯）/);
+  assert.match(rows[0].text, /字段 2 项（车牌、车架号）/);
+  assert.match(rows[0].text, /条目 1 项（转向灯）/);
   assert.match(rows[0].text, /待店员确认/);
   assert.equal(updated.length, 1);
   assert.deepEqual(updated[0].where, { id: 'm_1797669028959_a1', orderId: 'o1', storeId: STORE });
@@ -757,4 +984,62 @@ test('下次打开时加载已保存的对话', async () => {
     () => assistant.listMessages(AUTH, { orderId: 'o2', node: 'precheck' }, { db: missing }),
     (error) => error.status === 404
   );
+});
+
+test('进度盘点、推荐报价与进入报价的按钮状态随应用结果存回，读取时补默认值', async () => {
+  const { assistantTraceSchema } = require('../src/schemas/assistant');
+  const payload = {
+    orderId: 'o1',
+    messageId: 'm_1797669028959_a1',
+    fields: [],
+    items: [],
+    summary: {
+      fieldsText: '',
+      itemsText: '',
+      progressText: '这次填入 2 项接车与车辆资料。还缺：必检项未完成 3 项。还不能完成预检：必检项未完成 3 项',
+      quoteText: '更换前刹车片（依据：预检异常 · 刹车片厚度；磨损接近极限）',
+      advance: {
+        status: 'blocked',
+        choices: ['continue', 'force'],
+        hint: '预检还没满足完成条件',
+        quoteUrl: ''
+      },
+      conflicts: []
+    }
+  };
+  // 入参校验保留这些新字段，不会被当成未知字段丢掉。
+  assert.equal(assistantTraceSchema.parse(payload).summary.progressText, payload.summary.progressText);
+
+  const updated = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => data },
+    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+  };
+  await assistant.trace(AUTH, payload, { db });
+  const applied = updated[0].data.applied;
+  assert.match(applied.progressText, /必检项未完成/);
+  assert.match(applied.quoteText, /更换前刹车片/);
+  assert.equal(applied.advance.status, 'blocked');
+  assert.deepEqual(applied.advance.choices, ['continue', 'force']);
+  assert.equal(applied.advance.hint, '预检还没满足完成条件');
+
+  // 旧对话没有这些字段：读取时补默认值，页面渲染不必再判断。
+  const rows = [{
+    id: 'm_2',
+    role: 'ai',
+    text: '已填入页面。',
+    photos: null,
+    payload: { applicable: true },
+    applied: { fieldsText: '车架号 LSVAM4187C2184847' },
+    createdAt: new Date('2026-12-19T01:00:01Z')
+  }];
+  const readDb = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    assistantMessage: { findMany: async () => rows.slice().reverse() }
+  };
+  const result = await assistant.listMessages(AUTH, { orderId: 'o1', node: 'precheck' }, { db: readDb });
+  assert.equal(result.messages[0].applied.progressText, '');
+  assert.equal(result.messages[0].applied.quoteText, '');
+  assert.equal(result.messages[0].applied.advance, null);
 });

@@ -5,6 +5,7 @@ const { handlingLabel } = require('../../constants/precheck-report');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 const validation = require('../../utils/form-validation');
 const { handoverReadiness } = require('../../utils/handover-readiness');
+const { createApplier } = require('../../utils/assistant-draft');
 
 const OLD_PART_LABELS = { take: '全部车主带走', keep: '全部门店留存', not_applicable: '无旧件 / 不适用', mixed: '按各项目登记（混合）' };
 const REPORT_SECTION_DEFS = [
@@ -97,7 +98,9 @@ Page({
     submitPendingCount: 0,
     canSubmitHandover: false,
     showSubmitConfirm: false,
-    submitSummary: null
+    submitSummary: null,
+    assistantContext: { items: [] },
+    assistantApplied: null
   },
 
   onShow() {
@@ -964,6 +967,220 @@ Page({
     if (this._photoQueue) this._photoQueue.cancel(clientId);
     this.setData({ photos: this.data.photos.filter((item) => item.clientId !== clientId) }, () => this.refreshSubmitState());
     if (this.draft) this.draft.schedule();
+  },
+
+  // ---------- 悬浮 AI 对话框：交车报告 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+    });
+  },
+
+  // 报告各段连同当前内容一起给模型：已有内容也要照实给，不一致由页面处理。
+  buildAssistantContext() {
+    return {
+      plate: (this.data.order || {}).plateNumber || '',
+      items: (this.data.reportSections || []).map((section) => ({
+        name: section.title,
+        checklistKey: section.key,
+        text: String(section.value || '').slice(0, 500)
+      }))
+    };
+  },
+
+  async onAssistantApply(event) {
+    if (this.data.delivered || !this.data.canHandover) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  async onAssistantResolve(event) {
+    if (this.data.delivered || !this.data.canHandover) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+  },
+
+  // 采用新内容：写回对应报告段或里程油量；段已不存在时返回原因。
+  applyAssistantConflict(conflict) {
+    const key = String(conflict.field || '');
+    const value = String(conflict.value || '').trim();
+    if (!key || !value) return '这条内容已失效';
+    if (key === 'finalMileage' || key === 'fuelLevel') {
+      this.setData({ [key]: value }, () => {
+        this.refreshMileageHint();
+        this.refreshSubmitState();
+        if (this.draft) this.draft.schedule();
+      });
+      return '';
+    }
+    const index = this.data.reportSections.findIndex((section) => section.key === key);
+    if (index < 0) return '报告段已不在本单里';
+    this.updateReportSection(index, {
+      value,
+      confirmed: true,
+      message: '已采用新内容，请核对后确认本段',
+      error: false,
+      usedAi: true
+    });
+    validation.clearFieldError(this, `section_${key}`);
+    return '';
+  },
+
+  // 把对话框草稿落到交车页：报告各段先填，里程油量再填，照片全部留到交车照片。
+  applyAssistantDraft(result, photos) {
+    const applier = createApplier({ photos });
+    const plain = {};
+    const sectionPatches = {};
+    const sections = this.data.reportSections || [];
+
+    const sectionOfField = (field) => {
+      const index = sections.findIndex((section) => section.field === field);
+      return index >= 0 ? { index, section: sections[index] } : null;
+    };
+
+    (result.fields || []).forEach((draft) => {
+      const target = sectionOfField(draft.key);
+      if (target) {
+        const { index, section } = target;
+        applier.field({
+          label: section.title,
+          key: section.key,
+          value: draft.value,
+          current: section.value,
+          originIndex: draft.sourceIndex,
+          write: (next) => {
+            sectionPatches[index] = {
+              value: next,
+              confirmed: true,
+              message: '已按对话框草稿填入，请核对后确认本段',
+              error: false,
+              usedAi: true
+            };
+          }
+        });
+        return;
+      }
+      if (draft.key === 'finalMileage' || draft.key === 'fuelLevel') {
+        applier.field({
+          label: draft.label || (draft.key === 'finalMileage' ? '交车里程' : '交车油量'),
+          key: draft.key,
+          value: draft.value,
+          current: this.data[draft.key],
+          same: (a, b) => mileageDigits(a) === mileageDigits(b),
+          originIndex: draft.sourceIndex,
+          write: (next) => { plain[draft.key] = next; }
+        });
+      }
+    });
+
+    // 报告段按段落地：段内容被填过的要重新汇总「已确认段数」。
+    let changedSections = false;
+    const nextSections = sections.map((section, index) => {
+      if (!sectionPatches[index]) return section;
+      changedSections = true;
+      return Object.assign({}, section, sectionPatches[index]);
+    });
+    if (changedSections) Object.assign(plain, this.syncReportSummary(nextSections));
+
+    // 这次发来的照片全部留到交车照片，已存在的按 url 去重。
+    const nextPhotos = (this.data.photos || []).slice();
+    let added = 0;
+    (photos || []).forEach((photo) => {
+      if (!photo || !photo.url) return;
+      if (nextPhotos.some((entry) => entry.url === photo.url)) return;
+      nextPhotos.push({
+        clientId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        url: photo.url,
+        previewUrl: photo.previewUrl || photo.url,
+        evidenceKind: 'delivery',
+        saved: false,
+        uploading: false,
+        uploadError: false
+      });
+      added += 1;
+    });
+    if (added) {
+      plain.photos = nextPhotos;
+      applier.addEvidence(`${added} 张照片已留在交车照片`);
+    }
+
+    (result.custom || []).forEach((entry) => {
+      applier.addReview(`${entry.name}${entry.note ? `（${entry.note}）` : ''}（清单外发现，需另行确认）`);
+    });
+
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+    const outcome = applier.result();
+    if (!Object.keys(plain).length) {
+      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+    }
+    this.setData(plain, () => {
+      this.refreshMileageHint();
+      this.refreshSubmitState();
+      if (this.draft) this.draft.schedule();
+    });
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: outcome.custom,
+      conflicts: outcome.conflicts,
+      summary: outcome.summary
+    };
   },
 
   previewOwnerSignature() {

@@ -1225,3 +1225,10 @@
   flex: none;
   margin: 0;
 }
+
+/* 质检浮层里的 AI 对话框：宿主不参与浮层布局，按 fixed 定位浮在质检弹层之上 */
+.quality-assistant {
+  position: absolute;
+  top: 0;
+  left: 0;
+}

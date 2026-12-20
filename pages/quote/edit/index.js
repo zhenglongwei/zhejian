@@ -292,6 +292,8 @@ Page({
     orderId: '',
     quoteKind: 'main',
     isSupplement: false,
+    // 预检未完成时由对话框里的「仍然报价」带进来：发出报价时带上强行标记，服务端放行并留痕。
+    forceWithoutPrecheck: false,
     changeReason: '',
     order: null,
     authorizations: [],
@@ -452,6 +454,7 @@ Page({
       orderId: options.id,
       quoteKind: isSupplement ? 'supplement' : 'main',
       isSupplement,
+      forceWithoutPrecheck: options.force === '1',
       changeReason: '',
       recentParts: readRecentParts()
     });
@@ -1409,6 +1412,7 @@ Page({
     api.saveQuote(this.data.orderId, lines, {
       kind: this.data.quoteKind,
       changeReason,
+      forceWithoutPrecheck: !!this.data.forceWithoutPrecheck,
       diagnosticAuthorizationId: this.data.detectionEnabled && this.data.selectedAuthorizationId ? this.data.selectedAuthorizationId : ''
     }).then((order) => {
       quoteIssued = true;

@@ -3,7 +3,9 @@ const { NAME_MAX, ADVICE_MAX } = require('../../../constants/quote-draft');
 
 const quoteDraftSchema = z.object({
   // 同一份检测事实已有草稿时默认复用；店员明确要求重来才重新生成。
-  force: z.boolean().optional().default(false)
+  force: z.boolean().optional().default(false),
+  // 预检未完成时由店员本人选择「仍然报价」：放行起草并留痕，草稿仍需店员在报价页确认后发出。
+  forceWithoutPrecheck: z.boolean().optional().default(false)
 });
 
 const quoteDraftDecisionSchema = z.object({

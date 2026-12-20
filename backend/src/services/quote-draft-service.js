@@ -8,8 +8,10 @@ const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error
 const aiJudgments = require('./ai-judgment-service');
 const storeKnowledge = require('./store-knowledge-service');
 const { loadOrder } = require('./order-service');
+const { recordAudit } = require('./audit-service');
 const teardownDomain = require('../domain/teardown');
 const { confirmedMainQuote, isPrecheckCompleted } = require('../domain/workflow');
+const { precheckGaps } = require('../domain/precheck');
 const {
   confidenceLabel,
   riskLabel,
@@ -361,7 +363,17 @@ async function draftQuote(orderId, payload, auth, options = {}) {
   const order = await loadOrder(orderId, auth.storeId, db);
   if (order.cancelledAt) throw conflict('工单已结束，不能再起草报价');
   if (order.deliveredAt || order.report) throw conflict('工单已交车，不能再起草报价');
-  if (!isPrecheckCompleted(order)) throw conflict('请先完成预检，再起草报价');
+  if (!isPrecheckCompleted(order)) {
+    // 预检未完成时默认拦住；店员本人选择「仍然报价」时放行起草，并把当时缺哪些项写进审计。
+    if (!(payload && payload.forceWithoutPrecheck)) throw conflict('请先完成预检，再起草报价');
+    const detail = precheckGaps(order).map((gap) => gap.text).join('；');
+    await recordAudit(db, {
+      auth,
+      orderId,
+      action: 'quote.draft_forced_without_precheck',
+      text: `预检未完成强行报价：起草推荐报价单草稿${detail ? `；当时缺：${detail}` : ''}`
+    });
+  }
   if (confirmedMainQuote(order)) throw conflict('车主已确认的主报价不能修改；新增项目请走补充报价');
 
   const facts = draftFacts(order);

@@ -8,6 +8,9 @@ const { handoverReadiness } = require('../../../utils/handover-readiness');
 const validation = require('../../../utils/form-validation');
 const { buildProjectCheckDefinitions, groupProjectCheckDefinitions, qualityDimensionsForProjects, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
 const { effectiveFinishPhoto } = require('../../../constants/work-evidence');
+const { createApplier } = require('../../../utils/assistant-draft');
+
+const QUALITY_RESULT_LABELS = { passed: '正常', issue: '异常 / 返工', not_checked: '未执行' };
 
 const ACTION_PERMISSIONS = {
   inspect: PERMISSIONS.PRECHECK_WRITE,
@@ -148,7 +151,9 @@ Page({
     endScrollTop: 0,
     perm: {},
     roles: [],
-    roleLabel: ''
+    roleLabel: '',
+    assistantContext: { items: [] },
+    assistantApplied: null
   },
 
   onBack() {
@@ -1092,6 +1097,234 @@ Page({
     this.nextQualityAssistToken();
     this.setData({ showQuality: false });
     validation.closeErrors(this);
+  },
+
+  // ---------- 悬浮 AI 对话框：质检核验 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  // 对话加载完成后把每条回复的应用结果接回来：重新进入页面仍能处理待选择的冲突。
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+    });
+  },
+
+  // 本节点全部质检项目连同当前结论一起给模型：已有结论也要照实给，不一致由页面处理。
+  buildAssistantContext() {
+    return {
+      plate: (this.data.order || {}).plateNumber || '',
+      items: (this.data.qualityProjectChecks || []).map((item) => ({
+        name: item.name,
+        checklistKey: item.quoteLineId,
+        status: item.result || '',
+        note: String(item.note || '').slice(0, 200)
+      }))
+    };
+  },
+
+  async onAssistantApply(event) {
+    if (!this.data.showQuality || !this.data.qualityPassed) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  // 店员对「与原来不一致」的结论做出选择：采用新结论才写回，保留原结论只更新状态。
+  async onAssistantResolve(event) {
+    if (!this.data.showQuality || !this.data.qualityPassed) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+  },
+
+  // 采用新结论：写回对应质检项目的核验结果与说明；写不回去时返回原因。
+  applyAssistantConflict(conflict) {
+    const index = this.qualityCheckIndexOf(conflict);
+    if (index < 0) return '质检项目已不在清单里';
+    const result = conflict.result === 'passed' || conflict.result === 'issue' ? conflict.result : '';
+    if (!result) return '这条内容已失效';
+    this.setData({
+      [`qualityProjectChecks[${index}].result`]: result,
+      [`qualityProjectChecks[${index}].note`]: result === 'passed' ? '' : String(conflict.note || '').slice(0, 300)
+    }, () => this.afterQualityAssistantPatch([index]));
+    return '';
+  },
+
+  qualityCheckIndexOf(target) {
+    // 草稿条目用 key，冲突记录用 checklistKey，两种来源都要认。
+    const key = String((target && (target.checklistKey || target.key)) || '');
+    if (key) {
+      const byKey = this.data.qualityProjectChecks.findIndex((item) => item.quoteLineId === key);
+      if (byKey >= 0) return byKey;
+    }
+    const name = String((target && target.name) || '').trim();
+    return name ? this.data.qualityProjectChecks.findIndex((item) => item.name === name) : -1;
+  },
+
+  // 对话框改过的项目不再走「AI 预填待确认」：标记已过目并同步合并行的展示。
+  afterQualityAssistantPatch(indices) {
+    const hit = (group) => group.indices.some((index) => indices.indexOf(index) >= 0);
+    const patch = {};
+    (this.data.qualityGroups || []).forEach((group, groupIndex) => {
+      if (!hit(group)) return;
+      patch[`qualityGroups[${groupIndex}].touched`] = true;
+      patch[`qualityGroups[${groupIndex}].reviewed`] = true;
+    });
+    if (Object.keys(patch).length) this.setData(patch);
+    (this.data.qualityGroups || []).forEach((group, groupIndex) => {
+      if (hit(group)) this.syncQualityGroup(groupIndex);
+    });
+  },
+
+  // 把对话框草稿落到质检页：结论先写、清单外发现进备注、照片全部留到本轮质检照片。
+  applyAssistantDraft(result, photos) {
+    const applier = createApplier({ photos });
+    const patch = {};
+    const touched = [];
+
+    (result.items || []).forEach((draft) => {
+      const index = this.qualityCheckIndexOf(draft);
+      // 对不上本次质检项目的发现不丢弃：在对话里点名，让店员另行确认。
+      if (index < 0) {
+        applier.addReview(`${draft.name}（不在本次质检项目里，需另行确认）`);
+        return;
+      }
+      const item = this.data.qualityProjectChecks[index];
+      const next = draft.status === 'passed' || draft.status === 'issue' ? draft.status : '';
+      if (!next) return;
+      const current = item.result || '';
+      const photo = applier.photoAt(draft.sourceIndex);
+      const nextLabel = QUALITY_RESULT_LABELS[next] || next;
+      applier.item({
+        name: item.name,
+        checklistKey: item.quoteLineId,
+        state: !current ? 'blank' : (current === next ? 'same' : 'conflict'),
+        result: next,
+        note: String(draft.note || '').slice(0, 300),
+        photo,
+        currentText: `原来的质检结论是「${QUALITY_RESULT_LABELS[current] || current}」${item.note ? `，说明「${item.note}」` : ''}`.slice(0, 200),
+        nextText: `${applier.originOf(draft.sourceIndex)}，结论是「${nextLabel}」${draft.note ? `，说明「${draft.note}」` : ''}`.slice(0, 200),
+        line: `${item.name}（${nextLabel}${draft.note ? `，${draft.note}` : ''}）`,
+        review: draft.requiresReview ? `${item.name}（AI 结论，请过目）` : '',
+        evidence: next === 'issue' && photo ? `${item.name}现场照片` : '',
+        fillBlank: () => {
+          if (!String(item.note || '').trim() && draft.note) {
+            patch[`qualityProjectChecks[${index}].note`] = String(draft.note).slice(0, 300);
+            touched.push(index);
+          }
+        },
+        write: () => {
+          patch[`qualityProjectChecks[${index}].result`] = next;
+          patch[`qualityProjectChecks[${index}].note`] = next === 'passed' ? '' : String(draft.note || '').slice(0, 300);
+          touched.push(index);
+        }
+      });
+    });
+
+    // 清单之外的发现并进质检备注：空白直接写，已有备注时生成待选，不覆盖。
+    const findings = (result.custom || [])
+      .map((entry) => `${entry.name}${entry.note ? `（${entry.note}）` : ''}`)
+      .filter(Boolean);
+    if (findings.length) {
+      const text = `清单外发现：${findings.join('；')}`;
+      applier.field({
+        label: '质检备注',
+        key: 'qualityNote',
+        value: text,
+        current: this.data.qualityNote,
+        write: (value) => {
+          const current = String(this.data.qualityNote || '').trim();
+          patch.qualityNote = current ? `${current}；${value}` : value;
+        }
+      });
+    }
+
+    // 这次发来的照片全部留到本轮质检照片，已存在的按 url 去重。
+    const nextPhotos = (this.data.qualityPhotos || []).slice();
+    let added = 0;
+    (photos || []).forEach((photo) => {
+      if (!photo || !photo.url) return;
+      if (nextPhotos.some((entry) => entry.url === photo.url)) return;
+      nextPhotos.push({
+        clientId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        url: photo.url,
+        previewUrl: photo.previewUrl || photo.url,
+        saved: false,
+        uploading: false,
+        uploadError: false
+      });
+      added += 1;
+    });
+    if (added) {
+      patch.qualityPhotos = nextPhotos;
+      applier.addEvidence(`其余 ${added} 张照片已留在本轮质检照片`);
+    }
+
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+    const outcome = applier.result();
+    if (!Object.keys(patch).length) {
+      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+    }
+    this.setData(patch, () => this.afterQualityAssistantPatch([...new Set(touched)]));
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: outcome.custom,
+      conflicts: outcome.conflicts,
+      summary: outcome.summary
+    };
   },
 
   onQualityInput(event) {

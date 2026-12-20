@@ -25,9 +25,13 @@ const assistantRecognizeSchema = z.object({
     plate: z.string().trim().max(20).optional().default(''),
     items: z.array(z.object({
       name: z.string().trim().min(1).max(100),
-      // 预检固定项的编号；清单外的项没有编号。
+      // 预检固定项的编号；清单外的项没有编号。施工/质检等节点用它带项目编号。
       checklistKey: z.string().trim().max(60).optional().default(''),
       result: z.string().trim().max(20).optional().default(''),
+      // 预检以外的节点：当前结论（如 passed/issue、pass/fail）与当前内容摘要。
+      status: z.string().trim().max(20).optional().default(''),
+      note: z.string().trim().max(500).optional().default(''),
+      text: z.string().trim().max(1000).optional().default(''),
       safety: z.boolean().optional().default(false)
     })).max(MAX_ITEMS).optional().default([])
   }).optional().default({}),
@@ -79,6 +83,17 @@ const assistantTraceSchema = z.object({
     reviewText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     evidenceText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     skippedText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 进度盘点：这次做了什么、还缺什么、为什么还不能完成预检。
+    progressText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 推荐报价单摘要：逐项写名称与依据；AI 只给草稿，报价仍由店员在报价页确认后发出。
+    quoteText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 进入报价的按钮状态：ready=已满足完成条件；blocked=未满足，给出继续预检与仍然报价两个选择；done=已推进，给出报价页入口。
+    advance: z.object({
+      status: z.enum(['ready', 'blocked', 'done']).optional().default('ready'),
+      choices: z.array(z.enum(['quote', 'continue', 'force'])).max(3).optional().default([]),
+      hint: z.string().trim().max(200).optional().default(''),
+      quoteUrl: z.string().trim().max(300).optional().default('')
+    }).nullable().optional(),
     // 这次给出的编排草稿：店员稍后选择采用新诉求时仍能落地。
     plan: z.object({
       checks: z.array(planCheckSchema).max(20).optional().default([]),

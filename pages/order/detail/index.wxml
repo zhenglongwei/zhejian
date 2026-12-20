@@ -481,6 +481,18 @@
       <view class="btn btn--block" bindtap="submitQuality">确认提交</view>
       <view class="btn btn--ghost btn--block" bindtap="closeQuality">取消</view>
     </scroll-view>
+    <view wx:if="{{qualityPassed}}" class="quality-assistant" catchtap="noop">
+      <ai-assistant
+        node="quality"
+        order-id="{{order.id}}"
+        context="{{assistantContext}}"
+        applied="{{assistantApplied}}"
+        bind:open="onAssistantOpen"
+        bind:apply="onAssistantApply"
+        bind:loaded="onAssistantLoaded"
+        bind:resolve="onAssistantResolve"
+      />
+    </view>
   </view>
 
   <view wx:if="{{showEnd}}" class="sheet-mask" bindtap="closeEnd">

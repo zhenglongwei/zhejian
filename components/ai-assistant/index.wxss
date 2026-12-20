@@ -463,6 +463,51 @@
   line-height: 1.5;
 }
 
+/* 进入报价：提醒、两个选择与报价页入口，按钮状态由应用结果驱动 */
+.ai-advance {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+}
+
+.ai-advance__hint {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ai-advance__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ai-advance__btn {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--color-border);
+  border-radius: 15px;
+  background: #fff;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 30px;
+  text-align: center;
+}
+
+.ai-advance__btn--primary {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.ai-advance__link {
+  margin-top: 8px;
+  color: var(--color-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: right;
+}
+
 /* ---------- 待发附件 ---------- */
 .ai-tray {
   display: flex;

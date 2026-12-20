@@ -106,6 +106,14 @@
                 <text class="ai-applied__tag ai-applied__tag--muted">未改动</text>
                 <text class="ai-applied__text">{{item.applied.skippedText}}</text>
               </view>
+              <view wx:if="{{item.applied.progressText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--warn">进度</text>
+                <text class="ai-applied__text">{{item.applied.progressText}}</text>
+              </view>
+              <view wx:if="{{item.applied.quoteText}}" class="ai-applied__row">
+                <text class="ai-applied__tag ai-applied__tag--ok">推荐报价</text>
+                <text class="ai-applied__text">{{item.applied.quoteText}}</text>
+              </view>
 
               <view wx:if="{{item.applied.conflicts.length}}" class="ai-conflicts">
                 <view wx:for="{{item.applied.conflicts}}" wx:for-item="conflict" wx:key="id" class="ai-conflict">
@@ -121,6 +129,27 @@
                   </view>
                   <view wx:else class="ai-conflict__done">{{conflict.status === 'accepted' ? '已采用新结论' : '已保留原结论'}}</view>
                 </view>
+              </view>
+
+              <view wx:if="{{item.applied.advance}}" class="ai-advance">
+                <view wx:if="{{item.applied.advance.hint}}" class="ai-advance__hint">{{item.applied.advance.hint}}</view>
+                <view wx:if="{{item.applied.advance.choices.length}}" class="ai-advance__actions">
+                  <text
+                    wx:for="{{item.applied.advance.choices}}"
+                    wx:for-item="choice"
+                    wx:key="action"
+                    class="ai-advance__btn {{choice.primary ? 'ai-advance__btn--primary' : ''}}"
+                    data-message-id="{{item.id}}"
+                    data-action="{{choice.action}}"
+                    catchtap="chooseAdvance"
+                  >{{choice.label}}</text>
+                </view>
+                <view
+                  wx:if="{{item.applied.advance.quoteUrl}}"
+                  class="ai-advance__link"
+                  data-url="{{item.applied.advance.quoteUrl}}"
+                  catchtap="openQuotePage"
+                >去报价页确认</view>
               </view>
 
               <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.conflicts.length}}" class="ai-applied__row">

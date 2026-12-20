@@ -2620,7 +2620,10 @@ Page({
       this.vinDecodePromise = null;
       this.lastDecodedVin = '';
     }
-    if (!Object.keys(patch).length) return { fields, items, custom, conflicts, summary };
+    const counts = { fields: fields.length, items: items.length, custom: custom.length, photos: (photos || []).length };
+    if (!Object.keys(patch).length) {
+      return { fields, items, custom, conflicts, summary: this.withAssistantProgress(summary, counts) };
+    }
     this.setData(patch, () => {
       this.syncItemPhotos();
       this.refreshGroupSummaries();
@@ -2629,7 +2632,225 @@ Page({
         this.decodeVinModel({ silent: true });
       }
     });
-    return { fields, items, custom, conflicts, summary };
+    // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能完成预检。
+    return { fields, items, custom, conflicts, summary: this.withAssistantProgress(summary, counts) };
+  },
+
+  // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能完成预检 ----------
+  // 缺口口径与「完成预检」的校验一致，只是不改页面状态、不弹面板。
+  assistantGaps() {
+    const gaps = [];
+    const photos = this.data.photos;
+    const requiredLeft = [];
+    const abnormalGaps = [];
+    const naGaps = [];
+    const liftConflicts = [];
+
+    this.itemRefs().forEach((ref) => {
+      const item = ref.item;
+      if (item.hidden) return;
+      if (item.liftBlocked) {
+        // 未举升时举升组整组按未检处理：已记结论的必须改回未检查或不适用。
+        if (item.result === 'normal' || item.result === 'abnormal') liftConflicts.push(item.name);
+        return;
+      }
+      if (item.result === 'abnormal') {
+        const missing = [];
+        if (!item.handling) missing.push('处理结论');
+        if (!photos.some((photo) => photo.itemKey === item.key && photo.url && !photo.uploadError)) missing.push('现场照片');
+        if (!String(item.bodyPart || '').trim()) missing.push('具体部位');
+        if (!String(item.note || '').trim()) missing.push('现象说明');
+        if (missing.length) abnormalGaps.push(`「${item.name}」缺${missing.join('、')}`);
+        return;
+      }
+      if (item.result === 'na' && !String(item.note || '').trim()) {
+        naGaps.push(item.name);
+        return;
+      }
+      if (this.isRequiredNow(item) && !item.result) requiredLeft.push(item.name);
+    });
+
+    if (requiredLeft.length) {
+      const names = requiredLeft.slice(0, 5).join('、') + (requiredLeft.length > 5 ? ' 等' : '');
+      gaps.push({ blocking: true, text: `必检项未完成 ${requiredLeft.length} 项（${names}）` });
+    }
+    if (abnormalGaps.length) {
+      gaps.push({ blocking: true, text: `异常项缺照片或说明 ${abnormalGaps.length} 项：${abnormalGaps.join('；')}` });
+    }
+    if (naGaps.length) {
+      gaps.push({ blocking: true, text: `不适用原因未填 ${naGaps.length} 项（${naGaps.join('、')}）` });
+    }
+    if (liftConflicts.length) {
+      gaps.push({ blocking: true, text: `未举升却已记录结论（${liftConflicts.join('、')}），需改为未检查或不适用` });
+    }
+
+    // 需拆检的项未获车主授权前不能拆、不能记录结果：缺口照说，但不挡完成预检。
+    const teardownItems = ((this.data.plan || {}).teardownItems) || [];
+    const unauthorized = teardownItems.filter((item) => !item.result && item.authorizationStatus !== 'confirmed');
+    if (unauthorized.length) {
+      gaps.push({
+        blocking: false,
+        text: `需拆检的项未获车主授权 ${unauthorized.length} 项（${unauthorized.map((item) => item.part).join('、')}），未获授权前不能拆、不能记录结果`
+      });
+    }
+    if (!this.data.liftDone && this.data.checklist.some((group) => group.liftRequired)) {
+      gaps.push({ blocking: false, text: '举升组未举升，底盘项只能记未检查，举升后需补查' });
+    }
+
+    if (!this.data.intakeLocked) {
+      const intake = this.data.intake || {};
+      const missingIntake = [];
+      if (!String(intake.plate || '').trim()) missingIntake.push('车牌');
+      if (!String(intake.mileage || '').trim()) missingIntake.push('进店里程');
+      if (!String(intake.demand || '').trim()) missingIntake.push('车主诉求');
+      if (missingIntake.length) gaps.push({ blocking: true, text: `${missingIntake.join('、')}未填` });
+    }
+
+    return gaps;
+  },
+
+  // 进度说明与进入报价的按钮状态：满足完成条件时主动提醒进入报价。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const doneParts = [];
+    if (done.fields) doneParts.push(`填入 ${done.fields} 项接车与车辆资料`);
+    if (done.items) doneParts.push(`记录 ${done.items} 项检查结果`);
+    if (done.custom) doneParts.push(`新增 ${done.custom} 项清单外发现`);
+    if (done.photos) doneParts.push(`留存 ${done.photos} 张照片`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    parts.push(blocking.length
+      ? `还不能完成预检：${blocking.map((gap) => gap.text).join('；')}`
+      : '预检已满足完成条件，可以进入报价');
+    const ready = this.data.precheckCompleted || !blocking.length;
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking,
+      advance: {
+        status: ready ? 'ready' : 'blocked',
+        choices: ['quote'],
+        hint: ready
+          ? '预检已满足完成条件，可以进入报价'
+          : '预检还没满足完成条件；现在进入报价会先按完成预检的条件校验'
+      }
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里选择进入报价、继续预检或仍然报价：校验、推进与推荐报价单都在这里执行。
+  async onAssistantAdvance(event) {
+    if (this.data.readOnly) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      // 只提示，不改状态：缺口仍按盘点结果留在对话框里。
+      wx.showToast({ title: '继续预检：补齐上面列出的缺口后再进入报价', icon: 'none' });
+      return;
+    }
+    if (action !== 'quote' && action !== 'force') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      let satisfied = !!this.data.precheckCompleted;
+      if (action === 'quote' && !satisfied) {
+        // 复用「完成预检」的校验：未举升时举升组整组记为未检，再校验接车资料与检查清单。
+        this.syncLiftAutoUnchecked();
+        satisfied = this.validateIntake() && this.validateCompletion();
+        if (!satisfied) {
+          // 校验不通过：列明缺什么，并给出继续预检与仍然报价两个选择。
+          this.pushAssistantApplied(messageId, {
+            progressText: this.assistantProgress().text,
+            advance: {
+              status: 'blocked',
+              choices: ['continue', 'force'],
+              hint: '预检还没满足完成条件：可以继续预检，也可以仍然报价（会在报价单与审计里留痕）'
+            }
+          });
+          return;
+        }
+      }
+
+      // 「仍然报价」放行但不放宽：不补做预检，直接起草推荐报价单并留痕。
+      const forced = action === 'force' && !this.data.precheckCompleted;
+      if (!this.data.precheckCompleted && !forced) {
+        const abnormalCount = this.allItems().filter((item) => item.result === 'abnormal').length;
+        await this.saveAll({
+          inspectState: 'done',
+          complete: true,
+          timelineText: abnormalCount ? ('预检完成，' + abnormalCount + ' 项异常需处理') : '预检完成'
+        });
+        this.clearDraft();
+        this.setData({ precheckCompleted: true });
+      }
+      const draft = await this.requestAssistantQuoteDraft(forced);
+      const progress = this.assistantProgress();
+      this.pushAssistantApplied(messageId, {
+        progressText: progress.text,
+        quoteText: draft.text,
+        advance: {
+          status: 'done',
+          choices: [],
+          hint: forced
+            ? '预检未完成仍然报价：已放行并留痕，报价仍需车主确认'
+            : '预检已完成并推进到报价，推荐报价单已给出，报价仍需车主确认',
+          quoteUrl: '/pages/quote/edit/index?id=' + this.data.orderId + (forced ? '&force=1' : '')
+        }
+      });
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '进入报价失败，请稍后重试', icon: 'none' });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 推荐报价单草稿：逐项写名称与依据；AI 只给草稿，报价仍由店员在报价页确认后发出。
+  async requestAssistantQuoteDraft(forced) {
+    try {
+      const draft = await api.generateQuoteDraft(this.data.orderId, forced ? { forceWithoutPrecheck: true } : {});
+      const judgments = ((draft || {}).judgments) || [];
+      if (!judgments.length) {
+        return { text: ((draft || {}).message) || '这次没有可推荐的报价项目，可到报价页手工填写' };
+      }
+      const lines = judgments.map((item) => {
+        const source = [item.sourceLabel, item.sourceItemName].filter(Boolean).join(' · ');
+        const basis = [source, item.basis].filter(Boolean).join('；');
+        return `${item.name}（依据：${basis || '本单检测发现'}）`;
+      });
+      return { text: lines.join('；').slice(0, 400) };
+    } catch (error) {
+      return { text: `推荐报价单暂时取不到（${(error && error.message) || '稍后重试'}），可到报价页手工填写` };
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
   },
 
   recognizeUnboundPhoto(event) {

@@ -1,6 +1,7 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
+const { createApplier } = require('../../../utils/assistant-draft');
 
 const REVIEW_LABELS = {
   unreviewed: '待检测',
@@ -159,7 +160,9 @@ Page({
     maskRegionStyles: [],
     maskDraftStyle: '',
     maskPendingText: '',
-    perm: {}
+    perm: {},
+    assistantContext: { items: [] },
+    assistantApplied: null
   },
 
   onLoad(options) {
@@ -639,6 +642,209 @@ Page({
     this.setData({ [`form.${field}`]: event.detail.value, actionErrors: [] });
     this.refreshDirty();
     this.refreshDerived();
+  },
+
+  // ---------- 悬浮 AI 对话框：案例文案 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+    });
+  },
+
+  // 案例各段连同当前内容一起给模型：已有内容也要照实给，不一致由页面处理。
+  buildAssistantContext() {
+    const form = this.data.form || {};
+    return {
+      plate: (this.data.item && this.data.item.plate) || '',
+      items: [
+        { name: '标题', checklistKey: 'title', text: text(form.title) },
+        { name: '一句话概述', checklistKey: 'summary', text: text(form.summary) },
+        { name: '服务项目', checklistKey: 'serviceName', text: text(form.serviceName) },
+        { name: '故障现象', checklistKey: 'symptom', text: text(form.symptom) },
+        { name: '解决方案', checklistKey: 'solution', text: text(form.solution) }
+      ].concat(asArray(this.data.formSections).map((section) => ({
+        name: section.title,
+        checklistKey: `section.${section.key}`,
+        text: text(section.body).slice(0, 500)
+      })))
+    };
+  },
+
+  async onAssistantApply(event) {
+    if (!this.data.canEdit) return;
+    const orderId = (this.data.item && this.data.item.orderId) || '';
+    if (!orderId) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantOrderId = orderId;
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    this.setData({ assistantApplied: summary });
+    api.assistantTrace(orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  async onAssistantResolve(event) {
+    if (!this.data.canEdit) return;
+    const orderId = (this.data.item && this.data.item.orderId) || this.assistantOrderId || '';
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary });
+    if (orderId) {
+      api.assistantTrace(orderId, {
+        messageId: messageId || undefined,
+        fields: [],
+        items: [],
+        custom: [],
+        summary
+      }).catch(() => {});
+    }
+  },
+
+  // 采用新内容：写回标题、概述或对应案例段落；段落已不存在时返回原因。
+  applyAssistantConflict(conflict) {
+    const key = String(conflict.field || '');
+    const value = String(conflict.value || '').trim();
+    if (!key || !value) return '这条内容已失效';
+    if (key.indexOf('section.') === 0) {
+      const sectionKey = key.slice(8);
+      const index = asArray(this.data.formSections).findIndex((section) => section.key === sectionKey);
+      if (index < 0) return '案例段落已不存在';
+      this.setData({
+        [`formSections[${index}].body`]: value,
+        [`formSections[${index}].generated`]: false,
+        [`formSections[${index}].reviewed`]: false,
+        [`formSections[${index}].label`]: '人工修改'
+      }, () => {
+        this.refreshDirty();
+        this.refreshDerived();
+      });
+      return '';
+    }
+    if (!['title', 'summary', 'serviceName', 'symptom', 'solution'].includes(key)) return '这条内容已失效';
+    this.setData({ [`form.${key}`]: value }, () => {
+      this.refreshDirty();
+      this.refreshDerived();
+    });
+    return '';
+  },
+
+  // 把对话框草稿落到案例页：各段文案空白直接填、不一致生成待选；照片由工单证据生成，不接对话框照片。
+  applyAssistantDraft(result, photos) {
+    const applier = createApplier({ photos });
+    const patch = {};
+    const formLabels = {
+      title: '标题',
+      summary: '一句话概述',
+      serviceName: '服务项目',
+      symptom: '故障现象',
+      solution: '解决方案'
+    };
+
+    (result.fields || []).forEach((draft) => {
+      const key = String(draft.key || '');
+      if (key.indexOf('section.') === 0) {
+        const sectionKey = key.slice(8);
+        const index = asArray(this.data.formSections).findIndex((section) => section.key === sectionKey);
+        if (index < 0) {
+          applier.addReview(`${draft.label || sectionKey}（案例里没有这一段，未填入）`);
+          return;
+        }
+        const section = this.data.formSections[index];
+        applier.field({
+          label: section.title,
+          key,
+          value: draft.value,
+          current: text(section.body),
+          originIndex: draft.sourceIndex,
+          write: (next) => {
+            patch[`formSections[${index}].body`] = next;
+            // 改过的段落按人工内容处理：不再是自动生成，也不保留已核对标记。
+            patch[`formSections[${index}].generated`] = false;
+            patch[`formSections[${index}].reviewed`] = false;
+            patch[`formSections[${index}].label`] = '人工修改';
+            patch[`formSections[${index}].preview`] = next.length > 40 ? `${next.slice(0, 40)}…` : next;
+          }
+        });
+        return;
+      }
+      if (!formLabels[key]) return;
+      applier.field({
+        label: formLabels[key],
+        key,
+        value: draft.value,
+        current: text((this.data.form || {})[key]),
+        originIndex: draft.sourceIndex,
+        write: (next) => { patch[`form.${key}`] = next; }
+      });
+    });
+
+    // 案例图片由工单证据生成，对话框照片没有落点，要在对话里说清楚。
+    if ((photos || []).length) {
+      applier.addSkipped('案例图片由工单证据生成，本次照片未接入案例');
+    }
+    (result.custom || []).forEach((entry) => {
+      applier.addReview(`${entry.name}${entry.note ? `（${entry.note}）` : ''}（清单外发现，需另行确认）`);
+    });
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+    const outcome = applier.result();
+    if (!Object.keys(patch).length) {
+      return { fields: [], items: [], custom: [], conflicts: outcome.conflicts, summary: outcome.summary };
+    }
+    this.setData(patch, () => {
+      this.refreshDirty();
+      this.refreshDerived();
+    });
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: outcome.custom,
+      conflicts: outcome.conflicts,
+      summary: outcome.summary
+    };
   },
 
   onQuestionChange(event) {

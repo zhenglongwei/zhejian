@@ -1,4 +1,7 @@
 {
   "navigationStyle": "custom",
-  "navigationBarTitleText": "施工留证"
+  "navigationBarTitleText": "施工留证",
+  "usingComponents": {
+    "ai-assistant": "/components/ai-assistant/index"
+  }
 }

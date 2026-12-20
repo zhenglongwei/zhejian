@@ -9,6 +9,7 @@ const vinDecode = require('./vin-decode-service');
 const orderService = require('./order-service');
 const vehicleArchive = require('./vehicle-archive-service');
 const precheckPlan = require('./precheck-plan-service');
+const assistantNode = require('./assistant-node-service');
 const { recordAudit } = require('./audit-service');
 
 const NODE_LABELS = {
@@ -20,8 +21,8 @@ const NODE_LABELS = {
   case: '案例'
 };
 
-// 第一阶段只开放预检节点；其余节点的结构化草稿留到第二阶段。
-const OPEN_NODES = new Set(['precheck']);
+// 预检节点在下面单独实现；施工、质检、竣工、交车、案例共用 assistant-node-service 的同构草稿。
+const OPEN_NODES = new Set(['precheck'].concat(Object.keys(assistantNode.NODE_DEFS)));
 const MAX_ITEMS = 40;
 const MAX_CUSTOM = 20;
 const MAX_DETAILS = 12;
@@ -201,6 +202,10 @@ function emptyResult(node, notice) {
     plan: { checks: [], roadTest: null },
     nextSteps: [],
     unclear: [],
+    // 预检以外的节点返回表单字段、本节点条目与照片归类，结构与预检同构但字段不同。
+    fields: [],
+    items: [],
+    photos: [],
     pending: []
   };
 }
@@ -233,6 +238,10 @@ function normalizeContextItems(context) {
       name,
       checklistKey,
       result: cleanText(raw && raw.result, 20),
+      // 预检以外的节点用 status 保存本节点自己的结论取值（通过/有问题、完成/未完成等）。
+      status: cleanText(raw && raw.status, 20),
+      note: cleanText(raw && raw.note, 500),
+      text: cleanText(raw && raw.text, 1000),
       safety: !!(raw && raw.safety)
     });
   });
@@ -276,10 +285,10 @@ function buildPrompt({ text, imageCount, facts, items, history, archive }) {
     '要求：',
     '1. 只写看得见或店员明确说过的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。',
     '2. plate 是车牌号码；vin 是 17 位车辆识别代号，逐字抄录，注意区分 0/O、1/I、5/S、8/B、2/Z；mileage 是仪表总里程；fuelLevel 是油量或电量（如「半箱油」「1/4」「60%」）；ownerName 是行驶证上的所有人。',
-    '3. intake.demand 是车主诉求：把店员文字里车主想解决什么照原话写出来，不改写、不扩写，照片里读不出诉求就留空；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。',
+    '3. intake.demand 是车主诉求：只写店员转述的车主原话（如「客户说刹车响」「车主想查异响」），不改写、不扩写；店员对助手的指令、要求或描述照片的话（如「帮我看看」「记到预检里」「这是左前大灯」）都不是车主诉求，不要写进 demand，分不清是不是车主说的就留空；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。',
     '4. items 写这次能对应到下方检查清单的项：checklistKey 照抄清单里的编号，没有编号的项把 name 写成清单里的名称。对应关系按实际意义判断，不要求文字一致——清单里的「车身划痕、漆面与外观件」与照片里的划痕是同一项；只是相邻部位、无法确定对应哪一项的不要写进 items。',
     '5. 清单之外确实看到的发现不能丢：写进 custom，name 用 6 到 20 字描述这项发现（如「发动机烧机油」），不要编造清单里的名称，也不要放进 items。',
-    '6. result 只能是 normal 或 abnormal；bodyPart 写照片中可见的具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
+    '6. result 只能是 normal 或 abnormal；只有这次的照片或文字直接证明了该项的状态时才给结论：只看到外观、未通电点灯、未举升、未拆检、未试车的，result 留空字符串，只写 bodyPart、note，并把 followUp 填成 photo（写清拍什么部位、什么角度）或 lift，不能填 none，不要用 normal 代替「没看到」；bodyPart 写照片中可见的具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
     '7. 结论必须明确、可执行，只有两种写法：① 明确说故障就在这里——写清部位和看到的现象；② 明确说怎么才能确定真正的故障——需要拆检就写拆哪里、拆完看什么，需要补拍照片就写拍什么部位、什么角度，需要举升或路试就写清怎么查。禁止只写「需要进一步检测」「建议检查」「待查」这类没有下文的说法。',
     '8. followUp 写这一项的下一步：kind 填 none（结论已经明确）、photo（要补拍照片，what 写拍什么部位、angle 写什么角度）、teardown（必须拆检才能确定，part 写拆哪些部位、teardownWhy 写为什么必须拆、lookFor 写拆完看什么、risks 写可预见风险）、lift（举升后检查）或 road（路试确认）；没有下一步就填 none。followUp 为 teardown 时，plan.checks 里必须给出对应的需拆检项。之前提示过要补拍的项目，这次发来的照片就是补拍，按那一项归一。',
     '9. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
@@ -303,46 +312,56 @@ function buildPrompt({ text, imageCount, facts, items, history, archive }) {
 async function requestVision(images, prompt, options = {}) {
   const vision = options.config || config.assistant;
   const fetchImpl = options.fetchImpl || fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), vision.timeoutMs || 90000);
-  try {
-    const response = await fetchImpl(`${vision.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${vision.apiKey}`
-      },
-      body: JSON.stringify({
-        model: vision.model,
-        temperature: 0,
-        enable_thinking: false,
-        max_tokens: 3200,
-        response_format: { type: 'json_object' },
-        messages: [{
-          role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            ...images.map((image) => ({
-              type: 'image_url',
-              image_url: { url: `data:${image.contentType || 'image/jpeg'};base64,${image.buffer.toString('base64')}` }
-            }))
-          ]
-        }]
-      }),
-      signal: controller.signal
-    });
-    if (!response.ok) {
-      console.warn('[assistant] vision provider HTTP', response.status);
+  const body = JSON.stringify({
+    model: vision.model,
+    temperature: 0,
+    enable_thinking: false,
+    max_tokens: 3200,
+    response_format: { type: 'json_object' },
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: prompt },
+        ...images.map((image) => ({
+          type: 'image_url',
+          image_url: { url: `data:${image.contentType || 'image/jpeg'};base64,${image.buffer.toString('base64')}` }
+        }))
+      ]
+    }]
+  });
+  // 供应商的 JSON 模式偶尔中途失败（400 提示 output abnormal，建议重试），按它自己的建议重试一次。
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), vision.timeoutMs || 90000);
+    try {
+      const response = await fetchImpl(`${vision.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${vision.apiKey}`
+        },
+        body,
+        signal: controller.signal
+      });
+      if (!response.ok) {
+        // 400 多半是提示词或图片参数不合规，把供应商返回的原因记下来便于定位。
+        const detail = await response.text().catch(() => '');
+        console.warn('[assistant] vision provider HTTP', response.status, detail.slice(0, 300));
+        if (attempt === 0 && response.status !== 401 && response.status !== 403) continue;
+        return null;
+      }
+      const result = await response.json();
+      return (result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content) || '';
+    } catch (error) {
+      // 超时不重试：再等一轮只会让店员多等一个超时周期。
+      if (attempt === 0 && error.name !== 'AbortError') continue;
+      console.warn('[assistant] vision request failed', error.name === 'AbortError' ? 'TIMEOUT' : 'UNAVAILABLE');
       return null;
+    } finally {
+      clearTimeout(timer);
     }
-    const body = await response.json();
-    return (body.choices && body.choices[0] && body.choices[0].message && body.choices[0].message.content) || '';
-  } catch (error) {
-    console.warn('[assistant] vision request failed', error.name === 'AbortError' ? 'TIMEOUT' : 'UNAVAILABLE');
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
+  return null;
 }
 
 async function buildDraft(parsed, context) {
@@ -497,12 +516,19 @@ async function buildDraft(parsed, context) {
     const name = cleanText(raw.name, 60);
     const result = normalizeResult(raw.result);
     const key = normalizeItemName(name);
-    if (!name || !result || seenCustom.has(key)) return;
+    if (!name || seenCustom.has(key)) return;
+    const follow = followUpOf(raw.followUp);
+    // 只给了下一步、没有结论，或说「正常」却还要补拍：实际没见过，不能记结论。
+    if (!result || (result === 'normal' && follow.kind === 'photo')) {
+      if (follow.kind === 'none') return;
+      seenCustom.add(key);
+      pushStep(name, follow);
+      return;
+    }
     // 需拆检的项未获车主授权前不能记录结果，不产出结论。
     if (teardownNames.has(key)) return;
     seenCustom.add(key);
     const note = cleanText(raw.note, 500);
-    const follow = followUpOf(raw.followUp);
     const vague = isVague(note, follow);
     if (vague) unclear.push(name);
     pushStep(name, follow);
@@ -524,12 +550,18 @@ async function buildDraft(parsed, context) {
     const id = idOf(entry);
     if (seen.has(id)) return;
     const result = normalizeResult(raw.result);
-    if (!result) return;
+    const follow = followUpOf(raw.followUp);
+    // 只给了下一步、没有结论，或说「正常」却还要补拍：实际没见过，不能记结论。
+    if (!result || (result === 'normal' && follow.kind === 'photo')) {
+      if (follow.kind === 'none') return;
+      seen.add(id);
+      pushStep(entry.name, follow);
+      return;
+    }
     seen.add(id);
     const confidence = confidenceOf(raw.confidence);
     const conflict = !!entry.result && entry.result !== result;
     const note = cleanText(raw.note, 500);
-    const follow = followUpOf(raw.followUp);
     const vague = isVague(note, follow);
     if (vague) unclear.push(entry.name);
     pushStep(entry.name, follow);
@@ -651,6 +683,9 @@ function toMessage(row, storeId) {
         planText: applied.planText || '',
         nextText: applied.nextText || '',
         unclearText: applied.unclearText || '',
+        progressText: applied.progressText || '',
+        quoteText: applied.quoteText || '',
+        advance: applied.advance && typeof applied.advance === 'object' ? applied.advance : null,
         conflicts: Array.isArray(applied.conflicts) ? applied.conflicts : []
       })
       : null,
@@ -714,18 +749,27 @@ async function recognize(auth, payload, options = {}) {
     }
   }
 
-  const content = await requestVision(loaded, buildPrompt({
+  const isPrecheck = node === 'precheck';
+  const promptContext = {
     text,
     imageCount: images.length,
     facts: factsOf(order),
     items,
     history: buildHistory(previous),
     archive: archiveText
-  }), options);
+  };
+  const content = await requestVision(
+    loaded,
+    isPrecheck ? buildPrompt(promptContext) : assistantNode.buildPrompt(Object.assign({ node }, promptContext)),
+    options
+  );
   const parsed = extractJson(content);
   if (!parsed) return emptyResult(node, NOTICE_UNAVAILABLE);
 
-  const draft = await buildDraft(parsed, { auth, order, items, imageCount: images.length, options });
+  // 预检保持原有结构化草稿；其余节点走同构的节点草稿（字段、条目、照片归类）。
+  const draft = isPrecheck
+    ? await buildDraft(parsed, { auth, order, items, imageCount: images.length, options })
+    : assistantNode.buildDraft(parsed, { node, items, imageCount: images.length });
   await saveMessage(db, {
     id: payload.replyMessageId || newMessageId(),
     orderId: payload.orderId,
@@ -734,7 +778,7 @@ async function recognize(auth, payload, options = {}) {
     role: 'ai',
     text: draft.reply,
     photos: null,
-    payload: { applicable: draft.applicable, notice: draft.notice, details: draft.details },
+    payload: { applicable: draft.applicable, notice: draft.notice || '', details: draft.details },
     applied: null
   });
   return {
@@ -743,18 +787,21 @@ async function recognize(auth, payload, options = {}) {
     aiUsed: true,
     applicable: draft.applicable,
     model: vision.model,
-    notice: draft.notice,
+    notice: draft.notice || '',
     reply: draft.reply,
     details: draft.details,
-    vehicle: draft.vehicle,
-    intake: draft.intake,
-    decoded: draft.decoded,
-    checked: draft.checked,
-    custom: draft.custom,
-    plan: draft.plan,
-    nextSteps: draft.nextSteps,
-    unclear: draft.unclear,
-    pending: draft.pending
+    vehicle: draft.vehicle || {},
+    intake: draft.intake || {},
+    decoded: draft.decoded || null,
+    checked: draft.checked || [],
+    custom: draft.custom || [],
+    plan: draft.plan || { checks: [], roadTest: null },
+    nextSteps: draft.nextSteps || [],
+    unclear: draft.unclear || [],
+    fields: draft.fields || [],
+    items: draft.items || [],
+    photos: draft.photos || [],
+    pending: draft.pending || []
   };
 }
 
@@ -807,25 +854,35 @@ async function trace(auth, payload, options = {}) {
 
   if (payload.messageId && payload.summary) {
     const summary = payload.summary;
+    const applied = {
+      fieldsText: cleanText(summary.fieldsText, 400),
+      itemsText: cleanText(summary.itemsText, 400),
+      customText: cleanText(summary.customText, 400),
+      planText: cleanText(summary.planText, 400),
+      nextText: cleanText(summary.nextText, 400),
+      unclearText: cleanText(summary.unclearText, 400),
+      reviewText: cleanText(summary.reviewText, 400),
+      evidenceText: cleanText(summary.evidenceText, 400),
+      skippedText: cleanText(summary.skippedText, 400),
+      plan: summary.plan
+        ? { checks: summary.plan.checks || [], roadTest: summary.plan.roadTest || null }
+        : null,
+      conflicts
+    };
+    // 进度盘点、推荐报价与进入报价的按钮状态随应用结果一起存回；旧结果没有这些字段时保持原样。
+    if (summary.progressText) applied.progressText = cleanText(summary.progressText, 400);
+    if (summary.quoteText) applied.quoteText = cleanText(summary.quoteText, 400);
+    if (summary.advance) {
+      applied.advance = {
+        status: ['ready', 'blocked', 'done'].includes(summary.advance.status) ? summary.advance.status : 'ready',
+        choices: (summary.advance.choices || []).filter((choice) => ['quote', 'continue', 'force'].includes(choice)),
+        hint: cleanText(summary.advance.hint, 200),
+        quoteUrl: cleanText(summary.advance.quoteUrl, 300)
+      };
+    }
     await db.assistantMessage.updateMany({
       where: { id: payload.messageId, orderId: payload.orderId, storeId: auth.storeId },
-      data: {
-        applied: {
-          fieldsText: cleanText(summary.fieldsText, 400),
-          itemsText: cleanText(summary.itemsText, 400),
-          customText: cleanText(summary.customText, 400),
-          planText: cleanText(summary.planText, 400),
-          nextText: cleanText(summary.nextText, 400),
-          unclearText: cleanText(summary.unclearText, 400),
-          reviewText: cleanText(summary.reviewText, 400),
-          evidenceText: cleanText(summary.evidenceText, 400),
-          skippedText: cleanText(summary.skippedText, 400),
-          plan: summary.plan
-            ? { checks: summary.plan.checks || [], roadTest: summary.plan.roadTest || null }
-            : null,
-          conflicts
-        }
-      }
+      data: { applied }
     });
   }
   if (!fields.length && !items.length && !custom.length) return { recorded: false };
@@ -835,9 +892,9 @@ async function trace(auth, payload, options = {}) {
     auth,
     orderId: payload.orderId,
     action: 'ai.assistant_applied',
-    text: `AI 助手自动填入：车辆信息 ${fields.length} 项`
+    text: `AI 助手自动填入：字段 ${fields.length} 项`
       + (fields.length ? `（${fields.join('、')}）` : '')
-      + (items.length ? `，检查项 ${items.length} 项（${items.join('、')}）` : '')
+      + (items.length ? `，条目 ${items.length} 项（${items.join('、')}）` : '')
       + (custom.length ? `，清单外新增 ${custom.length} 项（${custom.join('、')}）` : '')
       + (pendingConflicts
         ? `；另有 ${pendingConflicts} 项与页面结论不一致，待店员选择`

@@ -98,6 +98,8 @@ const quoteSchema = z.object({
   kind: z.enum(['main', 'supplement']).optional().default('main'),
   changeReason: z.string().trim().max(500).optional().default(''),
   diagnosticAuthorizationId: z.string().max(80).optional().default(''),
+  // 预检未完成时由店员本人选择「仍然报价」：服务端放行，并把标记与当时缺哪些项写进报价单与审计。
+  forceWithoutPrecheck: z.boolean().optional().default(false),
   lines: z.array(z.object({
     kind: z.enum(['repair', 'inspection']).optional().default('repair'),
     name: z.string().trim().min(1).max(120),

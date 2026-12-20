@@ -912,3 +912,182 @@ test('冲突条目由店员选择，交给页面写回或保留', () => {
   assert.deepEqual(events[0].detail, { messageId: 'm_2', conflictId: 'c1', decision: 'accept' });
   assert.deepEqual(events[1].detail, { messageId: 'm_2', conflictId: 'c2', decision: 'keep' });
 });
+
+test('进度、推荐报价与进入报价的按钮由应用结果驱动，店员的选择交回页面', () => {
+  const comp = setupComponent();
+  comp.data.messages = [{ id: 'm_2', role: 'ai', applied: null }];
+  comp.attachApplied({
+    seq: 1,
+    messageId: 'm_2',
+    progressText: '这次记录 1 项检查结果。还缺：必检项未完成 2 项。还不能完成预检：必检项未完成 2 项',
+    quoteText: '更换前刹车片（依据：预检异常 · 刹车片厚度；磨损接近极限）',
+    advance: { status: 'blocked', choices: ['continue', 'force'], hint: '预检还没满足完成条件' }
+  });
+
+  const applied = comp.data.messages[0].applied;
+  assert.match(applied.progressText, /必检项未完成/);
+  assert.match(applied.quoteText, /更换前刹车片/);
+  assert.equal(applied.advance.status, 'blocked');
+  assert.deepEqual(applied.advance.choices.map((choice) => choice.action), ['continue', 'force']);
+  assert.deepEqual(applied.advance.choices.map((choice) => choice.label), ['继续预检', '仍然报价']);
+
+  comp.chooseAdvance({ currentTarget: { dataset: { messageId: 'm_2', action: 'continue' } } });
+  comp.chooseAdvance({ currentTarget: { dataset: { messageId: 'm_2', action: 'force' } } });
+  comp.chooseAdvance({ currentTarget: { dataset: { messageId: 'm_2', action: 'quote' } } });
+  // 认不出的动作不交给页面。
+  comp.chooseAdvance({ currentTarget: { dataset: { messageId: 'm_2', action: 'unknown' } } });
+  const events = comp.events.filter((event) => event.name === 'advance');
+  assert.deepEqual(events.map((event) => event.detail), [
+    { messageId: 'm_2', action: 'continue' },
+    { messageId: 'm_2', action: 'force' },
+    { messageId: 'm_2', action: 'quote' }
+  ]);
+
+  // 推进之后给出报价页入口，报价仍由店员自己进去确认。
+  const navigated = [];
+  global.wx.navigateTo = (options) => { navigated.push(options); };
+  comp.attachApplied({
+    seq: 2,
+    messageId: 'm_2',
+    advance: { status: 'done', choices: [], quoteUrl: '/pages/quote/edit/index?id=o1' }
+  });
+  assert.equal(comp.data.messages[0].applied.advance.choices.length, 0);
+  comp.openQuotePage({ currentTarget: { dataset: { url: '/pages/quote/edit/index?id=o1' } } });
+  assert.deepEqual(navigated, [{ url: '/pages/quote/edit/index?id=o1' }]);
+
+  // 旧应用结果没有这些字段时补默认值，不渲染按钮。
+  comp.attachApplied({ seq: 3, messageId: 'm_2', fieldsText: '车牌 浙A·12345' });
+  assert.equal(comp.data.messages[0].applied.progressText, '');
+  assert.equal(comp.data.messages[0].applied.quoteText, '');
+  assert.equal(comp.data.messages[0].applied.advance, null);
+});
+
+test('每次应用后盘点进度：这次做了什么、还缺什么、为什么还不能完成预检', async () => {
+  const page = setupPage();
+  page.data.plan.teardownItems = [{ part: '前刹车分泵', result: '', authorizationStatus: 'pending' }];
+  const applied = await page.applyAssistantDraft(
+    { vehicle: VEHICLE_DRAFT, decoded: null, checked: ASSISTANT_VIEW.checked },
+    [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }]
+  );
+
+  assert.match(applied.summary.progressText, /这次/);
+  assert.match(applied.summary.progressText, /还缺：/);
+  assert.match(applied.summary.progressText, /必检项未完成/);
+  assert.match(applied.summary.progressText, /需拆检的项未获车主授权/);
+  assert.match(applied.summary.progressText, /举升组未举升/);
+  assert.match(applied.summary.progressText, /车主诉求未填/);
+  assert.match(applied.summary.progressText, /还不能完成预检/);
+  // 文案里不用「AI / 页面」这类标签区分来源。
+  assert.doesNotMatch(applied.summary.progressText, /AI|页面/);
+  assert.equal(applied.summary.advance.status, 'blocked');
+  assert.deepEqual(applied.summary.advance.choices, ['quote']);
+
+  // 异常项没有现场照片与说明、接车信息没填时也要点名。
+  page.data.intake.plate = '';
+  page.data.intake.mileage = '';
+  const missing = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [{ name: '刹车灯', result: 'abnormal', bodyPart: '', note: '', confidence: 'high', sourceIndex: 0 }]
+  }, []);
+  assert.match(missing.summary.progressText, /异常项缺照片或说明/);
+  assert.match(missing.summary.progressText, /车牌、进店里程、车主诉求未填/);
+});
+
+function satisfyPrecheck(page) {
+  page.data.intake.plate = '浙A·12345';
+  page.data.intake.mileage = '42300 km';
+  page.data.intake.demand = '刹车时有异响';
+  page.allItems().forEach((item) => {
+    if (item.result) return;
+    item.result = item.liftBlocked ? 'unchecked' : 'normal';
+  });
+}
+
+test('进入报价先按完成预检校验：不通过时列明缺什么，并给出继续预检与仍然报价', async () => {
+  const page = setupPage();
+  const toasts = [];
+  const saveCalls = [];
+  const draftCalls = [];
+  const originalTrace = api.assistantTrace;
+  const originalDraft = api.generateQuoteDraft;
+  global.wx.showToast = (options) => { toasts.push(options); };
+  page.saveAll = (patch) => { saveCalls.push(patch); return Promise.resolve({}); };
+  page.clearDraft = () => {};
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  api.generateQuoteDraft = (orderId, payload) => {
+    draftCalls.push({ orderId, payload });
+    return Promise.resolve({ judgments: [] });
+  };
+  try {
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'quote' } });
+    const blocked = page.data.assistantApplied;
+    assert.equal(blocked.advance.status, 'blocked');
+    assert.deepEqual(blocked.advance.choices, ['continue', 'force']);
+    assert.match(blocked.progressText, /还不能完成预检/);
+    assert.match(blocked.progressText, /必检项未完成/);
+    assert.equal(draftCalls.length, 0, '校验不通过时不起草推荐报价');
+    assert.equal(saveCalls.length, 0, '校验不通过时不做完成预检');
+
+    // 继续预检：只提示，不改状态。
+    const before = JSON.stringify(page.data.assistantApplied);
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'continue' } });
+    assert.equal(JSON.stringify(page.data.assistantApplied), before);
+    assert.equal(saveCalls.length, 0);
+    assert.match(toasts[toasts.length - 1].title, /继续预检/);
+
+    // 仍然报价：放行起草推荐报价单，不补做预检，报价页带强行标记。
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'force' } });
+    assert.equal(saveCalls.length, 0);
+    assert.equal(draftCalls.length, 1);
+    assert.deepEqual(draftCalls[0].payload, { forceWithoutPrecheck: true });
+    const forced = page.data.assistantApplied;
+    assert.equal(forced.advance.status, 'done');
+    assert.match(forced.advance.hint, /仍然报价/);
+    assert.equal(forced.advance.quoteUrl, '/pages/quote/edit/index?id=o1&force=1');
+  } finally {
+    api.assistantTrace = originalTrace;
+    api.generateQuoteDraft = originalDraft;
+  }
+});
+
+test('满足完成条件时确认后完成预检、推进到报价并给出推荐报价单', async () => {
+  const page = setupPage();
+  satisfyPrecheck(page);
+  const saveCalls = [];
+  const draftCalls = [];
+  const originalTrace = api.assistantTrace;
+  const originalDraft = api.generateQuoteDraft;
+  page.saveAll = (patch) => { saveCalls.push(patch); return Promise.resolve({}); };
+  page.clearDraft = () => {};
+  api.assistantTrace = () => Promise.resolve({ recorded: false });
+  api.generateQuoteDraft = (orderId, payload) => {
+    draftCalls.push({ orderId, payload });
+    return Promise.resolve({
+      judgments: [{
+        name: '更换前刹车片',
+        sourceLabel: '预检异常',
+        sourceItemName: '刹车片厚度',
+        basis: '磨损接近极限',
+        status: 'pending'
+      }]
+    });
+  };
+  try {
+    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'quote' } });
+    assert.equal(saveCalls.length, 1);
+    assert.equal(saveCalls[0].complete, true);
+    assert.equal(saveCalls[0].inspectState, 'done');
+    assert.equal(page.data.precheckCompleted, true);
+    assert.deepEqual(draftCalls[0].payload, {});
+
+    const summary = page.data.assistantApplied;
+    assert.match(summary.quoteText, /更换前刹车片（依据：预检异常 · 刹车片厚度；磨损接近极限）/);
+    assert.match(summary.progressText, /预检已满足完成条件/);
+    assert.equal(summary.advance.status, 'done');
+    assert.equal(summary.advance.quoteUrl, '/pages/quote/edit/index?id=o1');
+  } finally {
+    api.assistantTrace = originalTrace;
+    api.generateQuoteDraft = originalDraft;
+  }
+});

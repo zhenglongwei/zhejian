@@ -124,12 +124,100 @@ function assertPrecheckComplete(order, payload, options = {}) {
   }
 }
 
+// 预检缺口盘点：预检未完成却仍然报价时，按同一套口径记下当时缺哪些项。
+// blocking 表示这项缺口会挡住「完成预检」；不挡的缺口也要写清，报价单与审计里都要留痕。
+function precheckGaps(order, options = {}) {
+  const items = order.inspectionItems || [];
+  const photos = order.photos || [];
+  const mode = order.precheckMode === 'full' ? 'full' : 'quick';
+  const liftDone = !!order.liftDone;
+  const roadRequired = !!options.roadTestRequired;
+  const gaps = [];
+
+  const itemByName = new Map(items.map((item) => [String(item.name || '').trim(), item]));
+  const requiredLeft = [];
+  for (const group of PRECHECK_CHECKLIST) {
+    // 未举升时举升组整组视为未检：不要求逐项确认。
+    if (group.liftRequired && !liftDone) continue;
+    const roadGroup = group.group === 'road';
+    if (roadGroup && !roadRequired) continue;
+    for (const entry of group.items) {
+      const level = roadGroup ? 'required' : (mode === 'full' ? entry.full : entry.quick);
+      if (level !== 'required') continue;
+      const saved = itemByName.get(entry.name);
+      if (!saved || !saved.result) requiredLeft.push(entry.name);
+    }
+  }
+  if (requiredLeft.length) {
+    gaps.push({ kind: 'required', blocking: true, text: `必检项未完成 ${requiredLeft.length} 项（${requiredLeft.join('、')}）` });
+  }
+
+  const abnormalGaps = [];
+  const liftConflicts = [];
+  items.forEach((item) => {
+    const name = String(item.name || '').trim();
+    const def = checklistItemOf(item);
+    if (item.result === RESULT_ABNORMAL) {
+      const missing = [];
+      if (!item.handling) missing.push('处理结论');
+      const bound = photos.filter((photo) => isBoundPhoto(photo, item));
+      if (!bound.some((photo) => String(photo.url || '').trim())) missing.push('现场照片');
+      if (!bound.some((photo) => String(photo.bodyPart || '').trim())) missing.push('具体部位');
+      if (!String(item.note || '').trim()) missing.push('现象说明');
+      if (missing.length) abnormalGaps.push(`「${name}」缺${missing.join('、')}`);
+    }
+    if (def && def.group.liftRequired && !liftDone
+      && (item.result === RESULT_ABNORMAL || item.result === RESULT_NORMAL)) {
+      liftConflicts.push(name);
+    }
+  });
+  if (abnormalGaps.length) {
+    gaps.push({ kind: 'abnormal', blocking: true, text: `异常项缺照片或说明 ${abnormalGaps.length} 项：${abnormalGaps.join('；')}` });
+  }
+  if (liftConflicts.length) {
+    gaps.push({ kind: 'lift_conflict', blocking: true, text: `未举升却已记录结论 ${liftConflicts.length} 项（${liftConflicts.join('、')}），需改为未检查或不适用` });
+  }
+
+  // 需拆检的项未获车主授权前不能拆、不能记录结果：缺口照记，但不影响完成预检。
+  const authorizations = (order.diagnosticAuthorizations || []).filter((item) => item.kind === 'disassembly');
+  const unauthorized = (order.teardownItems || []).filter((item) => {
+    if (item.result) return false;
+    const authorization = item.authorizationId
+      ? authorizations.find((entry) => entry.id === item.authorizationId)
+      : null;
+    return !authorization || authorization.status !== 'confirmed';
+  });
+  if (unauthorized.length) {
+    gaps.push({
+      kind: 'teardown',
+      blocking: false,
+      text: `需拆检的项未获车主授权 ${unauthorized.length} 项（${unauthorized.map((item) => item.part).join('、')}）`
+    });
+  }
+
+  if (!liftDone && PRECHECK_CHECKLIST.some((group) => group.liftRequired)) {
+    gaps.push({ kind: 'lift', blocking: false, text: '举升组未举升，底盘项只能记未检查' });
+  }
+
+  const missingIntake = [];
+  const plate = String(order.plateNumber || '').trim();
+  if (!plate || plate.includes('待登记')) missingIntake.push('车牌');
+  if (!(Number(order.intakeMileage) > 0)) missingIntake.push('进店里程');
+  if (!String(order.ownerRequest || '').trim()) missingIntake.push('车主诉求');
+  if (missingIntake.length) {
+    gaps.push({ kind: 'intake', blocking: true, text: `${missingIntake.join('、')}未填` });
+  }
+
+  return gaps;
+}
+
 module.exports = {
   resultHandlingToLegacy,
   legacyToResultHandling,
   checklistItemOf,
   checklistGroups,
   assertPrecheckComplete,
+  precheckGaps,
   RESULT_NORMAL,
   RESULT_ABNORMAL,
   RESULT_NA

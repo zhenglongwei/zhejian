@@ -1,4 +1,7 @@
 {
   "navigationStyle": "custom",
-  "navigationBarTitleText": "交车"
+  "navigationBarTitleText": "交车",
+  "usingComponents": {
+    "ai-assistant": "/components/ai-assistant/index"
+  }
 }

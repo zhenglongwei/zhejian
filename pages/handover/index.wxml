@@ -276,6 +276,18 @@
   </view>
 </view>
 
+<ai-assistant
+  wx:if="{{formUnlocked && !delivered && canHandover}}"
+  node="delivery"
+  order-id="{{orderId}}"
+  context="{{assistantContext}}"
+  applied="{{assistantApplied}}"
+  bind:open="onAssistantOpen"
+  bind:apply="onAssistantApply"
+  bind:loaded="onAssistantLoaded"
+  bind:resolve="onAssistantResolve"
+/>
+
 <form-error-panel
   visible="{{formErrorVisible}}"
   errors="{{formErrors}}"

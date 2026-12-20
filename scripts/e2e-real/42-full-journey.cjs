@@ -8,7 +8,8 @@ const { RealFlow, sleep, EVIDENCE_DIR } = require('./driver.cjs');
 
 const CONTEXT_FILE = path.join(EVIDENCE_DIR, 'journey-context.json');
 const PLATE = process.env.TEST_PLATE || '浙A·E2E15';
-const MAIN_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/表面破损.jpeg';
+// 预检异常项固定报「左前大灯远近光」，证据图必须是大灯照片，不能用划痕图。
+const MAIN_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/灯光.jpg';
 const WORK_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/施工场景.png';
 const QUALITY_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/车辆前方.jpg';
 const DELIVERY_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/车辆右45度.jpg';
@@ -91,6 +92,77 @@ async function finishModals(flow) {
     delete wx.__e2eOriginalShowModal;
   }).catch(() => {});
   return modals;
+}
+
+// 悬浮 AI 对话框：只在 ASSISTANT_AI=1 时执行，走真实选图、输入与发送，等待页面应用回传。
+const ASSISTANT_ON = process.env.ASSISTANT_AI === '1';
+async function assistantRun(flow, options) {
+  if (!ASSISTANT_ON) return null;
+  const node = options.node;
+  await flow.waitFor(async () => (await flow.page()).$('ai-assistant'), {
+    timeout: 20000, interval: 500, label: `${node} 节点 AI 入口挂载`
+  });
+  const host = await (await flow.page()).$('ai-assistant');
+  const before = (await data(flow)).assistantApplied || null;
+  const fab = await host.$('.ai-fab');
+  if (!fab) throw new Error(`${node} 节点没有 AI 入口，页面可能未接入或已锁定`);
+  await fab.tap();
+  await flow.waitFor(async () => !!(await host.$('.ai-panel')), { timeout: 10000, label: `${node} AI 面板打开` });
+  if (options.image) {
+    await flow.useTestImage(options.image);
+    const add = await host.$('.ai-bar__add');
+    if (!add) throw new Error(`${node} 对话里找不到添加照片按钮`);
+    await add.tap();
+    // 上传由组件自己完成；发送按钮在传完前按下会自动排队发出。
+    await sleep(1800);
+    await flow.restoreChooseMedia();
+  }
+  if (options.text) {
+    const input = await host.$('.ai-bar__input');
+    if (!input) throw new Error(`${node} 对话里找不到输入框`);
+    await input.input(options.text);
+    await sleep(200);
+  }
+  const send = await host.$('.ai-bar__send');
+  if (!send) throw new Error(`${node} 对话里找不到发送按钮`);
+  await send.tap();
+  const summary = await flow.waitFor(async () => {
+    const current = (await data(flow)).assistantApplied;
+    if (!current || !current.seq) return null;
+    if (before && current.seq <= before.seq) return null;
+    return current;
+  }, { timeout: 180000, interval: 1500, label: `${node} AI 草稿应用回传` });
+  flow.log('assistant-applied', { node, summary });
+  await flow.screenshot(`ai-${node}-applied`);
+  const conflict = (summary.conflicts || []).find((entry) => entry.status === 'pending');
+  if (options.acceptConflict && conflict) {
+    // 历史消息里也可能有待选冲突：只点这次回复里的那一条。
+    const selector = `.ai-conflict__btn--primary[data-message-id="${summary.messageId}"]`;
+    const accept = await host.$(selector);
+    if (!accept) throw new Error(`${node} 对话里找不到采用新结论按钮`);
+    await accept.tap();
+    await flow.waitFor(async () => {
+      const current = (await data(flow)).assistantApplied || {};
+      const target = (current.conflicts || []).find((entry) => entry.id === conflict.id);
+      return target && target.status === 'accepted' ? current : null;
+    }, { timeout: 20000, interval: 800, label: `${node} 冲突采用回传` });
+    flow.log('assistant-conflict-accepted', { node, conflict: conflict.id });
+  }
+  const close = await host.$('.ai-head__close');
+  if (close) await close.tap();
+  await sleep(500);
+  return summary;
+}
+// 草稿至少要落到页面某处；没填也没留证的回复说明模型没读到有效内容，按失败处理。
+function assertApplied(flow, summary, node) {
+  if (!summary) return;
+  const buckets = ['fieldsText', 'itemsText', 'customText', 'evidenceText'];
+  const total = buckets.reduce((sum, key) => sum + String(summary[key] || '').length, 0)
+    + (summary.conflicts || []).length;
+  if (!total) {
+    throw new Error(`${node} 节点的 AI 回复没有落到页面：${JSON.stringify(summary)}`);
+  }
+  flow.log('assistant-applied-ok', { node, conflicts: (summary.conflicts || []).length });
 }
 
 // F13：门店级默认说明由老板在门店资料维护，竣工页据此自动带出。
@@ -338,6 +410,17 @@ async function startRepairAndWork(flow, context) {
     await flow.waitFor(async () => (await data(flow)).order.startedAt, { timeout: 45000, label: '开工' });
   }
   s = await reload(flow, 'pages/work-evidence/index', context.orderId, (x) => x.items && x.items.length);
+  // 施工节点：先让对话框按完工照起草施工记录，再由人工补齐/确认。
+  // 断点续跑时工单已过施工关口、页面锁定，入口不再渲染，这里只在该关口执行一次。
+  if (context.stage === 'quote-confirmed') {
+    const workAi = await assistantRun(flow, {
+      node: 'work',
+      image: WORK_IMAGE,
+      text: '这是左前大灯灯泡更换后的完工照，已经装好并复测远近光正常；旧灯泡装袋交给车主带走。'
+    });
+    assertApplied(flow, workAi, 'work');
+  }
+  s = await data(flow);
   const item = s.items[0];
   if (!item.note) {
     // 施工记录默认折叠成摘要，点开后才出现输入框。
@@ -393,6 +476,13 @@ async function qualityAndCompletion(flow, context) {
   if (s.order.qualityStatus !== 'passed') {
     await tapWorkflowAction(flow, 'quality');
     await flow.waitFor(async () => (await data(flow)).showQuality, { timeout: 15000, label: '质检面板' });
+    // 质检节点：对话框在质检弹层内浮出，按核验照片逐项给结论。
+    const qualityAi = await assistantRun(flow, {
+      node: 'quality',
+      image: QUALITY_IMAGE,
+      text: '质检复验：左前大灯近光正常，施工部位无松动、无渗漏。'
+    });
+    assertApplied(flow, qualityAi, 'quality');
     const qualityState = await data(flow);
     if (!qualityState.qualityLegacyMode) {
       // 同一核验方法的项目合并为一行；涉及安全或把握较低的预填必须逐项过目。
@@ -459,18 +549,34 @@ async function qualityAndCompletion(flow, context) {
   await ensureStoreCertificateNote(flow, context);
   s = await reload(flow, 'pages/completion/index', context.orderId, (x) => x.order && !x.loading);
   if (!s.declared) {
+    // 竣工节点：对话框按竣工照给复验结论与路试、合格证信息，页面仍由人工确认留档。
+    const completionAi = await assistantRun(flow, {
+      node: 'completion',
+      image: WORK_IMAGE,
+      text: '竣工复验：左前大灯已更换并复测远近光正常，扭矩已复紧并做防松标记，车内已清洁。'
+    });
+    assertApplied(flow, completionAi, 'completion');
+    s = await data(flow);
     if (s.checkMode !== 'projects' || s.projectChecks.length !== 1) throw new Error('竣工页未按施工项目带出核验项', {
       mode: s.checkMode, count: s.projectChecks && s.projectChecks.length
     });
     const project = s.projectChecks[0];
     if (!/电气|灯光/.test(project.methodLabel)) throw new Error('灯光项目未匹配电气核验方法', project);
-    await flow.tapSelector(`#completion-project-${project.quoteLineId}`);
-    await flow.tapSelector('#completion-cleaning');
-    // F13：勾选「本次未路试」后自动填里程 0 与原因，不再强制手填。
-    await flow.tapSelector('#completion-no-road-test');
+    if (!project.checked) await flow.tapSelector(`#completion-project-${project.quoteLineId}`);
     s = await data(flow);
-    if (String(s.roadTestDistance) !== '0') throw new Error('未路试开关未自动填里程 0', { roadTestDistance: s.roadTestDistance });
-    if (!String(s.roadTestResult || '').trim()) throw new Error('未路试开关未自动填未路试原因');
+    const cleaning = (s.checks || []).find((check) => check.key === 'cleaning');
+    if (!cleaning || !cleaning.checked) await flow.tapSelector('#completion-cleaning');
+    // F13：勾选「本次未路试」后自动填里程 0 与原因，不再强制手填；AI 已给完整路试信息时保留。
+    s = await data(flow);
+    const roadReady = s.roadTestChecked
+      && String(s.roadTestDistance || '').trim()
+      && String(s.roadTestResult || '').trim();
+    if (!roadReady) await flow.tapSelector('#completion-no-road-test');
+    s = await data(flow);
+    if (roadReady) {
+      flow.log('road-test-filled-by-ai', { distance: s.roadTestDistance, result: s.roadTestResult });
+    } else if (String(s.roadTestDistance) !== '0') throw new Error('未路试开关未自动填里程 0', { roadTestDistance: s.roadTestDistance });
+    if (!String(s.roadTestResult || '').trim()) throw new Error('路试结论为空');
     // F13：选择「本店未签发」后自动带出门店级默认说明；门店没配时才手工填写。
     await flow.tapSelector('.cert-mode[data-value="no"]');
     s = await data(flow);
@@ -626,6 +732,23 @@ async function settleAndHandover(flow, context) {
     if (!after.confirmed) throw new Error(`段落核对未生效：${section.key}`);
   }
   if (!(await data(flow)).warrantyConfirmed) await flow.tapSelector('#handover-warranty-confirm');
+  // 交车节点：报告各段已有内容，对话框应把不一致的地方列成待选，采用后写回页面。
+  const deliveryAi = await assistantRun(flow, {
+    node: 'delivery',
+    image: DELIVERY_IMAGE,
+    text: '交车时已当面确认车况，油量半箱，交车里程 32696 公里，刹车片质保 6 个月或 1 万公里。',
+    acceptConflict: true
+  });
+  assertApplied(flow, deliveryAi, 'delivery');
+  // 采用新结论后要真的写回报告段，不能只改对话里的状态。
+  const deliveryConflict = (deliveryAi.conflicts || []).find((entry) => entry.status === 'pending');
+  if (deliveryConflict) {
+    const section = (await data(flow)).reportSections.find((entry) => entry.key === deliveryConflict.field);
+    if (!section || section.value !== deliveryConflict.value) {
+      throw new Error('采用新结论后报告段未写回', { key: deliveryConflict.field, value: deliveryConflict.value, section });
+    }
+    flow.log('delivery-conflict-written-back', { key: deliveryConflict.field });
+  }
   s = await data(flow);
   await flow.screenshot('206-handover-simplified');
   await flow.tapText('复核并确认交车', { exact: true });
@@ -656,6 +779,28 @@ async function main() {
     if (context.stage === 'quality-pending' && process.env.PAUSE_AT_QUALITY !== '1') await qualityAndCompletion(flow, context);
     context = loadContext();
     if (['completion-declared', 'delivered'].includes(context.stage)) await settleAndHandover(flow, context);
+    context = loadContext();
+    // 案例节点：交车后打开案例草稿，用对话框起草标题与各段内容。
+    if (ASSISTANT_ON && context.stage === 'delivered' && context.caseId) {
+      await reload(flow, 'pages/case/detail/index', context.caseId, (x) => x.item && x.canEdit);
+      const caseAi = await assistantRun(flow, {
+        node: 'case',
+        text: '这次是朗逸左前大灯近光不亮，检查灯泡与供电后更换灯泡并复测远近光正常，工时与材料共 180 元。请据此起草案例。',
+        acceptConflict: true
+      });
+      assertApplied(flow, caseAi, 'case');
+      const caseState = await data(flow);
+      // 案例页已有自动生成的草稿：对话框应先列成待选，采用后才写回标题。
+      const caseConflict = (caseAi.conflicts || []).find((entry) => entry.field === 'title' && entry.status === 'pending');
+      if (caseConflict) {
+        const title = String((caseState.form || {}).title || '');
+        if (title !== caseConflict.value) {
+          throw new Error('案例标题未按采用的新结论写回', { title, expected: caseConflict.value });
+        }
+        flow.log('case-conflict-written-back', { title });
+      }
+      await flow.saveReport({ status: 'assistant-case-applied', caseForm: caseState.form });
+    }
     await flow.saveReport({ status: 'journey-order-passed', context: loadContext() });
     console.log('JOURNEY_STAGE_1_OK', JSON.stringify(loadContext(), null, 2));
   } catch (error) {

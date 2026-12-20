@@ -3,6 +3,12 @@ const api = require('../../services/api');
 const MAX_PHOTOS = 9;
 const NODE_LABELS = { precheck: '预检', work: '施工', quality: '质检', completion: '竣工', delivery: '交车', case: '案例' };
 const TIME_GAP = 3 * 60 * 1000;
+// 进入报价的三个选择：是否满足完成条件由页面校验，这里只负责把店员的选择交回去。
+const ADVANCE_ACTIONS = {
+  quote: { label: '进入报价', primary: true },
+  continue: { label: '继续预检', primary: false },
+  force: { label: '仍然报价', primary: false }
+};
 
 function messageId() {
   return 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -37,10 +43,33 @@ function withAppliedDefaults(applied, messageId) {
     planText: applied.planText || '',
     nextText: applied.nextText || '',
     unclearText: applied.unclearText || '',
+    progressText: applied.progressText || '',
+    quoteText: applied.quoteText || '',
+    advance: normalizeAdvance(applied.advance),
     // 每条冲突自带所属消息编号，渲染时不必再向外层取。
     conflicts: (Array.isArray(applied.conflicts) ? applied.conflicts : [])
       .map((conflict) => Object.assign({}, conflict, { messageId }))
   });
+}
+
+// 进入报价的按钮状态由应用结果驱动：没有可点的按钮也没有报价页入口时不渲染这一块。
+function normalizeAdvance(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const choices = (Array.isArray(raw.choices) ? raw.choices : [])
+    .filter((action) => ADVANCE_ACTIONS[action])
+    .map((action) => ({
+      action,
+      label: ADVANCE_ACTIONS[action].label,
+      primary: ADVANCE_ACTIONS[action].primary
+    }));
+  const quoteUrl = raw.quoteUrl || '';
+  if (!choices.length && !quoteUrl) return null;
+  return {
+    status: ['ready', 'blocked', 'done'].includes(raw.status) ? raw.status : 'ready',
+    hint: raw.hint || '',
+    choices,
+    quoteUrl
+  };
 }
 
 // 每条消息都带时间；与上一条间隔超过 3 分钟才显示，避免满屏时间。
@@ -298,6 +327,24 @@ Component({
         conflictId: dataset.conflictId || '',
         decision: dataset.decision === 'accept' ? 'accept' : 'keep'
       });
+    },
+
+    // 店员在对话框里选择进入报价、继续预检或仍然报价：校验与推进都由页面执行。
+    chooseAdvance(event) {
+      const dataset = event.currentTarget.dataset || {};
+      const action = ADVANCE_ACTIONS[dataset.action] ? dataset.action : '';
+      if (!action) return;
+      this.triggerEvent('advance', {
+        messageId: dataset.messageId || '',
+        action
+      });
+    },
+
+    // 推荐报价单给出后由店员自己进报价页确认：报价仍由店员发出，组件只负责跳转。
+    openQuotePage(event) {
+      const dataset = event.currentTarget.dataset || {};
+      if (!dataset.url) return;
+      wx.navigateTo({ url: dataset.url });
     }
   }
 });
