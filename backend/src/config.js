@@ -222,9 +222,12 @@ const config = {
     timeoutMs: envNumber('ALIYUN_VIN_TIMEOUT_MS', 12000)
   },
   quoteAi: {
-    baseUrl: envStr('QUOTE_AI_BASE_URL').replace(/\/$/, ''),
-    apiKey: envStr('QUOTE_AI_API_KEY'),
-    model: envStr('QUOTE_AI_MODEL', 'qwen-plus'),
+    // 与其余通道同一套回落：没单独配报价密钥时用施工/通义千问的凭据，否则预发拿不到报价草稿。
+    baseUrl: (envStr('QUOTE_AI_BASE_URL') || envStr('WORK_AI_BASE_URL')
+      || envStr('PHOTO_CAPTION_BASE_URL')
+      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+    apiKey: envStr('QUOTE_AI_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    model: envStr('QUOTE_AI_MODEL') || envStr('WORK_AI_MODEL') || envStr('PHOTO_CAPTION_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('QUOTE_AI_TIMEOUT_MS', 12000)
   }
 };

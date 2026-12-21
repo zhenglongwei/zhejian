@@ -34,6 +34,41 @@ test('前端视图保留检测状态、诉求、照片说明和金额分', () =>
   assert.equal(view.workflowStatus, 'quote_ready');
 });
 
+test('已授权拆检异常进入报价可带出的检测发现', () => {
+  const view = toOrderView({
+    id: 'o_teardown_findings',
+    storeId: 's1',
+    plateNumber: '浙A·T6B21',
+    ownerRequest: '刹车异响',
+    inspectState: 'done',
+    createdAt: new Date(),
+    vehicle: {},
+    photos: [],
+    inspectionItems: [],
+    teardownItems: [
+      { id: 't1', part: '刹车卡钳导向销及防尘套', result: 'abnormal', finding: '导向销锈蚀卡滞', photoId: 'p1', authorizationId: 'da1' },
+      { id: 't2', part: '左前刹车分泵（卡钳总成）', result: 'unchecked', finding: '车主临时叫停', authorizationId: 'da1' },
+      { id: 't3', part: '后轮刹车片', result: 'abnormal', finding: '磨损', authorizationId: 'da2' },
+      { id: 't4', part: '前轮轴承', result: 'normal', finding: '', authorizationId: 'da1' }
+    ],
+    diagnosticAuthorizations: [
+      { id: 'da1', kind: 'disassembly', status: 'confirmed', amountCents: 20000, feeTerms: '拆检费 200 元，维修时抵扣', risks: '拆装可能损伤螺纹' },
+      { id: 'da2', kind: 'disassembly', status: 'pending', amountCents: 10000, feeTerms: '拆检费 100 元', risks: '拆装可能损伤螺纹' }
+    ],
+    quotes: [],
+    audits: [],
+    cases: []
+  });
+
+  assert.deepEqual(view.teardownFindings, [{
+    id: 't1',
+    source: 'teardown',
+    title: '刹车卡钳导向销及防尘套',
+    note: '导向销锈蚀卡滞',
+    photoId: 'p1'
+  }]);
+});
+
 test('受管照片保留稳定键，预览使用限时签名且不污染 url', () => {
   const key = 'merchant-photos/s1/intake/2026/12/06/photo.jpg';
   const view = toOrderView({

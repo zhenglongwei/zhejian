@@ -1,4 +1,7 @@
 {
   "navigationStyle": "custom",
-  "navigationBarTitleText": "报价"
+  "navigationBarTitleText": "报价",
+  "usingComponents": {
+    "ai-assistant": "/components/ai-assistant/index"
+  }
 }

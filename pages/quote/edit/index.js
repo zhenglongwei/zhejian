@@ -5,6 +5,7 @@ const orderDraft = require('../../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
 const storage = require('../../../utils/storage');
 const validation = require('../../../utils/form-validation');
+const { createApplier, emptyUndo, rememberUndoLine, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../../utils/assistant-draft');
 const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
 
 // 报价依据照片必须是已确认说明的真实照片；检查项 photoId 可能是尚未落库的临时 ID。
@@ -14,22 +15,35 @@ function confirmedEvidencePhotos(order) {
   });
 }
 
+// 已获授权并记录为异常的拆检结论：与预检异常一起作为报价页可带出的检测发现。
+function teardownFindingsOf(order) {
+  return ((order && order.teardownFindings) || []).map((item) => ({
+    id: item.id || '',
+    title: String(item.title || '').trim(),
+    note: item.note || '',
+    photoId: item.photoId || '',
+    disposition: ''
+  })).filter((item) => item.title);
+}
+
 function findingForLine(order, line) {
   const name = String(line && line.name || '').trim();
   if (!name) return null;
   const findings = (order && order.findings) || [];
   const matched = findings.find((finding) => String(finding.title || '').trim() === name);
   if (matched) return matched;
+  const teardown = teardownFindingsOf(order).find((finding) => finding.title === name);
+  if (teardown) return teardown;
   const items = (order && order.inspectionItems) || [];
   const item = items.find((entry) => String(entry.name || '').trim() === name);
   return item ? { id: item.id, title: item.name, photoId: item.photoId || '' } : null;
 }
 
-// 报价行来源：预检的全部异常项，处理结论不影响是否带出，由店员决定是否删除。
+// 报价行来源：预检的全部异常项与已授权拆检异常结论，处理结论不影响是否带出，由店员决定是否删除。
 function abnormalFindings(order) {
   const items = (order && order.inspectionItems) || [];
-  if (items.length) {
-    return items
+  const precheck = items.length
+    ? items
       .filter((item) => item.result === 'abnormal'
         || (!item.result && (item.state === 'fix' || item.state === 'watch')))
       .map((item) => ({
@@ -38,15 +52,16 @@ function abnormalFindings(order) {
         note: item.note || '',
         photoId: item.photoId || '',
         disposition: item.disposition || ''
-      }));
-  }
-  return ((order && order.findings) || []).map((finding) => ({
-    id: finding.id,
-    title: finding.title,
-    note: finding.note || finding.advice || '',
-    photoId: finding.photoId || '',
-    disposition: finding.disposition || ''
-  }));
+      }))
+    : ((order && order.findings) || []).map((finding) => ({
+      id: finding.id,
+      title: finding.title,
+      note: finding.note || finding.advice || '',
+      photoId: finding.photoId || '',
+      disposition: finding.disposition || ''
+    }));
+  const names = new Set(precheck.map((item) => String(item.title || '').trim()));
+  return precheck.concat(teardownFindingsOf(order).filter((item) => !names.has(item.title)));
 }
 
 function isBlankLine(line) {
@@ -244,6 +259,21 @@ function lineErrorTarget(line, field) {
   return `quote-line-${line.key}-${targets[field] || field}`;
 }
 
+// 报价行的名称匹配与金额文本：对话框落地与撤回共用同一口径。
+function normalizeQuoteName(name) {
+  return String(name == null ? '' : name).trim().toLowerCase().replace(/\s+/g, '');
+}
+
+function lineAmountText(line) {
+  return Number(line && line.price) > 0 ? centsInput(Number(line.price)) : '';
+}
+
+function withLineView(line) {
+  const next = Object.assign({}, line);
+  next.amountText = formatMoney((Number(next.qty) || 0) * (Number(next.price) || 0));
+  return Object.assign(next, splitView(next));
+}
+
 // 已保存的约定原文回显：等于标准句则勾选标准约定，否则作为自定义原文。
 function detectionTermsState(feeTerms) {
   const value = String(feeTerms || '').trim();
@@ -355,6 +385,9 @@ Page({
     showDraftOverride: false,
     draftOverride: { judgmentId: '', name: '', partAdvice: '', laborAdvice: '', note: '' },
     missingFindingsCount: 0,
+    // 悬浮对话框的上下文与应用结果：报价行的加/改/删只写页面，发报价仍走本页校验。
+    assistantContext: null,
+    assistantApplied: null,
     canWrite: false,
     canAuthorize: false,
     accessDenied: false,
@@ -535,9 +568,17 @@ Page({
 
       if (isSupplement && !currentSupplement) {
         // 新增项报价不能回退复制主报价，否则会把已确认旧项目再次收费。
-        // 仅带入尚未形成施工/报价处理的新发现；没有新发现时保持为空，由店员手工新增。
+        // 仅带入尚未形成施工/报价处理的新发现（含已授权拆检异常结论）；没有新发现时保持为空，由店员手工新增。
+        const seen = new Set();
         const findings = (order.findings || []).filter((finding) => finding.disposition !== 'observe'
-          && finding.disposition !== 'quote' && finding.disposition !== 'repair');
+          && finding.disposition !== 'quote' && finding.disposition !== 'repair')
+          .concat(teardownFindingsOf(order))
+          .filter((finding) => {
+            const title = String(finding.title || '').trim();
+            if (!title || seen.has(title)) return false;
+            seen.add(title);
+            return true;
+          });
         lines = findings.map((finding) => Object.assign(blankLine(finding.title), {
           note: finding.note || finding.advice || '',
           photoId: finding.photoId || ''
@@ -1389,10 +1430,8 @@ Page({
     });
   },
 
-  submit() {
-    if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
-    if (this.data.submitting || this.data.readOnly) return;
-    const lines = [];
+  // 报价单校验只有一个口径：发送前校验与对话框进度盘点都读这里，避免两处规则各写一遍。
+  buildQuoteValidation() {
     const detectionEnabled = this.data.detectionEnabled;
     const selectedAuthorization = this.data.authorizations.find((item) => item.id === this.data.selectedAuthorizationId && item.status === 'confirmed');
     const lockedAuthorizationTerms = selectedAuthorization ? String(selectedAuthorization.feeTerms || '') : '';
@@ -1499,6 +1538,647 @@ Page({
         validate: (value) => value === 'yes'
       });
     }
+
+    return {
+      rules,
+      values,
+      detectionEnabled,
+      feeTerms,
+      lockedAuthorizationTerms,
+      customTerms,
+      changeReason,
+      repairCandidates,
+      photoLine
+    };
+  },
+
+  // ---------- 报价对话：一句话加项、改价、删项、说明依据 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      // 撤回快照随回复存回来：重新进入页面后「撤回这次改动」仍然可用。
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
+    });
+  },
+
+  // 报价行连同编号、数量、金额与依据给模型：改哪一项按编号点名，页面按同一口径落地。
+  buildAssistantContext() {
+    const editable = !this.data.readOnly;
+    const items = (this.data.lines || [])
+      .filter((line) => String(line.name || '').trim() || Number(line.price) > 0 || String(line.note || '').trim())
+      .map((line) => ({
+        name: String(line.name || '').trim().slice(0, 100),
+        checklistKey: line.key,
+        qty: String(Number(line.qty) || 1),
+        amountText: lineAmountText(line),
+        note: String(line.note || '').slice(0, 500),
+        supplyType: line.supplyType || '',
+        partSource: line.partSource || '',
+        partBrand: String(line.partBrand || '').slice(0, 60),
+        partModel: String(line.partModel || '').slice(0, 80),
+        warranty: String(line.warranty || '').slice(0, 40),
+        editable,
+        recordable: editable
+      }));
+    return { plate: (this.data.order || {}).plateNumber || '', items };
+  },
+
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    const key = messageId || '';
+    if (!this.assistantUndo[key]) this.assistantUndo[key] = emptyUndo();
+    return this.assistantUndo[key];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  // added=true 表示这一行是这次新建的，撤回时整行删除；否则撤回按快照还原各字段。
+  rememberQuoteLine(undo, line, added) {
+    rememberUndoLine(undo, {
+      key: line.key,
+      added: !!added,
+      name: String(line.name || '').slice(0, 100),
+      qty: String(Number(line.qty) || 1),
+      priceText: lineAmountText(line),
+      note: String(line.note || '').slice(0, 500),
+      supplyType: line.supplyType || '',
+      partSource: line.partSource || '',
+      partBrand: String(line.partBrand || '').slice(0, 60),
+      partModel: String(line.partModel || '').slice(0, 80),
+      warranty: String(line.warranty || '').slice(0, 40),
+      photoId: line.photoId || ''
+    });
+  },
+
+  // 先按项目编号找，找不到再按名称找：同名项目绝不能重复加一项。
+  findQuoteLine(lines, source) {
+    const key = String((source && (source.lineKey || source.key)) || '');
+    if (key) {
+      const index = lines.findIndex((line) => line.key === key);
+      if (index >= 0) return { index, line: lines[index] };
+    }
+    const name = normalizeQuoteName(source && source.name);
+    if (!name) return null;
+    const byName = lines.findIndex((line) => normalizeQuoteName(line.name) === name);
+    return byName >= 0 ? { index: byName, line: lines[byName] } : null;
+  },
+
+  // 页面上方那份推荐草稿里待采纳的同一项：对话加行时按名称对回，已确认或否决过的不算。
+  draftOfLine(name) {
+    const key = normalizeQuoteName(name);
+    if (!key) return null;
+    return (this.data.draftJudgments || [])
+      .find((entry) => entry && entry.status === 'pending' && normalizeQuoteName(entry.name) === key) || null;
+  },
+
+  // 改价/改数量必须由店员在对话里点名，落到本页仍是这一行的输入值，改动前留原值。
+  applyAssistantDraftLines(applier, undo, receipts, lines, result) {
+    const centsOf = (text) => {
+      const cents = yuanToCents(text);
+      return Number.isInteger(cents) && cents >= 0 ? cents : null;
+    };
+
+    (result.lines || []).forEach((draft) => {
+      const name = String(draft.name || '').trim();
+      if (!name) return;
+      const cents = centsOf(draft.amountText);
+      const target = this.findQuoteLine(lines, draft);
+      if (target) {
+        const line = target.line;
+        const label = String(line.name || name);
+        const moneyChanges = [];
+        const moneyNext = {};
+        if (cents !== null && cents !== Number(line.price)) {
+          moneyChanges.push(`金额 ${lineAmountText(line) || '未填'} 元改成 ${centsInput(cents)} 元`);
+          moneyNext.amountText = centsInput(cents);
+        }
+        const qty = Number(draft.qty);
+        if (Number.isInteger(qty) && qty > 0 && qty !== Number(line.qty)) {
+          moneyChanges.push(`数量 ${Number(line.qty) || 1} 改成 ${qty}`);
+          moneyNext.qty = String(qty);
+        }
+        if (moneyChanges.length) {
+          applier.item({
+            name: label,
+            kind: 'quoteLine',
+            state: 'conflict',
+            currentText: `这一项现在金额 ${lineAmountText(line) || '未填'} 元、数量 ${Number(line.qty) || 1}`.slice(0, 200),
+            nextText: `按照您在对话框里说的，${moneyChanges.join('、')}`.slice(0, 200),
+            extra: Object.assign({ lineKey: line.key, name: label }, moneyNext)
+          });
+        }
+        const currentNote = String(line.note || '').trim();
+        const nextNote = String(draft.note || '').trim();
+        if (nextNote && !currentNote) {
+          this.rememberQuoteLine(undo, line, false);
+          lines[target.index] = withLineView(Object.assign({}, line, { note: nextNote }));
+          applier.item({ name: label, line: `${label}（补上依据）` });
+          validation.clearFieldError(this, lineErrorKey(line, 'note'));
+        } else if (nextNote && currentNote && currentNote !== nextNote) {
+          applier.item({
+            name: label,
+            kind: 'quoteLine',
+            state: 'conflict',
+            currentText: `这一项的依据原来写的是「${currentNote}」`.slice(0, 200),
+            nextText: `按照您在对话框里说的，依据是「${nextNote}」`.slice(0, 200),
+            extra: Object.assign({ lineKey: line.key, name: label, note: nextNote }, moneyNext)
+          });
+        } else if (!nextNote) {
+          applier.addSkipped(`${label}（这一项已在报价单上，没有要补的内容）`);
+        }
+        return;
+      }
+      const created = withLineView(Object.assign(blankLine(name), {
+        qty: Number.isInteger(Number(draft.qty)) && Number(draft.qty) > 0 ? Number(draft.qty) : 1,
+        price: cents === null ? 0 : cents,
+        priceText: cents === null ? '' : centsInput(cents),
+        note: String(draft.note || '').slice(0, 500),
+        supplyType: ['service', 'parts'].includes(draft.supplyType) ? draft.supplyType : ''
+      }));
+      // 与页面上方的推荐草稿合并：同名项目带同一份依据与证据照片，两个入口进来的是同一种行。
+      const judgment = this.draftOfLine(name);
+      if (judgment) {
+        created.draftHint = {
+          partAdvice: judgment.partAdvice || '',
+          laborAdvice: judgment.laborAdvice || '',
+          priceHintText: judgment.priceHintText || '',
+          basis: judgment.basis || ''
+        };
+        if (!created.photoId && judgment.photoId) created.photoId = judgment.photoId;
+      }
+      created.photoId = created.photoId
+        || autoPhotoIdForLine(this.data.order, created, confirmedEvidencePhotos(this.data.order));
+      this.rememberQuoteLine(undo, created, true);
+      lines.push(created);
+      applier.item({ name, line: cents === null ? `${name}（金额待填）` : `${name} ${centsInput(created.price)} 元` });
+      // AI 绝不代填价格：没说过金额就留空，由门店填。
+      if (cents === null) {
+        applier.addReview(created.draftHint && created.draftHint.priceHintText
+          ? `${name}：您没说过金额，已留空由门店填写（草稿里有这一项的本店历史价可参考）`
+          : `${name}：您没说过金额，已留空由门店填写`);
+      }
+      if (!created.supplyType) applier.addReview(`${name}：请选一下是否含配件/材料`);
+    });
+
+    (result.corrections || []).forEach((fix) => {
+      if (!fix) return;
+      const target = this.findQuoteLine(lines, fix);
+      if (!target) {
+        applier.addSkipped(`${String(fix.name || '报价项目')}（这张报价单上没有这一项，未改动）`);
+        return;
+      }
+      const line = target.line;
+      const label = String(line.name || '').trim() || '报价项目';
+      const from = [];
+      const to = [];
+      const next = Object.assign({}, line);
+      const cents = yuanToCents(fix.amountText);
+      if (Number.isInteger(cents) && cents >= 0 && cents !== Number(line.price)) {
+        from.push(`金额原来是「${lineAmountText(line) || '未填'}」`);
+        to.push(`现在是「${centsInput(cents)}」`);
+        next.price = cents;
+        next.priceText = centsInput(cents);
+        validation.clearFieldError(this, lineErrorKey(line, 'price'));
+      }
+      const qty = Number(fix.qty);
+      if (Number.isInteger(qty) && qty > 0 && qty !== Number(line.qty)) {
+        from.push(`数量原来是 ${Number(line.qty) || 1}`);
+        to.push(`现在是 ${qty}`);
+        next.qty = qty;
+        validation.clearFieldError(this, lineErrorKey(line, 'qty'));
+      }
+      const nextName = String(fix.nextName || '').trim();
+      if (nextName && normalizeQuoteName(nextName) !== normalizeQuoteName(line.name)) {
+        from.push(`名称原来是「${line.name}」`);
+        to.push(`现在是「${nextName}」`);
+        next.name = nextName;
+        validation.clearFieldError(this, lineErrorKey(line, 'name'));
+      }
+      const nextNote = String(fix.note || '').trim();
+      if (nextNote && nextNote !== String(line.note || '').trim()) {
+        from.push(`依据原来是「${String(line.note || '').trim() || '未填'}」`);
+        to.push(`现在是「${nextNote}」`);
+        next.note = nextNote;
+      }
+      if (!to.length) {
+        applier.addSkipped(`${label}（与报价单上记录一致，未改动）`);
+        return;
+      }
+      this.rememberQuoteLine(undo, line, false);
+      lines[target.index] = withLineView(next);
+      receipts.push(correctionReceipt('correct', label, from.join('，') || '原来未填', to.join('，'), fix.reason));
+    });
+
+    (result.removals || []).forEach((entry) => {
+      if (!entry) return;
+      const target = this.findQuoteLine(lines, entry);
+      if (!target) {
+        applier.addSkipped(`${String(entry.name || '报价项目')}（这张报价单上没有这一项）`);
+        return;
+      }
+      const label = String(target.line.name || '').trim() || '报价项目';
+      // 报价单至少要留一个收费项目：删到空由页面拦下，不改状态。
+      if (lines.length <= 1) {
+        applier.addSkipped(`${label}（报价单至少要留一个收费项目，未删除）`);
+        return;
+      }
+      const removed = lines.splice(target.index, 1)[0];
+      this.rememberQuoteLine(undo, removed, false);
+      validation.clearFieldError(this, lineErrorKey(removed, 'name'));
+      receipts.push(correctionReceipt('remove', label,
+        `原来是「${label}」${lineAmountText(removed) ? ` ${lineAmountText(removed)} 元` : ''}`,
+        '已从这张报价单删除', entry.reason));
+    });
+  },
+
+  async onAssistantApply(event) {
+    if (this.data.readOnly || this.data.quoteLocked) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const result = detail.result || {};
+    // 店员要求撤回上一次的改动：按那次的快照恢复，本次回复只说明撤回结果。
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '报价单已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  async onAssistantResolve(event) {
+    if (this.data.readOnly || this.data.quoteLocked) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict, messageId);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    if (detail.decision === 'accept') {
+      const undo = this.assistantUndoOf(messageId || '');
+      if (undoHasChanges(undo)) {
+        summary.undoable = true;
+        summary.undo = undo;
+        this.assistantUndo = this.assistantUndo || {};
+        this.assistantUndo[messageId] = undo;
+      }
+    }
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      event: 'update',
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+  },
+
+  // 采用新内容：按项目编号写回这一行的金额、数量与依据；行已不在单上时返回原因。
+  applyAssistantConflict(conflict, messageId) {
+    const lines = (this.data.lines || []).map((line) => Object.assign({}, line));
+    const target = this.findQuoteLine(lines, { lineKey: conflict.lineKey, name: conflict.name || conflict.label });
+    if (!target) return '这一项报价已不在单上';
+    const line = target.line;
+    const cents = yuanToCents(conflict.amountText);
+    const qty = Number(conflict.qty);
+    const note = String(conflict.note || '').trim();
+    const patch = {};
+    if (Number.isInteger(cents) && cents >= 0) {
+      patch.price = cents;
+      patch.priceText = centsInput(cents);
+      validation.clearFieldError(this, lineErrorKey(line, 'price'));
+    }
+    if (Number.isInteger(qty) && qty > 0) {
+      patch.qty = qty;
+      validation.clearFieldError(this, lineErrorKey(line, 'qty'));
+    }
+    if (note) {
+      patch.note = note;
+      validation.clearFieldError(this, lineErrorKey(line, 'note'));
+    }
+    if (!Object.keys(patch).length) return '这条内容已失效';
+    this.rememberQuoteLine(this.assistantUndoOf(messageId || ''), line, false);
+    lines[target.index] = withLineView(Object.assign({}, line, patch));
+    this.setData({ lines }, () => {
+      validation.clearFieldError(this, 'quoteEmpty');
+      this.recalc();
+      this.scanAlerts();
+      if (this.draft) this.draft.schedule();
+    });
+    return '';
+  },
+
+  // 撤回最近一次应用：这次新建的行删掉，改过的行按快照还原，删掉的行加回末尾。
+  async undoAssistantApply(messageId) {
+    if (this.data.readOnly || this.data.quoteLocked) {
+      return { done: false, reason: '这张报价单已经不能改，不能撤回' };
+    }
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了' };
+    }
+    const undo = (this.assistantUndo || {})[messageId] || summary.undo || {};
+    if (!undoHasChanges(undo)) {
+      return { done: false, reason: '这次改动没有可撤回的内容' };
+    }
+    const lines = (this.data.lines || []).map((line) => Object.assign({}, line));
+    const names = [];
+    (undo.lines || []).forEach((snapshot) => {
+      const key = String((snapshot && snapshot.key) || '');
+      if (!key) return;
+      const index = lines.findIndex((line) => line.key === key);
+      if (snapshot.added) {
+        if (index >= 0) {
+          lines.splice(index, 1);
+          names.push(String(snapshot.name || '新建的报价项目'));
+        }
+        return;
+      }
+      const price = yuanToCents(snapshot.priceText);
+      const restored = {
+        name: String(snapshot.name || ''),
+        qty: Number(snapshot.qty) || 1,
+        price: Number.isInteger(price) && price >= 0 ? price : 0,
+        priceText: String(snapshot.priceText || ''),
+        note: String(snapshot.note || ''),
+        supplyType: String(snapshot.supplyType || ''),
+        partSource: String(snapshot.partSource || ''),
+        partBrand: String(snapshot.partBrand || ''),
+        partModel: String(snapshot.partModel || ''),
+        warranty: String(snapshot.warranty || '') || WARRANTY_OPTIONS[0],
+        photoId: String(snapshot.photoId || '')
+      };
+      if (index < 0) {
+        lines.push(withLineView(Object.assign(blankLine(restored.name), restored, { key })));
+        names.push(`已删除的 ${restored.name || '报价项目'}`);
+        return;
+      }
+      lines[index] = withLineView(Object.assign({}, lines[index], restored));
+      names.push(`${restored.name || '报价项目'}恢复原样`);
+    });
+    if (!names.length) return { done: false, reason: '这次改动已经不在报价单上了' };
+
+    await new Promise((resolve) => this.setData({ lines }, () => {
+      this.recalc();
+      this.scanAlerts();
+      if (this.draft) this.draft.schedule();
+      resolve();
+    }));
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.join('、')}`.slice(0, 400)
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  onAssistantUndo(event) {
+    if (this.data.readOnly || this.data.quoteLocked) {
+      wx.showToast({ title: '这张报价单已经不能改', icon: 'none' });
+      return;
+    }
+    const messageId = (event && event.detail && event.detail.messageId) || '';
+    this.undoAssistantApply(messageId).then((outcome) => {
+      if (outcome && outcome.done) {
+        wx.showToast({ title: '已撤回这次改动', icon: 'none' });
+      } else if (outcome && outcome.reason) {
+        wx.showToast({ title: outcome.reason, icon: 'none' });
+      }
+    });
+  },
+
+  async applyAssistantDraft(result, photos, messageId) {
+    const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
+    const receipts = [];
+    const lines = (this.data.lines || []).map((line) => Object.assign({}, line));
+    const before = this.data.lines || [];
+
+    this.applyAssistantDraftLines(applier, undo, receipts, lines, result);
+
+    // 对话框里的照片只作参考：报价依据必须绑到已确认说明的检查照片，页面自己选。
+    if ((photos || []).length) {
+      applier.addEvidence(`${photos.length} 张对话照片仅作参考，未当作报价依据`);
+    }
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+
+    const changed = lines.length !== before.length
+      || lines.some((line, index) => {
+        const previous = before[index];
+        return !previous || previous.key !== line.key
+          || String(previous.name) !== String(line.name)
+          || Number(previous.price) !== Number(line.price)
+          || Number(previous.qty) !== Number(line.qty)
+          || String(previous.note || '') !== String(line.note || '')
+          || String(previous.supplyType || '') !== String(line.supplyType || '')
+          || String(previous.photoId || '') !== String(line.photoId || '');
+      });
+    if (changed) {
+      await new Promise((resolve) => this.setData({ lines }, () => {
+        validation.clearFieldError(this, 'quoteEmpty');
+        this.recalc();
+        this.scanAlerts();
+        if (this.draft) this.draft.schedule();
+        resolve();
+      }));
+    }
+
+    const outcome = applier.result();
+    outcome.summary.corrections = receipts;
+    // 「车主可能问的问题」只在门店对话里出现，不写进报价单。
+    outcome.summary.questions = (Array.isArray(result.questions) ? result.questions : []).slice(0, 4);
+    const counts = { lines: outcome.items.length, conflicts: outcome.conflicts.length, photos: (photos || []).length };
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: outcome.custom,
+      conflicts: outcome.conflicts,
+      // 进度盘点按落地之后的状态算：这次改了什么、这张单还缺什么才能发。
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
+    };
+  },
+
+  // ---------- 对话框进度盘点：缺口口径与发报价前的校验完全一致 ----------
+  assistantGaps() {
+    if (this.data.readOnly || this.data.quoteLocked) return [];
+    const { rules, values } = this.buildQuoteValidation();
+    return validation.collectErrors(rules, values).errors
+      .map((error) => ({ blocking: true, text: `${error.label}：${error.message}` }));
+  },
+
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const sendLabel = this.data.isSupplement ? '发送增项' : '发送给车主确认';
+    const parts = [];
+    if (counts) {
+      const doneParts = [];
+      if (done.lines) doneParts.push(`动了 ${done.lines} 项报价内容`);
+      if (done.conflicts) doneParts.push(`留了 ${done.conflicts} 项待您选择`);
+      if (done.photos) doneParts.push(`带来 ${done.photos} 张照片`);
+      parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入报价单的内容');
+    }
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    parts.push(gaps.length
+      ? `还不能发报价：${gaps.map((gap) => gap.text).join('；')}`
+      : `报价单已齐全，可以${sendLabel}`);
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking: gaps,
+      advance: {
+        status: gaps.length ? 'blocked' : 'ready',
+        choices: gaps.length ? ['continue'] : ['next'],
+        nextLabel: sendLabel,
+        hint: gaps.length
+          ? '报价单还没填完：补齐上面列出的缺口后再发送'
+          : `报价单已齐全，可以${sendLabel}`
+      }
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求发报价：仍走本页 submit，校验、发版与报告链路一个都不少。
+  async onAssistantAdvance(event) {
+    if (this.data.readOnly || this.data.quoteLocked) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      wx.showToast({ title: '继续补齐报价单：按上面列出的缺口补完再发送', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: {
+            status: 'blocked',
+            choices: ['continue'],
+            hint: '报价单还没填完：补齐上面列出的缺口后再发送'
+          }
+        });
+        return;
+      }
+      this.submit();
+      // 校验没过时不会进入提交中状态，据此如实回报是否真的发出去了。
+      const started = this.data.submitting === true;
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: started
+          ? {
+            status: 'done',
+            choices: [],
+            hint: this.data.isSupplement ? '增项已发出，请把页面发给车主确认' : '报价已发出，请把页面发给车主确认'
+          }
+          : { status: 'blocked', choices: ['continue'], hint: '发送没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch, event) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      event: event || 'update',
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
+  },
+
+  submit() {
+    if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
+    if (this.data.submitting || this.data.readOnly) return;
+    const lines = [];
+    const {
+      rules,
+      values,
+      detectionEnabled,
+      feeTerms,
+      lockedAuthorizationTerms,
+      customTerms,
+      changeReason,
+      repairCandidates,
+      photoLine
+    } = this.buildQuoteValidation();
 
     const result = validation.collectErrors(rules, values);
     if (!result.valid) {

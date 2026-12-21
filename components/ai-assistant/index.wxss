@@ -576,6 +576,58 @@
   line-height: 1.5;
 }
 
+/* 车主可能问的问题：门店照着答，不会发给车主 */
+.ai-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border);
+}
+
+.ai-questions__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ai-questions__tip {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--color-bg-muted);
+  color: var(--color-text-tertiary);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.ai-question {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-primary);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ai-question__q {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.ai-question__a {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
 /* 进入报价：提醒、两个选择与报价页入口，按钮状态由应用结果驱动 */
 .ai-advance {
   margin-top: 4px;

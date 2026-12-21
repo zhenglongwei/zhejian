@@ -323,3 +323,34 @@ test('增项报价不请求报价草稿', async () => {
     cleanup();
   }
 });
+
+test('增项报价带入已授权拆检异常结论，仍不请求报价草稿', async () => {
+  installWx();
+  installApp();
+  const api = withApi(order({
+    findings: [{
+      id: 'i1', title: '右前刹车片', severity: 'major', advice: '需处理，已与车主说明', note: '厚度不足', photoId: 'p1'
+    }],
+    teardownFindings: [{
+      id: 't1', source: 'teardown', title: '刹车卡钳导向销及防尘套', note: '导向销锈蚀卡滞', photoId: 'p2'
+    }]
+  }));
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_draft', kind: 'supplement' });
+    await settle();
+
+    assert.equal(api.calls.getDraft, 0, '增项报价不请求报价草稿');
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['右前刹车片', '刹车卡钳导向销及防尘套']);
+    assert.equal(page.data.lines[1].note, '导向销锈蚀卡滞');
+    assert.equal(page.data.missingFindingsCount, 0);
+
+    page.setData({ lines: page.data.lines.slice(0, 1) }, () => page.recalc());
+    assert.equal(page.data.missingFindingsCount, 1, '删掉后仍可从检测发现补回');
+    page.useFindings();
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['右前刹车片', '刹车卡钳导向销及防尘套']);
+  } finally {
+    api.restore();
+    cleanup();
+  }
+});

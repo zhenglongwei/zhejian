@@ -8,7 +8,17 @@ const MAX_SUMMARY = 400;
 const MAX_CONFLICTS = 30;
 
 const orderIdSchema = z.string().trim().min(1, '缺少工单编号').max(191);
-const nodeSchema = z.enum(['precheck', 'work', 'quality', 'teardown', 'completion', 'delivery', 'case']);
+const nodeSchema = z.enum([
+  'precheck',
+  'quote',
+  'settlement',
+  'work',
+  'quality',
+  'teardown',
+  'completion',
+  'delivery',
+  'case'
+]);
 // 对话记录编号由小程序生成，格式固定，避免把任意字符串写进主键。
 const messageIdSchema = z.string().trim().regex(/^m_\d{10,15}_[a-z0-9]{1,12}$/, '对话记录编号格式不对');
 
@@ -47,10 +57,18 @@ const assistantRecognizeSchema = z.object({
       sourceItemName: z.string().trim().max(100).optional().default(''),
       authorizationId: z.string().trim().max(60).optional().default(''),
       authorizationStatus: z.string().trim().max(20).optional().default(''),
+      // 报价行的当前数量与金额（元）：模型据此判断改价是否真的变了，页面按项目编号落地。
+      qty: z.string().trim().max(10).optional().default(''),
+      amountText: z.string().trim().max(20).optional().default(''),
+      supplyType: z.string().trim().max(20).optional().default(''),
+      partSource: z.string().trim().max(20).optional().default(''),
+      partBrand: z.string().trim().max(60).optional().default(''),
+      partModel: z.string().trim().max(80).optional().default(''),
+      warranty: z.string().trim().max(40).optional().default(''),
       editable: z.boolean().optional().default(false),
       recordable: z.boolean().optional().default(false)
     })).max(MAX_ITEMS).optional().default([]),
-    // 表单类节点（竣工、交车、案例）的当前字段值：按字段键给原值，模型才知道往哪改。
+    // 表单类内容（接车信息、报价与结算字段、竣工交车案例）的当前值：按字段键给原值，模型才知道往哪改。
     fields: z.array(z.object({
       key: z.string().trim().min(1).max(60),
       label: z.string().trim().max(100).optional().default(''),
@@ -71,18 +89,23 @@ const assistantMessagesQuerySchema = z.object({
 // 与页面已有结论不一致的条目：店员选择「采用新结论」时按这里带的内容写回页面。
 const assistantConflictSchema = z.object({
   id: z.string().trim().min(1).max(60),
-  kind: z.enum(['item', 'field']),
+  kind: z.enum(['item', 'field', 'quoteLine']),
   label: z.string().trim().max(100),
   currentText: z.string().trim().max(200).optional().default(''),
   nextText: z.string().trim().max(200).optional().default(''),
   status: z.enum(['pending', 'accepted', 'kept']).optional().default('pending'),
   checklistKey: z.string().trim().max(60).optional().default(''),
+  lineKey: z.string().trim().max(60).optional().default(''),
   name: z.string().trim().max(100).optional().default(''),
   field: z.string().trim().max(40).optional().default(''),
   value: z.string().trim().max(500).optional().default(''),
   result: z.string().trim().max(20).optional().default(''),
   bodyPart: z.string().trim().max(200).optional().default(''),
   note: z.string().trim().max(500).optional().default(''),
+  // 报价行待选：写回页面时按数量、金额与项目类型逐项还原。
+  qty: z.string().trim().max(10).optional().default(''),
+  amountText: z.string().trim().max(20).optional().default(''),
+  supplyType: z.string().trim().max(20).optional().default(''),
   photoUrl: z.string().trim().max(500).optional().default(''),
   photoPreviewUrl: z.string().trim().max(500).optional().default('')
 });
@@ -128,6 +151,22 @@ const assistantUndoSchema = z.object({
     oldPartsStatus: z.string().trim().max(20).optional().default(''),
     oldPartsNote: z.string().trim().max(300).optional().default('')
   })).max(MAX_ITEMS).optional().default([]),
+  // 报价行的应用前快照：撤回应回原数量、金额，并删除这次新增的行。
+  lines: z.array(z.object({
+    key: z.string().trim().max(60),
+    // added=这次新建的行，撤回时整行删除；其余字段是这一行改动前的值。
+    added: z.boolean().optional().default(false),
+    name: z.string().trim().max(100).optional().default(''),
+    qty: z.string().trim().max(10).optional().default(''),
+    priceText: z.string().trim().max(20).optional().default(''),
+    note: z.string().trim().max(500).optional().default(''),
+    supplyType: z.string().trim().max(20).optional().default(''),
+    partSource: z.string().trim().max(20).optional().default(''),
+    partBrand: z.string().trim().max(60).optional().default(''),
+    partModel: z.string().trim().max(80).optional().default(''),
+    warranty: z.string().trim().max(40).optional().default(''),
+    photoId: z.string().trim().max(100).optional().default('')
+  })).max(MAX_ITEMS).optional().default([]),
   extrasAdded: z.array(z.string().trim().max(100)).max(20).optional().default([]),
   extrasRemoved: z.array(z.object({
     name: z.string().trim().max(100),
@@ -163,6 +202,11 @@ const assistantTraceSchema = z.object({
     progressText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     // 推荐报价单摘要：逐项写名称与依据；AI 只给草稿，报价仍由店员在报价页确认后发出。
     quoteText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 「车主可能问的问题」：只在门店对话里出现，不写进报价单、不发给车主。
+    questions: z.array(z.object({
+      question: z.string().trim().max(160),
+      answer: z.string().trim().max(300)
+    })).max(4).optional().default([]),
     // 推进按钮状态：ready=已满足推进条件；blocked=未满足，只给继续补齐；done=已推进，给出下一步入口。
     // 各节点的推进动作不同（进入下一步 / 进入报价），按钮文案由页面给的标签决定。
     advance: z.object({

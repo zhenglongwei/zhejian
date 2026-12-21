@@ -74,11 +74,15 @@ const UNDO_FIELD_LABELS = {
   'intake.gearbox': '变速箱',
   'intake.demand': '车主诉求',
   fuelLevel: '进店油量',
-  symptomCondition: '故障现象'
+  symptomCondition: '故障现象',
+  belongings: '随车物品'
 };
 
 // AI 依据症状给出的检测项落在同一份清单的这个分组里。
 const SYMPTOM_GROUP_NAME = '症状检测';
+
+// 这几个接车信息随预检记录一起锁定（报价发出后），不是随接车单锁定。
+const RECORDS_FIELD_PATHS = ['fuelLevel', 'symptomCondition', 'belongings'];
 
 // 自动编排节奏：停止输入 3 秒后才编排，两次自动编排至少间隔 30 秒，诉求太短不编排。
 const AUTO_PLAN_DEBOUNCE_MS = 3000;
@@ -2155,6 +2159,11 @@ Page({
     const plate = (this.data.intake && this.data.intake.plate) || '';
     return {
       plate: plate.includes('待登记') ? '' : plate,
+      // 口头补录要接在页面已有内容后面，这两项得让模型看得见现在填的是什么。
+      fields: [
+        { key: 'intake.ownerPhone', label: '联系电话', value: String((this.data.intake || {}).ownerPhone || '').trim() },
+        { key: 'belongings', label: '随车物品', value: String(this.data.belongings || '').trim() }
+      ],
       items: this.allItems()
         .map((item) => ({
           name: item.name,
@@ -2269,7 +2278,7 @@ Page({
     if (conflict.kind === 'field') {
       const path = conflict.field;
       if (!path) return '这条内容已失效';
-      const locked = (path === 'fuelLevel' || path === 'symptomCondition')
+      const locked = RECORDS_FIELD_PATHS.includes(path)
         ? this.data.recordsLocked
         : this.data.intakeLocked;
       if (locked) return '已锁定，不能修改';
@@ -2287,7 +2296,10 @@ Page({
         this.vinDecodePromise = null;
         this.lastDecodedVin = '';
       }
-      this.setData({ [path]: conflict.value });
+      this.setData(Object.assign(
+        { [path]: conflict.value },
+        path === 'belongings' ? { belongingOptions: this.belongingOptionsFromText(conflict.value) } : null
+      ));
       this.refreshIntakeVehicleMoreSummary();
       this.schedulePersistDraft();
       if (path === 'intake.demand' || path === 'symptomCondition') {
@@ -2542,7 +2554,9 @@ Page({
       { path: 'intake.gearbox', label: '变速箱', value: decoded ? decoded.gearbox : '' },
       { path: 'fuelLevel', label: '油量', value: valueOf('fuelLevel'), records: true },
       { path: 'intake.demand', label: '车主诉求', value: String(draftIntake.demand || '').trim() },
-      { path: 'symptomCondition', label: '故障出现时间与条件', value: String(draftIntake.symptomCondition || '').trim(), records: true }
+      { path: 'symptomCondition', label: '故障出现时间与条件', value: String(draftIntake.symptomCondition || '').trim(), records: true },
+      { path: 'intake.ownerPhone', label: '联系电话', value: String(draftIntake.ownerPhone || '').trim() },
+      { path: 'belongings', label: '随车物品', value: String(draftIntake.belongings || '').trim(), records: true }
     ];
     fieldTargets.forEach((target) => {
       const text = String(target.value || '').trim();
@@ -2574,7 +2588,8 @@ Page({
 
     // 字段先落地：诉求要存进接车单，编排才有依据。
     if (Object.keys(fieldPatch).length) {
-      this.setData(fieldPatch);
+      if (fieldPatch.belongings) fieldPatch.belongingOptions = this.belongingOptionsFromText(fieldPatch.belongings);
+      this.setData(fieldPatch, () => this.schedulePersistDraft());
       this.refreshIntakeVehicleMoreSummary();
     }
     if (intakeTouched) await this.saveAssistantIntake();
@@ -3261,6 +3276,7 @@ Page({
     if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
 
     if (Object.keys(patch).length) {
+      if ('belongings' in patch) patch.belongingOptions = this.belongingOptionsFromText(patch.belongings);
       await new Promise((resolve) => this.setData(patch, resolve));
       this.syncItemPhotos();
       this.refreshGroupSummaries();

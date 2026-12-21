@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const assistant = require('../src/services/assistant-service');
+const assistantNode = require('../src/services/assistant-node-service');
 const { assistantRecognizeSchema, assistantMessagesQuerySchema } = require('../src/schemas/assistant');
 
 const STORE = 's1';
@@ -991,7 +992,7 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
     auditTrail: { create: async ({ data }) => { rows.push(data); return data; } },
-    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+    assistantMessage: { findFirst: async () => null, updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
   const summary = {
     fieldsText: '车牌 浙A·12345',
@@ -1151,7 +1152,7 @@ test('进度盘点、推荐报价与进入报价的按钮状态随应用结果�
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
     auditTrail: { create: async ({ data }) => data },
-    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+    assistantMessage: { findFirst: async () => null, updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
   await assistant.trace(AUTH, payload, { db });
   const applied = updated[0].data.applied;
@@ -1210,7 +1211,7 @@ test('各节点的推进按钮与下一步入口随应用结果存回：进入�
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
     auditTrail: { create: async ({ data }) => data },
-    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+    assistantMessage: { findFirst: async () => null, updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
   await assistant.trace(AUTH, payload, { db });
   const advance = updated[0].data.applied.advance;
@@ -1342,7 +1343,7 @@ test('改判回执、逐项协商与撤回快照随应用结果存回，旧对�
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
     auditTrail: { create: async ({ data }) => data },
-    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+    assistantMessage: { findFirst: async () => null, updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
   await assistant.trace(AUTH, payload, { db });
   const applied = updated[0].data.applied;
@@ -1635,7 +1636,7 @@ test('撤回快照与独立撤回留痕：新键逐字存回，改判/删除只�
   const db = {
     repairOrder: { findFirst: async () => ({ id: 'o1' }) },
     auditTrail: { create: async ({ data }) => { rows.push(data); return data; } },
-    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+    assistantMessage: { findFirst: async () => null, updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
   };
   const summary = {
     fieldsText: '',
@@ -1711,4 +1712,264 @@ test('撤回快照与独立撤回留痕：新键逐字存回，改判/删除只�
   // 长文本与换行不走 cleanText 的压平逻辑，撤回时逐字还原。
   assert.equal(applied.undo.fields[1].value.startsWith('yyy'), true);
   assert.equal(applied.undo.fields[1].value.length, 2000);
+});
+
+test('报价节点：加项只认店员说过的金额，没给金额的行标成要补价，问答齐全才算一条车主提问', async () => {
+  const QUOTE_LINES = [
+    { name: '更换前刹车片', checklistKey: 'L1', qty: '1', amountText: '680', supplyType: 'parts', note: '磨损到极限' }
+  ];
+  const { options } = buildOptions(JSON.stringify({
+    intent: 'record',
+    reply: '加了两项报价',
+    lines: [
+      { name: '更换前刹车片', existingLineKey: 'L1', amountText: '680元', qty: '1', note: '厚度剩 2mm', supplyType: 'parts', confidence: 'high', sourceIndex: 0 },
+      { name: '工时：更换前刹车片', amountText: '', supplyType: 'service', note: '拆装与复位', confidence: 'medium', sourceIndex: 0 },
+      { name: '空调滤芯', amountText: '', note: '', confidence: 'low', sourceIndex: 0 }
+    ],
+    questions: [
+      { question: '为什么要换刹车片？', answer: '厚度已到磨损极限，预检照片可查' },
+      { question: '只有问题没有答案' },
+      { question: '为什么要换刹车片？', answer: '同一问不重复' }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'quote',
+    images: [],
+    text: '再加一项工时费，刹车片按 680',
+    context: { items: QUOTE_LINES }
+  }), options);
+
+  assert.deepEqual(result.lines.map((line) => line.name), ['更换前刹车片', '工时：更换前刹车片']);
+  // 同名行带编号回来：页面只补这条已有项目的空白，不再加一项。
+  assert.equal(result.lines[0].lineKey, 'L1');
+  assert.equal(result.lines[0].amountText, '680');
+  assert.equal(result.lines[0].requiresAmount, false);
+  // 店员没说过金额，AI 不估一个价：留空并要求门店补填后才能发报价。
+  assert.equal(result.lines[1].lineKey, '');
+  assert.equal(result.lines[1].amountText, '');
+  assert.equal(result.lines[1].requiresAmount, true);
+  assert.deepEqual(result.questions, [{ question: '为什么要换刹车片？', answer: '厚度已到磨损极限，预检照片可查' }]);
+});
+
+test('报价节点改价与删项：只动被点名的行，金额没变不算改判，改判带上原值', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    intent: 'correct',
+    reply: '刹车片降到 600',
+    corrections: [
+      { kind: 'quoteLine', lineKey: 'L1', amountText: '600', reason: '店长同意抹掉 80', confidence: 'high', sourceIndex: 0 },
+      { kind: 'quoteLine', lineKey: 'L2', amountText: '120', reason: '金额其实没变' }
+    ],
+    removals: [{ kind: 'quoteLine', lineKey: 'L3', reason: '这项这次没做' }],
+    lines: [{ name: '改判时不该再新增', amountText: '999' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'quote',
+    images: [],
+    text: '刹车片降到600，清洗节气门那项删掉',
+    context: {
+      items: [
+        { name: '更换前刹车片', checklistKey: 'L1', qty: '1', amountText: '680' },
+        { name: '前轮动平衡', checklistKey: 'L2', qty: '2', amountText: '120' },
+        { name: '清洗节气门', checklistKey: 'L3', qty: '1', amountText: '200' }
+      ]
+    }
+  }), options);
+
+  assert.deepEqual(result.lines, []);
+  assert.equal(result.corrections.length, 1);
+  assert.equal(result.corrections[0].kind, 'quoteLine');
+  assert.equal(result.corrections[0].lineKey, 'L1');
+  assert.equal(result.corrections[0].amountText, '600');
+  assert.equal(result.corrections[0].previous.amountText, '680');
+  assert.equal(result.corrections[0].reason, '店长同意抹掉 80');
+  assert.deepEqual(result.removals.map((entry) => entry.lineKey), ['L3']);
+  assert.equal(result.removals[0].previous.amountText, '200');
+});
+
+test('结算节点：金额去掉单位，收款方式中文归成页面枚举，结算页不接清单与照片', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    intent: 'record',
+    reply: '记下减免与收款',
+    fields: {
+      inspectionDiscountText: { value: '100元', confidence: 'high', sourceIndex: 0 },
+      otherDiscountText: { value: '¥50', confidence: 'high', sourceIndex: 0 },
+      paidText: { value: '1,250', confidence: 'medium', sourceIndex: 0 },
+      paymentMethod: { value: '微信', confidence: 'high', sourceIndex: 0 },
+      differenceReason: { value: '零头抹了 50', confidence: 'high', sourceIndex: 0 },
+      note: { value: '车主当场付清', confidence: 'high', sourceIndex: 0 },
+      discountReason: { value: '', confidence: 'low', sourceIndex: 0 },
+      notAField: { value: '页面上没有的字段', confidence: 'high', sourceIndex: 0 }
+    },
+    items: [{ name: '结算页没有清单' }],
+    custom: [{ name: '也不建清单外项' }],
+    photos: [{ sourceIndex: 1, kind: 'settlement' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'settlement',
+    images: [],
+    text: '诊断费收100 减免50 实收1250 微信 备注当场付清',
+    context: { items: [], fields: [{ key: 'paidText', label: '实收', value: '' }] }
+  }), options);
+
+  assert.deepEqual(result.fields.map((field) => field.key), [
+    'inspectionDiscountText', 'otherDiscountText', 'paidText', 'differenceReason', 'paymentMethod', 'note'
+  ]);
+  assert.deepEqual(result.fields.map((field) => field.value), ['100', '50', '1250', '零头抹了 50', 'wechat', '车主当场付清']);
+  assert.equal(result.fields[4].display, '微信');
+  assert.deepEqual(result.items, []);
+  assert.deepEqual(result.custom, []);
+  assert.deepEqual(result.photos, []);
+});
+
+test('结算节点改判与清空：字段按页面当前值给原值，没填的字段不产出', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    intent: 'correct',
+    reply: '实收改成 1200，减免原因清空',
+    corrections: [
+      { kind: 'field', key: 'paidText', value: '1200', reason: '店员说刚才少写 50', confidence: 'high', sourceIndex: 0 },
+      { kind: 'field', key: 'paidText', value: '1250', reason: '与页面一致不算改判' },
+      { kind: 'field', key: 'paymentMethod', value: '现金', reason: '收款方式说错了' }
+    ],
+    removals: [
+      { kind: 'field', key: 'discountReason', reason: '这个理由不该写' },
+      { kind: 'field', key: 'note', reason: '本来就没填' }
+    ]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'settlement',
+    images: [],
+    text: '实收改成1200，是现金，减免原因删掉',
+    context: {
+      items: [],
+      fields: [
+        { key: 'paidText', label: '实收', value: '1250' },
+        { key: 'discountReason', label: '减免原因', value: '老客户优惠' }
+      ]
+    }
+  }), options);
+
+  assert.deepEqual(result.corrections.map((entry) => [entry.key, entry.value]), [
+    ['paidText', '1200'], ['paymentMethod', 'cash']
+  ]);
+  assert.equal(result.corrections[0].previous.value, '1250');
+  assert.deepEqual(result.removals.map((entry) => entry.key), ['discountReason']);
+  assert.equal(result.removals[0].previous.value, '老客户优惠');
+});
+
+test('接车信息口语补录：电话只认位数像号码的，随车物品照抄原话', async () => {
+  const short = await assistant.recognize(AUTH, payload({
+    text: '电话 12',
+    context: CONTEXT
+  }), buildOptions(JSON.stringify({
+    intake: { demand: '查异响', ownerPhone: '12', belongings: '一箱工具' }
+  })).options);
+  assert.equal(short.intake.demand, '查异响');
+  assert.equal(short.intake.ownerPhone, undefined);
+  assert.equal(short.intake.belongings, '一箱工具');
+
+  const { options } = buildOptions(JSON.stringify({
+    intake: { ownerPhone: '+86 138-1234-5678', belongings: '行车记录仪、千斤顶' }
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    text: '车主电话 138 1234 5678，随车还有行车记录仪和千斤顶',
+    context: CONTEXT
+  }), options);
+  assert.equal(result.intake.ownerPhone, '13812345678');
+  assert.equal(result.intake.belongings, '行车记录仪、千斤顶');
+});
+
+test('预检提示词带上页面上已填的接车信息，口头补录才接得下去', () => {
+  const prompt = assistant.buildPrompt({
+    text: '随车还有一个千斤顶',
+    imageCount: 0,
+    facts: { plate: '浙A12345', vin: '', brand: '', model: '', mileage: '', fuelLevel: '' },
+    items: [{ name: '转向灯', checklistKey: 'light_turn', result: '', safety: true }],
+    fields: [
+      { key: 'intake.ownerPhone', label: '联系电话', value: '13812345678' },
+      { key: 'belongings', label: '随车物品', value: '行车记录仪' }
+    ],
+    history: []
+  });
+  assert.match(prompt, /页面上已填的接车信息/);
+  assert.match(prompt, /联系电话 13812345678/);
+  assert.match(prompt, /随车物品 行车记录仪/);
+  assert.match(prompt, /intake\.ownerPhone 是车主联系电话/);
+  assert.match(prompt, /intake\.belongings 是随车物品/);
+
+  const bare = assistant.buildPrompt({
+    text: '看下刹车',
+    imageCount: 0,
+    facts: { plate: '', vin: '', brand: '', model: '', mileage: '', fuelLevel: '' },
+    items: [],
+    fields: [{ key: 'belongings', label: '随车物品', value: '' }],
+    history: []
+  });
+  // 页面没填过就不占提示词。
+  assert.doesNotMatch(bare, /页面上已填的接车信息/);
+});
+
+test('报价与结算节点已开放：节点标签与报价提示词的金额、提问口径一起给出', () => {
+  assert.equal(assistant.NODE_LABELS.quote, '报价');
+  assert.equal(assistant.NODE_LABELS.settlement, '结算');
+  assert.equal(assistant.OPEN_NODES.has('quote'), true);
+  assert.equal(assistant.OPEN_NODES.has('settlement'), true);
+
+  const quotePrompt = assistantNode.buildPrompt({
+    node: 'quote',
+    text: '刹车片680',
+    imageCount: 0,
+    facts: {},
+    items: [{ name: '更换前刹车片', checklistKey: 'L1', qty: '1', amountText: '680', supplyType: 'parts', note: '磨损到极限' }],
+    fields: [],
+    history: []
+  });
+  assert.match(quotePrompt, /报价项目（项目编号｜名称｜数量｜金额｜项目类型｜当前说明）/);
+  assert.match(quotePrompt, /L1｜更换前刹车片｜数量 1｜金额 680 元｜含配件/);
+  assert.match(quotePrompt, /绝对不能自己估一个价/);
+  assert.match(quotePrompt, /要改金额或数量必须写进 corrections/);
+  assert.match(quotePrompt, /车主可能问的问题/);
+  assert.match(quotePrompt, /不会发给车主/);
+
+  const settlePrompt = assistantNode.buildPrompt({
+    node: 'settlement',
+    text: '实收1250',
+    imageCount: 0,
+    facts: {},
+    items: [],
+    fields: [{ key: 'paidText', label: '实收', value: '1250' }],
+    history: []
+  });
+  assert.match(settlePrompt, /paidText（实收）｜当前：1250/);
+  assert.match(settlePrompt, /不要自己按应收推断/);
+  assert.match(settlePrompt, /不要替门店编一个理由/);
+});
+
+test('留痕按节点写量词：报价节点记成「报价项目」，撤回留痕同样带上节点', async () => {
+  const rows = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => { rows.push(data); return data; } },
+    assistantMessage: { findFirst: async () => ({ node: 'quote' }), updateMany: async () => ({ count: 1 }) }
+  };
+  const summary = { fieldsText: '', itemsText: '', corrections: [], conflicts: [] };
+
+  await assistant.trace(AUTH, {
+    orderId: 'o1',
+    messageId: 'm_1797669028959_b1',
+    fields: [],
+    items: ['更换前刹车片', '工时：更换前刹车片'],
+    summary
+  }, { db });
+  assert.match(rows[0].text, /AI 助手自动填入（报价）：字段 0 项，报价项目 2 项/);
+
+  await assistant.trace(AUTH, {
+    orderId: 'o1',
+    messageId: 'm_1797669028959_b2',
+    event: 'undo',
+    fields: [],
+    items: [],
+    summary: { fieldsText: '', itemsText: '', undoneText: '已撤回：更换前刹车片' }
+  }, { db });
+  assert.equal(rows[1].action, 'ai.assistant_undone');
+  assert.match(rows[1].text, /AI 助手撤回改动（报价）/);
 });

@@ -79,6 +79,35 @@ function mileageDigits(value) {
   return match ? match[0] : '';
 }
 
+// 报价/结算的金额：只认数字，带「¥」「元」也可以，但输出统一成元的小数，页面再换算成分。
+function moneyText(value) {
+  // 模型常把单位带回来（提示词里的示例就有「1200元」）：单位去掉，带小数点的千分位也认。
+  const text = String(value == null ? '' : value)
+    .replace(/[¥￥,\s]/g, '')
+    .replace(/(人民币|元|块|圆)$/, '');
+  const match = text.match(/^\d+(\.\d{1,2})?$/);
+  if (!match) return '';
+  const number = Number(match[0]);
+  return Number.isFinite(number) && number >= 0 ? match[0] : '';
+}
+
+function intText(value) {
+  const text = String(value == null ? '' : value).trim();
+  return /^\d{1,4}$/.test(text) && Number(text) > 0 ? text : '';
+}
+
+// 收款方式：模型写中文也要归成页面用的英文枚举，认不出来就不落地。
+function paymentMethodValue(value) {
+  const text = String(value == null ? '' : value).trim().toLowerCase();
+  const direct = { wechat: 'wechat', alipay: 'alipay', cash: 'cash', card: 'card', other: 'other' };
+  if (direct[text]) return direct[text];
+  const labels = { 微信: 'wechat', 支付宝: 'alipay', 现金: 'cash', 银行卡: 'card', 其他: 'other' };
+  return labels[text] || '';
+}
+
+const PAYMENT_METHOD_LABELS = { wechat: '微信', alipay: '支付宝', cash: '现金', card: '银行卡', other: '其他' };
+const QUOTE_SUPPLY_LABELS = { service: '工时/服务', parts: '含配件' };
+
 // 各节点的清单项取值、表单字段与照片类别。改这里的口径等于改对话框的落地口径。
 const NODE_DEFS = {
   work: {
@@ -112,6 +141,57 @@ const NODE_DEFS = {
     correctExample: '{"kind":"item","checklistKey":"","name":"","status":"passed","note":"","reason":"","confidence":"","sourceIndex":0}',
     removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
     output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","status":"passed","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"quality"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
+  },
+
+  quote: {
+    label: '报价',
+    role: '汽车维修门店的报价单助手',
+    task: '按店员说的一句话，在报价表单里加一个收费项目、改某一项的金额或数量、删掉某一项，或说明某一项报价的依据；只出草稿，报价单仍由店员在本页确认后发出。',
+    itemsHeading: '报价项目（项目编号｜名称｜数量｜金额｜项目类型｜当前说明）',
+    statusLabels: {},
+    statuses: [],
+    itemRule: 'lines 是这次要加进报价单的新项目：name 写项目名称（如「更换前刹车片」「工时：更换前刹车片」），qty 是数量（不说就填 1），amountText 是这一项的金额（单位元，只写店员明确说过的数字，例如「680」「1200元」；店员没有说金额就留空字符串，页面会留空由门店填写，绝对不能自己估一个价），note 写这项收钱的依据（对应哪个检测发现或车主要求）。supplyType 只能从 service（纯工时/服务）、parts（含配件/材料）中选，判断不了留空。existingLineKey 是下方报价项目里的项目编号：同名项目已经在这张单上时，把它填进 existingLineKey，页面只补这条已有项目缺的依据，不会重复加一项；对不上任何已有项目就留空。',
+    fields: [],
+    fieldRule: '',
+    photoRule: 'photos 只在这次照片确实能当作某一项报价依据时使用：name 写它对应哪一项报价，kind 一律填 evidence；看不出对应哪一项的不要写进 photos。',
+    photoKinds: ['evidence'],
+    // 金额、数量只认店员这句话里明确说出的数字，禁止模型拿历史价或常识推算后当成改价。
+    amountRule: 'amountText 一律是「元」，只写原话里的数字，不要换算、不要打折、不要补零凑数；店员说「降到 600」才是 600，只说「刹车片贵了点」不要给任何金额。要改金额或数量必须写进 corrections 并点名是哪一项，不能同时写进 lines。',
+    questionRule: 'questions 是给门店准备的「车主可能问的问题」：站在车主看完这张报价单的角度，列 2 到 4 条最可能追问的问题，question 是一句话问题，answer 是给店员照着说的口径，口径只能依据下方报价项目、检测发现和工单事实，不能编造承诺（如保证多久、保证不复发、额外送什么）。这些内容只在门店对话里出现，不会发给车主，也不要写进 reply 冒充报价说明。',
+    correctRule: '店员在改这张还没发出的报价单（intent 为 correct）时：只把被点名要改的那一项写进 corrections，用 lineKey（照抄下方报价项目的项目编号）或 name 指明是哪一项；amountText 写改后的金额（元），qty 写改后的数量，note 写改后的依据，name 写改后的名称，没有点名的内容留空字符串表示保持原值；reason 用一句话写为什么改（报价版本与原因由页面按店员填写的变更原因留痕，AI 不自行编造）。金额与页面当前一致时不要产出这一条。要改的内容不要写进 lines。',
+    correctExample: '{"kind":"quoteLine","lineKey":"","name":"","amountText":"","qty":"","note":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"quoteLine","lineKey":"","name":"","reason":""}',
+    removeRule: 'removals 是店员明确说删掉、不要收、去掉某一项报价：用 lineKey 或 name 指明是哪一项，reason 写为什么删。一张报价单至少要留一个收费项目，页面自己判断删完会不会空。',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"lines":[{"name":"","qty":1,"amountText":"","note":"","supplyType":"","existingLineKey":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"questions":[{"question":"","answer":""}],"photos":[{"sourceIndex":1,"name":"","kind":"evidence"}],"nextSteps":[{"name":"","text":""}]}'
+  },
+
+  settlement: {
+    label: '结算',
+    role: '汽车维修门店的结算收款助手',
+    task: '根据店员的说法，为结算页起草诊断费抵扣、其他减免及其原因、实收金额、实收差异说明、收款方式与结算备注；只是把内容填进表单，收款结清仍由店员自己点确认。',
+    itemsHeading: '结算表单字段',
+    statusLabels: {},
+    statuses: [],
+    // 结算页没有清单项目：内容全在表单字段里。
+    itemRule: '结算页没有逐项清单，items 一律留空数组；要登记的内容全部写进 fields。',
+    fields: [
+      { key: 'inspectionDiscountText', label: '诊断费抵扣/免收', normalize: moneyText, required: false },
+      { key: 'otherDiscountText', label: '其他减免', normalize: moneyText, required: false },
+      { key: 'discountReason', label: '减免原因', normalize: (value) => cleanText(value, 500), required: false },
+      { key: 'paidText', label: '实收', normalize: moneyText, required: false },
+      { key: 'differenceReason', label: '实收差异说明', normalize: (value) => cleanText(value, 500), required: false },
+      { key: 'paymentMethod', label: '收款方式', normalize: paymentMethodValue, display: (value) => PAYMENT_METHOD_LABELS[value] || value, required: false },
+      { key: 'note', label: '结算备注', normalize: (value) => cleanText(value, 1000), required: false }
+    ],
+    fieldRule: 'fields 只写店员这次明确说过的结算内容：抵扣、减免、实收、收款方式、备注与两类说明。金额一律写成「元」的小数（如 100 或 50.5），不要写「¥」「元」和单位。收款方式只能从 wechat（微信）、alipay（支付宝）、cash（现金）、card（银行卡）、other（其他）中选一个英文值，说不清就留空。',
+    amountRule: '实收金额只能照抄店员说过的数字，不要自己按应收推断；应收由页面按报价合计与减免算出来，AI 不给应收。减免写了金额却没说原因时，在 nextSteps 里提醒补原因，不要替门店编一个理由（如「老客户优惠」这种店员没提过的说法）。',
+    photoRule: '结算页不留照片证据，photos 一律留空数组。',
+    photoKinds: [],
+    correctRule: '店员在纠正已经填进结算页的内容（intent 为 correct）时：只把被点名要改的那个字段写进 corrections，key 照抄上面「结算表单字段」里的字段键名，value 写改后的内容，reason 写为什么改。要改的内容不要写进 fields。',
+    correctExample: '{"kind":"field","key":"differenceReason","value":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"field","key":"discountReason","reason":""}',
+    removeRule: 'removals 是店员明确说这个字段不要、清空：key 照抄字段键名，reason 写为什么清空。',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"fields":{},"items":[],"photos":[],"custom":[],"corrections":[],"removals":[],"questions":[{"question":"","answer":""}],"nextSteps":[{"name":"","text":""}]}'
   },
 
   teardown: {
@@ -270,6 +350,18 @@ function buildPrompt({ node, text, imageCount, facts, items, fields, history, ar
       if (current) pieces.push(`当前现象或未拆检原因：${current}`);
       return pieces.join('｜');
     }
+    if (node === 'quote') {
+      // 报价行按编号点名：没有编号就认名称，页面自己按同一口径匹配，避免同名重复加项。
+      const amount = moneyText(item.amountText);
+      return [
+        item.checklistKey || '无编号',
+        item.name,
+        `数量 ${intText(item.qty) || '1'}`,
+        amount ? `金额 ${amount} 元` : '金额未填',
+        QUOTE_SUPPLY_LABELS[item.supplyType] || '类型未选',
+        `当前说明：${cleanText(item.note, 200) || '未填'}`
+      ].join('｜');
+    }
     const current = node === 'work' ? workRecordText(item) : cleanText(item.note || item.text, 500);
     return `${item.checklistKey || '无编号'}｜${item.name}｜${status}${current ? `｜当前：${current}` : ''}`;
   }).join('\n');
@@ -303,6 +395,8 @@ function buildPrompt({ node, text, imageCount, facts, items, fields, history, ar
     line(def.itemRule),
     line(def.fieldRule),
     line(fieldText),
+    line(def.amountRule),
+    line(def.questionRule),
     line(def.photoRule),
     line('note 与 nextSteps 必须明确、可执行：要么明确说清部位和看到的现象，要么明确说怎么才能确定——需要补拍就写拍什么部位、什么角度，需要拆检就写拆哪里、拆完看什么。禁止只写「需要进一步检测」「建议检查」「待查」这类没有下文的说法。nextSteps 只写这次确实需要店员跟进的下一步，没有就给空数组。'),
     line('每个字段、条目和照片都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。'),
@@ -353,6 +447,8 @@ function buildFields(def, parsed, imageCount) {
       key: field.key,
       label: field.label,
       value,
+      // 枚举字段的页面值是英文键，对话里要显示中文，否则店员看不懂 AI 填了什么。
+      display: field.display ? field.display(value) : value,
       confidence: confidenceOf(source.confidence),
       sourceIndex: sourceIndexOf(source.sourceIndex, imageCount)
     });
@@ -414,12 +510,23 @@ function buildDraft(parsed, context) {
   const removals = [];
   const nextSteps = [];
   const unclear = [];
+  // 报价节点独有的两类内容：这次要加/补的报价行，和只给门店看的车主提问准备。
+  const lines = [];
+  const questions = [];
   const seen = new Set();
   const seenCustom = new Set();
   const seenCorrections = new Set();
   const seenRemovals = new Set();
+  const seenLine = new Set();
+  const seenQuestion = new Set();
   const statuses = def.statuses || [];
   const itemIdOf = (entry) => entry.checklistKey || `name:${normalizeName(entry.name)}`;
+  const lineSnapshot = (entry) => ({
+    name: cleanText(entry.name, 100),
+    qty: intText(entry.qty) || '1',
+    amountText: moneyText(entry.amountText),
+    note: cleanText(entry.note, 500)
+  });
 
   const pushStep = (name, text) => {
     const value = cleanText(text, 300);
@@ -560,7 +667,7 @@ function buildDraft(parsed, context) {
   };
 
   const resolveEntry = (raw) => {
-    const rawKey = cleanText(raw.checklistKey || raw.key, 60);
+    const rawKey = cleanText(raw.checklistKey || raw.key || raw.lineKey || raw.existingLineKey, 60);
     const name = cleanText(raw.name, 100);
     return (rawKey && byKey.get(rawKey))
       || (name && byName.get(normalizeName(name)))
@@ -585,6 +692,79 @@ function buildDraft(parsed, context) {
     return fieldKey ? { kind: 'field', key: fieldKey } : null;
   };
 
+  // 报价行：AI 只整理店员这次说过的内容。金额没有说过就留空，页面留空由门店填写，绝不代填价格。
+  const pushLine = (raw) => {
+    const name = cleanText(raw.name, 100);
+    if (!name) return;
+    const existing = resolveEntry(raw) || null;
+    const id = existing ? itemIdOf(existing) : `name:${normalizeName(name)}`;
+    if (seenLine.has(id)) return;
+    const amountText = moneyText(raw.amountText != null ? raw.amountText : raw.amount);
+    const note = cleanText(raw.note || raw.text, 500);
+    const supplyType = ['service', 'parts'].includes(String(raw.supplyType || '').trim())
+      ? String(raw.supplyType).trim() : '';
+    if (!existing && !amountText && !note && !supplyType) return;
+    seenLine.add(id);
+    seen.add(id);
+    lines.push({
+      key: id,
+      // 已有报价行的项目编号：页面据此补空白，不再新增同名收费项目。
+      lineKey: existing ? (existing.checklistKey || '') : '',
+      name: existing ? existing.name : name,
+      qty: intText(raw.qty) || (existing ? (intText(existing.qty) || '1') : '1'),
+      amountText,
+      note,
+      supplyType,
+      confidence: confidenceOf(raw.confidence),
+      sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
+      // 没有金额的新项目必须由门店补价后才能发报价，页面逐项提示。
+      requiresAmount: !amountText && !(existing && moneyText(existing.amountText))
+    });
+  };
+
+  // 车主可能问的问题：只给门店照着答，不进入车主页面；一问一答都齐全才算一条。
+  const pushQuestion = (raw) => {
+    if (questions.length >= 4) return;
+    const question = cleanText(raw.question || raw.name, 160);
+    const answer = cleanText(raw.answer || raw.note, 300);
+    if (!question || !answer) return;
+    const key = normalizeName(question);
+    if (seenQuestion.has(key)) return;
+    seenQuestion.add(key);
+    questions.push({ question, answer });
+  };
+
+  const pushQuoteCorrection = (entry, raw) => {
+    const id = itemIdOf(entry);
+    if (seenCorrections.has(id)) return;
+    const prev = lineSnapshot(entry);
+    const amountText = moneyText(raw.amountText != null ? raw.amountText : raw.amount);
+    const qty = intText(raw.qty);
+    const name = cleanText(raw.name, 100);
+    const note = cleanText(raw.note, 500);
+    const changesAmount = !!amountText && amountText !== prev.amountText;
+    const changesQty = !!qty && qty !== prev.qty;
+    const changesName = !!name && normalizeName(name) !== normalizeName(prev.name);
+    const changesNote = !!note && note !== prev.note;
+    if (!changesAmount && !changesQty && !changesName && !changesNote) return;
+    seenCorrections.add(id);
+    seen.add(id);
+    corrections.push({
+      kind: 'quoteLine',
+      checklistKey: entry.checklistKey || '',
+      lineKey: entry.checklistKey || '',
+      name: entry.name,
+      amountText: changesAmount ? amountText : prev.amountText,
+      qty: changesQty ? qty : prev.qty,
+      nextName: changesName ? name : prev.name,
+      note: changesNote ? note : prev.note,
+      previous: prev,
+      reason: cleanText(raw.reason, 200),
+      confidence: confidenceOf(raw.confidence),
+      sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount)
+    });
+  };
+
   const pushFieldCorrection = (fieldKey, raw) => {
     if (seenCorrections.has(`f:${fieldKey}`)) return;
     const fieldDef = fieldDefByKey.get(fieldKey);
@@ -607,6 +787,10 @@ function buildDraft(parsed, context) {
   const pushItemCorrection = (entry, raw) => {
     const id = itemIdOf(entry);
     if (seenCorrections.has(id)) return;
+    if (node === 'quote') {
+      pushQuoteCorrection(entry, raw);
+      return;
+    }
     const prev = previousOf(entry);
     if (node === 'work') {
       const pick = (list, value, fallback) => {
@@ -714,6 +898,18 @@ function buildDraft(parsed, context) {
     const entry = target.entry;
     const id = itemIdOf(entry);
     if (seenRemovals.has(id)) return;
+    if (node === 'quote') {
+      seenRemovals.add(id);
+      seen.add(id);
+      removals.push({
+        kind: 'quoteLine',
+        lineKey: entry.checklistKey || '',
+        name: entry.name,
+        previous: lineSnapshot(entry),
+        reason: cleanText(raw.reason, 200)
+      });
+      return;
+    }
     if (node === 'teardown') {
       pushStep(entry.name, '拆检清单部位不能通过对话删除；拆检结果不对请直接改判');
       return;
@@ -752,36 +948,50 @@ function buildDraft(parsed, context) {
   // 改判与删除只动被点名的那几处记录，不再产出新的草稿条目。
   const recordMode = intent === 'record';
   if (recordMode) {
-    const rawItems = Array.isArray(parsed && parsed.items) ? parsed.items.slice(0, MAX_ITEMS) : [];
-    rawItems.forEach((raw) => {
+    // 报价节点的新增行单独走 lines，不复用 items：报价行的关键字段是数量与金额。
+    (Array.isArray(parsed && parsed.lines) ? parsed.lines.slice(0, MAX_ITEMS) : []).forEach((raw) => {
       if (!raw || typeof raw !== 'object') return;
-      const rawKey = cleanText(raw.checklistKey, 60);
-      const name = cleanText(raw.name, 100);
-      // 模型偶尔把编号写进 name：先按编号对，再按名称对，都对不上才落到清单外。
-      const entry = (rawKey && byKey.get(rawKey))
-        || (name && byName.get(normalizeName(name)))
-        || (name && byKey.get(name))
-        || null;
-      // 对不上任何清单项的内容不丢弃：按清单外发现输出，页面另建可删除的推荐项或提示店员。
-      if (!entry) {
-        pushCustom(raw);
-        return;
-      }
-      pushItem(entry, raw);
+      pushLine(raw);
     });
-
-    const rawCustom = Array.isArray(parsed && parsed.custom) ? parsed.custom.slice(0, MAX_CUSTOM) : [];
-    rawCustom.forEach((raw) => {
+    (Array.isArray(parsed && parsed.questions) ? parsed.questions.slice(0, 4) : []).forEach((raw) => {
       if (!raw || typeof raw !== 'object') return;
-      const name = cleanText(raw.name, 100);
-      const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
-      // 模型把清单里已有的项写进 custom 时按清单项处理，避免同一件事记两次。
-      if (entry && def.statuses) {
+      pushQuestion(raw);
+    });
+    // 这两个节点没有「清单外新增一项」这件事：报价新增走 lines，结算全在表单字段里，
+    // 模型顺带给出的条目页面接不住，只能当成没读到。
+    const noItemList = node === 'quote' || node === 'settlement';
+    if (!noItemList) {
+      const rawItems = Array.isArray(parsed && parsed.items) ? parsed.items.slice(0, MAX_ITEMS) : [];
+      rawItems.forEach((raw) => {
+        if (!raw || typeof raw !== 'object') return;
+        const rawKey = cleanText(raw.checklistKey, 60);
+        const name = cleanText(raw.name, 100);
+        // 模型偶尔把编号写进 name：先按编号对，再按名称对，都对不上才落到清单外。
+        const entry = (rawKey && byKey.get(rawKey))
+          || (name && byName.get(normalizeName(name)))
+          || (name && byKey.get(name))
+          || null;
+        // 对不上任何清单项的内容不丢弃：按清单外发现输出，页面另建可删除的推荐项或提示店员。
+        if (!entry) {
+          pushCustom(raw);
+          return;
+        }
         pushItem(entry, raw);
-        return;
-      }
-      pushCustom(raw);
-    });
+      });
+
+      const rawCustom = Array.isArray(parsed && parsed.custom) ? parsed.custom.slice(0, MAX_CUSTOM) : [];
+      rawCustom.forEach((raw) => {
+        if (!raw || typeof raw !== 'object') return;
+        const name = cleanText(raw.name, 100);
+        const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
+        // 模型把清单里已有的项写进 custom 时按清单项处理，避免同一件事记两次。
+        if (entry && def.statuses) {
+          pushItem(entry, raw);
+          return;
+        }
+        pushCustom(raw);
+      });
+    }
 
     (Array.isArray(parsed && parsed.nextSteps) ? parsed.nextSteps : []).slice(0, 20).forEach((raw) => {
       if (!raw) return;
@@ -814,7 +1024,7 @@ function buildDraft(parsed, context) {
     });
   }
 
-  const pending = recordMode
+  const pending = recordMode && node !== 'quote' && node !== 'settlement'
     ? items
       .filter((item) => node !== 'teardown' || item.recordable === true)
       .filter((item) => !(item.status || (node === 'teardown' ? item.result : '')) && !seen.has(item.checklistKey || `name:${normalizeName(item.name)}`))
@@ -834,7 +1044,9 @@ function buildDraft(parsed, context) {
     removals,
     nextSteps,
     unclear,
-    pending
+    pending,
+    lines: recordMode ? lines : [],
+    questions
   };
 }
 

@@ -6,6 +6,7 @@ const { lineDecision, lineAmount, agreedQuoteTotal, quoteDecisionSummary } = req
 const { compareConfirmedIntake } = require('./intake-confirmation');
 const { adviceHashOf } = require('./precheck-advice');
 const { authorizationView } = require('./diagnostic-authorization');
+const teardownDomain = require('./teardown');
 const { classifyCaseInput, questionForSlug } = require('./case-taxonomy');
 const { completionCleaningConfirmed } = require('./evidence');
 const { handlingLabel, scopeLabel } = require('../../../constants/precheck-report');
@@ -117,6 +118,16 @@ function toOrderView(order) {
     : null;
   // 未检查清单与补检进度：报价、交车、结算共用同一份口径，不各算一套。
   const uncheckedFollowUpInfo = quoteUncheckedFollowUpView(followUpQuoteOf(order), order);
+  // 已获车主授权且记录为异常的拆检结论：与预检异常一起作为报价页可带出的检测发现。
+  const teardownFindings = teardownDomain.authorizedItems(order.teardownItems || [], order.diagnosticAuthorizations || [])
+    .filter((item) => item.result === 'abnormal')
+    .map((item) => ({
+      id: item.id,
+      source: 'teardown',
+      title: item.part || '',
+      note: item.finding || '',
+      photoId: item.photoId || ''
+    }));
 
   return {
     id: order.id,
@@ -256,6 +267,7 @@ function toOrderView(order) {
         photoId: item.photoId || '',
         note: item.note || ''
       })),
+    teardownFindings,
     quotes: quotes.map(quoteView),
     mainQuote: quoteView(quotes.filter((item) => item.kind !== 'supplement').slice(-1)[0]),
     supplements: quotes.filter((item) => item.kind === 'supplement').map(quoteView),

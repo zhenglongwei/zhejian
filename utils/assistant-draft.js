@@ -64,8 +64,8 @@ function createApplier(config) {
       return 'blocked';
     }
     if (target.state === 'conflict') {
-      addConflict({
-        kind: 'item',
+      addConflict(Object.assign({
+        kind: target.kind || 'item',
         label: target.name,
         currentText: target.currentText,
         nextText: target.nextText,
@@ -77,7 +77,7 @@ function createApplier(config) {
         note: target.note || '',
         photoUrl: target.photo && target.photo.url ? target.photo.url : '',
         photoPreviewUrl: target.photo && target.photo.previewUrl ? target.photo.previewUrl : ''
-      });
+      }, target.extra || {}));
       return 'conflict';
     }
     if (target.state === 'same') {
@@ -161,7 +161,7 @@ function createApplier(config) {
 
 // ---------- 应用前快照：改之前把原值记下来，撤回时照原样还原 ----------
 function emptyUndo() {
-  return { fields: [], items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] };
+  return { fields: [], items: [], lines: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] };
 }
 
 function rememberUndoField(undo, path, value, flag) {
@@ -191,6 +191,16 @@ function rememberUndoItem(undo, entry) {
   undo.items.push(Object.assign({}, entry, { checklistKey, name }));
 }
 
+// 报价行快照：added=true 表示这一行是这次新建的，撤回时整行删除。
+function rememberUndoLine(undo, entry) {
+  if (!undo || !entry || !entry.key) return;
+  if (!Array.isArray(undo.lines)) undo.lines = [];
+  const key = String(entry.key);
+  if (undo.lines.some((line) => String(line.key) === key)) return;
+  if (undo.lines.length >= 40) return;
+  undo.lines.push(Object.assign({}, entry, { key }));
+}
+
 function rememberUndoPhoto(undo, url) {
   if (!undo || !url) return;
   if (!Array.isArray(undo.photoUrls)) undo.photoUrls = [];
@@ -202,7 +212,7 @@ function rememberUndoPhoto(undo, url) {
 
 function undoHasChanges(undo) {
   if (!undo) return false;
-  return ['fields', 'items', 'extrasAdded', 'extrasRemoved', 'photoUrls']
+  return ['fields', 'items', 'lines', 'extrasAdded', 'extrasRemoved', 'photoUrls']
     .some((key) => Array.isArray(undo[key]) && undo[key].length > 0);
 }
 
@@ -246,6 +256,7 @@ module.exports = {
   emptyUndo,
   rememberUndoField,
   rememberUndoItem,
+  rememberUndoLine,
   rememberUndoPhoto,
   undoHasChanges,
   attachUndo,

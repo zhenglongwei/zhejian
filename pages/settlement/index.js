@@ -3,6 +3,7 @@ const orderDraft = require('../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
 const { uncheckedNoticeOf } = require('../../utils/unchecked-follow-up');
+const { createApplier, emptyUndo, rememberUndoField, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../utils/assistant-draft');
 
 const METHODS = [
   { key: 'wechat', label: '微信' },
@@ -11,6 +12,42 @@ const METHODS = [
   { key: 'card', label: '银行卡' },
   { key: 'other', label: '其他' }
 ];
+
+// 对话框能落到结算页的字段：金额按「元」文本进出，收款方式页面上存英文键、对话里读中文。
+const SETTLEMENT_FIELDS = [
+  {
+    key: 'inspectionDiscountText', label: '诊断费抵扣/免收',
+    isBlank: (value) => cents(value) <= 0,
+    same: (current, next) => cents(current) === cents(next),
+    textOf: (value) => `${cents(value) / 100}`
+  },
+  {
+    key: 'otherDiscountText', label: '其他减免',
+    isBlank: (value) => cents(value) <= 0,
+    same: (current, next) => cents(current) === cents(next),
+    textOf: (value) => `${cents(value) / 100}`
+  },
+  { key: 'discountReason', label: '减免原因' },
+  {
+    key: 'paidText', label: '实收',
+    isBlank: (value) => value === '' || value === null,
+    same: (current, next) => cents(current) === cents(next),
+    textOf: (value) => `${cents(value) / 100}`
+  },
+  { key: 'differenceReason', label: '实收差异说明' },
+  {
+    key: 'paymentMethod', label: '收款方式',
+    // 收款方式必须有一个值：店员说「不要」时只留说明，不替门店清空。
+    clearable: false,
+    textOf: (value) => methodLabel(value)
+  },
+  { key: 'note', label: '结算备注' }
+];
+
+function methodLabel(key) {
+  const item = METHODS.find((entry) => entry.key === key);
+  return item ? item.label : String(key || '');
+}
 
 function yuan(cents) {
   return (Number(cents || 0) / 100).toFixed(2);
@@ -92,6 +129,9 @@ Page({
     completionDeclared: false,
     // 本次未检查/未补检项：结算页与报价、交车同一口径，只读展示，避免把没查的当已查。
     uncheckedNotice: null,
+    // 悬浮对话框的上下文与应用结果：减免、实收与说明只写页面，确认收款仍走本页校验。
+    assistantContext: null,
+    assistantApplied: null,
     fieldErrors: {},
     formErrors: [],
     formErrorVisible: false,
@@ -273,19 +313,8 @@ Page({
     });
   },
 
-  submit() {
-    if (!ensurePermission(this, PERMISSIONS.SETTLEMENT_WRITE)) return;
-    if (this.data.submitting) return;
-    if (this.data.settlementBlocked) {
-      wx.showModal({
-        title: '请先完成竣工核验',
-        content: '质检合格后，还需按施工项目完成竣工核验和合格证声明，才能结算收款。',
-        confirmText: '去核验',
-        cancelText: '返回',
-        success: (result) => { if (result.confirm) this.goCompletion(); }
-      });
-      return;
-    }
+  // 结算校验只有一个口径：确认收款与对话框进度盘点都读这里。
+  buildSettlementValidation() {
     const inspectionDiscount = cents(this.data.inspectionDiscountText);
     const otherDiscount = cents(this.data.otherDiscountText);
     const paid = cents(this.data.paidText);
@@ -339,11 +368,451 @@ Page({
         });
       }
     }
-    const result = validation.collectErrors(rules, {
-      discountReason: this.data.discountReason,
-      differenceReason: this.data.differenceReason,
-      note
+    return {
+      rules,
+      values: {
+        discountReason: this.data.discountReason,
+        differenceReason: this.data.differenceReason,
+        note
+      },
+      inspectionDiscount,
+      otherDiscount,
+      paid,
+      candidate,
+      note,
+      paidMismatch
+    };
+  },
+
+  // ---------- 结算对话：减免、实收差异与收款口径口头登记 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
     });
+  },
+
+  // 结算表单当前值连同金额原样给模型：减免与实收只能照店员说过的数字填，页面自己算应收。
+  buildAssistantContext() {
+    return {
+      plate: (this.data.order || {}).plate || (this.data.order || {}).plateNumber || '',
+      items: [],
+      fields: SETTLEMENT_FIELDS.map((field) => ({
+        key: field.key,
+        label: field.label,
+        value: String(this.data[field.key] == null ? '' : this.data[field.key]).slice(0, 500)
+      }))
+    };
+  },
+
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    const key = messageId || '';
+    if (!this.assistantUndo[key]) this.assistantUndo[key] = emptyUndo();
+    return this.assistantUndo[key];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  // 落一次结算内容：改之前记原值，落完统一重算应收与差异。
+  applySettlementFields(patch) {
+    if (!Object.keys(patch).length) return Promise.resolve();
+    return new Promise((resolve) => this.setData(patch, () => {
+      ['discountTotal', 'discountReason', 'paid', 'differenceReason', 'note'].forEach((key) => {
+        validation.clearFieldError(this, key);
+      });
+      this.recalc();
+      if (this.draft) this.draft.schedule();
+      resolve();
+    }));
+  },
+
+  async onAssistantApply(event) {
+    if (!this.canAssistantEdit()) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const result = detail.result || {};
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '结算内容已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  canAssistantEdit() {
+    const settled = !!(this.data.order && this.data.order.settlement && this.data.order.settlement.status === 'settled');
+    return this.data.canSettle && !settled && !this.data.submitting;
+  },
+
+  async onAssistantResolve(event) {
+    if (!this.canAssistantEdit()) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict, messageId);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    if (detail.decision === 'accept') {
+      const undo = this.assistantUndoOf(messageId || '');
+      if (undoHasChanges(undo)) {
+        summary.undoable = true;
+        summary.undo = undo;
+        this.assistantUndo = this.assistantUndo || {};
+        this.assistantUndo[messageId] = undo;
+      }
+    }
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      event: 'update',
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+  },
+
+  // 采用新内容：写回被点名的那个结算字段；字段已不在页面上时返回原因。
+  applyAssistantConflict(conflict, messageId) {
+    const key = String(conflict.field || '');
+    const def = SETTLEMENT_FIELDS.find((item) => item.key === key);
+    if (!def) return '这条内容已失效';
+    const value = String(conflict.value == null ? '' : conflict.value);
+    if (!value) return '这条内容已失效';
+    const undo = this.assistantUndoOf(messageId || '');
+    rememberUndoField(undo, key, String(this.data[key] == null ? '' : this.data[key]));
+    this.applySettlementFields({ [key]: value });
+    return '';
+  },
+
+  async undoAssistantApply(messageId) {
+    if (!this.canAssistantEdit()) return { done: false, reason: '这笔结算已经不能修改，不能撤回' };
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了' };
+    }
+    const undo = (this.assistantUndo || {})[messageId] || summary.undo || {};
+    if (!undoHasChanges(undo)) {
+      return { done: false, reason: '这次改动没有可撤回的内容' };
+    }
+    const patch = {};
+    const names = [];
+    (undo.fields || []).forEach((entry) => {
+      const key = String((entry && entry.path) || '');
+      const def = SETTLEMENT_FIELDS.find((item) => item.key === key);
+      if (!def) return;
+      patch[key] = String(entry.value == null ? '' : entry.value);
+      names.push(def.label);
+    });
+    if (!names.length) return { done: false, reason: '这次改动已经不在结算页上了' };
+    await this.applySettlementFields(patch);
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.join('、')}`.slice(0, 400)
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  onAssistantUndo(event) {
+    if (!this.canAssistantEdit()) {
+      wx.showToast({ title: '这笔结算已经不能修改', icon: 'none' });
+      return;
+    }
+    const messageId = (event && event.detail && event.detail.messageId) || '';
+    this.undoAssistantApply(messageId).then((outcome) => {
+      if (outcome && outcome.done) {
+        wx.showToast({ title: '已撤回这次改动', icon: 'none' });
+      } else if (outcome && outcome.reason) {
+        wx.showToast({ title: outcome.reason, icon: 'none' });
+      }
+    });
+  },
+
+  async applyAssistantDraft(result, photos, messageId) {
+    const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
+    const receipts = [];
+    const patch = {};
+
+    const settleField = (def, value, originIndex) => {
+      const current = String(this.data[def.key] == null ? '' : this.data[def.key]);
+      applier.field({
+        label: def.label,
+        key: def.key,
+        value: String(value == null ? '' : value),
+        // 金额没填过、收款方式还是页面默认值时按空白处理：直填而不是弹待选。
+        current: def.isBlank && def.isBlank(current) ? '' : current,
+        same: def.same,
+        originIndex,
+        write: (next) => {
+          rememberUndoField(undo, def.key, current);
+          patch[def.key] = next;
+        }
+      });
+    };
+
+    (result.fields || []).forEach((draft) => {
+      const def = SETTLEMENT_FIELDS.find((item) => item.key === draft.key);
+      if (!def) return;
+      settleField(def, draft.value, draft.sourceIndex);
+    });
+
+    // 改判：只动被点名的那个字段，其余保持原样。
+    (result.corrections || []).forEach((fix) => {
+      if (!fix) return;
+      const key = String(fix.key || fix.field || '');
+      const def = SETTLEMENT_FIELDS.find((item) => item.key === key);
+      if (!def) {
+        applier.addSkipped(`${fix.label || key || '结算字段'}（结算页没有这一项，未改判）`);
+        return;
+      }
+      const current = String(this.data[key] == null ? '' : this.data[key]);
+      const value = String(fix.value == null ? '' : fix.value);
+      if (!value || value === current) {
+        applier.addSkipped(`${def.label}（与页面记录一致，未改动）`);
+        return;
+      }
+      rememberUndoField(undo, key, current);
+      patch[key] = value;
+      receipts.push(correctionReceipt('correct', def.label,
+        current && !(def.isBlank && def.isBlank(current)) ? `原来是「${def.textOf ? def.textOf(current) : current}」` : '原来未填',
+        `现在是「${def.textOf ? def.textOf(value) : value}」`, fix.reason));
+    });
+
+    // 清空：金额回到 0，文字与收款方式回到未填/默认。
+    (result.removals || []).forEach((entry) => {
+      if (!entry) return;
+      const key = String(entry.key || entry.field || '');
+      const def = SETTLEMENT_FIELDS.find((item) => item.key === key);
+      if (!def) {
+        applier.addSkipped(`${entry.label || key || '结算字段'}（结算页没有这一项）`);
+        return;
+      }
+      const current = String(this.data[key] == null ? '' : this.data[key]);
+      if (def.clearable === false) {
+        applier.addSkipped(`${def.label}（收款方式必须留一个，请在页面上改选）`);
+        return;
+      }
+      if (def.isBlank && def.isBlank(current)) {
+        applier.addSkipped(`${def.label}（页面本来就没有内容）`);
+        return;
+      }
+      rememberUndoField(undo, key, current);
+      patch[key] = def.emptyText || '';
+      receipts.push(correctionReceipt('remove', def.label,
+        `原来是「${def.textOf ? def.textOf(current) : current}」`, '已清空', entry.reason));
+    });
+
+    if ((photos || []).length) {
+      applier.addSkipped(`${photos.length} 张照片未附到结算（结算页不另存照片证据）`);
+    }
+    (result.custom || []).forEach((item) => {
+      applier.addReview(`${item.name || ''}${item.note ? `（${item.note}）` : ''}`);
+    });
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+
+    await this.applySettlementFields(patch);
+
+    const outcome = applier.result();
+    outcome.summary.corrections = receipts;
+    outcome.summary.questions = (Array.isArray(result.questions) ? result.questions : []).slice(0, 4);
+    const counts = { fields: outcome.fields.length, conflicts: outcome.conflicts.length };
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: outcome.custom,
+      conflicts: outcome.conflicts,
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
+    };
+  },
+
+  // ---------- 对话框进度盘点：缺口口径与确认收款前的校验完全一致 ----------
+  assistantGaps() {
+    const gaps = [];
+    if (this.data.settlementBlocked) {
+      gaps.push({ blocking: true, text: '竣工核验：质检合格后还需完成竣工核验与合格证声明' });
+      return gaps;
+    }
+    const { rules, values } = this.buildSettlementValidation();
+    validation.collectErrors(rules, values).errors.forEach((error) => {
+      gaps.push({ blocking: true, text: `${error.label}：${error.message}` });
+    });
+    return gaps;
+  },
+
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const parts = [];
+    if (counts) {
+      const doneParts = [];
+      if (done.fields) doneParts.push(`填入 ${done.fields} 项结算内容`);
+      if (done.conflicts) doneParts.push(`留了 ${done.conflicts} 项待您选择`);
+      parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    }
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    parts.push(gaps.length
+      ? `还不能确认收款：${gaps.map((gap) => gap.text).join('；')}`
+      : `应收 ${this.data.dueText} 元，可以确认收款`);
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking: gaps,
+      advance: {
+        status: gaps.length ? 'blocked' : 'ready',
+        choices: gaps.length ? ['continue'] : ['next'],
+        nextLabel: '确认收款',
+        hint: gaps.length
+          ? (this.data.settlementBlocked
+            ? '请先按施工项目完成竣工核验，再回来确认收款'
+            : '结算信息还没核对完：补齐上面列出的缺口后再确认收款')
+          : `实收与应收一致，可以确认收款（应收 ${this.data.dueText} 元）`
+      }
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  // 店员在对话框里要求确认收款：仍走本页 submit，收款写库只在这一条路上。
+  async onAssistantAdvance(event) {
+    if (!this.canAssistantEdit()) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      wx.showToast({ title: '继续补齐结算信息：按上面列出的缺口处理', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: this.assistantProgress().advance
+        });
+        return;
+      }
+      this.submit();
+      const started = this.data.submitting === true;
+      this.pushAssistantApplied(messageId, {
+        progressText: this.assistantProgress().text,
+        advance: started
+          ? { status: 'done', choices: [], hint: '收款已确认，工单可以进入交车' }
+          : { status: 'blocked', choices: ['continue'], hint: '确认收款没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  pushAssistantApplied(messageId, patch, event) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      event: event || 'update',
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
+  },
+
+  submit() {
+    if (!ensurePermission(this, PERMISSIONS.SETTLEMENT_WRITE)) return;
+    if (this.data.submitting) return;
+    if (this.data.settlementBlocked) {
+      wx.showModal({
+        title: '请先完成竣工核验',
+        content: '质检合格后，还需按施工项目完成竣工核验和合格证声明，才能结算收款。',
+        confirmText: '去核验',
+        cancelText: '返回',
+        success: (result) => { if (result.confirm) this.goCompletion(); }
+      });
+      return;
+    }
+    const {
+      rules,
+      values,
+      inspectionDiscount,
+      otherDiscount,
+      paid,
+      candidate,
+      note
+    } = this.buildSettlementValidation();
+    const result = validation.collectErrors(rules, values);
     if (!result.valid) {
       return validation.showErrors(this, result.errors, { title: '结算信息待核对' });
     }

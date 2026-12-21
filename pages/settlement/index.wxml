@@ -117,6 +117,20 @@
   </view>
 </view>
 
+<ai-assistant
+  wx:if="{{order && canSettle && order.settlement.status !== 'settled'}}"
+  node="settlement"
+  order-id="{{orderId}}"
+  context="{{assistantContext}}"
+  applied="{{assistantApplied}}"
+  bind:open="onAssistantOpen"
+  bind:apply="onAssistantApply"
+  bind:loaded="onAssistantLoaded"
+  bind:resolve="onAssistantResolve"
+  bind:advance="onAssistantAdvance"
+  bind:undo="onAssistantUndo"
+/>
+
 <form-error-panel
   visible="{{formErrorVisible}}"
   errors="{{formErrors}}"

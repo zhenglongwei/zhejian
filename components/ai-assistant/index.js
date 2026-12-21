@@ -1,7 +1,7 @@
 const api = require('../../services/api');
 
 const MAX_PHOTOS = 9;
-const NODE_LABELS = { precheck: '预检', work: '施工', quality: '质检', teardown: '拆检', completion: '竣工', delivery: '交车', case: '案例' };
+const NODE_LABELS = { precheck: '预检', quote: '报价', settlement: '结算', work: '施工', quality: '质检', teardown: '拆检', completion: '竣工', delivery: '交车', case: '案例' };
 const TIME_GAP = 3 * 60 * 1000;
 // 推进按钮：是否满足推进条件由各页面自己校验，这里只负责把店员的选择交回去。
 // 不满足时各节点只给「继续补齐」；只有预检有「仍然报价」这一条留痕放行的路。
@@ -54,6 +54,10 @@ function withAppliedDefaults(applied, messageId, node) {
     unclearText: applied.unclearText || '',
     progressText: applied.progressText || '',
     quoteText: applied.quoteText || '',
+    // 「车主可能问的问题」：只给门店看，一问一答都齐全才渲染。
+    questions: (Array.isArray(applied.questions) ? applied.questions : [])
+      .filter((entry) => entry && entry.question && entry.answer)
+      .slice(0, 4),
     advance: normalizeAdvance(applied.advance, node),
     // 改判回执：改了哪一项、原来是什么、现在是什么，店员照着能核对，也能撤回。
     corrections: (Array.isArray(applied.corrections) ? applied.corrections : [])

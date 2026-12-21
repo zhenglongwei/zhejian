@@ -126,6 +126,14 @@
                 <text class="ai-applied__text">{{item.applied.quoteText}}</text>
               </view>
 
+              <view wx:if="{{item.applied.questions.length}}" class="ai-questions">
+                <view class="ai-questions__title">车主可能问的问题<text class="ai-questions__tip">仅门店可见</text></view>
+                <view wx:for="{{item.applied.questions}}" wx:for-item="qa" wx:key="question" class="ai-question">
+                  <view class="ai-question__q">{{qa.question}}</view>
+                  <view class="ai-question__a">{{qa.answer}}</view>
+                </view>
+              </view>
+
               <view wx:if="{{item.applied.conflicts.length}}" class="ai-conflicts">
                 <view wx:for="{{item.applied.conflicts}}" wx:for-item="conflict" wx:key="id" class="ai-conflict">
                   <view class="ai-conflict__head">
