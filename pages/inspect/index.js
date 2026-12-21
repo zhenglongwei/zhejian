@@ -2185,7 +2185,7 @@ Page({
         undoneText: outcome.done
           ? `已撤回上一次改动：${outcome.names.join('、') || '相关记录已恢复原样'}`
           : outcome.reason
-      });
+      }, outcome.done ? 'undo' : undefined);
       return;
     }
     // 这次一并给出的编排先记下来：诉求与页面不一致时，等店员采用新结论后再落地。
@@ -2256,6 +2256,7 @@ Page({
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
+      event: 'update',
       fields: [],
       items: [],
       custom: [],
@@ -3092,7 +3093,7 @@ Page({
   },
 
   // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
-  pushAssistantApplied(messageId, patch) {
+  pushAssistantApplied(messageId, patch, event) {
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     this.assistantSummaries = this.assistantSummaries || {};
     const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
@@ -3103,6 +3104,7 @@ Page({
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
+      event: event || 'update',
       fields: [],
       items: [],
       custom: [],
@@ -3267,7 +3269,7 @@ Page({
     this.pushAssistantApplied(messageId, {
       undoable: false,
       undoneText: `已撤回：${names.length ? names.join('、') : '相关记录已恢复原样'}`
-    });
+    }, 'undo');
     return { done: true, names };
   },
 

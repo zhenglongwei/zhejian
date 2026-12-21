@@ -159,4 +159,96 @@ function createApplier(config) {
   };
 }
 
-module.exports = { createApplier };
+// ---------- 应用前快照：改之前把原值记下来，撤回时照原样还原 ----------
+function emptyUndo() {
+  return { fields: [], items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] };
+}
+
+function rememberUndoField(undo, path, value, flag) {
+  if (!undo || !path) return;
+  if (!Array.isArray(undo.fields)) undo.fields = [];
+  if (undo.fields.some((entry) => entry.path === path)) return;
+  if (undo.fields.length >= 40) return;
+  const entry = {
+    path: String(path).slice(0, 40),
+    value: String(value == null ? '' : value).slice(0, 2000)
+  };
+  if (flag) entry.flag = String(flag).slice(0, 20);
+  undo.fields.push(entry);
+}
+
+function rememberUndoItem(undo, entry) {
+  if (!undo || !entry) return;
+  if (!Array.isArray(undo.items)) undo.items = [];
+  const checklistKey = entry.checklistKey ? String(entry.checklistKey) : '';
+  const name = String(entry.name || '').slice(0, 100);
+  if (!checklistKey && !name) return;
+  const exists = undo.items.some((item) => (checklistKey && item.checklistKey
+    ? item.checklistKey === checklistKey
+    : String(item.checklistKey || '') === '' && item.name === name));
+  if (exists) return;
+  if (undo.items.length >= 40) return;
+  undo.items.push(Object.assign({}, entry, { checklistKey, name }));
+}
+
+function rememberUndoPhoto(undo, url) {
+  if (!undo || !url) return;
+  if (!Array.isArray(undo.photoUrls)) undo.photoUrls = [];
+  const text = String(url).slice(0, 500);
+  if (undo.photoUrls.includes(text)) return;
+  if (undo.photoUrls.length >= 40) return;
+  undo.photoUrls.push(text);
+}
+
+function undoHasChanges(undo) {
+  if (!undo) return false;
+  return ['fields', 'items', 'extrasAdded', 'extrasRemoved', 'photoUrls']
+    .some((key) => Array.isArray(undo[key]) && undo[key].length > 0);
+}
+
+// 只有真的动过页面才挂撤回按钮：空快照不显示。
+function attachUndo(summary, undo) {
+  const target = summary || {};
+  if (undoHasChanges(undo)) {
+    target.undoable = true;
+    target.undo = undo;
+  }
+  return target;
+}
+
+// 改判回执：改了哪一项、原来是什么、现在是什么，店员照着能核对。
+function correctionReceipt(kind, label, currentText, nextText, reason) {
+  return {
+    kind: kind === 'remove' ? 'remove' : 'correct',
+    label: String(label == null ? '' : label).slice(0, 100),
+    currentText: String(currentText == null ? '' : currentText).slice(0, 200),
+    nextText: String(nextText == null ? '' : nextText).slice(0, 200),
+    reason: String(reason == null ? '' : reason).slice(0, 200)
+  };
+}
+
+// 最近一条还能撤回的回复编号。
+function latestUndoable(summaries) {
+  if (Array.isArray(summaries)) {
+    for (let i = summaries.length - 1; i >= 0; i -= 1) {
+      const item = summaries[i];
+      if (item && item.undoable && item.id) return item.id;
+    }
+    return '';
+  }
+  const map = summaries || {};
+  const ids = Object.keys(map).filter((id) => map[id] && map[id].undoable);
+  return ids.length ? ids[ids.length - 1] : '';
+}
+
+module.exports = {
+  createApplier,
+  emptyUndo,
+  rememberUndoField,
+  rememberUndoItem,
+  rememberUndoPhoto,
+  undoHasChanges,
+  attachUndo,
+  correctionReceipt,
+  latestUndoable
+};

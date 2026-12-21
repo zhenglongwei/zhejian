@@ -304,5 +304,6 @@
   bind:loaded="onAssistantLoaded"
   bind:resolve="onAssistantResolve"
   bind:advance="onAssistantAdvance"
+  bind:undo="onAssistantUndo"
 />
 

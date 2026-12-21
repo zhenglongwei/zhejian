@@ -41,6 +41,11 @@ function cleanText(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// 撤回快照要原样存原样还：保留换行，只截断上限。
+function snapshotText(value, max) {
+  return String(value == null ? '' : value).slice(0, max);
+}
+
 function confidenceOf(value) {
   const text = String(value || '').trim().toLowerCase();
   return CONFIDENCE_LEVELS.includes(text) ? text : 'medium';
@@ -250,10 +255,33 @@ function normalizeContextItems(context) {
       note: cleanText(raw && raw.note, 500),
       bodyPart: cleanText(raw && raw.bodyPart, 120),
       text: cleanText(raw && raw.text, 1000),
-      safety: !!(raw && raw.safety)
+      safety: !!(raw && raw.safety),
+      // 施工项目的当前子字段：改判时模型要对照原值。
+      actionBasis: cleanText(raw && raw.actionBasis, 20),
+      actionBasisNote: cleanText(raw && raw.actionBasisNote, 300),
+      station: cleanText(raw && raw.station, 40),
+      oldPartsStatus: cleanText(raw && raw.oldPartsStatus, 20),
+      oldPartsNote: cleanText(raw && raw.oldPartsNote, 300)
     });
   });
   return items;
+}
+
+// 表单类节点的当前字段值：保留换行原样，改判时才能与页面上的内容逐字比对。
+function normalizeContextFields(context) {
+  const seen = new Set();
+  const fields = [];
+  (((context || {}).fields) || []).forEach((raw) => {
+    const key = cleanText(raw && raw.key, 60);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    fields.push({
+      key,
+      label: cleanText(raw && raw.label, 100),
+      value: String(raw && raw.value != null ? raw.value : '').slice(0, 2000)
+    });
+  });
+  return fields;
 }
 
 function factsOf(order) {
@@ -831,6 +859,7 @@ async function recognize(auth, payload, options = {}) {
   });
 
   const items = normalizeContextItems(payload.context);
+  const contextFields = normalizeContextFields(payload.context);
   // 这台车以前的进店记录压成摘要交给模型，辅助判断；拿不到就当没有，不影响本次识别。
   let archiveText = '';
   if (order.vehicleId) {
@@ -851,6 +880,8 @@ async function recognize(auth, payload, options = {}) {
     imageCount: images.length,
     facts: factsOf(order),
     items,
+    // 表单类节点（竣工、交车、案例）的当前字段值：模型据此判断改判往哪改。
+    fields: contextFields,
     history: buildHistory(previous),
     archive: archiveText
   };
@@ -862,10 +893,10 @@ async function recognize(auth, payload, options = {}) {
   const parsed = extractJson(content);
   if (!parsed) return emptyResult(node, NOTICE_UNAVAILABLE);
 
-  // 预检保持原有结构化草稿；其余节点走同构的节点草稿（字段、条目、照片归类）。
+  // 预检保持原有结构化草稿；其余节点走同构的节点草稿（字段、条目、照片归类、改判与删除）。
   const draft = isPrecheck
     ? await buildDraft(parsed, { auth, order, items, imageCount: images.length, options })
-    : assistantNode.buildDraft(parsed, { node, items, imageCount: images.length });
+    : assistantNode.buildDraft(parsed, { node, items, fields: contextFields, imageCount: images.length });
   await saveMessage(db, {
     id: payload.replyMessageId || newMessageId(),
     orderId: payload.orderId,
@@ -952,8 +983,11 @@ async function trace(auth, payload, options = {}) {
     photoPreviewUrl: cleanText(conflict.photoPreviewUrl, 500)
   })).filter((conflict) => conflict.id && conflict.label);
 
+  const summary = payload.summary || {};
+  const undoneText = cleanText(summary.undoneText, 400);
+
+  let auditCorrections = [];
   if (payload.messageId && payload.summary) {
-    const summary = payload.summary;
     const applied = {
       fieldsText: cleanText(summary.fieldsText, 400),
       itemsText: cleanText(summary.itemsText, 400),
@@ -985,12 +1019,13 @@ async function trace(auth, payload, options = {}) {
       // 这次改动能不能撤回、已经撤回时怎么说。
       undoable: !!summary.undoable,
       undoneText: cleanText(summary.undoneText, 400),
-      // 撤回快照：改动前的原值，重新进入页面后仍能撤回。
+      // 撤回快照：改动前的原值，重新进入页面后仍能撤回。快照要逐字还原，换行不压平。
       undo: summary.undo && typeof summary.undo === 'object'
         ? {
           fields: (Array.isArray(summary.undo.fields) ? summary.undo.fields : []).slice(0, 40).map((entry) => ({
             path: cleanText(entry && entry.path, 40),
-            value: cleanText(entry && entry.value, 500)
+            value: snapshotText(entry && entry.value, 2000),
+            flag: cleanText(entry && entry.flag, 20)
           })).filter((entry) => entry.path),
           items: (Array.isArray(summary.undo.items) ? summary.undo.items : []).slice(0, MAX_ITEMS).map((entry) => ({
             checklistKey: cleanText(entry && entry.checklistKey, 60),
@@ -998,7 +1033,13 @@ async function trace(auth, payload, options = {}) {
             result: cleanText(entry && entry.result, 20),
             handling: cleanText(entry && entry.handling, 20),
             bodyPart: cleanText(entry && entry.bodyPart, 120),
-            note: cleanText(entry && entry.note, 500)
+            note: snapshotText(entry && entry.note, 500),
+            // 施工项目改判/清空前的内容。
+            actionBasis: cleanText(entry && entry.actionBasis, 20),
+            actionBasisNote: snapshotText(entry && entry.actionBasisNote, 300),
+            station: cleanText(entry && entry.station, 40),
+            oldPartsStatus: cleanText(entry && entry.oldPartsStatus, 20),
+            oldPartsNote: snapshotText(entry && entry.oldPartsNote, 300)
           })).filter((entry) => entry.checklistKey || entry.name),
           extrasAdded: (Array.isArray(summary.undo.extrasAdded) ? summary.undo.extrasAdded : []).slice(0, MAX_CUSTOM)
             .map((name) => cleanText(name, 100)).filter(Boolean),
@@ -1035,13 +1076,28 @@ async function trace(auth, payload, options = {}) {
       });
       applied.advance = advance;
     }
+    auditCorrections = applied.corrections || [];
     await db.assistantMessage.updateMany({
       where: { id: payload.messageId, orderId: payload.orderId, storeId: auth.storeId },
       data: { applied }
     });
   }
-  if (!fields.length && !items.length && !custom.length) return { recorded: false };
+  // 撤回是一次独立动作：把「撤回了什么」单独留痕，不混进应用记录。
+  if (payload.event === 'undo' && undoneText) {
+    await recordAudit(db, {
+      auth,
+      orderId: payload.orderId,
+      action: 'ai.assistant_undone',
+      text: `AI 助手撤回改动：${undoneText}`
+    });
+    return { recorded: true };
+  }
+  // 改判/删除只在首次应用时计入审计：后续协商、撤回与推进沿用同一条回复，不重复留痕。
+  const auditedCorrections = (payload.event || 'apply') === 'apply' ? auditCorrections : [];
+  if (!fields.length && !items.length && !custom.length && !auditedCorrections.length) return { recorded: false };
 
+  const fixedLabels = auditedCorrections.filter((entry) => entry.kind === 'correct').map((entry) => entry.label);
+  const removedLabels = auditedCorrections.filter((entry) => entry.kind === 'remove').map((entry) => entry.label);
   const pendingConflicts = conflicts.filter((conflict) => conflict.status === 'pending').length;
   await recordAudit(db, {
     auth,
@@ -1051,6 +1107,8 @@ async function trace(auth, payload, options = {}) {
       + (fields.length ? `（${fields.join('、')}）` : '')
       + (items.length ? `，条目 ${items.length} 项（${items.join('、')}）` : '')
       + (custom.length ? `，清单外新增 ${custom.length} 项（${custom.join('、')}）` : '')
+      + (fixedLabels.length ? `，改判 ${fixedLabels.length} 项（${fixedLabels.join('、')}）` : '')
+      + (removedLabels.length ? `，删除 ${removedLabels.length} 项（${removedLabels.join('、')}）` : '')
       + (pendingConflicts
         ? `；另有 ${pendingConflicts} 项与页面结论不一致，待店员选择`
         : '；留证与安全项已在页面标记，待店员确认')

@@ -579,7 +579,7 @@ test('施工节点：照片按六类归到项目，起草说明与处理依据�
     items: [{
       name: '更换前刹车片',
       note: '拆下右前轮，更换前刹车片，复紧扭矩后做了防松标记',
-      actionBasis: 'replace',
+      actionBasis: 'replaced_recovered',
       actionBasisNote: '预检发现刹车片磨损到极限',
       station: '1号举升机',
       oldPartsStatus: 'take',
@@ -609,7 +609,7 @@ test('施工节点：照片按六类归到项目，起草说明与处理依据�
   assert.equal(result.nodeLabel, '施工');
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].key, 'ql1');
-  assert.equal(result.items[0].actionBasis, 'replace');
+  assert.equal(result.items[0].actionBasis, 'replaced_recovered');
   assert.equal(result.items[0].station, '1号举升机');
   assert.equal(result.items[0].oldPartsStatus, 'take');
   // 非法照片类别不采信，合法的按项目挂上。
@@ -1237,4 +1237,346 @@ test('改判回执、逐项协商与撤回快照随应用结果存回，旧对�
   assert.deepEqual(read.messages[0].applied.gaps, []);
   assert.equal(read.messages[0].applied.undoable, false);
   assert.equal(read.messages[0].applied.undoneText, '');
+});
+
+test('施工节点改判与删除：只动被点名项目，未提到的字段保留原值，同一项不重复记为新记录', async () => {
+  const { options, calls } = buildOptions(JSON.stringify({
+    reply: '已把施工记录和工位改过来了。',
+    intent: 'correct',
+    corrections: [{
+      checklistKey: 'ql1',
+      name: '更换前刹车片',
+      note: '已更换前轮刹车片并复紧',
+      station: '2号举升机',
+      reason: '刚才工位写错了'
+    }, {
+      checklistKey: 'ql1',
+      name: '更换前刹车片',
+      note: '重复一条',
+      reason: '重复'
+    }],
+    removals: [{ checklistKey: 'ql2', name: '更换机油机滤', reason: '这项没有施工，误加了' }],
+    items: [{
+      checklistKey: 'ql1',
+      name: '更换前刹车片',
+      note: '改判时模型顺手写的 items 不应再当新记录',
+      actionBasis: 'owner_request'
+    }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'work',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [
+        {
+          name: '更换前刹车片',
+          checklistKey: 'ql1',
+          note: '旧说明',
+          actionBasis: 'confirmed_fault',
+          actionBasisNote: '拆检确认刹车片磨损到极限',
+          station: '1号举升机',
+          oldPartsStatus: 'take',
+          oldPartsNote: '旧件交车主'
+        },
+        { name: '更换机油机滤', checklistKey: 'ql2', note: '换了机油机滤', actionBasis: 'owner_request' }
+      ]
+    }
+  }), options);
+
+  assert.equal(result.intent, 'correct');
+  assert.equal(result.corrections.length, 1);
+  const fix = result.corrections[0];
+  assert.equal(fix.kind, 'item');
+  assert.equal(fix.checklistKey, 'ql1');
+  assert.equal(fix.note, '已更换前轮刹车片并复紧');
+  assert.equal(fix.station, '2号举升机');
+  // 没点名的字段沿用原值。
+  assert.equal(fix.actionBasis, 'confirmed_fault');
+  assert.equal(fix.actionBasisNote, '拆检确认刹车片磨损到极限');
+  assert.equal(fix.oldPartsStatus, 'take');
+  assert.equal(fix.oldPartsNote, '旧件交车主');
+  assert.equal(fix.previous.note, '旧说明');
+  assert.equal(fix.previous.station, '1号举升机');
+  assert.equal(fix.previous.actionBasis, 'confirmed_fault');
+  assert.equal(result.removals.length, 1);
+  assert.equal(result.removals[0].checklistKey, 'ql2');
+  assert.equal(result.removals[0].previous.note, '换了机油机滤');
+  assert.equal(result.removals[0].previous.actionBasis, 'owner_request');
+  // 改判与删除不再产出新的草稿条目或照片。
+  assert.deepEqual(result.items, []);
+  assert.deepEqual(result.photos, []);
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /confirmed_fault/);
+  assert.match(prompt, /改判/);
+});
+
+test('改判与删除不产出无变化的项：同一内容或本来没有记录都不算改判', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    reply: '这条本来就是这样。',
+    intent: 'correct',
+    corrections: [{
+      checklistKey: 'ql1',
+      name: '更换前刹车片',
+      note: '旧说明',
+      station: '1号举升机',
+      reason: '重复说法'
+    }],
+    removals: [{ checklistKey: 'ql2', name: '更换机油机滤', reason: '本来就没记' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'work',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [
+        { name: '更换前刹车片', checklistKey: 'ql1', note: '旧说明', station: '1号举升机' },
+        { name: '更换机油机滤', checklistKey: 'ql2' }
+      ]
+    }
+  }), options);
+  assert.equal(result.intent, 'correct');
+  assert.deepEqual(result.corrections, []);
+  assert.deepEqual(result.removals, []);
+  assert.deepEqual(result.items, []);
+});
+
+test('质检节点改判为通过时清掉旧问题描述，删除未记录项不产出', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    reply: '复检正常，已改回通过。',
+    intent: 'correct',
+    corrections: [{ name: '更换前刹车片', status: 'passed', reason: '复检异响没了' }],
+    removals: [{ checklistKey: 'ql2', name: '更换机油机滤', reason: '本来就没记' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'quality',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [
+        { name: '更换前刹车片', checklistKey: 'ql1', status: 'issue', note: '右前轮有异响' },
+        { name: '更换机油机滤', checklistKey: 'ql2', status: '', note: '' }
+      ]
+    }
+  }), options);
+  assert.equal(result.corrections.length, 1);
+  assert.equal(result.corrections[0].status, 'passed');
+  assert.equal(result.corrections[0].result, 'passed');
+  assert.equal(result.corrections[0].note, '');
+  assert.equal(result.corrections[0].previous.status, 'issue');
+  assert.equal(result.corrections[0].previous.note, '右前轮有异响');
+  assert.deepEqual(result.removals, []);
+  assert.deepEqual(result.items, []);
+});
+
+test('竣工节点改判字段与核验项、删除误填字段：字段与项目都只动被点名的', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    reply: '路试里程改成 5.2 公里，核验结论也补上了。',
+    intent: 'correct',
+    corrections: [
+      { kind: 'field', key: 'roadTestDistance', value: '5.2 km', reason: '里程写错' },
+      { kind: 'item', checklistKey: 'ql1', name: '更换前刹车片', status: 'pass', note: '防松标记已复核', reason: '刚才漏了结论' }
+    ],
+    removals: [{ kind: 'field', key: 'inspector', reason: '核验人填错了，先清掉' }],
+    fields: { inspector: { value: '不该再填' } },
+    items: [{ name: '扭矩复紧', status: 'pass' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'completion',
+    images: [{ url: URL('a') }],
+    context: {
+      fields: [
+        { key: 'roadTestDistance', label: '路试里程', value: '3' },
+        { key: 'inspector', label: '核验人', value: '王师傅' }
+      ],
+      items: [{ name: '更换前刹车片', checklistKey: 'ql1' }]
+    }
+  }), options);
+  const fixField = result.corrections.find((item) => item.kind === 'field');
+  const fixItem = result.corrections.find((item) => item.kind === 'item');
+  assert.equal(fixField.key, 'roadTestDistance');
+  assert.equal(fixField.value, '5.2');
+  assert.equal(fixField.previous.value, '3');
+  assert.equal(fixItem.checklistKey, 'ql1');
+  assert.equal(fixItem.status, 'pass');
+  assert.equal(fixItem.note, '防松标记已复核');
+  assert.deepEqual(fixItem.previous, { status: '', note: '' });
+  assert.equal(result.removals.length, 1);
+  assert.equal(result.removals[0].kind, 'field');
+  assert.equal(result.removals[0].key, 'inspector');
+  assert.equal(result.removals[0].previous.value, '王师傅');
+  // 改判/删除不带新的字段草稿与核验项。
+  assert.deepEqual(result.fields, []);
+  assert.deepEqual(result.items, []);
+});
+
+test('交车与案例节点按字段改判和删除，原值来自页面上下文', async () => {
+  const deliveryOptions = buildOptions(JSON.stringify({
+    reply: '质保说明已更正。',
+    intent: 'correct',
+    corrections: [{ kind: 'field', key: 'warrantyNote', value: '刹车片质保 6 个月或 1 万公里', reason: '期限写错了' }],
+    removals: [{ kind: 'field', key: 'finalMileage', reason: '里程不用改' }]
+  })).options;
+  const delivery = await assistant.recognize(AUTH, payload({
+    node: 'delivery',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [{ name: '质保与后续', checklistKey: 'warranty', text: '旧质保' }],
+      fields: [
+        { key: 'warrantyNote', label: '质保与后续', value: '旧质保' },
+        { key: 'finalMileage', label: '交车里程', value: '42300' }
+      ]
+    }
+  }), deliveryOptions);
+  assert.equal(delivery.corrections.length, 1);
+  assert.equal(delivery.corrections[0].key, 'warrantyNote');
+  assert.equal(delivery.corrections[0].previous.value, '旧质保');
+  assert.equal(delivery.removals.length, 1);
+  assert.equal(delivery.removals[0].key, 'finalMileage');
+  assert.equal(delivery.removals[0].previous.value, '42300');
+  assert.deepEqual(delivery.fields, []);
+
+  const caseOptions = buildOptions(JSON.stringify({
+    reply: '标题和概述已经改好。',
+    intent: 'correct',
+    corrections: [{ kind: 'field', key: 'title', value: '朗逸右前轮异响更换刹车片实录', reason: '原标题太笼统' }],
+    removals: [{ kind: 'field', key: 'section.faq', reason: '这一段是误加的' }]
+  })).options;
+  const caseResult = await assistant.recognize(AUTH, payload({
+    node: 'case',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [{ name: '标题', checklistKey: 'title', text: '旧标题' }],
+      fields: [
+        { key: 'title', label: '标题', value: '旧标题' },
+        { key: 'section.faq', label: '常见问题', value: '旧问答' }
+      ]
+    }
+  }), caseOptions);
+  assert.equal(caseResult.corrections.length, 1);
+  assert.equal(caseResult.corrections[0].key, 'title');
+  assert.equal(caseResult.corrections[0].previous.value, '旧标题');
+  assert.equal(caseResult.removals.length, 1);
+  assert.equal(caseResult.removals[0].key, 'section.faq');
+  assert.equal(caseResult.removals[0].previous.value, '旧问答');
+  assert.deepEqual(caseResult.fields, []);
+});
+
+test('撤回与询问意图不产出任何草稿，即使模型顺带写了字段或条目', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    reply: '已经撤销上一次改动。',
+    intent: 'undo',
+    items: [{ checklistKey: 'ql1', name: '更换前刹车片', note: '不该落地' }],
+    fields: { warrantyNote: { value: '不该落地' } },
+    photos: [{ sourceIndex: 1, kind: 'finish' }],
+    corrections: [{ checklistKey: 'ql1', name: '更换前刹车片', note: '不该落地', reason: '无' }],
+    removals: [{ checklistKey: 'ql1', name: '更换前刹车片', reason: '无' }]
+  }));
+  const undoResult = await assistant.recognize(AUTH, payload({
+    node: 'work',
+    images: [{ url: URL('a') }],
+    context: { items: [{ name: '更换前刹车片', checklistKey: 'ql1', note: '旧说明' }] }
+  }), options);
+  assert.equal(undoResult.intent, 'undo');
+  assert.deepEqual(undoResult.items, []);
+  assert.deepEqual(undoResult.fields, []);
+  assert.deepEqual(undoResult.photos, []);
+  assert.deepEqual(undoResult.corrections, []);
+  assert.deepEqual(undoResult.removals, []);
+
+  const askOptions = buildOptions(JSON.stringify({
+    reply: '你想改哪一项？',
+    intent: 'ask',
+    items: [{ checklistKey: 'ql1', name: '更换前刹车片', status: 'pass' }]
+  })).options;
+  const askResult = await assistant.recognize(AUTH, payload({
+    node: 'quality',
+    images: [],
+    text: '帮我改一下质检',
+    context: { items: [{ name: '更换前刹车片', checklistKey: 'ql1' }] }
+  }), askOptions);
+  assert.equal(askResult.intent, 'ask');
+  assert.deepEqual(askResult.items, []);
+});
+
+test('撤回快照与独立撤回留痕：新键逐字存回，改判/删除只记一次审计', async () => {
+  const { assistantTraceSchema } = require('../src/schemas/assistant');
+  const rows = [];
+  const updated = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => { rows.push(data); return data; } },
+    assistantMessage: { updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+  };
+  const summary = {
+    fieldsText: '',
+    itemsText: '',
+    corrections: [
+      { id: 'c1', kind: 'correct', label: '更换前刹车片', currentText: '原来的施工说明是「旧说明」', nextText: '现在是「已更换」', reason: '工位写错' },
+      { id: 'c2', kind: 'remove', label: '误加项目', currentText: '原来是「临时记录」', nextText: '已清空', reason: '误加' }
+    ],
+    undoable: true,
+    undo: {
+      fields: [
+        { path: 'section.warranty', value: '第一行\n第二行', flag: 'confirmed' },
+        { path: 'certificateNote', value: 'y'.repeat(2000) }
+      ],
+      items: [{
+        checklistKey: 'ql1',
+        name: '更换前刹车片',
+        result: 'pass',
+        note: '旧说明',
+        actionBasis: 'confirmed_fault',
+        actionBasisNote: '拆检确认磨损',
+        station: '1号举升机',
+        oldPartsStatus: 'take',
+        oldPartsNote: '旧件交车主'
+      }],
+      extrasAdded: [],
+      extrasRemoved: [],
+      photoUrls: [`storage://merchant-photos/${STORE}/delivery/2026/12/19/a.jpg`]
+    },
+    conflicts: []
+  };
+  const payload = { orderId: 'o1', messageId: 'm_1797669028959_a6', fields: [], items: [], summary };
+  const parsed = assistantTraceSchema.parse(payload);
+  assert.equal(parsed.summary.undo.fields[0].flag, 'confirmed');
+  assert.equal(parsed.event, 'apply');
+
+  await assistant.trace(AUTH, payload, { db });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].action, 'ai.assistant_applied');
+  assert.match(rows[0].text, /改判 1 项（更换前刹车片）/);
+  assert.match(rows[0].text, /删除 1 项（误加项目）/);
+  const applied = updated[0].data.applied;
+  assert.equal(applied.corrections.length, 2);
+  assert.equal(applied.undo.fields[0].value, '第一行\n第二行');
+  assert.equal(applied.undo.fields[0].flag, 'confirmed');
+  assert.equal(applied.undo.fields[1].value.length, 2000);
+  assert.equal(applied.undo.items[0].result, 'pass');
+  assert.equal(applied.undo.items[0].actionBasis, 'confirmed_fault');
+  assert.equal(applied.undo.items[0].station, '1号举升机');
+  assert.equal(applied.undo.items[0].oldPartsNote, '旧件交车主');
+  assert.equal(applied.undo.photoUrls.length, 1);
+
+  // 协商或推进沿用同一条回复：只写回状态，不重复记改判/删除审计。
+  await assistant.trace(AUTH, Object.assign({}, payload, { event: 'update', fields: [], items: [], custom: [] }), { db });
+  assert.equal(rows.length, 1);
+  assert.equal(updated.length, 2);
+
+  // 撤回是一次独立动作：单独留痕，同时把回复标成已撤回。
+  await assistant.trace(AUTH, {
+    orderId: 'o1',
+    messageId: 'm_1797669028959_a7',
+    event: 'undo',
+    fields: [],
+    items: [],
+    summary: { fieldsText: '', itemsText: '', undoneText: '已撤回：更换前刹车片' }
+  }, { db });
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].action, 'ai.assistant_undone');
+  assert.match(rows[1].text, /撤回改动：已撤回：更换前刹车片/);
+  const undone = updated[updated.length - 1].data.applied;
+  assert.equal(undone.undoable, false);
+  assert.equal(undone.undoneText, '已撤回：更换前刹车片');
+  // 长文本与换行不走 cleanText 的压平逻辑，撤回时逐字还原。
+  assert.equal(applied.undo.fields[1].value.startsWith('yyy'), true);
+  assert.equal(applied.undo.fields[1].value.length, 2000);
 });

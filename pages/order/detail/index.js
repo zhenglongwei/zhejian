@@ -8,7 +8,7 @@ const { handoverReadiness } = require('../../../utils/handover-readiness');
 const validation = require('../../../utils/form-validation');
 const { buildProjectCheckDefinitions, groupProjectCheckDefinitions, qualityDimensionsForProjects, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
 const { effectiveFinishPhoto } = require('../../../constants/work-evidence');
-const { createApplier } = require('../../../utils/assistant-draft');
+const { createApplier, emptyUndo, rememberUndoField, rememberUndoItem, rememberUndoPhoto, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../../utils/assistant-draft');
 
 const QUALITY_RESULT_LABELS = { passed: '正常', issue: '异常 / 返工', not_checked: '未执行' };
 
@@ -1168,15 +1168,18 @@ Page({
     this.setData({ assistantContext: this.buildAssistantContext() });
   },
 
-  // 对话加载完成后把每条回复的应用结果接回来：重新进入页面仍能处理待选择的冲突。
+  // 对话加载完成后把每条回复的应用结果接回来：重新进入页面仍能处理待选择的冲突与撤回。
   onAssistantLoaded(event) {
     const messages = ((event && event.detail) || {}).messages || [];
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     messages.forEach((message) => {
       if (!message || !message.id || !message.applied) return;
       this.assistantSummaries[message.id] = message.applied;
       this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      // 撤回快照随回复存回来：重新进入页面后「撤回这次改动」仍然可用。
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
     });
   },
 
@@ -1197,14 +1200,32 @@ Page({
     if (!this.data.showQuality || !this.data.qualityPassed) return;
     const detail = (event && event.detail) || {};
     const messageId = detail.messageId || '';
-    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+    const result = detail.result || {};
+    // 店员要求撤回上一次的改动：按那次的快照恢复，本次回复只说明撤回结果。
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '相关记录已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
 
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     this.assistantSummaries[messageId] = summary;
     this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.orderId, {
       messageId: messageId || undefined,
@@ -1225,7 +1246,7 @@ Page({
     if (!conflict || conflict.status !== 'pending') return;
 
     if (detail.decision === 'accept') {
-      const blocked = this.applyAssistantConflict(conflict);
+      const blocked = this.applyAssistantConflict(conflict, messageId);
       if (blocked) {
         wx.showToast({ title: blocked, icon: 'none' });
         return;
@@ -1241,10 +1262,17 @@ Page({
       messageId,
       conflicts: list
     });
+    // 采用新结论也记进这条回复的撤回快照：撤回后回到原来的结论。
+    const undo = this.assistantUndoOf(messageId);
+    if (detail.decision === 'accept' && undoHasChanges(undo)) {
+      summary.undoable = true;
+      summary.undo = undo;
+    }
     this.assistantSummaries[messageId] = summary;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.orderId, {
       messageId: messageId || undefined,
+      event: 'update',
       fields: [],
       items: [],
       custom: [],
@@ -1253,11 +1281,23 @@ Page({
   },
 
   // 采用新结论：写回对应质检项目的核验结果与说明；写不回去时返回原因。
-  applyAssistantConflict(conflict) {
+  applyAssistantConflict(conflict, messageId) {
+    const undo = this.assistantUndoOf(messageId || '');
+    // 质检备注与已有内容不一致时，采用新内容接在原备注后面。
+    if (conflict.kind === 'field' || conflict.field === 'qualityNote') {
+      const value = String(conflict.value || '').trim();
+      if (!value) return '这条内容已失效';
+      rememberUndoField(undo, 'qualityNote', this.data.qualityNote || '');
+      const current = String(this.data.qualityNote || '').trim();
+      this.setData({ qualityNote: current ? `${current}；${value}` : value });
+      return '';
+    }
     const index = this.qualityCheckIndexOf(conflict);
     if (index < 0) return '质检项目已不在清单里';
     const result = conflict.result === 'passed' || conflict.result === 'issue' ? conflict.result : '';
     if (!result) return '这条内容已失效';
+    const item = this.data.qualityProjectChecks[index];
+    rememberUndoItem(undo, this.qualityUndoItem(item));
     this.setData({
       [`qualityProjectChecks[${index}].result`]: result,
       [`qualityProjectChecks[${index}].note`]: result === 'passed' ? '' : String(conflict.note || '').slice(0, 300)
@@ -1291,11 +1331,13 @@ Page({
     });
   },
 
-  // 把对话框草稿落到质检页：结论先写、清单外发现进备注、照片全部留到本轮质检照片。
-  applyAssistantDraft(result, photos) {
+  // 把对话框草稿落到质检页：结论先写、改判与删除只动被点名项、清单外发现进备注、照片全部留到本轮质检照片。
+  async applyAssistantDraft(result, photos, messageId) {
     const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
     const patch = {};
     const touched = [];
+    const receipts = [];
 
     (result.items || []).forEach((draft) => {
       const index = this.qualityCheckIndexOf(draft);
@@ -1324,16 +1366,70 @@ Page({
         evidence: next === 'issue' && photo ? `${item.name}现场照片` : '',
         fillBlank: () => {
           if (!String(item.note || '').trim() && draft.note) {
+            rememberUndoItem(undo, this.qualityUndoItem(item));
             patch[`qualityProjectChecks[${index}].note`] = String(draft.note).slice(0, 300);
             touched.push(index);
           }
         },
         write: () => {
+          rememberUndoItem(undo, this.qualityUndoItem(item));
           patch[`qualityProjectChecks[${index}].result`] = next;
           patch[`qualityProjectChecks[${index}].note`] = next === 'passed' ? '' : String(draft.note || '').slice(0, 300);
           touched.push(index);
         }
       });
+    });
+
+    // 改判：只动被点名的那一项，没点名的核验项目保持原样。
+    (result.corrections || []).forEach((fix) => {
+      if (!fix || fix.kind === 'field') return;
+      const index = this.qualityCheckIndexOf(fix);
+      if (index < 0) {
+        applier.addSkipped(`${fix.name || '质检项目'}（不在本次质检项目里，未改判）`);
+        return;
+      }
+      const item = this.data.qualityProjectChecks[index];
+      const before = this.qualityCheckRecord(item);
+      const rawStatus = String(fix.status || fix.result || '');
+      const nextResult = rawStatus === 'passed' || rawStatus === 'issue' ? rawStatus : before.result;
+      const rawNote = String(fix.note || '').slice(0, 300);
+      const nextNote = nextResult === 'passed' ? '' : (rawNote || before.note);
+      if (nextResult === before.result && nextNote === before.note) {
+        applier.addSkipped(`${item.name}（与页面记录一致，未改动）`);
+        return;
+      }
+      rememberUndoItem(undo, this.qualityUndoItem(item));
+      patch[`qualityProjectChecks[${index}].result`] = nextResult;
+      patch[`qualityProjectChecks[${index}].note`] = nextNote;
+      touched.push(index);
+      receipts.push(correctionReceipt(
+        'correct',
+        item.name,
+        this.qualityRecordText(before),
+        this.qualityRecordText({ result: nextResult, note: nextNote }),
+        fix.reason
+      ));
+    });
+
+    // 删除：清空被点名那一项的核验结论与说明，项目本身保留在清单里。
+    (result.removals || []).forEach((entry) => {
+      if (!entry || entry.kind === 'field') return;
+      const index = this.qualityCheckIndexOf(entry);
+      if (index < 0) {
+        applier.addSkipped(`${entry.name || '质检项目'}（不在本次质检项目里）`);
+        return;
+      }
+      const item = this.data.qualityProjectChecks[index];
+      const before = this.qualityCheckRecord(item);
+      if (!before.result && !before.note) {
+        applier.addSkipped(`${item.name}（页面本来就没有结论）`);
+        return;
+      }
+      rememberUndoItem(undo, this.qualityUndoItem(item));
+      patch[`qualityProjectChecks[${index}].result`] = '';
+      patch[`qualityProjectChecks[${index}].note`] = '';
+      touched.push(index);
+      receipts.push(correctionReceipt('remove', item.name, this.qualityRecordText(before), '已清空这一项的核验结论', entry.reason));
     });
 
     // 清单之外的发现并进质检备注：空白直接写，已有备注时生成待选，不覆盖。
@@ -1348,6 +1444,7 @@ Page({
         value: text,
         current: this.data.qualityNote,
         write: (value) => {
+          rememberUndoField(undo, 'qualityNote', this.data.qualityNote || '');
           const current = String(this.data.qualityNote || '').trim();
           patch.qualityNote = current ? `${current}；${value}` : value;
         }
@@ -1364,10 +1461,12 @@ Page({
         clientId: 'ai_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         url: photo.url,
         previewUrl: photo.previewUrl || photo.url,
+        isNew: true,
         saved: false,
         uploading: false,
         uploadError: false
       });
+      rememberUndoPhoto(undo, photo.url);
       added += 1;
     });
     if (added) {
@@ -1378,24 +1477,21 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    outcome.summary.corrections = receipts;
     const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
-    if (!Object.keys(patch).length) {
-      return {
-        fields: [],
-        items: [],
-        custom: [],
-        conflicts: outcome.conflicts,
-        summary: this.withAssistantProgress(outcome.summary, counts)
-      };
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        this.afterQualityAssistantPatch([...new Set(touched)]);
+        resolve();
+      }));
     }
-    this.setData(patch, () => this.afterQualityAssistantPatch([...new Set(touched)]));
     return {
       fields: outcome.fields,
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
       // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能进入竣工。
-      summary: this.withAssistantProgress(outcome.summary, counts)
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
     };
   },
 
@@ -1576,7 +1672,7 @@ Page({
   },
 
   // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
-  pushAssistantApplied(messageId, patch) {
+  pushAssistantApplied(messageId, patch, event) {
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     this.assistantSummaries = this.assistantSummaries || {};
     const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
@@ -1587,12 +1683,104 @@ Page({
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.orderId, {
       messageId: messageId || undefined,
+      event: event || 'update',
       fields: [],
       items: [],
       custom: [],
       summary
     }).catch(() => {});
     return summary;
+  },
+
+  // ---------- 改判与撤回：改完告知，随时能撤回 ----------
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    if (!this.assistantUndo[messageId]) this.assistantUndo[messageId] = emptyUndo();
+    return this.assistantUndo[messageId];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  qualityCheckRecord(item) {
+    return { result: item.result || '', note: String(item.note || '') };
+  },
+
+  qualityUndoItem(item) {
+    return {
+      checklistKey: item.quoteLineId || '',
+      name: item.name,
+      result: item.result || '',
+      note: String(item.note || '')
+    };
+  },
+
+  qualityRecordText(entry) {
+    const parts = [];
+    if (entry.result) parts.push(`结论「${QUALITY_RESULT_LABELS[entry.result] || entry.result}」`);
+    if (entry.note) parts.push(`说明「${entry.note}」`);
+    return parts.join('，') || '未记录';
+  },
+
+  // 撤回某条回复的改动：按快照恢复质检结论与备注，撤掉这次新增的照片。
+  async undoAssistantApply(messageId) {
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    const snapshot = (this.assistantUndo || {})[messageId] || summary.undo || null;
+    if (!snapshot) return { done: false, reason: '这条回复没有可撤回的改动', names: [] };
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了', names: [] };
+    }
+    if (!this.data.showQuality || !this.data.qualityPassed) {
+      return { done: false, reason: '当前不在质检填写中，不能撤回', names: [] };
+    }
+
+    const patch = {};
+    const names = [];
+    const touched = [];
+    (snapshot.fields || []).forEach((entry) => {
+      if (!entry || entry.path !== 'qualityNote') return;
+      patch.qualityNote = entry.value || '';
+      names.push('质检备注');
+    });
+    (snapshot.items || []).forEach((entry) => {
+      if (!entry) return;
+      const index = this.qualityCheckIndexOf(entry);
+      if (index < 0) return;
+      const item = this.data.qualityProjectChecks[index];
+      patch[`qualityProjectChecks[${index}].result`] = entry.result || '';
+      patch[`qualityProjectChecks[${index}].note`] = entry.note || '';
+      touched.push(index);
+      names.push(item.name);
+    });
+    const addedPhotos = snapshot.photoUrls || [];
+    if (addedPhotos.length) {
+      const currentPhotos = this.data.qualityPhotos || [];
+      const nextPhotos = currentPhotos.filter((photo) => !(photo.isNew && addedPhotos.includes(photo.url)));
+      if (nextPhotos.length !== currentPhotos.length) patch.qualityPhotos = nextPhotos;
+    }
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        if (touched.length) this.afterQualityAssistantPatch([...new Set(touched)]);
+        resolve();
+      }));
+    }
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.length ? names.join('、') : '相关记录已恢复原样'}`
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  // 店员在对话里点「撤回这次改动」。
+  async onAssistantUndo(event) {
+    const messageId = ((event && event.detail) || {}).messageId || '';
+    if (!messageId || !this.data.showQuality || !this.data.qualityPassed) return;
+    const outcome = await this.undoAssistantApply(messageId);
+    wx.showToast({
+      title: outcome.done ? '已撤回这次改动' : outcome.reason,
+      icon: 'none'
+    });
   },
 
   onQualityInput(event) {

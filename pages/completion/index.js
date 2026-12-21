@@ -5,7 +5,7 @@ const tempFiles = require('../../utils/temp-files');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
 const { buildProjectCheckDefinitions } = require('../../constants/completion-checks');
-const { createApplier } = require('../../utils/assistant-draft');
+const { createApplier, emptyUndo, rememberUndoField, rememberUndoItem, rememberUndoPhoto, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../utils/assistant-draft');
 
 const NO_ROAD_TEST_REASON = '本次未安排道路试验';
 const CERT_NOTE_KEY = 'completion_cert_note';
@@ -385,10 +385,13 @@ Page({
     const messages = ((event && event.detail) || {}).messages || [];
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     messages.forEach((message) => {
       if (!message || !message.id || !message.applied) return;
       this.assistantSummaries[message.id] = message.applied;
       this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      // 撤回快照随回复存回来：重新进入页面后「撤回这次改动」仍然可用。
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
     });
   },
 
@@ -407,7 +410,13 @@ Page({
     }));
     return {
       plate: (this.data.order || {}).plateNumber || '',
-      items: standard.concat(projects)
+      items: standard.concat(projects),
+      fields: this.completionFieldKeys().map((key) => ({
+        key,
+        label: this.completionFieldLabel(key),
+        // 当前值照实给：改判时模型要知道页面上已经填了什么。
+        value: this.completionFieldRaw(key)
+      }))
     };
   },
 
@@ -415,14 +424,32 @@ Page({
     if (this.data.readOnly || !this.data.canWrite) return;
     const detail = (event && event.detail) || {};
     const messageId = detail.messageId || '';
-    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+    const result = detail.result || {};
+    // 店员要求撤回上一次的改动：按那次的快照恢复，本次回复只说明撤回结果。
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '相关记录已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
 
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     this.assistantSummaries[messageId] = summary;
     this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
@@ -442,7 +469,7 @@ Page({
     if (!conflict || conflict.status !== 'pending') return;
 
     if (detail.decision === 'accept') {
-      const blocked = this.applyAssistantConflict(conflict);
+      const blocked = this.applyAssistantConflict(conflict, messageId);
       if (blocked) {
         wx.showToast({ title: blocked, icon: 'none' });
         return;
@@ -458,10 +485,17 @@ Page({
       messageId,
       conflicts: list
     });
+    // 采用新结论也记进这条回复的撤回快照：撤回后回到原来的内容。
+    const undo = this.assistantUndoOf(messageId);
+    if (detail.decision === 'accept' && undoHasChanges(undo)) {
+      summary.undoable = true;
+      summary.undo = undo;
+    }
     this.assistantSummaries[messageId] = summary;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
+      event: 'update',
       fields: [],
       items: [],
       custom: [],
@@ -469,14 +503,33 @@ Page({
     }).catch(() => {});
   },
 
-  // 采用新结论：勾选或取消对应核验项；项目已找不到时返回原因。
-  applyAssistantConflict(conflict) {
+  // 采用新结论：写回字段或勾选/取消对应核验项；项目已找不到时返回原因。
+  applyAssistantConflict(conflict, messageId) {
+    const undo = this.assistantUndoOf(messageId || '');
+    const patch = {};
+    if (conflict.kind === 'field') {
+      const key = String(conflict.field || conflict.key || '');
+      const value = String(conflict.value || '').trim();
+      if (!this.completionFieldKeys().includes(key) || !value) return '这条内容已失效';
+      this.rememberCompletionField(undo, key);
+      this.writeCompletionAssistantField(patch, key, value);
+      this.setData(patch, () => {
+        if (this.draft) this.draft.schedule();
+      });
+      return '';
+    }
     const standardIndex = (this.data.checks || []).findIndex((check) => check.key === conflict.checklistKey
       || (conflict.name && check.label === conflict.name));
     if (standardIndex >= 0) {
       const check = this.data.checks[standardIndex];
       const passed = conflict.result === 'pass';
-      const patch = { [`checks[${standardIndex}].checked`]: passed };
+      rememberUndoItem(undo, this.completionUndoCheck(check));
+      if (check.key === 'roadTest') {
+        rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
+        rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
+      }
+      if (check.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
+      patch[`checks[${standardIndex}].checked`] = passed;
       if (check.key === 'roadTest') {
         patch.roadTestChecked = passed;
         if (passed) patch.noRoadTest = false;
@@ -489,8 +542,104 @@ Page({
     }
     const index = this.completionProjectIndex(conflict);
     if (index < 0) return '核验项目已不在清单里';
+    rememberUndoItem(undo, this.completionUndoProject(this.data.projectChecks[index]));
     this.setData({ [`projectChecks[${index}].checked`]: conflict.result === 'pass' }, () => this.refreshConfirmedCount());
     return '';
+  },
+
+  completionFieldKeys() {
+    return ['roadTestDistance', 'roadTestResult', 'inspector', 'certificateMode', 'certificateNo', 'certificateNote'];
+  },
+
+  completionFieldLabel(key) {
+    return {
+      roadTestDistance: '路试里程',
+      roadTestResult: '路试结论',
+      inspector: '核验人',
+      certificateMode: '合格证声明',
+      certificateNo: '合格证编号',
+      certificateNote: '未签发说明'
+    }[key] || '';
+  },
+
+  completionFieldRaw(key) {
+    const value = this.data[key];
+    return value == null ? '' : String(value);
+  },
+
+  completionFieldDisplay(key, value) {
+    if (key === 'certificateMode') return value === 'yes' ? '已签发' : (value === 'no' ? '本店未签发' : '');
+    return String(value == null ? '' : value);
+  },
+
+  // 改动前先记原值：字段连同联动状态一起记，撤回才能回到原样。
+  rememberCompletionField(undo, key) {
+    const snapshotField = (path) => {
+      const raw = this.data[path];
+      rememberUndoField(undo, path, typeof raw === 'boolean' ? String(raw) : (raw == null ? '' : String(raw)));
+    };
+    snapshotField(key);
+    if (key === 'roadTestDistance') {
+      snapshotField('roadTestChecked');
+      snapshotField('noRoadTest');
+    }
+    if (key === 'certificateNote') snapshotField('certificateNoteSource');
+  },
+
+  // 把表单字段的新值写进 patch：同时处理联动状态与校验错误清理。
+  writeCompletionAssistantField(patch, key, value) {
+    if (key === 'roadTestDistance') {
+      patch.roadTestDistance = value;
+      if (Number(value) > 0) {
+        patch.roadTestChecked = true;
+        patch.noRoadTest = false;
+      }
+      validation.clearFieldError(this, 'roadTestDistance');
+      validation.clearFieldError(this, 'roadTest');
+    } else if (key === 'roadTestResult') {
+      patch.roadTestResult = value;
+      validation.clearFieldError(this, 'roadTestResult');
+    } else if (key === 'inspector') {
+      patch.inspector = value;
+      validation.clearFieldError(this, 'inspector');
+    } else if (key === 'certificateMode') {
+      patch.certificateMode = value;
+      validation.clearFieldError(this, 'certificateMode');
+    } else if (key === 'certificateNo') {
+      patch.certificateNo = value;
+      validation.clearFieldError(this, 'certificateNo');
+    } else if (key === 'certificateNote') {
+      patch.certificateNote = value;
+      patch.certificateNoteSource = 'manual';
+      validation.clearFieldError(this, 'certificateNote');
+    }
+  },
+
+  completionUndoCheck(check) {
+    return {
+      checklistKey: check.key,
+      name: check.label,
+      result: check.checked ? 'pass' : '',
+      note: ''
+    };
+  },
+
+  completionUndoProject(project) {
+    return {
+      checklistKey: project.quoteLineId || '',
+      name: project.name,
+      result: project.checked ? 'pass' : '',
+      note: String(project.note || '')
+    };
+  },
+
+  completionCheckRecord(check) {
+    return { result: check.checked ? 'pass' : '', note: '' };
+  },
+
+  completionCheckText(entry) {
+    if (!entry.result) return '未确认';
+    return entry.result === 'pass' ? '已确认通过' : '未通过';
   },
 
   completionProjectIndex(target) {
@@ -509,76 +658,31 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  // 把对话框草稿落到竣工页：路试/合格证字段先填，核验结论再挂，照片只接合格证。
-  applyAssistantDraft(result, photos) {
+  // 把对话框草稿落到竣工页：路试/合格证字段先填，核验结论再挂，改判与删除只动被点名项，照片只接合格证。
+  async applyAssistantDraft(result, photos, messageId) {
     const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
     const patch = {};
-    const field = (key, label, value, options) => applier.field(Object.assign({
-      label,
-      key,
-      value,
-      current: this.data[key],
-      write: (next) => { patch[key] = next; }
-    }, options || {}));
+    const receipts = [];
 
     (result.fields || []).forEach((draft) => {
-      if (draft.key === 'roadTestDistance') {
-        field('roadTestDistance', '路试里程', draft.value, {
-          originIndex: draft.sourceIndex,
-          write: (next) => {
-            patch.roadTestDistance = next;
-            if (Number(next) > 0) {
-              patch.roadTestChecked = true;
-              patch.noRoadTest = false;
-            }
-            validation.clearFieldError(this, 'roadTestDistance');
-            validation.clearFieldError(this, 'roadTest');
-          }
-        });
-      } else if (draft.key === 'roadTestResult') {
-        field('roadTestResult', '路试结论', draft.value, {
-          originIndex: draft.sourceIndex,
-          write: (next) => {
-            patch.roadTestResult = next;
-            validation.clearFieldError(this, 'roadTestResult');
-          }
-        });
-      } else if (draft.key === 'inspector') {
-        field('inspector', '核验人', draft.value, {
-          originIndex: draft.sourceIndex,
-          write: (next) => {
-            patch.inspector = next;
-            validation.clearFieldError(this, 'inspector');
-          }
-        });
-      } else if (draft.key === 'certificateMode') {
-        field('certificateMode', '合格证声明', draft.value === 'yes' ? '已签发' : '本店未签发', {
-          originIndex: draft.sourceIndex,
-          current: this.data.certificateMode === 'yes' ? '已签发' : (this.data.certificateMode === 'no' ? '本店未签发' : ''),
-          conflictValue: draft.value,
-          write: () => {
-            patch.certificateMode = draft.value;
-            validation.clearFieldError(this, 'certificateMode');
-          }
-        });
-      } else if (draft.key === 'certificateNo') {
-        field('certificateNo', '合格证编号', draft.value, {
-          originIndex: draft.sourceIndex,
-          write: (next) => {
-            patch.certificateNo = next;
-            validation.clearFieldError(this, 'certificateNo');
-          }
-        });
-      } else if (draft.key === 'certificateNote') {
-        field('certificateNote', '未签发说明', draft.value, {
-          originIndex: draft.sourceIndex,
-          write: (next) => {
-            patch.certificateNote = next;
-            patch.certificateNoteSource = 'manual';
-            validation.clearFieldError(this, 'certificateNote');
-          }
-        });
-      }
+      const key = String(draft.key || '');
+      const value = String(draft.value == null ? '' : draft.value);
+      if (!this.completionFieldKeys().includes(key) || !value) return;
+      if (key === 'certificateMode' && value !== 'yes' && value !== 'no') return;
+      const display = this.completionFieldDisplay(key, value);
+      applier.field({
+        label: this.completionFieldLabel(key),
+        key,
+        value: display,
+        current: this.completionFieldDisplay(key, this.data[key]),
+        originIndex: draft.sourceIndex,
+        conflictValue: key === 'certificateMode' ? value : undefined,
+        write: () => {
+          this.rememberCompletionField(undo, key);
+          this.writeCompletionAssistantField(patch, key, value);
+        }
+      });
     });
 
     (result.items || []).forEach((draft) => {
@@ -608,6 +712,12 @@ Page({
         review: !next ? `${label}（未通过，请核对）` : (draft.requiresReview ? `${label}（AI 结论，请过目）` : ''),
         write: () => {
           if (target) {
+            rememberUndoItem(undo, this.completionUndoCheck(target));
+            if (target.key === 'roadTest') {
+              rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
+              rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
+            }
+            if (target.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
             patch[`checks[${standardIndex}].checked`] = next;
             if (target.key === 'roadTest') {
               patch.roadTestChecked = next;
@@ -616,11 +726,165 @@ Page({
             if (target.key === 'cleaning') patch.cleaningChecked = next;
             return;
           }
+          rememberUndoItem(undo, this.completionUndoProject(this.data.projectChecks[projectIndex]));
           patch[`projectChecks[${projectIndex}].checked`] = next;
           if (draft.note) patch[`projectChecks[${projectIndex}].note`] = String(draft.note).slice(0, 300);
           patch.confirmedProjectCount = true;
         }
       });
+    });
+
+    // 改判：只动被点名的那一项（表单字段或核验项目），其余保持原样。
+    (result.corrections || []).forEach((fix) => {
+      if (!fix) return;
+      if (fix.kind === 'field') {
+        const key = String(fix.key || fix.field || '');
+        if (!this.completionFieldKeys().includes(key)) {
+          applier.addSkipped(`${fix.label || key || '字段'}（竣工页没有这个字段，未改判）`);
+          return;
+        }
+        const value = String(fix.value == null ? '' : fix.value).trim();
+        const current = this.completionFieldRaw(key);
+        if (!value || value === current) {
+          applier.addSkipped(`${this.completionFieldLabel(key)}（与页面记录一致，未改动）`);
+          return;
+        }
+        this.rememberCompletionField(undo, key);
+        this.writeCompletionAssistantField(patch, key, value);
+        receipts.push(correctionReceipt(
+          'correct',
+          this.completionFieldLabel(key),
+          current ? `原来是「${this.completionFieldDisplay(key, current)}」` : '原来未填',
+          `现在是「${this.completionFieldDisplay(key, value)}」`,
+          fix.reason
+        ));
+        return;
+      }
+      const draftKey = String(fix.checklistKey || fix.key || '');
+      const standardIndex = (this.data.checks || []).findIndex((check) => check.key === draftKey
+        || (fix.name && check.label === fix.name));
+      if (standardIndex >= 0) {
+        const check = this.data.checks[standardIndex];
+        const next = String(fix.status || fix.result || '') === 'pass';
+        if (!!check.checked === next) {
+          applier.addSkipped(`${check.label}（与页面记录一致，未改动）`);
+          return;
+        }
+        rememberUndoItem(undo, this.completionUndoCheck(check));
+        if (check.key === 'roadTest') {
+          rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
+          rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
+        }
+        if (check.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
+        patch[`checks[${standardIndex}].checked`] = next;
+        if (check.key === 'roadTest') {
+          patch.roadTestChecked = next;
+          if (next) patch.noRoadTest = false;
+        }
+        if (check.key === 'cleaning') patch.cleaningChecked = next;
+        receipts.push(correctionReceipt(
+          'correct',
+          check.label,
+          `原来的核验结论是「${check.checked ? '已确认' : '未确认'}」`,
+          `现在改判为「${next ? '核验通过' : '未通过'}」${fix.note ? `，说明「${fix.note}」` : ''}`,
+          fix.reason
+        ));
+        return;
+      }
+      const index = this.completionProjectIndex(fix);
+      if (index < 0) {
+        applier.addSkipped(`${fix.name || '核验项目'}（不在本次竣工核验项里，未改判）`);
+        return;
+      }
+      const project = this.data.projectChecks[index];
+      const next = String(fix.status || fix.result || '') === 'pass';
+      const beforeNote = String(project.note || '');
+      const nextNote = fix.note != null ? String(fix.note).slice(0, 300) : beforeNote;
+      if (!!project.checked === next && nextNote === beforeNote) {
+        applier.addSkipped(`${project.name}（与页面记录一致，未改动）`);
+        return;
+      }
+      rememberUndoItem(undo, this.completionUndoProject(project));
+      patch[`projectChecks[${index}].checked`] = next;
+      patch[`projectChecks[${index}].note`] = nextNote;
+      patch.confirmedProjectCount = true;
+      receipts.push(correctionReceipt(
+        'correct',
+        project.name,
+        `原来的核验结论是「${project.checked ? '已确认' : '未确认'}」${beforeNote ? `，说明「${beforeNote}」` : ''}`,
+        `现在改判为「${next ? '核验通过' : '未通过'}」${nextNote ? `，说明「${nextNote}」` : ''}`,
+        fix.reason
+      ));
+    });
+
+    // 删除：清空被点名的字段内容或取消对应核验项的确认。
+    (result.removals || []).forEach((entry) => {
+      if (!entry) return;
+      if (entry.kind === 'field') {
+        const key = String(entry.key || entry.field || '');
+        if (!this.completionFieldKeys().includes(key)) {
+          applier.addSkipped(`${entry.label || key || '字段'}（竣工页没有这个字段）`);
+          return;
+        }
+        const current = this.completionFieldRaw(key);
+        if (!current) {
+          applier.addSkipped(`${this.completionFieldLabel(key)}（页面本来就没有内容）`);
+          return;
+        }
+        this.rememberCompletionField(undo, key);
+        this.writeCompletionAssistantField(patch, key, '');
+        receipts.push(correctionReceipt(
+          'remove',
+          this.completionFieldLabel(key),
+          `原来是「${this.completionFieldDisplay(key, current)}」`,
+          '已清空',
+          entry.reason
+        ));
+        return;
+      }
+      const draftKey = String(entry.checklistKey || entry.key || '');
+      const standardIndex = (this.data.checks || []).findIndex((check) => check.key === draftKey
+        || (entry.name && check.label === entry.name));
+      if (standardIndex >= 0) {
+        const check = this.data.checks[standardIndex];
+        if (!check.checked) {
+          applier.addSkipped(`${check.label}（页面本来就没有确认）`);
+          return;
+        }
+        rememberUndoItem(undo, this.completionUndoCheck(check));
+        if (check.key === 'roadTest') {
+          rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
+          rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
+        }
+        if (check.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
+        patch[`checks[${standardIndex}].checked`] = false;
+        if (check.key === 'roadTest') patch.roadTestChecked = false;
+        if (check.key === 'cleaning') patch.cleaningChecked = false;
+        receipts.push(correctionReceipt('remove', check.label, `原来的核验结论是「已确认」`, '已取消这一项的确认', entry.reason));
+        return;
+      }
+      const index = this.completionProjectIndex(entry);
+      if (index < 0) {
+        applier.addSkipped(`${entry.name || '核验项目'}（不在本次竣工核验项里）`);
+        return;
+      }
+      const project = this.data.projectChecks[index];
+      const beforeNote = String(project.note || '');
+      if (!project.checked && !beforeNote) {
+        applier.addSkipped(`${project.name}（页面本来就没有确认）`);
+        return;
+      }
+      rememberUndoItem(undo, this.completionUndoProject(project));
+      patch[`projectChecks[${index}].checked`] = false;
+      patch[`projectChecks[${index}].note`] = '';
+      patch.confirmedProjectCount = true;
+      receipts.push(correctionReceipt(
+        'remove',
+        project.name,
+        `原来的核验结论是「${project.checked ? '已确认' : '未确认'}」${beforeNote ? `，说明「${beforeNote}」` : ''}`,
+        '已取消这一项的确认',
+        entry.reason
+      ));
     });
 
     // 竣工页只有合格证一张照片位：已签发时把这次的证件照接上，其余照片在对话里说明未接入。
@@ -631,8 +895,10 @@ Page({
           clientId: 'ai_' + Date.now(),
           url: photo.url,
           previewUrl: photo.previewUrl || photo.url,
+          isNew: true,
           saved: false
         };
+        rememberUndoPhoto(undo, photo.url);
         applier.addEvidence('合格证照片');
       }
     }
@@ -647,6 +913,7 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    outcome.summary.corrections = receipts;
     if (patch.confirmedProjectCount === true) {
       delete patch.confirmedProjectCount;
       patch.confirmedProjectCount = this.data.projectChecks.filter((item, index) => (
@@ -654,25 +921,19 @@ Page({
       )).length;
     }
     const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
-    if (!Object.keys(patch).length) {
-      return {
-        fields: [],
-        items: [],
-        custom: [],
-        conflicts: outcome.conflicts,
-        summary: this.withAssistantProgress(outcome.summary, counts)
-      };
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        if (this.draft) this.draft.schedule();
+        resolve();
+      }));
     }
-    this.setData(patch, () => {
-      if (this.draft) this.draft.schedule();
-    });
     return {
       fields: outcome.fields,
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
       // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能提交竣工。
-      summary: this.withAssistantProgress(outcome.summary, counts)
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
     };
   },
 
@@ -839,8 +1100,124 @@ Page({
     }
   },
 
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    const key = messageId || '';
+    if (!this.assistantUndo[key]) this.assistantUndo[key] = emptyUndo();
+    return this.assistantUndo[key];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  // 撤回最近一次应用：按应用前快照恢复字段与核验项，并移除这次带进来的合格证照。
+  async undoAssistantApply(messageId) {
+    if (this.data.readOnly || !this.data.canWrite) {
+      return { done: false, reason: '当前不能修改竣工记录，不能撤回' };
+    }
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了' };
+    }
+    const undo = (this.assistantUndo || {})[messageId] || summary.undo || {};
+    if (!undoHasChanges(undo)) {
+      return { done: false, reason: '这次改动没有可撤回的内容' };
+    }
+    const patch = {};
+    const names = [];
+    const boolPaths = { roadTestChecked: true, noRoadTest: true, cleaningChecked: true };
+    (undo.fields || []).forEach((entry) => {
+      const path = String((entry && entry.path) || '');
+      if (!path) return;
+      const raw = String(entry.value == null ? '' : entry.value);
+      if (boolPaths[path]) {
+        patch[path] = raw === 'true';
+      } else if (path === 'certificateNote' && entry.flag) {
+        patch.certificateNote = raw;
+        patch.certificateNoteSource = entry.flag;
+      } else {
+        patch[path] = raw;
+      }
+    });
+    if (Object.keys(patch).length) names.push('路试/合格证信息');
+
+    const standardFixes = {};
+    const projectFixes = {};
+    (undo.items || []).forEach((entry) => {
+      if (!entry) return;
+      const key = String(entry.checklistKey || '');
+      const index = (this.data.checks || []).findIndex((check) => check.key === key
+        || (entry.name && check.label === entry.name));
+      if (index >= 0) {
+        standardFixes[index] = entry.result === 'pass';
+        names.push(this.data.checks[index].label);
+        return;
+      }
+      const projectIndex = this.completionProjectIndex(entry);
+      if (projectIndex < 0) return;
+      projectFixes[projectIndex] = { checked: entry.result === 'pass', note: String(entry.note || '').slice(0, 300) };
+      names.push(this.data.projectChecks[projectIndex].name);
+    });
+    Object.keys(standardFixes).forEach((rawIndex) => {
+      const index = Number(rawIndex);
+      const check = this.data.checks[index];
+      const next = standardFixes[rawIndex];
+      patch[`checks[${index}].checked`] = next;
+      if (check.key === 'roadTest') {
+        patch.roadTestChecked = next;
+        if (next) patch.noRoadTest = false;
+      }
+      if (check.key === 'cleaning') patch.cleaningChecked = next;
+    });
+    Object.keys(projectFixes).forEach((rawIndex) => {
+      const index = Number(rawIndex);
+      patch[`projectChecks[${index}].checked`] = projectFixes[rawIndex].checked;
+      patch[`projectChecks[${index}].note`] = projectFixes[rawIndex].note;
+    });
+    if (Object.keys(projectFixes).length) {
+      patch.confirmedProjectCount = this.data.projectChecks.filter((item, index) => (
+        patch[`projectChecks[${index}].checked`] === undefined ? item.checked : patch[`projectChecks[${index}].checked`]
+      )).length;
+    }
+
+    const addedPhotos = undo.photoUrls || [];
+    const currentPhoto = this.data.certificatePhoto;
+    if (addedPhotos.length && currentPhoto && currentPhoto.isNew && addedPhotos.includes(currentPhoto.url)) {
+      patch.certificatePhoto = null;
+      names.push('合格证照片');
+    }
+
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        if (this.draft) this.draft.schedule();
+        resolve();
+      }));
+    }
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.length ? names.join('、') : '相关记录已恢复原样'}`
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  onAssistantUndo(event) {
+    if (this.data.readOnly || !this.data.canWrite) {
+      wx.showToast({ title: '当前不能修改竣工记录', icon: 'none' });
+      return;
+    }
+    const messageId = (event && event.detail && event.detail.messageId) || '';
+    this.undoAssistantApply(messageId).then((outcome) => {
+      if (outcome && outcome.done) {
+        wx.showToast({ title: '已撤回这次改动', icon: 'none' });
+      } else if (outcome && outcome.reason) {
+        wx.showToast({ title: outcome.reason, icon: 'none' });
+      }
+    });
+  },
+
   // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
-  pushAssistantApplied(messageId, patch) {
+  pushAssistantApplied(messageId, patch, event) {
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     this.assistantSummaries = this.assistantSummaries || {};
     const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
@@ -851,6 +1228,7 @@ Page({
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
+      event: event || 'update',
       fields: [],
       items: [],
       custom: [],

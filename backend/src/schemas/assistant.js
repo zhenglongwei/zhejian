@@ -32,7 +32,19 @@ const assistantRecognizeSchema = z.object({
       status: z.string().trim().max(20).optional().default(''),
       note: z.string().trim().max(500).optional().default(''),
       text: z.string().trim().max(1000).optional().default(''),
-      safety: z.boolean().optional().default(false)
+      safety: z.boolean().optional().default(false),
+      // 施工项目的当前子字段：店员改判时模型要对照原值。
+      actionBasis: z.string().trim().max(20).optional().default(''),
+      actionBasisNote: z.string().trim().max(300).optional().default(''),
+      station: z.string().trim().max(40).optional().default(''),
+      oldPartsStatus: z.string().trim().max(20).optional().default(''),
+      oldPartsNote: z.string().trim().max(300).optional().default('')
+    })).max(MAX_ITEMS).optional().default([]),
+    // 表单类节点（竣工、交车、案例）的当前字段值：按字段键给原值，模型才知道往哪改。
+    fields: z.array(z.object({
+      key: z.string().trim().min(1).max(60),
+      label: z.string().trim().max(100).optional().default(''),
+      value: z.string().trim().max(2000).optional().default('')
     })).max(MAX_ITEMS).optional().default([])
   }).optional().default({}),
   // 这条消息在对话记录里的编号；之前的对话由服务端按工单和节点读取，不需要前端传。
@@ -87,7 +99,10 @@ const assistantGapSchema = z.object({
 const assistantUndoSchema = z.object({
   fields: z.array(z.object({
     path: z.string().trim().max(40),
-    value: z.string().trim().max(500).optional().default('')
+    // 交车报告与案例段落可到 2000 字，快照按同样的上限存。
+    value: z.string().trim().max(2000).optional().default(''),
+    // 字段的附带状态（如交车报告段原来是否已确认）。
+    flag: z.string().trim().max(20).optional().default('')
   })).max(40).optional().default([]),
   items: z.array(z.object({
     checklistKey: z.string().trim().max(60).optional().default(''),
@@ -95,7 +110,13 @@ const assistantUndoSchema = z.object({
     result: z.string().trim().max(20).optional().default(''),
     handling: z.string().trim().max(20).optional().default(''),
     bodyPart: z.string().trim().max(120).optional().default(''),
-    note: z.string().trim().max(500).optional().default('')
+    note: z.string().trim().max(500).optional().default(''),
+    // 施工项目改判/清空前的内容。
+    actionBasis: z.string().trim().max(20).optional().default(''),
+    actionBasisNote: z.string().trim().max(300).optional().default(''),
+    station: z.string().trim().max(40).optional().default(''),
+    oldPartsStatus: z.string().trim().max(20).optional().default(''),
+    oldPartsNote: z.string().trim().max(300).optional().default('')
   })).max(MAX_ITEMS).optional().default([]),
   extrasAdded: z.array(z.string().trim().max(100)).max(20).optional().default([]),
   extrasRemoved: z.array(z.object({
@@ -112,6 +133,8 @@ const assistantUndoSchema = z.object({
 const assistantTraceSchema = z.object({
   orderId: orderIdSchema,
   messageId: messageIdSchema.optional(),
+  // undo=店员撤回了这条回复的改动，单独记一条撤回审计；其余都是应用。
+  event: z.enum(['apply', 'undo', 'update']).optional().default('apply'),
   fields: z.array(z.string().trim().max(40)).max(30).optional().default([]),
   items: z.array(z.string().trim().max(100)).max(MAX_ITEMS).optional().default([]),
   // 清单之外新建的 AI 推荐项。

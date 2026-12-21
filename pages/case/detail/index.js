@@ -1,7 +1,15 @@
 const api = require('../../../services/api');
 const { formatMoney, formatDate } = require('../../../utils/format');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../../constants/permissions');
-const { createApplier } = require('../../../utils/assistant-draft');
+const { createApplier, emptyUndo, rememberUndoField, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../../utils/assistant-draft');
+const CASE_FORM_FIELDS = ['title', 'summary', 'serviceName', 'symptom', 'solution'];
+const CASE_FIELD_LABELS = {
+  title: '标题',
+  summary: '一句话概述',
+  serviceName: '服务项目',
+  symptom: '故障现象',
+  solution: '解决方案'
+};
 
 const REVIEW_LABELS = {
   unreviewed: '待检测',
@@ -653,16 +661,20 @@ Page({
     const messages = ((event && event.detail) || {}).messages || [];
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     messages.forEach((message) => {
       if (!message || !message.id || !message.applied) return;
       this.assistantSummaries[message.id] = message.applied;
       this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      // 撤回快照随回复存回来：重新进入页面后「撤回这次改动」仍然可用。
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
     });
   },
 
   // 案例各段连同当前内容一起给模型：已有内容也要照实给，不一致由页面处理。
   buildAssistantContext() {
     const form = this.data.form || {};
+    const sections = asArray(this.data.formSections);
     return {
       plate: (this.data.item && this.data.item.plate) || '',
       items: [
@@ -671,12 +683,132 @@ Page({
         { name: '服务项目', checklistKey: 'serviceName', text: text(form.serviceName) },
         { name: '故障现象', checklistKey: 'symptom', text: text(form.symptom) },
         { name: '解决方案', checklistKey: 'solution', text: text(form.solution) }
-      ].concat(asArray(this.data.formSections).map((section) => ({
+      ].concat(sections.map((section) => ({
         name: section.title,
         checklistKey: `section.${section.key}`,
         text: text(section.body).slice(0, 500)
+      }))),
+      fields: CASE_FORM_FIELDS.map((key) => ({
+        key,
+        label: CASE_FIELD_LABELS[key],
+        value: text(form[key]).slice(0, 2000)
+      })).concat(sections.map((section) => ({
+        key: `section.${section.key}`,
+        label: section.title,
+        value: text(section.body).slice(0, 2000)
       })))
     };
+  },
+
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    const key = messageId || '';
+    if (!this.assistantUndo[key]) this.assistantUndo[key] = emptyUndo();
+    return this.assistantUndo[key];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  // 改案例文案之前先记原值：段落连生成标记与核对状态一起记，撤回才能回到原样。
+  rememberCaseSection(undo, section) {
+    rememberUndoField(undo, `section.${section.key}`, text(section.body));
+    rememberUndoField(undo, `section.${section.key}.generated`, section.generated ? 'true' : 'false');
+    rememberUndoField(undo, `section.${section.key}.reviewed`, section.reviewed ? 'true' : 'false');
+    rememberUndoField(undo, `section.${section.key}.label`, text(section.label));
+  },
+
+  // 撤回最近一次应用：按应用前快照恢复标题概述与案例段落（含生成/核对标记）。
+  async undoAssistantApply(messageId) {
+    if (!this.data.canEdit) {
+      return { done: false, reason: '当前角色不能修改案例，不能撤回' };
+    }
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了' };
+    }
+    const undo = (this.assistantUndo || {})[messageId] || summary.undo || {};
+    if (!undoHasChanges(undo)) {
+      return { done: false, reason: '这次改动没有可撤回的内容' };
+    }
+    const patch = {};
+    const names = [];
+    const sectionRestores = {};
+    (undo.fields || []).forEach((entry) => {
+      const path = String((entry && entry.path) || '');
+      if (!path) return;
+      const raw = String(entry.value == null ? '' : entry.value);
+      if (path.indexOf('form.') === 0) {
+        const key = path.slice('form.'.length);
+        if (!CASE_FORM_FIELDS.includes(key)) return;
+        patch[path] = raw;
+        names.push(CASE_FIELD_LABELS[key]);
+        return;
+      }
+      if (path.indexOf('section.') !== 0) return;
+      const rest = path.slice('section.'.length);
+      const dot = rest.indexOf('.');
+      const key = dot >= 0 ? rest.slice(0, dot) : rest;
+      const sub = dot >= 0 ? rest.slice(dot + 1) : '';
+      if (!key) return;
+      if (!sectionRestores[key]) sectionRestores[key] = { touched: false };
+      if (sub === 'generated') sectionRestores[key].generated = raw === 'true';
+      else if (sub === 'reviewed') sectionRestores[key].reviewed = raw === 'true';
+      else if (sub === 'label') sectionRestores[key].label = raw;
+      else {
+        sectionRestores[key].body = raw;
+        sectionRestores[key].touched = true;
+      }
+    });
+    const sectionKeys = Object.keys(sectionRestores);
+    if (sectionKeys.length) {
+      let changed = false;
+      const nextSections = asArray(this.data.formSections).map((section) => {
+        const restore = sectionRestores[section.key];
+        if (!restore) return section;
+        changed = true;
+        const body = restore.body === undefined ? text(section.body) : restore.body;
+        const next = Object.assign({}, section, {
+          body,
+          preview: body.length > 40 ? `${body.slice(0, 40)}…` : body
+        });
+        if (restore.generated !== undefined) next.generated = restore.generated;
+        if (restore.reviewed !== undefined) next.reviewed = restore.reviewed;
+        if (restore.label !== undefined) next.label = restore.label;
+        if (restore.touched) names.push(section.title || section.key);
+        return next;
+      });
+      if (changed) patch.formSections = nextSections;
+    }
+
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        this.refreshDirty();
+        this.refreshDerived();
+        resolve();
+      }));
+    }
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.length ? names.join('、') : '相关记录已恢复原样'}`
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  onAssistantUndo(event) {
+    if (!this.data.canEdit) {
+      wx.showToast({ title: '当前角色不能修改案例', icon: 'none' });
+      return;
+    }
+    const messageId = (event && event.detail && event.detail.messageId) || '';
+    this.undoAssistantApply(messageId).then((outcome) => {
+      if (outcome && outcome.done) {
+        wx.showToast({ title: '已撤回这次改动', icon: 'none' });
+      } else if (outcome && outcome.reason) {
+        wx.showToast({ title: outcome.reason, icon: 'none' });
+      }
+    });
   },
 
   async onAssistantApply(event) {
@@ -685,15 +817,33 @@ Page({
     if (!orderId) return;
     const detail = (event && event.detail) || {};
     const messageId = detail.messageId || '';
-    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+    const result = detail.result || {};
+    this.assistantOrderId = orderId;
+    // 店员要求撤回上一次的改动：按那次的快照恢复，本次回复只说明撤回结果。
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '相关记录已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
 
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
-    this.assistantOrderId = orderId;
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     this.assistantSummaries[messageId] = summary;
     this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(orderId, {
       messageId: messageId || undefined,
@@ -714,7 +864,7 @@ Page({
     if (!conflict || conflict.status !== 'pending') return;
 
     if (detail.decision === 'accept') {
-      const blocked = this.applyAssistantConflict(conflict);
+      const blocked = this.applyAssistantConflict(conflict, messageId);
       if (blocked) {
         wx.showToast({ title: blocked, icon: 'none' });
         return;
@@ -730,11 +880,21 @@ Page({
       messageId,
       conflicts: list
     });
+    if (detail.decision === 'accept') {
+      const undo = this.assistantUndoOf(messageId || '');
+      if (undoHasChanges(undo)) {
+        summary.undoable = true;
+        summary.undo = undo;
+        this.assistantUndo = this.assistantUndo || {};
+        this.assistantUndo[messageId] = undo;
+      }
+    }
     this.assistantSummaries[messageId] = summary;
     this.setData({ assistantApplied: summary });
     if (orderId) {
       api.assistantTrace(orderId, {
         messageId: messageId || undefined,
+        event: 'update',
         fields: [],
         items: [],
         custom: [],
@@ -744,26 +904,30 @@ Page({
   },
 
   // 采用新内容：写回标题、概述或对应案例段落；段落已不存在时返回原因。
-  applyAssistantConflict(conflict) {
+  applyAssistantConflict(conflict, messageId) {
     const key = String(conflict.field || '');
     const value = String(conflict.value || '').trim();
     if (!key || !value) return '这条内容已失效';
+    const undo = this.assistantUndoOf(messageId || '');
     if (key.indexOf('section.') === 0) {
       const sectionKey = key.slice(8);
       const index = asArray(this.data.formSections).findIndex((section) => section.key === sectionKey);
       if (index < 0) return '案例段落已不存在';
+      this.rememberCaseSection(undo, this.data.formSections[index]);
       this.setData({
         [`formSections[${index}].body`]: value,
         [`formSections[${index}].generated`]: false,
         [`formSections[${index}].reviewed`]: false,
-        [`formSections[${index}].label`]: '人工修改'
+        [`formSections[${index}].label`]: '人工修改',
+        [`formSections[${index}].preview`]: value.length > 40 ? `${value.slice(0, 40)}…` : value
       }, () => {
         this.refreshDirty();
         this.refreshDerived();
       });
       return '';
     }
-    if (!['title', 'summary', 'serviceName', 'symptom', 'solution'].includes(key)) return '这条内容已失效';
+    if (!CASE_FORM_FIELDS.includes(key)) return '这条内容已失效';
+    rememberUndoField(undo, `form.${key}`, text((this.data.form || {})[key]));
     this.setData({ [`form.${key}`]: value }, () => {
       this.refreshDirty();
       this.refreshDerived();
@@ -771,28 +935,25 @@ Page({
     return '';
   },
 
-  // 把对话框草稿落到案例页：各段文案空白直接填、不一致生成待选；照片由工单证据生成，不接对话框照片。
-  applyAssistantDraft(result, photos) {
+  // 把对话框草稿落到案例页：各段文案空白直接填、不一致生成待选；改判与删除只动被点名项；照片不接。
+  async applyAssistantDraft(result, photos, messageId) {
     const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
     const patch = {};
-    const formLabels = {
-      title: '标题',
-      summary: '一句话概述',
-      serviceName: '服务项目',
-      symptom: '故障现象',
-      solution: '解决方案'
-    };
+    const receipts = [];
+    const sections = asArray(this.data.formSections);
+    const sectionIndexOfKey = (sectionKey) => sections.findIndex((section) => section.key === sectionKey);
 
     (result.fields || []).forEach((draft) => {
       const key = String(draft.key || '');
       if (key.indexOf('section.') === 0) {
         const sectionKey = key.slice(8);
-        const index = asArray(this.data.formSections).findIndex((section) => section.key === sectionKey);
+        const index = sectionIndexOfKey(sectionKey);
         if (index < 0) {
           applier.addReview(`${draft.label || sectionKey}（案例里没有这一段，未填入）`);
           return;
         }
-        const section = this.data.formSections[index];
+        const section = sections[index];
         applier.field({
           label: section.title,
           key,
@@ -800,6 +961,7 @@ Page({
           current: text(section.body),
           originIndex: draft.sourceIndex,
           write: (next) => {
+            this.rememberCaseSection(undo, section);
             patch[`formSections[${index}].body`] = next;
             // 改过的段落按人工内容处理：不再是自动生成，也不保留已核对标记。
             patch[`formSections[${index}].generated`] = false;
@@ -810,15 +972,115 @@ Page({
         });
         return;
       }
-      if (!formLabels[key]) return;
+      if (!CASE_FORM_FIELDS.includes(key)) return;
       applier.field({
-        label: formLabels[key],
+        label: CASE_FIELD_LABELS[key],
         key,
         value: draft.value,
         current: text((this.data.form || {})[key]),
         originIndex: draft.sourceIndex,
-        write: (next) => { patch[`form.${key}`] = next; }
+        write: (next) => {
+          rememberUndoField(undo, `form.${key}`, text((this.data.form || {})[key]));
+          patch[`form.${key}`] = next;
+        }
       });
+    });
+
+    // 改判：只动被点名的那一处文案，其余保持原样。
+    (result.corrections || []).forEach((fix) => {
+      if (!fix) return;
+      const key = String(fix.key || fix.field || '');
+      const value = String(fix.value == null ? '' : fix.value).trim();
+      if (key.indexOf('section.') === 0) {
+        const index = sectionIndexOfKey(key.slice(8));
+        if (index < 0) {
+          applier.addSkipped(`${fix.label || key}（案例里没有这一段，未改判）`);
+          return;
+        }
+        const section = sections[index];
+        const current = text(section.body);
+        if (!value || value === current) {
+          applier.addSkipped(`${section.title || section.key}（与页面记录一致，未改动）`);
+          return;
+        }
+        this.rememberCaseSection(undo, section);
+        patch[`formSections[${index}].body`] = value;
+        patch[`formSections[${index}].generated`] = false;
+        patch[`formSections[${index}].reviewed`] = false;
+        patch[`formSections[${index}].label`] = '人工修改';
+        patch[`formSections[${index}].preview`] = value.length > 40 ? `${value.slice(0, 40)}…` : value;
+        receipts.push(correctionReceipt(
+          'correct',
+          section.title || section.key,
+          current ? `原来是「${current}」` : '原来未填',
+          `现在是「${value}」`,
+          fix.reason
+        ));
+        return;
+      }
+      if (!CASE_FORM_FIELDS.includes(key)) {
+        applier.addSkipped(`${fix.label || key || '字段'}（案例页没有这个字段，未改判）`);
+        return;
+      }
+      const current = text((this.data.form || {})[key]);
+      if (!value || value === current) {
+        applier.addSkipped(`${CASE_FIELD_LABELS[key]}（与页面记录一致，未改动）`);
+        return;
+      }
+      rememberUndoField(undo, `form.${key}`, current);
+      patch[`form.${key}`] = value;
+      receipts.push(correctionReceipt(
+        'correct',
+        CASE_FIELD_LABELS[key],
+        current ? `原来是「${current}」` : '原来未填',
+        `现在是「${value}」`,
+        fix.reason
+      ));
+    });
+
+    // 删除：清空被点名的那一处文案；段落清空后按人工修改处理。
+    (result.removals || []).forEach((entry) => {
+      if (!entry) return;
+      const key = String(entry.key || entry.field || '');
+      if (key.indexOf('section.') === 0) {
+        const index = sectionIndexOfKey(key.slice(8));
+        if (index < 0) {
+          applier.addSkipped(`${entry.label || key}（案例里没有这一段）`);
+          return;
+        }
+        const section = sections[index];
+        const current = text(section.body);
+        if (!current.trim()) {
+          applier.addSkipped(`${section.title || section.key}（页面本来就没有内容）`);
+          return;
+        }
+        this.rememberCaseSection(undo, section);
+        patch[`formSections[${index}].body`] = '';
+        patch[`formSections[${index}].generated`] = false;
+        patch[`formSections[${index}].reviewed`] = false;
+        patch[`formSections[${index}].label`] = '人工修改';
+        patch[`formSections[${index}].preview`] = '';
+        receipts.push(correctionReceipt(
+          'remove',
+          section.title || section.key,
+          `原来是「${current}」`,
+          '已清空',
+          entry.reason
+        ));
+        return;
+      }
+      if (!CASE_FORM_FIELDS.includes(key)) {
+        applier.addSkipped(`${entry.label || key || '字段'}（案例页没有这个字段）`);
+        return;
+      }
+      const current = text((this.data.form || {})[key]);
+      if (!current.trim()) {
+        applier.addSkipped(`${CASE_FIELD_LABELS[key]}（页面本来就没有内容）`);
+        return;
+      }
+      rememberUndoField(undo, `form.${key}`, current);
+      patch[`form.${key}`] = '';
+      receipts.push(correctionReceipt('remove', CASE_FIELD_LABELS[key], `原来是「${current}」`, '已清空', entry.reason));
     });
 
     // 案例图片由工单证据生成，对话框照片没有落点，要在对话里说清楚。
@@ -831,27 +1093,22 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    outcome.summary.corrections = receipts;
     const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
-    if (!Object.keys(patch).length) {
-      return {
-        fields: [],
-        items: [],
-        custom: [],
-        conflicts: outcome.conflicts,
-        summary: this.withAssistantProgress(outcome.summary, counts)
-      };
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        this.refreshDirty();
+        this.refreshDerived();
+        resolve();
+      }));
     }
-    this.setData(patch, () => {
-      this.refreshDirty();
-      this.refreshDerived();
-    });
     return {
       fields: outcome.fields,
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
       // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能送审。
-      summary: this.withAssistantProgress(outcome.summary, counts)
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
     };
   },
 
@@ -1001,7 +1258,7 @@ Page({
   },
 
   // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
-  pushAssistantApplied(messageId, patch) {
+  pushAssistantApplied(messageId, patch, event) {
     const orderId = (this.data.item && this.data.item.orderId) || this.assistantOrderId || '';
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     this.assistantSummaries = this.assistantSummaries || {};
@@ -1014,6 +1271,7 @@ Page({
     if (orderId) {
       api.assistantTrace(orderId, {
         messageId: messageId || undefined,
+        event: event || 'update',
         fields: [],
         items: [],
         custom: [],

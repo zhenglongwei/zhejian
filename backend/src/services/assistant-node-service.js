@@ -7,9 +7,13 @@ const MAX_DETAILS = 12;
 // 结论里没有下文的说法：必须逼出能照着做的下一步。
 const VAGUE_NOTE_RE = /(进一步检测|进一步检查|进一步确认|需要检测|建议检测|待检测|待查|需进一步)/;
 const CONFIDENCE_LEVELS = ['high', 'medium', 'low'];
-
-const WORK_BASIS = ['suggestion', 'repair', 'replace', 'adjust', 'clean', 'observe'];
+// 一句话意图：新增草稿、改判已记录内容、撤回最近一次应用、删除某条记录、只询问。
+const INTENTS = ['record', 'correct', 'undo', 'delete', 'ask'];
+// 施工处理依据与页面、后端校验保持同一套枚举（constants/work-evidence 页面 ACTION_BASIS_OPTIONS）。
+const WORK_BASIS = ['confirmed_fault', 'replaced_recovered', 'owner_request', 'other'];
 const OLD_PARTS = ['take', 'keep', 'not_applicable'];
+const WORK_BASIS_LABELS = { confirmed_fault: '检测确认故障', replaced_recovered: '处理后恢复', owner_request: '车主要求更换/升级', other: '其他情况' };
+const OLD_PARTS_LABELS = { take: '车主带走', keep: '门店留存', not_applicable: '无旧件' };
 const WORK_PHOTO_KINDS = ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'];
 
 function cleanText(value, max) {
@@ -83,11 +87,14 @@ const NODE_DEFS = {
     task: '根据施工照片和店员文字，为已确认的施工项目起草施工说明、处理依据、工位与旧件去向，并把照片按类别归到对应项目。',
     itemsHeading: '施工项目（编号｜名称｜当前记录）',
     statusLabels: {},
-    itemRule: 'items 只写这次施工涉及的项目：name 照抄下方「施工项目」里的名称，不要改写、不要新建项目。note 写这一步实际做了什么（拆装、更换、清洁、调整），只写照片里看得见或店员明确说过的，200 字以内。actionBasis 只能从 suggestion（建议处理）、repair（按维修要求修复）、replace（更换配件）、adjust（调整）、clean（清洁）、observe（观察）中选一个，判断不了就留空字符串。actionBasisNote 写这样处理的依据（如「预检发现刹车片磨损到极限」），没有依据就留空。station 只在照片里能看到工位牌或店员明确说了才填（如「1号举升机」）。oldPartsStatus 只能从 take（车主带走）、keep（门店留存）、not_applicable（无旧件）中选，不确定留空；oldPartsNote 写旧件情况。',
+    itemRule: 'items 只写这次施工涉及的项目：name 照抄下方「施工项目」里的名称，不要改写、不要新建项目。note 写这一步实际做了什么（拆装、更换、清洁、调整），只写照片里看得见或店员明确说过的，200 字以内。actionBasis 只能从 confirmed_fault（检测确认故障）、replaced_recovered（处理后恢复，未鉴定故障件）、owner_request（车主要求更换 / 升级）、other（其他情况）中选一个，判断不了就留空字符串。actionBasisNote 写这样处理的依据（如「预检发现刹车片磨损到极限」），没有依据就留空。station 只在照片里能看到工位牌或店员明确说了才填（如「1号举升机」）。oldPartsStatus 只能从 take（车主带走）、keep（门店留存）、not_applicable（无旧件）中选，不确定留空；oldPartsNote 写旧件情况。',
     fields: [],
     photoRule: 'photos 把这次的照片归类到项目：name 写照片所属施工项目的名称，kind 只能从 before（施工前）、old_part（拆下的旧件）、new_part（新件）、assembly（装配过程）、torque（扭矩复紧）、finish（完工）中选，按照片实际内容判断；看不出类别、或对应不上任何施工项目的照片不要写进 photos。',
     photoKinds: WORK_PHOTO_KINDS,
-    output: '{"applicable":true,"reply":"","details":[{"label":"","text":""}],"items":[{"name":"","note":"","actionBasis":"","actionBasisNote":"","station":"","oldPartsStatus":"","oldPartsNote":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"name":"","kind":"finish"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"nextSteps":[{"name":"","text":""}]}'
+    correctRule: '店员在改判或纠正已记录的施工内容（intent 为 correct）时：只把被点名要改的那一项写进 corrections，其余项目不要列；checklistKey 或 name 指明是哪一项，note、actionBasis、actionBasisNote、station、oldPartsStatus、oldPartsNote 只写改后的新值，没提到的字段留空字符串表示保持原值；reason 用一句话写为什么改。要改的内容不要写进 items 和 custom。',
+    correctExample: '{"kind":"item","checklistKey":"","name":"","note":"","actionBasis":"","actionBasisNote":"","station":"","oldPartsStatus":"","oldPartsNote":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","note":"","actionBasis":"","actionBasisNote":"","station":"","oldPartsStatus":"","oldPartsNote":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"name":"","kind":"finish"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   quality: {
@@ -101,7 +108,10 @@ const NODE_DEFS = {
     fields: [],
     photoRule: 'photos 里质检照片的 kind 统一填 quality，一张照片只记一次。',
     photoKinds: ['quality'],
-    output: '{"applicable":true,"reply":"","details":[{"label":"","text":""}],"items":[{"name":"","status":"passed","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"quality"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"nextSteps":[{"name":"","text":""}]}'
+    correctRule: '店员在改判已记录的质检结论（intent 为 correct）时：只把被点名要改的那一项写进 corrections，checklistKey 或 name 指明是哪一项，status 写改后的结论（passed 或 issue），note 写改后的备注，reason 写为什么改；没有点名的项目不要动，也不要再写进 items。',
+    correctExample: '{"kind":"item","checklistKey":"","name":"","status":"passed","note":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","status":"passed","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"quality"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   completion: {
@@ -123,7 +133,10 @@ const NODE_DEFS = {
     fieldRule: 'roadTestDistance 是路试里程，只写数字（如 3.2），没路试留空；roadTestResult 是路试结论（如「制动正常、无异响」），没路试留空；inspector 是核验人姓名，只在照片或店员文字里明确出现时填写，不要猜；certificateMode 只能是 yes（已签发合格证）或 no（本店未签发），看不出来留空；certificateNo 是合格证编号；certificateNote 是未签发的书面说明。',
     photoRule: 'photos 里竣工照片的 kind 统一填 completion，一张照片只记一次。',
     photoKinds: ['completion'],
-    output: '{"applicable":true,"reply":"","details":[{"label":"","text":""}],"fields":{"roadTestDistance":{"value":"","confidence":"","sourceIndex":0},"roadTestResult":{"value":"","confidence":"","sourceIndex":0},"inspector":{"value":"","confidence":"","sourceIndex":0},"certificateMode":{"value":"","confidence":"","sourceIndex":0},"certificateNo":{"value":"","confidence":"","sourceIndex":0},"certificateNote":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","status":"pass","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"completion"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"nextSteps":[{"name":"","text":""}]}'
+    correctRule: '店员在改判已记录的竣工结论（intent 为 correct）时：只把被点名要改的内容写进 corrections——改某个核验项目用 kind:"item"（checklistKey 或 name、status 为 pass 或 fail、note），改某个表单字段用 kind:"field"（key 用字段名、value 写改后的新值），每组都写 reason；没有点名的项目与字段不要动，也不要再写进 items 和 fields。',
+    correctExample: '{"kind":"item","checklistKey":"","name":"","status":"pass","note":"","reason":"","confidence":"","sourceIndex":0},{"kind":"field","key":"","value":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""},{"kind":"field","key":"","reason":""}',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"fields":{"roadTestDistance":{"value":"","confidence":"","sourceIndex":0},"roadTestResult":{"value":"","confidence":"","sourceIndex":0},"inspector":{"value":"","confidence":"","sourceIndex":0},"certificateMode":{"value":"","confidence":"","sourceIndex":0},"certificateNo":{"value":"","confidence":"","sourceIndex":0},"certificateNote":{"value":"","confidence":"","sourceIndex":0}},"items":[{"name":"","status":"pass","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"completion"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   delivery: {
@@ -145,7 +158,10 @@ const NODE_DEFS = {
     fieldRule: 'completedItems 写本次实际完成的项目，只写有施工记录的；reworkQuality 写返工与质量记录，没有就留空；unprocessed 写本次未处理的项目和原因；warrantyNote 写已登记的质保期限与后续注意事项，没登记就留空；settlementNote 只写支付方式和店员说过的实收金额，金额不能估算、不能改写；finalMileage 是交车时仪表里程，只写数字；fuelLevel 是交车时油量（如「半箱油」）。照片和文字里没有的一律留空。',
     photoRule: 'photos 里交车照片的 kind 统一填 delivery，一张照片只记一次。',
     photoKinds: ['delivery'],
-    output: '{"applicable":true,"reply":"","details":[{"label":"","text":""}],"fields":{"completedItems":{"value":"","confidence":"","sourceIndex":0},"reworkQuality":{"value":"","confidence":"","sourceIndex":0},"unprocessed":{"value":"","confidence":"","sourceIndex":0},"warrantyNote":{"value":"","confidence":"","sourceIndex":0},"settlementNote":{"value":"","confidence":"","sourceIndex":0},"finalMileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[],"photos":[{"sourceIndex":1,"kind":"delivery"}],"custom":[],"nextSteps":[{"name":"","text":""}]}'
+    correctRule: '店员在改判已起草的交车报告内容（intent 为 correct）时：只把被点名要改的那一处写进 corrections，key 用表单字段名（completedItems、reworkQuality、unprocessed、warrantyNote、settlementNote、finalMileage、fuelLevel），value 写改后的完整新内容，reason 写为什么改；没点名的段落不要动，也不要再写进 fields。',
+    correctExample: '{"kind":"field","key":"","value":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"field","key":"","reason":""}',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"fields":{"completedItems":{"value":"","confidence":"","sourceIndex":0},"reworkQuality":{"value":"","confidence":"","sourceIndex":0},"unprocessed":{"value":"","confidence":"","sourceIndex":0},"warrantyNote":{"value":"","confidence":"","sourceIndex":0},"settlementNote":{"value":"","confidence":"","sourceIndex":0},"finalMileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[],"photos":[{"sourceIndex":1,"kind":"delivery"}],"custom":[],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   case: {
@@ -171,7 +187,10 @@ const NODE_DEFS = {
     fieldRule: 'title 写 12 到 30 字的案例标题，点明车型与解决的问题；summary 写一句话概述；serviceName 写这次的服务项目；symptom 写车主反映的故障现象；solution 写最终的解决方案与结果；section.intake 写接车与车主诉求，section.finding 写检测与发现，section.quote 写报价与车主确认，section.repair 写施工过程，section.delivery 写交车与验证，section.faq 写 2 到 4 条车主常问的问题与回答（每条一行）。只写照片和店员文字里有的内容，不编造金额，不写车主隐私（姓名、电话、车牌）。',
     photoRule: '案例图片由工单证据生成，photos 留空数组。',
     photoKinds: [],
-    output: '{"applicable":true,"reply":"","details":[{"label":"","text":""}],"fields":{"title":{"value":"","confidence":"","sourceIndex":0},"summary":{"value":"","confidence":"","sourceIndex":0},"serviceName":{"value":"","confidence":"","sourceIndex":0},"symptom":{"value":"","confidence":"","sourceIndex":0},"solution":{"value":"","confidence":"","sourceIndex":0},"section.intake":{"value":"","confidence":"","sourceIndex":0},"section.finding":{"value":"","confidence":"","sourceIndex":0},"section.quote":{"value":"","confidence":"","sourceIndex":0},"section.repair":{"value":"","confidence":"","sourceIndex":0},"section.delivery":{"value":"","confidence":"","sourceIndex":0},"section.faq":{"value":"","confidence":"","sourceIndex":0}},"items":[],"photos":[],"custom":[],"nextSteps":[{"name":"","text":""}]}'
+    correctRule: '店员在改判已起草的案例文案（intent 为 correct）时：只把被点名要改的那一处写进 corrections，key 用表单字段名（title、summary、serviceName、symptom、solution 或 section.intake 到 section.faq），value 写改后的完整新内容，reason 写为什么改；没点名的地方不要动，也不要再写进 fields。',
+    correctExample: '{"kind":"field","key":"","value":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"field","key":"","reason":""}',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"fields":{"title":{"value":"","confidence":"","sourceIndex":0},"summary":{"value":"","confidence":"","sourceIndex":0},"serviceName":{"value":"","confidence":"","sourceIndex":0},"symptom":{"value":"","confidence":"","sourceIndex":0},"solution":{"value":"","confidence":"","sourceIndex":0},"section.intake":{"value":"","confidence":"","sourceIndex":0},"section.finding":{"value":"","confidence":"","sourceIndex":0},"section.quote":{"value":"","confidence":"","sourceIndex":0},"section.repair":{"value":"","confidence":"","sourceIndex":0},"section.delivery":{"value":"","confidence":"","sourceIndex":0},"section.faq":{"value":"","confidence":"","sourceIndex":0}},"items":[],"photos":[],"custom":[],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   }
 };
 
@@ -190,19 +209,48 @@ function factsText(facts) {
   ].filter(Boolean).join('；');
 }
 
-function buildPrompt({ node, text, imageCount, facts, items, history, archive }) {
+function normalizeIntent(value) {
+  const text = String(value || '').trim().toLowerCase();
+  return INTENTS.includes(text) ? text : 'record';
+}
+
+function workRecordText(item) {
+  const parts = [];
+  const note = cleanText(item.note, 500);
+  if (note) parts.push(`说明：${note}`);
+  const basis = WORK_BASIS.includes(item.actionBasis) ? WORK_BASIS_LABELS[item.actionBasis] : '';
+  const basisNote = cleanText(item.actionBasisNote, 300);
+  if (basis || basisNote) parts.push(`处理依据：${[basis, basisNote].filter(Boolean).join('，')}`);
+  const station = cleanText(item.station, 40);
+  if (station) parts.push(`工位：${station}`);
+  const oldParts = OLD_PARTS.includes(item.oldPartsStatus) ? OLD_PARTS_LABELS[item.oldPartsStatus] : '';
+  const oldPartsNote = cleanText(item.oldPartsNote, 300);
+  if (oldParts || oldPartsNote) parts.push(`旧件：${[oldParts, oldPartsNote].filter(Boolean).join('，')}`);
+  return parts.join('；');
+}
+
+function buildPrompt({ node, text, imageCount, facts, items, fields, history, archive }) {
   const def = defOf(node);
   if (!def) return '';
   // 全部清单项连同当前内容一起列出：模型要照实给本次结论，页面自己处理不一致。
   const itemText = (items || []).map((item) => {
     const status = item.status ? (def.statusLabels[item.status] || item.status) : '未记录';
-    return `${item.checklistKey || '无编号'}｜${item.name}｜${status}${item.note ? `｜当前：${item.note}` : ''}`;
+    const current = node === 'work' ? workRecordText(item) : cleanText(item.note || item.text, 500);
+    return `${item.checklistKey || '无编号'}｜${item.name}｜${status}${current ? `｜当前：${current}` : ''}`;
   }).join('\n');
   const historyText = (history || [])
     .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, 80)}`)
     .join('\n');
+  // 当前表单值一起列出：改判时模型要知道页面上已经有什么。
+  const fieldValues = new Map();
+  (fields || []).forEach((field) => {
+    if (field && field.key) fieldValues.set(String(field.key), String(field.value == null ? '' : field.value));
+  });
   const fieldText = def.fields.length
-    ? `本节点可填的表单字段：${def.fields.map((field) => `${field.key}（${field.label}）`).join('、')}`
+    ? `本节点可填的表单字段（键｜名称｜当前值）：${def.fields.map((field) => {
+      const current = cleanText(fieldValues.get(field.key), 200);
+      return `${field.key}（${field.label}）｜当前：${current || '未填'}`;
+    }).join('、')}`
     : '';
   let step = 0;
   const line = (content) => {
@@ -216,6 +264,7 @@ function buildPrompt({ node, text, imageCount, facts, items, history, archive })
     `${def.task}请只依据照片中直接可见的内容和店员文字，输出结构化草稿，帮助店员减少手工录入。店员这次说的每一件事都要有去处，不能丢。`,
     '要求：',
     line('只写看得见或店员明确说过的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。'),
+    line('先判断店员这次的话属于哪种意图，写进 intent：record＝上传照片或补充新内容，要起草填入；correct＝指出页面已有记录哪条不对、要改判（结果写进 corrections）；undo＝要求撤回上一次自动填入的改动（其余数组全部留空）；delete＝要求删除页面上的某条记录（写进 removals）；ask＝只是提问、不需要动页面（其余数组全部留空）。'),
     line(def.itemRule),
     line(def.fieldRule),
     line(fieldText),
@@ -223,6 +272,9 @@ function buildPrompt({ node, text, imageCount, facts, items, history, archive })
     line('note 与 nextSteps 必须明确、可执行：要么明确说清部位和看到的现象，要么明确说怎么才能确定——需要补拍就写拍什么部位、什么角度，需要拆检就写拆哪里、拆完看什么。禁止只写「需要进一步检测」「建议检查」「待查」这类没有下文的说法。nextSteps 只写这次确实需要店员跟进的下一步，没有就给空数组。'),
     line('每个字段、条目和照片都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。'),
     line('先判断这批照片和文字与本次修车流程是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。'),
+    line(def.correctRule),
+    line(`corrections 每项格式：${def.correctExample}。没有被点名纠正时 corrections 给空数组；改判只写被点名要改的那一项，不要顺手重写其他内容，也不要重新上传或改动照片。`),
+    line(`店员明确要求删除某条记录（intent 为 delete）时，把要删的记录写进 removals，每项格式：${def.removeExample}；reason 写为什么删；删除时不要让这条记录出现在 items、fields、corrections 或 photos 里。`),
     line('reply 只写一句结论（不超过 40 字），只说这次从照片和文字里读到了什么，不要写成一大段，不要提醒缺什么——缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或项目逐条写，label 写部位或项目，text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。'),
     line('档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准；店员提到「上次／以前／之前」时 reply 里必须用一句话点明档案里的相关记录，档案里没有就直说没有，不相关就不要提历史。'),
     `只输出 JSON：${def.output}`,
@@ -237,12 +289,15 @@ function buildPrompt({ node, text, imageCount, facts, items, history, archive })
 function emptyDraft() {
   return {
     applicable: true,
+    intent: 'record',
     reply: '',
     details: [],
     fields: [],
     items: [],
     photos: [],
     custom: [],
+    corrections: [],
+    removals: [],
     nextSteps: [],
     unclear: [],
     pending: []
@@ -271,29 +326,65 @@ function buildFields(def, parsed, imageCount) {
 }
 
 function buildDraft(parsed, context) {
-  const { node, items, imageCount } = context;
+  const { node, imageCount } = context || {};
+  const items = Array.isArray(context && context.items) ? context.items : [];
+  const contextFields = Array.isArray(context && context.fields) ? context.fields : [];
   const def = defOf(node);
   if (!def) return Object.assign(emptyDraft(), { applicable: false });
+  const intent = normalizeIntent(parsed && parsed.intent);
   const { reply, details } = segmentReply(parsed && parsed.reply, parsed && parsed.details);
   // 模型明确判定与修车流程无关时不产出任何草稿，只在对话里说明。
   if (parsed && parsed.applicable === false) {
-    return Object.assign(emptyDraft(), { applicable: false, reply, details });
+    return Object.assign(emptyDraft(), { applicable: false, intent, reply, details });
+  }
+  // 撤回由页面按快照执行，只问不动页面：这两类意图都不产出任何应用草稿。
+  if (intent === 'undo' || intent === 'ask') {
+    return Object.assign(emptyDraft(), { intent, reply, details });
   }
 
   const byKey = new Map();
   const byName = new Map();
-  (items || []).forEach((item) => {
+  items.forEach((item) => {
+    if (!item) return;
     if (item.checklistKey) byKey.set(item.checklistKey, item);
-    byName.set(normalizeName(item.name), item);
+    if (item.name) byName.set(normalizeName(item.name), item);
+  });
+  const fieldDefByKey = new Map();
+  (def.fields || []).forEach((field) => fieldDefByKey.set(field.key, field));
+  const fieldByKey = new Map();
+  contextFields.forEach((field) => {
+    if (field && field.key) fieldByKey.set(String(field.key), field.value);
+  });
+
+  const previousFieldValue = (key) => {
+    if (!fieldByKey.has(key)) return '';
+    const value = fieldByKey.get(key);
+    return String(value == null ? '' : value).slice(0, 2000);
+  };
+  const previousOf = (entry) => (node === 'work' ? {
+    note: cleanText(entry.note, 500),
+    actionBasis: WORK_BASIS.includes(String(entry.actionBasis || '').trim()) ? String(entry.actionBasis).trim() : '',
+    actionBasisNote: cleanText(entry.actionBasisNote, 300),
+    station: cleanText(entry.station, 40),
+    oldPartsStatus: OLD_PARTS.includes(String(entry.oldPartsStatus || '').trim()) ? String(entry.oldPartsStatus).trim() : '',
+    oldPartsNote: cleanText(entry.oldPartsNote, 300)
+  } : {
+    status: cleanText(entry.status, 20),
+    note: cleanText(entry.note, 500)
   });
 
   const settled = [];
   const custom = [];
+  const corrections = [];
+  const removals = [];
   const nextSteps = [];
   const unclear = [];
   const seen = new Set();
   const seenCustom = new Set();
+  const seenCorrections = new Set();
+  const seenRemovals = new Set();
   const statuses = def.statuses || [];
+  const itemIdOf = (entry) => entry.checklistKey || `name:${normalizeName(entry.name)}`;
 
   const pushStep = (name, text) => {
     const value = cleanText(text, 300);
@@ -359,77 +450,243 @@ function buildDraft(parsed, context) {
     });
   };
 
-  const rawItems = Array.isArray(parsed && parsed.items) ? parsed.items.slice(0, MAX_ITEMS) : [];
-  rawItems.forEach((raw) => {
-    if (!raw || typeof raw !== 'object') return;
-    const rawKey = cleanText(raw.checklistKey, 60);
+  const resolveEntry = (raw) => {
+    const rawKey = cleanText(raw.checklistKey || raw.key, 60);
     const name = cleanText(raw.name, 100);
-    // 模型偶尔把编号写进 name：先按编号对，再按名称对，都对不上才落到清单外。
-    const entry = (rawKey && byKey.get(rawKey))
+    return (rawKey && byKey.get(rawKey))
       || (name && byName.get(normalizeName(name)))
       || (name && byKey.get(name))
       || null;
-    // 对不上任何清单项的内容不丢弃：按清单外发现输出，页面另建可删除的推荐项或提示店员。
-    if (!entry) {
-      pushCustom(raw);
+  };
+  const resolveFieldKey = (raw) => {
+    if (!def.fields.length) return '';
+    const key = cleanText(raw.key || raw.field, 60);
+    return key && fieldDefByKey.has(key) ? key : '';
+  };
+  const classify = (raw) => {
+    const fieldKey = resolveFieldKey(raw);
+    if (raw.kind === 'field') return fieldKey ? { kind: 'field', key: fieldKey } : null;
+    if (def.fields.length && node !== 'completion') {
+      // 交车与案例的内容全在表单字段里。
+      return fieldKey ? { kind: 'field', key: fieldKey } : null;
+    }
+    const entry = resolveEntry(raw);
+    if (raw.kind === 'item') return entry ? { kind: 'item', entry } : null;
+    if (entry) return { kind: 'item', entry };
+    return fieldKey ? { kind: 'field', key: fieldKey } : null;
+  };
+
+  const pushFieldCorrection = (fieldKey, raw) => {
+    if (seenCorrections.has(`f:${fieldKey}`)) return;
+    const fieldDef = fieldDefByKey.get(fieldKey);
+    const value = fieldDef.normalize(raw.value != null ? raw.value : raw.text);
+    const prevValue = previousFieldValue(fieldKey);
+    if (!value || value === prevValue) return;
+    seenCorrections.add(`f:${fieldKey}`);
+    corrections.push({
+      kind: 'field',
+      key: fieldKey,
+      label: fieldDef.label,
+      value,
+      previous: { value: prevValue },
+      reason: cleanText(raw.reason, 200),
+      confidence: confidenceOf(raw.confidence),
+      sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount)
+    });
+  };
+
+  const pushItemCorrection = (entry, raw) => {
+    const id = itemIdOf(entry);
+    if (seenCorrections.has(id)) return;
+    const prev = previousOf(entry);
+    if (node === 'work') {
+      const pick = (list, value, fallback) => {
+        const text = String(value || '').trim();
+        if (!text) return fallback;
+        return list.includes(text) ? text : fallback;
+      };
+      const next = {
+        note: cleanText(raw.note, 500) || prev.note,
+        actionBasis: pick(WORK_BASIS, raw.actionBasis, prev.actionBasis),
+        actionBasisNote: cleanText(raw.actionBasisNote, 300) || prev.actionBasisNote,
+        station: cleanText(raw.station, 40) || prev.station,
+        oldPartsStatus: pick(OLD_PARTS, raw.oldPartsStatus, prev.oldPartsStatus),
+        oldPartsNote: cleanText(raw.oldPartsNote, 300) || prev.oldPartsNote
+      };
+      const changed = ['note', 'actionBasis', 'actionBasisNote', 'station', 'oldPartsStatus', 'oldPartsNote']
+        .some((key) => next[key] !== prev[key]);
+      if (!changed) return;
+      seenCorrections.add(id);
+      seen.add(id);
+      corrections.push(Object.assign({
+        kind: 'item',
+        checklistKey: entry.checklistKey || '',
+        name: entry.name
+      }, next, {
+        previous: prev,
+        reason: cleanText(raw.reason, 200),
+        confidence: confidenceOf(raw.confidence),
+        sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount)
+      }));
       return;
     }
-    pushItem(entry, raw);
-  });
+    const allowed = def.statuses || [];
+    const rawStatus = String(raw.status || raw.result || '').trim();
+    const nextStatus = allowed.includes(rawStatus) ? rawStatus : prev.status;
+    const rawNote = cleanText(raw.note, 500);
+    const passStatus = nextStatus === 'passed' || nextStatus === 'pass';
+    // 质检改判为通过且没写新备注时，旧的问题描述不再留在项目上。
+    const nextNote = rawNote || (node === 'quality' && passStatus ? '' : prev.note);
+    if (nextStatus === prev.status && nextNote === prev.note) return;
+    seenCorrections.add(id);
+    seen.add(id);
+    corrections.push({
+      kind: 'item',
+      checklistKey: entry.checklistKey || '',
+      name: entry.name,
+      status: nextStatus,
+      result: nextStatus,
+      note: nextNote,
+      previous: prev,
+      reason: cleanText(raw.reason, 200),
+      confidence: confidenceOf(raw.confidence),
+      sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount)
+    });
+  };
 
-  const rawCustom = Array.isArray(parsed && parsed.custom) ? parsed.custom.slice(0, MAX_CUSTOM) : [];
-  rawCustom.forEach((raw) => {
+  const pushRemoval = (raw) => {
+    const target = classify(raw);
+    if (!target) return;
+    if (target.kind === 'field') {
+      if (seenRemovals.has(`f:${target.key}`)) return;
+      const prevValue = previousFieldValue(target.key);
+      if (!prevValue) return;
+      seenRemovals.add(`f:${target.key}`);
+      removals.push({
+        kind: 'field',
+        key: target.key,
+        label: fieldDefByKey.get(target.key).label,
+        previous: { value: prevValue },
+        reason: cleanText(raw.reason, 200)
+      });
+      return;
+    }
+    const entry = target.entry;
+    const id = itemIdOf(entry);
+    if (seenRemovals.has(id)) return;
+    const prev = previousOf(entry);
+    const hasContent = node === 'work'
+      ? Object.keys(prev).some((key) => prev[key])
+      : !!(prev.status || prev.note);
+    if (!hasContent) return;
+    seenRemovals.add(id);
+    seen.add(id);
+    removals.push({
+      kind: 'item',
+      checklistKey: entry.checklistKey || '',
+      name: entry.name,
+      previous: prev,
+      reason: cleanText(raw.reason, 200)
+    });
+  };
+
+  const rawCorrections = Array.isArray(parsed && parsed.corrections) ? parsed.corrections.slice(0, MAX_ITEMS) : [];
+  rawCorrections.forEach((raw) => {
     if (!raw || typeof raw !== 'object') return;
-    const name = cleanText(raw.name, 100);
-    const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
-    // 模型把清单里已有的项写进 custom 时按清单项处理，避免同一件事记两次。
-    if (entry && def.statuses) {
-      pushItem(entry, raw);
-      return;
-    }
-    pushCustom(raw);
+    const target = classify(raw);
+    if (!target) return;
+    if (target.kind === 'field') pushFieldCorrection(target.key, raw);
+    else pushItemCorrection(target.entry, raw);
   });
 
-  (Array.isArray(parsed && parsed.nextSteps) ? parsed.nextSteps : []).slice(0, 20).forEach((raw) => {
-    if (!raw) return;
-    if (typeof raw === 'string') {
-      pushStep('', raw);
-      return;
-    }
-    if (typeof raw !== 'object') return;
-    pushStep(cleanText(raw.name, 60), raw.text);
+  const rawRemovals = Array.isArray(parsed && parsed.removals) ? parsed.removals.slice(0, MAX_ITEMS) : [];
+  rawRemovals.forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return;
+    pushRemoval(raw);
   });
+
+  // 改判与删除只动被点名的那几处记录，不再产出新的草稿条目。
+  const recordMode = intent === 'record';
+  if (recordMode) {
+    const rawItems = Array.isArray(parsed && parsed.items) ? parsed.items.slice(0, MAX_ITEMS) : [];
+    rawItems.forEach((raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const rawKey = cleanText(raw.checklistKey, 60);
+      const name = cleanText(raw.name, 100);
+      // 模型偶尔把编号写进 name：先按编号对，再按名称对，都对不上才落到清单外。
+      const entry = (rawKey && byKey.get(rawKey))
+        || (name && byName.get(normalizeName(name)))
+        || (name && byKey.get(name))
+        || null;
+      // 对不上任何清单项的内容不丢弃：按清单外发现输出，页面另建可删除的推荐项或提示店员。
+      if (!entry) {
+        pushCustom(raw);
+        return;
+      }
+      pushItem(entry, raw);
+    });
+
+    const rawCustom = Array.isArray(parsed && parsed.custom) ? parsed.custom.slice(0, MAX_CUSTOM) : [];
+    rawCustom.forEach((raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const name = cleanText(raw.name, 100);
+      const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
+      // 模型把清单里已有的项写进 custom 时按清单项处理，避免同一件事记两次。
+      if (entry && def.statuses) {
+        pushItem(entry, raw);
+        return;
+      }
+      pushCustom(raw);
+    });
+
+    (Array.isArray(parsed && parsed.nextSteps) ? parsed.nextSteps : []).slice(0, 20).forEach((raw) => {
+      if (!raw) return;
+      if (typeof raw === 'string') {
+        pushStep('', raw);
+        return;
+      }
+      if (typeof raw !== 'object') return;
+      pushStep(cleanText(raw.name, 60), raw.text);
+    });
+  }
 
   // 照片：只保留带有效序号与合法类别的记录，页面按序号取这次上传的照片。
   const photos = [];
-  (Array.isArray(parsed && parsed.photos) ? parsed.photos : []).forEach((raw) => {
-    if (!raw || typeof raw !== 'object') return;
-    const sourceIndex = sourceIndexOf(raw.sourceIndex, imageCount);
-    const kind = cleanText(raw.kind, 20);
-    if (!sourceIndex || !def.photoKinds.includes(kind)) return;
-    if (photos.some((photo) => photo.sourceIndex === sourceIndex && photo.kind === kind)) return;
-    const name = cleanText(raw.name, 100);
-    const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
-    photos.push({
-      sourceIndex,
-      kind,
-      key: entry ? (entry.checklistKey || '') : '',
-      name: entry ? entry.name : ''
+  if (recordMode) {
+    (Array.isArray(parsed && parsed.photos) ? parsed.photos : []).forEach((raw) => {
+      if (!raw || typeof raw !== 'object') return;
+      const sourceIndex = sourceIndexOf(raw.sourceIndex, imageCount);
+      const kind = cleanText(raw.kind, 20);
+      if (!sourceIndex || !def.photoKinds.includes(kind)) return;
+      if (photos.some((photo) => photo.sourceIndex === sourceIndex && photo.kind === kind)) return;
+      const name = cleanText(raw.name, 100);
+      const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
+      photos.push({
+        sourceIndex,
+        kind,
+        key: entry ? (entry.checklistKey || '') : '',
+        name: entry ? entry.name : ''
+      });
     });
-  });
+  }
 
-  const pending = (items || [])
-    .filter((item) => !item.status && !seen.has(item.checklistKey || `name:${normalizeName(item.name)}`))
-    .map((item) => item.name);
+  const pending = recordMode
+    ? items
+      .filter((item) => !item.status && !seen.has(item.checklistKey || `name:${normalizeName(item.name)}`))
+      .map((item) => item.name)
+    : [];
 
   return {
     applicable: true,
+    intent,
     reply,
     details,
-    fields: buildFields(def, parsed, imageCount),
+    fields: recordMode ? buildFields(def, parsed, imageCount) : [],
     items: settled,
     photos,
     custom,
+    corrections,
+    removals,
     nextSteps,
     unclear,
     pending

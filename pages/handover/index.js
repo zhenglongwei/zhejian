@@ -7,7 +7,7 @@ const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 const validation = require('../../utils/form-validation');
 const { handoverReadiness } = require('../../utils/handover-readiness');
 const { uncheckedNoticeOf } = require('../../utils/unchecked-follow-up');
-const { createApplier } = require('../../utils/assistant-draft');
+const { createApplier, emptyUndo, rememberUndoField, rememberUndoPhoto, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../utils/assistant-draft');
 
 const OLD_PART_LABELS = { take: '全部车主带走', keep: '全部门店留存', not_applicable: '无旧件 / 不适用', mixed: '按各项目登记（混合）' };
 const REPORT_SECTION_DEFS = [
@@ -1023,37 +1023,194 @@ Page({
     const messages = ((event && event.detail) || {}).messages || [];
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     messages.forEach((message) => {
       if (!message || !message.id || !message.applied) return;
       this.assistantSummaries[message.id] = message.applied;
       this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      // 撤回快照随回复存回来：重新进入页面后「撤回这次改动」仍然可用。
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
     });
   },
 
   // 报告各段连同当前内容一起给模型：已有内容也要照实给，不一致由页面处理。
   buildAssistantContext() {
+    const sections = this.data.reportSections || [];
+    const fields = sections.map((section) => ({
+      key: section.field,
+      label: section.title,
+      value: String(section.value || '').slice(0, 2000)
+    }));
+    fields.push(
+      { key: 'finalMileage', label: '交车里程', value: String(this.data.finalMileage || '') },
+      { key: 'fuelLevel', label: '交车油量', value: String(this.data.fuelLevel || '') }
+    );
     return {
       plate: (this.data.order || {}).plateNumber || '',
-      items: (this.data.reportSections || []).map((section) => ({
+      items: sections.map((section) => ({
         name: section.title,
         checklistKey: section.key,
         text: String(section.value || '').slice(0, 500)
-      }))
+      })),
+      fields
     };
+  },
+
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    const key = messageId || '';
+    if (!this.assistantUndo[key]) this.assistantUndo[key] = emptyUndo();
+    return this.assistantUndo[key];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  // 改报告段之前先记原值：内容、确认状态与是否 AI 来源一起记，撤回才能回到原样。
+  rememberHandoverSection(undo, section) {
+    rememberUndoField(undo, `section.${section.key}`, String(section.value || ''));
+    rememberUndoField(undo, `section.${section.key}.confirmed`, section.confirmed ? 'confirmed' : 'draft', section.confirmed ? 'confirmed' : 'draft');
+    rememberUndoField(undo, `section.${section.key}.usedAi`, section.usedAi ? 'true' : 'false');
+  },
+
+  sectionIndexOfField(key) {
+    return (this.data.reportSections || []).findIndex((section) => section.field === key || section.key === key);
+  },
+
+  // 撤回最近一次应用：按应用前快照恢复报告段、里程油量与这次带进来的照片。
+  async undoAssistantApply(messageId) {
+    if (this.data.delivered || !this.data.canHandover) {
+      return { done: false, reason: '当前不能修改交车记录，不能撤回' };
+    }
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了' };
+    }
+    const undo = (this.assistantUndo || {})[messageId] || summary.undo || {};
+    if (!undoHasChanges(undo)) {
+      return { done: false, reason: '这次改动没有可撤回的内容' };
+    }
+    const patch = {};
+    const names = [];
+    const sectionRestores = {};
+    (undo.fields || []).forEach((entry) => {
+      const path = String((entry && entry.path) || '');
+      if (!path) return;
+      const raw = String(entry.value == null ? '' : entry.value);
+      if (path.indexOf('section.') !== 0) {
+        patch[path] = raw;
+        if (path === 'finalMileage') names.push('交车里程');
+        if (path === 'fuelLevel') names.push('交车油量');
+        return;
+      }
+      const rest = path.slice('section.'.length);
+      const dot = rest.indexOf('.');
+      const key = dot >= 0 ? rest.slice(0, dot) : rest;
+      const sub = dot >= 0 ? rest.slice(dot + 1) : '';
+      if (!key) return;
+      if (!sectionRestores[key]) sectionRestores[key] = { flags: {}, touched: false };
+      if (sub === 'confirmed') {
+        sectionRestores[key].flags.confirmed = (entry.flag || raw) === 'confirmed';
+      } else if (sub === 'usedAi') {
+        sectionRestores[key].flags.usedAi = raw === 'true';
+      } else {
+        sectionRestores[key].value = raw;
+        sectionRestores[key].touched = true;
+      }
+    });
+    const sectionKeys = Object.keys(sectionRestores);
+    if (sectionKeys.length) {
+      const sections = this.data.reportSections || [];
+      let changed = false;
+      const nextSections = sections.map((section) => {
+        const restore = sectionRestores[section.key];
+        if (!restore) return section;
+        changed = true;
+        const next = Object.assign({}, section, restore.flags, {
+          message: '',
+          error: false
+        });
+        if (restore.touched) {
+          next.value = restore.value;
+          names.push(section.title);
+          if (section.key === 'warranty') patch.warrantyNote = restore.value;
+        }
+        return next;
+      });
+      if (changed) Object.assign(patch, this.syncReportSummary(nextSections));
+    }
+
+    const addedPhotos = undo.photoUrls || [];
+    if (addedPhotos.length) {
+      const nextPhotos = (this.data.photos || []).filter((photo) => !(photo && photo.isNew && addedPhotos.includes(photo.url)));
+      const removed = (this.data.photos || []).length - nextPhotos.length;
+      if (removed > 0) {
+        patch.photos = nextPhotos;
+        names.push(`${removed} 张交车照片`);
+      }
+    }
+
+    if (Object.keys(patch).length) {
+      await new Promise((resolve) => this.setData(patch, () => {
+        this.refreshMileageHint();
+        this.refreshSubmitState();
+        if (this.draft) this.draft.schedule();
+        resolve();
+      }));
+    }
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.length ? names.join('、') : '相关记录已恢复原样'}`
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  onAssistantUndo(event) {
+    if (this.data.delivered || !this.data.canHandover) {
+      wx.showToast({ title: '当前不能修改交车记录', icon: 'none' });
+      return;
+    }
+    const messageId = (event && event.detail && event.detail.messageId) || '';
+    this.undoAssistantApply(messageId).then((outcome) => {
+      if (outcome && outcome.done) {
+        wx.showToast({ title: '已撤回这次改动', icon: 'none' });
+      } else if (outcome && outcome.reason) {
+        wx.showToast({ title: outcome.reason, icon: 'none' });
+      }
+    });
   },
 
   async onAssistantApply(event) {
     if (this.data.delivered || !this.data.canHandover) return;
     const detail = (event && event.detail) || {};
     const messageId = detail.messageId || '';
-    const applied = this.applyAssistantDraft(detail.result || {}, Array.isArray(detail.photos) ? detail.photos : []);
+    const result = detail.result || {};
+    // 店员要求撤回上一次的改动：按那次的快照恢复，本次回复只说明撤回结果。
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '相关记录已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
 
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
     this.assistantSummaries = this.assistantSummaries || {};
     this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
     this.assistantSummaries[messageId] = summary;
     this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
@@ -1073,7 +1230,7 @@ Page({
     if (!conflict || conflict.status !== 'pending') return;
 
     if (detail.decision === 'accept') {
-      const blocked = this.applyAssistantConflict(conflict);
+      const blocked = this.applyAssistantConflict(conflict, messageId);
       if (blocked) {
         wx.showToast({ title: blocked, icon: 'none' });
         return;
@@ -1089,10 +1246,20 @@ Page({
       messageId,
       conflicts: list
     });
+    if (detail.decision === 'accept') {
+      const undo = this.assistantUndoOf(messageId || '');
+      if (undoHasChanges(undo)) {
+        summary.undoable = true;
+        summary.undo = undo;
+        this.assistantUndo = this.assistantUndo || {};
+        this.assistantUndo[messageId] = undo;
+      }
+    }
     this.assistantSummaries[messageId] = summary;
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
+      event: 'update',
       fields: [],
       items: [],
       custom: [],
@@ -1101,11 +1268,13 @@ Page({
   },
 
   // 采用新内容：写回对应报告段或里程油量；段已不存在时返回原因。
-  applyAssistantConflict(conflict) {
+  applyAssistantConflict(conflict, messageId) {
     const key = String(conflict.field || '');
     const value = String(conflict.value || '').trim();
     if (!key || !value) return '这条内容已失效';
+    const undo = this.assistantUndoOf(messageId || '');
     if (key === 'finalMileage' || key === 'fuelLevel') {
+      rememberUndoField(undo, key, String(this.data[key] || ''));
       this.setData({ [key]: value }, () => {
         this.refreshMileageHint();
         this.refreshSubmitState();
@@ -1113,8 +1282,10 @@ Page({
       });
       return '';
     }
-    const index = this.data.reportSections.findIndex((section) => section.key === key);
+    const index = this.sectionIndexOfField(key);
     if (index < 0) return '报告段已不在本单里';
+    const section = this.data.reportSections[index];
+    this.rememberHandoverSection(undo, section);
     this.updateReportSection(index, {
       value,
       confirmed: true,
@@ -1122,19 +1293,22 @@ Page({
       error: false,
       usedAi: true
     });
-    validation.clearFieldError(this, `section_${key}`);
+    if (section.key === 'warranty') this.setData({ warrantyNote: value });
+    validation.clearFieldError(this, `section_${section.key}`);
     return '';
   },
 
-  // 把对话框草稿落到交车页：报告各段先填，里程油量再填，照片全部留到交车照片。
-  applyAssistantDraft(result, photos) {
+  // 把对话框草稿落到交车页：报告各段先填，里程油量再填，改判与删除只动被点名项，照片全部留到交车照片。
+  async applyAssistantDraft(result, photos, messageId) {
     const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
     const plain = {};
     const sectionPatches = {};
+    const receipts = [];
     const sections = this.data.reportSections || [];
 
     const sectionOfField = (field) => {
-      const index = sections.findIndex((section) => section.field === field);
+      const index = sections.findIndex((section) => section.field === field || section.key === field);
       return index >= 0 ? { index, section: sections[index] } : null;
     };
 
@@ -1149,6 +1323,7 @@ Page({
           current: section.value,
           originIndex: draft.sourceIndex,
           write: (next) => {
+            this.rememberHandoverSection(undo, section);
             sectionPatches[index] = {
               value: next,
               confirmed: true,
@@ -1168,9 +1343,89 @@ Page({
           current: this.data[draft.key],
           same: (a, b) => mileageDigits(a) === mileageDigits(b),
           originIndex: draft.sourceIndex,
-          write: (next) => { plain[draft.key] = next; }
+          write: (next) => {
+            rememberUndoField(undo, draft.key, String(this.data[draft.key] || ''));
+            plain[draft.key] = next;
+          }
         });
       }
+    });
+
+    // 改判：只动被点名的那一段或里程油量，其余保持原样。
+    (result.corrections || []).forEach((fix) => {
+      if (!fix) return;
+      const key = String(fix.key || fix.field || '');
+      const value = String(fix.value == null ? '' : fix.value).trim();
+      if (key === 'finalMileage' || key === 'fuelLevel') {
+        const label = key === 'finalMileage' ? '交车里程' : '交车油量';
+        const current = String(this.data[key] || '');
+        if (!value || value === current) {
+          applier.addSkipped(`${label}（与页面记录一致，未改动）`);
+          return;
+        }
+        rememberUndoField(undo, key, current);
+        plain[key] = value;
+        receipts.push(correctionReceipt('correct', label, current ? `原来是「${current}」` : '原来未填', `现在是「${value}」`, fix.reason));
+        return;
+      }
+      const index = this.sectionIndexOfField(key);
+      if (index < 0) {
+        applier.addSkipped(`${fix.label || key || '报告段'}（交车页没有这一段，未改判）`);
+        return;
+      }
+      const section = sections[index];
+      const current = String(section.value || '');
+      if (!value || value === current) {
+        applier.addSkipped(`${section.title}（与页面记录一致，未改动）`);
+        return;
+      }
+      this.rememberHandoverSection(undo, section);
+      sectionPatches[index] = {
+        value,
+        confirmed: true,
+        message: '已按你的更正改为新内容，请核对后确认本段',
+        error: false,
+        usedAi: true
+      };
+      receipts.push(correctionReceipt(
+        'correct',
+        section.title,
+        current ? `原来是「${current}」` : '原来未填',
+        `现在是「${value}」`,
+        fix.reason
+      ));
+    });
+
+    // 删除：清空被点名段或字段的内容，并取消该段的确认。
+    (result.removals || []).forEach((entry) => {
+      if (!entry) return;
+      const key = String(entry.key || entry.field || '');
+      if (key === 'finalMileage' || key === 'fuelLevel') {
+        const label = key === 'finalMileage' ? '交车里程' : '交车油量';
+        const current = String(this.data[key] || '');
+        if (!current) {
+          applier.addSkipped(`${label}（页面本来就没有内容）`);
+          return;
+        }
+        rememberUndoField(undo, key, current);
+        plain[key] = '';
+        receipts.push(correctionReceipt('remove', label, `原来是「${current}」`, '已清空', entry.reason));
+        return;
+      }
+      const index = this.sectionIndexOfField(key);
+      if (index < 0) {
+        applier.addSkipped(`${entry.label || key || '报告段'}（交车页没有这一段）`);
+        return;
+      }
+      const section = sections[index];
+      const current = String(section.value || '');
+      if (!current.trim()) {
+        applier.addSkipped(`${section.title}（页面本来就没有内容）`);
+        return;
+      }
+      this.rememberHandoverSection(undo, section);
+      sectionPatches[index] = { value: '', confirmed: false, message: '', error: false, usedAi: false };
+      receipts.push(correctionReceipt('remove', section.title, `原来是「${current}」`, '已清空并取消确认', entry.reason));
     });
 
     // 报告段按段落地：段内容被填过的要重新汇总「已确认段数」。
@@ -1180,7 +1435,12 @@ Page({
       changedSections = true;
       return Object.assign({}, section, sectionPatches[index]);
     });
-    if (changedSections) Object.assign(plain, this.syncReportSummary(nextSections));
+    if (changedSections) {
+      Object.assign(plain, this.syncReportSummary(nextSections));
+      const warranty = nextSections.find((section) => section.key === 'warranty');
+      const warrantyTouched = sections.some((section, index) => section.key === 'warranty' && sectionPatches[index]);
+      if (warranty && warrantyTouched) plain.warrantyNote = warranty.value;
+    }
 
     // 这次发来的照片全部留到交车照片，已存在的按 url 去重。
     const nextPhotos = (this.data.photos || []).slice();
@@ -1193,10 +1453,12 @@ Page({
         url: photo.url,
         previewUrl: photo.previewUrl || photo.url,
         evidenceKind: 'delivery',
+        isNew: true,
         saved: false,
         uploading: false,
         uploadError: false
       });
+      rememberUndoPhoto(undo, photo.url);
       added += 1;
     });
     if (added) {
@@ -1211,28 +1473,23 @@ Page({
     applier.addNextSteps(result.nextSteps);
     applier.addUnclear(result.unclear);
     const outcome = applier.result();
+    outcome.summary.corrections = receipts;
     const counts = { fields: outcome.fields.length, items: outcome.items.length, custom: outcome.custom.length, photos: (photos || []).length };
-    if (!Object.keys(plain).length) {
-      return {
-        fields: [],
-        items: [],
-        custom: [],
-        conflicts: outcome.conflicts,
-        summary: this.withAssistantProgress(outcome.summary, counts)
-      };
+    if (Object.keys(plain).length) {
+      await new Promise((resolve) => this.setData(plain, () => {
+        this.refreshMileageHint();
+        this.refreshSubmitState();
+        if (this.draft) this.draft.schedule();
+        resolve();
+      }));
     }
-    this.setData(plain, () => {
-      this.refreshMileageHint();
-      this.refreshSubmitState();
-      if (this.draft) this.draft.schedule();
-    });
     return {
       fields: outcome.fields,
       items: outcome.items,
       custom: outcome.custom,
       conflicts: outcome.conflicts,
       // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能交车。
-      summary: this.withAssistantProgress(outcome.summary, counts)
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
     };
   },
 
@@ -1358,7 +1615,7 @@ Page({
   },
 
   // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
-  pushAssistantApplied(messageId, patch) {
+  pushAssistantApplied(messageId, patch, event) {
     this.assistantSeq = (this.assistantSeq || 0) + 1;
     this.assistantSummaries = this.assistantSummaries || {};
     const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
@@ -1369,6 +1626,7 @@ Page({
     this.setData({ assistantApplied: summary });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
+      event: event || 'update',
       fields: [],
       items: [],
       custom: [],
