@@ -1402,7 +1402,7 @@ Page({
     this.assistantSummaries[messageId] = summary;
     this.assistantConflicts[messageId] = applied.conflicts;
     if (summary.undo) this.assistantUndo[messageId] = summary.undo;
-    this.setData({ assistantApplied: summary });
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
     // 应用结果写回这条回复并记审计：没有实际填入时服务端不记审计。
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
@@ -1446,7 +1446,7 @@ Page({
       summary.undo = undo;
     }
     this.assistantSummaries[messageId] = summary;
-    this.setData({ assistantApplied: summary });
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       event: 'update',
@@ -1638,7 +1638,7 @@ Page({
       messageId
     });
     this.assistantSummaries[messageId] = summary;
-    this.setData({ assistantApplied: summary });
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       event: event || 'update',

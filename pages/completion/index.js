@@ -450,7 +450,7 @@ Page({
     this.assistantSummaries[messageId] = summary;
     this.assistantConflicts[messageId] = applied.conflicts;
     if (summary.undo) this.assistantUndo[messageId] = summary.undo;
-    this.setData({ assistantApplied: summary });
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       fields: applied.fields,
@@ -492,7 +492,7 @@ Page({
       summary.undo = undo;
     }
     this.assistantSummaries[messageId] = summary;
-    this.setData({ assistantApplied: summary });
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       event: 'update',
@@ -1225,7 +1225,7 @@ Page({
       messageId
     });
     this.assistantSummaries[messageId] = summary;
-    this.setData({ assistantApplied: summary });
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       event: event || 'update',

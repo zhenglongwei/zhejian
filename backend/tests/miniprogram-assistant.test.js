@@ -2679,3 +2679,55 @@ test('案例页：说错后撤回文案与段落标记复原；改判只动被�
     trace.restore();
   }
 });
+
+test('五个节点页面在应用与撤回后都会刷新对话上下文，连续对话能看到页面当前值', async () => {
+  const trace = stubAssistantTrace();
+  try {
+    const work = setupAssistantPage('pages/work-evidence/index.js', workNodeData());
+    work.onAssistantOpen();
+    await work.onAssistantApply({
+      detail: { messageId: 'm1', result: { items: [{ checklistKey: 'l1', name: '更换前刹车片', note: '换好了' }] } }
+    });
+    assert.equal(work.data.assistantContext.items.find((item) => item.checklistKey === 'l1').note, '换好了');
+    await work.undoAssistantApply('m1');
+    assert.equal(work.data.assistantContext.items.find((item) => item.checklistKey === 'l1').note, '');
+
+    const quality = setupAssistantPage('pages/order/detail/index.js', qualityNodeData());
+    quality.onAssistantOpen();
+    await quality.onAssistantApply({
+      detail: { messageId: 'm1', result: { items: [{ checklistKey: 'l1', name: '更换前刹车片', status: 'passed' }] } }
+    });
+    assert.equal(quality.data.assistantContext.items.find((item) => item.checklistKey === 'l1').status, 'passed');
+    await quality.undoAssistantApply('m1');
+    assert.equal(quality.data.assistantContext.items.find((item) => item.checklistKey === 'l1').status, '');
+
+    const completion = setupAssistantPage('pages/completion/index.js', completionNodeData());
+    completion.onAssistantOpen();
+    await completion.onAssistantApply({
+      detail: { messageId: 'm1', result: { fields: [{ key: 'inspector', value: '李师傅' }] } }
+    });
+    assert.equal(completion.data.assistantContext.fields.find((field) => field.key === 'inspector').value, '李师傅');
+    await completion.undoAssistantApply('m1');
+    assert.equal(completion.data.assistantContext.fields.find((field) => field.key === 'inspector').value, '');
+
+    const handover = setupAssistantPage('pages/handover/index.js', handoverNodeData());
+    handover.onAssistantOpen();
+    await handover.onAssistantApply({
+      detail: { messageId: 'm1', result: { fields: [{ key: 'repairSummary', value: '更换机油机滤' }] } }
+    });
+    assert.equal(handover.data.assistantContext.fields.find((field) => field.key === 'repairSummary').value, '更换机油机滤');
+    await handover.undoAssistantApply('m1');
+    assert.equal(handover.data.assistantContext.fields.find((field) => field.key === 'repairSummary').value, '');
+
+    const casePage = setupAssistantPage('pages/case/detail/index.js', caseNodeData());
+    casePage.onAssistantOpen();
+    await casePage.onAssistantApply({
+      detail: { messageId: 'm1', result: { fields: [{ key: 'title', value: '新标题' }] } }
+    });
+    assert.equal(casePage.data.assistantContext.fields.find((field) => field.key === 'title').value, '新标题');
+    await casePage.undoAssistantApply('m1');
+    assert.equal(casePage.data.assistantContext.fields.find((field) => field.key === 'title').value, '');
+  } finally {
+    trace.restore();
+  }
+});
