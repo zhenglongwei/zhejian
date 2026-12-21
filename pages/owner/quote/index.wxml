@@ -100,7 +100,7 @@
     <view wx:if="{{uncheckedItems.length}}" class="owner-card quote-unchecked">
       <view class="quote-report-head" bindtap="toggleUnchecked">
         <view>
-          <text class="owner-card__title">本次未检查 {{uncheckedItems.length}} 项</text>
+          <text class="owner-card__title">{{uncheckedProgress && uncheckedProgress.pending === 0 ? '本次未检查项已全部补检' : '本次未检查 ' + uncheckedItems.length + ' 项'}}</text>
           <view class="quote-report-stats">
             <text class="pcr-tone-neutral">这些项目这次没有检查，报价不包含相关维修</text>
           </view>
@@ -119,6 +119,24 @@
         <text>{{uncheckedAck.statusLabel}}<block wx:if="{{uncheckedAck.atText}}"> · {{uncheckedAck.atText}}</block></text>
         <text wx:if="{{uncheckedAck.note}}" class="tiny">您的说明：{{uncheckedAck.note}}</text>
       </view>
+
+      <!-- 门店安排补检后：进度与每项补检结论，按门店预检记录实时同步 -->
+      <view wx:if="{{uncheckedFollowUp}}" class="quote-unchecked__follow">
+        <text>门店已安排补检<block wx:if="{{uncheckedFollowUp.atText}}"> · {{uncheckedFollowUp.atText}}</block></text>
+        <text wx:if="{{uncheckedFollowUp.note}}" class="tiny">门店说明：{{uncheckedFollowUp.note}}</text>
+        <view wx:if="{{uncheckedProgress}}" class="quote-unchecked__progress">
+          <text class="tiny">{{uncheckedProgress.done}}/{{uncheckedProgress.total}} 项已补检<block wx:if="{{uncheckedProgress.pending}}">，还有 {{uncheckedProgress.pending}} 项待补检</block></text>
+          <view class="quote-unchecked__bar"><view class="quote-unchecked__bar-fill" style="width: {{uncheckedProgress.percent}}%"></view></view>
+          <view wx:for="{{uncheckedProgress.items}}" wx:for-item="entry" wx:key="name" class="quote-unchecked__item">
+            <view class="between">
+              <text class="quote-unchecked__name">{{entry.name}}</text>
+              <text class="tiny {{entry.status === 'done' ? 'quote-unchecked__done' : ''}}">{{entry.statusLabel}}</text>
+            </view>
+            <text wx:if="{{entry.conclusion}}" class="tiny">{{entry.resultLabel}} · {{entry.conclusion}}</text>
+          </view>
+        </view>
+      </view>
+
       <view wx:if="{{canAck}}" class="quote-unchecked__actions">
         <view class="quote-unchecked__btn" data-action="acknowledge" bindtap="ackUnchecked">{{ackSubmitting ? '提交中…' : '知道了'}}</view>
         <view class="quote-unchecked__btn quote-unchecked__btn--primary" data-action="request_recheck" bindtap="ackUnchecked">请门店补检</view>

@@ -80,6 +80,7 @@ const {
   qualitySchema,
   completionSchema,
   rejectionSchema,
+  uncheckedFollowUpSchema,
   settlementSchema,
   endOrderSchema,
   parse
@@ -334,6 +335,12 @@ router.post('/orders/:id/photos/caption', permit(PERMISSIONS.PRECHECK_WRITE), as
 router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(quoteSchema, req.body);
   sendData(res, await quotes.saveAndIssue(req.params.id, payload, req.auth));
+}));
+
+// 车主对未检查项目要求补检后，门店安排补检；补检进度仍按预检页真实补录的结论自动计算。
+router.post('/orders/:id/unchecked-follow-up', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(uncheckedFollowUpSchema, req.body);
+  sendData(res, await quotes.planUncheckedFollowUp(req.params.id, payload, req.auth));
 }));
 
 router.get('/orders/:id/ai-judgments', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {

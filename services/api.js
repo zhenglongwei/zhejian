@@ -197,6 +197,15 @@ function publishPrecheckReport(orderId, scope) {
   });
 }
 
+// 车主对未检查项目要求补检后，门店安排补检；补检进度仍按预检页真实补录的结论自动计算。
+function planUncheckedFollowUp(orderId, payload) {
+  return request({
+    url: '/merchant/orders/' + encodeURIComponent(orderId) + '/unchecked-follow-up',
+    method: 'POST',
+    data: payload || {}
+  });
+}
+
 function getOwnerDiagnosis(token) {
   return ownerRequest('/diagnosis', { header: { 'x-owner-token': token } });
 }
@@ -1619,6 +1628,7 @@ module.exports = {
   getOwnerTeardownReport,
   getPrecheckReport,
   publishPrecheckReport,
+  planUncheckedFollowUp,
   getOwnerQuote,
   decideOwnerQuote,
   ackOwnerUnchecked,

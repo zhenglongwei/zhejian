@@ -12,6 +12,11 @@ const { DECISIONS } = require('../domain/owner-decisions');
 const { findAuthorization, quoteInspectionAuthorization, authorizationScopeSnapshot, authorizationScopeHash } = require('../domain/diagnostic-authorization');
 const { pickReportForQuote } = require('../../../utils/quote-report');
 const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
+const {
+  uncheckedItemsOfQuote,
+  uncheckedProgressOf,
+  followUpQuoteOf
+} = require('../domain/unchecked-follow-up');
 
 function quotesOfKind(order, kind) {
   return order.quotes
@@ -68,6 +73,51 @@ function uncheckedSnapshotOf(order) {
     groupName: item.groupName || '',
     reason: item.reason || '本次未检查'
   }));
+}
+
+// 车主对未检查项要求补检后，门店安排补检：只记录安排人与说明，不写「已完成」。
+// 补检进度由预检页真实补录的结论实时计算，车主报价页看到的也是同一份进度。
+async function planUncheckedFollowUp(orderId, payload, auth) {
+  const note = String((payload && payload.note) || '').trim().slice(0, 200);
+  const requestedQuoteId = String((payload && payload.quoteId) || '');
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(orderId, auth.storeId, tx, true);
+    assertOrderNotDelivered(order);
+    if (order.cancelledAt) throw conflict('工单已结束，不能再安排补检');
+    const quote = requestedQuoteId
+      ? (order.quotes || []).find((item) => item.id === requestedQuoteId)
+      : followUpQuoteOf(order);
+    if (!quote) throw badRequest('本单还没有可补检的报价');
+    if (!['sent', 'confirmed'].includes(quote.status)) throw conflict('当前报价不在可补检状态');
+    const ack = quote.uncheckedAck && typeof quote.uncheckedAck === 'object' ? quote.uncheckedAck : null;
+    if (!ack || ack.status !== 'requested') throw conflict('车主还没有要求补检；可直接到预检页补录结论');
+    const items = uncheckedItemsOfQuote(quote, order);
+    if (!items.length) throw conflict('本次没有未检查项目，无需安排补检');
+    const pending = uncheckedProgressOf(items, order.inspectionItems).items
+      .filter((item) => item.status !== 'done');
+    if (!pending.length) throw conflict('这份清单的项目都已补检，无需再安排');
+
+    await tx.repairOrder.update({
+      where: { id: order.id },
+      data: {
+        uncheckedFollowUp: {
+          status: 'planned',
+          quoteId: quote.id,
+          note,
+          byName: auth.actorName || '',
+          at: new Date().toISOString()
+        }
+      }
+    });
+
+    await recordAudit(tx, {
+      auth,
+      orderId: order.id,
+      action: 'unchecked.follow_up_planned',
+      text: `门店安排补检本次未检查的 ${pending.length} 项：${pending.map((item) => item.name).join('、')}${note ? `；说明：${note}` : ''}`
+    });
+  });
+  return toOrderView(await loadOrder(orderId, auth.storeId));
 }
 
 function validateFeeSplits(lines) {
@@ -427,5 +477,6 @@ module.exports = {
   normalizeDecisions,
   assertCanConfirmDecisions,
   resolveInspectionAuthorization,
-  uncheckedSnapshotOf
+  uncheckedSnapshotOf,
+  planUncheckedFollowUp
 };

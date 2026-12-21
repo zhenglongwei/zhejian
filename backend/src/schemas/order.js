@@ -265,6 +265,12 @@ const rejectionSchema = z.object({
   reason: z.string().trim().min(1, '请填写拒绝原因').max(500)
 });
 
+// 门店对车主「请门店补检」的处理：可指定某版报价，说明选填。
+const uncheckedFollowUpSchema = z.object({
+  quoteId: z.string().max(191).optional().default(''),
+  note: z.string().trim().max(200).optional().default('')
+});
+
 const settlementSchema = z.object({
   kind: z.enum(['repair', 'diagnosis_only']).optional().default('repair'),
   diagnosticAuthorizationId: z.string().max(80).optional().default(''),
@@ -331,6 +337,7 @@ module.exports = {
   qualitySchema,
   completionSchema,
   rejectionSchema,
+  uncheckedFollowUpSchema,
   settlementSchema,
   endOrderSchema,
   handoverSchema,

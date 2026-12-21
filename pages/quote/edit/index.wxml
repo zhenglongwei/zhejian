@@ -185,11 +185,11 @@
   <ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{readOnly}}" bind:rescan="onAlertsRescan"></ai-alerts>
 
   <!-- 本次未检查项目：报价前先看清哪些没查，报价页会一并告知车主 -->
-  <view wx:if="{{uncheckedItems.length}}" class="card quote-unchecked-card">
+  <view wx:if="{{uncheckedItems.length || uncheckedFollowUp || uncheckedAck}}" class="card quote-unchecked-card">
     <view class="between quote-unchecked-head" bindtap="toggleUnchecked">
       <view>
-        <text class="card-title">本次未检查 {{uncheckedItems.length}} 项</text>
-        <view class="tiny">这些项目这次没有检查，报价不包含相关维修；发给车主后，车主报价页会一并看到。</view>
+        <text class="card-title">{{uncheckedItems.length ? '本次未检查 ' + uncheckedItems.length + ' 项' : '本次未检查项已全部补检'}}</text>
+        <view class="tiny">{{uncheckedItems.length ? '这些项目这次没有检查，报价不包含相关维修；发给车主后，车主报价页会一并看到。' : '补检结论以预检页真实记录为准，车主报价页同步可见。'}}</view>
       </view>
       <text class="quote-tool">{{uncheckedExpanded ? '收起' : '展开'}}</text>
     </view>
@@ -198,7 +198,35 @@
       <text wx:if="{{uncheckedAck.note}}" class="tiny">车主说明：{{uncheckedAck.note}}</text>
     </view>
     <view wx:elif="{{!readOnly && uncheckedItems.length}}" class="tiny">发给车主后，车主可在这份清单回执「已知悉」或「请门店补检」。</view>
-    <view wx:if="{{uncheckedExpanded}}" class="quote-unchecked-list">
+
+    <!-- 车主要求补检后的门店处理：安排补检，或直接到预检页补录结论 -->
+    <view wx:if="{{uncheckedAck && uncheckedAck.status === 'requested'}}" class="quote-unchecked-request">
+      <text wx:if="{{!uncheckedFollowUp}}">车主已要求补检，请安排补检，或直接到预检页补录结论。</text>
+      <text wx:else>门店已安排补检<block wx:if="{{followUpAtText}}"> · {{followUpAtText}}</block><block wx:if="{{uncheckedFollowUp.byName}}"> · {{uncheckedFollowUp.byName}}</block></text>
+      <text wx:if="{{uncheckedFollowUp.note}}" class="tiny">补检说明：{{uncheckedFollowUp.note}}</text>
+      <view wx:if="{{canFollowUp}}" class="quote-unchecked-request__actions">
+        <view wx:if="{{!uncheckedFollowUp}}" class="quote-unchecked-request__btn" bindtap="planFollowUp">{{followUpSubmitting ? '提交中…' : '安排补检'}}</view>
+        <text class="quote-tool" bindtap="goPrecheckForUnchecked">去预检页补录结论</text>
+      </view>
+    </view>
+
+    <!-- 补检进度：只按预检页真实补录的结论算，未检查不算完成 -->
+    <view wx:if="{{uncheckedProgress && uncheckedProgress.total && (uncheckedFollowUp || uncheckedAck)}}" class="quote-unchecked-progress">
+      <view class="between">
+        <text class="quote-unchecked-progress__title">补检进度</text>
+        <text class="tiny">{{uncheckedProgress.done}}/{{uncheckedProgress.total}} 项已补检<block wx:if="{{uncheckedProgress.pending}}">，{{uncheckedProgress.pending}} 项待补检</block></text>
+      </view>
+      <view class="quote-unchecked-bar"><view class="quote-unchecked-bar__fill" style="width: {{uncheckedProgress.percent}}%"></view></view>
+      <view wx:for="{{uncheckedProgress.items}}" wx:for-item="entry" wx:key="name" class="quote-unchecked-item">
+        <view class="between">
+          <text class="quote-unchecked-name">{{entry.name}}</text>
+          <text class="tiny {{entry.status === 'done' ? 'quote-unchecked-done' : ''}}">{{entry.statusLabel}}</text>
+        </view>
+        <text wx:if="{{entry.conclusion}}" class="tiny">{{entry.resultLabel}} · {{entry.conclusion}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{uncheckedExpanded && !(uncheckedProgress && uncheckedProgress.total && (uncheckedFollowUp || uncheckedAck))}}" class="quote-unchecked-list">
       <view wx:for="{{uncheckedItems}}" wx:for-item="entry" wx:key="name" class="quote-unchecked-item">
         <text class="quote-unchecked-name">{{entry.name}}</text>
         <text class="tiny">{{entry.reason}}</text>

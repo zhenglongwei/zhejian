@@ -1067,6 +1067,65 @@
   line-height: 1.4;
 }
 
+/* 车主要求补检后的门店处理入口 */
+.quote-unchecked-request {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+  border-left: 4rpx solid #c0392b;
+  margin-top: 8rpx;
+  padding-left: 12rpx;
+  color: #c0392b;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+
+.quote-unchecked-request__actions {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-top: 4rpx;
+}
+
+.quote-unchecked-request__btn {
+  padding: 8rpx 24rpx;
+  border: 1rpx solid #c0392b;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+}
+
+/* 补检进度：已补检与待补检逐项对照 */
+.quote-unchecked-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  border-top: 1rpx dashed var(--color-border);
+  padding-top: 12rpx;
+}
+
+.quote-unchecked-progress__title {
+  color: var(--color-text-primary);
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.quote-unchecked-bar {
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.quote-unchecked-bar__fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: #2e7d32;
+}
+
+.quote-unchecked-done {
+  color: #2e7d32;
+}
+
 .quote-submit-note {
   margin-bottom: 12rpx;
   padding: 12rpx 16rpx;

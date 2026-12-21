@@ -779,6 +779,43 @@ page {
   color: #c0392b;
 }
 
+/* 门店安排补检后的进度与结论 */
+.quote-unchecked__follow {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  margin-top: 16rpx;
+  border-top: 1rpx dashed var(--color-border);
+  padding-top: 16rpx;
+  color: var(--color-text-primary);
+  font-size: 26rpx;
+  line-height: 1.5;
+}
+
+.quote-unchecked__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 8rpx;
+}
+
+.quote-unchecked__bar {
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.quote-unchecked__bar-fill {
+  height: 100%;
+  border-radius: 999rpx;
+  background: #2e7d32;
+}
+
+.quote-unchecked__done {
+  color: #2e7d32;
+}
+
 .quote-unchecked__actions {
   display: flex;
   gap: 16rpx;

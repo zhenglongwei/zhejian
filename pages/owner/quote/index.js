@@ -24,6 +24,9 @@ Page({
     canAck: false,
     uncheckedAck: null,
     ackSubmitting: false,
+    // 门店已安排补检：进度与每项补检结论按门店预检记录实时同步。
+    uncheckedFollowUp: null,
+    uncheckedProgress: null,
     lines: [],
     hasInspection: false,
     canDecide: false,
@@ -90,6 +93,18 @@ Page({
                 ? formatDate(new Date(detail.uncheckedAck.at).getTime(), true)
                 : ''
             }
+          : null,
+        // 门店安排补检后：车主看到安排时间、说明、进度与每项补检结论。
+        uncheckedFollowUp: detail.uncheckedFollowUp
+          ? {
+              ...detail.uncheckedFollowUp,
+              atText: detail.uncheckedFollowUp.at
+                ? formatDate(new Date(detail.uncheckedFollowUp.at).getTime(), true)
+                : ''
+            }
+          : null,
+        uncheckedProgress: detail.uncheckedProgress && detail.uncheckedProgress.total
+          ? detail.uncheckedProgress
           : null,
         lines,
         hasInspection: lines.some((line) => line.kind === 'inspection'),

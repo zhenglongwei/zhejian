@@ -9,6 +9,7 @@ const { authorizationView } = require('./diagnostic-authorization');
 const { classifyCaseInput, questionForSlug } = require('./case-taxonomy');
 const { completionCleaningConfirmed } = require('./evidence');
 const { handlingLabel, scopeLabel } = require('../../../constants/precheck-report');
+const { followUpQuoteOf, quoteUncheckedFollowUpView } = require('./unchecked-follow-up');
 
 function millis(value) {
   if (!value) return null;
@@ -114,6 +115,8 @@ function toOrderView(order) {
   const intakeComparison = latestIntakeConfirmation
     ? compareConfirmedIntake(order, latestIntakeConfirmation.snapshot)
     : null;
+  // 未检查清单与补检进度：报价、交车、结算共用同一份口径，不各算一套。
+  const uncheckedFollowUpInfo = quoteUncheckedFollowUpView(followUpQuoteOf(order), order);
 
   return {
     id: order.id,
@@ -256,6 +259,10 @@ function toOrderView(order) {
     quotes: quotes.map(quoteView),
     mainQuote: quoteView(quotes.filter((item) => item.kind !== 'supplement').slice(-1)[0]),
     supplements: quotes.filter((item) => item.kind === 'supplement').map(quoteView),
+    // 车主回执的未检查项、门店是否已安排补检、按预检补录实时计算的补检进度。
+    uncheckedFollowUp: uncheckedFollowUpInfo.followUp,
+    uncheckedAckStatus: uncheckedFollowUpInfo.ackStatus,
+    uncheckedProgress: uncheckedFollowUpInfo.progress,
     precheckReports: (order.precheckReports || []).map((item) => ({
       id: item.id,
       version: item.version,

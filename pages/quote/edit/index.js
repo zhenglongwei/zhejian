@@ -313,6 +313,13 @@ Page({
     uncheckedExpanded: false,
     // 车主对未检查项目的回执：已知悉 / 要求补检。
     uncheckedAck: null,
+    // 门店补检跟进：车主要求补检 → 门店安排补检 → 预检页补录后进度自动更新。
+    uncheckedFollowUp: null,
+    uncheckedProgress: null,
+    followUpAtText: '',
+    followUpSubmitting: false,
+    // 补检安排与报价编辑无关：报价已确认后仍可由有预检权限的店员安排。
+    canFollowUp: false,
     detectionEnabled: false,
     detectionPriceText: '',
     detectionPrice: 0,
@@ -371,9 +378,14 @@ Page({
     this.setData({
       canWrite: perm.quoteWrite && !readOnly,
       canAuthorize: perm.diagnosticAuthorize && !readOnly,
+      canFollowUp: perm.precheckWrite && !(this.data.order && (this.data.order.deliveredAt || this.data.order.cancelledAt)),
       readOnly,
       accessDenied: !perm.quoteRead
     });
+    // 从预检页补录结论返回时，补检进度与未检查清单要跟着刷新，不改动正在编辑的报价行。
+    if (this.data.orderId && this.data.order && !this.data.submitting) {
+      api.getOrder(this.data.orderId).then((order) => this.applyUncheckedFollowUp(order)).catch(() => {});
+    }
   },
 
   onBack() {
@@ -591,6 +603,11 @@ Page({
         uncheckedItems,
         uncheckedExpanded: false,
         uncheckedAck,
+        uncheckedFollowUp: order.uncheckedFollowUp || null,
+        uncheckedProgress: order.uncheckedProgress && order.uncheckedProgress.total ? order.uncheckedProgress : null,
+        followUpAtText: order.uncheckedFollowUp && order.uncheckedFollowUp.at
+          ? formatDate(new Date(order.uncheckedFollowUp.at).getTime(), true)
+          : '',
         quoteLocked,
         readOnly,
         supplementNew,
@@ -608,7 +625,8 @@ Page({
         detectionCustomTerms: savedTermsState.detectionCustomTerms,
         lockedAuthorizationTerms: selectedAuthorization ? String(selectedAuthorization.feeTerms || '') : '',
         canWrite: latestPerm.quoteWrite && !readOnly,
-        canAuthorize: latestPerm.diagnosticAuthorize && !readOnly
+        canAuthorize: latestPerm.diagnosticAuthorize && !readOnly,
+        canFollowUp: latestPerm.precheckWrite && !order.deliveredAt && !order.cancelledAt
       }, () => {
         this.recalc();
         if (this.draft.apply()) {
@@ -1104,6 +1122,65 @@ Page({
   // 未检查项目默认收起，避免挤占报价编辑空间。
   toggleUnchecked() {
     this.setData({ uncheckedExpanded: !this.data.uncheckedExpanded });
+  },
+
+  // 车主要求补检后，门店安排补检：只记录安排与说明，是否补检看预检页真实补录的结论。
+  planFollowUp() {
+    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
+    if (this.data.followUpSubmitting) return;
+    const items = (this.data.uncheckedProgress && this.data.uncheckedProgress.items) || [];
+    const names = items.map((item) => item.name).filter(Boolean);
+    const listText = names.length
+      ? `按这份清单安排补检（${names.length} 项）：${names.slice(0, 8).join('、')}${names.length > 8 ? ' 等' : ''}。`
+      : '按车主看到的未检查清单安排补检。';
+    wx.showModal({
+      title: '安排补检',
+      content: `${listText}到预检页补录结论后，进度会自动更新，车主报价页同步可见。`,
+      editable: true,
+      placeholderText: '补检说明（选填），如：已约周六上午到店',
+      success: (res) => {
+        if (!res.confirm) return;
+        this.submitFollowUp(String(res.content || '').trim());
+      }
+    });
+  },
+
+  submitFollowUp(note) {
+    this.setData({ followUpSubmitting: true });
+    api.planUncheckedFollowUp(this.data.orderId, { note }).then((order) => {
+      this.applyUncheckedFollowUp(order);
+      this.setData({ followUpSubmitting: false });
+      wx.showToast({ title: '已安排补检', icon: 'success' });
+    }).catch((error) => {
+      this.setData({ followUpSubmitting: false });
+      wx.showToast({ title: error.message || '安排补检失败', icon: 'none', duration: 2600 });
+    });
+  },
+
+  // 补检结论只在预检页真实补录；这里同步进度与未检查清单，不改动正在编辑的报价行。
+  applyUncheckedFollowUp(order) {
+    const followUp = (order && order.uncheckedFollowUp) || null;
+    const progress = order && order.uncheckedProgress && order.uncheckedProgress.total
+      ? order.uncheckedProgress
+      : null;
+    this.setData({
+      order: order || this.data.order,
+      uncheckedFollowUp: followUp,
+      uncheckedProgress: progress,
+      followUpAtText: followUp && followUp.at ? formatDate(new Date(followUp.at).getTime(), true) : '',
+      uncheckedItems: order
+        ? uncheckedItemsFor({
+            inspectionItems: order.inspectionItems || [],
+            precheckMode: order.precheckMode,
+            liftDone: order.liftDone
+          })
+        : this.data.uncheckedItems
+    });
+  },
+
+  goPrecheckForUnchecked() {
+    if (!this.data.orderId) return;
+    wx.navigateTo({ url: '/pages/inspect/index?id=' + encodeURIComponent(this.data.orderId) });
   },
 
   useFindings() {

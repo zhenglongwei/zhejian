@@ -2,6 +2,7 @@ const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
+const { uncheckedNoticeOf } = require('../../utils/unchecked-follow-up');
 
 const METHODS = [
   { key: 'wechat', label: '微信' },
@@ -89,6 +90,8 @@ Page({
     canSettle: false,
     settlementBlocked: false,
     completionDeclared: false,
+    // 本次未检查/未补检项：结算页与报价、交车同一口径，只读展示，避免把没查的当已查。
+    uncheckedNotice: null,
     fieldErrors: {},
     formErrors: [],
     formErrorVisible: false,
@@ -111,6 +114,7 @@ Page({
           order,
           diagnosisOnly,
           completionDeclared,
+          uncheckedNotice: uncheckedNoticeOf(order),
           settlementBlocked: !diagnosisOnly && order.qualityStatus === 'passed'
             && !completionDeclared && !(settlement && settlement.status === 'settled')
         });
@@ -154,6 +158,7 @@ Page({
         order,
         completionDeclared,
         settlementBlocked,
+        uncheckedNotice: uncheckedNoticeOf(order),
         authorizations,
         diagnosisCandidates: candidates,
         diagnosisCandidateIndex: selectedCandidateIndex,

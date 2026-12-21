@@ -3,6 +3,11 @@ const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
 const { toOrderView, uncheckedAckView } = require('../domain/view');
 const {
+  uncheckedItemsOfQuote,
+  uncheckedFollowUpView,
+  uncheckedProgressOf
+} = require('../domain/unchecked-follow-up');
+const {
   settlementAmounts,
   workflowOf,
   confirmedMainQuote,
@@ -31,7 +36,6 @@ const ownerAccess = require('./owner-access-service');
 const storage = require('./storage-service');
 const precheckReports = require('./precheck-report-service');
 const teardown = require('./teardown-service');
-const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
 
 function requireScope(payload, scope) {
   if (payload.scope !== scope) throw new HttpError(403, '该链接不能打开此内容', 'OWNER_SCOPE_FORBIDDEN');
@@ -402,34 +406,6 @@ function publicLine(line, quote, order) {
   };
 }
 
-// 本次没有检查、也没有记录结论的项目：车主确认报价前就要看到，避免把「没查」当成「正常」。
-// 与预算同源：按共用清单判定必检项与未检项，未举升的底盘项如实写清原因。
-function uncheckedItemsForOwner(order) {
-  return uncheckedItemsFor({
-    inspectionItems: order.inspectionItems || [],
-    precheckMode: order.precheckMode,
-    liftDone: order.liftDone
-  }).map((item) => ({
-    name: item.name,
-    groupName: item.groupName || '',
-    reason: item.reason || '本次未检查'
-  }));
-}
-
-// 报价发出时已把未检查清单固化在本版报价里，车主看到和回执的都以那一份为准；
-// 早期没有快照的报价退回按当前预检情况实时计算，避免空白。
-function uncheckedItemsOfQuote(quote, order) {
-  const snapshot = quote && quote.uncheckedSnapshot;
-  if (!Array.isArray(snapshot)) return uncheckedItemsForOwner(order);
-  return snapshot
-    .map((item) => ({
-      name: String((item && item.name) || ''),
-      groupName: String((item && item.groupName) || ''),
-      reason: String((item && item.reason) || '本次未检查')
-    }))
-    .filter((item) => item.name);
-}
-
 async function getQuote(token, quoteId) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'quote');
@@ -465,6 +441,9 @@ async function getQuote(token, quoteId) {
     // 车主可对这份清单回执「已知悉」或「要求补检」；已回执时展示时间与内容。
     canAckUnchecked: quoteOpen && uncheckedItems.length > 0,
     uncheckedAck: uncheckedAckView(quote.uncheckedAck),
+    // 门店安排补检后：车主看到「已安排补检」、进度和每项已补检的结论；进度按预检真实补录自动更新。
+    uncheckedFollowUp: uncheckedFollowUpView(order.uncheckedFollowUp),
+    uncheckedProgress: uncheckedProgressOf(uncheckedItems, order.inspectionItems),
     precheckReport: reportId
       ? await precheckReports.getReportForOwner(order, reportId)
       : null,

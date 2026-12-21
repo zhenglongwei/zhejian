@@ -44,6 +44,26 @@
   text-align: right;
 }
 
+/* 本次未检查项目：与报价、交车同一口径，只读 */
+.settlement-unchecked {
+  border-color: #E4D7C2;
+  background: #FBF7EF;
+}
+
+.settlement-unchecked__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 10rpx 0;
+  border-bottom: 1px solid #EFE6D8;
+  font-size: 26rpx;
+  line-height: 1.5;
+}
+
+.settlement-unchecked__item:last-of-type {
+  border-bottom: none;
+}
+
 .settlement-field {
   display: flex;
   align-items: center;

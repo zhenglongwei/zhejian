@@ -29,6 +29,19 @@
     <view wx:if="{{!diagnosisCandidates.length}}" class="settlement-warning">没有已确认的报价内诊断费或有效事前授权，不能结算这笔费用。</view>
   </view>
 
+  <view wx:if="{{uncheckedNotice}}" class="card settlement-unchecked">
+    <view class="owner-payment-alert__title">本次未检查项目</view>
+    <view class="tiny">{{uncheckedNotice.summary}}</view>
+    <view wx:for="{{uncheckedNotice.items}}" wx:for-item="entry" wx:key="name" class="settlement-unchecked__item">
+      <view class="between">
+        <text>{{entry.name}}</text>
+        <text class="tiny">{{entry.statusText}}</text>
+      </view>
+      <text wx:if="{{entry.reason}}" class="tiny">{{entry.reason}}</text>
+    </view>
+    <view class="tiny">未检查不代表正常；结算只针对已确认的报价和增项，未检查项目不在此次收费范围。</view>
+  </view>
+
   <view class="card settlement-card">
     <view class="between settlement-row">
       <text class="label">{{diagnosisOnly ? '诊断/拆检费用' : '已确认报价合计'}}</text>

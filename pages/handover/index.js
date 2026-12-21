@@ -6,6 +6,7 @@ const { handlingLabel } = require('../../constants/precheck-report');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 const validation = require('../../utils/form-validation');
 const { handoverReadiness } = require('../../utils/handover-readiness');
+const { uncheckedNoticeOf } = require('../../utils/unchecked-follow-up');
 const { createApplier } = require('../../utils/assistant-draft');
 
 const OLD_PART_LABELS = { take: '全部车主带走', keep: '全部门店留存', not_applicable: '无旧件 / 不适用', mixed: '按各项目登记（混合）' };
@@ -69,6 +70,7 @@ Page({
     aiUsedSections: [],
     photos: [],
     pendingItems: [],
+    uncheckedNotice: null,
     submitting: false,
     delivered: false,
     caseId: '',
@@ -210,6 +212,7 @@ Page({
           uploadError: false
         }));
       const pendingItems = this.buildPendingItems(order);
+      const uncheckedNotice = this.buildUncheckedNotice(order);
       const oldPartsState = this.deriveOldParts(order);
       const cleaningFromCompletion = this.cleaningFromCompletion(order);
       this.setData({
@@ -239,6 +242,7 @@ Page({
         reportSections: this.buildReportSections(order, report, diagnosisOnly),
         photos,
         pendingItems,
+        uncheckedNotice,
         delivered,
         caseId: order.caseDraftId || ''
       }, () => {
@@ -820,6 +824,11 @@ Page({
       });
     });
     return items;
+  },
+
+  // 本次未检查项目：车主已知悉的、要求补检但还没补检的，交车前必须让店员看到，不能默认忽略。
+  buildUncheckedNotice(order) {
+    return uncheckedNoticeOf(order);
   },
 
   setOldParts(event) {

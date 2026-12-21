@@ -213,6 +213,9 @@ model RepairOrder {
   cancelledAt          DateTime?
   cancelReason         String?   @db.Text
   endType              String    @default("")
+  // 车主对未检查项要求补检后，门店安排补检的记录：{ status: 'planned', note, quoteId, byName, at }。
+  // 只记安排，不记完成：补检进度按预检页真实补录的结论实时计算。
+  uncheckedFollowUp    Json?
 
   assignedTo Employee? @relation("OrderAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
 

@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-15T11:19:55.859Z",
+  "generatedAt": "2026-12-21T08:19:03.675Z",
   "auditType": "static-miniprogram-pages-only",
   "status": "passed",
   "exitCode": 0,
   "scope": {
     "appJson": "app.json",
-    "pageCount": 27,
-    "mainPackagePageCount": 27,
+    "pageCount": 31,
+    "mainPackagePageCount": 31,
     "subpackagePageCount": 0,
     "subpackages": [],
     "tabBar": {
@@ -21,28 +21,28 @@
         "pages/mine/index"
       ]
     },
-    "wxssFilesScanned": 37,
+    "wxssFilesScanned": 43,
     "referenceDesignWidthRpx": 750,
     "referenceViewportPx": 375,
     "pxConversion": "375px 参考视口下 1px = 2rpx；仅将明确低于 20rpx 的直接数值计为失败，变量先解析 token。",
     "failurePolicy": "缺失页面/组件文件、高置信缺失事件、明确低于 20rpx 字号退出 1；JSON/重复页面/tab 配置错误作为警告，布局提示、覆盖缺口和无法静态判定项不导致失败。"
   },
   "summary": {
-    "pageCount": 27,
+    "pageCount": 31,
     "tabBarPageCount": 4,
     "missingFileCount": 0,
     "missingComponentReferenceCount": 0,
     "configurationErrorCount": 0,
-    "eventBindingCount": 503,
-    "staticEventBindingCount": 503,
+    "eventBindingCount": 701,
+    "staticEventBindingCount": 701,
     "highConfidenceMissingEventCount": 0,
     "unresolvedDynamicEventPageCount": 0,
-    "fontSizeDeclarationCount": 789,
+    "fontSizeDeclarationCount": 985,
     "lowFontSizeCount": 0,
     "unresolvedFontTokenCount": 0,
-    "layoutReviewSignalCount": 7,
-    "pagesOutsideExplicitMainReportSet": 7,
-    "pagesWithoutDirectRouteReferenceInAutomationScripts": 6
+    "layoutReviewSignalCount": 9,
+    "pagesOutsideExplicitMainReportSet": 11,
+    "pagesWithoutDirectRouteReferenceInAutomationScripts": 9
   },
   "missingFiles": [],
   "missingComponentReferences": [],
@@ -59,7 +59,7 @@
       "line": 3,
       "element": "view",
       "classes": "page handover-page",
-      "estimatedChildrenWidthPx": 751,
+      "estimatedChildrenWidthPx": 879,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -68,10 +68,10 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 48,
+      "line": 50,
       "element": "view",
       "classes": "handover-group",
-      "estimatedChildrenWidthPx": 540,
+      "estimatedChildrenWidthPx": 668,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -80,10 +80,10 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 53,
+      "line": 55,
       "element": "view",
       "classes": "handover-group__body",
-      "estimatedChildrenWidthPx": 505,
+      "estimatedChildrenWidthPx": 633,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -92,10 +92,22 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 105,
+      "line": 56,
+      "element": "view",
+      "classes": "card",
+      "estimatedChildrenWidthPx": 393,
+      "narrowViewportUpperBoundPx": 292,
+      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
+    },
+    {
+      "kind": "nonwrapping-fixed-content",
+      "confidence": "review-only",
+      "page": "pages/handover/index",
+      "file": "pages/handover/index.wxml",
+      "line": 114,
       "element": "view",
       "classes": "handover-group",
-      "estimatedChildrenWidthPx": 341,
+      "estimatedChildrenWidthPx": 417,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -104,10 +116,10 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 110,
+      "line": 119,
       "element": "view",
       "classes": "handover-group__body",
-      "estimatedChildrenWidthPx": 306,
+      "estimatedChildrenWidthPx": 382,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -116,10 +128,10 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 151,
+      "line": 165,
       "element": "view",
       "classes": "handover-group",
-      "estimatedChildrenWidthPx": 409,
+      "estimatedChildrenWidthPx": 510,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -128,10 +140,22 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 159,
+      "line": 173,
       "element": "view",
       "classes": "handover-group__body",
-      "estimatedChildrenWidthPx": 360,
+      "estimatedChildrenWidthPx": 461,
+      "narrowViewportUpperBoundPx": 292,
+      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
+    },
+    {
+      "kind": "nonwrapping-fixed-content",
+      "confidence": "review-only",
+      "page": "pages/handover/index",
+      "file": "pages/handover/index.wxml",
+      "line": 187,
+      "element": "view",
+      "classes": "card handover-report",
+      "estimatedChildrenWidthPx": 314,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     }
@@ -139,19 +163,26 @@
   "coverage": {
     "note": "主报告集合只表示报告文字/截图覆盖线索；没有直接路由字符串也可能由点击进入，因此“未证明覆盖”不等于“确定未测试”。",
     "outsideExplicitMainReportSet": [
+      "pages/vehicle/index",
+      "pages/teardown/index",
       "pages/owner/intake/index",
       "pages/owner/precheck/index",
       "pages/owner/diagnosis/index",
+      "pages/owner/teardown/index",
+      "pages/owner/package/index",
       "pages/owner/progress/index",
       "pages/owner/completion/index",
       "pages/owner/settlement/index",
       "pages/owner/report/index"
     ],
     "withoutDirectRouteReferenceInAutomationScripts": [
+      "pages/vehicle/index",
+      "pages/teardown/index",
       "pages/owner/intake/index",
       "pages/owner/precheck/index",
       "pages/owner/diagnosis/index",
-      "pages/owner/progress/index",
+      "pages/owner/teardown/index",
+      "pages/owner/package/index",
       "pages/owner/completion/index",
       "pages/owner/settlement/index"
     ],
@@ -180,7 +211,7 @@
       "usingComponents": [],
       "eventBindings": 12,
       "staticEventBindings": 12,
-      "resolvedPageMethods": 17,
+      "resolvedPageMethods": 18,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -190,6 +221,10 @@
         "scripts/e2e-real/26-visual-audit.cjs",
         "scripts/e2e-real/27-visual-fixes.cjs",
         "scripts/e2e-real/28-task6-ui-smoke.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/47-precheck-ai.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/e2e-real/debug-nav-elements.cjs",
         "scripts/e2e-real/debug-nav-measure.cjs",
         "scripts/e2e-real/driver.cjs",
@@ -227,10 +262,16 @@
         "wxml": true,
         "wxss": true
       },
-      "usingComponents": [],
-      "eventBindings": 57,
-      "staticEventBindings": 57,
-      "resolvedPageMethods": 55,
+      "usingComponents": [
+        {
+          "name": "ai-assistant",
+          "request": "/components/ai-assistant/index",
+          "resolved": "components/ai-assistant/index"
+        }
+      ],
+      "eventBindings": 86,
+      "staticEventBindings": 86,
+      "resolvedPageMethods": 104,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -247,10 +288,31 @@
         "scripts/e2e-real/24-parts-rework-flow.cjs",
         "scripts/e2e-real/25-parts-rework-finish.cjs",
         "scripts/e2e-real/26-visual-audit.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/43-case-and-owner-qa.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/devtools/quote-owner-entry-verify.cjs",
         "scripts/devtools/rbac-verify.cjs"
       ],
       "namedInMainReportFlowSet": true
+    },
+    {
+      "path": "pages/vehicle/index",
+      "files": {
+        "js": true,
+        "json": true,
+        "wxml": true,
+        "wxss": true
+      },
+      "usingComponents": [],
+      "eventBindings": 2,
+      "staticEventBindings": 2,
+      "resolvedPageMethods": 4,
+      "eventAnalysisComplete": true,
+      "eventAnalysisNote": null,
+      "directRouteReferenceScripts": [],
+      "namedInMainReportFlowSet": false
     },
     {
       "path": "pages/appointment/index",
@@ -422,11 +484,16 @@
           "name": "photo-add",
           "request": "/components/photo-add/index",
           "resolved": "components/photo-add/index"
+        },
+        {
+          "name": "ai-assistant",
+          "request": "/components/ai-assistant/index",
+          "resolved": "components/ai-assistant/index"
         }
       ],
-      "eventBindings": 87,
-      "staticEventBindings": 87,
-      "resolvedPageMethods": 106,
+      "eventBindings": 85,
+      "staticEventBindings": 85,
+      "resolvedPageMethods": 142,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -438,6 +505,10 @@
         "scripts/e2e-real/08c-finish-inspect.cjs",
         "scripts/e2e-real/24-parts-rework-flow.cjs",
         "scripts/e2e-real/26-visual-audit.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/47-precheck-ai.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/e2e-real/debug-media-userpath-upload.cjs",
         "scripts/e2e-real/debug-mock-media-upload.cjs",
         "scripts/e2e-real/debug-reopen-inspect.cjs",
@@ -465,17 +536,48 @@
           "resolved": "components/precheck-report/index"
         }
       ],
-      "eventBindings": 15,
-      "staticEventBindings": 15,
-      "resolvedPageMethods": 18,
+      "eventBindings": 14,
+      "staticEventBindings": 14,
+      "resolvedPageMethods": 17,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
         "scripts/e2e-real/09-precheck-report.cjs",
         "scripts/e2e-real/09b-report-share.cjs",
-        "scripts/e2e-real/24-parts-rework-flow.cjs"
+        "scripts/e2e-real/24-parts-rework-flow.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs"
       ],
       "namedInMainReportFlowSet": true
+    },
+    {
+      "path": "pages/teardown/index",
+      "files": {
+        "js": true,
+        "json": true,
+        "wxml": true,
+        "wxss": true
+      },
+      "usingComponents": [
+        {
+          "name": "nav-bar",
+          "request": "/components/nav-bar/index",
+          "resolved": "components/nav-bar/index"
+        },
+        {
+          "name": "form-error-panel",
+          "request": "/components/form-error-panel/index",
+          "resolved": "components/form-error-panel/index"
+        }
+      ],
+      "eventBindings": 46,
+      "staticEventBindings": 46,
+      "resolvedPageMethods": 40,
+      "eventAnalysisComplete": true,
+      "eventAnalysisNote": null,
+      "directRouteReferenceScripts": [],
+      "namedInMainReportFlowSet": false
     },
     {
       "path": "pages/quote/edit/index",
@@ -486,9 +588,9 @@
         "wxss": true
       },
       "usingComponents": [],
-      "eventBindings": 46,
-      "staticEventBindings": 46,
-      "resolvedPageMethods": 37,
+      "eventBindings": 77,
+      "staticEventBindings": 77,
+      "resolvedPageMethods": 68,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -498,6 +600,9 @@
         "scripts/e2e-real/24-parts-rework-flow.cjs",
         "scripts/e2e-real/26-visual-audit.cjs",
         "scripts/e2e-real/27-visual-fixes.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/devtools/rbac-verify.cjs",
         "scripts/devtools/rbac-visual-verify.cjs"
       ],
@@ -527,6 +632,9 @@
         "scripts/e2e-real/18-settlement.cjs",
         "scripts/e2e-real/18b-settle.cjs",
         "scripts/e2e-real/26-visual-audit.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/devtools/rbac-visual-verify.cjs"
       ],
       "namedInMainReportFlowSet": true
@@ -539,10 +647,16 @@
         "wxml": true,
         "wxss": true
       },
-      "usingComponents": [],
-      "eventBindings": 25,
-      "staticEventBindings": 25,
-      "resolvedPageMethods": 41,
+      "usingComponents": [
+        {
+          "name": "ai-assistant",
+          "request": "/components/ai-assistant/index",
+          "resolved": "components/ai-assistant/index"
+        }
+      ],
+      "eventBindings": 66,
+      "staticEventBindings": 66,
+      "resolvedPageMethods": 103,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -553,7 +667,10 @@
         "scripts/e2e-real/24-parts-rework-flow.cjs",
         "scripts/e2e-real/25-parts-rework-finish.cjs",
         "scripts/e2e-real/26-visual-audit.cjs",
-        "scripts/e2e-real/28-task6-ui-smoke.cjs"
+        "scripts/e2e-real/28-task6-ui-smoke.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs"
       ],
       "namedInMainReportFlowSet": true
     },
@@ -570,15 +687,23 @@
           "name": "nav-bar",
           "request": "/components/nav-bar/index",
           "resolved": "components/nav-bar/index"
+        },
+        {
+          "name": "ai-assistant",
+          "request": "/components/ai-assistant/index",
+          "resolved": "components/ai-assistant/index"
         }
       ],
-      "eventBindings": 19,
-      "staticEventBindings": 19,
-      "resolvedPageMethods": 19,
+      "eventBindings": 26,
+      "staticEventBindings": 26,
+      "resolvedPageMethods": 37,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
-        "scripts/e2e-real/17-completion.cjs"
+        "scripts/e2e-real/17-completion.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs"
       ],
       "namedInMainReportFlowSet": true
     },
@@ -610,16 +735,25 @@
         "wxml": true,
         "wxss": true
       },
-      "usingComponents": [],
-      "eventBindings": 41,
-      "staticEventBindings": 41,
-      "resolvedPageMethods": 62,
+      "usingComponents": [
+        {
+          "name": "ai-assistant",
+          "request": "/components/ai-assistant/index",
+          "resolved": "components/ai-assistant/index"
+        }
+      ],
+      "eventBindings": 46,
+      "staticEventBindings": 46,
+      "resolvedPageMethods": 82,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
         "scripts/e2e-real/19-handover.cjs",
         "scripts/e2e-real/19c-handover-final.cjs",
         "scripts/e2e-real/28-task6-ui-smoke.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/devtools/rbac-visual-verify.cjs"
       ],
       "namedInMainReportFlowSet": true
@@ -654,10 +788,16 @@
         "wxml": true,
         "wxss": true
       },
-      "usingComponents": [],
-      "eventBindings": 34,
-      "staticEventBindings": 34,
-      "resolvedPageMethods": 61,
+      "usingComponents": [
+        {
+          "name": "ai-assistant",
+          "request": "/components/ai-assistant/index",
+          "resolved": "components/ai-assistant/index"
+        }
+      ],
+      "eventBindings": 46,
+      "staticEventBindings": 46,
+      "resolvedPageMethods": 80,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -672,7 +812,15 @@
         "scripts/e2e-real/34-case-publish-withdraw.cjs",
         "scripts/e2e-real/36-case-republish.cjs",
         "scripts/e2e-real/37-case-preview-image.cjs",
-        "scripts/e2e-real/39-open-preview.cjs"
+        "scripts/e2e-real/39-open-preview.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/43-case-and-owner-qa.cjs",
+        "scripts/e2e-real/43-case-to-web.cjs",
+        "scripts/e2e-real/44-case-image-republish.cjs",
+        "scripts/e2e-real/45-exclude-images-publish.cjs",
+        "scripts/e2e-real/46-withdraw-web-check.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs"
       ],
       "namedInMainReportFlowSet": true
     },
@@ -685,14 +833,16 @@
         "wxss": true
       },
       "usingComponents": [],
-      "eventBindings": 19,
-      "staticEventBindings": 19,
-      "resolvedPageMethods": 20,
+      "eventBindings": 25,
+      "staticEventBindings": 25,
+      "resolvedPageMethods": 21,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
         "scripts/e2e-real/02-create-own-store.cjs",
         "scripts/e2e-real/03-store-basics.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/debug-about.cjs",
         "scripts/e2e-real/driver.cjs",
         "scripts/devtools/rbac-verify.cjs",
@@ -775,6 +925,57 @@
       "namedInMainReportFlowSet": false
     },
     {
+      "path": "pages/owner/teardown/index",
+      "files": {
+        "js": true,
+        "json": true,
+        "wxml": true,
+        "wxss": true
+      },
+      "usingComponents": [
+        {
+          "name": "nav-bar",
+          "request": "/components/nav-bar/index",
+          "resolved": "components/nav-bar/index"
+        }
+      ],
+      "eventBindings": 5,
+      "staticEventBindings": 5,
+      "resolvedPageMethods": 8,
+      "eventAnalysisComplete": true,
+      "eventAnalysisNote": null,
+      "directRouteReferenceScripts": [],
+      "namedInMainReportFlowSet": false
+    },
+    {
+      "path": "pages/owner/package/index",
+      "files": {
+        "js": true,
+        "json": true,
+        "wxml": true,
+        "wxss": true
+      },
+      "usingComponents": [
+        {
+          "name": "nav-bar",
+          "request": "/components/nav-bar/index",
+          "resolved": "components/nav-bar/index"
+        },
+        {
+          "name": "precheck-report",
+          "request": "/components/precheck-report/index",
+          "resolved": "components/precheck-report/index"
+        }
+      ],
+      "eventBindings": 8,
+      "staticEventBindings": 8,
+      "resolvedPageMethods": 12,
+      "eventAnalysisComplete": true,
+      "eventAnalysisNote": null,
+      "directRouteReferenceScripts": [],
+      "namedInMainReportFlowSet": false
+    },
+    {
       "path": "pages/owner/quote/index",
       "files": {
         "js": true,
@@ -794,15 +995,18 @@
           "resolved": "components/precheck-report/index"
         }
       ],
-      "eventBindings": 16,
-      "staticEventBindings": 16,
-      "resolvedPageMethods": 18,
+      "eventBindings": 21,
+      "staticEventBindings": 21,
+      "resolvedPageMethods": 22,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
         "scripts/e2e-real/11-owner-quote.cjs",
         "scripts/e2e-real/14b-owner-supplement.cjs",
         "scripts/e2e-real/24-parts-rework-flow.cjs",
+        "scripts/e2e-real/42-full-journey.cjs",
+        "scripts/e2e-real/48-full-acceptance.cjs",
+        "scripts/e2e-real/50-store-branches.cjs",
         "scripts/e2e-real/save-quote-context.cjs",
         "scripts/devtools/quote-owner-entry-verify.cjs"
       ],
@@ -823,12 +1027,14 @@
           "resolved": "components/nav-bar/index"
         }
       ],
-      "eventBindings": 11,
-      "staticEventBindings": 11,
-      "resolvedPageMethods": 15,
+      "eventBindings": 15,
+      "staticEventBindings": 15,
+      "resolvedPageMethods": 20,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
-      "directRouteReferenceScripts": [],
+      "directRouteReferenceScripts": [
+        "scripts/e2e-real/43-case-and-owner-qa.cjs"
+      ],
       "namedInMainReportFlowSet": false
     },
     {
