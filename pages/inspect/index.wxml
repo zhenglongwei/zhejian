@@ -302,7 +302,7 @@
         </view>
 
         <view wx:if="{{!group.collapsed}}" class="check-group__body">
-          <view wx:if="{{group.liftRequired}}" class="lift-row {{liftDone ? 'is-on' : ''}} {{recordsLocked || readOnly ? 'is-disabled' : ''}}" data-disabled="{{recordsLocked || readOnly}}" catchtap="onLiftTap">
+          <view wx:if="{{group.liftRequired}}" class="lift-row {{liftDone ? 'is-on' : ''}} {{readOnly ? 'is-disabled' : ''}}" data-disabled="{{readOnly}}" catchtap="onLiftTap">
             <view class="lift-symbol">
               <view class="lift-symbol__car"></view>
               <view class="lift-symbol__arms"></view>
@@ -311,7 +311,7 @@
               <text class="lift-row__label">车辆已举升</text>
               <text class="lift-row__desc">{{liftDone ? '本组项目可记正常 / 异常' : '未举升，本组自动记为未检'}}</text>
             </view>
-            <switch checked="{{liftDone}}" bindchange="onLiftChange" disabled="{{recordsLocked || readOnly}}" color="#1F4E3D" class="lift-switch" />
+            <switch checked="{{liftDone}}" bindchange="onLiftChange" disabled="{{readOnly}}" color="#1F4E3D" class="lift-switch" />
           </view>
           <block wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
             <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />

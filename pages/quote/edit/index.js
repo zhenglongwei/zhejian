@@ -318,6 +318,7 @@ Page({
     uncheckedProgress: null,
     followUpAtText: '',
     followUpSubmitting: false,
+    followUpNote: '',
     // 补检安排与报价编辑无关：报价已确认后仍可由有预检权限的店员安排。
     canFollowUp: false,
     detectionEnabled: false,
@@ -1125,24 +1126,14 @@ Page({
   },
 
   // 车主要求补检后，门店安排补检：只记录安排与说明，是否补检看预检页真实补录的结论。
+  onFollowUpNoteInput(event) {
+    this.setData({ followUpNote: event.detail.value });
+  },
+
   planFollowUp() {
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
     if (this.data.followUpSubmitting) return;
-    const items = (this.data.uncheckedProgress && this.data.uncheckedProgress.items) || [];
-    const names = items.map((item) => item.name).filter(Boolean);
-    const listText = names.length
-      ? `按这份清单安排补检（${names.length} 项）：${names.slice(0, 8).join('、')}${names.length > 8 ? ' 等' : ''}。`
-      : '按车主看到的未检查清单安排补检。';
-    wx.showModal({
-      title: '安排补检',
-      content: `${listText}到预检页补录结论后，进度会自动更新，车主报价页同步可见。`,
-      editable: true,
-      placeholderText: '补检说明（选填），如：已约周六上午到店',
-      success: (res) => {
-        if (!res.confirm) return;
-        this.submitFollowUp(String(res.content || '').trim());
-      }
-    });
+    this.submitFollowUp(String(this.data.followUpNote || '').trim());
   },
 
   submitFollowUp(note) {

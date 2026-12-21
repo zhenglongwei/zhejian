@@ -7,6 +7,7 @@ const {
   assertOrderNotDelivered,
   assertInspectionStateTransition,
   assertLockedSnapshot,
+  inspectionItemChangeAllowed,
   hasIssuedQuote
 } = require('../domain/rules');
 const { toOrderView } = require('../domain/view');
@@ -309,6 +310,8 @@ function normalizeItems(payload, photos, existingItems, locked) {
         ? (mapped.result === existingResult && (mapped.handling || '') === (existingHandling || ''))
         : (legacy.state === existingState && legacy.disposition === existingDisposition))
       : false;
+    // 只记为「未检查」的项在报价后补检：允许补写结论说明与部位，其他已锁定项仍保持原记录。
+    const refillable = lockedExisting && existingResult === 'unchecked';
 
     return {
       id: existing ? existing.id : null,
@@ -332,9 +335,15 @@ function normalizeItems(payload, photos, existingItems, locked) {
           : (newStyle
             ? (existing ? existing.photoId : null)
             : (existing ? existing.photoId : firstPhotoId))),
-      note: lockedExisting ? (item.note || existing.note || null) : (item.note || null),
+      note: lockedExisting
+        ? (refillable
+          ? (String(item.note || '').trim() || existing.note || null)
+          : (item.note || existing.note || null))
+        : (item.note || null),
       bodyPart: lockedExisting
-        ? (existing.bodyPart || '')
+        ? (refillable
+          ? String(item.bodyPart || existing.bodyPart || '').trim().slice(0, 120)
+          : (existing.bodyPart || ''))
         : String(item.bodyPart !== undefined ? item.bodyPart : (existing?.bodyPart || '')).trim().slice(0, 120),
       sortOrder: existing ? existing.sortOrder : null
     };
@@ -487,11 +496,7 @@ async function saveItems(tx, order, payload, photos, locked) {
       idOf: (item) => item.id,
       signature: itemSignature,
       removable: (item) => item.state === '' && !item.result,
-      allowChange: (current, candidate) => {
-        return current.state === '' && !current.result
-          && (candidate.state !== '' || candidate.result !== '')
-          && current.name === candidate.name;
-      }
+      allowChange: inspectionItemChangeAllowed
     });
     const retainedIds = new Set(items.map((item) => item.id).filter(Boolean));
     const removedBlankIds = order.inspectionItems

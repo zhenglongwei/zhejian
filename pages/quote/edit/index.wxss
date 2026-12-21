@@ -1082,9 +1082,16 @@
 
 .quote-unchecked-request__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24rpx;
+  gap: 16rpx;
   margin-top: 4rpx;
+}
+
+.quote-unchecked-request__input {
+  flex: 1 1 100%;
+  min-width: 0;
+  font-size: 24rpx;
 }
 
 .quote-unchecked-request__btn {

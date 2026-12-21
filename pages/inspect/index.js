@@ -718,7 +718,8 @@ Page({
           liftRequired: !!group.liftRequired,
           roadItem: group.group === 'road',
           liftDone,
-          locked: readOnly || (recordsLocked && !!(saved && (saved.state || saved.result)))
+          // 报价发出后原记录锁定；记为「未检查」的项仍允许补检补录结论，原报价快照不变。
+          locked: readOnly || (recordsLocked && !!(saved && (saved.state || (saved.result && saved.result !== 'unchecked'))))
         });
       })
     }));
@@ -734,7 +735,7 @@ Page({
         entry: null,
         saved: item,
         seq: '+' + String(index + 1).padStart(2, '0'),
-        locked: readOnly || (recordsLocked && !!(item.state || item.result))
+        locked: readOnly || (recordsLocked && !!(item.state || (item.result && item.result !== 'unchecked')))
       }));
     return { checklist, extras };
   },
@@ -1481,7 +1482,8 @@ Page({
   },
 
   onLiftChange(event) {
-    if (this.data.recordsLocked || this.data.readOnly) return;
+    // 报价发出后仍允许举升补检：举升只影响当前记录，车主看到的报价快照不变。
+    if (this.data.readOnly) return;
     const liftDone = !!event.detail.value;
     const patch = { liftDone };
     this.data.checklist.forEach((group, gi) => {
@@ -1534,7 +1536,7 @@ Page({
   },
 
   onLiftTap(event) {
-    if (this.data.recordsLocked || this.data.readOnly) return;
+    if (this.data.readOnly) return;
     const disabled = event.currentTarget.dataset.disabled;
     if (disabled) return;
     this.onLiftChange({ detail: { value: !this.data.liftDone } });

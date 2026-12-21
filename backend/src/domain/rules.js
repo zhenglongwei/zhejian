@@ -53,6 +53,16 @@ function assertLockedSnapshot(options) {
   }
 }
 
+// 报价发出后检测项能否改写：原记录与异常结论锁定；空白项可补判，只记为「未检查」的项可补检补录，
+// 也可恢复为待检查。报价里固化的清单不变，补检结论只更新当前记录。
+function inspectionItemChangeAllowed(current, candidate) {
+  if (!current || !candidate) return false;
+  if (String(current.name || '') !== String(candidate.name || '')) return false;
+  if (current.result === 'unchecked') return true;
+  return !current.state && !current.result
+    && (candidate.state !== '' || candidate.result !== '');
+}
+
 function assertInspectionPayload(payload) {
   if (payload.inspectState && !INSPECT_STATES.has(payload.inspectState)) {
     throw badRequest('未知检测状态');
@@ -183,6 +193,7 @@ module.exports = {
   hasIssuedQuote,
   assertInspectionStateTransition,
   assertLockedSnapshot,
+  inspectionItemChangeAllowed,
   assertInspectionPayload,
   assertQuoteLines,
   assertHandover,

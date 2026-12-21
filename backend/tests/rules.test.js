@@ -5,7 +5,8 @@ const {
   assertHandover,
   assertOrderNotDelivered,
   assertInspectionStateTransition,
-  assertLockedSnapshot
+  assertLockedSnapshot,
+  inspectionItemChangeAllowed
 } = require('../src/domain/rules');
 const { normalizeItems } = require('../src/services/order-service');
 
@@ -218,4 +219,35 @@ test('报价后的原照片和检测项只能保留，空白项可补判或移�
     signature: (item) => JSON.stringify([item.name, item.state, item.photoId, item.note]),
     removable: (item) => item.state === ''
   }));
+});
+
+test('报价发出后，只有空白项和记为未检查的项可以补录结论', () => {
+  // 记为「未检查」的项允许补检补录结论，也允许恢复为待检查。
+  assert.equal(inspectionItemChangeAllowed(
+    { name: '刹车片厚度', state: '', result: 'unchecked' },
+    { name: '刹车片厚度', state: '', result: 'normal' }
+  ), true);
+  assert.equal(inspectionItemChangeAllowed(
+    { name: '刹车片厚度', state: '', result: 'unchecked' },
+    { name: '刹车片厚度', state: '', result: '' }
+  ), true);
+  // 空白项仍可补判结论，原来那条「空白可补判」的规则不变。
+  assert.equal(inspectionItemChangeAllowed(
+    { name: '胎压', state: '', result: '' },
+    { name: '胎压', state: '', result: 'normal' }
+  ), true);
+  // 已有正常 / 异常结论的项不能改判，原报价依据保持不变。
+  assert.equal(inspectionItemChangeAllowed(
+    { name: '刹车片厚度', state: '', result: 'normal' },
+    { name: '刹车片厚度', state: '', result: 'abnormal' }
+  ), false);
+  assert.equal(inspectionItemChangeAllowed(
+    { name: '刹车片厚度', state: 'fix', result: '' },
+    { name: '刹车片厚度', state: 'ok', result: '' }
+  ), false);
+  // 名称变化的记录一律不允许，避免换项目绕过锁定。
+  assert.equal(inspectionItemChangeAllowed(
+    { name: '刹车片厚度', state: '', result: 'unchecked' },
+    { name: '更换刹车片', state: '', result: 'normal' }
+  ), false);
 });

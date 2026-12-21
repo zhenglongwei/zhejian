@@ -205,7 +205,16 @@
       <text wx:else>门店已安排补检<block wx:if="{{followUpAtText}}"> · {{followUpAtText}}</block><block wx:if="{{uncheckedFollowUp.byName}}"> · {{uncheckedFollowUp.byName}}</block></text>
       <text wx:if="{{uncheckedFollowUp.note}}" class="tiny">补检说明：{{uncheckedFollowUp.note}}</text>
       <view wx:if="{{canFollowUp}}" class="quote-unchecked-request__actions">
-        <view wx:if="{{!uncheckedFollowUp}}" class="quote-unchecked-request__btn" bindtap="planFollowUp">{{followUpSubmitting ? '提交中…' : '安排补检'}}</view>
+        <input
+          wx:if="{{!uncheckedFollowUp}}"
+          class="input quote-unchecked-request__input"
+          data-field="followUpNote"
+          value="{{followUpNote}}"
+          maxlength="200"
+          placeholder="补检说明（选填），如：已约周六上午到店"
+          bindinput="onFollowUpNoteInput"
+        />
+        <view wx:if="{{!uncheckedFollowUp}}" class="quote-unchecked-request__btn" bindtap="planFollowUp">{{followUpSubmitting ? '提交中…' : '确认安排补检'}}</view>
         <text class="quote-tool" bindtap="goPrecheckForUnchecked">去预检页补录结论</text>
       </view>
     </view>
