@@ -31,6 +31,20 @@
     <view class="btn btn--secondary btn--block" bindtap="onBack">返回工单处理</view>
   </view>
 
+  <!-- 本次未检查/未补检项：无论交车表是否解锁都先提示，避免把没查的当已查 -->
+  <view wx:if="{{uncheckedNotice}}" class="card handover-pending handover-unchecked">
+    <view class="card-title">本次未检查项目</view>
+    <view class="tiny">{{uncheckedNotice.summary}}</view>
+    <view wx:for="{{uncheckedNotice.items}}" wx:for-item="entry" wx:key="name" class="pending-line">
+      <view class="pending-line__main">
+        <text class="pending-line__name">{{entry.name}}</text>
+        <text class="pill pill--gray">{{entry.statusText}}</text>
+      </view>
+      <view wx:if="{{entry.reason}}" class="tiny">{{entry.reason}}</view>
+    </view>
+    <view wx:if="{{uncheckedNotice.acknowledged || uncheckedNotice.followUp}}" class="tiny">交车前请与车主当面说明：这些项目本次没有结论，不能当作已检查或已排除。</view>
+  </view>
+
   <block wx:if="{{formUnlocked}}">
     <view class="handover-group-nav-shell" style="top: {{navOffset}}px;">
       <scroll-view scroll-x enhanced show-scrollbar="{{false}}" class="handover-group-nav">
@@ -117,19 +131,6 @@
         <text class="handover-group__toggle">{{activeGroup === 'fees' ? '收起' : '展开'}}</text>
       </view>
       <view wx:if="{{activeGroup === 'fees'}}" class="handover-group__body">
-        <view wx:if="{{uncheckedNotice}}" class="card handover-pending handover-unchecked">
-          <view class="card-title">本次未检查项目</view>
-          <view class="tiny">{{uncheckedNotice.summary}}</view>
-          <view wx:for="{{uncheckedNotice.items}}" wx:for-item="entry" wx:key="name" class="pending-line">
-            <view class="pending-line__main">
-              <text class="pending-line__name">{{entry.name}}</text>
-              <text class="pill pill--gray">{{entry.statusText}}</text>
-            </view>
-            <view wx:if="{{entry.reason}}" class="tiny">{{entry.reason}}</view>
-          </view>
-          <view wx:if="{{uncheckedNotice.acknowledged || uncheckedNotice.followUp}}" class="tiny">交车前请与车主当面说明：这些项目本次没有结论，不能当作已检查或已排除。</view>
-        </view>
-
         <view wx:if="{{!diagnosisOnly && pendingItems.length}}" class="card handover-pending">
           <view class="card-title">本次未施工 / 暂缓项目</view>
           <view wx:for="{{pendingItems}}" wx:key="key" class="pending-line">
