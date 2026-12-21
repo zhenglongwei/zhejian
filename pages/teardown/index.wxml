@@ -80,6 +80,25 @@
       </view>
     </view>
 
+    <!-- AI 建议新增的拆检部位：逐项确认才进清单 -->
+    <view class="card" wx:if="{{assistantSuggestions.length && !finished}}">
+      <view class="card-title">AI 建议新增的拆检部位</view>
+      <view class="tiny teardown-hint">每个部位都要逐项确认后才进入拆检清单；进入后仍需单独发起车主授权。</view>
+      <view wx:for="{{assistantSuggestions}}" wx:key="id" class="teardown-item">
+        <view class="between">
+          <text class="teardown-item__part">{{item.part}}</text>
+          <text wx:if="{{item.confidenceLabel}}" class="tiny">把握：{{item.confidenceLabel}}</text>
+        </view>
+        <view class="teardown-item__line"><text class="label">为什么必须拆</text>{{item.reason}}</view>
+        <view class="teardown-item__line"><text class="label">拆完看什么</text>{{item.inspectTarget}}</view>
+        <view wx:if="{{item.note}}" class="teardown-item__line"><text class="label">补充</text>{{item.note}}</view>
+        <view class="btns">
+          <view class="btn btn--sm {{savingItems ? 'btn--disabled' : ''}}" data-id="{{item.id}}" bindtap="confirmAssistantSuggestion">记入清单</view>
+          <view class="btn btn--ghost btn--sm" data-id="{{item.id}}" bindtap="dismissAssistantSuggestion">暂不采用</view>
+        </view>
+      </view>
+    </view>
+
     <!-- 拆检清单 -->
     <view class="card">
       <view class="between">
@@ -182,7 +201,7 @@
     <!-- 拆检结果 -->
     <view class="card" wx:if="{{recordRows.length && !finished}}">
       <view class="card-title">记录拆检结果</view>
-      <view class="tiny teardown-hint">只有车主已同意授权的部位可以记录；发现异常要写明现象并至少拍一张现场照片。</view>
+      <view class="tiny teardown-hint">只有车主已同意授权的部位可以记录；发现异常要写明现象并至少拍一张现场照片；本次未拆检要写明原因。</view>
 
       <view id="teardown-results">
         <view wx:for="{{recordRows}}" wx:key="id" wx:for-index="rowIndex" class="teardown-record">
@@ -207,7 +226,7 @@
             value="{{item.draftFinding}}"
             data-index="{{rowIndex}}"
             bindinput="onFindingInput"
-            placeholder="拆开后实际看到的情况"
+            placeholder="拆开后实际看到的情况；本次未拆检请写明原因"
           ></textarea>
           <view id="teardown-photo-{{rowIndex}}" class="photo-grid">
             <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="photo-item">
@@ -229,6 +248,20 @@
     <view class="card" wx:if="{{items.length && !recordRows.length && !finished}}">
       <view class="card-title">记录拆检结果</view>
       <view class="emptynote">还没有车主已同意的拆检授权，暂不能记录拆检结果</view>
+    </view>
+
+    <!-- 拆检发现异常：保存后到报价页带出增项 -->
+    <view class="card" wx:if="{{abnormalResultItems.length && !finished}}">
+      <view class="card-title">拆检发现异常，可带出增项</view>
+      <view class="tiny teardown-hint">保存拆检结果后，已授权部位发现的异常会进入报价页的检测发现，逐项确认后再写入补充报价。</view>
+      <view wx:for="{{abnormalResultItems}}" wx:key="id" class="teardown-item">
+        <view class="between">
+          <text class="teardown-item__part">{{item.part}}</text>
+          <text class="pill pill--warning">{{item.resultLabel}}</text>
+        </view>
+        <view wx:if="{{item.finding}}" class="teardown-item__line"><text class="label">现象</text>{{item.finding}}</view>
+      </view>
+      <view class="btn btn--block" bindtap="goSupplementQuote">去报价页带出增项</view>
     </view>
 
     <!-- 拆检报告 -->
@@ -254,6 +287,20 @@
     <view class="btn btn--ghost btn--block" bindtap="goOrder">返回工单详情</view>
   </block>
 </view>
+
+<ai-assistant
+  wx:if="{{view && !loading && !error && !finished}}"
+  node="teardown"
+  order-id="{{orderId}}"
+  context="{{assistantContext}}"
+  applied="{{assistantApplied}}"
+  bind:open="onAssistantOpen"
+  bind:apply="onAssistantApply"
+  bind:loaded="onAssistantLoaded"
+  bind:resolve="onAssistantResolve"
+  bind:advance="onAssistantAdvance"
+  bind:undo="onAssistantUndo"
+/>
 
 <form-error-panel
   visible="{{formErrorVisible}}"

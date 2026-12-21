@@ -586,7 +586,7 @@ async function saveResults(orderId, payload, auth, options = {}) {
       if (!item) throw notFound('拆检清单项不存在');
       teardown.assertRecordable(item, authorizations);
       const result = cleanText(entry.result, 20);
-      const finding = cleanText(entry.finding, FINDING_MAX);
+      const finding = result === 'normal' ? '' : cleanText(entry.finding, FINDING_MAX);
       const photos = Array.isArray(entry.photos) ? entry.photos : [];
       let photoCount = teardown.itemPhotos(order.photos, item).length;
       const createdIds = [];

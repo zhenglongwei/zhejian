@@ -120,6 +120,9 @@ function assertResult(result, finding, photoCount) {
     if (!String(finding || '').trim()) throw badRequest('拆检发现异常时请写明现象');
     if (!photoCount) throw badRequest('拆检发现异常时请至少拍一张现场照片');
   }
+  if (result === 'unchecked' && !String(finding || '').trim()) {
+    throw badRequest('本次未拆检请写明原因');
+  }
 }
 
 function isoDate(value) {
@@ -135,7 +138,9 @@ function buildReportSnapshot(order, items, authorizations, meta = {}, options = 
   const unchecked = views.filter((item) => item.result === 'unchecked').map((item) => ({
     id: item.id,
     part: item.part,
-    reason: item.reason,
+    name: item.part,
+    // 未拆检原因记在 finding；与预检未检查项同一口径，没有记原因也如实标注本次未拆检。
+    reason: String(item.finding || '').trim() || '本次未拆检',
     inspectTarget: item.inspectTarget
   }));
   const usedAuthorizations = (authorizations || [])

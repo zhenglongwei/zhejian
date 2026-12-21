@@ -79,7 +79,14 @@ function teardownSection(order) {
     }));
   const unchecked = authorized
     .filter((view) => view.result === 'unchecked')
-    .map((view) => ({ id: view.id, part: view.part, reason: view.reason, inspectTarget: view.inspectTarget }));
+    .map((view) => ({
+      id: view.id,
+      part: view.part,
+      name: view.part,
+      // 未拆检原因记在 finding；与预检未检查项同一口径。
+      reason: String(view.finding || '').trim() || '本次未拆检',
+      inspectTarget: view.inspectTarget
+    }));
   const pending = views
     .filter((view) => !view.recordable)
     .map((view) => ({

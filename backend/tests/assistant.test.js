@@ -627,7 +627,7 @@ test('施工节点：照片按六类归到项目，起草说明与处理依据�
 });
 
 test('质检节点：按项目给通过/有问题，非法取值不产出，结论与页面不一致要标记', async () => {
-  const { options } = buildOptions(JSON.stringify({
+  const { options, calls } = buildOptions(JSON.stringify({
     items: [
       { name: '更换前刹车片', status: 'passed', note: '片厚均匀，无异响', confidence: 'high', sourceIndex: 1 },
       { name: '更换机油机滤', status: 'done', note: '随便写的', confidence: 'high', sourceIndex: 1 },
@@ -647,11 +647,16 @@ test('质检节点：按项目给通过/有问题，非法取值不产出，结�
 
   assert.deepEqual(result.items.map((item) => item.name), ['更换前刹车片']);
   assert.equal(result.items[0].status, 'passed');
+  // 通过项不保留备注：模型写了备注也按页面口径清空。
+  assert.equal(result.items[0].note, '');
   assert.equal(result.items[0].existingStatus, 'issue');
   assert.equal(result.items[0].conflict, true);
   assert.equal(result.photos.length, 1);
   // 对不上清单项且本节点没有结论取值的项目落到清单外，不丢弃。
   assert.deepEqual(result.custom.map((item) => item.name), ['四轮定位']);
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /通过项不写备注/);
+  assert.match(prompt, /passed 时 note 必须留空字符串/);
 });
 
 test('竣工节点：复验结论、路试与合格证字段一起给出，枚举外的值留空', async () => {
@@ -740,6 +745,130 @@ test('案例节点：起草标题与各段内容，照片不接进案例图片',
   assert.deepEqual(result.fields.map((field) => field.key), ['title', 'section.faq']);
   assert.deepEqual(result.photos, []);
   assert.deepEqual(result.items, []);
+});
+
+test('拆检节点：只给已授权部位记结果，异常带出增项提示，新部位建议三要素齐全', async () => {
+  const { options, calls } = buildOptions(JSON.stringify({
+    reply: '前刹车分泵拆检发现异常',
+    items: [
+      { name: '前刹车分泵', status: 'abnormal', note: '活塞卡滞，回位不畅', confidence: 'high', sourceIndex: 1 },
+      { name: '刹车盘', status: 'normal', note: '模型多写的备注应被清空', confidence: 'high', sourceIndex: 1 },
+      { name: '刹车盘', status: 'done', note: '非法状态不产出', confidence: 'high', sourceIndex: 1 },
+      { name: '后刹车分泵', status: 'normal', note: '', confidence: 'high', sourceIndex: 1 },
+      { name: '转向拉杆', status: 'abnormal', note: '球头松旷', confidence: 'high', sourceIndex: 1 }
+    ],
+    photos: [
+      { sourceIndex: 1, name: '前刹车分泵', kind: 'teardown' },
+      { sourceIndex: 2, name: '前刹车分泵', kind: 'finish' },
+      { sourceIndex: 2, name: '无对应部位', kind: 'teardown' }
+    ],
+    custom: [
+      { name: '前轮轴承', reason: '前轮有异响', inspectTarget: '轴承是否磨损', confidence: 'medium', sourceIndex: 1 },
+      { name: '平衡杆胶套', reason: '有异响', confidence: 'low', sourceIndex: 1 }
+    ]
+  }), { order: order({
+    plateNumber: '浙A12345',
+    inspectionItems: [{ name: '刹车片厚度', result: 'abnormal', note: '磨损接近极限' }]
+  }) });
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'teardown',
+    images: [{ url: URL('a') }, { url: URL('b') }],
+    context: {
+      items: [
+        { name: '前刹车分泵', checklistKey: 'ti1', reason: '预检发现刹车片磨损接近极限', inspectTarget: '分泵活塞是否卡滞', authorizationId: 'ta1', authorizationStatus: 'confirmed', recordable: true },
+        { name: '刹车盘', checklistKey: 'ti2', reason: '边缘起槽', inspectTarget: '厚度与跳动', authorizationId: 'ta1', authorizationStatus: 'confirmed', recordable: true },
+        { name: '后刹车分泵', checklistKey: 'ti3', reason: '渗油', inspectTarget: '是否漏油', authorizationId: 'ta2', authorizationStatus: 'pending', recordable: false },
+        { name: '转向拉杆', checklistKey: 'ti4', reason: '松旷', inspectTarget: '球头间隙', authorizationStatus: '', recordable: false }
+      ]
+    }
+  }), options);
+
+  assert.equal(result.aiUsed, true);
+  assert.equal(result.nodeLabel, '拆检');
+  assert.deepEqual(result.items.map((item) => item.name), ['前刹车分泵', '刹车盘']);
+  assert.equal(result.items[0].status, 'abnormal');
+  assert.equal(result.items[0].note, '活塞卡滞，回位不畅');
+  assert.equal(result.items[0].key, 'ti1');
+  assert.equal(result.items[1].status, 'normal');
+  assert.equal(result.items[1].note, '', '正常项不留备注');
+  // 异常项自动带出增项提示；未授权与待确认的部位只给下一步，不在结果里。
+  assert.ok(result.nextSteps.some((step) => step.name === '前刹车分泵' && /带出增项/.test(step.text)));
+  assert.ok(result.nextSteps.some((step) => step.name === '后刹车分泵' && /等车主确认/.test(step.text)));
+  assert.ok(result.nextSteps.some((step) => step.name === '转向拉杆' && /车主授权/.test(step.text)));
+  assert.ok(result.nextSteps.some((step) => step.name === '平衡杆胶套' && /为什么必须拆、拆完看什么/.test(step.text)));
+  assert.deepEqual(result.photos.map((photo) => `${photo.sourceIndex}:${photo.kind}:${photo.name}`), [
+    '1:teardown:前刹车分泵',
+    '2:teardown:无对应部位'
+  ]);
+  assert.equal(result.photos[0].key, 'ti1');
+  assert.deepEqual(result.custom.map((item) => item.name), ['前轮轴承']);
+  assert.equal(result.custom[0].reason, '前轮有异响');
+  assert.equal(result.custom[0].inspectTarget, '轴承是否磨损');
+  assert.equal(result.custom[0].requiresIndividualReview, true);
+  assert.deepEqual(result.pending, []);
+
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /预检异常项 刹车片厚度（磨损接近极限）/);
+  assert.match(prompt, /ti1｜前刹车分泵｜已授权可记录｜未记录｜为什么必须拆：预检发现刹车片磨损接近极限｜拆完看什么：分泵活塞是否卡滞/);
+  assert.match(prompt, /后刹车分泵｜待车主确认授权，不能记录/);
+  assert.match(prompt, /转向拉杆｜未授权，不能记录/);
+  assert.match(prompt, /normal 时 note 必须留空字符串/);
+  assert.match(prompt, /拆检记录助手/);
+});
+
+test('拆检节点改判与删除：normal 清掉旧现象，跨状态改判缺新原因不产出，清单部位不能对话删除', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    intent: 'correct',
+    reply: '已按店员说明改判',
+    corrections: [
+      { kind: 'item', checklistKey: 'ti1', status: 'normal', note: '模型写的备注', reason: '复检确认无卡滞', confidence: 'high', sourceIndex: 1 },
+      { kind: 'item', checklistKey: 'ti2', status: 'abnormal', note: '', reason: '改判异常', confidence: 'high', sourceIndex: 1 },
+      { kind: 'item', checklistKey: 'ti3', status: 'unchecked', note: '车主不同意拆检', reason: '车主放弃拆检', confidence: 'high', sourceIndex: 1 },
+      { kind: 'item', checklistKey: 'ti4', status: 'abnormal', note: '磨损', reason: '待授权', confidence: 'high', sourceIndex: 1 }
+    ],
+    removals: [{ kind: 'item', checklistKey: 'ti1', reason: '想删掉' }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'teardown',
+    context: {
+      items: [
+        { name: '前刹车分泵', checklistKey: 'ti1', status: 'abnormal', note: '活塞卡滞', authorizationStatus: 'confirmed', recordable: true },
+        { name: '刹车盘', checklistKey: 'ti2', status: 'unchecked', finding: '车主没空', authorizationStatus: 'confirmed', recordable: true },
+        { name: '刹车片', checklistKey: 'ti3', status: 'normal', authorizationStatus: 'confirmed', recordable: true },
+        { name: '后刹车分泵', checklistKey: 'ti4', status: 'normal', authorizationStatus: 'pending', recordable: false }
+      ]
+    }
+  }), options);
+
+  assert.deepEqual(result.corrections.map((item) => item.checklistKey), ['ti1', 'ti3']);
+  assert.equal(result.corrections[0].status, 'normal');
+  assert.equal(result.corrections[0].note, '');
+  assert.equal(result.corrections[0].previous.status, 'abnormal');
+  assert.equal(result.corrections[0].previous.note, '活塞卡滞');
+  assert.equal(result.corrections[1].status, 'unchecked');
+  assert.equal(result.corrections[1].note, '车主不同意拆检');
+  assert.equal(result.corrections[1].previous.status, 'normal');
+  assert.deepEqual(result.removals, []);
+  assert.ok(result.nextSteps.some((step) => step.name === '前刹车分泵' && /不能通过对话删除/.test(step.text)));
+  assert.ok(result.nextSteps.some((step) => step.name === '后刹车分泵' && /等车主确认/.test(step.text)));
+});
+
+test('拆检节点：与页面已有结果不一致要标记冲突，页面提示店员选择', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    items: [{ name: '刹车盘', status: 'normal', note: '', confidence: 'high', sourceIndex: 1 }]
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'teardown',
+    context: {
+      items: [{ name: '刹车盘', checklistKey: 'ti2', status: 'abnormal', result: 'abnormal', finding: '边缘起槽', authorizationStatus: 'confirmed', recordable: true }]
+    }
+  }), options);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].status, 'normal');
+  assert.equal(result.items[0].existingStatus, 'abnormal');
+  assert.equal(result.items[0].conflict, true);
+  assert.equal(result.items[0].requiresReview, true);
+  assert.deepEqual(result.pending, []);
 });
 
 test('与修车流程无关时各节点都不产出草稿', async () => {
@@ -1340,10 +1469,10 @@ test('改判与删除不产出无变化的项：同一内容或本来没有记�
 });
 
 test('质检节点改判为通过时清掉旧问题描述，删除未记录项不产出', async () => {
-  const { options } = buildOptions(JSON.stringify({
+  const { options, calls } = buildOptions(JSON.stringify({
     reply: '复检正常，已改回通过。',
     intent: 'correct',
-    corrections: [{ name: '更换前刹车片', status: 'passed', reason: '复检异响没了' }],
+    corrections: [{ name: '更换前刹车片', status: 'passed', note: '漆面复检平整', reason: '复检异响没了' }],
     removals: [{ checklistKey: 'ql2', name: '更换机油机滤', reason: '本来就没记' }]
   }));
   const result = await assistant.recognize(AUTH, payload({
@@ -1364,6 +1493,9 @@ test('质检节点改判为通过时清掉旧问题描述，删除未记录项�
   assert.equal(result.corrections[0].previous.note, '右前轮有异响');
   assert.deepEqual(result.removals, []);
   assert.deepEqual(result.items, []);
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /改判为 passed 时 note 必须留空字符串/);
+  assert.match(prompt, /不要声称写入了备注/);
 });
 
 test('竣工节点改判字段与核验项、删除误填字段：字段与项目都只动被点名的', async () => {

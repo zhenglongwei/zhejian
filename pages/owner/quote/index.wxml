@@ -74,6 +74,7 @@
           <text class="quote-report-preview__level {{finding.result === 'abnormal' ? 'pcr-tone-danger' : 'pcr-tone-neutral'}}">{{finding.resultLabel}}</text>
         </view>
         <view wx:if="{{!teardownReport.findings.length}}" class="tiny">本次授权范围内没有记录拆检情况。</view>
+        <view wx:if="{{teardownReport.unchecked.length}}" class="tiny">有 {{teardownReport.unchecked.length}} 个部位本次未拆检，不代表正常，如需补检请联系门店。</view>
         <view class="tiny">展开可查看每项拆检现象和照片。</view>
       </view>
       <view wx:if="{{teardownExpanded}}" class="quote-teardown">
@@ -90,8 +91,8 @@
           </view>
         </view>
         <view wx:if="{{teardownReport.unchecked.length}}" class="quote-teardown__unchecked">
-          <view class="tiny">本次未拆检的部位</view>
-          <view wx:for="{{teardownReport.unchecked}}" wx:for-item="entry" wx:key="id" class="quote-line__evidence">{{entry.part}}<block wx:if="{{entry.reason}}"> · {{entry.reason}}</block></view>
+          <view class="tiny">本次未拆检的部位（以下部位本次没有拆检，不代表正常）</view>
+          <view wx:for="{{teardownReport.unchecked}}" wx:for-item="entry" wx:key="id" class="quote-line__evidence">{{entry.part || entry.name}}<block wx:if="{{entry.reason}}"> · {{entry.reason}}</block></view>
         </view>
       </view>
     </view>

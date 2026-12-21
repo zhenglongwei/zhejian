@@ -7,6 +7,24 @@ const {
   TEARDOWN_RESULT_LABELS,
   hasOpenEndedFeeTerms
 } = require('../../constants/teardown');
+const { confidenceLabel } = require('../../constants/ai-judgment');
+const {
+  createApplier,
+  emptyUndo,
+  rememberUndoItem,
+  rememberUndoPhoto,
+  undoHasChanges,
+  attachUndo,
+  correctionReceipt,
+  latestUndoable
+} = require('../../utils/assistant-draft');
+
+function teardownRecordText(status, note) {
+  if (!status) return '未记录';
+  const label = TEARDOWN_RESULT_LABELS[status] || status;
+  const text = String(note || '').trim();
+  return status === 'normal' || !text ? label : `${label}：${text}`;
+}
 
 const RESULT_OPTIONS = TEARDOWN_RESULTS.map((value) => ({ value, label: TEARDOWN_RESULT_LABELS[value] }));
 const CONFIRM_CHANNELS = [
@@ -103,7 +121,11 @@ Page({
     formErrorVisible: false,
     formErrorTitle: '',
     formErrorSummary: '',
-    formErrorFocus: ''
+    formErrorFocus: '',
+    assistantContext: { items: [] },
+    assistantApplied: null,
+    assistantSuggestions: [],
+    abnormalResultItems: []
   },
 
   onLoad(options = {}) {
@@ -137,8 +159,14 @@ Page({
     });
   },
 
-  applyView(view) {
+  applyView(view, options = {}) {
     const items = decorateItems(view.items);
+    const oldRows = {};
+    if (options.preserveResultDrafts) {
+      (this.data.recordRows || []).forEach((row) => { oldRows[row.id] = row; });
+    }
+    const suggestions = (this.data.assistantSuggestions || [])
+      .filter((suggestion) => !items.some((item) => item.part === suggestion.part));
     this.setData({
       view,
       steps: view.steps || [],
@@ -157,10 +185,20 @@ Page({
       // 只有未授权的部位可以进入新的授权；已授权部位要改范围必须重新登记并重新授权。
       authRows: items.filter((item) => item.editable).map((item) => Object.assign({}, item, { selected: true })),
       // 只有挂在车主已同意授权下的部位才能记录拆检结果。
-      recordRows: items.filter((item) => item.recordable).map((item) => Object.assign({}, item, {
-        draftResult: item.result || '',
-        draftFinding: item.finding || '',
-        draftPhotos: []
+      recordRows: items.filter((item) => item.recordable).map((item) => {
+        const old = oldRows[item.id];
+        return Object.assign({}, item, {
+          draftResult: old ? (old.draftResult || '') : (item.result || ''),
+          draftFinding: old ? (old.draftFinding || '') : (item.finding || ''),
+          draftPhotos: old ? (old.draftPhotos || []) : []
+        });
+      }),
+      assistantSuggestions: suggestions,
+      abnormalResultItems: items.filter((item) => item.result === 'abnormal').map((item) => ({
+        id: item.id,
+        part: item.part,
+        finding: item.finding,
+        resultLabel: item.resultLabel || TEARDOWN_RESULT_LABELS.abnormal
       })),
       authorizations: decorateAuthorizations(view.authorizations),
       reports: view.reports || [],
@@ -463,8 +501,8 @@ Page({
   },
 
   saveResults() {
-    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
-    if (this.data.savingResults) return;
+    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return Promise.resolve(false);
+    if (this.data.savingResults) return Promise.resolve(false);
     const errors = [];
     const payload = [];
     this.data.recordRows.forEach((row, index) => {
@@ -477,43 +515,52 @@ Page({
           errors.push({ key: `photo-${row.id}`, label: row.part, target: `teardown-photo-${index}`, message: `「${row.part}」发现异常请至少拍一张现场照片` });
         }
       }
+      if (row.draftResult === 'unchecked' && !String(row.draftFinding || '').trim()) {
+        errors.push({ key: `unchecked-${row.id}`, label: row.part, target: `teardown-finding-${index}`, message: `「${row.part}」本次未拆检请写明原因` });
+      }
       payload.push({
         id: row.id,
         result: row.draftResult,
-        finding: String(row.draftFinding || '').trim(),
+        finding: row.draftResult === 'normal' ? '' : String(row.draftFinding || '').trim(),
         photos: (row.draftPhotos || []).map((photo) => ({ url: photo.url, caption: photo.caption || '' }))
       });
     });
     if (!payload.length) {
-      return validation.showErrors(this, [{
+      validation.showErrors(this, [{
         key: 'results',
         label: '拆检结果',
         target: 'teardown-results',
         message: '请先选择要记录的拆检结果'
       }], { title: '还没有可保存的结果', toast: false });
+      return Promise.resolve(false);
     }
     if (errors.length) {
-      return validation.showErrors(this, errors, { title: '保存结果前还差几项', toast: false });
+      validation.showErrors(this, errors, { title: '保存结果前还差几项', toast: false });
+      return Promise.resolve(false);
     }
     this.setData({ savingResults: true });
-    api.saveTeardownResults(this.data.orderId, { items: payload }).then((view) => {
+    return api.saveTeardownResults(this.data.orderId, { items: payload }).then((view) => {
       this.applyView(view);
       wx.showToast({ title: '拆检结果已保存', icon: 'success' });
+      return true;
     }).catch((error) => {
       wx.showToast({ title: error.message || '结果保存失败', icon: 'none', duration: 2800 });
+      return false;
     }).finally(() => this.setData({ savingResults: false }));
   },
 
   // ---------- 报告 ----------
   publishReport() {
-    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
-    if (this.data.publishing) return;
+    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return Promise.resolve(false);
+    if (this.data.publishing) return Promise.resolve(false);
     this.setData({ publishing: true });
-    api.publishTeardownReport(this.data.orderId).then((result) => {
+    return api.publishTeardownReport(this.data.orderId).then((result) => {
       this.applyView(result);
       wx.showToast({ title: '拆检报告已发布', icon: 'success' });
+      return true;
     }).catch((error) => {
       wx.showToast({ title: error.message || '发布失败，请稍后重试', icon: 'none', duration: 2800 });
+      return false;
     }).finally(() => this.setData({ publishing: false }));
   },
 
@@ -568,6 +615,749 @@ Page({
 
   goOrder() {
     wx.redirectTo({ url: '/pages/order/detail/index?id=' + this.data.orderId });
+  },
+
+  // ---------- 悬浮 AI 对话框：拆检记录 ----------
+  onAssistantOpen() {
+    this.setData({ assistantContext: this.buildAssistantContext() });
+  },
+
+  // 对话加载完成后把每条回复的应用结果接回来：重新进入页面仍能处理待选择的冲突与撤回。
+  onAssistantLoaded(event) {
+    const messages = ((event && event.detail) || {}).messages || [];
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
+    messages.forEach((message) => {
+      if (!message || !message.id || !message.applied) return;
+      this.assistantSummaries[message.id] = message.applied;
+      this.assistantConflicts[message.id] = message.applied.conflicts || [];
+      if (message.applied.undo) this.assistantUndo[message.id] = message.applied.undo;
+    });
+  },
+
+  // 拆检清单连同当前草稿一起给模型：哪些已授权可记录、哪些还是草稿都照实给。
+  buildAssistantContext() {
+    const view = this.data.view || {};
+    const rowsById = {};
+    (this.data.recordRows || []).forEach((row) => { rowsById[row.id] = row; });
+    return {
+      plate: view.plate || '',
+      items: (this.data.items || []).map((item) => {
+        const row = rowsById[item.id];
+        const status = row ? (row.draftResult || '') : (item.result || '');
+        const rawFinding = row ? String(row.draftFinding || '') : String(item.finding || '');
+        const finding = status === 'normal' ? '' : rawFinding;
+        return {
+          checklistKey: item.id,
+          name: item.part,
+          status,
+          result: status,
+          note: finding,
+          finding,
+          reason: item.reason || '',
+          inspectTarget: item.inspectTarget || '',
+          source: item.source || '',
+          sourceItemName: item.sourceItemName || '',
+          authorizationId: item.authorizationId || '',
+          authorizationStatus: item.authorizationStatus || '',
+          editable: !!item.editable,
+          recordable: !!item.recordable
+        };
+      })
+    };
+  },
+
+  async onAssistantApply(event) {
+    if (this.data.finished) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const result = detail.result || {};
+    if (result.intent === 'undo') {
+      const targetId = this.latestUndoableMessage();
+      if (!targetId) {
+        this.pushAssistantApplied(messageId, { skippedText: '这次没有需要撤回的改动' });
+        return;
+      }
+      const outcome = await this.undoAssistantApply(targetId);
+      this.pushAssistantApplied(messageId, {
+        undoneText: outcome.done
+          ? `已撤回上一次改动：${outcome.names.join('、') || '相关拆检结果已恢复原样'}`
+          : outcome.reason
+      }, outcome.done ? 'undo' : undefined);
+      return;
+    }
+    const applied = await this.applyAssistantDraft(result, Array.isArray(detail.photos) ? detail.photos : [], messageId);
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({ seq: this.assistantSeq, messageId }, applied.summary);
+    this.assistantSummaries = this.assistantSummaries || {};
+    this.assistantConflicts = this.assistantConflicts || {};
+    this.assistantUndo = this.assistantUndo || {};
+    this.assistantSummaries[messageId] = summary;
+    this.assistantConflicts[messageId] = applied.conflicts;
+    if (summary.undo) this.assistantUndo[messageId] = summary.undo;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      fields: applied.fields,
+      items: applied.items,
+      custom: applied.custom,
+      summary
+    }).catch(() => {});
+  },
+
+  // 店员对「与原来不一致」的拆检结果做出选择：采用新结果才写回草稿，保留原结果只更新状态。
+  async onAssistantResolve(event) {
+    if (this.data.finished) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const list = (this.assistantConflicts || {})[messageId] || [];
+    const conflict = list.find((entry) => entry.id === detail.conflictId);
+    if (!conflict || conflict.status !== 'pending') return;
+
+    if (detail.decision === 'accept') {
+      const blocked = this.applyAssistantConflict(conflict, messageId);
+      if (blocked) {
+        wx.showToast({ title: blocked, icon: 'none' });
+        return;
+      }
+      conflict.status = 'accepted';
+    } else {
+      conflict.status = 'kept';
+    }
+
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    const summary = Object.assign({}, (this.assistantSummaries || {})[messageId] || {}, {
+      seq: this.assistantSeq,
+      messageId,
+      conflicts: list
+    });
+    const undo = this.assistantUndoOf(messageId);
+    if (detail.decision === 'accept' && undoHasChanges(undo)) {
+      summary.undoable = true;
+      summary.undo = undo;
+    }
+    const progress = this.assistantProgress();
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      event: 'update',
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+  },
+
+  // 采用新结果：写回对应拆检部位的草稿结果；写不回去时返回原因。
+  applyAssistantConflict(conflict, messageId) {
+    if (this.data.finished) return '当前工单已结束，不能修改拆检记录';
+    const rows = (this.data.recordRows || []).map((row) => Object.assign({}, row, {
+      draftPhotos: (row.draftPhotos || []).slice()
+    }));
+    const index = rows.findIndex((row) => (conflict.checklistKey && row.id === conflict.checklistKey)
+      || (conflict.name && row.part === conflict.name));
+    if (index < 0) return '这一项不在可记录结果的部位里';
+    const row = rows[index];
+    const rawStatus = String(conflict.result || '').trim();
+    if (!TEARDOWN_RESULTS.includes(rawStatus)) return '这条内容已失效';
+    const rawNote = String(conflict.note || '').trim();
+    const nextNote = rawStatus === 'normal' ? '' : rawNote;
+    if (rawStatus !== 'normal' && !nextNote) return '缺少异常现象或未拆检原因，这条内容已失效';
+    rememberUndoItem(this.assistantUndoOf(messageId || ''), {
+      checklistKey: row.id,
+      name: row.part,
+      result: row.draftResult || '',
+      note: String(row.draftFinding || '').trim()
+    });
+    row.draftResult = rawStatus;
+    row.draftFinding = nextNote;
+    const photoUrl = String(conflict.photoUrl || '').trim();
+    if (photoUrl && rawStatus !== 'unchecked') {
+      const previewUrl = String(conflict.photoPreviewUrl || '').trim() || photoUrl;
+      const exists = (row.photos || []).some((photo) => photo.url === photoUrl)
+        || (row.draftPhotos || []).some((photo) => photo.url === photoUrl);
+      if (!exists) {
+        row.draftPhotos.push({ url: photoUrl, previewUrl, caption: '' });
+        rememberUndoPhoto(this.assistantUndoOf(messageId || ''), photoUrl);
+      }
+    }
+    this.setData({ recordRows: rows });
+    return '';
+  },
+
+  // ---------- 对话框进度盘点：这次记录了什么、还缺什么、下一步去哪 ----------
+  // 缺口口径与页面「保存拆检结果」的校验一致。
+  assistantGaps() {
+    const gaps = [];
+    const items = this.data.items || [];
+    if (!items.length) {
+      gaps.push({ blocking: true, text: '还没有拆检清单：先在页面确认新部位建议或手工登记部位，再发起车主授权' });
+      return gaps;
+    }
+    const rows = this.data.recordRows || [];
+    if (!rows.length) {
+      gaps.push({ blocking: true, text: '还没有车主已同意的拆检授权，暂不能记录拆检结果' });
+      return gaps;
+    }
+    const names = (list) => list.slice(0, 5).join('、') + (list.length > 5 ? ' 等' : '');
+    const missingResult = [];
+    const missingFinding = [];
+    const missingPhoto = [];
+    const missingReason = [];
+    rows.forEach((row) => {
+      const status = row.draftResult || '';
+      const note = String(row.draftFinding || '').trim();
+      if (!status) {
+        missingResult.push(row.part);
+        return;
+      }
+      if (status === 'abnormal') {
+        if (!note) missingFinding.push(row.part);
+        if (!(row.photos || []).length && !(row.draftPhotos || []).length) missingPhoto.push(row.part);
+      }
+      if (status === 'unchecked' && !note) missingReason.push(row.part);
+    });
+    if (missingResult.length) {
+      gaps.push({ blocking: true, text: `未记录拆检结果 ${missingResult.length} 项（${names(missingResult)}）` });
+    }
+    if (missingFinding.length) {
+      gaps.push({ blocking: true, text: `「${names(missingFinding)}」发现异常请写明现象` });
+    }
+    if (missingPhoto.length) {
+      gaps.push({ blocking: true, text: `「${names(missingPhoto)}」发现异常请至少拍一张现场照片` });
+    }
+    if (missingReason.length) {
+      gaps.push({ blocking: true, text: `「${names(missingReason)}」本次未拆检请写明原因` });
+    }
+    return gaps;
+  },
+
+  unsavedRows() {
+    return (this.data.recordRows || []).filter((row) => {
+      const status = row.draftResult || '';
+      const finding = String(row.draftFinding || '').trim();
+      const savedFinding = String(row.finding || '').trim();
+      if (status !== String(row.result || '')) return true;
+      if ((status === 'normal' ? '' : finding) !== (String(row.result || '') === 'normal' ? '' : savedFinding)) return true;
+      return !!(row.draftPhotos || []).length;
+    });
+  },
+
+  // 进度说明与推进按钮：满足条件时主动提醒保存、带出异常或发布报告。
+  assistantProgress(counts) {
+    const done = counts || {};
+    const gaps = this.assistantGaps();
+    const blocking = gaps.filter((gap) => gap.blocking);
+    const items = this.data.items || [];
+    const rows = this.data.recordRows || [];
+    const unsaved = this.unsavedRows();
+    const savedAbnormal = items.filter((item) => item.result === 'abnormal');
+    const doneParts = [];
+    if (done.items) doneParts.push(`填写 ${done.items} 项拆检结果`);
+    if (done.custom) doneParts.push(`提出 ${done.custom} 个新拆检部位建议（待逐项确认）`);
+    if (done.photos) doneParts.push(`附上 ${done.photos} 张拆检照片`);
+    const parts = [];
+    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
+    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+    let advance;
+    if (blocking.length) {
+      parts.push(`还不能保存拆检结果：${blocking.map((gap) => gap.text).join('；')}`);
+      advance = {
+        status: 'blocked',
+        choices: ['continue'],
+        hint: '拆检结果还没填齐：补齐上面列出的缺口后再保存'
+      };
+    } else if (unsaved.length) {
+      parts.push('拆检结果草稿已填好：请在页面点「保存拆检结果」保存');
+      advance = {
+        status: 'ready',
+        choices: ['next'],
+        nextLabel: '保存拆检结果',
+        hint: '拆检结果已填好：先保存，再把异常项带到报价页'
+      };
+    } else if (savedAbnormal.length) {
+      parts.push(`拆检结果已保存，有 ${savedAbnormal.length} 个异常项可以带到报价页作为检测发现`);
+      advance = {
+        status: 'ready',
+        choices: ['next'],
+        nextLabel: '去报价页带出增项',
+        hint: '拆检结果已保存：异常项会带到报价页作检测发现，逐项确认后再报价'
+      };
+    } else if (rows.length) {
+      parts.push('拆检结果已全部保存，可以发布拆检报告');
+      advance = {
+        status: 'ready',
+        choices: ['next'],
+        nextLabel: '发布拆检报告',
+        hint: '拆检结果已全部保存，可以发布拆检报告'
+      };
+    } else {
+      advance = { status: 'blocked', choices: ['continue'], hint: '先补齐拆检清单并拿到车主授权' };
+    }
+    return {
+      text: parts.join('。').slice(0, 400),
+      gaps,
+      blocking,
+      advance
+    };
+  },
+
+  withAssistantProgress(summary, counts) {
+    const progress = this.assistantProgress(counts);
+    summary.progressText = progress.text;
+    summary.advance = progress.advance;
+    return summary;
+  },
+
+  supplementQuoteUrl() {
+    return '/pages/quote/edit/index?id=' + encodeURIComponent(this.data.orderId) + '&kind=supplement';
+  },
+
+  goSupplementQuote() {
+    if (this.data.finished) return;
+    wx.navigateTo({ url: this.supplementQuoteUrl() });
+  },
+
+  // 店员在对话框里点推进：按当前盘点先保存草稿，再带异常去报价或发布报告。
+  async onAssistantAdvance(event) {
+    if (this.data.finished) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const action = detail.action;
+    if (action === 'continue') {
+      wx.showToast({ title: '继续补齐拆检结果：按上面列出的缺口处理后再保存', icon: 'none' });
+      return;
+    }
+    if (action !== 'next') return;
+    if (this._assistantAdvancing) return;
+    this._assistantAdvancing = true;
+    try {
+      if (this.assistantGaps().some((gap) => gap.blocking)) {
+        this.pushAssistantApplied(messageId, {
+          progressText: this.assistantProgress().text,
+          advance: { status: 'blocked', choices: ['continue'], hint: '拆检结果还没填齐：补齐上面列出的缺口后再保存' }
+        });
+        return;
+      }
+      if (this.unsavedRows().length) {
+        const saved = await this.saveResults();
+        const progress = this.assistantProgress();
+        this.pushAssistantApplied(messageId, {
+          progressText: progress.text,
+          advance: saved && !this.unsavedRows().length
+            ? progress.advance
+            : { status: 'blocked', choices: ['continue'], hint: '保存没成功：请按页面提示处理后重试' }
+        });
+        return;
+      }
+      const savedAbnormal = (this.data.items || []).filter((item) => item.result === 'abnormal');
+      if (savedAbnormal.length) {
+        this.pushAssistantApplied(messageId, {
+          progressText: `拆检结果已保存，有 ${savedAbnormal.length} 个异常项可以带到报价页作为检测发现`,
+          advance: {
+            status: 'done',
+            choices: [],
+            hint: '已打开报价页：把拆检异常带出为增项，逐项确认后再报价',
+            nextUrl: this.supplementQuoteUrl(),
+            nextUrlLabel: '去报价页带出增项'
+          }
+        });
+        this.goSupplementQuote();
+        return;
+      }
+      const published = await this.publishReport();
+      this.pushAssistantApplied(messageId, {
+        progressText: published ? '拆检结果已保存，拆检报告已发布' : this.assistantProgress().text,
+        advance: published
+          ? { status: 'done', choices: [], hint: '拆检报告已发布，可以发送给车主查看' }
+          : { status: 'blocked', choices: ['continue'], hint: '发布没成功：请按页面提示处理后重试' }
+      });
+    } finally {
+      this._assistantAdvancing = false;
+    }
+  },
+
+  // 应用结果回到对话框并存回服务端这条回复：按钮状态随之刷新。
+  pushAssistantApplied(messageId, patch, event) {
+    this.assistantSeq = (this.assistantSeq || 0) + 1;
+    this.assistantSummaries = this.assistantSummaries || {};
+    const summary = Object.assign({}, this.assistantSummaries[messageId] || {}, patch, {
+      seq: this.assistantSeq,
+      messageId
+    });
+    this.assistantSummaries[messageId] = summary;
+    this.setData({ assistantApplied: summary, assistantContext: this.buildAssistantContext() });
+    api.assistantTrace(this.data.orderId, {
+      messageId: messageId || undefined,
+      event: event || 'update',
+      fields: [],
+      items: [],
+      custom: [],
+      summary
+    }).catch(() => {});
+    return summary;
+  },
+
+  // ---------- 撤回：只恢复尚未保存的页面草稿，已保存到工单的内容不能再撤回 ----------
+  assistantUndoOf(messageId) {
+    this.assistantUndo = this.assistantUndo || {};
+    if (!this.assistantUndo[messageId]) this.assistantUndo[messageId] = emptyUndo();
+    return this.assistantUndo[messageId];
+  },
+
+  latestUndoableMessage() {
+    return latestUndoable(this.assistantSummaries || {});
+  },
+
+  async undoAssistantApply(messageId) {
+    const summary = (this.assistantSummaries || {})[messageId] || {};
+    const snapshot = (this.assistantUndo || {})[messageId] || summary.undo || null;
+    if (!snapshot) return { done: false, reason: '这条回复没有可撤回的改动', names: [] };
+    if (summary.undoable === false && summary.undoneText) {
+      return { done: false, reason: '这次改动已经撤回过了', names: [] };
+    }
+    if (this.data.finished) {
+      return { done: false, reason: '当前不能修改拆检记录，不能撤回', names: [] };
+    }
+    const savedById = {};
+    (this.data.items || []).forEach((item) => { savedById[item.id] = item; });
+    const persistedItem = (snapshot.items || []).some((entry) => {
+      const saved = savedById[entry.checklistKey || ''];
+      if (!saved) return false;
+      return String(saved.result || '') !== String(entry.result || '')
+        || String(saved.finding || '') !== String(entry.note || '');
+    });
+    const savedPhotoUrls = [];
+    (this.data.items || []).forEach((item) => (item.photos || []).forEach((photo) => savedPhotoUrls.push(photo.url)));
+    const persistedPhoto = (snapshot.photoUrls || []).some((url) => savedPhotoUrls.includes(url));
+    if (persistedItem || persistedPhoto) {
+      return {
+        done: false,
+        reason: '这次改动已保存到工单，不能通过对话撤回；请在页面直接修改后重新保存',
+        names: []
+      };
+    }
+
+    const rows = (this.data.recordRows || []).map((row) => Object.assign({}, row, {
+      draftPhotos: (row.draftPhotos || []).slice()
+    }));
+    const names = [];
+    let changed = false;
+    (snapshot.items || []).forEach((entry) => {
+      if (!entry || (!entry.checklistKey && !entry.name)) return;
+      const index = rows.findIndex((row) => (entry.checklistKey && row.id === entry.checklistKey)
+        || (entry.name && row.part === entry.name));
+      if (index < 0) return;
+      rows[index].draftResult = String(entry.result || '');
+      rows[index].draftFinding = String(entry.note || '');
+      names.push(rows[index].part);
+      changed = true;
+    });
+    const addedPhotos = snapshot.photoUrls || [];
+    if (addedPhotos.length) {
+      rows.forEach((row) => {
+        const kept = (row.draftPhotos || []).filter((photo) => !addedPhotos.includes(photo.url));
+        if (kept.length !== (row.draftPhotos || []).length) {
+          row.draftPhotos = kept;
+          changed = true;
+        }
+      });
+    }
+    if (changed) {
+      await new Promise((resolve) => this.setData({ recordRows: rows }, resolve));
+    }
+    this.pushAssistantApplied(messageId, {
+      undoable: false,
+      undoneText: `已撤回：${names.length ? names.join('、') : '相关拆检结果已恢复原样'}`
+    }, 'undo');
+    return { done: true, names };
+  },
+
+  async onAssistantUndo(event) {
+    const messageId = ((event && event.detail) || {}).messageId || '';
+    if (!messageId || this.data.finished) return;
+    const outcome = await this.undoAssistantApply(messageId);
+    wx.showToast({
+      title: outcome.done ? '已撤回这次改动' : outcome.reason,
+      icon: 'none'
+    });
+  },
+
+  // 把对话框草稿落到拆检页：结果与照片只写本地草稿，仍由页面「保存拆检结果」统一校验保存。
+  async applyAssistantDraft(result, photos, messageId) {
+    const applier = createApplier({ photos });
+    const undo = this.assistantUndoOf(messageId || '');
+    const rows = (this.data.recordRows || []).map((row) => Object.assign({}, row, {
+      draftPhotos: (row.draftPhotos || []).slice()
+    }));
+    const suggestions = (this.data.assistantSuggestions || []).slice();
+    const receipts = [];
+    const addedNames = [];
+    let photosUsed = 0;
+
+    const rowIndexOf = (entry) => {
+      const key = String((entry && (entry.checklistKey || entry.key || entry.id)) || '').trim();
+      if (key) {
+        const byKey = rows.findIndex((row) => row.id === key);
+        if (byKey >= 0) return byKey;
+      }
+      const name = String((entry && entry.name) || '').trim();
+      return name ? rows.findIndex((row) => row.part === name) : -1;
+    };
+    const itemIndexOf = (entry) => {
+      const key = String((entry && entry.checklistKey) || '').trim();
+      if (key) {
+        const byKey = (this.data.items || []).findIndex((item) => item.id === key);
+        if (byKey >= 0) return byKey;
+      }
+      const name = String((entry && entry.name) || '').trim();
+      return name ? (this.data.items || []).findIndex((item) => item.part === name) : -1;
+    };
+    const attachPhoto = (rowIndex, photo) => {
+      if (!photo || !photo.url) return false;
+      const row = rows[rowIndex];
+      if (!row) return false;
+      const url = photo.url;
+      if ((row.photos || []).some((item) => item.url === url)) return false;
+      if ((row.draftPhotos || []).some((item) => item.url === url)) return false;
+      row.draftPhotos.push({
+        url,
+        previewUrl: photo.previewUrl || url,
+        caption: ''
+      });
+      rememberUndoPhoto(undo, url);
+      photosUsed += 1;
+      return true;
+    };
+
+    const matchedPhotoByRow = {};
+    (result.photos || []).forEach((entry) => {
+      if (!entry) return;
+      if (entry.kind && entry.kind !== 'teardown') return;
+      const photo = applier.photoAt(entry.sourceIndex);
+      if (!photo || !photo.url) return;
+      const rowIndex = rowIndexOf(entry);
+      if (rowIndex < 0) return;
+      if (!matchedPhotoByRow[rowIndex]) matchedPhotoByRow[rowIndex] = photo;
+    });
+
+    (result.items || []).forEach((draft) => {
+      if (!draft) return;
+      const rowIndex = rowIndexOf(draft);
+      if (rowIndex < 0) {
+        const itemIndex = itemIndexOf(draft);
+        if (itemIndex >= 0) {
+          const item = this.data.items[itemIndex];
+          const pending = item.authorizationStatus === 'pending';
+          applier.addSkipped(`${item.part}（${pending ? '待车主确认授权' : '还没有车主授权'}，不能记录结果）`);
+        } else {
+          applier.addReview(`${String(draft.name || '').trim() || '这一项'}（不在拆检清单里，未记录结果）`);
+        }
+        return;
+      }
+      const row = rows[rowIndex];
+      const rawStatus = String(draft.status || draft.result || '').trim();
+      const status = TEARDOWN_RESULTS.includes(rawStatus) ? rawStatus : '';
+      if (!status) return;
+      const rawNote = String(draft.note || draft.finding || (status === 'unchecked' ? draft.reason : '') || '').trim();
+      if (status !== 'normal' && !rawNote) {
+        applier.addSkipped(`${row.part}（${status === 'abnormal' ? '发现异常要写明现象' : '本次未拆检要写明原因'}，未记录结果）`);
+        return;
+      }
+      const note = status === 'normal' ? '' : rawNote;
+      const currentStatus = row.draftResult || '';
+      const currentNode = String(row.draftFinding || '').trim();
+      const matchedPhoto = matchedPhotoByRow[rowIndex] || null;
+
+      if (currentStatus === status && (status === 'normal' || currentNode === note)) {
+        if (matchedPhoto && currentStatus !== 'unchecked') attachPhoto(rowIndex, matchedPhoto);
+        applier.item({ state: 'same', name: row.part, checklistKey: row.id });
+        return;
+      }
+      if (!currentStatus) {
+        rememberUndoItem(undo, {
+          checklistKey: row.id,
+          name: row.part,
+          result: currentStatus,
+          note: currentNode
+        });
+        row.draftResult = status;
+        row.draftFinding = note;
+        if (matchedPhoto && status !== 'unchecked') attachPhoto(rowIndex, matchedPhoto);
+        applier.item({
+          name: row.part,
+          checklistKey: row.id,
+          line: `${row.part}：${teardownRecordText(status, note)}`,
+          evidence: status === 'abnormal' ? '发现异常，保存结果后可在报价页带出增项' : ''
+        });
+        return;
+      }
+      applier.item({
+        state: 'conflict',
+        name: row.part,
+        checklistKey: row.id,
+        currentText: `当前草稿：${teardownRecordText(currentStatus, currentNode)}`,
+        nextText: `AI 建议：${teardownRecordText(status, note)}`,
+        result: status,
+        note,
+        photo: matchedPhoto
+      });
+    });
+
+    (result.corrections || []).forEach((fix) => {
+      if (!fix || fix.kind === 'field') return;
+      const rowIndex = rowIndexOf(fix);
+      if (rowIndex < 0) {
+        const itemIndex = itemIndexOf(fix);
+        if (itemIndex >= 0) {
+          applier.addSkipped(`${this.data.items[itemIndex].part}（还不能记录结果，未改判）`);
+        } else {
+          applier.addSkipped(`${String(fix.name || '').trim() || '拆检部位'}（不在拆检清单里，未改判）`);
+        }
+        return;
+      }
+      const row = rows[rowIndex];
+      const rawStatus = String(fix.status || fix.result || '').trim();
+      const nextStatus = TEARDOWN_RESULTS.includes(rawStatus) ? rawStatus : (row.draftResult || '');
+      if (!nextStatus) {
+        applier.addSkipped(`${row.part}（没有写清新结果，未改判）`);
+        return;
+      }
+      const prevStatus = row.draftResult || '';
+      const prevNote = String(row.draftFinding || '').trim();
+      const rawNote = String(fix.note || fix.finding || (nextStatus === 'unchecked' ? fix.reason : '') || '').trim();
+      const nextNote = nextStatus === 'normal' ? '' : (rawNote || (nextStatus === prevStatus ? prevNote : ''));
+      if (nextStatus !== 'normal' && !nextNote) {
+        applier.addSkipped(`${row.part}（${nextStatus === 'abnormal' ? '发现异常要写明现象' : '本次未拆检要写明原因'}，未改判）`);
+        return;
+      }
+      if (nextStatus === prevStatus && (nextStatus === 'normal' || nextNote === prevNote)) {
+        applier.addSkipped(`${row.part}（与当前拆检结果一致，未改动）`);
+        return;
+      }
+      rememberUndoItem(undo, {
+        checklistKey: row.id,
+        name: row.part,
+        result: prevStatus,
+        note: prevNote
+      });
+      row.draftResult = nextStatus;
+      row.draftFinding = nextNote;
+      const matchedPhoto = matchedPhotoByRow[rowIndex] || null;
+      if (matchedPhoto && nextStatus !== 'unchecked') attachPhoto(rowIndex, matchedPhoto);
+      receipts.push(correctionReceipt(
+        'correct',
+        row.part,
+        teardownRecordText(prevStatus, prevNote),
+        teardownRecordText(nextStatus, nextNote),
+        fix.reason
+      ));
+    });
+
+    (result.removals || []).forEach((entry) => {
+      if (!entry || entry.kind === 'field') return;
+      const name = String(entry.name || '').trim() || '拆检部位';
+      applier.addSkipped(`${name}（拆检结果不能删除，请在记录区直接改判）`);
+    });
+
+    (result.custom || []).forEach((entry, index) => {
+      if (!entry) return;
+      const name = String(entry.name || '').trim();
+      const reason = String(entry.reason || entry.why || '').trim();
+      const inspectTarget = String(entry.inspectTarget || entry.lookFor || '').trim();
+      const note = String(entry.note || entry.text || '').trim();
+      if (!name || !reason || !inspectTarget) {
+        applier.addReview(`${name || '新增拆检部位'}（拆检三要素不完整，请手工登记）`);
+        return;
+      }
+      const alreadyItem = (this.data.items || []).some((item) => item.part === name);
+      const alreadySuggestion = suggestions.some((item) => item.part === name);
+      if (alreadyItem || alreadySuggestion) {
+        applier.addSkipped(`${name}（已在拆检清单或建议里）`);
+        return;
+      }
+      suggestions.push({
+        id: 'as_' + Date.now() + '_' + (index + 1),
+        part: name.slice(0, 60),
+        reason: reason.slice(0, 300),
+        inspectTarget: inspectTarget.slice(0, 300),
+        note: note.slice(0, 500),
+        sourceItemName: String(entry.sourceItemName || entry.sourceItem || '').trim().slice(0, 100),
+        confidenceLabel: confidenceLabel(entry.confidence),
+        requiresIndividualReview: true
+      });
+      addedNames.push(name);
+    });
+
+    applier.addNextSteps(result.nextSteps);
+    applier.addUnclear(result.unclear);
+    const outcome = applier.result();
+    outcome.summary.corrections = receipts;
+    outcome.summary.customText = addedNames.length
+      ? `新增拆检部位建议 ${addedNames.length} 项（${addedNames.join('、')}），请在页面逐项确认后记入清单`
+      : '';
+    await new Promise((resolve) => this.setData({ recordRows: rows, assistantSuggestions: suggestions }, resolve));
+    const counts = {
+      items: outcome.items.length,
+      custom: addedNames.length,
+      photos: photosUsed
+    };
+    return {
+      fields: outcome.fields,
+      items: outcome.items,
+      custom: addedNames,
+      conflicts: outcome.conflicts,
+      summary: this.withAssistantProgress(attachUndo(outcome.summary, undo), counts)
+    };
+  },
+
+  // ---------- 对话建议的新拆检部位：逐项确认才进清单，进清单后仍要单独发起授权 ----------
+  async confirmAssistantSuggestion(event) {
+    if (this.data.finished) return;
+    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
+    if (this.data.savingItems) return;
+    const id = ((event && event.currentTarget && event.currentTarget.dataset) || {}).id;
+    const suggestion = (this.data.assistantSuggestions || []).find((item) => item.id === id);
+    if (!suggestion) return;
+    if ((this.data.items || []).some((item) => item.part === suggestion.part)) {
+      wx.showToast({ title: '这一项已在拆检清单里', icon: 'none' });
+      return;
+    }
+    this.setData({ savingItems: true });
+    try {
+      const view = await api.saveTeardownItems(this.data.orderId, {
+        items: [{
+          id: '',
+          part: suggestion.part,
+          reason: suggestion.reason,
+          inspectTarget: suggestion.inspectTarget,
+          source: 'manual',
+          sourceItemName: suggestion.sourceItemName || ''
+        }]
+      });
+      await new Promise((resolve) => {
+        this.applyView(view, { preserveResultDrafts: true });
+        this.setData({ assistantContext: this.buildAssistantContext() }, resolve);
+      });
+      wx.showToast({ title: '已记入拆检清单，需单独发起授权', icon: 'success' });
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '登记失败，请重试', icon: 'none', duration: 2800 });
+    } finally {
+      this.setData({ savingItems: false });
+    }
+  },
+
+  dismissAssistantSuggestion(event) {
+    const id = ((event && event.currentTarget && event.currentTarget.dataset) || {}).id;
+    if (!id) return;
+    this.setData({
+      assistantSuggestions: (this.data.assistantSuggestions || []).filter((item) => item.id !== id)
+    });
   },
 
   onShareAppMessage() {

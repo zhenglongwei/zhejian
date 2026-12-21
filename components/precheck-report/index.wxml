@@ -99,11 +99,13 @@
       <text wx:if="{{item.finding}}" class="pcr-unchecked__reason">拆检看到：{{item.finding}}</text>
       <text wx:if="{{item.inspectTarget}}" class="pcr-unchecked__group">拆完看什么：{{item.inspectTarget}}</text>
     </view>
+    <view wx:if="{{report.teardown.unchecked.length}}" class="pcr-muted pcr-unchecked__hint">以下部位本次没有拆检，不代表正常。</view>
     <view wx:for="{{report.teardown.unchecked}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
       <view class="pcr-unchecked__top">
         <text class="pcr-unchecked__name">{{item.part}}</text>
         <text class="pcr-unchecked__tag">本次未拆检</text>
       </view>
+      <text wx:if="{{item.reason}}" class="pcr-unchecked__reason">原因：{{item.reason}}</text>
     </view>
     <view wx:for="{{report.teardown.pending}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
       <view class="pcr-unchecked__top">

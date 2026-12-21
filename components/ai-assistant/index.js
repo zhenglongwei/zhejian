@@ -1,7 +1,7 @@
 const api = require('../../services/api');
 
 const MAX_PHOTOS = 9;
-const NODE_LABELS = { precheck: '预检', work: '施工', quality: '质检', completion: '竣工', delivery: '交车', case: '案例' };
+const NODE_LABELS = { precheck: '预检', work: '施工', quality: '质检', teardown: '拆检', completion: '竣工', delivery: '交车', case: '案例' };
 const TIME_GAP = 3 * 60 * 1000;
 // 推进按钮：是否满足推进条件由各页面自己校验，这里只负责把店员的选择交回去。
 // 不满足时各节点只给「继续补齐」；只有预检有「仍然报价」这一条留痕放行的路。

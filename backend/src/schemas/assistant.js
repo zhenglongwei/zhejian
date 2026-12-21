@@ -8,7 +8,7 @@ const MAX_SUMMARY = 400;
 const MAX_CONFLICTS = 30;
 
 const orderIdSchema = z.string().trim().min(1, '缺少工单编号').max(191);
-const nodeSchema = z.enum(['precheck', 'work', 'quality', 'completion', 'delivery', 'case']);
+const nodeSchema = z.enum(['precheck', 'work', 'quality', 'teardown', 'completion', 'delivery', 'case']);
 // 对话记录编号由小程序生成，格式固定，避免把任意字符串写进主键。
 const messageIdSchema = z.string().trim().regex(/^m_\d{10,15}_[a-z0-9]{1,12}$/, '对话记录编号格式不对');
 
@@ -38,7 +38,17 @@ const assistantRecognizeSchema = z.object({
       actionBasisNote: z.string().trim().max(300).optional().default(''),
       station: z.string().trim().max(40).optional().default(''),
       oldPartsStatus: z.string().trim().max(20).optional().default(''),
-      oldPartsNote: z.string().trim().max(300).optional().default('')
+      oldPartsNote: z.string().trim().max(300).optional().default(''),
+      // 拆检节点的三要素、授权状态与当前现象：未获授权的部位 AI 不能给结果。
+      reason: z.string().trim().max(300).optional().default(''),
+      inspectTarget: z.string().trim().max(300).optional().default(''),
+      finding: z.string().trim().max(500).optional().default(''),
+      source: z.string().trim().max(20).optional().default(''),
+      sourceItemName: z.string().trim().max(100).optional().default(''),
+      authorizationId: z.string().trim().max(60).optional().default(''),
+      authorizationStatus: z.string().trim().max(20).optional().default(''),
+      editable: z.boolean().optional().default(false),
+      recordable: z.boolean().optional().default(false)
     })).max(MAX_ITEMS).optional().default([]),
     // 表单类节点（竣工、交车、案例）的当前字段值：按字段键给原值，模型才知道往哪改。
     fields: z.array(z.object({

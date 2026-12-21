@@ -359,6 +359,50 @@ test('车主授权页能看到拆哪些部位、为什么必须拆、拆完看�
   }]);
 });
 
+test('未拆检必须写明原因；正常项不留备注；报告里未拆检原因与预检未检查同一口径', async () => {
+  const precheckReportService = require('../src/services/precheck-report-service');
+  const db = createDb(baseOrder());
+  await addItem(db);
+  await teardown.createAuthorization('o1', {
+    amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'staff_recorded'
+  }, AUTH, { client: db });
+  const itemId = db.state.order.teardownItems[0].id;
+
+  assert.throws(() => teardownDomain.assertResult('unchecked', '  ', 0), /写明原因/);
+  await assert.rejects(() => teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'unchecked', finding: '  ' }]
+  }, AUTH, { client: db }), /写明原因/);
+
+  const normal = await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'normal', finding: '拆开检查未见异常' }]
+  }, AUTH, { client: db });
+  assert.equal(normal.items[0].finding, '', '正常项不留备注');
+
+  const unchecked = await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'unchecked', finding: '车主暂不同意拆检' }]
+  }, AUTH, { client: db });
+  assert.equal(unchecked.items[0].finding, '车主暂不同意拆检');
+  assert.equal(unchecked.canPublish, true);
+
+  const published = await teardown.publishReport('o1', AUTH, { client: db });
+  const report = teardown.getReportForOwner(db.state.order);
+  assert.equal(report.unchecked.length, 1);
+  assert.equal(report.unchecked[0].part, '前刹车分泵');
+  assert.equal(report.unchecked[0].name, '前刹车分泵');
+  assert.equal(report.unchecked[0].reason, '车主暂不同意拆检', '未拆检原因取 finding，不取「为什么必须拆」');
+  assert.doesNotMatch(report.unchecked[0].reason, /预检发现/);
+
+  // 发布后报告快照（给车主与公开预览看的那份）同一口径。
+  const snapshot = published.snapshot || db.state.order.teardownReports[0].snapshot;
+  assert.equal(snapshot.unchecked[0].reason, '车主暂不同意拆检');
+
+  // 预检报告里的拆检段也同一口径，且未拆检项带出名称。
+  const precheckSnapshot = precheckReportService.buildSnapshot(db.state.order);
+  assert.equal(precheckSnapshot.teardown.unchecked.length, 1);
+  assert.equal(precheckSnapshot.teardown.unchecked[0].part, '前刹车分泵');
+  assert.equal(precheckSnapshot.teardown.unchecked[0].reason, '车主暂不同意拆检');
+});
+
 test('AI 不可用时手工流程不受影响', async () => {
   const db = createDb(baseOrder());
   await assert.rejects(() => teardown.draftPlan('o1', {}, AUTH, {

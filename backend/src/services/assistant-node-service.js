@@ -1,4 +1,4 @@
-// 预检以外的节点（施工、质检、竣工、交车、案例）共用一套对话框草稿：上下文、提示词与输出结构同构，
+// 预检以外的节点（施工、质检、拆检、竣工、交车、案例）共用一套对话框草稿：上下文、提示词与输出结构同构，
 // 只有本节点的清单项、表单字段、照片类别和结论取值不同。落地仍由页面执行，这里只出草稿。
 
 const MAX_ITEMS = 40;
@@ -100,18 +100,35 @@ const NODE_DEFS = {
   quality: {
     label: '质检',
     role: '汽车维修门店的质检助手',
-    task: '根据质检照片和店员文字，逐项给出核验结论与备注，并把质检照片留到页面。',
+    task: '根据质检照片和店员文字，逐项给出核验结论；有问题时写清备注，并把质检照片留到页面。',
     itemsHeading: '质检项目（编号｜名称｜当前结论）',
     statusLabels: { passed: '通过', issue: '有问题' },
     statuses: ['passed', 'issue'],
-    itemRule: 'items 对应下方「质检项目」：name 照抄项目名称，不要改写、不要新建项目；status 只能是 passed（按照片看核验通过）或 issue（按照片看有问题）；note 写看到的现象与结论，issue 必须写清问题部位、现象和该怎么处理。核验不到的项目不要给结论。清单之外确实发现的问题写进 custom，name 用 6 到 20 字描述问题，note 写现象与处理建议。',
+    itemRule: 'items 对应下方「质检项目」：name 照抄项目名称，不要改写、不要新建项目；status 只能是 passed（按照片看核验通过）或 issue（按照片看有问题）。通过项不写备注，passed 时 note 必须留空字符串；有问题时 issue 的 note 必须写清问题部位、现象和该怎么处理，不能留空。核验不到的项目不要给结论。清单之外确实发现的问题写进 custom，name 用 6 到 20 字描述问题，note 写现象与处理建议。',
     fields: [],
     photoRule: 'photos 里质检照片的 kind 统一填 quality，一张照片只记一次。',
     photoKinds: ['quality'],
-    correctRule: '店员在改判已记录的质检结论（intent 为 correct）时：只把被点名要改的那一项写进 corrections，checklistKey 或 name 指明是哪一项，status 写改后的结论（passed 或 issue），note 写改后的备注，reason 写为什么改；没有点名的项目不要动，也不要再写进 items。',
+    correctRule: '店员在改判已记录的质检结论（intent 为 correct）时：只把被点名要改的那一项写进 corrections，checklistKey 或 name 指明是哪一项，status 写改后的结论（passed 或 issue），reason 写为什么改。改判为 passed 时 note 必须留空字符串，通过项不保留备注，即使店员同时要求写备注也不填；reply 只确认结论已改为通过，不要声称写入了备注（需要时可说明通过项不保留备注）。改判为 issue 时 note 写改后的异常备注（问题部位、现象和处理方式）。没有点名的项目不要动，也不要再写进 items。',
     correctExample: '{"kind":"item","checklistKey":"","name":"","status":"passed","note":"","reason":"","confidence":"","sourceIndex":0}',
     removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
     output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","status":"passed","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"quality"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
+  },
+
+  teardown: {
+    label: '拆检',
+    role: '汽车维修门店的拆检记录助手',
+    task: '根据拆检照片和店员文字，为已获车主授权的拆检部位记录结果（未见异常、发现异常或本次未拆检），把拆检现场照片归到对应部位，并按需要起草新的拆检部位或异常增项建议。',
+    itemsHeading: '拆检部位（编号｜名称｜授权状态｜当前结果｜为什么必须拆｜拆完看什么）',
+    statusLabels: { normal: '拆检未见异常', abnormal: '拆检发现异常', unchecked: '本次未拆检' },
+    statuses: ['normal', 'abnormal', 'unchecked'],
+    itemRule: 'items 只写下方标注「已授权可记录」的部位：checklistKey、name 照抄，不要改写、不要新建。status 只能是 normal（拆检未见异常）、abnormal（拆检发现异常）或 unchecked（本次未拆检）。normal 时 note 必须留空字符串；abnormal 时 note 必须写清拆开后看到的现象（部位、现象、程度），不能留空；unchecked 时 note 必须写清本次未拆检的真实原因，不能留空，也不能写成正常。标注未授权或待车主确认的部位不能给结果，也不要写进 items。清单外确实需要新增拆检部位时写进 custom：name 写部位名称，reason 写为什么必须拆，inspectTarget 写拆完看什么，三项缺一不可，页面逐项确认后才记入清单。',
+    fields: [],
+    photoRule: 'photos 把拆检现场照片归到对应部位：name 写部位名称，kind 统一填 teardown。异常部位必须有对应的拆检照片；看不出部位或与拆检部位对不上的照片不要写进 photos。',
+    photoKinds: ['teardown'],
+    correctRule: '店员在改判已记录的拆检结果（intent 为 correct）时：只把被点名要改的那一项写进 corrections，checklistKey 或 name 指明是哪一项，status 写改后的结果（normal、abnormal 或 unchecked），note 写改后的拆检现象或未拆检原因，reason 写为什么改。改判为 normal 时 note 必须留空字符串；改判为 abnormal 时 note 写现象；改判为 unchecked 时 note 写未拆检原因。没有点名的项目不要动，也不要再写进 items。',
+    correctExample: '{"kind":"item","checklistKey":"","name":"","status":"normal","note":"","reason":"","confidence":"","sourceIndex":0}',
+    removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"checklistKey":"","name":"","status":"normal","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"name":"","kind":"teardown"}],"custom":[{"name":"","reason":"","inspectTarget":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   completion: {
@@ -205,7 +222,8 @@ function factsText(facts) {
     value.vin ? `车架号 ${value.vin}` : '',
     [value.brand, value.model].filter(Boolean).join(' ') ? `车型 ${[value.brand, value.model].filter(Boolean).join(' ')}` : '',
     value.mileage ? `里程 ${value.mileage}` : '',
-    value.fuelLevel ? `油量 ${value.fuelLevel}` : ''
+    value.fuelLevel ? `油量 ${value.fuelLevel}` : '',
+    value.abnormal ? `预检异常项 ${value.abnormal}` : ''
   ].filter(Boolean).join('；');
 }
 
@@ -234,7 +252,24 @@ function buildPrompt({ node, text, imageCount, facts, items, fields, history, ar
   if (!def) return '';
   // 全部清单项连同当前内容一起列出：模型要照实给本次结论，页面自己处理不一致。
   const itemText = (items || []).map((item) => {
-    const status = item.status ? (def.statusLabels[item.status] || item.status) : '未记录';
+    const statusCode = item.status || item.result || '';
+    const status = statusCode ? (def.statusLabels[statusCode] || statusCode) : '未记录';
+    if (node === 'teardown') {
+      const authText = item.recordable === true
+        ? '已授权可记录'
+        : (item.authorizationStatus === 'pending' ? '待车主确认授权，不能记录' : '未授权，不能记录');
+      const pieces = [
+        item.checklistKey || '无编号',
+        item.name,
+        authText,
+        status,
+        `为什么必须拆：${cleanText(item.reason, 300) || '未填'}`,
+        `拆完看什么：${cleanText(item.inspectTarget, 300) || '未填'}`
+      ];
+      const current = cleanText(item.finding || item.note, 300);
+      if (current) pieces.push(`当前现象或未拆检原因：${current}`);
+      return pieces.join('｜');
+    }
     const current = node === 'work' ? workRecordText(item) : cleanText(item.note || item.text, 500);
     return `${item.checklistKey || '无编号'}｜${item.name}｜${status}${current ? `｜当前：${current}` : ''}`;
   }).join('\n');
@@ -369,8 +404,8 @@ function buildDraft(parsed, context) {
     oldPartsStatus: OLD_PARTS.includes(String(entry.oldPartsStatus || '').trim()) ? String(entry.oldPartsStatus).trim() : '',
     oldPartsNote: cleanText(entry.oldPartsNote, 300)
   } : {
-    status: cleanText(entry.status, 20),
-    note: cleanText(entry.note, 500)
+    status: cleanText(entry.status || (node === 'teardown' ? entry.result : ''), 20),
+    note: cleanText(node === 'teardown' ? (entry.note || entry.finding) : entry.note, 500)
   });
 
   const settled = [];
@@ -395,17 +430,66 @@ function buildDraft(parsed, context) {
 
   const pushItem = (entry, raw) => {
     const allowed = def.statuses || [];
+    if (!entry) return;
+    if (node === 'teardown') {
+      if (entry.recordable !== true) {
+        pushStep(entry.name, entry.authorizationStatus === 'pending'
+          ? '拆检授权还在等车主确认，确认后才能记录结果'
+          : '还没有获得车主授权，先发起拆检授权并等车主确认后再记录结果');
+        return;
+      }
+      const rawStatus = String(raw.status || raw.result || '').trim();
+      const status = allowed.includes(rawStatus) ? rawStatus : '';
+      if (!status) return;
+      const id = entry.checklistKey || `name:${normalizeName(entry.name)}`;
+      if (seen.has(id)) return;
+      const rawNote = cleanText(raw.note || raw.finding || (status === 'unchecked' ? raw.reason : ''), 500);
+      if (status !== 'normal' && !rawNote) {
+        pushStep(entry.name, status === 'abnormal'
+          ? '拆检发现异常需要写明看到的现象，写好后再记录结果'
+          : '本次未拆检需要写明原因，写好后再记录结果');
+        return;
+      }
+      seen.add(id);
+      const note = status === 'normal' ? '' : rawNote;
+      const confidence = confidenceOf(raw.confidence);
+      const vague = VAGUE_NOTE_RE.test(rawNote) && !(raw.nextStep || raw.nextSteps);
+      if (vague) unclear.push(entry.name);
+      if (raw.nextStep || raw.nextSteps) pushStep(entry.name, raw.nextStep || raw.nextSteps);
+      if (status === 'abnormal') pushStep(entry.name, '拆检发现异常，保存结果后可在报价页带出增项');
+      settled.push({
+        key: entry.checklistKey || '',
+        name: entry.name,
+        status,
+        note,
+        actionBasis: '',
+        actionBasisNote: '',
+        station: '',
+        oldPartsStatus: '',
+        oldPartsNote: '',
+        text: cleanText(raw.text, 500),
+        confidence,
+        sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
+        existingStatus: entry.status || '',
+        // 与页面已有结论不一致：页面必须提醒店员选择，不能静默跳过。
+        conflict: !!entry.status && entry.status !== status,
+        // 把握较低或与已有结论冲突的判断必须逐项过目。
+        requiresReview: confidence === 'low' || (!!entry.status && entry.status !== status) || vague
+      });
+      return;
+    }
     const status = allowed.includes(String(raw.status || '').trim()) ? String(raw.status).trim() : '';
     // 有结论取值的节点（质检、竣工）没有合法结论就不产出；施工节点只按内容落地。
-    if (!entry) return;
     if (allowed.length && !status) return;
     if (!allowed.length && !(raw.note || raw.actionBasis || raw.station || raw.oldPartsStatus)) return;
     const id = entry.checklistKey || `name:${normalizeName(entry.name)}`;
     if (seen.has(id)) return;
     seen.add(id);
-    const note = cleanText(raw.note, 500);
+    const rawNote = cleanText(raw.note, 500);
+    // 质检通过项不保留备注；模型仍给出备注时按页面口径清空，但保留备注是否含糊的判断。
+    const note = node === 'quality' && status === 'passed' ? '' : rawNote;
     const confidence = confidenceOf(raw.confidence);
-    const vague = VAGUE_NOTE_RE.test(note) && !(raw.nextStep || raw.nextSteps);
+    const vague = VAGUE_NOTE_RE.test(rawNote) && !(raw.nextStep || raw.nextSteps);
     if (vague) unclear.push(entry.name);
     if (raw.nextStep || raw.nextSteps) pushStep(entry.name, raw.nextStep || raw.nextSteps);
     settled.push({
@@ -434,6 +518,31 @@ function buildDraft(parsed, context) {
     const name = cleanText(raw.name, 60);
     const key = normalizeName(name);
     if (!name || seenCustom.has(key)) return;
+    if (node === 'teardown') {
+      const reason = cleanText(raw.reason || raw.why, 300);
+      const inspectTarget = cleanText(raw.inspectTarget || raw.lookFor, 300);
+      if (!reason || !inspectTarget) {
+        pushStep(name, '新拆检部位要写明为什么必须拆、拆完看什么，才能登记进拆检清单');
+        return;
+      }
+      const note = cleanText(raw.note || raw.text, 500);
+      const vague = VAGUE_NOTE_RE.test(note) && !(raw.nextStep || raw.nextSteps);
+      if (vague) unclear.push(name);
+      if (raw.nextStep || raw.nextSteps) pushStep(name, raw.nextStep || raw.nextSteps);
+      seenCustom.add(key);
+      custom.push({
+        name,
+        note,
+        status: statuses.includes(String(raw.status || '').trim()) ? String(raw.status).trim() : '',
+        reason,
+        inspectTarget,
+        confidence: confidenceOf(raw.confidence),
+        sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
+        // 清单之外的内容没有既有结论可比，一律要店员过目。
+        requiresIndividualReview: true
+      });
+      return;
+    }
     seenCustom.add(key);
     const note = cleanText(raw.note || raw.text, 500);
     const vague = VAGUE_NOTE_RE.test(note) && !(raw.nextStep || raw.nextSteps);
@@ -531,12 +640,43 @@ function buildDraft(parsed, context) {
       return;
     }
     const allowed = def.statuses || [];
+    if (node === 'teardown') {
+      if (entry.recordable !== true) {
+        pushStep(entry.name, entry.authorizationStatus === 'pending'
+          ? '拆检授权还在等车主确认，确认后才能改判结果'
+          : '还没有获得车主授权，先发起拆检授权并等车主确认后再记录结果');
+        return;
+      }
+      const rawStatus = String(raw.status || raw.result || '').trim();
+      const nextStatus = allowed.includes(rawStatus) ? rawStatus : prev.status;
+      if (!nextStatus) return;
+      const rawNote = cleanText(raw.note || raw.finding || (nextStatus === 'unchecked' ? raw.reason : ''), 500);
+      // 拆检未见异常不写现象；异常与未拆检必须写明新的现象或原因，改判结果时不能沿用旧结论的备注。
+      const nextNote = nextStatus === 'normal' ? '' : (rawNote || (nextStatus === prev.status ? prev.note : ''));
+      if (nextStatus !== 'normal' && !nextNote) return;
+      if (nextStatus === prev.status && nextNote === prev.note) return;
+      seenCorrections.add(id);
+      seen.add(id);
+      corrections.push({
+        kind: 'item',
+        checklistKey: entry.checklistKey || '',
+        name: entry.name,
+        status: nextStatus,
+        result: nextStatus,
+        note: nextNote,
+        previous: prev,
+        reason: cleanText(raw.reason, 200),
+        confidence: confidenceOf(raw.confidence),
+        sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount)
+      });
+      return;
+    }
     const rawStatus = String(raw.status || raw.result || '').trim();
     const nextStatus = allowed.includes(rawStatus) ? rawStatus : prev.status;
     const rawNote = cleanText(raw.note, 500);
     const passStatus = nextStatus === 'passed' || nextStatus === 'pass';
-    // 质检改判为通过且没写新备注时，旧的问题描述不再留在项目上。
-    const nextNote = rawNote || (node === 'quality' && passStatus ? '' : prev.note);
+    // 质检通过项不保留备注：改判为通过时一律清空，忽略模型写出的备注。
+    const nextNote = node === 'quality' && passStatus ? '' : (rawNote || prev.note);
     if (nextStatus === prev.status && nextNote === prev.note) return;
     seenCorrections.add(id);
     seen.add(id);
@@ -574,6 +714,10 @@ function buildDraft(parsed, context) {
     const entry = target.entry;
     const id = itemIdOf(entry);
     if (seenRemovals.has(id)) return;
+    if (node === 'teardown') {
+      pushStep(entry.name, '拆检清单部位不能通过对话删除；拆检结果不对请直接改判');
+      return;
+    }
     const prev = previousOf(entry);
     const hasContent = node === 'work'
       ? Object.keys(prev).some((key) => prev[key])
@@ -659,20 +803,21 @@ function buildDraft(parsed, context) {
       const kind = cleanText(raw.kind, 20);
       if (!sourceIndex || !def.photoKinds.includes(kind)) return;
       if (photos.some((photo) => photo.sourceIndex === sourceIndex && photo.kind === kind)) return;
-      const name = cleanText(raw.name, 100);
-      const entry = name ? (byName.get(normalizeName(name)) || byKey.get(name)) : null;
+      const rawName = cleanText(raw.name, 100);
+      const entry = rawName ? (byName.get(normalizeName(rawName)) || byKey.get(rawName)) : null;
       photos.push({
         sourceIndex,
         kind,
         key: entry ? (entry.checklistKey || '') : '',
-        name: entry ? entry.name : ''
+        name: entry ? entry.name : (node === 'teardown' ? rawName : '')
       });
     });
   }
 
   const pending = recordMode
     ? items
-      .filter((item) => !item.status && !seen.has(item.checklistKey || `name:${normalizeName(item.name)}`))
+      .filter((item) => node !== 'teardown' || item.recordable === true)
+      .filter((item) => !(item.status || (node === 'teardown' ? item.result : '')) && !seen.has(item.checklistKey || `name:${normalizeName(item.name)}`))
       .map((item) => item.name)
     : [];
 

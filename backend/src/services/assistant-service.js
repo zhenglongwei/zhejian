@@ -16,12 +16,13 @@ const NODE_LABELS = {
   precheck: '预检',
   work: '施工',
   quality: '质检',
+  teardown: '拆检',
   completion: '竣工',
   delivery: '交车',
   case: '案例'
 };
 
-// 预检节点在下面单独实现；施工、质检、竣工、交车、案例共用 assistant-node-service 的同构草稿。
+// 预检节点在下面单独实现；施工、质检、拆检、竣工、交车、案例共用 assistant-node-service 的同构草稿。
 const OPEN_NODES = new Set(['precheck'].concat(Object.keys(assistantNode.NODE_DEFS)));
 const MAX_ITEMS = 40;
 const MAX_CUSTOM = 20;
@@ -261,7 +262,17 @@ function normalizeContextItems(context) {
       actionBasisNote: cleanText(raw && raw.actionBasisNote, 300),
       station: cleanText(raw && raw.station, 40),
       oldPartsStatus: cleanText(raw && raw.oldPartsStatus, 20),
-      oldPartsNote: cleanText(raw && raw.oldPartsNote, 300)
+      oldPartsNote: cleanText(raw && raw.oldPartsNote, 300),
+      // 拆检部位的授权状态、三要素与当前现象：AI 只能给已授权部位记结果，并要看到拆完看什么。
+      reason: cleanText(raw && raw.reason, 300),
+      inspectTarget: cleanText(raw && raw.inspectTarget, 300),
+      finding: cleanText(raw && raw.finding, 500),
+      source: cleanText(raw && raw.source, 20),
+      sourceItemName: cleanText(raw && raw.sourceItemName, 100),
+      authorizationId: cleanText(raw && raw.authorizationId, 60),
+      authorizationStatus: cleanText(raw && raw.authorizationStatus, 20),
+      editable: !!(raw && raw.editable),
+      recordable: !!(raw && raw.recordable)
     });
   });
   return items;
@@ -287,13 +298,19 @@ function normalizeContextFields(context) {
 function factsOf(order) {
   const vehicle = (order && order.vehicle) || {};
   const mileage = Number(order && order.intakeMileage);
+  const abnormal = ((order && order.inspectionItems) || [])
+    .filter((item) => item && item.result === 'abnormal')
+    .map((item) => `${cleanText(item.name, 60)}${item.note ? `（${cleanText(item.note, 60)}）` : ''}`)
+    .join('、')
+    .slice(0, 300);
   return {
     plate: cleanText(order && order.plateNumber, 20),
     vin: cleanText(vehicle.vin, 40),
     brand: cleanText(vehicle.brand, 40),
     model: cleanText(vehicle.model, 80),
     mileage: Number.isFinite(mileage) && mileage > 0 ? `${mileage} km` : '',
-    fuelLevel: cleanText(order && order.fuelLevel, 30)
+    fuelLevel: cleanText(order && order.fuelLevel, 30),
+    abnormal
   };
 }
 

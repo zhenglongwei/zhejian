@@ -52,9 +52,10 @@
 
     <view wx:if="{{report.unchecked.length}}" class="teardown-card">
       <view class="teardown-card__title">本次未拆检的部位</view>
+      <view class="tiny">以下部位本次没有拆检，不代表正常；如需补检请联系门店。</view>
       <view wx:for="{{report.unchecked}}" wx:key="id" class="teardown-unchecked">
-        <text class="teardown-unchecked__part">{{item.part}}</text>
-        <text class="tiny">{{item.reason}}</text>
+        <text class="teardown-unchecked__part">{{item.part || item.name}}</text>
+        <text class="tiny">{{item.reason || '本次未拆检'}}</text>
       </view>
     </view>
 
