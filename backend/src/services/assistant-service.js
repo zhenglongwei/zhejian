@@ -825,16 +825,11 @@ async function buildDraft(parsed, context) {
     pushCustom(raw);
   });
 
-  // 店员说「其余全部正常」时模型仍可能把没记录项逐条列成 normal：这些没有照片和细节的纯口述项交回页面按口述补记，来源才不会被误标成照片核验。
+  // 店员说「其余全部正常」时模型仍可能把没记录项逐条列成 normal：没有照片依据（sourceIndex 为 0）的正常项交回页面按口述补记，来源才不会被误标成照片核验。
   if (claimComplete.claimed) {
     for (let i = checked.length - 1; i >= 0; i -= 1) {
       const item = checked[i];
-      const pureOralNormal = item.result === 'normal'
-        && !item.sourceIndex
-        && !item.bodyPart
-        && !item.note
-        && (!item.followUp || item.followUp.kind === 'none');
-      if (pureOralNormal) checked.splice(i, 1);
+      if (item.result === 'normal' && !item.sourceIndex) checked.splice(i, 1);
     }
   }
 

@@ -1320,7 +1320,7 @@ test('口述全部正常时模型逐条列出的纯正常项交回页面按口�
     intent: 'claim_complete',
     claimComplete: { claimed: true, reason: '店员说其他全部正常，都检查完了' },
     items: [
-      { checklistKey: 'light_turn', name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 0 },
+      { checklistKey: 'light_turn', name: '转向灯', result: 'normal', note: '店员口述正常', confidence: 'high', sourceIndex: 0 },
       { checklistKey: 'tire_tread', name: '胎纹深度、鼓包与偏磨', result: 'normal', confidence: 'high', sourceIndex: 1 },
       { checklistKey: 'body_parts', name: '车身划痕、漆面与外观件', result: 'abnormal', bodyPart: '车身右侧', note: '一道划痕', confidence: 'high', sourceIndex: 0 }
     ]
