@@ -737,6 +737,69 @@ test('对话框里说的诉求与故障条件填进接车单，编排由对话�
   assert.doesNotMatch(applied.summary.planText, /路试/);
 });
 
+test('已有编排不在对话里重复回执', async () => {
+  const page = setupPage();
+  const existing = [
+    { name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套', deleted: false },
+    { name: '路试中分段测试：匀速20km/h、40km/h、60km/h巡航及收油滑行时监听底盘异响频率与位置', deleted: false }
+  ];
+  page.data.plan.checks = existing;
+  page.data.plan.roadTest = { decided: true, required: true, reason: '底盘异响' };
+  page.data.extras = existing.map((check, index) => ({ name: check.name, aiJudgmentId: 'aj' + index }));
+  const original = api.generatePrecheckPlan;
+  api.generatePrecheckPlan = () => Promise.resolve({
+    checks: existing,
+    teardownItems: [],
+    roadTest: { decided: true, required: true, reason: '底盘异响' },
+    summary: {}
+  });
+  try {
+    const applied = await page.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      plan: {
+        checks: [{ name: '举升检查底盘悬挂胶套及球头', purpose: '确认松动', beyondFixed: '固定项不含举升间隙检查', method: 'lift' }],
+        roadTest: { required: true, reason: '底盘异响' }
+      }
+    }, []);
+    assert.equal(applied.summary.planText, '', '旧编排与已定路试不重复回显');
+  } finally {
+    api.generatePrecheckPlan = original;
+  }
+});
+
+test('新编排只回执前两项并截断过长名称，本轮才需要路试时一并回执', async () => {
+  const page = setupPage();
+  const original = api.generatePrecheckPlan;
+  api.generatePrecheckPlan = () => Promise.resolve({
+    checks: [
+      { name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套', deleted: false },
+      { name: '路试中分段测试：匀速20km/h、40km/h、60km/h巡航及收油滑行时监听底盘异响频率与位置', deleted: false },
+      { name: '举升检查底盘悬挂胶套及球头', deleted: false }
+    ],
+    teardownItems: [],
+    roadTest: { decided: true, required: true, reason: '底盘异响' },
+    summary: {}
+  });
+  try {
+    const applied = await page.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      plan: {
+        checks: [{ name: '举升检查底盘悬挂胶套及球头', purpose: '确认松动', beyondFixed: '固定项不含举升间隙检查', method: 'lift' }],
+        roadTest: { required: true, reason: '底盘异响' }
+      }
+    }, []);
+    assert.match(applied.summary.planText, /^已编排 3 项：/);
+    assert.match(applied.summary.planText, /等；并安排路试$/);
+    assert.ok(applied.summary.planText.length < 80, `编排回执过长：${applied.summary.planText}`);
+  } finally {
+    api.generatePrecheckPlan = original;
+  }
+});
+
 test('先落地这次编排出来的检测项，再把结论挂上去', async () => {
   const page = setupPage();
   page.applyPlan = (view) => {
@@ -1121,7 +1184,7 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
   assert.match(applied.summary.progressText, /这次/);
   assert.match(applied.summary.progressText, /记录 2 项检查结果/);
   assert.match(applied.summary.progressText, /还不能完成预检：必检项未完成 \d+ 项、车主诉求未填/);
-  assert.match(applied.summary.progressText, /下一步：继续检查剩下的 \d+ 项必检项/);
+  assert.match(applied.summary.progressText, /下一步：先检查「[^」]+」/);
   assert.doesNotMatch(applied.summary.progressText, /还缺：/);
   assert.doesNotMatch(applied.summary.progressText, /这次没有可填入的内容/);
   assert.doesNotMatch(applied.summary.progressText, /需拆检的项未获车主授权/);

@@ -2383,17 +2383,32 @@ Page({
     const draft = plan && Array.isArray(plan.checks) ? plan : null;
     if (!draft || (!draft.checks.length && !draft.roadTest)) return { text: '', skipped: '' };
     if (this.planReadOnly()) return { text: '', skipped: '检测清单已锁定，不能再编排' };
+    // 编排接口返回的是清单里的累计编排：只回执本轮真正新增的项目，已有编排不重复报。
+    const beforeChecks = new Set([
+      ...(((this.data.plan || {}).checks) || [])
+        .filter((check) => !check.deleted)
+        .map((check) => check.name),
+      ...((this.data.extras || []).map((item) => item.name))
+    ].filter(Boolean));
+    const beforeRoad = !!((this.data.plan || {}).roadTest || {}).decided
+      && !!((this.data.plan || {}).roadTest || {}).required;
     try {
       const view = await api.generatePrecheckPlan(this.data.orderId, {
         plan: { checks: draft.checks, roadTest: draft.roadTest || null }
       });
       this.applyPlan(view);
-      const names = (((view || {}).checks) || []).filter((check) => !check.deleted).map((check) => check.name);
+      const names = (((view || {}).checks) || [])
+        .filter((check) => !check.deleted && check.name && !beforeChecks.has(check.name))
+        .map((check) => check.name);
       const road = view && view.roadTest && view.roadTest.decided ? view.roadTest : null;
       const parts = [];
-      if (names.length) parts.push(`已编排 ${names.length} 项：${names.join('、')}`);
-      // 只有确实需要路试才说这一句；「不需要路试」不是改动，不占对话回执。
-      if (road && road.required === true) parts.push(parts.length ? '并安排路试' : '已安排路试');
+      if (names.length) {
+        const shown = names.slice(0, 2).map((name) => (name.length > 18 ? `${name.slice(0, 18)}…` : name));
+        const more = names.length > shown.length ? '等' : '';
+        parts.push(`已编排 ${names.length} 项：${shown.join('、')}${more}`);
+      }
+      // 只在本次真的变为需要路试时才回执；不需要路试、或早就安排过路试，都不再占一行。
+      if (road && road.required === true && !beforeRoad) parts.push(parts.length ? '并安排路试' : '已安排路试');
       return { text: parts.join('；'), skipped: '' };
     } catch (error) {
       return { text: '', skipped: `检测清单编排未完成（${(error && error.message) || '稍后重试'}）` };
@@ -3143,9 +3158,7 @@ Page({
     }
     const required = first('required');
     if (required && required.names && required.names.length) {
-      return required.count === 1
-        ? `先检查「${required.names[0]}」`
-        : `继续检查剩下的 ${required.count} 项必检项`;
+      return `先检查「${required.names[0]}」`;
     }
     const lift = first('lift');
     if (lift && lift.names && lift.names.length) {
