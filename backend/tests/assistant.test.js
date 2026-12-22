@@ -239,16 +239,20 @@ test('上下文只取同一节点的最近几条对话，并压成短摘要', as
   assert.equal(calls.bodies[0].messages[0].content.filter((part) => part.type === 'image_url').length, 3);
 });
 
-test('模型没给分段时，把长回复拆成短句', () => {
+test('模型没给分段时，把长回复拆成短句，前两句留在气泡里', () => {
   const split = assistant.segmentReply('铭牌和仪表盘都看清了。车架号已填入页面。里程 42300 公里也已填入。', null);
-  assert.equal(split.reply, '铭牌和仪表盘都看清了。');
+  // 第二句常常就是人话追问，不能一刀切掉，前两句合计不超过 60 字就都留在气泡里。
+  assert.equal(split.reply, '铭牌和仪表盘都看清了。车架号已填入页面。');
   assert.deepEqual(split.details, [
-    { label: '', text: '车架号已填入页面' },
     { label: '', text: '里程 42300 公里也已填入' }
   ]);
   const single = assistant.segmentReply('已填入页面。', []);
   assert.equal(single.reply, '已填入页面。');
   assert.deepEqual(single.details, []);
+  // 两句话合计超长时只留第一句，第二句落到详情行里。
+  const long = assistant.segmentReply('我把这三张照片里看到的右前轮胎扎钉、左前轮胎磨损和右后轮胎鼓包全都补进了页面里的检查清单。这几处轮胎上的问题是不是车主这次专门开过来想修的？', null);
+  assert.equal(long.reply, '我把这三张照片里看到的右前轮胎扎钉、左前轮胎磨损和右后轮胎鼓包全都补进了页面里的检查清单。');
+  assert.deepEqual(long.details, [{ label: '', text: '这几处轮胎上的问题是不是车主这次专门开过来想修的' }]);
 });
 
 test('清单之外的发现落到清单外结果，结果非法的项目不产出', async () => {
@@ -936,7 +940,12 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /details 只列确实看到或明确说过的内容，按部位或问题逐条写/);
   // 没有历史档案时不占提示词。
   assert.doesNotMatch(prompt, /历史档案/);
-  assert.match(prompt, /不要提醒缺什么/);
+  // 回复要像人话、缺口当面说，不再要求闭嘴不提；分不清诉求时用 ask 追问。
+  assert.match(prompt, /像店里一起干活的师傅在说话/);
+  assert.match(prompt, /还挡着往下走的缺口/);
+  assert.match(prompt, /"ask":\{"kind":"none","question":"","value":""/);
+  assert.match(prompt, /ask 用来向店员追问一件影响记录的事/);
+  assert.doesNotMatch(prompt, /不要提醒缺什么/);
   assert.match(prompt, /看不清或照片里没有的一律不写/);
   // 全部清单项都要列出来，编号与当前结论一起给模型。
   assert.match(prompt, /检查清单（编号｜名称｜当前结论）/);
@@ -1972,4 +1981,173 @@ test('留痕按节点写量词：报价节点记成「报价项目」，撤回�
   }, { db });
   assert.equal(rows[1].action, 'ai.assistant_undone');
   assert.match(rows[1].text, /AI 助手撤回改动（报价）/);
+});
+
+test('追问 ask 由模型给出：问句与诉求短语齐全才产出，标签缺省用默认文案', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    reply: '车身划痕我看到了。划痕是车主来修的吗？',
+    ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕' },
+    items: [{ checklistKey: 'body_parts', name: '车身划痕、漆面与外观件', result: 'abnormal', bodyPart: '右前翼子板', note: '约 10cm 划痕', confidence: 'high', sourceIndex: 1 }]
+  }));
+  const result = await assistant.recognize(AUTH, payload(), options);
+  assert.equal(result.ask.kind, 'demand');
+  assert.equal(result.ask.question, '划痕是车主来修的吗？');
+  assert.equal(result.ask.value, '车身划痕');
+  assert.equal(result.ask.acceptLabel, '记为车主诉求');
+  assert.equal(result.ask.rejectLabel, '只是检查发现');
+
+  // 缺问句、缺诉求短语或 kind 不是 demand 时都不产出。
+  const { options: none } = buildOptions(JSON.stringify({
+    reply: '看到了车身划痕。',
+    ask: { kind: 'none', question: '划痕是车主来修的吗？', value: '车身划痕' }
+  }));
+  assert.equal((await assistant.recognize(AUTH, payload(), none)).ask, null);
+  const { options: half } = buildOptions(JSON.stringify({
+    reply: '看到了车身划痕。',
+    ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '' }
+  }));
+  assert.equal((await assistant.recognize(AUTH, payload(), half)).ask, null);
+});
+
+test('口述记正常与追问回执随应用结果存回，撤回快照带上口述标记', async () => {
+  const { assistantTraceSchema } = require('../src/schemas/assistant');
+  const updated = [];
+  const db = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    auditTrail: { create: async ({ data }) => data },
+    assistantMessage: { findFirst: async () => null, updateMany: async (args) => { updated.push(args); return { count: 1 }; } }
+  };
+  const summary = {
+    fieldsText: '',
+    itemsText: '',
+    oralText: '其余 3 项按您说的记为正常：转向灯、雨刮与玻璃水、远近光（含 1 项安全项）',
+    ask: { id: 'a1', kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕', acceptLabel: '记为车主诉求', rejectLabel: '只是检查发现', status: 'pending' },
+    undoable: true,
+    undo: {
+      fields: [],
+      items: [{ checklistKey: 'light_turn', name: '转向灯', result: '', oral: true }],
+      extrasAdded: [],
+      extrasRemoved: [],
+      photoUrls: []
+    },
+    conflicts: []
+  };
+  const parsed = assistantTraceSchema.parse({ orderId: 'o1', messageId: 'm_1797669028959_a1', fields: [], items: ['转向灯'], summary });
+  assert.equal(parsed.summary.ask.status, 'pending');
+  assert.equal(parsed.summary.undo.items[0].oral, true);
+  await assistant.trace(AUTH, parsed, { db });
+  const applied = updated[0].data.applied;
+  assert.match(applied.oralText, /其余 3 项按您说的记为正常/);
+  assert.equal(applied.ask.status, 'pending');
+  assert.equal(applied.ask.value, '车身划痕');
+  assert.equal(applied.undo.items[0].oral, true);
+
+  // 店员点完选项后状态更新写回同一条回复；问句与内容空着时不会误存。
+  const updatedPayload = assistantTraceSchema.parse({
+    orderId: 'o1',
+    messageId: 'm_1797669028959_a1',
+    event: 'update',
+    fields: [],
+    items: [],
+    summary: { ask: { id: 'a1', kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕', status: 'accepted', acceptedText: '已把「车身划痕」记进车主诉求' } }
+  });
+  await assistant.trace(AUTH, updatedPayload, { db });
+  assert.equal(updated[1].data.applied.ask.status, 'accepted');
+  assert.match(updated[1].data.applied.ask.acceptedText, /车身划痕/);
+
+  const blankAsk = assistantTraceSchema.parse({
+    orderId: 'o1',
+    messageId: 'm_1797669028959_a1',
+    event: 'update',
+    fields: [],
+    items: [],
+    summary: { ask: { kind: 'demand', question: '', value: '' } }
+  });
+  await assistant.trace(AUTH, blankAsk, { db });
+  assert.equal(updated[2].data.applied.ask, undefined);
+
+  // 旧对话读取时补空值与 null。
+  const readDb = {
+    repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+    assistantMessage: {
+      findMany: async () => [{
+        id: 'm_2',
+        role: 'ai',
+        text: '已填入页面。',
+        photos: null,
+        payload: { applicable: true },
+        applied: { fieldsText: '车架号 LSVAM4187C2184847' },
+        createdAt: new Date('2026-12-19T01:00:01Z')
+      }]
+    }
+  };
+  const read = await assistant.listMessages(AUTH, { orderId: 'o1', node: 'precheck' }, { db: readDb });
+  assert.equal(read.messages[0].applied.oralText, '');
+  assert.equal(read.messages[0].applied.ask, null);
+});
+
+test('跨节点对话记录：按固定节点顺序给出每个节点的条数，聚合失败时条数记 0', async () => {
+  const groupArgs = [];
+  const db = {
+    repairOrder: { findFirst: async ({ where }) => (where.id === 'o1' ? { id: 'o1' } : null) },
+    assistantMessage: {
+      groupBy: async (args) => {
+        groupArgs.push(args);
+        return [
+          { node: 'quote', _count: { _all: 2 }, _max: { createdAt: new Date('2026-12-22T02:00:00Z') } },
+          { node: 'precheck', _count: { _all: 3 }, _max: { createdAt: new Date('2026-12-22T01:00:00Z') } }
+        ];
+      }
+    }
+  };
+  const result = await assistant.listThreads(AUTH, { orderId: 'o1' }, { db });
+  assert.deepEqual(groupArgs[0].where, { orderId: 'o1' });
+  assert.deepEqual(result.threads.map((row) => row.node), ['precheck', 'teardown', 'quote', 'work', 'quality', 'completion', 'settlement', 'delivery', 'case']);
+  const byNode = {};
+  result.threads.forEach((row) => { byNode[row.node] = row; });
+  assert.equal(byNode.precheck.count, 3);
+  assert.equal(byNode.quote.label, '报价');
+  assert.equal(byNode.quote.count, 2);
+  assert.equal(byNode.quote.lastAt, new Date('2026-12-22T02:00:00Z').getTime());
+  assert.equal(byNode.work.count, 0);
+
+  await assert.rejects(
+    () => assistant.listThreads(AUTH, { orderId: 'o2' }, { db }),
+    (error) => error.status === 404
+  );
+
+  const originalWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const fallbackDb = {
+      repairOrder: { findFirst: async () => ({ id: 'o1' }) },
+      assistantMessage: { groupBy: async () => { throw Object.assign(new Error('nope'), { code: 'P2021' }); } }
+    };
+    const fallback = await assistant.listThreads(AUTH, { orderId: 'o1' }, { db: fallbackDb });
+    assert.equal(fallback.threads.length, 9);
+    assert.ok(fallback.threads.every((row) => row.count === 0));
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test('预检提示词单独写明页面上的车主诉求，空着时写未填', () => {
+  const base = {
+    text: '车身划痕',
+    imageCount: 0,
+    facts: { plate: '', vin: '', brand: '', model: '', mileage: '', fuelLevel: '' },
+    items: [],
+    history: []
+  };
+  const filled = assistant.buildPrompt(Object.assign({}, base, {
+    fields: [{ key: 'intake.demand', label: '车主诉求', value: '刹车异响' }]
+  }));
+  assert.match(filled, /车主诉求（当前页面）：刹车异响/);
+  const blank = assistant.buildPrompt(Object.assign({}, base, {
+    fields: [{ key: 'intake.demand', label: '车主诉求', value: '' }]
+  }));
+  assert.match(blank, /车主诉求（当前页面）：未填/);
+  // 页面没传诉求字段时不占提示词。
+  const none = assistant.buildPrompt(Object.assign({}, base, { fields: [] }));
+  assert.doesNotMatch(none, /车主诉求（当前页面）/);
 });

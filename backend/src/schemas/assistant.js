@@ -86,6 +86,11 @@ const assistantMessagesQuerySchema = z.object({
   node: nodeSchema.optional().default('precheck')
 });
 
+// 跨节点对话记录列表：只要工单编号，每个节点有没有对话由服务端汇总。
+const assistantThreadsQuerySchema = z.object({
+  orderId: orderIdSchema
+});
+
 // 与页面已有结论不一致的条目：店员选择「采用新结论」时按这里带的内容写回页面。
 const assistantConflictSchema = z.object({
   id: z.string().trim().min(1).max(60),
@@ -144,6 +149,8 @@ const assistantUndoSchema = z.object({
     handling: z.string().trim().max(20).optional().default(''),
     bodyPart: z.string().trim().max(120).optional().default(''),
     note: z.string().trim().max(500).optional().default(''),
+    // 口述代记的正常项：撤回后恢复原样，按口述的标记一并还原。
+    oral: z.boolean().optional().default(false),
     // 施工项目改判/清空前的内容。
     actionBasis: z.string().trim().max(20).optional().default(''),
     actionBasisNote: z.string().trim().max(300).optional().default(''),
@@ -178,6 +185,20 @@ const assistantUndoSchema = z.object({
   photoUrls: z.array(z.string().trim().max(500)).max(60).optional().default([])
 });
 
+// 预检追问：分不清是不是车主诉求时给店员两个选项，点了由页面填诉求并回写状态。
+// 缺问句或缺诉求短语的追问在服务端归一化时丢弃，不因一条坏回执拒掉整次留痕。
+const assistantAskSchema = z.object({
+  id: z.string().trim().max(20).optional().default('a1'),
+  kind: z.string().trim().max(20).optional().default('demand'),
+  question: z.string().trim().max(80).optional().default(''),
+  value: z.string().trim().max(120).optional().default(''),
+  acceptLabel: z.string().trim().max(20).optional().default('记为车主诉求'),
+  rejectLabel: z.string().trim().max(20).optional().default('只是检查发现'),
+  status: z.enum(['pending', 'accepted', 'rejected']).optional().default('pending'),
+  acceptedText: z.string().trim().max(120).optional().default(''),
+  rejectedText: z.string().trim().max(120).optional().default('')
+}).nullable().optional();
+
 // 应用留痕：记录 AI 应用了什么，并把应用结果写回对应的 AI 回复。
 const assistantTraceSchema = z.object({
   orderId: orderIdSchema,
@@ -202,6 +223,10 @@ const assistantTraceSchema = z.object({
     progressText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     // 推荐报价单摘要：逐项写名称与依据；AI 只给草稿，报价仍由店员在报价页确认后发出。
     quoteText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 口述记正常的回执：其余 N 项按店员说的记为正常，含几项安全项。
+    oralText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 预检追问：问句、点选后填进诉求的内容与店员的选择。
+    ask: assistantAskSchema,
     // 「车主可能问的问题」：只在门店对话里出现，不写进报价单、不发给车主。
     questions: z.array(z.object({
       question: z.string().trim().max(160),
@@ -246,6 +271,7 @@ module.exports = {
   MAX_TEXT,
   assistantRecognizeSchema,
   assistantMessagesQuerySchema,
+  assistantThreadsQuerySchema,
   assistantTraceSchema,
   assistantConflictSchema
 };

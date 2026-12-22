@@ -192,6 +192,8 @@ function makeItemView(options) {
     aiApplied: false,
     // AI 助手直接填写后重点标记：safety 安全项 / evidence 需留证 / both 两者都有。
     aiReview: '',
+    // 店员口述「其余全部正常」代记的正常：页面上标「按口述记正常」，不冒充照片核验。
+    oral: !!options.oral,
     roadItem: !!options.roadItem,
     hidden: false,
     aiJudgmentId: '',
@@ -761,6 +763,7 @@ Page({
       note: item.note || '',
       bodyPart: item.bodyPart || '',
       autoUnchecked: !!item.autoUnchecked,
+      oral: !!item.oral,
       isExtra: !item.checklistKey
     }));
     return {
@@ -858,6 +861,7 @@ Page({
       if (d.handling) item.handling = d.handling;
       if (d.note) item.note = d.note;
       if (d.bodyPart) item.bodyPart = d.bodyPart;
+      item.oral = !!d.oral;
     }));
     const existingNames = new Set(built.extras.map((it) => it.name));
     draft.items.filter((d) => d.isExtra).forEach((d, i) => {
@@ -867,6 +871,7 @@ Page({
         if (d.handling) existing.handling = d.handling;
         if (d.note) existing.note = d.note;
         if (d.bodyPart) existing.bodyPart = d.bodyPart;
+        existing.oral = !!d.oral;
       } else if (!existingNames.has(d.name)) {
         existingNames.add(d.name);
         built.extras.push(makeItemView({
@@ -881,6 +886,7 @@ Page({
             bodyPart: d.bodyPart
           },
           seq: '+' + String(built.extras.length + 1).padStart(2, '0'),
+          oral: !!d.oral,
           locked: false
         }));
       }
@@ -1574,8 +1580,9 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
-    // 店员动手改过，AI 的重点标记随之取消。
+    // 店员动手改过，AI 的重点标记随之取消；口述代记的「按口述」标记也一样。
     if (item.aiReview) patch[path + '.aiReview'] = '';
+    if (item.oral) patch[path + '.oral'] = false;
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -2160,7 +2167,10 @@ Page({
     return {
       plate: plate.includes('待登记') ? '' : plate,
       // 口头补录要接在页面已有内容后面，这两项得让模型看得见现在填的是什么。
+      // 车主诉求空着也要明说，模型才判断得出要不要给追问选项。
       fields: [
+        { key: 'intake.demand', label: '车主诉求', value: String((this.data.intake || {}).demand || '').trim() },
+        { key: 'intake.symptomCondition', label: '故障出现时间与条件', value: String(this.data.symptomCondition || '').trim() },
         { key: 'intake.ownerPhone', label: '联系电话', value: String((this.data.intake || {}).ownerPhone || '').trim() },
         { key: 'belongings', label: '随车物品', value: String(this.data.belongings || '').trim() }
       ],
@@ -2401,6 +2411,7 @@ Page({
     patch[ref.path + '.aiMessage'] = '';
     patch[ref.path + '.aiProposal'] = null;
     patch[ref.path + '.aiApplied'] = true;
+    patch[ref.path + '.oral'] = false;
     patch[ref.path + '.invalid'] = false;
     patch[ref.path + '.errorText'] = '';
     // 安全项与需要照片作证的异常项重点标记，提醒店员查看确认。
@@ -2487,6 +2498,7 @@ Page({
     const skipped = [];
     const conflicts = [];
     const newExtras = [];
+    let oralText = '';
     // 这次落地后的清单外项：新建的加进来、要求删除的去掉，最后一次性写回。
     let nextExtras = this.data.extras.slice();
     // 撤回快照：这次改了哪些字段与项目、加了哪些项和照片、删了哪些项。
@@ -2821,6 +2833,37 @@ Page({
       }
     });
 
+    // 店员说「其余全部正常」：把还没结论的必检项按口述记为正常，已有异常结果不覆盖。
+    if (result.claimComplete && result.claimComplete.claimed === true) {
+      if (this.data.recordsLocked) {
+        if (this.assistantGapItems().length) skipped.push('口述记正常（记录已锁定）');
+      } else {
+        const oralNames = [];
+        let oralSafety = 0;
+        refs.forEach((ref) => {
+          const item = ref.item;
+          if (item.hidden || item.locked || item.liftBlocked) return;
+          if (!this.isRequiredNow(item)) return;
+          // 这次已经改过结论的项（照片核验、改判或删除）不再按口述补记。
+          if (ref.path + '.result' in patch) return;
+          if (item.result) return;
+          this.recordAssistantUndoItem(undo, item);
+          this.writeAssistantItemState(patch, ref, {
+            result: 'normal',
+            bodyPart: item.bodyPart || '',
+            note: item.note || '',
+            oral: true
+          });
+          oralNames.push(item.name);
+          if (item.safety) oralSafety += 1;
+        });
+        if (oralNames.length) {
+          oralNames.forEach((name) => items.push(name));
+          oralText = `其余 ${oralNames.length} 项按您说的记为正常：${oralNames.join('、')}${oralSafety ? `（含 ${oralSafety} 项安全项）` : ''}`.slice(0, 400);
+        }
+      }
+    }
+
     (result.custom || []).forEach((suggestion) => addCustom(suggestion));
 
     // 这次发来的照片全部留到页面：已作为依据挂到项目上的不重复，其余进「其他检查照片」。
@@ -2860,6 +2903,28 @@ Page({
     if (extrasChanged) patch.extras = nextExtras;
     if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
 
+    // 分不清是不是车主诉求时的追问：车主诉求空着才给选项，点了以后由页面写进接车单。
+    let ask = null;
+    const rawAsk = result.ask && result.ask.kind === 'demand' ? result.ask : null;
+    const demandNow = String(fieldPatch['intake.demand'] || currentOf('intake.demand') || '').trim();
+    if (rawAsk && !demandNow && !this.data.intakeLocked) {
+      const question = String(rawAsk.question || '').trim();
+      const value = String(rawAsk.value || '').trim();
+      if (question && value) {
+        ask = {
+          id: 'a1',
+          kind: 'demand',
+          question,
+          value,
+          acceptLabel: String(rawAsk.acceptLabel || '').trim() || '记为车主诉求',
+          rejectLabel: String(rawAsk.rejectLabel || '').trim() || '只是检查发现',
+          status: 'pending',
+          acceptedText: '',
+          rejectedText: ''
+        };
+      }
+    }
+
     const nextSteps = Array.isArray(result.nextSteps) ? result.nextSteps : [];
     const unclearNames = Array.isArray(result.unclear) ? result.unclear : [];
     const summary = {
@@ -2875,8 +2940,10 @@ Page({
       reviewText: review.join('、'),
       evidenceText: evidence.join('、'),
       skippedText: skipped.join('、'),
+      oralText,
       conflicts
     };
+    if (ask) summary.ask = ask;
     // 这次给出的编排草稿随应用结果存回：重新进入页面后仍能按店员的选择落地。
     if (result.plan && Array.isArray(result.plan.checks)) summary.plan = result.plan;
     if (vinFilled) {
@@ -3176,7 +3243,8 @@ Page({
       result: item.result || '',
       handling: item.handling || '',
       bodyPart: item.bodyPart || '',
-      note: item.note || ''
+      note: item.note || '',
+      oral: !!item.oral
     });
   },
 
@@ -3199,9 +3267,11 @@ Page({
     patch[path + '.aiMessage'] = '';
     patch[path + '.aiProposal'] = null;
     patch[path + '.aiApplied'] = true;
-    patch[path + '.aiReview'] = result === 'abnormal'
-      ? (item.safety ? 'both' : 'evidence')
-      : (item.safety ? 'safety' : '');
+    patch[path + '.oral'] = !!next.oral;
+    // 口述代记不是照片核验，不再叠一个「安全项请确认」；页面上只标「按口述记正常」。
+    patch[path + '.aiReview'] = next.oral
+      ? ''
+      : (result === 'abnormal' ? (item.safety ? 'both' : 'evidence') : (item.safety ? 'safety' : ''));
     patch[path + '.invalid'] = false;
     patch[path + '.errorText'] = '';
   },
@@ -3240,6 +3310,7 @@ Page({
       patch[path + '.bodyPart'] = entry.bodyPart || '';
       patch[path + '.note'] = entry.note || '';
       patch[path + '.aiApplied'] = false;
+      patch[path + '.oral'] = !!entry.oral;
       patch[path + '.aiReview'] = '';
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
@@ -3375,6 +3446,64 @@ Page({
         : `「${item.name}」${labels[result] || '已记录'}`,
       icon: 'none'
     });
+  },
+
+  // 追问的两个选项：记为车主诉求就填进接车单并落地这次编排；只是检查发现就只留一条回执。
+  async onAssistantAnswer(event) {
+    if (this.data.readOnly) return;
+    const detail = (event && event.detail) || {};
+    const messageId = detail.messageId || '';
+    const summary = (this.assistantSummaries || {})[messageId];
+    const ask = summary && summary.ask;
+    if (!ask || ask.status !== 'pending') return;
+    let patch = {};
+    if (detail.decision === 'accept') {
+      if (this.data.intakeLocked) {
+        wx.showToast({ title: '接车信息已锁定，不能修改', icon: 'none' });
+        return;
+      }
+      const current = String((this.data.intake || {}).demand || '').trim();
+      if (current && current !== ask.value) {
+        wx.showToast({ title: '车主诉求已经填过了', icon: 'none' });
+        return;
+      }
+      const undo = this.assistantUndoOf(messageId);
+      let undoChanged = false;
+      if (!current) {
+        await new Promise((resolve) => this.setData({ 'intake.demand': ask.value }, resolve));
+        this.schedulePersistDraft();
+        if (!undo.fields.some((entry) => entry.path === 'intake.demand')) {
+          undo.fields.push({ path: 'intake.demand', value: '' });
+          undoChanged = true;
+        }
+        this.assistantUndo[messageId] = undo;
+        await this.saveAssistantIntake();
+        const plan = (this.assistantPlans || {})[messageId];
+        if (plan) await this.landAssistantPlan(plan);
+      }
+      ask.status = 'accepted';
+      ask.acceptedText = `已把「${ask.value}」记进车主诉求`;
+      const prevFields = String(summary.fieldsText || '');
+      patch = {
+        ask,
+        fieldsText: !current
+          ? ((prevFields ? prevFields + '、' : '') + `车主诉求 ${ask.value}`)
+          : prevFields
+      };
+      if (undoChanged) {
+        patch.undo = undo;
+        patch.undoable = true;
+      }
+    } else {
+      ask.status = 'rejected';
+      ask.rejectedText = '好，只按检查发现记，不算车主诉求';
+      patch = { ask };
+    }
+    const progress = this.assistantProgress();
+    this.pushAssistantApplied(messageId, Object.assign(patch, {
+      progressText: progress.text,
+      advance: progress.advance
+    }), 'update');
   },
 
   recognizeUnboundPhoto(event) {

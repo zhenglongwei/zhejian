@@ -1,3 +1,189 @@
+<template name="aiMessageList">
+  <block wx:for="{{messages}}" wx:key="id">
+    <view wx:if="{{item.showTime}}" class="ai-time">{{item.time}}</view>
+    <view id="msg-{{item.id}}" class="ai-msg ai-msg--{{item.role}}">
+      <view wx:if="{{item.role === 'ai'}}" class="ai-avatar">AI</view>
+
+      <view wx:if="{{item.role === 'user'}}" class="ai-bubble ai-bubble--user">
+        <view wx:if="{{item.photos.length}}" class="ai-photos">
+          <image
+            wx:for="{{item.photos}}"
+            wx:for-item="photo"
+            wx:key="url"
+            class="ai-photos__item"
+            src="{{photo.previewUrl || photo.url}}"
+            mode="aspectFill"
+          />
+        </view>
+        <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
+      </view>
+
+      <view wx:else class="ai-bubble ai-bubble--ai">
+        <view wx:if="{{item.status === 'sending'}}" class="ai-typing">
+          <view class="ai-typing__dot"></view>
+          <view class="ai-typing__dot"></view>
+          <view class="ai-typing__dot"></view>
+        </view>
+        <block wx:else>
+          <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
+
+          <view wx:if="{{item.details.length}}" class="ai-segs">
+            <view wx:for="{{item.details}}" wx:for-item="seg" wx:key="index" class="ai-seg">
+              <text wx:if="{{seg.label}}" class="ai-seg__label">{{seg.label}}</text>
+              <text class="ai-seg__text">{{seg.text}}</text>
+            </view>
+          </view>
+
+          <view wx:if="{{item.notice}}" class="ai-note ai-note--warn">{{item.notice}}</view>
+
+          <view wx:if="{{item.applied}}" class="ai-applied">
+            <view wx:if="{{item.applied.corrections.length}}" class="ai-fixes">
+              <view wx:for="{{item.applied.corrections}}" wx:for-item="fix" wx:key="id" class="ai-fix">
+                <view class="ai-fix__head">
+                  <text class="ai-applied__tag ai-applied__tag--ok">{{fix.kind === 'remove' ? '已删除' : '已更正'}}</text>
+                  <text class="ai-fix__label">{{fix.label}}</text>
+                </view>
+                <view class="ai-fix__line">{{fix.currentText}}</view>
+                <view class="ai-fix__line">{{fix.nextText}}</view>
+                <view wx:if="{{fix.reason}}" class="ai-fix__reason">依据：{{fix.reason}}</view>
+              </view>
+            </view>
+            <view wx:if="{{item.applied.fieldsText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--ok">已填入</text>
+              <text class="ai-applied__text">{{item.applied.fieldsText}}</text>
+            </view>
+            <view wx:if="{{item.applied.itemsText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--ok">已记项</text>
+              <text class="ai-applied__text">{{item.applied.itemsText}}</text>
+            </view>
+            <view wx:if="{{item.applied.customText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--ok">新增项</text>
+              <text class="ai-applied__text">{{item.applied.customText}}</text>
+            </view>
+            <view wx:if="{{item.applied.planText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--ok">已编排</text>
+              <text class="ai-applied__text">{{item.applied.planText}}</text>
+            </view>
+            <view wx:if="{{item.applied.nextText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--warn">下一步</text>
+              <text class="ai-applied__text">{{item.applied.nextText}}</text>
+            </view>
+            <view wx:if="{{item.applied.unclearText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--warn">结论待明确</text>
+              <text class="ai-applied__text">{{item.applied.unclearText}}</text>
+            </view>
+            <view wx:if="{{item.applied.reviewText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--warn">请确认</text>
+              <text class="ai-applied__text">{{item.applied.reviewText}}</text>
+            </view>
+            <view wx:if="{{item.applied.evidenceText}}" class="ai-applied__row">
+              <text class="ai-applied__tag">留证</text>
+              <text class="ai-applied__text">{{item.applied.evidenceText}}</text>
+            </view>
+            <view wx:if="{{item.applied.skippedText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--muted">未改动</text>
+              <text class="ai-applied__text">{{item.applied.skippedText}}</text>
+            </view>
+            <view wx:if="{{item.applied.progressText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--warn">进度</text>
+              <text class="ai-applied__text">{{item.applied.progressText}}</text>
+            </view>
+            <view wx:if="{{item.applied.quoteText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--ok">推荐报价</text>
+              <text class="ai-applied__text">{{item.applied.quoteText}}</text>
+            </view>
+            <view wx:if="{{item.applied.oralText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--muted">按口述</text>
+              <text class="ai-applied__text">{{item.applied.oralText}}</text>
+            </view>
+
+            <view wx:if="{{item.applied.ask}}" class="ai-ask">
+              <view class="ai-ask__q">{{item.applied.ask.question}}</view>
+              <view wx:if="{{item.applied.ask.status === 'pending' && !historyView}}" class="ai-ask__actions">
+                <text class="ai-ask__btn ai-ask__btn--primary" data-message-id="{{item.id}}" data-ask-id="{{item.applied.ask.id}}" data-decision="accept" catchtap="answerAsk">{{item.applied.ask.acceptLabel}}</text>
+                <text class="ai-ask__btn" data-message-id="{{item.id}}" data-ask-id="{{item.applied.ask.id}}" data-decision="reject" catchtap="answerAsk">{{item.applied.ask.rejectLabel}}</text>
+              </view>
+              <view wx:else class="ai-ask__done">{{item.applied.ask.status === 'accepted' ? (item.applied.ask.acceptedText || '已记进车主诉求') : (item.applied.ask.status === 'rejected' ? (item.applied.ask.rejectedText || '只按检查发现记') : '还没回答')}}</view>
+            </view>
+
+            <view wx:if="{{item.applied.questions.length}}" class="ai-questions">
+              <view class="ai-questions__title">车主可能问的问题<text class="ai-questions__tip">仅门店可见</text></view>
+              <view wx:for="{{item.applied.questions}}" wx:for-item="qa" wx:key="question" class="ai-question">
+                <view class="ai-question__q">{{qa.question}}</view>
+                <view class="ai-question__a">{{qa.answer}}</view>
+              </view>
+            </view>
+
+            <view wx:if="{{item.applied.conflicts.length}}" class="ai-conflicts">
+              <view wx:for="{{item.applied.conflicts}}" wx:for-item="conflict" wx:key="id" class="ai-conflict">
+                <view class="ai-conflict__head">
+                  <text class="ai-applied__tag ai-applied__tag--warn">与原来不一致</text>
+                  <text class="ai-conflict__label">{{conflict.label}}</text>
+                </view>
+                <view class="ai-conflict__line">{{conflict.currentText}}</view>
+                <view class="ai-conflict__line">{{conflict.nextText}}</view>
+                <view wx:if="{{conflict.status === 'pending' && !historyView}}" class="ai-conflict__actions">
+                  <text class="ai-conflict__btn ai-conflict__btn--primary" data-message-id="{{conflict.messageId}}" data-conflict-id="{{conflict.id}}" data-decision="accept" catchtap="resolveConflict">采用新结论</text>
+                  <text class="ai-conflict__btn" data-message-id="{{conflict.messageId}}" data-conflict-id="{{conflict.id}}" data-decision="keep" catchtap="resolveConflict">保留原结论</text>
+                </view>
+                <view wx:else class="ai-conflict__done">{{conflict.status === 'accepted' ? '已采用新结论' : (conflict.status === 'kept' ? '已保留原结论' : '还没处理')}}</view>
+              </view>
+            </view>
+
+            <view wx:if="{{item.applied.gaps.length && !historyView}}" class="ai-gaps">
+              <view class="ai-gaps__title">还有 {{item.applied.gaps.length}} 项没有记录，请逐项说明</view>
+              <view wx:for="{{item.applied.gaps}}" wx:for-item="gap" wx:key="key" class="ai-gap">
+                <text class="ai-gap__name">{{gap.name}}</text>
+                <view class="ai-gap__actions">
+                  <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="unchecked" catchtap="chooseGap">未检</text>
+                  <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="normal" catchtap="chooseGap">已检正常</text>
+                  <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="abnormal" catchtap="chooseGap">已检异常</text>
+                  <text class="ai-gap__btn ai-gap__btn--primary" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="inspect" catchtap="chooseGap">现在去检测</text>
+                </view>
+              </view>
+            </view>
+
+            <view wx:if="{{item.applied.undoneText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--muted">已撤回</text>
+              <text class="ai-applied__text">{{item.applied.undoneText}}</text>
+            </view>
+            <view wx:if="{{item.applied.undoable && !historyView}}" class="ai-undo">
+              <text class="ai-undo__btn" data-message-id="{{item.id}}" catchtap="undoApplied">撤回这次改动</text>
+            </view>
+
+            <view wx:if="{{item.applied.advance && !historyView}}" class="ai-advance">
+              <view wx:if="{{item.applied.advance.hint}}" class="ai-advance__hint">{{item.applied.advance.hint}}</view>
+              <view wx:if="{{item.applied.advance.choices.length}}" class="ai-advance__actions">
+                <text
+                  wx:for="{{item.applied.advance.choices}}"
+                  wx:for-item="choice"
+                  wx:key="action"
+                  class="ai-advance__btn {{choice.primary ? 'ai-advance__btn--primary' : ''}}"
+                  data-message-id="{{item.id}}"
+                  data-action="{{choice.action}}"
+                  catchtap="chooseAdvance"
+                >{{choice.label}}</text>
+              </view>
+              <view
+                wx:if="{{item.applied.advance.nextUrl}}"
+                class="ai-advance__link"
+                data-url="{{item.applied.advance.nextUrl}}"
+                catchtap="openQuotePage"
+              >{{item.applied.advance.nextLabel}}</view>
+            </view>
+
+            <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.oralText && !item.applied.ask && !item.applied.corrections.length && !item.applied.gaps.length && !item.applied.conflicts.length}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--muted">无改动</text>
+              <text class="ai-applied__text">{{item.applied.skippedText ? '这次读到的内容页面上都已有，未改动' : '这次没有可填入页面的内容'}}</text>
+            </view>
+          </view>
+          <view wx:elif="{{item.applicable === false}}" class="ai-note ai-note--muted">未应用到页面</view>
+        </block>
+      </view>
+    </view>
+  </block>
+</template>
+
 <view wx:if="{{!open}}" class="ai-fab" bindtap="open" hover-class="ai-fab--hover">
   <view class="ai-fab__pulse"></view>
   <text class="ai-fab__label">AI</text>
@@ -10,221 +196,109 @@
     <view class="ai-head__avatar">AI</view>
     <view class="ai-head__meta">
       <view class="ai-head__title">AI 助手</view>
-      <view class="ai-head__sub">{{nodeLabel ? nodeLabel + ' · ' : ''}}发照片或写一句话</view>
+      <view class="ai-head__sub">{{headSub}}</view>
+    </view>
+    <view class="ai-head__history {{historyOpen ? 'is-active' : ''}}" bindtap="toggleHistory">
+      <view class="ai-head__line"></view>
+      <view class="ai-head__line"></view>
+      <view class="ai-head__line"></view>
     </view>
     <view class="ai-head__close" bindtap="close">×</view>
   </view>
 
-  <scroll-view scroll-y scroll-with-animation scroll-into-view="{{scrollIntoView}}" class="ai-chat">
-    <view wx:if="{{loading && !messages.length}}" class="ai-empty">
-      <view class="ai-empty__avatar">AI</view>
-      <view class="ai-empty__title">正在加载对话…</view>
-    </view>
-    <view wx:elif="{{loadError && !messages.length}}" class="ai-empty" bindtap="loadMessages">
-      <view class="ai-empty__avatar">AI</view>
-      <view class="ai-empty__title">对话没加载出来</view>
-      <view class="ai-empty__hint">点这里重试</view>
-    </view>
-    <view wx:elif="{{!messages.length}}" class="ai-empty">
-      <view class="ai-empty__avatar">AI</view>
-      <view class="ai-empty__title">把现场照片发给我</view>
-      <view class="ai-empty__hint">行驶证、铭牌、仪表盘、轮胎、灯光都可以</view>
-      <view class="ai-empty__hint">能用的内容直接填到页面，留证项和安全项会标出来请你确认</view>
+  <block wx:if="{{!historyOpen}}">
+    <scroll-view scroll-y scroll-with-animation scroll-into-view="{{scrollIntoView}}" class="ai-chat">
+      <view wx:if="{{loading && !messages.length}}" class="ai-empty">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">正在加载对话…</view>
+      </view>
+      <view wx:elif="{{loadError && !messages.length}}" class="ai-empty" bindtap="loadMessages">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">对话没加载出来</view>
+        <view class="ai-empty__hint">点这里重试</view>
+      </view>
+      <view wx:elif="{{!messages.length}}" class="ai-empty">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">把现场照片发给我</view>
+        <view class="ai-empty__hint">行驶证、铭牌、仪表盘、轮胎、灯光都可以</view>
+        <view class="ai-empty__hint">能用的内容直接填到页面，留证项和安全项会标出来请你确认</view>
+      </view>
+
+      <template is="aiMessageList" data="{{messages: messages, historyView: false}}" />
+    </scroll-view>
+
+    <view wx:if="{{attachments.length}}" class="ai-tray">
+      <view wx:for="{{attachments}}" wx:key="id" class="ai-tray__item">
+        <image class="ai-tray__img" src="{{item.previewUrl || item.localPath}}" mode="aspectFill" />
+        <view wx:if="{{item.uploading}}" class="ai-tray__status">上传中</view>
+        <view wx:elif="{{item.uploadError}}" class="ai-tray__status ai-tray__status--error" data-index="{{index}}" bindtap="retryAttachment">失败，点重试</view>
+        <view class="ai-tray__del" data-index="{{index}}" catchtap="removeAttachment">×</view>
+      </view>
     </view>
 
-    <block wx:for="{{messages}}" wx:key="id">
-      <view wx:if="{{item.showTime}}" class="ai-time">{{item.time}}</view>
-      <view id="msg-{{item.id}}" class="ai-msg ai-msg--{{item.role}}">
-        <view wx:if="{{item.role === 'ai'}}" class="ai-avatar">AI</view>
+    <view wx:if="{{queued}}" class="ai-queued">照片上传完成后自动发送</view>
 
-        <view wx:if="{{item.role === 'user'}}" class="ai-bubble ai-bubble--user">
-          <view wx:if="{{item.photos.length}}" class="ai-photos">
-            <image
-              wx:for="{{item.photos}}"
-              wx:for-item="photo"
-              wx:key="url"
-              class="ai-photos__item"
-              src="{{photo.previewUrl || photo.url}}"
-              mode="aspectFill"
-            />
+    <view class="ai-bar">
+      <view class="ai-bar__add" bindtap="choosePhotos">＋</view>
+      <textarea
+        class="ai-bar__input"
+        value="{{text}}"
+        bindinput="onTextInput"
+        maxlength="500"
+        auto-height
+        placeholder="发照片或写一句话"
+        disabled="{{sending}}"
+      />
+      <view class="ai-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send">{{sending ? '发送中' : (queued ? '待发送' : '发送')}}</view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <scroll-view wx:if="{{!viewingHistory}}" scroll-y class="ai-chat">
+      <view wx:if="{{threadsLoading && !threads.length}}" class="ai-empty">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">正在加载对话记录…</view>
+      </view>
+      <view wx:elif="{{threadsError && !threads.length}}" class="ai-empty" bindtap="loadThreads">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">对话记录没加载出来</view>
+        <view class="ai-empty__hint">点这里重试</view>
+      </view>
+      <view wx:else class="ai-threads">
+        <view class="ai-threads__title">各节点的对话记录</view>
+        <view
+          wx:for="{{threads}}"
+          wx:key="node"
+          class="ai-thread {{item.node === node ? 'ai-thread--current' : ''}}"
+          data-node="{{item.node}}"
+          bindtap="openThread"
+        >
+          <view class="ai-thread__main">
+            <text class="ai-thread__label">{{item.label}}</text>
+            <text wx:if="{{item.node === node}}" class="ai-thread__cur">当前</text>
           </view>
-          <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
-        </view>
-
-        <view wx:else class="ai-bubble ai-bubble--ai">
-          <view wx:if="{{item.status === 'sending'}}" class="ai-typing">
-            <view class="ai-typing__dot"></view>
-            <view class="ai-typing__dot"></view>
-            <view class="ai-typing__dot"></view>
-          </view>
-          <block wx:else>
-            <text wx:if="{{item.text}}" class="ai-bubble__text">{{item.text}}</text>
-
-            <view wx:if="{{item.details.length}}" class="ai-segs">
-              <view wx:for="{{item.details}}" wx:for-item="seg" wx:key="index" class="ai-seg">
-                <text wx:if="{{seg.label}}" class="ai-seg__label">{{seg.label}}</text>
-                <text class="ai-seg__text">{{seg.text}}</text>
-              </view>
-            </view>
-
-            <view wx:if="{{item.notice}}" class="ai-note ai-note--warn">{{item.notice}}</view>
-
-            <view wx:if="{{item.applied}}" class="ai-applied">
-              <view wx:if="{{item.applied.corrections.length}}" class="ai-fixes">
-                <view wx:for="{{item.applied.corrections}}" wx:for-item="fix" wx:key="id" class="ai-fix">
-                  <view class="ai-fix__head">
-                    <text class="ai-applied__tag ai-applied__tag--ok">{{fix.kind === 'remove' ? '已删除' : '已更正'}}</text>
-                    <text class="ai-fix__label">{{fix.label}}</text>
-                  </view>
-                  <view class="ai-fix__line">{{fix.currentText}}</view>
-                  <view class="ai-fix__line">{{fix.nextText}}</view>
-                  <view wx:if="{{fix.reason}}" class="ai-fix__reason">依据：{{fix.reason}}</view>
-                </view>
-              </view>
-              <view wx:if="{{item.applied.fieldsText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--ok">已填入</text>
-                <text class="ai-applied__text">{{item.applied.fieldsText}}</text>
-              </view>
-              <view wx:if="{{item.applied.itemsText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--ok">已记项</text>
-                <text class="ai-applied__text">{{item.applied.itemsText}}</text>
-              </view>
-              <view wx:if="{{item.applied.customText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--ok">新增项</text>
-                <text class="ai-applied__text">{{item.applied.customText}}</text>
-              </view>
-              <view wx:if="{{item.applied.planText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--ok">已编排</text>
-                <text class="ai-applied__text">{{item.applied.planText}}</text>
-              </view>
-              <view wx:if="{{item.applied.nextText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--warn">下一步</text>
-                <text class="ai-applied__text">{{item.applied.nextText}}</text>
-              </view>
-              <view wx:if="{{item.applied.unclearText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--warn">结论待明确</text>
-                <text class="ai-applied__text">{{item.applied.unclearText}}</text>
-              </view>
-              <view wx:if="{{item.applied.reviewText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--warn">请确认</text>
-                <text class="ai-applied__text">{{item.applied.reviewText}}</text>
-              </view>
-              <view wx:if="{{item.applied.evidenceText}}" class="ai-applied__row">
-                <text class="ai-applied__tag">留证</text>
-                <text class="ai-applied__text">{{item.applied.evidenceText}}</text>
-              </view>
-              <view wx:if="{{item.applied.skippedText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--muted">未改动</text>
-                <text class="ai-applied__text">{{item.applied.skippedText}}</text>
-              </view>
-              <view wx:if="{{item.applied.progressText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--warn">进度</text>
-                <text class="ai-applied__text">{{item.applied.progressText}}</text>
-              </view>
-              <view wx:if="{{item.applied.quoteText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--ok">推荐报价</text>
-                <text class="ai-applied__text">{{item.applied.quoteText}}</text>
-              </view>
-
-              <view wx:if="{{item.applied.questions.length}}" class="ai-questions">
-                <view class="ai-questions__title">车主可能问的问题<text class="ai-questions__tip">仅门店可见</text></view>
-                <view wx:for="{{item.applied.questions}}" wx:for-item="qa" wx:key="question" class="ai-question">
-                  <view class="ai-question__q">{{qa.question}}</view>
-                  <view class="ai-question__a">{{qa.answer}}</view>
-                </view>
-              </view>
-
-              <view wx:if="{{item.applied.conflicts.length}}" class="ai-conflicts">
-                <view wx:for="{{item.applied.conflicts}}" wx:for-item="conflict" wx:key="id" class="ai-conflict">
-                  <view class="ai-conflict__head">
-                    <text class="ai-applied__tag ai-applied__tag--warn">与原来不一致</text>
-                    <text class="ai-conflict__label">{{conflict.label}}</text>
-                  </view>
-                  <view class="ai-conflict__line">{{conflict.currentText}}</view>
-                  <view class="ai-conflict__line">{{conflict.nextText}}</view>
-                  <view wx:if="{{conflict.status === 'pending'}}" class="ai-conflict__actions">
-                    <text class="ai-conflict__btn ai-conflict__btn--primary" data-message-id="{{conflict.messageId}}" data-conflict-id="{{conflict.id}}" data-decision="accept" catchtap="resolveConflict">采用新结论</text>
-                    <text class="ai-conflict__btn" data-message-id="{{conflict.messageId}}" data-conflict-id="{{conflict.id}}" data-decision="keep" catchtap="resolveConflict">保留原结论</text>
-                  </view>
-                  <view wx:else class="ai-conflict__done">{{conflict.status === 'accepted' ? '已采用新结论' : '已保留原结论'}}</view>
-                </view>
-              </view>
-
-              <view wx:if="{{item.applied.gaps.length}}" class="ai-gaps">
-                <view class="ai-gaps__title">还有 {{item.applied.gaps.length}} 项没有记录，请逐项说明</view>
-                <view wx:for="{{item.applied.gaps}}" wx:for-item="gap" wx:key="key" class="ai-gap">
-                  <text class="ai-gap__name">{{gap.name}}</text>
-                  <view class="ai-gap__actions">
-                    <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="unchecked" catchtap="chooseGap">未检</text>
-                    <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="normal" catchtap="chooseGap">已检正常</text>
-                    <text class="ai-gap__btn" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="abnormal" catchtap="chooseGap">已检异常</text>
-                    <text class="ai-gap__btn ai-gap__btn--primary" data-message-id="{{item.id}}" data-item-key="{{gap.key}}" data-checklist-key="{{gap.checklistKey}}" data-name="{{gap.name}}" data-action="inspect" catchtap="chooseGap">现在去检测</text>
-                  </view>
-                </view>
-              </view>
-
-              <view wx:if="{{item.applied.undoneText}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--muted">已撤回</text>
-                <text class="ai-applied__text">{{item.applied.undoneText}}</text>
-              </view>
-              <view wx:if="{{item.applied.undoable}}" class="ai-undo">
-                <text class="ai-undo__btn" data-message-id="{{item.id}}" catchtap="undoApplied">撤回这次改动</text>
-              </view>
-
-              <view wx:if="{{item.applied.advance}}" class="ai-advance">
-                <view wx:if="{{item.applied.advance.hint}}" class="ai-advance__hint">{{item.applied.advance.hint}}</view>
-                <view wx:if="{{item.applied.advance.choices.length}}" class="ai-advance__actions">
-                  <text
-                    wx:for="{{item.applied.advance.choices}}"
-                    wx:for-item="choice"
-                    wx:key="action"
-                    class="ai-advance__btn {{choice.primary ? 'ai-advance__btn--primary' : ''}}"
-                    data-message-id="{{item.id}}"
-                    data-action="{{choice.action}}"
-                    catchtap="chooseAdvance"
-                  >{{choice.label}}</text>
-                </view>
-                <view
-                  wx:if="{{item.applied.advance.nextUrl}}"
-                  class="ai-advance__link"
-                  data-url="{{item.applied.advance.nextUrl}}"
-                  catchtap="openQuotePage"
-                >{{item.applied.advance.nextLabel}}</view>
-              </view>
-
-              <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.corrections.length && !item.applied.gaps.length && !item.applied.conflicts.length}}" class="ai-applied__row">
-                <text class="ai-applied__tag ai-applied__tag--muted">无改动</text>
-                <text class="ai-applied__text">{{item.applied.skippedText ? '这次读到的内容页面上都已有，未改动' : '这次没有可填入页面的内容'}}</text>
-              </view>
-            </view>
-            <view wx:elif="{{item.applicable === false}}" class="ai-note ai-note--muted">未应用到页面</view>
-          </block>
+          <text class="ai-thread__meta">{{item.metaText}}</text>
+          <text class="ai-thread__arrow">›</text>
         </view>
       </view>
-    </block>
-  </scroll-view>
+    </scroll-view>
 
-  <view wx:if="{{attachments.length}}" class="ai-tray">
-    <view wx:for="{{attachments}}" wx:key="id" class="ai-tray__item">
-      <image class="ai-tray__img" src="{{item.previewUrl || item.localPath}}" mode="aspectFill" />
-      <view wx:if="{{item.uploading}}" class="ai-tray__status">上传中</view>
-      <view wx:elif="{{item.uploadError}}" class="ai-tray__status ai-tray__status--error" data-index="{{index}}" bindtap="retryAttachment">失败，点重试</view>
-      <view class="ai-tray__del" data-index="{{index}}" catchtap="removeAttachment">×</view>
-    </view>
-  </view>
-
-  <view wx:if="{{queued}}" class="ai-queued">照片上传完成后自动发送</view>
-
-  <view class="ai-bar">
-    <view class="ai-bar__add" bindtap="choosePhotos">＋</view>
-    <textarea
-      class="ai-bar__input"
-      value="{{text}}"
-      bindinput="onTextInput"
-      maxlength="500"
-      placeholder="发照片或写一句话"
-      disabled="{{sending}}"
-    />
-    <view class="ai-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send">{{sending ? '发送中' : (queued ? '待发送' : '发送')}}</view>
-  </view>
+    <scroll-view wx:else scroll-y scroll-into-view="{{historyScrollIntoView}}" class="ai-chat">
+      <view class="ai-thread__back" bindtap="backToThreads">‹ 全部节点</view>
+      <view wx:if="{{historyLoading && !historyMessages.length}}" class="ai-empty">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">正在加载对话…</view>
+      </view>
+      <view wx:elif="{{historyError && !historyMessages.length}}" class="ai-empty" bindtap="retryThread">
+        <view class="ai-empty__avatar">AI</view>
+        <view class="ai-empty__title">对话没加载出来</view>
+        <view class="ai-empty__hint">点这里重试</view>
+      </view>
+      <view wx:elif="{{!historyMessages.length}}" class="ai-empty">
+        <view class="ai-empty__avatar">{{historyLabel}}</view>
+        <view class="ai-empty__title">「{{historyLabel}}」还没有对话记录</view>
+      </view>
+      <template wx:else is="aiMessageList" data="{{messages: historyMessages, historyView: true}}" />
+    </scroll-view>
+  </block>
 </view>

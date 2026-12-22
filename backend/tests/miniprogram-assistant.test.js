@@ -1700,29 +1700,70 @@ test('店员说撤销时按上一次应用的快照恢复，本次回复只说�
   }
 });
 
-test('店员说「全部好了」时逐项协商：未记录项给四个选择，选完从缺口里去掉', async () => {
+test('店员说「全部好了」：未记录必检项按口述记正常并标来源，已有异常不覆盖，可撤回', async () => {
   const page = setupPage();
-  const applied = await page.applyAssistantDraft({
-    vehicle: {},
-    decoded: null,
-    checked: [],
-    claimComplete: { claimed: true, reason: '店员说预检全部好了' }
-  }, [], 'm_all');
-  assert.ok(applied.summary.gaps.length > 0);
-  const gap = applied.summary.gaps[0];
-  assert.ok(gap.name);
+  page.data.intake.demand = '常规保养';
+  const body = findItem(page, 'body_parts');
+  const turn = findItem(page, 'light_turn');
+  const lift = findItem(page, 'brake_thickness');
+  body.result = 'abnormal';
+  body.bodyPart = '右前翼子板';
+  body.note = '右前翼子板约 10cm 划痕';
 
-  const originalTrace = api.assistantTrace;
-  api.assistantTrace = () => Promise.resolve({ recorded: true });
+  const trace = stubAssistantTrace();
   try {
-    page.assistantSummaries = { m_all: Object.assign({ messageId: 'm_all' }, applied.summary) };
+    const applied = await page.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      claimComplete: { claimed: true, reason: '店员说其他全部正常' }
+    }, [], 'm_all');
+
+    // 未记录的非举升必检项按口述记为正常，已有异常结论不覆盖，未举升项目不代记。
+    const oralItems = page.allItems().filter((item) => item.oral);
+    assert.equal(oralItems.length, 11);
+    assert.ok(oralItems.every((item) => item.result === 'normal'));
+    assert.equal(turn.result, 'normal');
+    assert.equal(turn.oral, true);
+    // 口述代记不是照片核验：不再叠「安全项请确认」。
+    assert.equal(turn.aiReview, '');
+    assert.equal(body.result, 'abnormal');
+    assert.equal(body.oral, false);
+    assert.equal(lift.result, 'unchecked');
+    assert.equal(lift.oral, false);
+    assert.match(applied.summary.oralText, /^其余 11 项按您说的记为正常：/);
+    assert.match(applied.summary.oralText, /含 6 项安全项/);
+    assert.deepEqual(applied.summary.gaps, []);
+    // 口述来源跟着本地草稿一起保存，重新进入页面仍是「按口述记正常」。
+    const draft = page.serializeDraft();
+    assert.equal(draft.items.find((item) => item.checklistKey === 'light_turn').oral, true);
+
+    // 撤回后回到未记录的空白状态，已有异常保留。
+    page.assistantSummaries = { m_all: Object.assign({ messageId: 'm_all', seq: 1 }, applied.summary) };
+    const outcome = await page.undoAssistantApply('m_all');
+    assert.equal(outcome.done, true);
+    assert.equal(turn.result, '');
+    assert.equal(turn.oral, false);
+    assert.equal(body.result, 'abnormal');
+  } finally {
+    trace.restore();
+  }
+});
+
+test('未记录项逐项处置：选未检从缺口里去掉并记原值，现在去检测只定位不改记录', async () => {
+  const page = setupPage();
+  const gap = { key: 'c_light_turn', checklistKey: 'light_turn', name: '转向灯' };
+  const trace = stubAssistantTrace();
+  try {
+    page.assistantSummaries = {
+      m_all: { messageId: 'm_all', gaps: [gap], undoable: false }
+    };
     await page.onAssistantGap({
-      detail: { messageId: 'm_all', itemKey: gap.key, checklistKey: gap.checklistKey, name: gap.name, action: 'unchecked' }
+      detail: { messageId: 'm_all', checklistKey: gap.checklistKey, name: gap.name, action: 'unchecked' }
     });
-    const item = page.allItems().find((entry) => (gap.checklistKey
-      ? entry.checklistKey === gap.checklistKey
-      : entry.name === gap.name));
+    const item = findItem(page, 'light_turn');
     assert.equal(item.result, 'unchecked');
+    assert.equal(item.oral, false);
     assert.equal(page.assistantSummaries.m_all.gaps.some((entry) => entry.name === gap.name), false);
     // 处置过程也在这条回复里可撤回。
     assert.equal(page.assistantSummaries.m_all.undoable, true);
@@ -1730,16 +1771,124 @@ test('店员说「全部好了」时逐项协商：未记录项给四个选择�
 
     // 现在去检测：只定位与高亮，不改记录。
     const located = [];
-    page.locateItem = (item2) => located.push(item2.key);
-    const nextGap = page.assistantSummaries.m_all.gaps[0];
+    page.locateItem = (entry) => located.push(entry.key);
+    page.assistantSummaries.m_all.gaps = [{ key: 'c_light_fog', checklistKey: 'light_fog', name: '雾灯' }];
     await page.onAssistantGap({
-      detail: { messageId: 'm_all', itemKey: nextGap.key, checklistKey: nextGap.checklistKey, name: nextGap.name, action: 'inspect' }
+      detail: { messageId: 'm_all', checklistKey: 'light_fog', name: '雾灯', action: 'inspect' }
     });
-    assert.deepEqual(located, [nextGap.key]);
-    const locatedItem = page.allItems().find((entry) => entry.name === nextGap.name);
-    assert.equal(locatedItem.result, '');
+    assert.deepEqual(located, ['c_light_fog']);
+    assert.equal(findItem(page, 'light_fog').result, '');
   } finally {
-    api.assistantTrace = originalTrace;
+    trace.restore();
+  }
+});
+
+test('追问：诉求空着时给两个选项，点「记为车主诉求」写进接车单并可撤回，点「只是检查发现」只留回执', async () => {
+  const page = setupPage();
+  const trace = stubAssistantTrace();
+  try {
+    const applied = await page.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕', acceptLabel: '', rejectLabel: '' }
+    }, [], 'm_ask');
+    assert.equal(page.data.intake.demand, '');
+    assert.equal(applied.summary.ask.status, 'pending');
+    assert.equal(applied.summary.ask.question, '划痕是车主来修的吗？');
+    assert.equal(applied.summary.ask.value, '车身划痕');
+    assert.equal(applied.summary.ask.acceptLabel, '记为车主诉求');
+    assert.equal(applied.summary.ask.rejectLabel, '只是检查发现');
+
+    page.assistantSummaries = { m_ask: Object.assign({ messageId: 'm_ask', seq: 1 }, applied.summary) };
+    page.assistantUndo = {};
+    await page.onAssistantAnswer({
+      detail: { messageId: 'm_ask', askId: 'a1', decision: 'accept' }
+    });
+    assert.equal(page.data.intake.demand, '车身划痕');
+    assert.equal(page.apiCalls.updateOrder[0].payload.demand, '车身划痕');
+    assert.equal(page.assistantSummaries.m_ask.ask.status, 'accepted');
+    assert.match(page.assistantSummaries.m_ask.ask.acceptedText, /车身划痕/);
+    assert.match(page.assistantSummaries.m_ask.fieldsText, /车主诉求 车身划痕/);
+    assert.equal(page.assistantSummaries.m_ask.undoable, true);
+    assert.ok(page.assistantSummaries.m_ask.undo.fields.some((entry) => entry.path === 'intake.demand' && entry.value === ''));
+    assert.ok(trace.calls.some((call) => call.payload.event === 'update' && call.payload.summary.ask.status === 'accepted'));
+
+    // 再点一次不重复写入。
+    const before = page.apiCalls.updateOrder.length;
+    await page.onAssistantAnswer({ detail: { messageId: 'm_ask', decision: 'accept' } });
+    assert.equal(page.apiCalls.updateOrder.length, before);
+
+    // 撤回：诉求回到空白。
+    const outcome = await page.undoAssistantApply('m_ask');
+    assert.equal(outcome.done, true);
+    assert.equal(page.data.intake.demand, '');
+  } finally {
+    trace.restore();
+  }
+});
+
+test('追问的拒绝、已有诉求与锁定：拒绝只留回执，已有诉求不覆盖，锁定后不能填', async () => {
+  const trace = stubAssistantTrace();
+  try {
+    const rejected = setupPage();
+    const filled = setupPage();
+    const locked = setupPage();
+    const ready = setupPage();
+    const toasts = [];
+    global.wx.showToast = (options) => { toasts.push(options); };
+    const first = await rejected.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕' }
+    }, [], 'm_r');
+    rejected.assistantSummaries = { m_r: Object.assign({ messageId: 'm_r', seq: 1 }, first.summary) };
+    await rejected.onAssistantAnswer({ detail: { messageId: 'm_r', decision: 'reject' } });
+    assert.equal(rejected.data.intake.demand, '');
+    assert.equal(rejected.assistantSummaries.m_r.ask.status, 'rejected');
+    assert.equal(rejected.assistantSummaries.m_r.ask.rejectedText, '好，只按检查发现记，不算车主诉求');
+    assert.notEqual(rejected.assistantSummaries.m_r.undoable, true);
+
+    // 追问给出后才填了别的诉求：不覆盖，选项仍待处理。
+    const second = await filled.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕' }
+    }, [], 'm_f');
+    filled.assistantSummaries = { m_f: Object.assign({ messageId: 'm_f', seq: 1 }, second.summary) };
+    filled.data.intake.demand = '常规保养';
+    await filled.onAssistantAnswer({ detail: { messageId: 'm_f', decision: 'accept' } });
+    assert.equal(filled.data.intake.demand, '常规保养');
+    assert.equal(filled.assistantSummaries.m_f.ask.status, 'pending');
+    assert.equal(toasts.pop().title, '车主诉求已经填过了');
+
+    // 接车信息已锁定：不能填。
+    const third = await locked.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕' }
+    }, [], 'm_l');
+    locked.assistantSummaries = { m_l: Object.assign({ messageId: 'm_l', seq: 1 }, third.summary) };
+    locked.data.intakeLocked = true;
+    await locked.onAssistantAnswer({ detail: { messageId: 'm_l', decision: 'accept' } });
+    assert.equal(locked.data.intake.demand, '');
+    assert.equal(locked.assistantSummaries.m_l.ask.status, 'pending');
+    assert.equal(toasts.pop().title, '接车信息已锁定，不能修改');
+
+    // 诉求已经填过：这次不再给追问。
+    ready.data.intake.demand = '刹车异响';
+    const fourth = await ready.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕' }
+    }, [], 'm_ok');
+    assert.equal(fourth.summary.ask, undefined);
+  } finally {
+    trace.restore();
   }
 });
 
@@ -1783,6 +1932,141 @@ test('组件把撤回与逐项处置的选择交回页面，回执与缺口补�
   assert.deepEqual(comp.data.messages[0].applied.corrections, []);
   assert.deepEqual(comp.data.messages[0].applied.gaps, []);
   assert.equal(comp.data.messages[0].applied.undoable, false);
+});
+
+test('组件带上跨节点对话记录：列表、点开某节点历史、返回与退出都能复位', async () => {
+  const comp = setupComponent();
+  const originalThreads = api.assistantThreads;
+  const originalMessages = api.assistantMessages;
+  const threadQueries = [];
+  api.assistantMessages = (orderId, node) => Promise.resolve({
+    messages: node === 'quote'
+      ? [{
+        id: 'm_q1',
+        role: 'ai',
+        text: '报价已起草。',
+        applied: {
+          oralText: '其余 2 项按您说的记为正常',
+          ask: { question: '划痕是车主来修的吗？', value: '车身划痕' }
+        },
+        createdAt: '2026-12-22T02:00:00Z'
+      }]
+      : []
+  });
+  api.assistantThreads = (orderId) => {
+    threadQueries.push(orderId);
+    return Promise.resolve({
+      threads: [
+        { node: 'precheck', label: '预检', count: 2 },
+        { node: 'quote', label: '报价', count: 1 },
+        { node: 'work', label: '施工', count: 0 }
+      ]
+    });
+  };
+  try {
+    comp.open();
+    await flush();
+    assert.equal(comp.data.open, true);
+    assert.equal(comp.data.headSub, '预检 · 发照片或写一句话');
+    assert.equal(comp.data.historyOpen, false);
+
+    comp.toggleHistory();
+    assert.equal(comp.data.historyOpen, true);
+    assert.equal(comp.data.headSub, '各节点的对话记录');
+    assert.equal(comp.data.threadsLoading, true);
+    await flush();
+    assert.deepEqual(threadQueries, ['o1']);
+    assert.deepEqual(comp.data.threads.map((row) => row.node), ['precheck', 'quote', 'work']);
+    assert.equal(comp.data.threads[0].metaText, '2 条对话');
+    assert.equal(comp.data.threads[2].metaText, '暂无对话');
+    assert.equal(comp.data.threadsLoading, false);
+
+    // 点当前节点直接回当前对话，不读历史。
+    comp.openThread({ currentTarget: { dataset: { node: 'precheck' } } });
+    assert.equal(comp.data.historyOpen, false);
+    assert.equal(comp.data.viewingHistory, false);
+    assert.equal(comp.data.headSub, '预检 · 发照片或写一句话');
+
+    comp.toggleHistory();
+    await flush();
+    comp.openThread({ currentTarget: { dataset: { node: 'quote' } } });
+    assert.equal(comp.data.viewingHistory, true);
+    assert.equal(comp.data.historyNode, 'quote');
+    assert.equal(comp.data.historyLabel, '报价');
+    assert.equal(comp.data.headSub, '报价 · 对话记录');
+    await flush();
+    assert.equal(comp.data.historyMessages.length, 1);
+    // 历史里的追问与口述回执都带默认值，但不触发 loaded 接回页面。
+    const applied = comp.data.historyMessages[0].applied;
+    assert.equal(applied.oralText, '其余 2 项按您说的记为正常');
+    assert.equal(applied.ask.status, 'pending');
+    assert.equal(applied.ask.acceptLabel, '记为车主诉求');
+    assert.equal(applied.ask.rejectLabel, '只是检查发现');
+    assert.equal(comp.events.filter((event) => event.name === 'loaded').length, 1);
+
+    comp.backToThreads();
+    assert.equal(comp.data.viewingHistory, false);
+    assert.equal(comp.data.headSub, '各节点的对话记录');
+    assert.deepEqual(comp.data.historyMessages, []);
+
+    comp.toggleHistory();
+    assert.equal(comp.data.historyOpen, false);
+    assert.equal(comp.data.headSub, '预检 · 发照片或写一句话');
+  } finally {
+    api.assistantThreads = originalThreads;
+    api.assistantMessages = originalMessages;
+  }
+});
+
+test('对话记录列表加载失败可重试，追问选项把选择交回页面', async () => {
+  const comp = setupComponent();
+  const originalThreads = api.assistantThreads;
+  let fail = true;
+  api.assistantThreads = () => (fail
+    ? Promise.reject(new Error('offline'))
+    : Promise.resolve({ threads: [{ node: 'precheck', label: '预检', count: 1 }] }));
+  try {
+    comp.toggleHistory();
+    await flush();
+    assert.equal(comp.data.threadsError, true);
+    fail = false;
+    comp.loadThreads();
+    await flush();
+    assert.equal(comp.data.threadsError, false);
+    assert.equal(comp.data.threads[0].metaText, '1 条对话');
+  } finally {
+    api.assistantThreads = originalThreads;
+  }
+
+  comp.data.messages = [{ id: 'm_3', role: 'ai', applied: null }];
+  comp.attachApplied({
+    seq: 5,
+    messageId: 'm_3',
+    oralText: '其余 3 项按您说的记为正常（含 1 项安全项）',
+    ask: { question: '划痕是车主来修的吗？', value: '车身划痕', acceptLabel: '', rejectLabel: '' }
+  });
+  const applied = comp.data.messages[0].applied;
+  assert.equal(applied.oralText, '其余 3 项按您说的记为正常（含 1 项安全项）');
+  assert.equal(applied.ask.id, 'a1');
+  assert.equal(applied.ask.kind, 'demand');
+  assert.equal(applied.ask.status, 'pending');
+  assert.equal(applied.ask.acceptLabel, '记为车主诉求');
+  assert.equal(applied.ask.rejectLabel, '只是检查发现');
+
+  comp.answerAsk({ currentTarget: { dataset: { messageId: 'm_3', askId: 'a1', decision: 'accept' } } });
+  comp.answerAsk({ currentTarget: { dataset: { messageId: 'm_3', askId: 'a1', decision: 'reject' } } });
+  comp.answerAsk({ currentTarget: { dataset: { messageId: 'm_3', askId: 'a1', decision: 'whatever' } } });
+  comp.answerAsk({ currentTarget: { dataset: { decision: 'accept' } } });
+  assert.deepEqual(comp.events.filter((event) => event.name === 'answer').map((event) => event.detail), [
+    { messageId: 'm_3', askId: 'a1', decision: 'accept' },
+    { messageId: 'm_3', askId: 'a1', decision: 'reject' },
+    { messageId: 'm_3', askId: 'a1', decision: 'accept' }
+  ]);
+
+  // 追问缺问句或内容时不渲染；旧对话没有 oralText 与 ask 时补空值。
+  comp.attachApplied({ seq: 6, messageId: 'm_3', ask: { question: '', value: '车身划痕' } });
+  assert.equal(comp.data.messages[0].applied.ask, null);
+  assert.equal(comp.data.messages[0].applied.oralText, '');
 });
 
 test('改判与撤回受锁定与未举升拦截：已锁定不改、未举升不改、接车锁定后不能撤回', async () => {

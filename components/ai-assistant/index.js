@@ -46,6 +46,30 @@ function toMessage(raw, node) {
   };
 }
 
+// 分不清是不是车主诉求时的追问：店员点一个选项，组件只把选择交回页面。
+function normalizeAsk(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const question = String(raw.question || '').trim();
+  const value = String(raw.value || '').trim();
+  if (!question || !value) return null;
+  return {
+    id: raw.id || 'a1',
+    kind: 'demand',
+    question,
+    value,
+    acceptLabel: raw.acceptLabel || '记为车主诉求',
+    rejectLabel: raw.rejectLabel || '只是检查发现',
+    status: ['pending', 'accepted', 'rejected'].includes(raw.status) ? raw.status : 'pending',
+    acceptedText: raw.acceptedText || '',
+    rejectedText: raw.rejectedText || ''
+  };
+}
+
+function chatSub(node) {
+  const label = NODE_LABELS[node] || '';
+  return `${label ? label + ' · ' : ''}发照片或写一句话`;
+}
+
 function withAppliedDefaults(applied, messageId, node) {
   return Object.assign({}, applied, {
     customText: applied.customText || '',
@@ -54,6 +78,8 @@ function withAppliedDefaults(applied, messageId, node) {
     unclearText: applied.unclearText || '',
     progressText: applied.progressText || '',
     quoteText: applied.quoteText || '',
+    oralText: applied.oralText || '',
+    ask: normalizeAsk(applied.ask),
     // 「车主可能问的问题」：只给门店看，一问一答都齐全才渲染。
     questions: (Array.isArray(applied.questions) ? applied.questions : [])
       .filter((entry) => entry && entry.question && entry.answer)
@@ -149,6 +175,7 @@ Component({
     open: false,
     maxPhotos: MAX_PHOTOS,
     nodeLabel: '',
+    headSub: '',
     messages: [],
     attachments: [],
     text: '',
@@ -156,12 +183,39 @@ Component({
     queued: false,
     loading: false,
     loadError: false,
-    scrollIntoView: ''
+    scrollIntoView: '',
+    // 跨节点对话记录：列表与某个节点的历史分开存，不打断当前节点还在等的回复。
+    historyOpen: false,
+    viewingHistory: false,
+    threads: [],
+    threadsLoading: false,
+    threadsError: false,
+    historyNode: '',
+    historyLabel: '',
+    historyLoading: false,
+    historyError: false,
+    historyMessages: [],
+    historyScrollIntoView: ''
   },
 
   methods: {
     open() {
-      this.setData({ open: true, nodeLabel: NODE_LABELS[this.data.node] || '' });
+      this.setData({
+        open: true,
+        nodeLabel: NODE_LABELS[this.data.node] || '',
+        headSub: chatSub(this.data.node),
+        historyOpen: false,
+        viewingHistory: false,
+        threads: [],
+        threadsLoading: false,
+        threadsError: false,
+        historyNode: '',
+        historyLabel: '',
+        historyLoading: false,
+        historyError: false,
+        historyMessages: [],
+        historyScrollIntoView: ''
+      });
       // 宿主页面在打开时刷新清单上下文，保证草稿对得上当前页面状态。
       this.triggerEvent('open');
       this.loadMessages();
@@ -169,6 +223,146 @@ Component({
 
     close() {
       this.setData({ open: false });
+    },
+
+    // 右上角对话记录图标：打开跨节点列表；已经在历史里时再点一次回到当前对话。
+    toggleHistory() {
+      if (this.data.historyOpen) {
+        this.exitHistory();
+        return;
+      }
+      this.setData({
+        historyOpen: true,
+        viewingHistory: false,
+        headSub: '各节点的对话记录',
+        threads: [],
+        threadsError: false,
+        historyNode: '',
+        historyLabel: '',
+        historyMessages: [],
+        historyScrollIntoView: ''
+      });
+      this.loadThreads();
+    },
+
+    // 每个节点有多少条对话：只读，不会触发宿主页面接回应用结果。
+    loadThreads() {
+      if (!this.data.orderId) {
+        this.setData({ threads: [], threadsLoading: false, threadsError: true });
+        return;
+      }
+      const seq = (this._threadSeq || 0) + 1;
+      this._threadSeq = seq;
+      this.setData({ threadsLoading: true, threadsError: false });
+      api.assistantThreads(this.data.orderId).then((result) => {
+        if (this._threadSeq !== seq) return;
+        const threads = (((result || {}).threads) || [])
+          .filter((row) => row && row.node)
+          .map((row) => {
+            const count = Number(row.count) || 0;
+            return {
+              node: row.node,
+              label: row.label || NODE_LABELS[row.node] || row.node,
+              count,
+              metaText: count ? `${count} 条对话` : '暂无对话'
+            };
+          });
+        this.setData({ threads, threadsLoading: false });
+      }).catch(() => {
+        if (this._threadSeq !== seq) return;
+        this.setData({ threadsLoading: false, threadsError: true });
+      });
+    },
+
+    openThread(event) {
+      const dataset = event.currentTarget.dataset || {};
+      const node = dataset.node || '';
+      if (!node) return;
+      // 点的是当前节点就直接回当前对话，不重复读一遍。
+      if (node === this.data.node) {
+        this.exitHistory();
+        return;
+      }
+      const label = NODE_LABELS[node] || node;
+      this.setData({
+        viewingHistory: true,
+        headSub: `${label} · 对话记录`,
+        historyNode: node,
+        historyLabel: label,
+        historyMessages: [],
+        historyError: false,
+        historyScrollIntoView: ''
+      });
+      this.loadThread(node);
+    },
+
+    loadThread(node) {
+      if (!this.data.orderId || !node) {
+        this.setData({ historyLoading: false, historyError: true });
+        return;
+      }
+      const seq = (this._historySeq || 0) + 1;
+      this._historySeq = seq;
+      this.setData({ historyLoading: true, historyError: false });
+      api.assistantMessages(this.data.orderId, node).then((result) => {
+        if (this._historySeq !== seq || this.data.historyNode !== node) return;
+        const messages = withTime((((result || {}).messages) || []).map((raw) => toMessage(raw, node)));
+        this.setData({
+          historyMessages: messages,
+          historyLoading: false,
+          historyScrollIntoView: messages.length ? 'msg-' + messages[messages.length - 1].id : ''
+        });
+      }).catch(() => {
+        if (this._historySeq !== seq) return;
+        this.setData({ historyLoading: false, historyError: true });
+      });
+    },
+
+    retryThread() {
+      if (this.data.historyNode) this.loadThread(this.data.historyNode);
+    },
+
+    backToThreads() {
+      this._historySeq = (this._historySeq || 0) + 1;
+      this.setData({
+        viewingHistory: false,
+        headSub: '各节点的对话记录',
+        historyNode: '',
+        historyLabel: '',
+        historyMessages: [],
+        historyLoading: false,
+        historyError: false,
+        historyScrollIntoView: ''
+      });
+    },
+
+    exitHistory() {
+      this._historySeq = (this._historySeq || 0) + 1;
+      this.setData({
+        historyOpen: false,
+        viewingHistory: false,
+        headSub: chatSub(this.data.node),
+        threads: [],
+        threadsLoading: false,
+        threadsError: false,
+        historyNode: '',
+        historyLabel: '',
+        historyMessages: [],
+        historyLoading: false,
+        historyError: false,
+        historyScrollIntoView: ''
+      });
+    },
+
+    // 追问的两个选项：记为车主诉求 / 只是检查发现，落地与留痕由页面执行。
+    answerAsk(event) {
+      const dataset = event.currentTarget.dataset || {};
+      if (!dataset.messageId) return;
+      this.triggerEvent('answer', {
+        messageId: dataset.messageId,
+        askId: dataset.askId || '',
+        decision: dataset.decision === 'reject' ? 'reject' : 'accept'
+      });
     },
 
     // 对话保存在服务端，每次打开都按当前工单和节点重新加载。

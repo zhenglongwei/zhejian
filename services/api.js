@@ -939,6 +939,16 @@ function assistantMessages(orderId, node) {
   return delay(60).then(() => ({ messages: [] }));
 }
 
+// 跨节点对话记录列表：每个节点有多少条对话，点进去再读该节点的消息。
+function assistantThreads(orderId) {
+  if (!useMock()) {
+    return request({
+      url: `/merchant/assistant/threads?orderId=${encodeURIComponent(orderId)}`
+    });
+  }
+  return delay(60).then(() => ({ threads: [] }));
+}
+
 function assistantTrace(orderId, payload) {
   if (!useMock()) {
     return request({
@@ -1656,6 +1666,7 @@ module.exports = {
   decodeVin,
   assistantRecognize,
   assistantMessages,
+  assistantThreads,
   assistantTrace,
   vehicleArchive,
   saveQuote,

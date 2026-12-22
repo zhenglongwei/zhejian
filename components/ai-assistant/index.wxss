@@ -123,6 +123,40 @@
   line-height: 1.4;
 }
 
+.ai-head__history {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 4px;
+  padding-left: 9px;
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-muted);
+}
+
+.ai-head__history.is-active {
+  background: var(--color-primary-light);
+}
+
+.ai-head__line {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-text-secondary);
+}
+
+.ai-head__line:nth-child(2) {
+  width: 9px;
+}
+
+.ai-head__history.is-active .ai-head__line {
+  background: var(--color-primary);
+}
+
 .ai-head__close {
   flex: 0 0 auto;
   width: 32px;
@@ -174,6 +208,76 @@
   color: var(--color-text-tertiary);
   font-size: 12px;
   line-height: 1.7;
+}
+
+/* ---------- 跨节点对话记录 ---------- */
+.ai-threads {
+  padding: 6px 4px 16px;
+}
+
+.ai-threads__title {
+  padding: 4px 8px 10px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ai-thread {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: var(--color-bg-card);
+  box-shadow: var(--shadow-card);
+}
+
+.ai-thread--current {
+  border: 1px solid var(--color-primary-border);
+}
+
+.ai-thread__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-thread__label {
+  color: var(--color-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ai-thread__cur {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.ai-thread__meta {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ai-thread__arrow {
+  color: var(--color-text-disabled);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.ai-thread__back {
+  padding: 4px 6px 12px;
+  color: var(--color-primary);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .ai-time {
@@ -576,6 +680,53 @@
   line-height: 1.5;
 }
 
+/* 分不清是不是车主诉求时的追问：一句问话 + 两个选项 */
+.ai-ask {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ai-ask__q {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.ai-ask__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ai-ask__btn {
+  flex: 1;
+  height: 30px;
+  border: 1px solid var(--color-border);
+  border-radius: 15px;
+  background: #fff;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 30px;
+  text-align: center;
+}
+
+.ai-ask__btn--primary {
+  border-color: var(--color-primary-border);
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.ai-ask__done {
+  margin-top: 6px;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 /* 车主可能问的问题：门店照着答，不会发给车主 */
 .ai-questions {
   display: flex;
@@ -744,7 +895,7 @@
 .ai-bar {
   display: flex;
   flex: 0 0 auto;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
   padding: 10px 14px 14px;
   background: var(--color-bg-card);
@@ -767,13 +918,17 @@
 .ai-bar__input {
   flex: 1;
   min-width: 0;
-  height: 40px;
+  min-height: 40px;
+  max-height: 120px;
+  height: auto;
   padding: 9px 14px;
   box-sizing: border-box;
   border: 1px solid var(--color-border);
   border-radius: 20px;
   background: var(--color-bg-page);
   font-size: 14px;
+  line-height: 20px;
+  overflow-y: auto;
 }
 
 .ai-bar__send {

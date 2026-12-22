@@ -37,6 +37,8 @@ const TRACE_ITEM_NOUNS = {
   case: '案例段落'
 };
 
+// 对话记录列表按门店实际流程排：预检、拆检、报价、施工、质检、竣工、结算、交车、案例。
+const THREAD_NODES = ['precheck', 'teardown', 'quote', 'work', 'quality', 'completion', 'settlement', 'delivery', 'case'];
 // 预检（接车与检查清单）在下面单独实现；报价、结算与其后的节点共用 assistant-node-service 的同构草稿。
 const OPEN_NODES = new Set(['precheck'].concat(Object.keys(assistantNode.NODE_DEFS)));
 const MAX_ITEMS = 40;
@@ -196,16 +198,38 @@ function normalizeDetails(raw) {
   return details;
 }
 
+// 结论和追问一共最多留两句在气泡里：第一句是结论，第二句往往就是人话追问，不能一刀切掉。
+function splitLead(text, max) {
+  const value = cleanText(text, 300);
+  const sentences = (value.match(/[^。！？；!?;]+[。！？；!?;]?/g) || [])
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!sentences.length) return { lead: value, rest: [] };
+  let lead = '';
+  let index = 0;
+  while (index < sentences.length && index < 2) {
+    const next = lead + sentences[index];
+    if (lead && next.length > max) break;
+    lead = next;
+    index += 1;
+  }
+  if (lead.length > max) lead = `${lead.slice(0, max)}…`;
+  return { lead, rest: sentences.slice(index) };
+}
+
 // 回复按部位或问题分段：模型给了 details 就直接用；没给就把长段落拆成短句，避免一大段文字。
 function segmentReply(reply, rawDetails) {
   const text = cleanText(reply, 300);
   const details = normalizeDetails(rawDetails);
-  if (details.length) return { reply: firstSentence(text, 60), details };
-  const sentences = splitSentences(text);
-  if (sentences.length <= 1) return { reply: text, details: [] };
+  const { lead, rest } = splitLead(text, 60);
+  if (details.length) return { reply: lead, details };
+  if (!rest.length) return { reply: lead, details: [] };
   return {
-    reply: firstSentence(text, 60),
-    details: sentences.slice(1, MAX_DETAILS + 1).map((sentence) => ({ label: '', text: cleanText(sentence, 80) }))
+    reply: lead,
+    details: rest.slice(0, MAX_DETAILS).map((sentence) => ({
+      label: '',
+      text: cleanText(sentence, 80).replace(/[。！？；;!?]+$/, '')
+    }))
   };
 }
 
@@ -368,6 +392,8 @@ function buildPrompt({ text, imageCount, facts, items, fields, history, archive 
     .map((field) => `${cleanText(field.label, 40)} ${cleanText(field.value, 300)}`)
     .join('；')
     .slice(0, 600);
+  // 车主诉求空着也得让模型看见，它才判断得出「分不清该不该记成诉求」和「要不要追问」。
+  const demandField = (fields || []).find((field) => field && field.key === 'intake.demand');
   const historyText = (history || [])
     .map((turn) => `${turn.role === 'assistant' ? '助手' : '店员'}：${cleanText(turn.text, HISTORY_TEXT)}`)
     .join('\n');
@@ -378,7 +404,7 @@ function buildPrompt({ text, imageCount, facts, items, fields, history, archive 
     '要求：',
     '1. 只写看得见或店员明确说过的内容；看不清、拿不准的字段一律留空字符串，不要猜测，不要凭常识补全。',
     '2. plate 是车牌号码；vin 是 17 位车辆识别代号，逐字抄录，注意区分 0/O、1/I、5/S、8/B、2/Z；mileage 是仪表总里程；fuelLevel 是油量或电量（如「半箱油」「1/4」「60%」）；ownerName 是行驶证上的所有人。',
-    '3. intake.demand 是车主诉求：只写店员转述的车主原话（如「客户说刹车响」「车主想查异响」），不改写、不扩写；店员对助手的指令、要求或描述照片的话（如「帮我看看」「记到预检里」「这是左前大灯」）都不是车主诉求，不要写进 demand，分不清是不是车主说的就留空；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。intake.ownerPhone 是车主联系电话，只抄店员念过或照片里明确写出的号码，去掉空格与连字符，看不清的位不要补；intake.belongings 是随车物品，逐项写店员说过的东西（如「行车记录仪、千斤顶、儿童座椅」），没说就留空——这两个接车信息店员说「电话改成…」「随车还有一个…」时同样写进 intake，页面自己处理与已有记录不一致。',
+    '3. intake.demand 是车主诉求：只写店员转述的车主原话（如「客户说刹车响」「车主想查异响」），不改写、不扩写；店员对助手的指令、要求或描述照片的话（如「帮我看看」「记到预检里」「这是左前大灯」）都不是车主诉求，不要写进 demand，分不清是不是车主说的就留空，并按第 19 条用 ask 追问一句；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。intake.ownerPhone 是车主联系电话，只抄店员念过或照片里明确写出的号码，去掉空格与连字符，看不清的位不要补；intake.belongings 是随车物品，逐项写店员说过的东西（如「行车记录仪、千斤顶、儿童座椅」），没说就留空——这两个接车信息店员说「电话改成…」「随车还有一个…」时同样写进 intake，页面自己处理与已有记录不一致。',
     '4. items 写这次能对应到下方检查清单的项：checklistKey 照抄清单里的编号，没有编号的项把 name 写成清单里的名称。对应关系按实际意义判断，不要求文字一致——清单里的「车身划痕、漆面与外观件」与照片里的划痕是同一项；只是相邻部位、无法确定对应哪一项的不要写进 items。',
     '5. 清单之外确实看到的发现不能丢：写进 custom，name 用 6 到 20 字描述这项发现（如「发动机烧机油」），不要编造清单里的名称，也不要放进 items。',
     '6. result 只能是 normal 或 abnormal；只有这次的照片或文字直接证明了该项的状态时才给结论：只看到外观、未通电点灯、未举升、未拆检、未试车的，result 留空字符串，只写 bodyPart、note，并把 followUp 填成 photo（写清拍什么部位、什么角度）或 lift，不能填 none，不要用 normal 代替「没看到」；bodyPart 写照片中可见的具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
@@ -387,17 +413,19 @@ function buildPrompt({ text, imageCount, facts, items, fields, history, archive 
     '9. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
     '10. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
     '11. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
-    '12. reply 只写一句结论（不超过 40 字；需要点明历史时不超过 60 字），只说这次从照片和文字里读到了什么，不要写成一大段；不要提醒缺什么——没拍到车牌、看不到车架号、还差哪些检查项都不用写，缺失项由页面在提交时校验。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
-    '只输出 JSON：{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":"","ownerPhone":"","belongings":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"corrections":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","reason":"","confidence":"","sourceIndex":1}],"removals":[{"checklistKey":"","name":"","reason":""}],"claimComplete":{"claimed":false,"reason":""},"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
+    '12. 回复要像店里一起干活的师傅在说话：短句、口语，不啰嗦，也不用「已为您」「请确认」「本次检测」这类客服或系统腔，不寒暄。reply 写这一两句结论（一共不超过 60 字），说这次从照片和文字里读到了什么、做了什么；还挡着往下走的缺口（车主诉求、必检项还没记录，或异常项还缺照片、说明）用一句人话点出来并说清下一步；追问句只写进 ask（第 19 条），不要在 reply 里重复。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
+    '只输出 JSON：{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":"","ownerPhone":"","belongings":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"corrections":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","reason":"","confidence":"","sourceIndex":1}],"removals":[{"checklistKey":"","name":"","reason":""}],"claimComplete":{"claimed":false,"reason":""},"ask":{"kind":"none","question":"","value":"","acceptLabel":"","rejectLabel":""},"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
     '13. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
     '14. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null：',
     ...precheckPlan.planRules().map((rule, index) => `（${index + 1}）${rule}`),
     '15. items 里可以引用你这次在 plan.checks 里给出的检测项：checklistKey 留空，name 写成那一项的 name；需拆检的项不要写结论。',
     '16. 先判断店员这次在干什么，intent 只能填以下一个：record（新记录这次看到的内容）、correct（店员在纠正页面已有的记录，例如「不是划痕，是泥渍」「刚才那项写错了」）、undo（店员要求撤销你上一次的改动）、delete（店员说某项记录不对、不是这个问题、删掉它）、claim_complete（店员说「预检全部好了」「都检查完了」「全部正常」这类声称全部做完的话）、ask（只是问问题，不涉及页面记录）。',
     '17. corrections 只写页面已有记录、并且店员明确要改的那几项：result 只能是 normal 或 abnormal；店员只改说明或部位时，result 沿用页面现有结论；reason 用一句话写清店员是怎么说的（如「店员说不是划痕，是泥渍」）。这次新看到的发现不要写进 corrections。removals 只写店员明确说不对、要删掉的已有记录：name 照抄页面上的名称，reason 写店员的意思。店员没有明确说到已有记录不对时，corrections 和 removals 都填空数组，不要凭猜测去改。',
-    '18. claimComplete.claimed 只在店员确实说全部做完、全部正常时为 true，reason 用一句话写店员原话；店员没这么说时 claimed 填 false。不要因为店员没有逐项提到就把项目当作已完成，也不要替店员补结论。',
+    '18. claimComplete.claimed 只在店员确实说其余全部正常、全部检查完了、都正常时为 true，reason 用一句话写店员原话；店员没这么说时 claimed 填 false。claimComplete.claimed 为 true 时，页面会把还没结论的必检项按店员口述记成正常，你不要在 items 里逐项替店员补写 normal，有照片直接证明的项目照常写进 items。之前的对话里已经按口述记过正常时，reply 直说已经记好了，不要重复同一句。',
+    '19. ask 用来向店员追问一件影响记录的事：{"kind":"demand","question":"","value":"","acceptLabel":"","rejectLabel":""}。只有店员提到一个检查发现或问题、车主诉求还空着、又没说这是不是车主来修的时候，才填 kind=demand：question 用一句口语问清楚（如「划痕是车主来修的吗？」），value 写成点选后填进车主诉求的短语（如「车身划痕」），acceptLabel、rejectLabel 各不超过 8 字（如「记为车主诉求」「只是检查发现」）。一次最多追问一件，问句只写在 ask.question 里，不要在 reply 里重复；不需要追问时 kind 填 none，其余字段留空字符串。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     intakeText ? `页面上已填的接车信息（店员说「还有一个」「再加」时按这里续写完整内容，不要只写新增那一项；没有提到要改的照抄即可）：${intakeText}` : '',
+    demandField ? `车主诉求（当前页面）：${cleanText(demandField.value, 300) || '未填'}` : '',
     `检查清单（编号｜名称｜当前结论）：\n${itemText || '暂无'}`,
     safetyText ? `其中安全项：${safetyText}` : '',
     historyText ? `之前的对话（同一节点，仅供理解指代，不要复述）：\n${historyText}` : '',
@@ -661,12 +689,26 @@ async function buildDraft(parsed, context) {
     });
   });
 
-  // 店员声称全部做完：只如实带回去，由页面逐项核对缺口并让店员自己处置。
+  // 店员声称全部做完：只如实带回去，由页面把未记录的必检项按口述记成正常。
   const rawClaim = parsed && parsed.claimComplete && typeof parsed.claimComplete === 'object' ? parsed.claimComplete : {};
   const claimComplete = {
     claimed: rawClaim.claimed === true,
     reason: cleanText(rawClaim.reason, 200)
   };
+
+  // 分不清是不是车主诉求时追问一句，选项点了由页面填诉求，模型只出问句和选项文案。
+  const rawAsk = parsed && parsed.ask && typeof parsed.ask === 'object' ? parsed.ask : {};
+  const askQuestion = cleanText(rawAsk.question, 80);
+  const askValue = cleanText(rawAsk.value, 120);
+  const ask = rawAsk.kind === 'demand' && askQuestion && askValue
+    ? {
+      kind: 'demand',
+      question: askQuestion,
+      value: askValue,
+      acceptLabel: cleanText(rawAsk.acceptLabel, 20) || '记为车主诉求',
+      rejectLabel: cleanText(rawAsk.rejectLabel, 20) || '只是检查发现'
+    }
+    : null;
 
   // 下一步必须能照着做：补拍写清部位与角度，拆检写清拆哪里、看什么。
   const pushStep = (name, follow) => {
@@ -810,6 +852,7 @@ async function buildDraft(parsed, context) {
     corrections,
     removals,
     claimComplete,
+    ask,
     plan,
     nextSteps,
     unclear,
@@ -842,6 +885,25 @@ async function saveMessage(db, record) {
   }
 }
 
+// 追问（ask）存回与读出一套形状：页面点过选项后状态随对话记录一起保存。
+function normalizeAppliedAsk(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const question = cleanText(raw.question, 80);
+  const value = cleanText(raw.value, 120);
+  if (!question || !value) return null;
+  return {
+    id: cleanText(raw.id, 20) || 'a1',
+    kind: 'demand',
+    question,
+    value,
+    acceptLabel: cleanText(raw.acceptLabel, 20) || '记为车主诉求',
+    rejectLabel: cleanText(raw.rejectLabel, 20) || '只是检查发现',
+    status: ['pending', 'accepted', 'rejected'].includes(raw.status) ? raw.status : 'pending',
+    acceptedText: cleanText(raw.acceptedText, 120),
+    rejectedText: cleanText(raw.rejectedText, 120)
+  };
+}
+
 function toMessage(row, storeId) {
   const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
   const applied = row.applied && typeof row.applied === 'object' ? row.applied : null;
@@ -867,6 +929,8 @@ function toMessage(row, storeId) {
         unclearText: applied.unclearText || '',
         progressText: applied.progressText || '',
         quoteText: applied.quoteText || '',
+        oralText: applied.oralText || '',
+        ask: normalizeAppliedAsk(applied.ask),
         questions: Array.isArray(applied.questions) ? applied.questions : [],
         advance: applied.advance && typeof applied.advance === 'object' ? applied.advance : null,
         corrections: Array.isArray(applied.corrections) ? applied.corrections : [],
@@ -989,6 +1053,7 @@ async function recognize(auth, payload, options = {}) {
     corrections: draft.corrections || [],
     removals: draft.removals || [],
     claimComplete: draft.claimComplete || { claimed: false, reason: '' },
+    ask: draft.ask || null,
     plan: draft.plan || { checks: [], roadTest: null },
     nextSteps: draft.nextSteps || [],
     unclear: draft.unclear || [],
@@ -1015,6 +1080,44 @@ async function listMessages(auth, query, options = {}) {
     take: MAX_LOAD
   });
   return { messages: rows.reverse().map((row) => toMessage(row, auth.storeId)) };
+}
+
+// 跨节点对话记录列表：只报每个节点有多少条、最后一条是什么时候，点进去再按节点取消息。
+async function listThreads(auth, query, options = {}) {
+  const db = options.db || prisma;
+  const order = await db.repairOrder.findFirst({
+    where: { id: query.orderId, storeId: auth.storeId },
+    select: { id: true }
+  });
+  if (!order) throw notFound('维修单不存在');
+  let rows = [];
+  try {
+    rows = await db.assistantMessage.groupBy({
+      by: ['node'],
+      where: { orderId: query.orderId },
+      _count: { _all: true },
+      _max: { createdAt: true }
+    });
+  } catch (error) {
+    // 聚合读不到只影响列表里的条数，不影响进入对话。
+    console.warn('[assistant] threads unavailable', error.code || error.name);
+    rows = [];
+  }
+  const byNode = {};
+  (rows || []).forEach((row) => {
+    if (!row || !row.node) return;
+    byNode[row.node] = {
+      count: (row._count && (row._count._all || row._count)) || 0,
+      lastAt: row._max && row._max.createdAt ? new Date(row._max.createdAt).getTime() : 0
+    };
+  });
+  const threads = THREAD_NODES.map((node) => ({
+    node,
+    label: NODE_LABELS[node] || node,
+    count: (byNode[node] && byNode[node].count) || 0,
+    lastAt: (byNode[node] && byNode[node].lastAt) || 0
+  }));
+  return { threads };
 }
 
 // AI 直接把内容应用到页面，这里记录应用了什么，并把应用结果写回对应的 AI 回复。
@@ -1114,6 +1217,7 @@ async function trace(auth, payload, options = {}) {
             handling: cleanText(entry && entry.handling, 20),
             bodyPart: cleanText(entry && entry.bodyPart, 120),
             note: snapshotText(entry && entry.note, 500),
+            oral: !!(entry && entry.oral),
             // 施工项目改判/清空前的内容。
             actionBasis: cleanText(entry && entry.actionBasis, 20),
             actionBasisNote: snapshotText(entry && entry.actionBasisNote, 300),
@@ -1178,6 +1282,10 @@ async function trace(auth, payload, options = {}) {
       });
       applied.advance = advance;
     }
+    // 口述记正常与追问的回执随对话存回，重新打开还能看到当时怎么记的。
+    if (summary.oralText) applied.oralText = cleanText(summary.oralText, 400);
+    const savedAsk = normalizeAppliedAsk(summary.ask);
+    if (savedAsk) applied.ask = savedAsk;
     auditCorrections = applied.corrections || [];
     await db.assistantMessage.updateMany({
       where: { id: payload.messageId, orderId: payload.orderId, storeId: auth.storeId },
@@ -1221,6 +1329,7 @@ async function trace(auth, payload, options = {}) {
 module.exports = {
   recognize,
   listMessages,
+  listThreads,
   trace,
   buildPrompt,
   buildHistory,

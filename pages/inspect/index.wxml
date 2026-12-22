@@ -446,6 +446,7 @@
           <text wx:else class="check-badge check-badge--optional">选检</text>
           <text wx:if="{{item.liftBlocked}}" class="check-badge check-badge--lift">待举升</text>
           <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
+          <text wx:if="{{item.oral}}" class="check-badge check-badge--ai">按口述记正常</text>
           <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
           <text wx:if="{{item.aiAssistant}}" class="check-badge check-badge--ai">AI 推荐</text>
           <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
@@ -617,4 +618,5 @@
   bind:advance="onAssistantAdvance"
   bind:undo="onAssistantUndo"
   bind:gap="onAssistantGap"
+  bind:answer="onAssistantAnswer"
 />

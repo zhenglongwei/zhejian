@@ -50,7 +50,7 @@ const {
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
 const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
 const { alertScanSchema } = require('../schemas/ai-alert');
-const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
+const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantThreadsQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
 const {
   workAssistScanSchema,
   workAssistNoteSchema,
@@ -156,6 +156,10 @@ router.post('/assistant/recognize', permit(PERMISSIONS.PRECHECK_WRITE), asyncHan
 
 router.get('/assistant/messages', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, await assistant.listMessages(req.auth, parse(assistantMessagesQuerySchema, req.query)));
+}));
+
+router.get('/assistant/threads', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await assistant.listThreads(req.auth, parse(assistantThreadsQuerySchema, req.query)));
 }));
 
 router.post('/assistant/trace', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
