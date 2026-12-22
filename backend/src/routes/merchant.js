@@ -5,6 +5,7 @@ const { badRequest, HttpError } = require('../lib/http-error');
 const orders = require('../services/order-service');
 const vehicleOcr = require('../services/vehicle-ocr.service');
 const assistant = require('../services/assistant-service');
+const agent = require('../services/agent/agent-service');
 const vehicleArchive = require('../services/vehicle-archive-service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
@@ -51,6 +52,7 @@ const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/emplo
 const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
 const { alertScanSchema } = require('../schemas/ai-alert');
 const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantThreadsQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
+const { agentRunSchema, agentConfirmSchema, agentExecuteSchema, agentUndoSchema, agentDraftQuerySchema } = require('../schemas/agent');
 const {
   workAssistScanSchema,
   workAssistNoteSchema,
@@ -164,6 +166,31 @@ router.get('/assistant/threads', permit(PERMISSIONS.ORDER_READ), asyncHandler(as
 
 router.post('/assistant/trace', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await assistant.trace(req.auth, parse(assistantTraceSchema, req.body)));
+}));
+
+// 统一工单 agent：同一套内核与工具注册表驱动，返回回复、动作回执与待确认动作。
+router.post('/assistant/agent', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await agent.runAgent(req.auth, parse(agentRunSchema, req.body)));
+}));
+
+router.post('/assistant/agent/confirm', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await agent.confirmAgentTool(req.auth, parse(agentConfirmSchema, req.body)));
+}));
+
+router.post('/assistant/agent/execute', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await agent.executeAgentAction(req.auth, parse(agentExecuteSchema, req.body)));
+}));
+
+router.post('/assistant/agent/undo', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await agent.undoAgentAction(req.auth, parse(agentUndoSchema, req.body)));
+}));
+
+router.get('/assistant/agent/pending', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await agent.listPending(req.auth, parse(assistantMessagesQuerySchema, req.query)));
+}));
+
+router.get('/assistant/agent/draft', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await agent.getAgentDraft(req.auth, parse(agentDraftQuerySchema, req.query)));
 }));
 
 router.get('/orders/todo', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {

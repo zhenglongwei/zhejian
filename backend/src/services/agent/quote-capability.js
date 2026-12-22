@@ -1,0 +1,565 @@
+// 报价能力层：不依赖页面。草稿按工单存服务端，页面与对话读写同一份草稿与同一套校验。
+const crypto = require('node:crypto');
+const prisma = require('../../lib/prisma');
+const orderService = require('../order-service');
+const quoteService = require('../quote-service');
+const precheckReports = require('../precheck-report-service');
+const ownerAccess = require('../owner-access-service');
+const draftStore = require('./draft-store');
+const { signUndo, UNDO_TTL_MS } = require('./confirmation');
+const { badRequest, conflict } = require('../../lib/http-error');
+
+const KINDS = ['main', 'supplement'];
+const MAX_LINES = 100;
+
+function cleanText(value, max) {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max || 200);
+}
+
+function yuan(cents) {
+  return (Number(cents || 0) / 100).toFixed(2).replace(/\.00$/, '');
+}
+
+function centsOf(yuanValue, label) {
+  const value = Number(yuanValue);
+  if (!Number.isFinite(value) || value < 0) throw badRequest(`${label}必须是大于等于 0 的数字`);
+  return Math.round(value * 100);
+}
+
+function priceCentsOf(yuanValue, label) {
+  const cents = centsOf(yuanValue, label);
+  if (cents <= 0) throw badRequest(`${label}必须大于 0`);
+  return cents;
+}
+
+function servicesOf(services) {
+  const source = services || {};
+  return {
+    orderService: source.orderService || orderService,
+    quoteService: source.quoteService || quoteService,
+    precheckReports: source.precheckReports || precheckReports,
+    ownerAccess: source.ownerAccess || ownerAccess,
+    draftStore: source.draftStore || draftStore,
+    db: source.db || prisma
+  };
+}
+
+function emptyDraftData() {
+  return {
+    main: { lines: [], changeReason: '' },
+    supplement: { lines: [], changeReason: '' }
+  };
+}
+
+function normalizeStoredLine(line) {
+  if (!line || typeof line !== 'object') return null;
+  const name = cleanText(line.name, 120);
+  if (!name) return null;
+  const qty = Math.max(1, Math.round(Number(line.qty) || 1));
+  const price = Math.max(0, Math.round(Number(line.price) || 0));
+  const hasSplit = [line.partsFee, line.laborFee, line.otherFee].some((value) => value !== null && value !== undefined);
+  return {
+    id: String(line.id || `dl_${crypto.randomUUID()}`),
+    kind: 'repair',
+    name,
+    qty,
+    price,
+    feeTerms: '',
+    supplyType: line.supplyType === 'parts' ? 'parts' : 'service',
+    partSource: ['store', 'customer', 'other'].includes(line.partSource) ? line.partSource : '',
+    partBrand: cleanText(line.partBrand, 80),
+    partModel: cleanText(line.partModel, 120),
+    warranty: cleanText(line.warranty, 120),
+    partsFee: hasSplit ? Math.max(0, Math.round(Number(line.partsFee) || 0)) : null,
+    laborFee: hasSplit ? Math.max(0, Math.round(Number(line.laborFee) || 0)) : null,
+    otherFee: hasSplit ? Math.max(0, Math.round(Number(line.otherFee) || 0)) : null,
+    feeSplitNote: cleanText(line.feeSplitNote, 120),
+    evidence: {
+      photoId: cleanText(line.evidence && line.evidence.photoId, 80),
+      note: cleanText(line.evidence && line.evidence.note, 500)
+    }
+  };
+}
+
+function normalizeDraftData(raw) {
+  const data = emptyDraftData();
+  if (!raw || typeof raw !== 'object') return data;
+  KINDS.forEach((kind) => {
+    const part = raw[kind] && typeof raw[kind] === 'object' ? raw[kind] : {};
+    data[kind].lines = (Array.isArray(part.lines) ? part.lines : []).map(normalizeStoredLine).filter(Boolean);
+    data[kind].changeReason = cleanText(part.changeReason, 500);
+  });
+  return data;
+}
+
+function draftPart(data, kind) {
+  if (!data[kind] || typeof data[kind] !== 'object') {
+    data[kind] = { lines: [], changeReason: '' };
+  }
+  return data[kind];
+}
+
+function lineView(line, index) {
+  return {
+    序号: index + 1,
+    id: line.id,
+    name: line.name,
+    qty: line.qty,
+    priceYuan: Number(yuan(line.price)),
+    subtotalYuan: Number(yuan(line.price * line.qty)),
+    supplyType: line.supplyType,
+    partSource: line.partSource,
+    partBrand: line.partBrand,
+    partModel: line.partModel,
+    warranty: line.warranty,
+    partsFeeYuan: line.partsFee === null ? null : Number(yuan(line.partsFee)),
+    laborFeeYuan: line.laborFee === null ? null : Number(yuan(line.laborFee)),
+    otherFeeYuan: line.otherFee === null ? null : Number(yuan(line.otherFee)),
+    feeSplitNote: line.feeSplitNote,
+    note: line.evidence.note,
+    photoId: line.evidence.photoId
+  };
+}
+
+function totalCentsOf(lines) {
+  return (lines || []).reduce((sum, line) => sum + line.qty * line.price, 0);
+}
+
+function quoteBrief(quote) {
+  if (!quote) return null;
+  return {
+    id: quote.id,
+    kind: quote.kind,
+    status: quote.status,
+    version: quote.version,
+    totalYuan: Number(yuan(quote.totalCents)),
+    changeReason: quote.changeReason || '',
+    lineCount: (quote.lines || []).length,
+    lines: (quote.lines || []).map((line, index) => ({
+      序号: index + 1,
+      name: line.name,
+      qty: line.qty,
+      priceYuan: Number(yuan(line.priceCents))
+    }))
+  };
+}
+
+function latestOfKind(order, kind) {
+  const list = (order.quotes || []).filter((quote) => (quote.kind || 'main') === kind);
+  return list.slice().sort((a, b) => (a.version || 0) - (b.version || 0)).slice(-1)[0] || null;
+}
+
+function defaultKindOf(order) {
+  const main = latestOfKind(order, 'main');
+  if (main && ['confirmed', 'paid'].includes(main.status)) return 'supplement';
+  return 'main';
+}
+
+function resolveKind(order, requested) {
+  if (requested !== undefined && requested !== null && requested !== '') {
+    const kind = String(requested);
+    if (!KINDS.includes(kind)) throw badRequest('报价类型只能是 main（主报价）或 supplement（补充报价）');
+    return kind;
+  }
+  return defaultKindOf(order);
+}
+
+function assertKindWritable(order, kind) {
+  if (order.deliveredAt) throw conflict('工单已交车，不能再修改报价');
+  if (order.cancelledAt) throw conflict('工单已结束，不能再修改报价');
+  if (kind === 'main') {
+    const main = latestOfKind(order, 'main');
+    if (main && ['confirmed', 'paid'].includes(main.status)) {
+      throw conflict('主报价车主已确认，不能修改；新增项目请走补充报价（kind 传 supplement）');
+    }
+    return;
+  }
+  const main = latestOfKind(order, 'main');
+  if (!main || !['confirmed', 'paid'].includes(main.status)) {
+    throw conflict('主报价确认后才能编辑补充报价草稿');
+  }
+  if (order.qualityStatus === 'passed') {
+    throw conflict('质检已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
+  }
+}
+
+async function loadOrderOrThrow(orderId, auth, resolved) {
+  const order = await resolved.orderService.loadOrder(orderId, auth.storeId, resolved.db);
+  if (!order) throw badRequest('维修单不存在');
+  return order;
+}
+
+async function readDraftData(resolved, orderId, auth) {
+  const stored = await resolved.draftStore.readDraft({ db: resolved.db }, {
+    orderId,
+    storeId: auth.storeId,
+    node: 'quote'
+  });
+  const data = normalizeDraftData(stored.data);
+  return { data, revision: stored.revision, updatedAt: stored.updatedAt || null };
+}
+
+function draftView(data, kind, activeKind) {
+  const part = data[kind] || { lines: [], changeReason: '' };
+  const total = totalCentsOf(part.lines);
+  return {
+    kind,
+    isDefaultKind: kind === activeKind,
+    changeReason: part.changeReason,
+    count: part.lines.length,
+    totalYuan: Number(yuan(total)),
+    lines: part.lines.map(lineView)
+  };
+}
+
+async function readQuoteState(orderId, auth, services) {
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const stored = await readDraftData(resolved, orderId, auth);
+  const main = latestOfKind(order, 'main');
+  const mainLocked = !!(main && ['confirmed', 'paid'].includes(main.status));
+  const activeKind = defaultKindOf(order);
+  const supplements = (order.quotes || []).filter((quote) => (quote.kind || 'main') === 'supplement');
+  const abnormal = (order.inspectionItems || [])
+    .filter((item) => item.result === 'abnormal')
+    .map((item) => ({
+      name: item.name,
+      handling: item.handling || '',
+      bodyPart: item.bodyPart || '',
+      note: item.note || ''
+    }));
+  return {
+    orderId,
+    plate: order.plateNumber || '',
+    precheckCompleted: !!order.precheckCompletedAt,
+    precheckReportPublished: (order.precheckReports || []).length > 0,
+    defaultKind: activeKind,
+    mainLocked,
+    mainQuote: quoteBrief(main),
+    supplements: supplements.slice(-4).map(quoteBrief),
+    abnormalItems: abnormal,
+    drafts: {
+      main: draftView(stored.data, 'main', activeKind),
+      supplement: draftView(stored.data, 'supplement', activeKind)
+    },
+    draftRevision: stored.revision,
+    hint: activeKind === 'supplement'
+      ? '主报价已确认：新增项目走补充报价（kind=supplement），发出前必须有增项原因。'
+      : '主报价未确认：编辑主报价草稿；发出需店员确认，车主已确认的主报价不能再改。'
+  };
+}
+
+async function commitDraft(resolved, orderId, auth, data, label, options) {
+  const saved = await resolved.draftStore.saveDraft({ db: resolved.db }, {
+    orderId,
+    storeId: auth.storeId,
+    node: 'quote',
+    data,
+    label,
+    auth
+  });
+  const token = signUndo({
+    orderId,
+    storeId: auth.storeId,
+    node: 'quote',
+    revision: saved.revision,
+    messageId: options && options.messageId,
+    expiresAt: Date.now() + UNDO_TTL_MS
+  }, { secret: options && options.secret });
+  return { revision: saved.revision, undo: { token, title: `撤回：${label}` } };
+}
+
+function cleanLineFields(input, base) {
+  const args = input || {};
+  const src = base || {};
+  const next = {
+    id: src.id || `dl_${crypto.randomUUID()}`,
+    kind: 'repair',
+    name: args.name !== undefined ? cleanText(args.name, 120) : src.name,
+    qty: args.qty !== undefined ? Math.round(Number(args.qty)) : (src.qty || 1),
+    price: args.priceYuan !== undefined ? priceCentsOf(args.priceYuan, '价格') : (src.price || 0),
+    feeTerms: '',
+    supplyType: args.supplyType !== undefined ? args.supplyType : (src.supplyType || 'service'),
+    partSource: args.partSource !== undefined ? args.partSource : (src.partSource || ''),
+    partBrand: args.partBrand !== undefined ? cleanText(args.partBrand, 80) : (src.partBrand || ''),
+    partModel: args.partModel !== undefined ? cleanText(args.partModel, 120) : (src.partModel || ''),
+    warranty: args.warranty !== undefined ? cleanText(args.warranty, 120) : (src.warranty || ''),
+    partsFee: args.partsFeeYuan !== undefined ? centsOf(args.partsFeeYuan, '配件费') : (src.partsFee === undefined ? null : src.partsFee),
+    laborFee: args.laborFeeYuan !== undefined ? centsOf(args.laborFeeYuan, '工时费') : (src.laborFee === undefined ? null : src.laborFee),
+    otherFee: args.otherFeeYuan !== undefined ? centsOf(args.otherFeeYuan, '其他费用') : (src.otherFee === undefined ? null : src.otherFee),
+    feeSplitNote: args.feeSplitNote !== undefined ? cleanText(args.feeSplitNote, 120) : (src.feeSplitNote || ''),
+    evidence: {
+      photoId: args.photoId !== undefined ? cleanText(args.photoId, 80) : ((src.evidence && src.evidence.photoId) || ''),
+      note: args.note !== undefined ? cleanText(args.note, 500) : ((src.evidence && src.evidence.note) || '')
+    }
+  };
+  if (args.clearFeeSplit) {
+    next.partsFee = null;
+    next.laborFee = null;
+    next.otherFee = null;
+    next.feeSplitNote = '';
+  }
+  if (!next.name) throw badRequest('报价项目名称不能为空');
+  if (!Number.isFinite(next.qty) || next.qty <= 0 || !Number.isInteger(next.qty)) {
+    throw badRequest(`「${next.name}」的数量必须是正整数`);
+  }
+  if (!['service', 'parts'].includes(next.supplyType)) {
+    throw badRequest(`「${next.name}」的供应方式只能是 service（服务）或 parts（配件）`);
+  }
+  if (!['', 'store', 'customer', 'other'].includes(next.partSource)) {
+    throw badRequest(`「${next.name}」的配件来源只能是 store/customer/other 或留空`);
+  }
+  if (!next.price || next.price <= 0) throw badRequest(`「${next.name}」需要大于 0 的价格`);
+  const hasSplit = [next.partsFee, next.laborFee, next.otherFee].some((value) => value !== null && value !== undefined);
+  if (hasSplit) {
+    const parts = next.partsFee ?? 0;
+    const labor = next.laborFee ?? 0;
+    const other = next.otherFee ?? 0;
+    const lineTotal = next.qty * next.price;
+    if (parts + labor + other !== lineTotal) {
+      throw badRequest(`「${next.name}」的配件、工时和其他费用合计必须等于项目金额 ${yuan(lineTotal)} 元；如不想拆分请传 clearFeeSplit`);
+    }
+    if (next.partSource === 'customer' && parts > 0) {
+      throw badRequest(`「${next.name}」为车主自带件，配件 / 材料费不能大于 0`);
+    }
+  }
+  return next;
+}
+
+function findLineIndex(lines, target) {
+  const raw = cleanText(target, 120);
+  if (!raw) return -1;
+  const exactId = lines.findIndex((line) => line.id === raw);
+  if (exactId >= 0) return exactId;
+  if (/^\d+$/.test(raw)) {
+    const index = Number(raw) - 1;
+    if (index >= 0 && index < lines.length) return index;
+  }
+  const exactName = lines.findIndex((line) => line.name === raw);
+  if (exactName >= 0) return exactName;
+  const normalized = raw.toLowerCase();
+  const partial = lines
+    .map((line, index) => ({ line, index }))
+    .filter(({ line }) => line.name.toLowerCase().includes(normalized) || normalized.includes(line.name.toLowerCase()));
+  if (partial.length === 1) return partial[0].index;
+  return -1;
+}
+
+function parseLineInputs(inputLines) {
+  if (!Array.isArray(inputLines) || !inputLines.length) throw badRequest('请至少给出一个报价项目');
+  if (inputLines.length > 20) throw badRequest('一次最多加入 20 个报价项目');
+  return inputLines;
+}
+
+async function addQuoteLines(orderId, input, auth, services, options) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const kind = resolveKind(order, args.kind);
+  assertKindWritable(order, kind);
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  if (part.lines.length >= MAX_LINES) throw conflict(`报价项目已达上限 ${MAX_LINES} 项`);
+  const additions = parseLineInputs(args.lines).map((line) => cleanLineFields(line, null));
+  if (part.lines.length + additions.length > MAX_LINES) throw conflict(`报价项目不能超过 ${MAX_LINES} 项`);
+  part.lines = part.lines.concat(additions);
+  const total = totalCentsOf(part.lines);
+  const label = additions.length === 1
+    ? `加入「${additions[0].name}」`
+    : `加入 ${additions.length} 项报价`;
+  const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  return {
+    ok: true,
+    receipt: `报价草稿已加入 ${additions.length} 项，草稿共 ${part.lines.length} 项、合计 ${yuan(total)} 元`,
+    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    cues: [
+      { type: 'fill', stage: 'quote', fields: ['lines'], kind },
+      { type: 'refresh', stage: 'quote' }
+    ],
+    undo: saved.undo
+  };
+}
+
+async function updateQuoteLine(orderId, input, auth, services, options) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const kind = resolveKind(order, args.kind);
+  assertKindWritable(order, kind);
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  const index = findLineIndex(part.lines, args.target);
+  if (index < 0) throw badRequest(`草稿里没有找到「${cleanText(args.target, 120)}」这一项；请先查看报价草稿的项目名或序号`);
+  const before = part.lines[index];
+  const next = cleanLineFields(args, before);
+  part.lines[index] = next;
+  const total = totalCentsOf(part.lines);
+  const label = `修改「${next.name}」`;
+  const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  return {
+    ok: true,
+    receipt: `已修改「${next.name}」：数量 ${next.qty}、单价 ${yuan(next.price)} 元；草稿合计 ${yuan(total)} 元`,
+    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    cues: [
+      { type: 'focus', stage: 'quote', item: next.name, field: 'line' },
+      { type: 'refresh', stage: 'quote' }
+    ],
+    undo: saved.undo
+  };
+}
+
+async function removeQuoteLine(orderId, input, auth, services, options) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const kind = resolveKind(order, args.kind);
+  assertKindWritable(order, kind);
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  const index = findLineIndex(part.lines, args.target);
+  if (index < 0) throw badRequest(`草稿里没有找到「${cleanText(args.target, 120)}」这一项；请先查看报价草稿的项目名或序号`);
+  const [removed] = part.lines.splice(index, 1);
+  const total = totalCentsOf(part.lines);
+  const label = `删除「${removed.name}」`;
+  const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  return {
+    ok: true,
+    receipt: `已从报价草稿删除「${removed.name}」，草稿还剩 ${part.lines.length} 项、合计 ${yuan(total)} 元`,
+    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    cues: [{ type: 'refresh', stage: 'quote' }],
+    undo: saved.undo
+  };
+}
+
+async function setQuoteMeta(orderId, input, auth, services, options) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const kind = resolveKind(order, args.kind);
+  assertKindWritable(order, kind);
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  if (args.changeReason !== undefined) part.changeReason = cleanText(args.changeReason, 500);
+  const label = kind === 'supplement' ? '更新增项原因' : '更新报价说明';
+  const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  return {
+    ok: true,
+    receipt: kind === 'supplement'
+      ? `增项原因已记为「${part.changeReason || '空'}」`
+      : '报价说明已更新',
+    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    cues: [{ type: 'refresh', stage: 'quote' }],
+    undo: saved.undo
+  };
+}
+
+function toServiceLine(line) {
+  return {
+    kind: 'repair',
+    name: line.name,
+    qty: line.qty,
+    price: line.price,
+    feeTerms: '',
+    supplyType: line.supplyType,
+    partSource: line.partSource,
+    partBrand: line.partBrand,
+    partModel: line.partModel,
+    warranty: line.warranty,
+    partsFee: line.partsFee,
+    laborFee: line.laborFee,
+    otherFee: line.otherFee,
+    feeSplitNote: line.feeSplitNote,
+    evidence: { photoId: line.evidence.photoId, note: line.evidence.note }
+  };
+}
+
+async function issueQuote(orderId, input, auth, services) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const kind = resolveKind(order, args.kind);
+  assertKindWritable(order, kind);
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  if (!part.lines.length) {
+    throw badRequest('报价草稿里还没有项目，请先添加报价项目再发出');
+  }
+  const changeReason = args.changeReason !== undefined
+    ? cleanText(args.changeReason, 500)
+    : part.changeReason;
+  if (kind === 'supplement' && changeReason.length < 2) {
+    throw badRequest('补充报价需要填写增项原因（至少 2 个字），便于车主核对');
+  }
+  if (kind === 'supplement' && !part.lines.some((line) => line.evidence.photoId)) {
+    throw badRequest('补充报价请至少关联一张已确认说明的检测或施工照片（在报价项目里传 photoId）');
+  }
+  if (kind === 'main' && !order.precheckCompletedAt && !args.forceWithoutPrecheck) {
+    throw conflict('请先完成预检再发出报价；如店员坚持先报价，需明确传 forceWithoutPrecheck=true');
+  }
+  const lines = part.lines.map(toServiceLine);
+  resolved.quoteService.validateFeeSplits(lines);
+  if (resolved.precheckReports && typeof resolved.precheckReports.publish === 'function'
+    && !(order.precheckReports || []).length) {
+    try {
+      await resolved.precheckReports.publish(orderId, auth);
+    } catch (error) {
+      // 预检未完成就强行报价时还没有可发布的检查报告，由报价服务按 forceWithoutPrecheck 继续校验。
+    }
+  }
+  const updated = await resolved.quoteService.saveAndIssue(orderId, {
+    kind,
+    changeReason,
+    forceWithoutPrecheck: !!args.forceWithoutPrecheck,
+    lines
+  }, auth);
+  await resolved.draftStore.clearDraft({ db: resolved.db }, {
+    orderId,
+    storeId: auth.storeId,
+    node: 'quote'
+  });
+  const issued = (updated && updated.quotes ? updated.quotes : [])
+    .filter((quote) => (quote.kind || 'main') === kind && quote.status === 'sent')
+    .slice(-1)[0] || null;
+  const totalCents = totalCentsOf(part.lines);
+  const title = kind === 'supplement' ? '补充报价' : '检测报价单';
+  let ownerLink = null;
+  if (issued && resolved.ownerAccess && typeof resolved.ownerAccess.createOwnerToken === 'function') {
+    try {
+      const ownerOrder = Object.assign({}, order, updated || {}, { id: order.id, storeId: order.storeId });
+      ownerLink = resolved.ownerAccess.createOwnerToken(ownerOrder, 'quote', issued.id);
+    } catch (error) {
+      ownerLink = null;
+    }
+  }
+  return {
+    ok: true,
+    receipt: `${title}已发出（${part.lines.length} 项，合计 ${yuan(totalCents)} 元），等待车主逐项确认`,
+    data: {
+      kind,
+      quoteId: issued ? issued.id : '',
+      version: issued ? issued.version : 0,
+      totalYuan: Number(yuan(totalCents)),
+      ownerConfirmRequired: true,
+      ownerLink
+    },
+    cues: [
+      { type: 'newQuote', stage: 'quote', kind },
+      { type: 'refresh', stage: 'quote' }
+    ]
+  };
+}
+
+module.exports = {
+  KINDS,
+  yuan,
+  normalizeDraftData,
+  readQuoteState,
+  resolveKind,
+  defaultKindOf,
+  addQuoteLines,
+  updateQuoteLine,
+  removeQuoteLine,
+  setQuoteMeta,
+  issueQuote,
+  findLineIndex
+};

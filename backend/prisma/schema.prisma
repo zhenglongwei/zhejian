@@ -182,6 +182,7 @@ model RepairOrder {
   settlement               Settlement?
   ownerQuestions           OwnerQuestion[]
   assistantMessages        AssistantMessage[]
+  agentDrafts              AgentDraft[]
 
   precheckCompletedAt  DateTime?
   precheckMode         String    @default("quick") @db.VarChar(20)
@@ -889,4 +890,22 @@ model AssistantMessage {
   order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, node, createdAt])
+}
+
+// 阶段草稿：按工单 + 节点保存服务端草稿与撤回历史，换设备或重新打开都能接着做。
+model AgentDraft {
+  id            String   @id @db.VarChar(40)
+  orderId       String
+  storeId       String   @db.VarChar(191)
+  node          String   @db.VarChar(20)
+  payload       Json?
+  updatedById   String   @default("") @db.VarChar(80)
+  updatedByName String   @default("") @db.VarChar(80)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, node])
+  @@index([storeId, node])
 }

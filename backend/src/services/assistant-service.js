@@ -964,6 +964,14 @@ function toMessage(row, storeId) {
     notice: payload.notice || '',
     details: Array.isArray(payload.details) ? payload.details : [],
     // 旧对话没有冲突与清单外新增字段，补齐默认值，页面渲染时不必再判断。
+    // 统一 agent 的回复把动作回执与待确认单一起带回来，重进对话仍能接上。
+    agent: payload.agent
+      ? {
+        actions: Array.isArray(payload.actions) ? payload.actions : [],
+        confirmations: Array.isArray(payload.confirmations) ? payload.confirmations : [],
+        pendingActions: Array.isArray(payload.pendingActions) ? payload.pendingActions : []
+      }
+      : null,
     applied: applied
       ? Object.assign({}, applied, {
         customText: applied.customText || '',

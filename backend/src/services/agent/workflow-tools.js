@@ -1,0 +1,170 @@
+// 工单能力工具集：把页面背后的业务能力注册成模型可调用的工具。
+// 每个工具声明归属节点、参数校验、是否需要店员确认，并返回回执、语义动作与撤回信息。
+const { defineTool } = require('./registry');
+const precheck = require('./precheck-capability');
+const { createQuoteTools } = require('./quote-tools');
+const { createStageTools } = require('./stage-tools');
+const { PERMISSIONS } = require('../../domain/permissions');
+const { workflowOf } = require('../../domain/workflow');
+
+function orderSummary(order) {
+  const workflow = workflowOf(order);
+  const quotes = order.quotes || [];
+  const mainQuotes = quotes.filter((quote) => quote.kind !== 'supplement');
+  const latestMain = mainQuotes[mainQuotes.length - 1] || null;
+  return {
+    orderId: order.id,
+    plate: order.plateNumber || '',
+    brand: order.vehicle ? order.vehicle.brand || '' : '',
+    model: order.vehicle ? order.vehicle.model || '' : '',
+    mileage: order.intakeMileage || 0,
+    demand: order.ownerRequest || '',
+    ownerName: order.ownerName || '',
+    ownerPhone: order.ownerPhone || '',
+    fuelLevel: order.fuelLevel || '',
+    belongings: order.belongings || '',
+    stage: workflow.stage,
+    workflowStatus: workflow.status,
+    workflowLabel: workflow.label,
+    precheckCompleted: !!order.precheckCompletedAt,
+    precheckMode: order.precheckMode || 'quick',
+    inspectState: order.inspectState || '',
+    liftDone: !!order.liftDone,
+    intakeLocked: !!order.intakeLocked,
+    recordsLocked: !!(latestMain && ['sent', 'confirmed', 'paid'].includes(latestMain.status)),
+    mainQuoteStatus: latestMain ? latestMain.status : '',
+    delivered: !!order.deliveredAt,
+    cancelled: !!order.cancelledAt,
+    counts: {
+      inspectionRecorded: (order.inspectionItems || []).filter((item) => !!item.result).length,
+      photos: (order.photos || []).length,
+      quotes: quotes.length
+    }
+  };
+}
+
+function createWorkflowTools(options = {}) {
+  const orderId = String(options.orderId || '').trim();
+  const auth = options.auth;
+  const services = options.services || {};
+  if (!orderId) throw new Error('createWorkflowTools 需要 orderId');
+  if (!auth || !auth.storeId) throw new Error('createWorkflowTools 需要门店鉴权信息');
+  const undoOptions = { messageId: options.messageId, secret: options.confirmSecret };
+
+  return [
+    defineTool({
+      name: 'read_order',
+      title: '查看工单',
+      node: 'any',
+      readOnly: true,
+      permission: PERMISSIONS.ORDER_READ,
+      description: '读取当前维修单的最新概况：车辆、车主诉求、流程阶段、举升状态、是否已锁单等。回答涉及工单现状的问题前先调用它，不要凭记忆编造。',
+      parameters: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => {
+        const order = await precheck.readOrderForTool(orderId, auth, ctx.services || services);
+        return { ok: true, data: orderSummary(order) };
+      }
+    }),
+    ...createStageTools({ orderId, auth, services, messageId: options.messageId, confirmSecret: options.confirmSecret }),
+    ...createQuoteTools({ orderId, auth, services, messageId: options.messageId, confirmSecret: options.confirmSecret }),
+    defineTool({
+      name: 'read_precheck_state',
+      title: '查看预检清单',
+      node: 'precheck',
+      readOnly: true,
+      permission: PERMISSIONS.ORDER_READ,
+      description: '读取预检清单完整状态：清单固定项名称与各自级别、当前记录结果、举升状态、必检缺口、未检查清单、能否完成预检。记录或修改任何预检项之前先调用它，项目名称照抄返回的清单全名。',
+      parameters: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => {
+        const state = await precheck.readPrecheckState(orderId, auth, ctx.services || services);
+        return { ok: true, data: state };
+      }
+    }),
+    defineTool({
+      name: 'update_intake',
+      title: '更新接车信息',
+      node: 'precheck',
+      permission: PERMISSIONS.PRECHECK_WRITE,
+      description: '更新接车登记信息。只传要改的字段，未传的保持不变；车牌与车主诉求不能改成空。里程按公里数传整数。',
+      parameters: {
+        type: 'object',
+        properties: {
+          plate: { type: 'string', maxLength: 20, description: '车牌号，如 浙A12345' },
+          ownerName: { type: 'string', maxLength: 40, description: '车主姓名' },
+          ownerPhone: { type: 'string', maxLength: 30, description: '联系电话' },
+          demand: { type: 'string', maxLength: 500, description: '车主诉求/进店问题' },
+          mileage: { type: 'integer', description: '进店里程，单位公里，整数' },
+          fuelLevel: { type: 'string', maxLength: 40, description: '油量或电量，如 半箱、80%' },
+          belongings: { type: 'string', maxLength: 200, description: '随车物品与贵重物品确认' },
+          symptomCondition: { type: 'string', maxLength: 200, description: '故障出现时间与条件（冷/热车、低/高速）' }
+        },
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => precheck.updateIntake(orderId, args, auth, ctx.services || services, undoOptions)
+    }),
+    defineTool({
+      name: 'update_precheck_item',
+      title: '记录预检项',
+      node: 'precheck',
+      permission: PERMISSIONS.PRECHECK_WRITE,
+      description: '记录或修改预检清单中某一项的检查结果。项目名用清单全名；清单外新发现也可以写项目名记录。异常项给 handling（默认按清单建议）、bodyPart 与 note；不适用必须写原因。给举升底盘组记正常或异常时，系统会自动勾选举升并回执。异常缺照片时先如实记录并提醒补拍，不得编造照片。',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1, maxLength: 100, description: '检查项目名称（清单全名或清单外项目名）' },
+          result: { type: 'string', enum: ['normal', 'abnormal', 'unchecked', 'na'], description: 'normal=正常，abnormal=异常，unchecked=未检查，na=不适用' },
+          handling: { type: 'string', enum: ['now', 'suggest', 'observe'], description: '仅异常项：now=现在必须处理，suggest=建议处理，observe=暂时不用管；不传按清单默认' },
+          bodyPart: { type: 'string', maxLength: 120, description: '异常项具体部位，如左前下摆臂胶套' },
+          note: { type: 'string', maxLength: 500, description: '异常现象说明；未检查原因；不适用原因' }
+        },
+        required: ['name', 'result'],
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => precheck.recordPrecheckItem(orderId, args, auth, ctx.services || services, undoOptions)
+    }),
+    defineTool({
+      name: 'set_lift',
+      title: '调整举升状态',
+      node: 'precheck',
+      permission: PERMISSIONS.PRECHECK_WRITE,
+      description: '勾选或取消举升。店员明确说没有举升时传 false：系统会取消举升并把已记的举升底盘组正常/异常结论改回未检查。已举升传 true。',
+      parameters: {
+        type: 'object',
+        properties: {
+          lifted: { type: 'boolean', description: 'true=已举升，false=未举升' }
+        },
+        required: ['lifted'],
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => precheck.setLift(orderId, args.lifted, auth, ctx.services || services, undoOptions)
+    }),
+    defineTool({
+      name: 'complete_precheck',
+      title: '完成预检',
+      node: 'precheck',
+      requiresConfirmation: true,
+      permission: PERMISSIONS.PRECHECK_WRITE,
+      preview: () => '完成预检并解锁报价',
+      description: '完成预检并进入报价阶段。必须先满足全部必检项、异常证据、不适用原因等校验；只有店员明确要求完成预检时才调用。调用后系统会请店员确认，确认前不会执行。',
+      parameters: {
+        type: 'object',
+        properties: {},
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => precheck.completePrecheck(orderId, auth, ctx.services || services)
+    })
+  ];
+}
+
+module.exports = {
+  createWorkflowTools,
+  orderSummary
+};
