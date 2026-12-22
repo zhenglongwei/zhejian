@@ -1314,6 +1314,37 @@ test('删除与「全部好了」如实带回：只清已有记录，不替店�
   assert.deepEqual(result.pending, ['转向灯']);
 });
 
+test('口述全部正常时模型逐条列出的纯正常项交回页面按口述补记，有照片依据与异常结论照常保留', async () => {
+  const content = JSON.stringify({
+    reply: '已按口述把未检项记为正常。',
+    intent: 'claim_complete',
+    claimComplete: { claimed: true, reason: '店员说其他全部正常，都检查完了' },
+    items: [
+      { checklistKey: 'light_turn', name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 0 },
+      { checklistKey: 'tire_tread', name: '胎纹深度、鼓包与偏磨', result: 'normal', confidence: 'high', sourceIndex: 1 },
+      { checklistKey: 'body_parts', name: '车身划痕、漆面与外观件', result: 'abnormal', bodyPart: '车身右侧', note: '一道划痕', confidence: 'high', sourceIndex: 0 }
+    ]
+  });
+  const { options } = buildOptions(content);
+  const result = await assistant.recognize(AUTH, payload({
+    text: '其他全部正常，都检查完了',
+    images: [{ url: URL('a') }],
+    context: {
+      items: [
+        { name: '转向灯', checklistKey: 'light_turn', result: '', safety: true },
+        { name: '胎纹深度、鼓包与偏磨', checklistKey: 'tire_tread', result: '', safety: true },
+        { name: '车身划痕、漆面与外观件', checklistKey: 'body_parts', result: '' }
+      ]
+    }
+  }), options);
+
+  assert.equal(result.claimComplete.claimed, true);
+  assert.deepEqual(result.checked.map((item) => item.checklistKey), ['tire_tread', 'body_parts']);
+  assert.equal(result.checked[0].sourceIndex, 1);
+  assert.equal(result.checked[1].result, 'abnormal');
+  assert.equal(result.checked.some((item) => item.checklistKey === 'light_turn'), false);
+});
+
 test('改判回执、逐项协商与撤回快照随应用结果存回，旧对话补默认值', async () => {
   const { assistantTraceSchema } = require('../src/schemas/assistant');
   const summary = {
