@@ -2839,6 +2839,17 @@ Page({
       }
     });
 
+    // AI 点名要补拍或举升的项目不能算「其余」：店员说其他正常时不能把它们顺手标成正常。
+    this.assistantFollowUps = this.assistantFollowUps || {};
+    const followUpKeys = new Set();
+    (Array.isArray(result.nextSteps) ? result.nextSteps : []).forEach((step) => {
+      if (!step || !step.kind || step.kind === 'none') return;
+      const ref = refOf(step);
+      if (!ref) return;
+      followUpKeys.add(ref.item.key);
+      this.assistantFollowUps[ref.item.key] = step.kind;
+    });
+
     // 店员说「其余全部正常」：把还没结论的必检项按口述记为正常，已有异常结果不覆盖。
     if (result.claimComplete && result.claimComplete.claimed === true) {
       if (this.data.recordsLocked) {
@@ -2853,6 +2864,8 @@ Page({
           // 这次已经改过结论的项（照片核验、改判或删除）不再按口述补记。
           if (ref.path + '.result' in patch) return;
           if (item.result) return;
+          // AI 之前提出要补拍、举升或拆检才能定的项，留作缺口让店员确认，不按口述标正常。
+          if (followUpKeys.has(item.key) || this.assistantFollowUps[item.key]) return;
           this.recordAssistantUndoItem(undo, item);
           this.writeAssistantItemState(patch, ref, {
             result: 'normal',

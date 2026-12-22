@@ -1750,6 +1750,38 @@ test('店员说「全部好了」：未记录必检项按口述记正常并标�
   }
 });
 
+test('口述全部正常不覆盖 AI 已要求补拍的项目，其余未记录项照常按口述记正常', async () => {
+  const page = setupPage();
+  const trace = stubAssistantTrace();
+  try {
+    // 第一轮：AI 指出划痕需补拍，结论待定。
+    await page.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      nextSteps: [{ name: '车身划痕、漆面与外观件', kind: 'photo', text: '还需补拍照片：车身右侧划痕' }]
+    }, [], 'm_photo');
+    // 第二轮：店员说其他全部正常，需补拍的划痕不能顺手标成正常。
+    const applied = await page.applyAssistantDraft({
+      vehicle: {},
+      decoded: null,
+      checked: [],
+      claimComplete: { claimed: true, reason: '店员说其他全部正常' }
+    }, [], 'm_all');
+    const body = findItem(page, 'body_parts');
+    const turn = findItem(page, 'light_turn');
+    assert.equal(body.result, '');
+    assert.equal(body.oral, false);
+    assert.equal(turn.result, 'normal');
+    assert.equal(turn.oral, true);
+    const oralItems = page.allItems().filter((item) => item.oral);
+    assert.equal(oralItems.length, 11);
+    assert.match(applied.summary.oralText, /^其余 11 项按您说的记为正常：/);
+  } finally {
+    trace.restore();
+  }
+});
+
 test('未记录项逐项处置：选未检从缺口里去掉并记原值，现在去检测只定位不改记录', async () => {
   const page = setupPage();
   const gap = { key: 'c_light_turn', checklistKey: 'light_turn', name: '转向灯' };
