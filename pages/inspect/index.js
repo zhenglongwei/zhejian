@@ -3029,7 +3029,11 @@ Page({
       items,
       custom,
       conflicts,
-      summary: this.withAssistantProgress(summary, counts, { detailed: result.intent === 'ask' })
+      summary: this.withAssistantProgress(summary, counts, {
+        detailed: result.intent === 'ask',
+        // 已有「下一步」条时进度不再重复同一件事。
+        hasNext: !!summary.nextText
+      })
     };
   },
 
@@ -3177,6 +3181,7 @@ Page({
   assistantProgress(counts, options) {
     const done = counts || {};
     const detailed = !!(options && options.detailed);
+    const hasNext = !!(options && options.hasNext);
     const gaps = this.assistantGaps();
     const blocking = gaps.filter((gap) => gap.blocking);
     const ready = this.data.precheckCompleted || !blocking.length;
@@ -3206,7 +3211,7 @@ Page({
           if (gap.kind === 'intake') return `${gap.names.join('、')}未填`;
           return gap.text;
         });
-        const next = this.assistantNextStep(blocking);
+        const next = hasNext ? '' : this.assistantNextStep(blocking);
         parts.push(`还不能完成预检：${summary.join('、')}${next ? `；下一步：${next}` : ''}`);
       }
     }

@@ -1207,6 +1207,18 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
   assert.match(missing.summary.progressText, /车牌、进店里程、车主诉求未填/);
   assert.match(missing.summary.progressText, /下一步：给「刹车灯」补/);
 
+  // 已有「下一步」条时进度不再重复同一条下一步。
+  const followed = setupPage();
+  const withNext = await followed.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [{ name: '刹车灯', result: 'abnormal', bodyPart: '左后', note: '灯泡不亮', confidence: 'high', sourceIndex: 0 }],
+    nextSteps: [{ name: '刹车灯', text: '还需补拍照片：正后方清晰特写' }]
+  }, []);
+  assert.match(withNext.summary.nextText, /还需补拍照片/);
+  assert.match(withNext.summary.progressText, /异常项缺照片或说明/);
+  assert.doesNotMatch(withNext.summary.progressText, /下一步：/);
+
   // 店员主动问还缺什么时才展开完整缺口。
   const asked = await page.applyAssistantDraft({ vehicle: {}, decoded: null, checked: [], intent: 'ask' }, []);
   assert.match(asked.summary.progressText, /还缺：/);
