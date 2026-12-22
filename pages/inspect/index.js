@@ -2225,7 +2225,10 @@ Page({
     this.assistantConflicts[messageId] = applied.conflicts;
     // 撤回快照留在本地：重新进入页面时也能从服务端读回来。
     if (summary.undo) this.assistantUndo[messageId] = summary.undo;
-    this.setData({ assistantApplied: summary });
+    this.setData({
+      assistantApplied: summary,
+      assistantContext: this.buildAssistantContext()
+    });
     // 应用结果同时存回服务端这条回复上，下次打开对话仍能看到；有实际填入时才写审计。
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
@@ -2272,7 +2275,10 @@ Page({
       summary.undo = undo;
     }
     this.assistantSummaries[messageId] = summary;
-    this.setData({ assistantApplied: summary });
+    this.setData({
+      assistantApplied: summary,
+      assistantContext: this.buildAssistantContext()
+    });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       event: 'update',
@@ -3183,7 +3189,10 @@ Page({
       messageId
     });
     this.assistantSummaries[messageId] = summary;
-    this.setData({ assistantApplied: summary });
+    this.setData({
+      assistantApplied: summary,
+      assistantContext: this.buildAssistantContext()
+    });
     api.assistantTrace(this.data.orderId, {
       messageId: messageId || undefined,
       event: event || 'update',

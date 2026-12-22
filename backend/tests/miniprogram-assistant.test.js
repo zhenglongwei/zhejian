@@ -2964,9 +2964,47 @@ test('案例页：说错后撤回文案与段落标记复原；改判只动被�
   }
 });
 
-test('五个节点页面在应用与撤回后都会刷新对话上下文，连续对话能看到页面当前值', async () => {
+test('各节点页面在应用与撤回后都会刷新对话上下文，连续对话能看到页面当前值', async () => {
   const trace = stubAssistantTrace();
   try {
+    const inspect = setupPage();
+    inspect.onAssistantOpen();
+    assert.equal(
+      inspect.data.assistantContext.fields.find((field) => field.key === 'intake.demand').value,
+      ''
+    );
+    // 追问落地「记为车主诉求」后，下一次发消息就该带上已填的诉求。
+    await inspect.onAssistantApply({
+      detail: {
+        messageId: 'm_ask',
+        result: {
+          ask: { kind: 'demand', question: '划痕是车主来修的吗？', value: '车身划痕' }
+        }
+      }
+    });
+    await inspect.onAssistantAnswer({ detail: { messageId: 'm_ask', askId: 'a1', decision: 'accept' } });
+    assert.equal(inspect.data.intake.demand, '车身划痕');
+    assert.equal(
+      inspect.data.assistantContext.fields.find((field) => field.key === 'intake.demand').value,
+      '车身划痕'
+    );
+    // 口述落项与撤回后，上下文里的检查项结论同步变化。
+    await inspect.onAssistantApply({
+      detail: {
+        messageId: 'm_oral',
+        result: { claimComplete: { claimed: true, reason: '店员说其他全部正常' } }
+      }
+    });
+    assert.equal(
+      inspect.data.assistantContext.items.find((item) => item.checklistKey === 'light_turn').result,
+      'normal'
+    );
+    await inspect.undoAssistantApply('m_oral');
+    assert.equal(
+      inspect.data.assistantContext.items.find((item) => item.checklistKey === 'light_turn').result,
+      ''
+    );
+
     const work = setupAssistantPage('pages/work-evidence/index.js', workNodeData());
     work.onAssistantOpen();
     await work.onAssistantApply({
