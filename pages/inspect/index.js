@@ -2166,6 +2166,8 @@ Page({
     const plate = (this.data.intake && this.data.intake.plate) || '';
     return {
       plate: plate.includes('待登记') ? '' : plate,
+      // 举升状态与哪些项要举升后才能查：模型据此判断举升组能不能下结论。
+      liftDone: !!this.data.liftDone,
       // 口头补录要接在页面已有内容后面，这两项得让模型看得见现在填的是什么。
       // 车主诉求空着也要明说，模型才判断得出要不要给追问选项。
       fields: [
@@ -2182,7 +2184,8 @@ Page({
           // 已有记录的部位与说明也要带上：店员说「不是划痕，是泥渍」时，AI 才知道原来写的是什么。
           bodyPart: item.bodyPart || '',
           note: item.note || '',
-          safety: !!item.safety
+          safety: !!item.safety,
+          liftRequired: !!item.liftRequired
         }))
     };
   },
@@ -2270,7 +2273,7 @@ Page({
     });
     // 采用了新结论就是真的改了页面：这条回复出现「撤回这次改动」，撤回后回到原值。
     if (detail.decision === 'accept' && undo
-      && (undo.fields.length || undo.items.length || undo.photoUrls.length)) {
+      && (undo.fields.length || undo.items.length || undo.photoUrls.length || undo.lift)) {
       summary.undoable = true;
       summary.undo = undo;
     }
@@ -2389,7 +2392,8 @@ Page({
       const road = view && view.roadTest && view.roadTest.decided ? view.roadTest : null;
       const parts = [];
       if (names.length) parts.push(`已编排 ${names.length} 项：${names.join('、')}`);
-      if (road) parts.push(`本次${road.required ? '需要' : '不需要'}路试`);
+      // 只有确实需要路试才说这一句；「不需要路试」不是改动，不占对话回执。
+      if (road && road.required === true) parts.push(parts.length ? '并安排路试' : '已安排路试');
       return { text: parts.join('；'), skipped: '' };
     } catch (error) {
       return { text: '', skipped: `检测清单编排未完成（${(error && error.message) || '稍后重试'}）` };
@@ -2645,6 +2649,10 @@ Page({
       evidence.push('进店里程 / 油量');
     }
 
+    // 起笔：店员说「已举升/没举升」或直接说出举升组项目的发现时自动勾选/取消举升，并通知店员。
+    const liftNote = await this.applyAssistantLiftState(result.liftState, undo);
+    const liftText = liftNote.text;
+
     const refs = this.itemRefs();
     const refOf = (suggestion) => {
       const key = String(suggestion.checklistKey || '').trim();
@@ -2704,7 +2712,10 @@ Page({
       if (!ref) { skipped.push(`${fix.name || '这一项'}（清单里找不到，未改）`); return; }
       const item = ref.item;
       if (item.locked) { skipped.push(`${item.name}（已锁定，未改）`); return; }
-      if (item.liftBlocked) { skipped.push(`${item.name}（未举升，未改）`); return; }
+      if (item.liftBlocked) {
+        if (result.liftState !== 'not_lifted') skipped.push(`${item.name}（未举升，未改）`);
+        return;
+      }
       const nextResult = ['normal', 'abnormal', 'unchecked', 'na'].includes(String(fix.result || ''))
         ? fix.result
         : (item.result || '');
@@ -2796,7 +2807,10 @@ Page({
       const item = ref.item;
       // 未举升的项目不能直接记正常或异常；已锁定的记录不能改写。
       if (item.locked) { skipped.push(`${item.name}（已锁定）`); return; }
-      if (item.liftBlocked) { skipped.push(`${item.name}（未举升）`); return; }
+      if (item.liftBlocked) {
+        if (result.liftState !== 'not_lifted') skipped.push(`${item.name}（未举升）`);
+        return;
+      }
       const source = photoAt(suggestion.sourceIndex);
       const existing = String(item.result || '');
       if (existing && existing !== suggestion.result) {
@@ -2950,6 +2964,7 @@ Page({
       fieldsText: fieldLines.join('、'),
       itemsText: itemLines.join('、'),
       customText: customLines.join('、'),
+      liftText,
       planText,
       nextText: nextSteps.map((step) => `「${step.name}」${step.text}`).join('；').slice(0, 400),
       unclearText: unclearNames
@@ -2984,7 +2999,7 @@ Page({
     summary.corrections = correctionReceipts.concat(removedReceipts);
     // 撤回快照：这次确实改动了才给「撤回这次改动」。
     if (undo.fields.length || undo.items.length || undo.extrasAdded.length
-      || undo.extrasRemoved.length || undo.photoUrls.length) {
+      || undo.extrasRemoved.length || undo.photoUrls.length || undo.lift) {
       summary.undoable = true;
       summary.undo = undo;
     }
@@ -2993,7 +3008,14 @@ Page({
       summary.gaps = this.assistantGapItems();
     }
     // 进度盘点按落地之后的状态算：这次做了什么、还缺什么、为什么还不能完成预检。
-    return { fields, items, custom, conflicts, summary: this.withAssistantProgress(summary, counts) };
+    // 默认只给简短结论与下一步；店员主动问还缺什么时再展开完整清单。
+    return {
+      fields,
+      items,
+      custom,
+      conflicts,
+      summary: this.withAssistantProgress(summary, counts, { detailed: result.intent === 'ask' })
+    };
   },
 
   // ---------- 对话框进度盘点：这次做了什么、还缺什么、为什么还不能完成预检 ----------
@@ -3020,7 +3042,7 @@ Page({
         if (!photos.some((photo) => photo.itemKey === item.key && photo.url && !photo.uploadError)) missing.push('现场照片');
         if (!String(item.bodyPart || '').trim()) missing.push('具体部位');
         if (!String(item.note || '').trim()) missing.push('现象说明');
-        if (missing.length) abnormalGaps.push(`「${item.name}」缺${missing.join('、')}`);
+        if (missing.length) abnormalGaps.push({ name: item.name, missing });
         return;
       }
       if (item.result === 'na' && !String(item.note || '').trim()) {
@@ -3032,16 +3054,42 @@ Page({
 
     if (requiredLeft.length) {
       const names = requiredLeft.slice(0, 5).join('、') + (requiredLeft.length > 5 ? ' 等' : '');
-      gaps.push({ blocking: true, text: `必检项未完成 ${requiredLeft.length} 项（${names}）` });
+      gaps.push({
+        blocking: true,
+        kind: 'required',
+        count: requiredLeft.length,
+        names: requiredLeft,
+        text: `必检项未完成 ${requiredLeft.length} 项（${names}）`
+      });
     }
     if (abnormalGaps.length) {
-      gaps.push({ blocking: true, text: `异常项缺照片或说明 ${abnormalGaps.length} 项：${abnormalGaps.join('；')}` });
+      const lines = abnormalGaps.map((entry) => `「${entry.name}」缺${entry.missing.join('、')}`);
+      gaps.push({
+        blocking: true,
+        kind: 'evidence',
+        count: abnormalGaps.length,
+        entries: abnormalGaps,
+        names: abnormalGaps.map((entry) => entry.name),
+        text: `异常项缺照片或说明 ${abnormalGaps.length} 项：${lines.join('；')}`
+      });
     }
     if (naGaps.length) {
-      gaps.push({ blocking: true, text: `不适用原因未填 ${naGaps.length} 项（${naGaps.join('、')}）` });
+      gaps.push({
+        blocking: true,
+        kind: 'na',
+        count: naGaps.length,
+        names: naGaps,
+        text: `不适用原因未填 ${naGaps.length} 项（${naGaps.join('、')}）`
+      });
     }
     if (liftConflicts.length) {
-      gaps.push({ blocking: true, text: `未举升却已记录结论（${liftConflicts.join('、')}），需改为未检查或不适用` });
+      gaps.push({
+        blocking: true,
+        kind: 'lift',
+        count: liftConflicts.length,
+        names: liftConflicts,
+        text: `未举升却已记录结论（${liftConflicts.join('、')}），需改为未检查或不适用`
+      });
     }
 
     // 需拆检的项未获车主授权前不能拆、不能记录结果：缺口照说，但不挡完成预检。
@@ -3050,11 +3098,19 @@ Page({
     if (unauthorized.length) {
       gaps.push({
         blocking: false,
+        kind: 'teardown',
+        count: unauthorized.length,
+        names: unauthorized.map((item) => item.part),
         text: `需拆检的项未获车主授权 ${unauthorized.length} 项（${unauthorized.map((item) => item.part).join('、')}），未获授权前不能拆、不能记录结果`
       });
     }
     if (!this.data.liftDone && this.data.checklist.some((group) => group.liftRequired)) {
-      gaps.push({ blocking: false, text: '举升组未举升，底盘项只能记未检查，举升后需补查' });
+      gaps.push({
+        blocking: false,
+        kind: 'lift_not_done',
+        count: 1,
+        text: '举升组未举升，底盘项只能记未检查，举升后需补查'
+      });
     }
 
     if (!this.data.intakeLocked) {
@@ -3063,29 +3119,86 @@ Page({
       if (!String(intake.plate || '').trim()) missingIntake.push('车牌');
       if (!String(intake.mileage || '').trim()) missingIntake.push('进店里程');
       if (!String(intake.demand || '').trim()) missingIntake.push('车主诉求');
-      if (missingIntake.length) gaps.push({ blocking: true, text: `${missingIntake.join('、')}未填` });
+      if (missingIntake.length) {
+        gaps.push({
+          blocking: true,
+          kind: 'intake',
+          count: missingIntake.length,
+          names: missingIntake,
+          text: `${missingIntake.join('、')}未填`
+        });
+      }
     }
 
     return gaps;
   },
 
-  // 进度说明与进入报价的按钮状态：满足完成条件时主动提醒进入报价。
-  assistantProgress(counts) {
+  // 只给最值得先做的一件事：异常项缺证据优先，其余按必检项、举升、接车信息、不适用原因排。
+  assistantNextStep(blocking) {
+    const first = (kind) => (blocking || []).find((gap) => gap.kind === kind);
+    const evidence = first('evidence');
+    if (evidence && evidence.entries && evidence.entries.length) {
+      const entry = evidence.entries[0];
+      return `给「${entry.name}」补${entry.missing.join('、')}`;
+    }
+    const required = first('required');
+    if (required && required.names && required.names.length) {
+      return required.count === 1
+        ? `先检查「${required.names[0]}」`
+        : `继续检查剩下的 ${required.count} 项必检项`;
+    }
+    const lift = first('lift');
+    if (lift && lift.names && lift.names.length) {
+      return lift.count === 1
+        ? `把「${lift.names[0]}」改回未检查或补做举升`
+        : `把 ${lift.count} 项已记结论改回未检查或补做举升`;
+    }
+    const intake = first('intake');
+    if (intake && intake.names && intake.names.length) return `补填${intake.names.join('、')}`;
+    const na = first('na');
+    if (na && na.names && na.names.length) return `给「${na.names[0]}」补不适用原因`;
+    return '';
+  },
+
+  // 进度说明与进入报价的按钮状态：默认短句并给一个明确下一步；主动问或推进校验失败时才展开明细。
+  assistantProgress(counts, options) {
     const done = counts || {};
+    const detailed = !!(options && options.detailed);
     const gaps = this.assistantGaps();
     const blocking = gaps.filter((gap) => gap.blocking);
+    const ready = this.data.precheckCompleted || !blocking.length;
     const doneParts = [];
     if (done.fields) doneParts.push(`填入 ${done.fields} 项接车与车辆资料`);
     if (done.items) doneParts.push(`记录 ${done.items} 项检查结果`);
     if (done.custom) doneParts.push(`新增 ${done.custom} 项清单外发现`);
     if (done.photos) doneParts.push(`留存 ${done.photos} 张照片`);
     const parts = [];
-    if (counts) parts.push(doneParts.length ? `这次${doneParts.join('、')}` : '这次没有可填入的内容');
-    if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
-    parts.push(blocking.length
-      ? `还不能完成预检：${blocking.map((gap) => gap.text).join('；')}`
-      : '预检已满足完成条件，可以进入报价');
-    const ready = this.data.precheckCompleted || !blocking.length;
+    if (counts && doneParts.length) parts.push(`这次${doneParts.join('、')}`);
+    if (detailed) {
+      if (gaps.length) parts.push(`还缺：${gaps.map((gap) => gap.text).join('；')}`);
+      parts.push(blocking.length ? '还不能完成预检' : '预检已满足完成条件，可以进入报价');
+    } else if (ready) {
+      parts.push('预检已满足完成条件，可以进入报价');
+    } else {
+      // 待做项非常少时直接点名；否则只报各类还差多少，并只给一个下一步。
+      const total = blocking.reduce((sum, gap) => sum + (Number(gap.count) || 1), 0);
+      if (total <= 2) {
+        parts.push(`还不能完成预检：${blocking.map((gap) => gap.text).join('；')}`);
+      } else {
+        const summary = blocking.map((gap) => {
+          if (gap.kind === 'required') return `必检项未完成 ${gap.count} 项`;
+          if (gap.kind === 'evidence') return `异常项缺照片或说明 ${gap.count} 项`;
+          if (gap.kind === 'na') return `不适用原因未填 ${gap.count} 项`;
+          if (gap.kind === 'lift') return `未举升却已记录结论 ${gap.count} 项`;
+          if (gap.kind === 'intake') return `${gap.names.join('、')}未填`;
+          return gap.text;
+        });
+        const next = this.assistantNextStep(blocking);
+        parts.push(`还不能完成预检：${summary.join('、')}${next ? `；下一步：${next}` : ''}`);
+      }
+    }
+    const hintReady = '预检已满足完成条件，可以进入报价';
+    const hintBlocked = '预检还没满足完成条件；现在进入报价会先按完成预检的条件校验';
     return {
       text: parts.join('。').slice(0, 400),
       gaps,
@@ -3093,15 +3206,14 @@ Page({
       advance: {
         status: ready ? 'ready' : 'blocked',
         choices: ['quote'],
-        hint: ready
-          ? '预检已满足完成条件，可以进入报价'
-          : '预检还没满足完成条件；现在进入报价会先按完成预检的条件校验'
+        // 默认回执里已经说了做什么，按钮旁不重复同一句；主动展开或推进校验时才给提示。
+        hint: detailed ? (ready ? hintReady : hintBlocked) : ''
       }
     };
   },
 
-  withAssistantProgress(summary, counts) {
-    const progress = this.assistantProgress(counts);
+  withAssistantProgress(summary, counts, options) {
+    const progress = this.assistantProgress(counts, options);
     summary.progressText = progress.text;
     summary.advance = progress.advance;
     return summary;
@@ -3130,7 +3242,7 @@ Page({
         if (!satisfied) {
           // 校验不通过：列明缺什么，并给出继续预检与仍然报价两个选择。
           this.pushAssistantApplied(messageId, {
-            progressText: this.assistantProgress().text,
+            progressText: this.assistantProgress(undefined, { detailed: true }).text,
             advance: {
               status: 'blocked',
               choices: ['continue', 'force'],
@@ -3247,7 +3359,14 @@ Page({
   assistantUndoOf(messageId) {
     this.assistantUndo = this.assistantUndo || {};
     if (!this.assistantUndo[messageId]) {
-      this.assistantUndo[messageId] = { fields: [], items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] };
+      this.assistantUndo[messageId] = {
+        fields: [],
+        lift: null,
+        items: [],
+        extrasAdded: [],
+        extrasRemoved: [],
+        photoUrls: []
+      };
     }
     return this.assistantUndo[messageId];
   },
@@ -3268,6 +3387,67 @@ Page({
       note: item.note || '',
       oral: !!item.oral
     });
+  },
+
+  // 举升联动：说「已举升」或举升组发现时自动勾选举升；明确说没举升时取消举升并回退举升组结论。
+  // record 为 false 用于撤回时恢复举升状态，不再写新的撤回快照。
+  async applyAssistantLiftState(liftState, undo, options) {
+    const opts = options || {};
+    const state = liftState === 'lifted' ? 'lifted' : (liftState === 'not_lifted' ? 'not_lifted' : '');
+    if (!state || this.data.readOnly) return { changed: false, text: '' };
+    const target = state === 'lifted';
+    if (target === !!this.data.liftDone) return { changed: false, text: '' };
+    if (opts.record !== false && undo && !undo.lift) undo.lift = { value: !!this.data.liftDone };
+    const patch = { liftDone: target };
+    const reverted = [];
+    this.data.checklist.forEach((group, gi) => {
+      if (!group.liftRequired) return;
+      group.items.forEach((item, ii) => {
+        const path = `checklist[${gi}].items[${ii}]`;
+        if (target) {
+          patch[path + '.liftBlocked'] = false;
+          // 举升后自动记的未检恢复为待检查，由店员逐项填写。
+          if (item.autoUnchecked) {
+            patch[path + '.result'] = '';
+            patch[path + '.autoUnchecked'] = false;
+            patch[path + '.handling'] = '';
+            patch[path + '.handlingLabel'] = '';
+            patch[path + '.handlingDescription'] = '';
+            patch[path + '.invalid'] = false;
+            patch[path + '.errorText'] = '';
+          }
+          return;
+        }
+        patch[path + '.liftBlocked'] = true;
+        const wasRecorded = item.result === 'normal' || item.result === 'abnormal';
+        if (wasRecorded && opts.record !== false && undo) {
+          this.recordAssistantUndoItem(undo, item);
+          reverted.push(item.name);
+        }
+        // 已手动记为未检查或不适用：保持原样，其余结论（含自动未检）一律回退为未检查。
+        if (item.result === 'unchecked' || item.result === 'na') return;
+        patch[path + '.result'] = 'unchecked';
+        patch[path + '.autoUnchecked'] = true;
+        patch[path + '.handling'] = '';
+        patch[path + '.handlingLabel'] = '';
+        patch[path + '.handlingDescription'] = '';
+        patch[path + '.invalid'] = false;
+        patch[path + '.errorText'] = '';
+        if (wasRecorded || String(item.note || '').trim() || String(item.bodyPart || '').trim()) {
+          patch[path + '.note'] = '';
+          patch[path + '.bodyPart'] = '';
+          patch[path + '.aiApplied'] = false;
+          patch[path + '.aiReview'] = '';
+          patch[path + '.oral'] = false;
+        }
+      });
+    });
+    await new Promise((resolve) => this.setData(patch, resolve));
+    this.refreshGroupSummaries();
+    this.schedulePersistDraft();
+    if (target) return { changed: true, text: '已勾选举升' };
+    const names = reverted.slice(0, 3).join('、') + (reverted.length > 3 ? ` 等 ${reverted.length} 项` : '');
+    return { changed: true, text: names ? `已取消举升，${names}已改回未检查` : '已取消举升' };
   },
 
   // 把一个检查项的结论、处理、部位与说明一次性写进页面数据。
@@ -3367,10 +3547,22 @@ Page({
     const addedPhotos = snapshot.photoUrls || [];
     const nextPhotos = this.data.photos.filter((photo) => !(photo.isNew && addedPhotos.includes(photo.url)));
     if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
+    const hasLift = !!(snapshot.lift && typeof snapshot.lift.value === 'boolean');
 
     if (Object.keys(patch).length) {
       if ('belongings' in patch) patch.belongingOptions = this.belongingOptionsFromText(patch.belongings);
       await new Promise((resolve) => this.setData(patch, resolve));
+    }
+    // 先按快照恢复检查项，再把举升状态还原：举升组的自动未检与可记录状态才和原来一致。
+    if (hasLift) {
+      await this.applyAssistantLiftState(
+        snapshot.lift.value ? 'lifted' : 'not_lifted',
+        null,
+        { record: false }
+      );
+      names.push('举升');
+    }
+    if (Object.keys(patch).length || hasLift) {
       this.syncItemPhotos();
       this.refreshGroupSummaries();
       this.schedulePersistDraft();

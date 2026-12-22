@@ -928,8 +928,10 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
     facts: { plate: '浙A12345', vin: '', brand: '大众', model: '朗逸', mileage: '', fuelLevel: '' },
     items: [
       { name: '转向灯', checklistKey: 'light_turn', result: '', safety: true },
-      { name: '远近光', checklistKey: 'light_low_high', result: 'normal', safety: false }
+      { name: '远近光', checklistKey: 'light_low_high', result: 'normal', safety: false },
+      { name: '悬挂、球头、摆臂胶套', checklistKey: 'suspension', result: '', safety: true, liftRequired: true }
     ],
+    liftDone: false,
     history: [{ role: 'user', text: '先看行驶证' }, { role: 'assistant', text: '车牌已填入' }]
   });
   assert.match(prompt, /不要猜测/);
@@ -953,6 +955,14 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /检查清单（编号｜名称｜当前结论）/);
   assert.match(prompt, /light_turn｜转向灯｜未记录/);
   assert.match(prompt, /light_low_high｜远近光｜正常/);
+  assert.match(prompt, /suspension｜悬挂、球头、摆臂胶套｜未记录（需举升）/);
+  assert.match(prompt, /当前页面举升状态：未举升/);
+  assert.match(prompt, /直接说出某项具体检查发现/);
+  assert.match(prompt, /店员明确说没举升.*举升组项目一律不给 result/);
+  assert.match(prompt, /"liftState":"unknown"/);
+  assert.match(prompt, /liftState 填车辆举升状态/);
+  assert.match(prompt, /不要主动长篇罗列待做项/);
+  assert.match(prompt, /不要输出 required=false/);
   assert.match(prompt, /其中安全项：转向灯/);
   // 已有结论的项目也要照实给出本次结论；清单外的发现与诉求都要有去处。
   assert.match(prompt, /已经记录过结论的项目也要照实给出这次看到的结论/);
@@ -972,6 +982,101 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /之前的对话/);
   assert.match(prompt, /店员：先看行驶证/);
   assert.match(prompt, /助手：车牌已填入/);
+});
+
+test('举升上下文、举升回执与撤回快照都通过接口与留痕校验', () => {
+  const { assistantTraceSchema } = require('../src/schemas/assistant');
+  const parsed = assistantRecognizeSchema.parse({
+    node: 'precheck',
+    orderId: 'o1',
+    context: {
+      liftDone: true,
+      items: [{ name: '悬挂、球头、摆臂胶套', checklistKey: 'suspension', liftRequired: true }]
+    }
+  });
+  assert.equal(parsed.context.liftDone, true);
+  assert.equal(parsed.context.items[0].liftRequired, true);
+  const trace = assistantTraceSchema.parse({
+    orderId: 'o1',
+    messageId: 'm_1797669028959_a1',
+    summary: {
+      liftText: '已勾选举升',
+      undo: { fields: [], lift: { value: false }, items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] }
+    }
+  });
+  assert.equal(trace.summary.liftText, '已勾选举升');
+  assert.equal(trace.summary.undo.lift.value, false);
+});
+
+test('举升推断与过滤：举升组发现按已举升处理，明确没举升时不产出举升组结论和需举升下一步', async () => {
+  const liftItem = {
+    name: '悬挂、球头、摆臂胶套',
+    checklistKey: 'suspension',
+    result: 'unchecked',
+    safety: true,
+    liftRequired: true
+  };
+  const { options: liftedOptions, calls } = buildOptions(JSON.stringify({
+    applicable: true,
+    intent: 'record',
+    liftState: 'unknown',
+    reply: '底盘胶套松动已记',
+    items: [{
+      checklistKey: 'suspension',
+      name: '悬挂、球头、摆臂胶套',
+      result: 'abnormal',
+      bodyPart: '左前下摆臂',
+      note: '胶套松动',
+      confidence: 'high',
+      sourceIndex: 0,
+      followUp: { kind: 'lift', what: '举升后复查' }
+    }]
+  }));
+  const lifted = await assistant.recognize(
+    AUTH,
+    payload({ text: '底盘胶套有点松动', images: [{ url: URL('a') }], context: { liftDone: false, items: [liftItem] } }),
+    liftedOptions
+  );
+  assert.equal(lifted.liftState, 'lifted');
+  assert.equal(lifted.checked.length, 1);
+  assert.equal(lifted.checked[0].result, 'abnormal');
+  assert.equal(lifted.checked[0].liftRequired, true);
+  assert.equal(lifted.nextSteps.some((step) => step.kind === 'lift'), false);
+  const prompt = calls.bodies[0].messages[0].content[0].text;
+  assert.match(prompt, /当前页面举升状态：未举升/);
+  assert.match(prompt, /suspension｜悬挂、球头、摆臂胶套｜未检查（需举升）/);
+
+  const { options: noLiftOptions } = buildOptions(JSON.stringify({
+    applicable: true,
+    intent: 'record',
+    liftState: 'not_lifted',
+    reply: '没举升就先不记胶套',
+    items: [{
+      checklistKey: 'suspension',
+      name: '悬挂、球头、摆臂胶套',
+      result: 'abnormal',
+      bodyPart: '左前',
+      note: '松动',
+      confidence: 'high',
+      sourceIndex: 0,
+      followUp: { kind: 'lift', what: '举升' }
+    }]
+  }));
+  const noLift = await assistant.recognize(
+    AUTH,
+    payload({
+      text: '还没举升',
+      images: [{ url: URL('a') }],
+      context: {
+        liftDone: true,
+        items: [Object.assign({}, liftItem, { result: 'abnormal' })]
+      }
+    }),
+    noLiftOptions
+  );
+  assert.equal(noLift.liftState, 'not_lifted');
+  assert.deepEqual(noLift.checked, []);
+  assert.deepEqual(noLift.nextSteps, []);
 });
 
 test('有历史档案时把摘要交给模型，并要求历史只作参考', () => {
@@ -1009,6 +1114,7 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
     fieldsText: '车牌 浙A·12345',
     itemsText: '',
     customText: '',
+    liftText: '',
     planText: '',
     nextText: '',
     unclearText: '',
@@ -1047,6 +1153,8 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
       fieldsText: '',
       itemsText: '',
       customText: '发动机烧机油（发动机，异常）',
+      liftText: '已取消举升，悬挂、球头、摆臂胶套已改回未检查',
+      undo: { fields: [], lift: { value: true }, items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] },
       reviewText: '',
       evidenceText: '',
       skippedText: '',
@@ -1074,6 +1182,8 @@ test('应用留痕记录 AI 自动填了什么，并把应用结果写回对应�
   assert.equal(updated[1].data.applied.conflicts.length, 1);
   assert.equal(updated[1].data.applied.conflicts[0].checklistKey, 'light_low_high');
   assert.equal(updated[1].data.applied.conflicts[0].status, 'pending');
+  assert.equal(updated[1].data.applied.liftText, '已取消举升，悬挂、球头、摆臂胶套已改回未检查');
+  assert.equal(updated[1].data.applied.undo.lift.value, true);
 
   // 没有可应用内容时仍把结果写回回复，但不写审计。
   await assistant.trace(AUTH, {

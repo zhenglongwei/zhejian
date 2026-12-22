@@ -33,6 +33,8 @@ const assistantRecognizeSchema = z.object({
   context: z.object({
     // 店员当前填的车牌：工单还没保存时按它找这台车的历史档案。
     plate: z.string().trim().max(20).optional().default(''),
+    // 预检页面当前是否已勾选举升：模型据此判断举升组能不能下结论。
+    liftDone: z.boolean().optional().default(false),
     items: z.array(z.object({
       name: z.string().trim().min(1).max(100),
       // 预检固定项的编号；清单外的项没有编号。施工/质检等节点用它带项目编号。
@@ -43,6 +45,8 @@ const assistantRecognizeSchema = z.object({
       note: z.string().trim().max(500).optional().default(''),
       text: z.string().trim().max(1000).optional().default(''),
       safety: z.boolean().optional().default(false),
+      // 预检举升组项目：需举升后才能记正常或异常。
+      liftRequired: z.boolean().optional().default(false),
       // 施工项目的当前子字段：店员改判时模型要对照原值。
       actionBasis: z.string().trim().max(20).optional().default(''),
       actionBasisNote: z.string().trim().max(300).optional().default(''),
@@ -142,6 +146,11 @@ const assistantUndoSchema = z.object({
     // 字段的附带状态（如交车报告段原来是否已确认）。
     flag: z.string().trim().max(20).optional().default('')
   })).max(40).optional().default([]),
+  // 这次自动勾选或取消举升的回执：店员一眼看到页面动作。
+  lift: z.object({
+    // 改动前的举升状态，撤回时按原值恢复。
+    value: z.boolean().optional().default(false)
+  }).nullable().optional(),
   items: z.array(z.object({
     checklistKey: z.string().trim().max(60).optional().default(''),
     name: z.string().trim().max(100).optional().default(''),
@@ -213,6 +222,8 @@ const assistantTraceSchema = z.object({
     fieldsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     itemsText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     customText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
+    // 举升状态回执：自动勾选举升或取消举升并回退举升组结论。
+    liftText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     planText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     nextText: z.string().trim().max(MAX_SUMMARY).optional().default(''),
     unclearText: z.string().trim().max(MAX_SUMMARY).optional().default(''),

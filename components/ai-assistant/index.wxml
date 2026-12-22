@@ -60,6 +60,10 @@
               <text class="ai-applied__tag ai-applied__tag--ok">新增项</text>
               <text class="ai-applied__text">{{item.applied.customText}}</text>
             </view>
+            <view wx:if="{{item.applied.liftText}}" class="ai-applied__row">
+              <text class="ai-applied__tag ai-applied__tag--ok">举升</text>
+              <text class="ai-applied__text">{{item.applied.liftText}}</text>
+            </view>
             <view wx:if="{{item.applied.planText}}" class="ai-applied__row">
               <text class="ai-applied__tag ai-applied__tag--ok">已编排</text>
               <text class="ai-applied__text">{{item.applied.planText}}</text>
@@ -172,7 +176,7 @@
               >{{item.applied.advance.nextLabel}}</view>
             </view>
 
-            <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.oralText && !item.applied.ask && !item.applied.corrections.length && !item.applied.gaps.length && !item.applied.conflicts.length}}" class="ai-applied__row">
+            <view wx:if="{{!item.applied.fieldsText && !item.applied.itemsText && !item.applied.customText && !item.applied.liftText && !item.applied.planText && !item.applied.nextText && !item.applied.unclearText && !item.applied.oralText && !item.applied.ask && !item.applied.corrections.length && !item.applied.gaps.length && !item.applied.conflicts.length}}" class="ai-applied__row">
               <text class="ai-applied__tag ai-applied__tag--muted">无改动</text>
               <text class="ai-applied__text">{{item.applied.skippedText ? '这次读到的内容页面上都已有，未改动' : '这次没有可填入页面的内容'}}</text>
             </view>

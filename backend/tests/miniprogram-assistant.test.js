@@ -473,6 +473,147 @@ test('已锁定与未举升的项目不改；已有结论不一致时交给店�
   assert.equal(applied.conflicts[0].nextText, '按照您上传的照片分析，结论是「异常」，部位「部位」，说明「现象」');
 });
 
+test('举升联动：说出举升组项目的发现时自动勾选举升并记录，回执告知且可撤回', async () => {
+  const page = setupPage();
+  const suspension = findItem(page, 'suspension');
+  const brake = findItem(page, 'brake_thickness');
+  assert.equal(page.data.liftDone, false);
+  assert.equal(suspension.liftBlocked, true);
+  assert.equal(suspension.result, 'unchecked');
+  assert.equal(suspension.autoUnchecked, true);
+
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    liftState: 'lifted',
+    checked: [{
+      checklistKey: 'suspension',
+      name: suspension.name,
+      result: 'abnormal',
+      bodyPart: '前摆臂胶套',
+      note: '胶套有些松动',
+      confidence: 'high',
+      sourceIndex: 0
+    }]
+  }, []);
+
+  assert.equal(page.data.liftDone, true);
+  assert.equal(suspension.liftBlocked, false);
+  assert.equal(suspension.autoUnchecked, false);
+  assert.equal(suspension.result, 'abnormal');
+  assert.equal(suspension.bodyPart, '前摆臂胶套');
+  assert.equal(suspension.note, '胶套有些松动');
+  // 其他举升组项目一并解除阻断，等待逐项检查。
+  assert.equal(brake.liftBlocked, false);
+  assert.equal(brake.autoUnchecked, false);
+  assert.equal(brake.result, '');
+  assert.deepEqual(applied.items, [suspension.name]);
+  assert.equal(applied.summary.liftText, '已勾选举升');
+  assert.equal(applied.summary.undo.lift.value, false);
+  assert.equal(applied.summary.undoable, true);
+  // 进度里不再出现举升待做，给出明确下一步。
+  assert.match(applied.summary.progressText, /还不能完成预检/);
+  assert.match(applied.summary.progressText, /下一步：给「悬挂、球头、摆臂胶套」补现场照片/);
+  assert.doesNotMatch(applied.summary.progressText, /需举升|举升组未举升/);
+
+  // 撤回后举升与检查项都回到原样。
+  const undone = await page.undoAssistantApply('');
+  assert.equal(undone.done, true);
+  assert.ok(undone.names.includes('举升'));
+  assert.equal(page.data.liftDone, false);
+  assert.equal(suspension.result, 'unchecked');
+  assert.equal(suspension.liftBlocked, true);
+  assert.equal(suspension.bodyPart, '');
+  assert.equal(suspension.note, '');
+  assert.equal(brake.result, 'unchecked');
+  assert.equal(brake.liftBlocked, true);
+});
+
+test('举升联动：明确说没举升时取消举升，举升组已记结论回退未检查并告知', async () => {
+  const page = setupPage();
+  const built = page.buildChecklist([], true, false, false);
+  page.data.checklist = built.checklist;
+  page.data.extras = built.extras;
+  page.data.liftDone = true;
+  const suspension = findItem(page, 'suspension');
+  Object.assign(suspension, {
+    result: 'abnormal',
+    handling: 'suggest',
+    handlingLabel: '建议处理',
+    bodyPart: '前摆臂胶套',
+    note: '胶套有些松动',
+    aiApplied: true,
+    aiReview: 'both',
+    autoUnchecked: false
+  });
+  const brake = findItem(page, 'brake_thickness');
+  brake.result = 'normal';
+  const oilPan = findItem(page, 'oil_pan');
+  assert.equal(oilPan.result, '');
+
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    liftState: 'not_lifted',
+    checked: [{
+      checklistKey: 'suspension',
+      name: suspension.name,
+      result: 'abnormal',
+      bodyPart: '前摆臂胶套',
+      note: '胶套有些松动',
+      confidence: 'high',
+      sourceIndex: 0
+    }]
+  }, []);
+
+  assert.equal(page.data.liftDone, false);
+  assert.equal(suspension.result, 'unchecked');
+  assert.equal(suspension.autoUnchecked, true);
+  assert.equal(suspension.liftBlocked, true);
+  assert.equal(suspension.handling, '');
+  assert.equal(suspension.bodyPart, '');
+  assert.equal(suspension.note, '');
+  assert.equal(suspension.aiApplied, false);
+  assert.equal(brake.result, 'unchecked');
+  assert.equal(brake.autoUnchecked, true);
+  assert.equal(brake.liftBlocked, true);
+  assert.equal(oilPan.result, 'unchecked');
+  assert.equal(oilPan.liftBlocked, true);
+  assert.deepEqual(applied.items, []);
+  assert.equal(applied.summary.skippedText, '');
+  assert.match(applied.summary.liftText, /已取消举升/);
+  assert.match(applied.summary.liftText, /悬挂、球头、摆臂胶套.*已改回未检查/);
+  assert.equal(applied.summary.undo.lift.value, true);
+  assert.equal(applied.summary.undoable, true);
+
+  // 撤回恢复举升状态与原来的结论。
+  const undone = await page.undoAssistantApply('');
+  assert.equal(undone.done, true);
+  assert.ok(undone.names.includes('举升'));
+  assert.match(undone.names.join('、'), /悬挂、球头、摆臂胶套/);
+  assert.equal(page.data.liftDone, true);
+  assert.equal(suspension.result, 'abnormal');
+  assert.equal(suspension.liftBlocked, false);
+  assert.equal(suspension.bodyPart, '前摆臂胶套');
+  assert.equal(suspension.note, '胶套有些松动');
+  assert.equal(brake.result, 'normal');
+  assert.equal(oilPan.result, '');
+});
+
+test('举升联动：举升状态没变化时不产生举升回执，也不占撤回快照', async () => {
+  const page = setupPage();
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    liftState: 'not_lifted',
+    checked: []
+  }, []);
+  assert.equal(page.data.liftDone, false);
+  assert.equal(applied.summary.liftText, '');
+  assert.equal(applied.summary.undo, undefined);
+  assert.equal(applied.summary.undoable, undefined);
+});
+
 test('下一步与结论待明确写进应用结果', async () => {
   const page = setupPage();
   const applied = await page.applyAssistantDraft({
@@ -593,7 +734,7 @@ test('对话框里说的诉求与故障条件填进接车单，编排由对话�
   assert.equal(page.apiCalls.generatePrecheckPlan[0].payload.plan.checks[0].name, '冷车启动时检查发动机异响');
   assert.ok(page.landedPlan);
   assert.match(applied.summary.planText, /已编排 1 项：冷车启动时检查发动机异响/);
-  assert.match(applied.summary.planText, /本次不需要路试/);
+  assert.doesNotMatch(applied.summary.planText, /路试/);
 });
 
 test('先落地这次编排出来的检测项，再把结论挂上去', async () => {
@@ -865,6 +1006,10 @@ test('打开助手时带上当前清单上下文', () => {
   assert.equal(wiper.result, '');
   assert.equal(wiper.safety, false);
   assert.equal(wiper.checklistKey, 'wiper');
+  assert.equal(wiper.liftRequired, false);
+  assert.equal(page.data.assistantContext.liftDone, false);
+  const suspension = items.find((item) => item.checklistKey === 'suspension');
+  assert.equal(suspension.liftRequired, true);
 });
 
 test('应用结果里的冲突条目带上所属消息编号，旧对话补齐默认字段', async () => {
@@ -886,6 +1031,7 @@ test('应用结果里的冲突条目带上所属消息编号，旧对话补齐�
   }
   assert.deepEqual(comp.data.messages[0].applied.conflicts, []);
   assert.equal(comp.data.messages[0].applied.customText, '');
+  assert.equal(comp.data.messages[0].applied.liftText, '');
   // 页面据此接回每条回复的应用结果。
   const loaded = comp.events.find((event) => event.name === 'loaded');
   assert.ok(loaded);
@@ -958,6 +1104,7 @@ test('进度、推荐报价与进入报价的按钮由应用结果驱动，店�
   // 旧应用结果没有这些字段时补默认值，不渲染按钮。
   comp.attachApplied({ seq: 3, messageId: 'm_2', fieldsText: '车牌 浙A·12345' });
   assert.equal(comp.data.messages[0].applied.progressText, '');
+  assert.equal(comp.data.messages[0].applied.liftText, '');
   assert.equal(comp.data.messages[0].applied.quoteText, '');
   assert.equal(comp.data.messages[0].applied.advance, null);
 });
@@ -970,19 +1117,22 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
     [{ url: 'storage://a', previewUrl: 'http://a' }, { url: 'storage://b', previewUrl: 'http://b' }]
   );
 
+  // 默认只给简短结论和一个明确下一步，不把全部缺口长列出来，也不重复进度里的结论。
   assert.match(applied.summary.progressText, /这次/);
-  assert.match(applied.summary.progressText, /还缺：/);
-  assert.match(applied.summary.progressText, /必检项未完成/);
-  assert.match(applied.summary.progressText, /需拆检的项未获车主授权/);
-  assert.match(applied.summary.progressText, /举升组未举升/);
-  assert.match(applied.summary.progressText, /车主诉求未填/);
-  assert.match(applied.summary.progressText, /还不能完成预检/);
+  assert.match(applied.summary.progressText, /记录 2 项检查结果/);
+  assert.match(applied.summary.progressText, /还不能完成预检：必检项未完成 \d+ 项、车主诉求未填/);
+  assert.match(applied.summary.progressText, /下一步：继续检查剩下的 \d+ 项必检项/);
+  assert.doesNotMatch(applied.summary.progressText, /还缺：/);
+  assert.doesNotMatch(applied.summary.progressText, /这次没有可填入的内容/);
+  assert.doesNotMatch(applied.summary.progressText, /需拆检的项未获车主授权/);
+  assert.doesNotMatch(applied.summary.progressText, /举升组未举升/);
   // 文案里不用「AI / 页面」这类标签区分来源。
   assert.doesNotMatch(applied.summary.progressText, /AI|页面/);
   assert.equal(applied.summary.advance.status, 'blocked');
   assert.deepEqual(applied.summary.advance.choices, ['quote']);
+  assert.equal(applied.summary.advance.hint, '');
 
-  // 异常项没有现场照片与说明、接车信息没填时也要点名。
+  // 异常项没有现场照片与说明、接车信息没填时也要点名，并给出最该先做的一步。
   page.data.intake.plate = '';
   page.data.intake.mileage = '';
   const missing = await page.applyAssistantDraft({
@@ -992,6 +1142,26 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
   }, []);
   assert.match(missing.summary.progressText, /异常项缺照片或说明/);
   assert.match(missing.summary.progressText, /车牌、进店里程、车主诉求未填/);
+  assert.match(missing.summary.progressText, /下一步：给「刹车灯」补/);
+
+  // 店员主动问还缺什么时才展开完整缺口。
+  const asked = await page.applyAssistantDraft({ vehicle: {}, decoded: null, checked: [], intent: 'ask' }, []);
+  assert.match(asked.summary.progressText, /还缺：/);
+  assert.match(asked.summary.progressText, /必检项未完成/);
+  assert.match(asked.summary.progressText, /异常项缺照片或说明/);
+  assert.match(asked.summary.progressText, /需拆检的项未获车主授权/);
+  assert.match(asked.summary.progressText, /举升组未举升/);
+  assert.match(asked.summary.progressText, /车主诉求未填/);
+  assert.match(asked.summary.progressText, /还不能完成预检/);
+  assert.match(asked.summary.advance.hint, /预检还没满足完成条件/);
+
+  // 只剩非常少的待做项时直接点名。
+  const few = setupPage();
+  satisfyPrecheck(few);
+  findItem(few, 'light_turn').result = '';
+  const almost = few.assistantProgress();
+  assert.match(almost.text, /必检项未完成 1 项（转向灯）/);
+  assert.equal(almost.advance.status, 'blocked');
 });
 
 function satisfyPrecheck(page) {

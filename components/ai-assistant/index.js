@@ -73,6 +73,7 @@ function chatSub(node) {
 function withAppliedDefaults(applied, messageId, node) {
   return Object.assign({}, applied, {
     customText: applied.customText || '',
+    liftText: applied.liftText || '',
     planText: applied.planText || '',
     nextText: applied.nextText || '',
     unclearText: applied.unclearText || '',

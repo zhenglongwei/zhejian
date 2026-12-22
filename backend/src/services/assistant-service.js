@@ -74,6 +74,12 @@ function normalizeIntent(value) {
   return INTENTS.includes(text) ? text : 'record';
 }
 
+// 车辆举升状态：lifted=已举升，not_lifted=明确没举升，unknown=没提到或判断不了。
+function normalizeLiftState(value) {
+  const text = String(value || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  return text === 'lifted' || text === 'not_lifted' ? text : 'unknown';
+}
+
 // 来源编号：1..N 是照片序号，0 表示依据店员文字。
 function sourceIndexOf(value, imageCount) {
   const index = Number(value);
@@ -250,6 +256,7 @@ function emptyResult(node, notice) {
     nodeLabel: NODE_LABELS[node] || '',
     aiUsed: false,
     applicable: false,
+    liftState: 'unknown',
     model: '',
     notice,
     reply: '',
@@ -307,6 +314,7 @@ function normalizeContextItems(context) {
       bodyPart: cleanText(raw && raw.bodyPart, 120),
       text: cleanText(raw && raw.text, 1000),
       safety: !!(raw && raw.safety),
+      liftRequired: !!(raw && raw.liftRequired),
       // 施工项目的当前子字段：改判时模型要对照原值。
       actionBasis: cleanText(raw && raw.actionBasis, 20),
       actionBasisNote: cleanText(raw && raw.actionBasisNote, 300),
@@ -372,7 +380,7 @@ function factsOf(order) {
   };
 }
 
-function buildPrompt({ text, imageCount, facts, items, fields, history, archive }) {
+function buildPrompt({ text, imageCount, facts, items, fields, history, archive, liftDone }) {
   const factText = [
     facts.plate ? `车牌 ${facts.plate}` : '',
     facts.vin ? `车架号 ${facts.vin}` : '',
@@ -383,8 +391,12 @@ function buildPrompt({ text, imageCount, facts, items, fields, history, archive 
   // 全部清单项都要列出来：已经记录过结论的项目也要让模型照实给出本次结论，页面自己处理不一致。
   const itemText = items.map((item) => {
     const current = item.result ? (RESULT_LABELS[item.result] || item.result) : '未记录';
-    return `${item.checklistKey || '无编号'}｜${item.name}｜${current}`;
+    return `${item.checklistKey || '无编号'}｜${item.name}｜${current}${item.liftRequired ? '（需举升）' : ''}`;
   }).join('\n');
+  const liftItems = items.filter((item) => item.liftRequired);
+  const liftText = liftItems.length
+    ? `当前页面举升状态：${liftDone ? '已举升' : '未举升'}；需举升后才能下结论的项目：${liftItems.map((item) => item.name).join('、')}`
+    : '';
   const safetyText = items.filter((item) => item.safety).map((item) => item.name).join('、');
   // 接车信息（电话、随车物品等）现在页面上写的是什么：口头补录要说的是「再加一个」，模型得在已有内容上续。
   const intakeText = (fields || [])
@@ -407,26 +419,28 @@ function buildPrompt({ text, imageCount, facts, items, fields, history, archive 
     '3. intake.demand 是车主诉求：只写店员转述的车主原话（如「客户说刹车响」「车主想查异响」），不改写、不扩写；店员对助手的指令、要求或描述照片的话（如「帮我看看」「记到预检里」「这是左前大灯」）都不是车主诉求，不要写进 demand，分不清是不是车主说的就留空，并按第 19 条用 ask 追问一句；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。intake.ownerPhone 是车主联系电话，只抄店员念过或照片里明确写出的号码，去掉空格与连字符，看不清的位不要补；intake.belongings 是随车物品，逐项写店员说过的东西（如「行车记录仪、千斤顶、儿童座椅」），没说就留空——这两个接车信息店员说「电话改成…」「随车还有一个…」时同样写进 intake，页面自己处理与已有记录不一致。',
     '4. items 写这次能对应到下方检查清单的项：checklistKey 照抄清单里的编号，没有编号的项把 name 写成清单里的名称。对应关系按实际意义判断，不要求文字一致——清单里的「车身划痕、漆面与外观件」与照片里的划痕是同一项；只是相邻部位、无法确定对应哪一项的不要写进 items。',
     '5. 清单之外确实看到的发现不能丢：写进 custom，name 用 6 到 20 字描述这项发现（如「发动机烧机油」），不要编造清单里的名称，也不要放进 items。',
-    '6. result 只能是 normal 或 abnormal；只有这次的照片或文字直接证明了该项的状态时才给结论：只看到外观、未通电点灯、未举升、未拆检、未试车的，result 留空字符串，只写 bodyPart、note，并把 followUp 填成 photo（写清拍什么部位、什么角度）或 lift，不能填 none，不要用 normal 代替「没看到」；bodyPart 写照片中可见的具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
+    '6. result 只能是 normal 或 abnormal；只有这次的照片或文字直接证明了该项的状态时才给结论：只看到外观、未通电点灯、未拆检、未试车的，result 留空字符串，只写 bodyPart、note，并把 followUp 填成 photo（写清拍什么部位、什么角度）或 lift，不能填 none，不要用 normal 代替「没看到」；举升组项目（清单里标了「需举升」的）必须举升才能下结论：店员说已经举升，或直接说出某项具体检查发现（如「底盘胶套松动」「减震渗油」），就按已举升处理，直接给该项 result 和现象；店员明确说没举升、没上举升机时，举升组项目一律不给 result，也不要逐项写 followUp，页面会取消举升并把举升组回退未检查；bodyPart 写具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
     '7. 结论必须明确、可执行，只有两种写法：① 明确说故障就在这里——写清部位和看到的现象；② 明确说怎么才能确定真正的故障——需要拆检就写拆哪里、拆完看什么，需要补拍照片就写拍什么部位、什么角度，需要举升或路试就写清怎么查。禁止只写「需要进一步检测」「建议检查」「待查」这类没有下文的说法。',
-    '8. followUp 写这一项的下一步：kind 填 none（结论已经明确）、photo（要补拍照片，what 写拍什么部位、angle 写什么角度）、teardown（必须拆检才能确定，part 写拆哪些部位、teardownWhy 写为什么必须拆、lookFor 写拆完看什么、risks 写可预见风险）、lift（举升后检查）或 road（路试确认）；没有下一步就填 none。followUp 为 teardown 时，plan.checks 里必须给出对应的需拆检项。之前提示过要补拍的项目，这次发来的照片就是补拍，按那一项归一。',
+    '8. followUp 写这一项的下一步：kind 填 none（结论已经明确）、photo（要补拍照片，what 写拍什么部位、angle 写什么角度）、teardown（必须拆检才能确定，part 写拆哪些部位、teardownWhy 写为什么必须拆、lookFor 写拆完看什么、risks 写可预见风险）、lift（举升后检查）或 road（路试确认）；没有下一步就填 none。followUp 为 teardown 时，plan.checks 里必须给出对应的需拆检项。之前提示过要补拍的项目，这次发来的照片就是补拍，按那一项归一。已举升或这轮按举升项目检查发现处理时，不要给举升项填 followUp=lift；店员明确说没举升时，也不要逐项输出 followUp=lift。',
     '9. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
     '10. 每个字段和检查项都要给 confidence（high/medium/low）与 sourceIndex（依据的照片编号，从 1 开始；依据店员文字写 0）。',
     '11. 先判断这批照片和文字与本次修车流程（接车、预检、施工、质检、竣工、交车）是否有关：无关时 applicable 填 false，reply 直接告诉店员与修车流程无关、不会应用到页面，其余字段全部留空；有关时 applicable 填 true。',
-    '12. 回复要像店里一起干活的师傅在说话：短句、口语，不啰嗦，也不用「已为您」「请确认」「本次检测」这类客服或系统腔，不寒暄。reply 写这一两句结论（一共不超过 60 字），说这次从照片和文字里读到了什么、做了什么；还挡着往下走的缺口（车主诉求、必检项还没记录，或异常项还缺照片、说明）用一句人话点出来并说清下一步，点名是哪一项、缺什么，不要只说「本次无新内容」这类空话；追问句只写进 ask（第 19 条），不要在 reply 里重复。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
-    '只输出 JSON：{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":"","ownerPhone":"","belongings":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"corrections":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","reason":"","confidence":"","sourceIndex":1}],"removals":[{"checklistKey":"","name":"","reason":""}],"claimComplete":{"claimed":false,"reason":""},"ask":{"kind":"none","question":"","value":"","acceptLabel":"","rejectLabel":""},"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
+    '12. 回复要像店里一起干活的师傅在说话：短句、口语，不啰嗦，也不用「已为您」「请确认」「本次检测」这类客服或系统腔，不寒暄。reply 写这一两句结论（一共不超过 60 字），说这次从照片和文字里读到了什么、记下了什么；页面会单独回执举升变化，不用在 reply 里重复。页面会自动显示进度和待做项，reply 不要主动长篇罗列待做项，只在店员主动问还缺什么、或只剩一两项时，用一句人话点出还挡着往下走的缺口并说清下一步，点名是哪一项、缺什么，不要只说「本次无新内容」这类空话；不要把「不需要路试」当编排内容说出来；追问句只写进 ask（第 19 条），不要在 reply 里重复。details 只列确实看到或明确说过的内容，按部位或问题逐条写，label 写部位或项目（如「车架号」「右前轮胎」「车主诉求」），text 写这一条的情况（不超过 40 字），一条只说一件事；看不清或照片里没有的一律不写。',
+    '只输出 JSON：{"applicable":true,"intent":"record","liftState":"unknown","reply":"","details":[{"label":"","text":""}],"vehicle":{"plate":{"value":"","confidence":"","sourceIndex":0},"vin":{"value":"","confidence":"","sourceIndex":0},"ownerName":{"value":"","confidence":"","sourceIndex":0},"mileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"intake":{"demand":"","symptomCondition":"","ownerPhone":"","belongings":""},"items":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"custom":[{"name":"","result":"abnormal","bodyPart":"","note":"","confidence":"","sourceIndex":1,"followUp":{"kind":"none","what":"","angle":"","part":"","teardownWhy":"","lookFor":"","risks":""}}],"corrections":[{"checklistKey":"","name":"","result":"normal","bodyPart":"","note":"","reason":"","confidence":"","sourceIndex":1}],"removals":[{"checklistKey":"","name":"","reason":""}],"claimComplete":{"claimed":false,"reason":""},"ask":{"kind":"none","question":"","value":"","acceptLabel":"","rejectLabel":""},"plan":{"checks":[{"name":"","purpose":"","beyondFixed":"","method":"visual","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high"}],"roadTest":{"required":false,"reason":"","confidence":"high"}}}',
     '13. 档案是这台车以前的进店记录，只作参考：本次结论必须以本次照片和文字为准，不要把历史异常当成本次发现，也不要因为历史去改 vehicle、intake 和 items。店员提到「上次／以前／之前」，或本次内容与历史明显相关时，reply 里必须用一句话点明档案里的相关记录（日期、里程、发现或更换的项目），档案里没有相关记录就直说没有；不相关就不要提历史。',
-    '14. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null：',
+    '14. plan 是针对车主诉求的检测编排，规则如下；这次没有读到诉求或症状时，checks 填空数组、roadTest 填 null；只有这轮新增或调整了编排时才给出，没有变化时 checks 填空数组、roadTest 填 null；不需要路试时 roadTest 也填 null，不要输出 required=false，回复里不要提「不需要路试」（对话场景按本条执行）：',
     ...precheckPlan.planRules().map((rule, index) => `（${index + 1}）${rule}`),
     '15. items 里可以引用你这次在 plan.checks 里给出的检测项：checklistKey 留空，name 写成那一项的 name；需拆检的项不要写结论。',
     '16. 先判断店员这次在干什么，intent 只能填以下一个：record（新记录这次看到的内容）、correct（店员在纠正页面已有的记录，例如「不是划痕，是泥渍」「刚才那项写错了」）、undo（店员要求撤销你上一次的改动）、delete（店员说某项记录不对、不是这个问题、删掉它）、claim_complete（店员说「预检全部好了」「都检查完了」「全部正常」这类声称全部做完的话）、ask（只是问问题，不涉及页面记录）。',
     '17. corrections 只写页面已有记录、并且店员明确要改的那几项：result 只能是 normal 或 abnormal；店员只改说明或部位时，result 沿用页面现有结论；reason 用一句话写清店员是怎么说的（如「店员说不是划痕，是泥渍」）。这次新看到的发现不要写进 corrections。removals 只写店员明确说不对、要删掉的已有记录：name 照抄页面上的名称，reason 写店员的意思。店员没有明确说到已有记录不对时，corrections 和 removals 都填空数组，不要凭猜测去改。',
     '18. claimComplete.claimed 只在店员确实说其余全部正常、全部检查完了、都正常时为 true，reason 用一句话写店员原话；店员没这么说时 claimed 填 false。claimComplete.claimed 为 true 时，页面会把还没结论的必检项按店员口述记成正常，你不要在 items 里逐项替店员补写 normal，有照片直接证明的项目照常写进 items。之前的对话里已经按口述记过正常时，reply 直说已经记好了，并用一句说清现在卡在哪（如哪项缺照片或说明），不要重复同一句。',
     '19. ask 用来向店员追问一件影响记录的事：{"kind":"demand","question":"","value":"","acceptLabel":"","rejectLabel":""}。只有店员提到一个检查发现或问题、车主诉求还空着、又没说这是不是车主来修的时候，才填 kind=demand：question 用一句口语问清楚（如「划痕是车主来修的吗？」），value 写成点选后填进车主诉求的短语（如「车身划痕」），acceptLabel、rejectLabel 各不超过 8 字（如「记为车主诉求」「只是检查发现」）。一次最多追问一件，问句只写在 ask.question 里，不要在 reply 里重复；不需要追问时 kind 填 none，其余字段留空字符串。',
+    '20. liftState 填车辆举升状态：店员说已举升、上了举升机，或直接说出举升组项目的具体检查发现（如「底盘胶套松动」）时填 lifted；店员明确说没举升、没上举升机时填 not_lifted；没提到举升也没涉及举升组发现时填 unknown。页面按 lifted 自动勾选举升、按 not_lifted 取消举升并把举升组结论回退为未检查，状态有变化会告诉店员。',
     `本单已有事实（仅供对照，不要复述）：${factText || '暂无'}`,
     intakeText ? `页面上已填的接车信息（店员说「还有一个」「再加」时按这里续写完整内容，不要只写新增那一项；没有提到要改的照抄即可）：${intakeText}` : '',
     demandField ? `车主诉求（当前页面）：${cleanText(demandField.value, 300) || '未填'}` : '',
     `检查清单（编号｜名称｜当前结论）：\n${itemText || '暂无'}`,
+    liftText,
     safetyText ? `其中安全项：${safetyText}` : '',
     historyText ? `之前的对话（同一节点，仅供理解指代，不要复述）：\n${historyText}` : '',
     archive ? `这台车的历史档案（门店记录，仅供参考）：\n${archive}` : '',
@@ -492,11 +506,13 @@ async function requestVision(images, prompt, options = {}) {
 async function buildDraft(parsed, context) {
   const { auth, order, items, imageCount, options } = context;
   const { reply, details } = segmentReply(parsed && parsed.reply, parsed && parsed.details);
+  let liftState = normalizeLiftState(parsed && parsed.liftState);
   // 模型明确判定与修车流程无关时，不产出任何草稿，只在对话里说明。
   if (parsed && parsed.applicable === false) {
     return {
       applicable: false,
       intent: normalizeIntent(parsed && parsed.intent),
+      liftState: 'unknown',
       reply,
       details,
       vehicle: {},
@@ -624,6 +640,8 @@ async function buildDraft(parsed, context) {
   const unclear = [];
   const seen = new Set();
   const seenCustom = new Set();
+  const explicitNotLifted = liftState === 'not_lifted';
+  let liftEvidence = false;
 
   // 页面已有的那一项：能按编号或名称对上才改，对不上就不动，避免改错项。
   const entryOf = (raw) => {
@@ -654,7 +672,10 @@ async function buildDraft(parsed, context) {
     if (!changesResult && !changesBodyPart && !changesNote) return;
     // 需拆检的项未获车主授权前不能记录结果，改判同样不落地。
     if (teardownNames.has(normalizeItemName(entry.name))) return;
+    // 店员明确说没举升：举升组项目不下结论也不改结论，页面会把举升组回退为未检查。
+    if (explicitNotLifted && entry.liftRequired) return;
     seen.add(id);
+    if (entry.liftRequired) liftEvidence = true;
     corrections.push({
       name: entry.name,
       checklistKey: entry.checklistKey,
@@ -665,7 +686,8 @@ async function buildDraft(parsed, context) {
       reason: cleanText(raw.reason, 200),
       confidence: confidenceOf(raw.confidence),
       sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
-      safety: entry.safety
+      safety: entry.safety,
+      liftRequired: !!entry.liftRequired
     });
   });
 
@@ -676,6 +698,7 @@ async function buildDraft(parsed, context) {
     if (!entry) return;
     const id = idOf(entry);
     if (seen.has(id)) return;
+    if (explicitNotLifted && entry.liftRequired) return;
     seen.add(id);
     removals.push({
       name: entry.name,
@@ -765,6 +788,8 @@ async function buildDraft(parsed, context) {
   const pushChecked = (entry, raw) => {
     const id = idOf(entry);
     if (seen.has(id)) return;
+    // 明确没举升时，举升组项目不能下结论或要求逐项举升，留给页面统一回退。
+    if (explicitNotLifted && entry.liftRequired) return;
     const result = normalizeResult(raw.result);
     const follow = followUpOf(raw.followUp);
     // 只给了下一步、没有结论，或说「正常」却还要补拍：实际没见过，不能记结论。
@@ -775,6 +800,7 @@ async function buildDraft(parsed, context) {
       return;
     }
     seen.add(id);
+    if (entry.liftRequired) liftEvidence = true;
     const confidence = confidenceOf(raw.confidence);
     const conflict = !!entry.result && entry.result !== result;
     const note = cleanText(raw.note, 500);
@@ -790,6 +816,7 @@ async function buildDraft(parsed, context) {
       confidence,
       sourceIndex: sourceIndexOf(raw.sourceIndex, imageCount),
       safety: entry.safety,
+      liftRequired: !!entry.liftRequired,
       existingResult: entry.result || '',
       followUp: follow,
       unclear: vague,
@@ -847,9 +874,17 @@ async function buildDraft(parsed, context) {
 
   const pending = items.filter((item) => !item.result && !seen.has(idOf(item))).map((item) => item.name);
 
+  // 没明说举升，但直接说出了举升组项目的检查发现：默认已举升。
+  if (liftState === 'unknown' && liftEvidence) liftState = 'lifted';
+  // 已举升或明确没举升时，不再让页面展示「需举升后检查」的下一步。
+  const effectiveSteps = liftState === 'lifted' || liftState === 'not_lifted'
+    ? nextSteps.filter((step) => step.kind !== 'lift')
+    : nextSteps;
+
   return {
     applicable: true,
     intent: normalizeIntent(parsed && parsed.intent),
+    liftState,
     reply,
     details,
     vehicle,
@@ -862,7 +897,7 @@ async function buildDraft(parsed, context) {
     claimComplete,
     ask,
     plan,
-    nextSteps,
+    nextSteps: effectiveSteps,
     unclear,
     pending,
     notice
@@ -932,6 +967,7 @@ function toMessage(row, storeId) {
     applied: applied
       ? Object.assign({}, applied, {
         customText: applied.customText || '',
+        liftText: applied.liftText || '',
         planText: applied.planText || '',
         nextText: applied.nextText || '',
         unclearText: applied.unclearText || '',
@@ -1015,6 +1051,7 @@ async function recognize(auth, payload, options = {}) {
     imageCount: images.length,
     facts: factsOf(order),
     items,
+    liftDone: !!(payload.context && payload.context.liftDone),
     // 表单类节点（竣工、交车、案例）的当前字段值：模型据此判断改判往哪改。
     fields: contextFields,
     history: buildHistory(previous),
@@ -1049,6 +1086,7 @@ async function recognize(auth, payload, options = {}) {
     aiUsed: true,
     applicable: draft.applicable,
     intent: draft.intent || 'record',
+    liftState: draft.liftState || 'unknown',
     model: vision.model,
     notice: draft.notice || '',
     reply: draft.reply,
@@ -1183,6 +1221,7 @@ async function trace(auth, payload, options = {}) {
       fieldsText: cleanText(summary.fieldsText, 400),
       itemsText: cleanText(summary.itemsText, 400),
       customText: cleanText(summary.customText, 400),
+      liftText: cleanText(summary.liftText, 400),
       planText: cleanText(summary.planText, 400),
       nextText: cleanText(summary.nextText, 400),
       unclearText: cleanText(summary.unclearText, 400),
@@ -1218,6 +1257,9 @@ async function trace(auth, payload, options = {}) {
             value: snapshotText(entry && entry.value, 2000),
             flag: cleanText(entry && entry.flag, 20)
           })).filter((entry) => entry.path),
+          lift: summary.undo.lift && typeof summary.undo.lift === 'object'
+            ? { value: !!summary.undo.lift.value }
+            : null,
           items: (Array.isArray(summary.undo.items) ? summary.undo.items : []).slice(0, MAX_ITEMS).map((entry) => ({
             checklistKey: cleanText(entry && entry.checklistKey, 60),
             name: cleanText(entry && entry.name, 100),
