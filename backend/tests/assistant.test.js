@@ -963,7 +963,8 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /liftState 填车辆举升状态/);
   assert.match(prompt, /不要主动长篇罗列待做项/);
   assert.match(prompt, /不要输出 required=false/);
-  assert.match(prompt, /已切举升状态/);
+  assert.match(prompt, /不提举升状态或举升是否切换/);
+  assert.match(prompt, /reply 不用提举升状态变化/);
   assert.match(prompt, /其中安全项：转向灯/);
   // 已有结论的项目也要照实给出本次结论；清单外的发现与诉求都要有去处。
   assert.match(prompt, /已经记录过结论的项目也要照实给出这次看到的结论/);
