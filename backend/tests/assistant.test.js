@@ -943,6 +943,8 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   // 回复要像人话、缺口当面说，不再要求闭嘴不提；分不清诉求时用 ask 追问。
   assert.match(prompt, /像店里一起干活的师傅在说话/);
   assert.match(prompt, /还挡着往下走的缺口/);
+  assert.match(prompt, /点名是哪一项、缺什么/);
+  assert.match(prompt, /已经按口述记过正常时，reply 直说已经记好了，并用一句说清现在卡在哪/);
   assert.match(prompt, /"ask":\{"kind":"none","question":"","value":""/);
   assert.match(prompt, /ask 用来向店员追问一件影响记录的事/);
   assert.doesNotMatch(prompt, /不要提醒缺什么/);
