@@ -200,9 +200,10 @@ const config = {
   ownerQa: {
     // 车主问答只发送本单结构化事实与车主问题，不发送照片；未单独配置时复用门店文本模型。
     baseUrl: (envStr('OWNER_QA_BASE_URL') || envStr('WORK_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL')
-      || envStr('REPORT_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')).replace(/\/$/, ''),
+      || envStr('REPORT_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')
+      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
     apiKey: envStr('OWNER_QA_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY')
-      || envStr('REPORT_AI_API_KEY') || envStr('PHOTO_CAPTION_API_KEY'),
+      || envStr('REPORT_AI_API_KEY') || envStr('PHOTO_CAPTION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
     model: envStr('OWNER_QA_MODEL') || envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('OWNER_QA_TIMEOUT_MS', 30000)
   },
