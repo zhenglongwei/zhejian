@@ -18,6 +18,8 @@ Page({
     unprocessed: [],
     photos: [],
     amounts: null,
+    feeItems: [],
+    feeGroups: [],
     signedText: '',
     deliveredText: '',
     settledText: '',
@@ -76,6 +78,18 @@ Page({
         detail,
         report,
         amounts,
+        feeGroups: (report.feeGroups || []).map((group) => ({
+          ...group,
+          isDiscount: group.amount < 0,
+          amountText: (group.amount < 0 ? '−' : '') + formatMoney(Math.abs(group.amount))
+        })),
+        feeItems: (report.feeItems || []).map((item) => ({
+          ...item,
+          amountText: formatMoney(item.amount),
+          feeSplitText: item.feeSplit
+            ? `配件/材料 ${formatMoney(item.feeSplit.partsFee)} · 工时 ${formatMoney(item.feeSplit.laborFee)}${item.feeSplit.otherFee ? ` · 其他 ${formatMoney(item.feeSplit.otherFee)}` : ''}`
+            : ''
+        })),
         sections: report.sections || [],
         completed: report.completed || [],
         unprocessed: (report.unprocessed || []).map((item) => ({

@@ -96,6 +96,7 @@
           <text wx:if="{{item.partSource}}"> · {{item.partSource}}</text>
           <text wx:if="{{item.partBrand}}"> · {{item.partBrand}}</text>
         </view>
+        <view wx:if="{{item.feeSplitText}}" class="bill-item__meta">{{item.feeSplitText}}</view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="bill-item__terms">费用约定：{{item.feeTerms}}</view>
         <view wx:if="{{item.warranty}}" class="bill-item__meta">质保：{{item.warranty}}</view>
       </view>

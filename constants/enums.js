@@ -9,7 +9,8 @@ const STAGES = [
 // intake/inspect 是后端内部动作阶段，对门店统一呈现为同一个预检阶段。
 const STAGE_LABELS = {
   intake: '预检',
-  inspect: '预检'
+  inspect: '预检',
+  teardown: '拆检'
 };
 STAGES.forEach((item) => {
   STAGE_LABELS[item.key] = item.label;

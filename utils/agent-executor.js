@@ -16,6 +16,7 @@ const WORKFLOW_NODE = {
   quote_rejected: 'quote',
   quote_ready: 'quote',
   supplement_pending: 'quote',
+  teardown_pending: 'teardown',
   assignment_pending: 'work',
   ready_to_start: 'work',
   repairing: 'work',

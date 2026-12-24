@@ -18,6 +18,11 @@ Page({
     pendingLines: [],
     pendingTotalText: '¥0',
     activeSupplementId: '',
+    teardownReport: null,
+    settlement: null,
+    quoteBlocks: [],
+    quality: null,
+    delivery: null,
     submitting: false,
     lastUpdatedText: '',
     fieldErrors: {},
@@ -125,6 +130,39 @@ Page({
           amountText: formatMoney(line.amount)
         }))
       }));
+      // 报价节点的内容：主报价＋历次增项逐行展示，与商家总览同口径。
+      const mapLines = (lines) => (lines || []).map((line) => ({
+        ...line,
+        amountText: formatMoney(line.amount),
+        feeSplitText: line.feeSplit
+          ? `配件/材料 ${formatMoney(line.feeSplit.partsFee)} · 工时 ${formatMoney(line.feeSplit.laborFee)}${line.feeSplit.otherFee ? ` · 其他 ${formatMoney(line.feeSplit.otherFee)}` : ''}`
+          : '',
+        decisionLabel: { agree: '已同意', defer: '本次暂缓', reject: '本次不做', pending: '待确认' }[line.decision] || '待确认',
+        decisionTone: line.decision || 'pending'
+      }));
+      const quoteBlocks = [];
+      if (progress.mainQuote) {
+        quoteBlocks.push({
+          ...progress.mainQuote,
+          blockTitle: '报价单',
+          statusText: progress.mainQuote.statusLabel,
+          totalText: formatMoney(progress.mainQuote.total),
+          lines: mapLines(progress.mainQuote.lines)
+        });
+      }
+      supplements.forEach((quote) => {
+        quoteBlocks.push({
+          ...quote,
+          blockTitle: `第 ${quote.changeNo} 次增项`,
+          lines: mapLines(quote.lines)
+        });
+      });
+      const quality = progress.quality ? {
+        ...progress.quality,
+        declaredAtText: progress.quality.declaredAt
+          ? formatDate(new Date(progress.quality.declaredAt).getTime(), true)
+          : ''
+      } : null;
       const pending = supplements.filter((quote) => quote.canDecide).slice(-1)[0] || null;
       let pendingLines = [];
       if (pending) {
@@ -134,6 +172,29 @@ Page({
           return { ...line, draftDecision: previous ? previous.draftDecision : 'agree' };
         });
       }
+      const teardownReport = progress.teardownReport ? {
+        ...progress.teardownReport,
+        publishedAtText: progress.teardownReport.publishedAt
+          ? formatDate(new Date(progress.teardownReport.publishedAt).getTime(), true)
+          : ''
+      } : null;
+      const settlement = progress.settlement ? {
+        ...progress.settlement,
+        dueText: formatMoney(progress.settlement.amounts.due),
+        paidText: formatMoney(progress.settlement.amounts.paid),
+        feeGroups: (progress.settlement.feeGroups || []).map((group) => ({
+          ...group,
+          isDiscount: group.amount < 0,
+          amountText: (group.amount < 0 ? '-' : '') + formatMoney(Math.abs(group.amount))
+        })),
+        items: (progress.settlement.items || []).map((item) => ({
+          ...item,
+          amountText: formatMoney(item.amount),
+          feeSplitText: item.feeSplit
+            ? `配件/材料 ${formatMoney(item.feeSplit.partsFee)} · 工时 ${formatMoney(item.feeSplit.laborFee)}${item.feeSplit.otherFee ? ` · 其他 ${formatMoney(item.feeSplit.otherFee)}` : ''}`
+            : ''
+        }))
+      } : null;
       this.setData({
         progress,
         items,
@@ -141,6 +202,11 @@ Page({
         pending,
         pendingLines,
         activeSupplementId: pending ? pending.id : '',
+        teardownReport,
+        settlement,
+        quoteBlocks,
+        quality,
+        delivery: progress.delivery || null,
         nodes: (progress.nodes || []).map((node) => ({
           ...node,
           atText: node.at ? formatDate(new Date(node.at).getTime(), true) : ''
@@ -182,6 +248,13 @@ Page({
     const current = event.currentTarget.dataset.url;
     const urls = event.currentTarget.dataset.urls || [current];
     if (current) wx.previewImage({ current, urls });
+  },
+
+  previewTeardownPhoto(event) {
+    const current = event.currentTarget.dataset.url;
+    const urls = ((this.data.teardownReport && this.data.teardownReport.findings) || [])
+      .flatMap((finding) => (finding.photos || []).map((photo) => photo.url));
+    if (current) wx.previewImage({ current, urls: urls.length ? urls : [current] });
   },
 
   confirmSupplement() {

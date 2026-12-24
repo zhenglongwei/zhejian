@@ -65,6 +65,9 @@ Page({
         items: (settlement.items || []).map((item) => ({
           ...item,
           amountText: formatMoney(item.amount),
+          feeSplitText: item.feeSplit
+            ? `配件/材料 ${formatMoney(item.feeSplit.partsFee)} · 工时 ${formatMoney(item.feeSplit.laborFee)}${item.feeSplit.otherFee ? ` · 其他 ${formatMoney(item.feeSplit.otherFee)}` : ''}`
+            : '',
           completedAtText: item.completedAt ? formatDate(new Date(item.completedAt).getTime(), true) : ''
         })),
         unprocessed: settlement.unprocessed || [],

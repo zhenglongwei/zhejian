@@ -10,9 +10,11 @@ const {
 const {
   settlementAmounts,
   workflowOf,
+  teardownPending,
   confirmedMainQuote,
   confirmedSupplements
 } = require('../domain/workflow');
+const teardownDomain = require('../domain/teardown');
 const { deriveStage } = require('../domain/order-stage');
 const { lineDecision } = require('../domain/owner-decisions');
 const {
@@ -589,7 +591,9 @@ function progressFacts(order) {
   const orderView = toOrderView(order);
   const stage = deriveStage(order);
   const confirmedQuotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
+  // 施工只列维修项目：拆检等检测项不是施工项，与商家端 confirmedRepairLines 同口径。
   const agreedLines = confirmedQuotes.flatMap((quote) => (quote.lines || [])
+    .filter((line) => (line.kind || 'repair') === 'repair')
     .filter((line) => lineDecision(line, quote) === 'agree')
     .map((line) => ({ quote, line })));
   const workByLine = new Map((order.repairWorks || []).map((work) => [work.quoteLineId, work]));
@@ -666,8 +670,87 @@ function progressFacts(order) {
       };
     });
 
+  // 车主进度与商家总览同口径：每个节点带具体内容，报价明细不只留在报价页。
+  const mainSource = confirmedMainQuote(order)
+    || (order.quotes || []).filter((quote) => quote.kind !== 'supplement'
+      && ['sent', 'confirmed', 'rejected'].includes(quote.status)).slice(-1)[0]
+    || null;
+  const mainQuote = mainSource ? {
+    id: mainSource.id,
+    kind: 'main',
+    version: mainSource.version || 1,
+    status: mainSource.status,
+    statusLabel: { sent: '待车主确认', confirmed: '车主已同意', rejected: '车主未接受' }[mainSource.status] || mainSource.status,
+    total: mainSource.totalCents,
+    issuedAt: mainSource.issuedAt || mainSource.createdAt,
+    confirmedAt: mainSource.confirmedAt || null,
+    rejectionReason: mainSource.rejectionReason || '',
+    lines: (mainSource.lines || []).map((line) => publicLine(line, mainSource, order))
+  } : null;
+
+  const qualityChecks = order.qualityChecks && typeof order.qualityChecks === 'object' ? order.qualityChecks : {};
+  const qualityProjects = Array.isArray(qualityChecks.projectResults) ? qualityChecks.projectResults : [];
+  const finalChecks = order.finalChecks && typeof order.finalChecks === 'object' ? order.finalChecks : null;
+  const hasQuality = !!(order.qualityStatus || order.qualityCheckedAt || order.completionDeclaredAt || qualityProjects.length);
+  const quality = hasQuality ? {
+    status: order.qualityStatus || '',
+    note: order.qualityNote || '',
+    declaredAt: order.completionDeclaredAt || null,
+    inspector: order.completionInspector || '',
+    projectResults: qualityProjects.map((project) => ({
+      name: project.name || '',
+      result: project.result || '',
+      resultLabel: project.result === 'passed' ? '检验正常' : (project.result === 'issue' ? '检验存在异常' : '未执行或无法判断'),
+      note: project.note || ''
+    })),
+    checks: ['function', 'safety', 'leak'].map((key) => {
+      const saved = qualityChecks[key];
+      return {
+        key,
+        label: { function: '功能与路试验证', safety: '安全部位复紧', leak: '油液与渗漏检查' }[key],
+        resultLabel: saved ? (saved.result === 'na' ? '不适用' : '检验正常') : '未记录',
+        note: saved ? saved.note || '' : ''
+      };
+    }),
+    finalChecks: finalChecks ? {
+      projects: (Array.isArray(finalChecks.projects) ? finalChecks.projects : [])
+        .map((project) => ({ name: project.name || '', checked: !!project.checked })),
+      items: Object.keys(FINAL_CHECK_LABELS).map((key) => ({ key, label: FINAL_CHECK_LABELS[key], checked: !!finalChecks[key] }))
+    } : null,
+    roadTestResult: order.roadTestResult || '',
+    roadTestDistanceKm: order.roadTestDistanceKm === null || order.roadTestDistanceKm === undefined
+      ? null : Number(order.roadTestDistanceKm)
+  } : null;
+  const delivery = order.report ? {
+    finalMileage: Number(order.report.finalMileage) || 0,
+    fuelLevel: order.report.fuelLevel || '',
+    warrantyNote: order.report.warrantyNote || '',
+    unprocessed: order.report.unprocessed || '',
+    oldParts: order.report.oldParts || '',
+    note: order.report.note || ''
+  } : null;
+
+  const teardownAuthorizations = order.diagnosticAuthorizations || [];
+  const teardownAuthorized = teardownDomain.authorizedItems(order.teardownItems || [], teardownAuthorizations);
+  const teardownMissing = teardownDomain.missingResultItems(order.teardownItems || [], teardownAuthorizations);
+  const teardownReportLatest = (order.teardownReports || [])[0] || null;
+  const teardownActive = teardownAuthorized.length > 0 || (order.teardownItems || []).length > 0
+    || teardownAuthorizations.some((item) => item.kind === 'disassembly' && item.status === 'confirmed');
+  const teardownDone = !!teardownReportLatest && !teardownMissing.length && teardownAuthorized.length > 0;
+
   const nodes = [
     { key: 'confirmed', label: '报价已确认', at: confirmedQuotes[0] && confirmedQuotes[0].confirmedAt || null, done: confirmedQuotes.some((quote) => !!quote.confirmedAt) },
+    // 拆检优先于正式维修：报价确认后先拆检、出报告，二次报价确认后再回到施工。
+    ...(teardownActive ? [{
+      key: 'teardown',
+      label: '拆检',
+      at: teardownReportLatest && teardownReportLatest.publishedAt || null,
+      done: teardownDone,
+      active: !teardownDone && !order.startedAt,
+      detail: teardownAuthorized.length
+        ? `${teardownAuthorized.length - teardownMissing.length}/${teardownAuthorized.length} 部位已记录`
+        : '待登记拆检部位'
+    }] : []),
     { key: 'started', label: '开始施工', at: order.startedAt || null, done: !!order.startedAt },
     { key: 'repair', label: '逐项施工与留证', at: doneCount ? (order.repairWorks || []).filter((work) => work.completedAt).slice(-1)[0]?.completedAt : null, done: doneCount > 0, detail: `${doneCount}/${items.length} 项完成` },
     { key: 'completion', label: '竣工检验', at: order.qualityCheckedAt || order.completionDeclaredAt || null, done: order.qualityStatus === 'passed' && completionDeclared(order), active: order.qualityStatus === 'pending' || order.qualityStatus === 'rework' || (order.qualityStatus === 'passed' && !completionDeclared(order)), status: order.qualityStatus || '' },
@@ -692,9 +775,17 @@ function progressFacts(order) {
     workingCount: items.filter((item) => item.status === 'working').length,
     items,
     supplements,
+    mainQuote,
+    quality,
+    delivery,
     pendingSupplement: supplements.filter((quote) => quote.canDecide).slice(-1)[0] || null,
     nodes,
     canDecideSupplement: supplements.some((quote) => quote.canDecide),
+    // 增项确认与拆检报告同屏：车主一次看清拆检发现与二次报价再决定。
+    teardownReport: teardown.getReportForOwner(order),
+    teardownPending: teardownPending(order),
+    // 结算明细随进度同步给车主，不再只等门店单独分享结算单。
+    settlement: order.settlement ? settlementFacts(order) : null,
     latestReportAvailable: !!order.report
   };
 }
@@ -878,6 +969,9 @@ function settlementFacts(order) {
       partBrand: line.partBrand || '',
       partModel: line.partModel || '',
       warranty: line.warranty || '',
+      feeSplit: [line.partsFeeCents, line.laborFeeCents, line.otherFeeCents].some((value) => value !== null && value !== undefined)
+        ? { partsFee: line.partsFeeCents || 0, laborFee: line.laborFeeCents || 0, otherFee: line.otherFeeCents || 0 }
+        : null,
       completed: !!(work && work.completedAt),
       completedAt: work && work.completedAt || null
     };
@@ -1109,6 +1203,7 @@ function reportFacts(order) {
   const report = order.report;
   if (!report) return null;
   const amounts = settlementAmounts(order);
+  const feeDetail = settlementFacts(order);
   const confirmedQuotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
   const agreedLines = confirmedQuotes.flatMap((quote) => (quote.lines || [])
     .filter((line) => lineDecision(line, quote) === 'agree'));
@@ -1184,6 +1279,9 @@ function reportFacts(order) {
     ],
     completed,
     unprocessed,
+    // 交车报告的费用明细与结算单同口径：逐项金额与分组汇总都同步给车主。
+    feeItems: feeDetail.items,
+    feeGroups: feeDetail.feeGroups,
     amounts: {
       quoteTotal: amounts.quoteTotal,
       inspectionDiscount: amounts.inspectionDiscount,

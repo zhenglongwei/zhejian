@@ -105,7 +105,7 @@
         <view class="card-title">拆检清单</view>
         <text wx:if="{{canEditItems && !finished}}" class="tiny teardown-link" bindtap="openItemForm">+ 手工登记</text>
       </view>
-      <view wx:if="{{!items.length}}" class="emptynote">还没有拆检部位；确认草稿或手工登记后再发起授权</view>
+      <view wx:if="{{!items.length}}" class="emptynote">{{quoteAuthorized ? '还没有拆检部位；确认草稿或手工登记后自动纳入已确认授权' : '还没有拆检部位；确认草稿或手工登记后再发起授权'}}</view>
 
       <view wx:for="{{items}}" wx:key="id" id="teardown-item-{{item.id}}" class="teardown-item">
         <view class="between">
@@ -148,11 +148,11 @@
 
     <!-- 拆检授权 -->
     <view class="card" wx:if="{{!finished}}">
-      <view class="card-title">发起拆检授权</view>
-      <view class="tiny teardown-hint">确定一定要拆才发起授权；车主同意之后才能拆。授权金额就是明确费用，不做上限授权，也不做按实结算。</view>
+      <view class="card-title">{{quoteAuthorized ? '拆检授权已随报价确认' : '发起拆检授权'}}</view>
+      <view class="tiny teardown-hint">{{quoteAuthorized ? '车主同意报价中的深度诊断/拆检费即视同拆检授权；登记部位后直接记录拆检结果，无需再次授权。' : '确定一定要拆才发起授权；车主同意之后才能拆。授权金额就是明确费用，不做上限授权，也不做按实结算。'}}</view>
 
       <view id="teardown-auth-items" class="teardown-auth-items">
-        <view wx:if="{{!authRows.length}}" class="emptynote">没有待授权的部位；拆检中要扩大范围请先登记新部位，再走一次新的授权</view>
+        <view wx:if="{{!authRows.length}}" class="emptynote">{{quoteAuthorized ? '没有待纳入的部位；新登记部位会自动纳入已确认授权' : '没有待授权的部位；拆检中要扩大范围请先登记新部位，再走一次新的授权'}}</view>
         <view wx:for="{{authRows}}" wx:key="id" class="teardown-check {{item.selected ? 'is-on' : ''}}" data-index="{{index}}" bindtap="toggleAuthItem">
           <view class="teardown-check__box">{{item.selected ? '✓' : ''}}</view>
           <view class="teardown-check__main">
@@ -162,25 +162,28 @@
         </view>
       </view>
 
-      <view class="form-row">
-        <text class="form-label">拆检费用（元）<text class="form-required">必填</text></text>
-        <input id="teardown-auth-amount" class="input {{fieldErrors.amountYuan ? 'input--error' : ''}}" type="digit" value="{{authForm.amountYuan}}" data-field="amountYuan" bindinput="onAuthInput" placeholder="写明本次拆检的费用" />
-      </view>
-      <view class="form-row">
-        <text class="form-label">费用约定<text class="form-required">必填</text></text>
-        <input id="teardown-auth-terms" class="input {{fieldErrors.feeTerms ? 'input--error' : ''}}" value="{{authForm.feeTerms}}" data-field="feeTerms" bindinput="onAuthInput" placeholder="如：拆检费 200 元，维修时抵扣" />
-      </view>
-      <view class="form-row">
-        <text class="form-label">可预见风险<text class="form-required">必填</text></text>
-        <textarea id="teardown-auth-risks" class="input input--area {{fieldErrors.risks ? 'input--error' : ''}}" value="{{authForm.risks}}" data-field="risks" bindinput="onAuthInput" placeholder="拆装可能带来的风险"></textarea>
-      </view>
-      <view class="form-row">
-        <text class="form-label">确认方式</text>
-        <picker mode="selector" range="{{channelLabels}}" value="{{channelIndex}}" bindchange="onChannelChange">
-          <view class="input teardown-picker">{{channelLabels[channelIndex]}} ▾</view>
-        </picker>
-      </view>
-      <view class="btn btn--block {{(authorizing || !authRows.length) ? 'btn--disabled' : ''}}" bindtap="createAuthorization">{{authorizing ? '提交中…' : '发起授权'}}</view>
+      <block wx:if="{{!quoteAuthorized}}">
+        <view class="form-row">
+          <text class="form-label">拆检费用（元）<text class="form-required">必填</text></text>
+          <input id="teardown-auth-amount" class="input {{fieldErrors.amountYuan ? 'input--error' : ''}}" type="digit" value="{{authForm.amountYuan}}" data-field="amountYuan" bindinput="onAuthInput" placeholder="写明本次拆检的费用" />
+        </view>
+        <view class="form-row">
+          <text class="form-label">费用约定<text class="form-required">必填</text></text>
+          <input id="teardown-auth-terms" class="input {{fieldErrors.feeTerms ? 'input--error' : ''}}" value="{{authForm.feeTerms}}" data-field="feeTerms" bindinput="onAuthInput" placeholder="如：拆检费 200 元，维修时抵扣" />
+        </view>
+        <view class="form-row">
+          <text class="form-label">可预见风险<text class="form-required">必填</text></text>
+          <textarea id="teardown-auth-risks" class="input input--area {{fieldErrors.risks ? 'input--error' : ''}}" value="{{authForm.risks}}" data-field="risks" bindinput="onAuthInput" placeholder="拆装可能带来的风险"></textarea>
+        </view>
+        <view class="form-row">
+          <text class="form-label">确认方式</text>
+          <picker mode="selector" range="{{channelLabels}}" value="{{channelIndex}}" bindchange="onChannelChange">
+            <view class="input teardown-picker">{{channelLabels[channelIndex]}} ▾</view>
+          </picker>
+        </view>
+        <view class="btn btn--block {{(authorizing || !authRows.length) ? 'btn--disabled' : ''}}" bindtap="createAuthorization">{{authorizing ? '提交中…' : '发起授权'}}</view>
+      </block>
+      <view wx:else class="btn btn--block {{(authorizing || !authRows.length) ? 'btn--disabled' : ''}}" bindtap="createAuthorization">{{authorizing ? '提交中…' : '将所选部位纳入已确认授权'}}</view>
     </view>
 
     <view class="card" wx:if="{{authorizations.length}}">

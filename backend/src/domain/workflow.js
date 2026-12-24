@@ -1,5 +1,6 @@
 const { agreedQuoteTotal } = require('./owner-decisions');
 const { completionDeclared } = require('./evidence');
+const teardownDomain = require('./teardown');
 
 function money(value) {
   return Number(value || 0);
@@ -57,6 +58,18 @@ function settlementAmounts(order) {
   };
 }
 
+// 拆检优先于正式维修：已有已确认拆检授权（含报价确认视同授权）但部位未登记、
+// 结果未记全或报告未发布时，开工前流程停在待拆检。
+function teardownPending(order) {
+  const authorizations = order.diagnosticAuthorizations || [];
+  const confirmedDisassembly = authorizations.filter((item) => item.status === 'confirmed' && item.kind === 'disassembly');
+  if (!confirmedDisassembly.length) return false;
+  const items = order.teardownItems || [];
+  const authorized = teardownDomain.authorizedItems(items, authorizations);
+  const missing = teardownDomain.missingResultItems(items, authorizations);
+  return !authorized.length || missing.length > 0 || !(order.teardownReports || []).length;
+}
+
 function workflowOf(order) {
   if (order.deliveredAt) {
     return { status: 'archived', label: '已交车归档', stage: 'delivery' };
@@ -90,6 +103,10 @@ function workflowOf(order) {
     return { status: 'quote_ready', label: '待报价', stage: 'quote' };
   }
 
+  if (!order.startedAt && !order.repairCompletedAt && teardownPending(order)) {
+    return { status: 'teardown_pending', label: '待拆检', stage: 'teardown' };
+  }
+
   if (order.repairCompletedAt) {
     if (order.qualityStatus === 'pending') return { status: 'quality_pending', label: '待竣工检验', stage: 'done' };
     if (order.qualityStatus === 'rework') return { status: 'rework', label: '返工中', stage: 'repair' };
@@ -112,6 +129,7 @@ function workflowOf(order) {
 module.exports = {
   workflowOf,
   isPrecheckCompleted,
+  teardownPending,
   confirmedMainQuote,
   pendingSupplement,
   confirmedSupplements,

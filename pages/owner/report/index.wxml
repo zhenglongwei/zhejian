@@ -37,9 +37,24 @@
 
     <view class="report-card">
       <view class="report-card__title">费用明细</view>
-      <view class="report-kv"><text>已同意项目金额</text><text>{{amounts.quoteTotalText}}</text></view>
-      <view wx:if="{{amounts.inspectionDiscount > 0}}" class="report-kv"><text>诊断费抵扣</text><text class="is-deduct">−{{amounts.inspectionDiscountText}}</text></view>
-      <view wx:if="{{amounts.otherDiscount > 0}}" class="report-kv"><text>其他减免</text><text class="is-deduct">−{{amounts.otherDiscountText}}</text></view>
+      <block wx:if="{{feeGroups.length}}">
+        <view wx:for="{{feeGroups}}" wx:key="key" class="report-kv"><text>{{item.label}}</text><text class="{{item.isDiscount ? 'is-deduct' : ''}}">{{item.amountText}}</text></view>
+      </block>
+      <block wx:else>
+        <view class="report-kv"><text>已同意项目金额</text><text>{{amounts.quoteTotalText}}</text></view>
+        <view wx:if="{{amounts.inspectionDiscount > 0}}" class="report-kv"><text>诊断费抵扣</text><text class="is-deduct">−{{amounts.inspectionDiscountText}}</text></view>
+        <view wx:if="{{amounts.otherDiscount > 0}}" class="report-kv"><text>其他减免</text><text class="is-deduct">−{{amounts.otherDiscountText}}</text></view>
+      </block>
+      <view wx:for="{{feeItems}}" wx:key="id" class="report-fee-item">
+        <view class="report-fee-item__top">
+          <view class="report-fee-item__name">{{item.name}}<text wx:if="{{item.fromSupplement}}" class="report-tag">增项</text></view>
+          <text class="report-fee-item__amount">{{item.amountText}}</text>
+        </view>
+        <view class="report-fee-item__meta">{{item.qty}} × {{item.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{item.partSource}}"> · {{item.partSource}}</text><text wx:if="{{item.partBrand}}"> · {{item.partBrand}}</text><text wx:if="{{item.partModel}}"> {{item.partModel}}</text></view>
+        <view wx:if="{{item.feeSplitText}}" class="report-fee-item__meta">{{item.feeSplitText}}</view>
+        <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="report-fee-item__meta">费用约定：{{item.feeTerms}}</view>
+        <view wx:if="{{item.warranty}}" class="report-fee-item__meta">质保：{{item.warranty}}</view>
+      </view>
       <view class="report-kv report-kv--total"><text>应收合计</text><text>{{amounts.dueText}}</text></view>
       <view class="report-kv"><text>实收</text><text>{{amounts.paidText}}</text></view>
       <view wx:if="{{paymentText}}" class="report-card__note">收款方式：{{paymentText}}。平台不代收费用，发票由门店开具。</view>

@@ -21,6 +21,7 @@ const ACTION_PERMISSIONS = {
   confirmFace: PERMISSIONS.QUOTE_CONFIRM,
   rejectSupplement: PERMISSIONS.QUOTE_CONFIRM,
   supplement: PERMISSIONS.QUOTE_WRITE,
+  teardown: PERMISSIONS.ORDER_READ,
   assign: PERMISSIONS.ASSIGNMENT_WRITE,
   start: PERMISSIONS.REPAIR_WRITE,
   workEvidence: PERMISSIONS.REPAIR_WRITE,
@@ -266,8 +267,13 @@ Page({
     refreshPermissions(this);
     const perm = this.data.perm;
     const inspectState = order.inspectState || 'none';
-    const visibleStages = STAGES;
-    const stageKey = STAGE_KEY_ALIAS[order.stage] || order.stage;
+    const teardownActive = !!(order.teardown && order.teardown.active);
+    const visibleStages = teardownActive
+      ? STAGES.slice(0, 2).concat([{ key: 'teardown', label: '拆检' }], STAGES.slice(2))
+      : STAGES;
+    const stageKey = order.workflowStatus === 'teardown_pending'
+      ? 'teardown'
+      : (STAGE_KEY_ALIAS[order.stage] || order.stage);
     const stageIndex = Math.max(0, visibleStages.findIndex((item) => item.key === stageKey));
     let quoteStatusText = '未报价';
     let quoteStatusClass = 'pill--danger';
@@ -445,6 +451,11 @@ Page({
         ? `主报价状态：${this.data.quoteStatusText || order.mainQuote.status}`
         : '主报价未创建');
       if (order.demand) parts.push(`诉求：${order.demand}`);
+    } else if (node === 'teardown') {
+      const summary = this.data.teardownSummary || {};
+      parts.push(summary.total ? `拆检部位 ${summary.recorded}/${summary.total} 已记录结果` : '尚未登记拆检部位');
+      parts.push(summary.reportVersion ? `拆检报告已发布（第 ${summary.reportVersion} 版）` : '拆检报告未发布');
+      parts.push('车主同意报价中的深度诊断/拆检费即视同拆检授权，无需二次授权');
     } else if (node === 'work' || node === 'quality') {
       parts.push(order.assignedToName ? `施工人员：${order.assignedToName}` : '尚未派工');
       parts.push(order.qualityStatus === 'passed' ? '竣工检验已通过' : (order.qualityStatus === 'rework' ? `竣工检验打回返工${order.reworkReason ? '：' + order.reworkReason : ''}` : '竣工检验待提交'));
@@ -676,6 +687,14 @@ Page({
         { key: 'rejectSupplement', label: '暂不处理', style: 'ghost' }
       ];
     }
+    if (status === 'teardown_pending') {
+      const actions = [{ key: 'teardown', label: '进入拆检', style: 'primary' }];
+      actions.push(order.assignedToId
+        ? { key: 'start', label: '开始施工', style: 'ghost' }
+        : { key: 'assign', label: '派工', style: 'ghost' });
+      actions.push({ key: 'end', label: '结束工单', style: 'ghost' });
+      return actions;
+    }
     if (status === 'assignment_pending') {
       return [
         { key: 'assign', label: '派工', style: 'primary' },
@@ -756,6 +775,7 @@ Page({
       return;
     }
     if (key === 'rejectSupplement') return this.rejectSupplement(quoteId);
+    if (key === 'teardown') return this.goTeardown();
     if (key === 'supplement') return wx.navigateTo({ url: '/pages/quote/edit/index?id=' + this.orderId + '&kind=supplement' });
     if (key === 'assign') return this.openAssignment();
     if (key === 'start') return this.runWorkflowAction('startRepair', '已开工');

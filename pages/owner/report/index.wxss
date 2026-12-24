@@ -200,6 +200,45 @@ page {
   border-bottom: 1rpx solid var(--color-divider);
 }
 
+.report-fee-item {
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid var(--color-divider);
+}
+
+.report-fee-item__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18rpx;
+}
+
+.report-fee-item__name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  font-size: 28rpx;
+  font-weight: 500;
+  line-height: 1.55;
+  word-break: break-all;
+}
+
+.report-fee-item__amount {
+  flex: 0 0 auto;
+  color: var(--color-text-primary);
+  font-size: 28rpx;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.report-fee-item__meta {
+  margin-top: 6rpx;
+  color: var(--color-text-secondary);
+  font-size: 25rpx;
+  line-height: 1.7;
+}
+
 .report-work:last-child {
   border-bottom: none;
   padding-bottom: 0;

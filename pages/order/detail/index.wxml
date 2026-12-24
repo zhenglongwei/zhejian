@@ -29,6 +29,7 @@
     </view>
     <view class="t2" wx:if="{{!order.precheckCompletedAt}}">车辆资料、环车照片和隐患记录都在同一次预检中完成；普通预检免费。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'quote_ready'}}">预检已完成。维修项目与经授权的深度诊断/拆检费可在同一张报价单中确认。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'teardown_pending'}}">车主已同意报价中的深度诊断/拆检费，视同拆检授权。请先拆检并记录结果、发布拆检报告；需要二次报价时，补充报价会连同拆检报告一起发车主确认。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'repairing'}}">施工中发现的新问题，请单独发起增项，车主同意后再计入施工和结算。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'rework'}}">{{order.reworkReason || '竣工检验未通过，请返工后重新提交。'}}</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'quality_pending'}}">施工已完工。请按施工项目完成竣工检验、路试与车容确认，合格证按需登记。</view>

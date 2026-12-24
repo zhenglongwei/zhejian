@@ -4,6 +4,7 @@ const { badRequest, conflict, notFound } = require('../lib/http-error');
 const { assertQuoteLines, assertOrderNotDelivered } = require('../domain/rules');
 const { toOrderView } = require('../domain/view');
 const { confirmedMainQuote, isPrecheckCompleted } = require('../domain/workflow');
+const teardownDomain = require('../domain/teardown');
 const { precheckGaps } = require('../domain/precheck');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
@@ -244,6 +245,15 @@ async function saveAndIssue(orderId, payload, auth) {
     if (kind === 'supplement' && order.qualityStatus === 'passed') {
       throw conflict('竣工检验已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
     }
+    // 二次报价随拆检报告一起发车主确认：已授权拆检没记全结果或没发布报告前不许发增项。
+    if (kind === 'supplement') {
+      const teardownAuthorizations = order.diagnosticAuthorizations || [];
+      const authorized = teardownDomain.authorizedItems(order.teardownItems || [], teardownAuthorizations);
+      const missing = teardownDomain.missingResultItems(order.teardownItems || [], teardownAuthorizations);
+      if (authorized.length && (missing.length || !(order.teardownReports || []).length)) {
+        throw conflict('拆检尚未完成：请先记录全部已授权部位的拆检结果并发布拆检报告；补充报价会连同拆检报告一起发车主确认', 'TEARDOWN_REPORT_REQUIRED');
+      }
+    }
     // 预检未完成时默认拦住；店员本人选择「仍然报价」时放行，并把「预检未完成强行报价」与当时缺哪些项留在报价单和审计里。
     let forcedMark = '';
     if (!isPrecheckCompleted(order)) {
@@ -468,19 +478,59 @@ async function confirmQuoteById(orderId, quoteId, auth, options = {}) {
     const now = new Date();
     await saveLineDecisions(tx, quote, decisions, decidedBy, now);
 
+    const auditAuth = channel === 'owner_link'
+      ? { storeId: auth.storeId, actorName: decidedBy }
+      : auth;
+    // 车主同意报价中的深度诊断/拆检费即拆检授权：生成等额已确认授权，
+    // 已登记部位自动纳入，不再让车主二次授权。
+    let quoteAuthorization = preauthorizedAuthorization || null;
+    const inspectionDecision = inspectionLine ? decisions.get(inspectionLine.id) : null;
+    if (inspectionLine && inspectionDecision && inspectionDecision.decision === 'agree' && !quoteAuthorization) {
+      const feeAmountText = ((Number(inspectionLine.priceCents) || 0) / 100).toFixed(2);
+      quoteAuthorization = await tx.diagnosticAuthorization.create({
+        data: {
+          id: `da_${crypto.randomUUID()}`,
+          orderId,
+          kind: 'disassembly',
+          amountCents: Number(inspectionLine.priceCents) || 0,
+          feeTerms: String(inspectionLine.feeTerms || '').slice(0, 120),
+          scopeReason: String((inspectionLine.evidence && inspectionLine.evidence.note) || inspectionLine.name || '').slice(0, 500),
+          risks: '',
+          status: 'confirmed',
+          confirmedAt: now,
+          confirmedByName: decidedBy,
+          confirmChannel: channel === 'owner_link' ? 'owner_link' : 'staff_recorded',
+          createdById: auth.employeeId || '',
+          createdByName: actorName
+        }
+      });
+      const unbound = (order.teardownItems || []).filter((item) => !item.authorizationId);
+      if (unbound.length) {
+        await tx.teardownItem.updateMany({
+          where: { id: { in: unbound.map((item) => item.id) }, orderId },
+          data: { authorizationId: quoteAuthorization.id }
+        });
+      }
+      await recordAudit(tx, {
+        auth: auditAuth,
+        ...(channel === 'owner_link' ? { actorId: null } : {}),
+        orderId,
+        action: 'teardown.authorization_from_quote',
+        text: `车主同意报价中的深度诊断/拆检费 ${feeAmountText} 元，视同拆检授权；约定：${inspectionLine.feeTerms || '未填写'}${unbound.length ? `；已登记 ${unbound.length} 个部位自动纳入授权` : ''}。无需单独发起拆检授权`,
+        channel: channel === 'owner_link' ? 'owner_link' : 'merchant_proxy'
+      });
+    }
+
     await tx.repairQuote.update({
       where: { id: quote.id },
       data: {
         status: 'confirmed',
         confirmedAt: now,
         confirmedByName: decidedBy,
-        confirmChannel: channel
+        confirmChannel: channel,
+        ...(quoteAuthorization && !preauthorizedAuthorization ? { diagnosticAuthorizationId: quoteAuthorization.id } : {})
       }
     });
-
-    const auditAuth = channel === 'owner_link'
-      ? { storeId: auth.storeId, actorName: decidedBy }
-      : auth;
     // 确认记录里留下车主当时看到的诊断/拆检费金额与约定原文，便于事后核对。
     const inspectionAudit = inspectionLine
       ? `；诊断/拆检费 ${((Number(inspectionLine.priceCents) || 0) / 100).toFixed(2)} 元，约定：${inspectionLine.feeTerms || '未填写'}`

@@ -177,6 +177,7 @@ Page({
       canDraft: !!view.canDraft,
       canEditItems: !!view.canEditItems,
       canPublish: !!view.canPublish,
+      quoteAuthorized: !!view.quoteAuthorized,
       counts: view.counts || { total: 0, unbound: 0, authorized: 0, pending: 0, missingResult: 0 },
       missingResultParts: view.missingResultParts || [],
       missingResultText: (view.missingResultParts || []).join('、'),
@@ -447,22 +448,25 @@ Page({
     if (!itemIds.length) {
       errors.push({ key: 'itemIds', label: '拆检部位', target: 'teardown-auth-items', message: '请先登记并勾选本次要拆的部位' });
     }
-    if (!Number.isInteger(amountCents) || amountCents <= 0) {
-      errors.push({ key: 'amountYuan', label: '拆检费用', target: 'teardown-auth-amount', message: '请填写明确的拆检费用' });
-    }
-    if (!String(form.feeTerms || '').trim()) {
-      errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '请填写费用约定' });
-    } else if (hasOpenEndedFeeTerms(form.feeTerms)) {
-      errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '拆检授权必须写明明确费用，不做上限授权，也不做按实结算' });
-    }
-    if (String(form.risks || '').trim().length < 2) {
-      errors.push({ key: 'risks', label: '可预见风险', target: 'teardown-auth-risks', message: '请写明拆检可预见风险' });
+    // 报价确认已视同授权：金额与约定以报价单为准，这里只把部位纳入，不再重复填写。
+    if (!this.data.quoteAuthorized) {
+      if (!Number.isInteger(amountCents) || amountCents <= 0) {
+        errors.push({ key: 'amountYuan', label: '拆检费用', target: 'teardown-auth-amount', message: '请填写明确的拆检费用' });
+      }
+      if (!String(form.feeTerms || '').trim()) {
+        errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '请填写费用约定' });
+      } else if (hasOpenEndedFeeTerms(form.feeTerms)) {
+        errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '拆检授权必须写明明确费用，不做上限授权，也不做按实结算' });
+      }
+      if (String(form.risks || '').trim().length < 2) {
+        errors.push({ key: 'risks', label: '可预见风险', target: 'teardown-auth-risks', message: '请写明拆检可预见风险' });
+      }
     }
     if (errors.length) {
       return validation.showErrors(this, errors, { title: '发起授权前还差几项', toast: false });
     }
     this.setData({ authorizing: true });
-    api.createTeardownAuthorization(this.data.orderId, {
+    api.createTeardownAuthorization(this.data.orderId, this.data.quoteAuthorized ? { itemIds } : {
       amount: amountCents,
       feeTerms: String(form.feeTerms).trim(),
       risks: String(form.risks).trim(),
@@ -471,7 +475,7 @@ Page({
     }).then((view) => {
       this.applyView(view);
       this.setData({ authForm: { amountYuan: '', feeTerms: '', risks: '', confirmChannel: 'pending' }, channelIndex: 0 });
-      wx.showToast({ title: form.confirmChannel === 'pending' ? '已发起，等待车主确认' : '已记录车主确认', icon: 'success' });
+      wx.showToast({ title: this.data.quoteAuthorized ? '已纳入已确认授权' : (form.confirmChannel === 'pending' ? '已发起，等待车主确认' : '已记录车主确认'), icon: 'success' });
     }).catch((error) => {
       wx.showToast({ title: error.message || '授权发起失败', icon: 'none', duration: 2800 });
     }).finally(() => this.setData({ authorizing: false }));

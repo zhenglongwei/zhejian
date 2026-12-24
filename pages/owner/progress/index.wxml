@@ -22,6 +22,7 @@
         <view class="progress-overview__num">{{progress.doneCount}}<text>/{{progress.totalItems}}</text></view>
         <view class="progress-overview__label">项已完成</view>
         <view class="progress-overview__meta" wx:if="{{progress.workingCount}}">{{progress.workingCount}} 项正在施工</view>
+        <view class="progress-overview__meta" wx:elif="{{progress.teardownPending}}">拆检进行中，报告发布后同步给您</view>
         <view class="progress-overview__meta" wx:elif="{{progress.pendingSupplement}}">有增项等待您确认</view>
         <view class="progress-overview__meta" wx:else>门店会按实际节点更新</view>
       </view>
@@ -95,48 +96,159 @@
             </view>
             <view wx:if="{{item.atText}}" class="node__time">{{item.atText}}</view>
             <view wx:elif="{{item.active}}" class="node__time">当前处理中</view>
+
+            <!-- 每个节点带具体内容：与商家车辆总览同口径，进度不再是空时间轴 -->
+            <view wx:if="{{item.key === 'confirmed' && quoteBlocks.length}}" class="node__content">
+              <view wx:for="{{quoteBlocks}}" wx:for-item="block" wx:key="id" class="quote-block">
+                <view class="quote-block__head">
+                  <text class="quote-block__title">{{block.blockTitle}}</text>
+                  <text class="quote-block__status {{block.status === 'confirmed' ? 'is-agree' : (block.status === 'rejected' ? 'is-reject' : '')}}">{{block.statusText}}</text>
+                  <text class="quote-block__total">{{block.totalText}}</text>
+                </view>
+                <view wx:if="{{block.reason}}" class="quote-block__reason">增项原因：{{block.reason}}</view>
+                <view wx:if="{{block.rejectionReason}}" class="quote-block__reason">反馈：{{block.rejectionReason}}</view>
+                <view wx:for="{{block.lines}}" wx:for-item="line" wx:key="id" class="quote-line">
+                  <view class="quote-line__top">
+                    <text class="quote-line__name">{{line.name}}</text>
+                    <text class="quote-line__amount">{{line.amountText}}</text>
+                  </view>
+                  <view class="quote-line__meta">{{line.qty}} × {{line.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{line.partBrand}}"> · {{line.partBrand}}</text><text wx:if="{{line.partModel}}"> · {{line.partModel}}</text></view>
+                  <view wx:if="{{line.feeSplitText}}" class="quote-line__meta">{{line.feeSplitText}}</view>
+                  <view wx:if="{{line.kind === 'inspection' && line.feeTerms}}" class="quote-line__meta">费用约定：{{line.feeTerms}}</view>
+                  <view wx:if="{{line.warranty}}" class="quote-line__meta">质保：{{line.warranty}}</view>
+                  <view class="quote-line__decision is-{{line.decisionTone}}">{{line.decisionLabel}}</view>
+                </view>
+                <view wx:if="{{block.evidence.length}}" class="work-photos">
+                  <view wx:for="{{block.evidence}}" wx:for-item="photo" wx:key="id" class="work-photo" data-url="{{photo.url}}" data-urls="{{block.evidence}}" bindtap="previewPhoto">
+                    <image src="{{photo.url}}" mode="aspectFill" />
+                    <text>{{photo.label}}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view wx:elif="{{item.key === 'teardown' && teardownReport}}" class="node__content">
+              <view class="teardown-stats">
+                <text class="teardown-stats__danger">发现异常 {{teardownReport.summary.abnormal}}</text>
+                <text>未见异常 {{teardownReport.summary.normal}}</text>
+                <text wx:if="{{teardownReport.summary.unchecked}}">本次未拆检 {{teardownReport.summary.unchecked}}</text>
+              </view>
+              <view wx:if="{{teardownReport.publishedAtText}}" class="teardown-published">发布于 {{teardownReport.publishedAtText}}</view>
+              <view wx:for="{{teardownReport.findings}}" wx:for-item="finding" wx:key="id" class="teardown-finding">
+                <view class="teardown-finding__top">
+                  <text class="teardown-finding__part">{{finding.part}}</text>
+                  <text class="teardown-finding__result {{finding.result === 'abnormal' ? 'is-danger' : ''}}">{{finding.resultLabel}}</text>
+                </view>
+                <view class="teardown-finding__line">为什么拆：{{finding.reason}}</view>
+                <view class="teardown-finding__line">拆完看什么：{{finding.inspectTarget}}</view>
+                <view wx:if="{{finding.finding}}" class="teardown-finding__line">拆检现象：{{finding.finding}}</view>
+                <view wx:if="{{finding.photos.length}}" class="work-photos">
+                  <view wx:for="{{finding.photos}}" wx:for-item="photo" wx:key="id" class="work-photo" data-url="{{photo.url}}" bindtap="previewTeardownPhoto">
+                    <image src="{{photo.url}}" mode="aspectFill" />
+                  </view>
+                </view>
+              </view>
+              <view wx:if="{{!teardownReport.findings.length}}" class="progress-empty">本次授权范围内没有记录拆检情况。</view>
+              <view wx:if="{{teardownReport.unchecked.length}}" class="teardown-unchecked">
+                <view class="teardown-finding__line">本次未拆检的部位（不代表正常，如需补检请联系门店）</view>
+                <view wx:for="{{teardownReport.unchecked}}" wx:for-item="entry" wx:key="id" class="teardown-finding__line">{{entry.part || entry.name}}<block wx:if="{{entry.reason}}"> · {{entry.reason}}</block></view>
+              </view>
+            </view>
+
+            <view wx:elif="{{item.key === 'repair'}}" class="node__content">
+              <view wx:if="{{!items.length}}" class="progress-empty">报价确认后，这里会逐项显示施工状态和现场照片。</view>
+              <view wx:for="{{items}}" wx:for-item="work" wx:key="id" class="work-item">
+                <view class="work-item__head">
+                  <view class="work-item__name">{{work.name}}<text wx:if="{{work.fromSupplement}}" class="work-item__addon">增项</text></view>
+                  <text class="work-status work-status--{{work.status}}">{{work.statusLabel}}</text>
+                </view>
+                <view wx:if="{{work.completedAtText}}" class="work-item__time">完成于 {{work.completedAtText}}</view>
+                <view wx:if="{{work.note}}" class="work-item__note">{{work.note}}</view>
+                <view wx:if="{{work.photos.length}}" class="work-photos">
+                  <view wx:for="{{work.photos}}" wx:for-item="photo" wx:key="id" class="work-photo" data-url="{{photo.url}}" data-urls="{{work.photos}}" bindtap="previewPhoto">
+                    <image src="{{photo.url}}" mode="aspectFill" />
+                    <text>{{photo.label}}</text>
+                  </view>
+                </view>
+                <view wx:elif="{{work.status === 'done'}}" class="work-item__no-photo">本项历史记录未留存照片</view>
+              </view>
+            </view>
+
+            <view wx:elif="{{item.key === 'completion' && quality}}" class="node__content">
+              <view wx:for="{{quality.projectResults}}" wx:for-item="proj" wx:key="name" class="quality-project">
+                <view class="node-kv">
+                  <text class="node-kv__label">{{proj.name}}</text>
+                  <text class="node-kv__value {{proj.result === 'issue' ? 'is-issue' : ''}}">{{proj.resultLabel}}</text>
+                </view>
+                <view wx:if="{{proj.note}}" class="quote-line__meta">{{proj.note}}</view>
+              </view>
+              <view wx:for="{{quality.checks}}" wx:for-item="check" wx:key="key" class="node-kv">
+                <text class="node-kv__label">{{check.label}}</text>
+                <text class="node-kv__value">{{check.resultLabel}}</text>
+              </view>
+              <block wx:if="{{quality.finalChecks}}">
+                <view wx:for="{{quality.finalChecks.items}}" wx:for-item="fc" wx:key="key" class="node-kv">
+                  <text class="node-kv__label">{{fc.label}}</text>
+                  <text class="node-kv__value {{fc.checked ? '' : 'is-issue'}}">{{fc.checked ? '已执行' : '未记录'}}</text>
+                </view>
+                <view wx:for="{{quality.finalChecks.projects}}" wx:for-item="fp" wx:key="name" class="node-kv">
+                  <text class="node-kv__label">{{fp.name}}</text>
+                  <text class="node-kv__value {{fp.checked ? '' : 'is-issue'}}">{{fp.checked ? '已确认' : '未确认'}}</text>
+                </view>
+              </block>
+              <view wx:if="{{quality.roadTestResult}}" class="quote-line__meta">路试结论：{{quality.roadTestResult}}{{quality.roadTestDistanceKm ? '（' + quality.roadTestDistanceKm + ' km）' : ''}}</view>
+              <view wx:if="{{quality.note}}" class="quote-line__meta">检验说明：{{quality.note}}</view>
+              <view wx:if="{{quality.declaredAtText}}" class="quote-line__meta">竣工声明：{{quality.declaredAtText}}<text wx:if="{{quality.inspector}}"> · {{quality.inspector}}</text></view>
+            </view>
+
+            <view wx:elif="{{item.key === 'settled' && settlement}}" class="node__content">
+              <view wx:for="{{settlement.feeGroups}}" wx:for-item="group" wx:key="key" class="fee-row">
+                <view class="fee-row__main">
+                  <text class="fee-row__label">{{group.label}}</text>
+                  <text wx:if="{{group.hint}}" class="fee-row__hint">{{group.hint}}</text>
+                </view>
+                <text class="fee-row__amount {{group.isDiscount ? 'is-discount' : ''}}">{{group.amountText}}</text>
+              </view>
+              <view class="fee-due"><text>应收合计</text><text>{{settlement.dueText}}</text></view>
+              <view wx:if="{{settlement.amounts.paid > 0}}" class="fee-paid">门店已登记实收 {{settlement.paidText}}{{settlement.amounts.settled ? '' : '，尚未确认结清'}}</view>
+              <view wx:for="{{settlement.items}}" wx:for-item="bill" wx:key="id" class="bill-item">
+                <view class="bill-item__top">
+                  <view class="bill-item__name">{{bill.name}}<text wx:if="{{bill.fromSupplement}}" class="work-item__addon">增项</text></view>
+                  <text class="bill-item__amount">{{bill.amountText}}</text>
+                </view>
+                <view class="bill-item__meta">{{bill.qty}} × {{bill.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{bill.partSource}}"> · {{bill.partSource}}</text><text wx:if="{{bill.partBrand}}"> · {{bill.partBrand}}</text></view>
+                <view wx:if="{{bill.feeSplitText}}" class="bill-item__meta">{{bill.feeSplitText}}</view>
+                <view wx:if="{{bill.kind === 'inspection' && bill.feeTerms}}" class="bill-item__meta">费用约定：{{bill.feeTerms}}</view>
+                <view wx:if="{{bill.warranty}}" class="bill-item__meta">质保：{{bill.warranty}}</view>
+              </view>
+              <view wx:if="{{settlement.unprocessed.length}}" class="fee-unprocessed">
+                <view wx:for="{{settlement.unprocessed}}" wx:for-item="un" wx:key="id" class="fee-unprocessed__row">
+                  <text>{{un.name}}</text>
+                  <text>{{un.statusLabel}}</text>
+                </view>
+                <view class="fee-footnote">未同意、暂缓或未接受的项目不计入本单费用。</view>
+              </view>
+            </view>
+
+            <view wx:elif="{{item.key === 'delivered' && delivery}}" class="node__content">
+              <view wx:if="{{delivery.finalMileage}}" class="node-kv">
+                <text class="node-kv__label">交车里程</text>
+                <text class="node-kv__value">{{delivery.finalMileage}} km</text>
+              </view>
+              <view wx:if="{{delivery.fuelLevel}}" class="node-kv">
+                <text class="node-kv__label">燃油/电量</text>
+                <text class="node-kv__value">{{delivery.fuelLevel}}</text>
+              </view>
+              <view wx:if="{{delivery.oldParts}}" class="node-kv">
+                <text class="node-kv__label">旧件</text>
+                <text class="node-kv__value">{{delivery.oldParts}}</text>
+              </view>
+              <view wx:if="{{delivery.warrantyNote}}" class="quote-line__meta">质保约定：{{delivery.warrantyNote}}</view>
+              <view wx:if="{{delivery.unprocessed}}" class="quote-line__meta">未处理事项：{{delivery.unprocessed}}</view>
+              <view wx:if="{{delivery.note}}" class="quote-line__meta">交车备注：{{delivery.note}}</view>
+            </view>
           </view>
         </view>
-      </view>
-    </view>
-
-    <view class="progress-card">
-      <view class="section-head">
-        <text class="section-title">施工项目</text>
-        <text class="section-updated">{{progress.doneCount}}/{{progress.totalItems}} 已完成</text>
-      </view>
-      <view wx:if="{{!items.length}}" class="progress-empty">报价确认后，这里会逐项显示施工状态和现场照片。</view>
-      <view wx:for="{{items}}" wx:key="id" class="work-item">
-        <view class="work-item__head">
-          <view class="work-item__name">{{item.name}}<text wx:if="{{item.fromSupplement}}" class="work-item__addon">增项</text></view>
-          <text class="work-status work-status--{{item.status}}">{{item.statusLabel}}</text>
-        </view>
-        <view wx:if="{{item.completedAtText}}" class="work-item__time">完成于 {{item.completedAtText}}</view>
-        <view wx:if="{{item.note}}" class="work-item__note">{{item.note}}</view>
-        <view wx:if="{{item.photos.length}}" class="work-photos">
-          <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="work-photo" data-url="{{photo.url}}" data-urls="{{item.photos}}" bindtap="previewPhoto">
-            <image src="{{photo.url}}" mode="aspectFill" />
-            <text>{{photo.label}}</text>
-          </view>
-        </view>
-        <view wx:elif="{{item.status === 'done'}}" class="work-item__no-photo">本项历史记录未留存照片</view>
-      </view>
-    </view>
-
-    <view wx:if="{{supplements.length}}" class="progress-card">
-      <view class="section-head">
-        <text class="section-title">变更记录</text>
-        <text class="section-updated">共 {{supplements.length}} 次</text>
-      </view>
-      <view wx:for="{{supplements}}" wx:key="id" class="change-history">
-        <view class="change-history__head">
-          <text class="change-history__no">第 {{item.changeNo}} 次改价</text>
-          <text class="change-history__status">{{item.statusText}}</text>
-          <text class="change-history__total">{{item.totalText}}</text>
-        </view>
-        <view class="change-history__reason">{{item.reason || '历史单据未留存增项原因'}}</view>
-        <view wx:if="{{item.rejectionReason}}" class="change-history__reason">反馈：{{item.rejectionReason}}</view>
-        <view wx:if="{{item.issuedAtText}}" class="change-history__time">{{item.issuedAtText}}</view>
       </view>
     </view>
 

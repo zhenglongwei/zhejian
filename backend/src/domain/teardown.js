@@ -1,5 +1,6 @@
 // 拆检环节的纯规则：清单、授权、结果与报告快照。不访问数据库，便于测试与复用。
 const { badRequest, conflict } = require('../lib/http-error');
+const { lineDecision } = require('./owner-decisions');
 const {
   teardownSourceLabel,
   teardownResultLabel,
@@ -34,6 +35,28 @@ function pendingItems(items, authorizations) {
     if (!item.authorizationId) return false;
     return !isConfirmed(authorizationById(authorizations, item.authorizationId));
   });
+}
+
+// 报价单里车主已同意的深度诊断/拆检费视同拆检授权：确认报价时生成等额已确认授权，
+// 这里按报价关联或金额+约定匹配找回它，供登记部位时直接绑定，不再二次授权。
+function quoteBackedAuthorization(order) {
+  const authorizations = (order.diagnosticAuthorizations || [])
+    .filter((item) => item.status === 'confirmed' && item.kind === 'disassembly');
+  if (!authorizations.length) return null;
+  const quotes = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
+  for (const quote of quotes) {
+    const line = (quote.lines || [])
+      .find((item) => item.kind === 'inspection' && lineDecision(item, quote) === 'agree');
+    if (!line) continue;
+    if (quote.diagnosticAuthorizationId) {
+      const linked = authorizations.find((item) => item.id === quote.diagnosticAuthorizationId);
+      if (linked) return linked;
+    }
+    const matched = authorizations.find((item) => item.amountCents === line.priceCents
+      && item.feeTerms === (line.feeTerms || ''));
+    if (matched) return matched;
+  }
+  return null;
 }
 
 function missingResultItems(items, authorizations) {
@@ -190,6 +213,7 @@ module.exports = {
   unboundItems,
   authorizedItems,
   pendingItems,
+  quoteBackedAuthorization,
   missingResultItems,
   itemPhotos,
   itemView,

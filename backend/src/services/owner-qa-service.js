@@ -7,7 +7,7 @@ const prisma = require('../lib/prisma');
 const config = require('../config');
 const { badRequest, conflict, HttpError } = require('../lib/http-error');
 const { toOrderView } = require('../domain/view');
-const { confirmedMainQuote, confirmedSupplements, workflowOf } = require('../domain/workflow');
+const { confirmedMainQuote, confirmedSupplements, workflowOf, settlementAmounts } = require('../domain/workflow');
 const { lineDecision } = require('../domain/owner-decisions');
 const { uncheckedItemsOfQuote } = require('../domain/unchecked-follow-up');
 const { handlingLabel } = require('../../../constants/precheck-report');
@@ -311,6 +311,11 @@ function buildFacts(order) {
       fuelLevel: safeText(order.report.fuelLevel, 30)
     } : null,
     settlement: settled ? {
+      // 只给 due/paid 会让 AI 把「按约定抵扣的检测费」误判成多收；总额与抵扣明细必须同屏给出。
+      quoteTotal: money(settlementAmounts(order).quoteTotal),
+      inspectionDiscount: money(settled.inspectionDiscountCents),
+      otherDiscount: money(settled.otherDiscountCents),
+      discountReason: safeText(settled.discountReason, 200),
       due: money(settled.dueCents),
       paid: money(settled.paidCents),
       method: settled.paymentMethod || ''
@@ -343,6 +348,7 @@ function buildPrompt(question, facts) {
     '边界：不下安全结论（不判断车辆是否安全、是否必须立即维修，可以引用本单检测记录中的处理建议并注明「记录显示」）；不替车主做决定（给出判断依据、利弊和需要核实的事项，由车主自己决定是否同意或拒绝）。',
     '涉及具体承诺的问题（确切交车时间、最终费用、能否只修不换、是否还有隐藏问题、门店能否优惠等），本单事实里没有明确记录时，直接说明「本单未记录，无法确认」，并告诉车主可以向门店核实什么；不得编造，也不得表示会转交门店。',
     '金额、质保、施工状态只能照抄本单事实，不得重新计算或估算（分析收费合理性时可按事实中的数量与单价复核算术）；检测结果、拆检结果和检验结论也只能引用本单记录。',
+    '结算口径必须照此理解：settlement.quoteTotal 是车主已确认报价的合计；inspectionDiscount 是按约定抵扣或免收的诊断/拆检费（例如「如果没有检测出问题，不收取检测费」「检测费可抵扣后续维修费」），otherDiscount 是其他减免；due=quoteTotal-两项减免，paid 是门店登记实收。已被抵扣或免收的检测费就是最终没有收取，不得判为多收、重复收费或要求退还；判断收费合理性以 due/paid 为实收口径，并引用报价行的 feeTerms 与 discountReason 说明抵扣依据。只有已确认费用未按约定抵扣却仍被全额收取、或实收与 due 不符时，才指出收费问题。',
     '不输出车牌、手机号、车架号或车主身份信息；不猜测未记录的事实。',
     `回答不超过 ${ANSWER_MAX} 字，中文，语气客观；先给判断，再列依据，最后列需要向门店核实的问题（如适用）。`,
     '只输出 JSON：{"answer":"给车主的回答"}。',

@@ -284,8 +284,11 @@ function buildView(order, rows, options = {}) {
   const latest = reports[0] || null;
   const finished = !!(order.deliveredAt || order.report || order.cancelledAt);
   const precheckCompleted = !!order.precheckCompletedAt;
+  const quoteAuthorized = !!teardown.quoteBackedAuthorization(order);
   // 拆检项已并入同一份检测清单：清单里有部位或预检已完成即可进入授权；车主确认授权之后才能拆、才能记录结果。
-  const step = authorized.length ? (missing.length ? 2 : 3) : (items.length || precheckCompleted ? 1 : 0);
+  // 报价确认视同授权时授权一步已完成，登记部位后直接记录结果。
+  const step = authorized.length ? (missing.length ? 2 : 3)
+    : (quoteAuthorized ? (precheckCompleted ? 2 : 0) : (items.length || precheckCompleted ? 1 : 0));
 
   return {
     orderId: order.id,
@@ -299,6 +302,7 @@ function buildView(order, rows, options = {}) {
     canDraft: !finished && precheckCompleted,
     canEditItems: !finished,
     canAuthorize: !finished && unbound.length > 0,
+    quoteAuthorized,
     canRecord: !finished && authorized.length > 0,
     canPublish: !finished && authorized.length > 0 && missing.length === 0,
     abnormalItems: abnormalItemsOf(order),
@@ -468,6 +472,9 @@ async function saveItems(orderId, payload, auth, options = {}) {
     }
 
     const takenParts = new Set(items.filter((item) => !removed.has(item.id)).map((item) => item.part));
+    // 报价确认已视同拆检授权时，新登记部位直接纳入该授权，不再走二次授权。
+    const quoteAuthorization = teardown.quoteBackedAuthorization(order);
+    const boundParts = [];
     for (const entry of incoming) {
       const data = {
         part: cleanText(entry.part, PART_MAX),
@@ -490,7 +497,12 @@ async function saveItems(orderId, payload, auth, options = {}) {
       } else {
         if (takenParts.has(data.part)) throw badRequest(`「${data.part}」已在拆检清单里`);
         takenParts.add(data.part);
-        await ensureItem(tx, orderId, data);
+        const created = await ensureItem(tx, orderId, data);
+        // ensureItem 命中已有部位时只返回 id；只给新建（authorizationId 为空串）的部位绑定，避免覆盖已有授权。
+        if (created && quoteAuthorization && created.authorizationId === '') {
+          await tx.teardownItem.update({ where: { id: created.id }, data: { authorizationId: quoteAuthorization.id } });
+          boundParts.push(data.part);
+        }
       }
     }
 
@@ -498,7 +510,7 @@ async function saveItems(orderId, payload, auth, options = {}) {
       auth,
       orderId,
       action: 'teardown.items_saved',
-      text: `更新拆检清单：新增/修改 ${incoming.length} 项，移除 ${removeIds.length} 项`
+      text: `更新拆检清单：新增/修改 ${incoming.length} 项，移除 ${removeIds.length} 项${boundParts.length ? `；「${boundParts.join('、')}」随报价确认的拆检授权自动授权` : ''}`
     });
   });
   return getTeardown(orderId, auth, options);
@@ -510,10 +522,6 @@ async function createAuthorization(orderId, payload, auth, options = {}) {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
     const source = payload || {};
-    teardown.assertAuthorizationTerms(source);
-    if (source.confirmChannel === 'owner_link') {
-      throw badRequest('车主链接确认只能由车主本人提交，门店不能代填该渠道');
-    }
     const items = order.teardownItems || [];
     const requestedIds = Array.isArray(source.itemIds) ? source.itemIds.map((id) => cleanText(id, 191)).filter(Boolean) : [];
     let candidates = teardown.unboundItems(items);
@@ -528,6 +536,27 @@ async function createAuthorization(orderId, payload, auth, options = {}) {
     if (!candidates.length) throw badRequest('请先登记要拆检的部位');
     candidates.forEach(teardown.assertItemComplete);
 
+    // 车主确认报价中的拆检费已视同授权：部位直接纳入该授权，不再新建一份授权。
+    const quoteAuthorization = teardown.quoteBackedAuthorization(order);
+    if (quoteAuthorization) {
+      await tx.teardownItem.updateMany({
+        where: { id: { in: candidates.map((item) => item.id) }, orderId },
+        data: { authorizationId: quoteAuthorization.id }
+      });
+      await recordAudit(tx, {
+        auth,
+        orderId,
+        action: 'teardown.items_bound_to_quote_authorization',
+        text: `部位「${candidates.map((item) => item.part).join('、')}」纳入车主确认报价时已同意的拆检授权（${(quoteAuthorization.amountCents / 100).toFixed(2)} 元），无需二次授权`,
+        channel: 'merchant'
+      });
+      return;
+    }
+
+    teardown.assertAuthorizationTerms(source);
+    if (source.confirmChannel === 'owner_link') {
+      throw badRequest('车主链接确认只能由车主本人提交，门店不能代填该渠道');
+    }
     const staffRecorded = ['staff_recorded', 'face', 'proxy'].includes(source.confirmChannel);
     const status = staffRecorded ? 'confirmed' : 'pending';
     const actorName = actorNameOf(auth);

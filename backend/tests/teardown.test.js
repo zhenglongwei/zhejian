@@ -73,7 +73,10 @@ function createDb(order) {
         return { _max: { sortOrder: sorts.length ? Math.max(...sorts) : null } };
       },
       async create({ data }) {
-        const row = Object.assign({ createdAt: new Date(), updatedAt: new Date() }, data);
+        const row = Object.assign({
+          authorizationId: '', result: '', finding: '', photoId: '',
+          createdAt: new Date(), updatedAt: new Date()
+        }, data);
         state.order.teardownItems.push(row);
         return row;
       },
@@ -412,4 +415,73 @@ test('AI 不可用时手工流程不受影响', async () => {
   const view = await addItem(db);
   assert.equal(view.items.length, 1);
   assert.equal(view.canAuthorize, true);
+});
+
+function quoteBackedOrder(overrides = {}) {
+  return baseOrder(Object.assign({
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'confirmed', version: 1, diagnosticAuthorizationId: 'da_q',
+      lines: [{ id: 'l_da', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, priceCents: 20000, feeTerms: '不修也要付', decision: 'agree' }]
+    }],
+    diagnosticAuthorizations: [{
+      id: 'da_q', orderId: 'o1', kind: 'disassembly', amountCents: 20000, feeTerms: '不修也要付',
+      status: 'confirmed', confirmChannel: 'owner_link', confirmedAt: new Date(),
+      confirmedByName: '车主本人（专属链接）', scopeReason: '刹车异响需拆分泵', risks: '', createdByName: ''
+    }]
+  }, overrides));
+}
+
+test('报价确认视同拆检授权：新登记部位自动纳入，不再二次授权', async () => {
+  const db = createDb(quoteBackedOrder());
+  const view = await addItem(db);
+  assert.equal(view.quoteAuthorized, true);
+  assert.equal(view.items[0].authorizationId, 'da_q');
+  assert.equal(view.canRecord, true);
+  assert.equal(view.step, 2, '授权一步已完成，直接进入拆检');
+  assert.equal(view.steps[1].done, true);
+  assert.match(db.state.audits[0].text, /随报价确认的拆检授权自动授权/);
+
+  // 结果可直接记录，无需再发起授权。
+  const itemId = db.state.order.teardownItems[0].id;
+  const recorded = await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'normal', finding: '拆开检查未见异常' }]
+  }, AUTH, { client: db });
+  assert.equal(recorded.items[0].result, 'normal');
+});
+
+test('报价确认视同授权时，登记在前的部位一键纳入；不新建第二份授权、不重填金额条款', async () => {
+  const db = createDb(quoteBackedOrder({
+    teardownItems: [{
+      id: 'ti1', orderId: 'o1', part: '前刹车分泵', reason: '预检发现刹车片磨损接近极限',
+      inspectTarget: '分泵活塞是否卡滞', source: 'precheck', sourceItemName: '刹车片厚度',
+      authorizationId: '', result: '', finding: '', photoId: '', sortOrder: 0
+    }]
+  }));
+  const before = db.state.order.diagnosticAuthorizations.length;
+  const view = await teardown.createAuthorization('o1', { itemIds: ['ti1'] }, AUTH, { client: db });
+  assert.equal(db.state.order.diagnosticAuthorizations.length, before, '不新建第二份授权');
+  assert.equal(db.state.order.teardownItems[0].authorizationId, 'da_q');
+  assert.equal(view.quoteAuthorized, true);
+  assert.equal(view.canRecord, true);
+  assert.ok(db.state.audits.some((audit) => audit.action === 'teardown.items_bound_to_quote_authorization'));
+});
+
+test('报价未确认或拆检费未同意时不视同授权，仍走原授权流程', async () => {
+  const sent = quoteBackedOrder();
+  sent.quotes[0].status = 'sent';
+  const dbSent = createDb(sent);
+  const viewSent = await addItem(dbSent);
+  assert.equal(viewSent.quoteAuthorized, false);
+  assert.equal(viewSent.items[0].authorizationId, '');
+
+  const rejected = quoteBackedOrder();
+  rejected.quotes[0].lines[0].decision = 'reject';
+  const dbRejected = createDb(rejected);
+  const viewRejected = await addItem(dbRejected);
+  assert.equal(viewRejected.quoteAuthorized, false);
+
+  const deepOnly = quoteBackedOrder();
+  deepOnly.diagnosticAuthorizations[0].kind = 'deep_diagnosis';
+  const dbDeep = createDb(deepOnly);
+  assert.equal((await addItem(dbDeep)).quoteAuthorized, false, '深度诊断授权不是拆检授权');
 });

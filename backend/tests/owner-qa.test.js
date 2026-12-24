@@ -92,7 +92,34 @@ test('本单事实如实区分待确认与已拒绝的增项，结算只取已�
   assert.equal(facts.pendingSupplements[0].items[0].amount, '300.00');
   assert.equal(facts.rejectedSupplements.length, 1);
   assert.equal(facts.rejectedSupplements[0].reason, '车主暂不处理');
-  assert.deepEqual(facts.settlement, { due: '500.00', paid: '500.00', method: 'wechat' });
+  assert.deepEqual(facts.settlement, {
+    quoteTotal: '500.00', inspectionDiscount: '0.00', otherDiscount: '0.00', discountReason: '',
+    due: '500.00', paid: '500.00', method: 'wechat'
+  });
+});
+
+test('结算事实带总额与抵扣明细：检测费按约定免收后实收少于报价总额不是多收', () => {
+  const base = makeOrder();
+  const inspection = {
+    id: 'l_da', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, priceCents: 10000,
+    feeTerms: '如果没有检测出问题，不收取检测费', decision: 'agree'
+  };
+  const repair = { ...base.quotes[0].lines[0], priceCents: 12000 };
+  const facts = buildFacts(makeOrder({
+    quotes: [{ ...base.quotes[0], totalCents: 22000, lines: [repair, inspection] }],
+    settlement: {
+      kind: 'repair', status: 'settled', dueCents: 12000, paidCents: 12000,
+      inspectionDiscountCents: 10000, paymentMethod: 'wechat'
+    }
+  }));
+  assert.equal(facts.settlement.quoteTotal, '220.00');
+  assert.equal(facts.settlement.inspectionDiscount, '100.00');
+  assert.equal(facts.settlement.due, '120.00');
+  assert.equal(facts.settlement.paid, '120.00');
+  const prompt = buildPrompt('交车时要核对什么？', facts);
+  assert.match(prompt, /已被抵扣或免收的检测费就是最终没有收取/);
+  assert.match(prompt, /不得判为多收、重复收费或要求退还/);
+  assert.match(prompt, /以 due\/paid 为实收口径/);
 });
 
 test('提示词写死中立底线与收费/施工实质判断，不转交门店，只发送本单事实和车主问题', () => {

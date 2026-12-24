@@ -1,6 +1,6 @@
 const { deriveStage } = require('./order-stage');
 const { hasIssuedQuote } = require('./rules');
-const { workflowOf, settlementAmounts } = require('./workflow');
+const { workflowOf, settlementAmounts, teardownPending } = require('./workflow');
 const storage = require('../services/storage-service');
 const { lineDecision, lineAmount, agreedQuoteTotal, quoteDecisionSummary } = require('./owner-decisions');
 const { compareConfirmedIntake } = require('./intake-confirmation');
@@ -290,6 +290,9 @@ function toOrderView(order) {
       createdAt: millis(item.createdAt)
     })),
     teardown: {
+      active: (order.diagnosticAuthorizations || []).some((item) => item.kind === 'disassembly' && item.status === 'confirmed')
+        || (order.teardownItems || []).length > 0,
+      pending: teardownPending(order),
       items: (order.teardownItems || []).map((item) => ({
         id: item.id,
         part: item.part,
