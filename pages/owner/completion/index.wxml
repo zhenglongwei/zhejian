@@ -24,14 +24,14 @@
     </view>
 
     <view wx:if="{{completion.reworkReason}}" class="completion-notice">
-      <view class="completion-notice__title">质检已打回，门店正在返工</view>
+      <view class="completion-notice__title">竣工检验已打回，门店正在返工</view>
       <view class="completion-notice__body">{{completion.reworkReason}}</view>
-      <view class="completion-notice__tip">返工完成并重新质检后，才会填写最终自检与合格证声明。</view>
+      <view class="completion-notice__tip">返工完成并重新提交竣工检验后，才会填写最终声明。</view>
     </view>
 
     <view class="completion-card">
       <view class="section-head">
-        <text class="section-title">完工自检</text>
+        <text class="section-title">竣工检验</text>
         <text class="section-updated">{{completion.declared ? completion.passCount + '/' + completion.totalCount + ' 项已记录' : '尚未最终确认'}}</text>
       </view>
 
@@ -40,13 +40,13 @@
         <view class="check-row__body">
           <view class="check-row__label">{{item.label}}</view>
           <view wx:if="{{item.methodLabel}}" class="check-row__value">{{item.methodLabel}}<text wx:if="{{item.value}}"> · {{item.value}}</text></view>
-          <view wx:if="{{item.note}}" class="check-row__note">复验说明：{{item.note}}</view>
-          <view wx:if="{{item.key === 'roadTest' && item.passed}}" class="check-row__value">
+          <view wx:if="{{item.note}}" class="check-row__note">检验说明：{{item.note}}</view>
+          <view wx:if="{{item.key === 'roadTest' && item.passed && completion.roadTest.distanceKm !== null && completion.roadTest.distanceKm !== ''}}" class="check-row__value">
             路试里程：{{completion.roadTest.distanceKm}} km
           </view>
           <view wx:if="{{item.key === 'roadTest' && completion.roadTest.result}}" class="check-row__note">{{completion.roadTest.result}}</view>
           <view wx:elif="{{item.passed}}" class="check-row__note">{{item.hint || (item.key === 'torque' ? '门店已按维修要求完成复紧与标记核对' : '门店已确认车内清洁、工具无遗留')}}</view>
-          <view wx:else class="check-row__pending">{{completion.status === 'historical_missing' ? '历史交车记录未包含该项' : '门店尚未记录该项最终自检'}}</view>
+          <view wx:else class="check-row__pending">{{completion.status === 'historical_missing' ? '历史交车记录未包含该项' : '门店尚未记录该项竣工检验结果'}}</view>
         </view>
       </view>
       <view wx:if="{{completion.inspector}}" class="completion-record-by">记录人：{{completion.inspector}}</view>
@@ -54,7 +54,7 @@
 
     <view class="completion-card">
       <view class="section-head">
-        <text class="section-title">质检验证</text>
+        <text class="section-title">检验记录</text>
         <text wx:if="{{qualityCheckedAtText}}" class="section-updated">{{qualityCheckedAtText}}</text>
       </view>
       <view wx:for="{{qualityChecks}}" wx:key="key" class="quality-row">
@@ -62,19 +62,19 @@
         <text class="quality-row__result {{item.result === 'passed' ? 'is-pass' : (item.result === 'na' ? 'is-na' : '')}}">{{item.resultLabel}}</text>
         <view wx:if="{{item.note}}" class="quality-row__note">{{item.note}}</view>
       </view>
-      <view wx:if="{{completion.qualityNote}}" class="quality-note">质检备注：{{completion.qualityNote}}</view>
-      <view wx:if="{{!completion.qualityCheckedAt}}" class="completion-empty">质检完成后，这里会显示功能、安全和渗漏核验结果。</view>
+      <view wx:if="{{completion.qualityNote}}" class="quality-note">检验备注：{{completion.qualityNote}}</view>
+      <view wx:if="{{!completion.qualityCheckedAt}}" class="completion-empty">竣工检验完成后，这里会显示功能、安全和渗漏检验结果。</view>
     </view>
 
     <view class="completion-card certificate-card">
       <view class="section-head">
         <text class="section-title">竣工出厂合格证</text>
-        <text class="cert-badge {{completion.certificate.issued ? 'is-issued' : ''}}">{{completion.certificate.issued === null ? '待声明' : (completion.certificate.issued ? '已签发' : '未签发')}}</text>
+        <text class="cert-badge {{completion.certificate.issued ? 'is-issued' : ''}}">{{completion.certificate.issued === null ? (completion.declared ? '无需签发' : '待记录') : (completion.certificate.issued ? '已签发' : '未签发')}}</text>
       </view>
 
       <block wx:if="{{completion.certificate.issued}}">
         <view class="cert-row"><text>证号</text><text class="cert-row__strong">{{completion.certificate.no || '未登记'}}</text></view>
-        <view wx:if="{{completion.inspector}}" class="cert-row"><text>质检员</text><text>{{completion.inspector}}</text></view>
+        <view wx:if="{{completion.inspector}}" class="cert-row"><text>检验员</text><text>{{completion.inspector}}</text></view>
         <view wx:if="{{issuedAtText}}" class="cert-row"><text>签发登记时间</text><text>{{issuedAtText}}</text></view>
         <image wx:if="{{completion.certificate.photoUrl}}" class="certificate-photo" src="{{completion.certificate.photoUrl}}" mode="widthFix" data-url="{{completion.certificate.photoUrl}}" bindtap="previewPhoto" />
         <view class="cert-tip">证号和签发信息由门店按实际纸质证件登记；如有疑问，请在提车前核对原件。</view>
@@ -83,10 +83,15 @@
       <block wx:elif="{{completion.certificate.issued === false}}">
         <view class="cert-unissued-title">本店声明未签发竣工出厂合格证</view>
         <view class="cert-note">{{completion.certificate.note}}</view>
-        <view class="cert-tip">未签发原因由门店如实填写。提车前请核对维修项目、质检结果和质保说明。</view>
+        <view class="cert-tip">未签发原因由门店如实填写。提车前请核对维修项目、检验结果和质保说明。</view>
       </block>
 
-      <view wx:else class="completion-empty">{{completion.status === 'historical_missing' ? '该历史工单早于本功能上线，未留存合格证有/无声明；如需核对纸质证件，请联系门店。' : '门店尚未声明合格证有/无，请勿把本页视为已签发或已完成出厂验收。'}}</view>
+      <block wx:elif="{{completion.declared}}">
+        <view class="cert-none-title">本单无需签发竣工出厂合格证</view>
+        <view class="cert-tip">常规保养或一般维修服务无需签发合格证；如您的车辆属于营运车或本次维修与安全相关，请在提车前向门店核对纸质证件。</view>
+      </block>
+
+      <view wx:else class="completion-empty">{{completion.status === 'historical_missing' ? '该历史工单早于本功能上线，未留存合格证记录；如需核对纸质证件，请联系门店。' : '门店尚未完成竣工检验与合格证记录，请勿把本页视为已完成出厂验收。'}}</view>
     </view>
 
     <view wx:if="{{photos.length}}" class="completion-card">
@@ -103,7 +108,7 @@
     </view>
 
     <view class="owner-note">
-      本页是门店竣工自检与合格证声明的只读留档，不等同于车主已签字验收。车辆外观、旧件、未修项目和质保内容，请在交车时现场核对。
+      本页是门店竣工检验与合格证记录的只读留档，不等同于车主已签字验收。车辆外观、旧件、未修项目和质保内容，请在交车时现场核对。
     </view>
 
     <view class="completion-footer">

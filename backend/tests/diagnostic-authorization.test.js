@@ -46,7 +46,7 @@ test('首次主报价未传授权时可直接发出；传了授权则必须有�
   ), /条款必须与车主事前确认/);
 });
 
-test('匹配的有效事前授权不要求在报价中重复确认；无授权、待确认或不匹配仍必须同意', () => {
+test('匹配的有效事前授权不要求在报价中重复确认；无授权、待确认或不匹配时改选不做会被拦下', () => {
   const quote = {
     id: 'q1', kind: 'main', diagnosticAuthorizationId: 'da1',
     lines: [inspectionLine({ decision: '' })]
@@ -54,19 +54,19 @@ test('匹配的有效事前授权不要求在报价中重复确认；无授权�
   const decisions = quotes.normalizeDecisions(quote, [{ lineId: 'line_da', decision: 'defer' }]);
   const order = { diagnosticAuthorizations: [authorization()] };
   assert.doesNotThrow(() => quotes.assertCanConfirmDecisions(quote, decisions, order));
-  assert.throws(() => quotes.assertCanConfirmDecisions(quote, decisions, { diagnosticAuthorizations: [] }), /明确同意/);
+  assert.throws(() => quotes.assertCanConfirmDecisions(quote, decisions, { diagnosticAuthorizations: [] }), /诊断\/拆检费未同意/);
   assert.throws(() => quotes.assertCanConfirmDecisions(quote, decisions, {
     diagnosticAuthorizations: [authorization({ status: 'pending' })]
-  }), /明确同意/);
+  }), /诊断\/拆检费未同意/);
   assert.throws(() => quotes.assertCanConfirmDecisions(quote, decisions, {
     diagnosticAuthorizations: [authorization({ amountCents: 12000 })]
-  }), /明确同意/);
+  }), /诊断\/拆检费未同意/);
 
   const withoutLink = { ...quote, diagnosticAuthorizationId: '' };
-  assert.throws(() => quotes.assertCanConfirmDecisions(withoutLink, decisions, order), /明确同意/);
+  assert.throws(() => quotes.assertCanConfirmDecisions(withoutLink, decisions, order), /诊断\/拆检费未同意/);
 });
 
-test('车主可接受诊断费并暂缓/拒绝全部维修项目，但不能省略任何行决定', () => {
+test('车主可同意诊断费并暂缓/拒绝全部维修项目，也可改选暂缓/不做诊断费但整单至少同意一项', () => {
   const quote = {
     kind: 'main',
     lines: [inspectionLine(), { id: 'repair1', kind: 'repair', name: '维修项目', qty: 1, priceCents: 20000 }]
@@ -75,11 +75,27 @@ test('车主可接受诊断费并暂缓/拒绝全部维修项目，但不能省�
     ['line_da', { decision: 'agree' }],
     ['repair1', { decision: 'defer' }]
   ]);
-  assert.doesNotThrow(() => quotes.assertCanConfirmDecisions(quote, decisions, { diagnosticAuthorizations: [] }));
+  const order = { diagnosticAuthorizations: [] };
+  assert.doesNotThrow(() => quotes.assertCanConfirmDecisions(quote, decisions, order));
+
+  // 诊断费同意后又反悔：可改选暂缓或不做；只要还有同意的维修项目即可继续。
+  decisions.set('repair1', { decision: 'agree' });
   decisions.set('line_da', { decision: 'defer' });
-  assert.throws(() => quotes.assertCanConfirmDecisions(quote, decisions, { diagnosticAuthorizations: [] }), /明确同意/);
+  assert.doesNotThrow(() => quotes.assertCanConfirmDecisions(quote, decisions, order));
+  decisions.set('line_da', { decision: 'reject' });
+  assert.doesNotThrow(() => quotes.assertCanConfirmDecisions(quote, decisions, order));
+
+  // 整单没有任何同意项时，应走“不接受本次报价”。
+  decisions.set('repair1', { decision: 'reject' });
+  decisions.set('line_da', { decision: 'defer' });
+  assert.throws(() => quotes.assertCanConfirmDecisions(quote, decisions, order), /请至少同意一个项目/);
+
+  const inspectionOnly = { kind: 'main', lines: [inspectionLine()] };
+  const rejectInspection = new Map([['line_da', { decision: 'reject' }]]);
+  assert.throws(() => quotes.assertCanConfirmDecisions(inspectionOnly, rejectInspection, order), /只有诊断\/拆检费|诊断\/拆检费未同意/);
+
   const repairOnly = { lines: [{ id: 'r1', kind: 'repair' }] };
-  assert.throws(() => quotes.assertCanConfirmDecisions(repairOnly, new Map([['r1', { decision: 'reject' }]]), { diagnosticAuthorizations: [] }), /至少同意一个施工项目/);
+  assert.throws(() => quotes.assertCanConfirmDecisions(repairOnly, new Map([['r1', { decision: 'reject' }]]), order), /至少同意一个施工项目/);
   assert.throws(() => quotes.normalizeDecisions(quote, [
     { lineId: 'line_da', decision: 'agree' }
   ]), /还有报价项目未选择/);
@@ -113,9 +129,9 @@ test('已确认增项存在时仍可发起新的增项；质检通过后仍禁�
   order.quotes.push({ id: 'q_sup_v2', kind: 'supplement', version: 2, status: 'rejected', issuedAt: new Date() });
   await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }),
     (error) => !/已有车主确认的增项报价/.test(error.message));
-  // 质检已通过仍禁止发起增项（防止完工后再加钱）。
+  // 竣工检验已通过仍禁止发起增项（防止完工后再加钱）。
   order.qualityStatus = 'passed';
-  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /质检已通过/);
+  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /竣工检验已通过/);
   order.quotes = order.quotes.filter((quote) => quote.kind !== 'supplement');
   order.quotes.push({ id: 'q_sup', kind: 'supplement', version: 1, status: 'rejected', issuedAt: new Date() });
   order.qualityStatus = 'repairing';

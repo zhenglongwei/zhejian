@@ -25,7 +25,10 @@
     <view class="card wb-focus">
       <view class="wb-focus__kicker">
         <text>优先处理</text>
-        <text class="wb-focus__kicker-no">01</text>
+        <view class="wb-focus__kicker-right">
+          <text class="wb-focus__kicker-no">01</text>
+          <text class="wb-focus__detail" bindtap="goFocusOrder">查看详情 ›</text>
+        </view>
       </view>
       <view class="wb-focus__top">
         <view class="wb-focus__main">

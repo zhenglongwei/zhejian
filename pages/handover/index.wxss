@@ -209,21 +209,6 @@
   pointer-events: none;
 }
 
-.report-section__hint {
-  display: block;
-  margin-top: 5px;
-  line-height: 1.5;
-}
-
-.report-section__source {
-  margin-top: 6px;
-  padding-left: 8px;
-  border-left: 4rpx solid var(--color-primary-border);
-  color: var(--color-text-secondary);
-  font-size: 21rpx;
-  line-height: 1.55;
-}
-
 .report-section__input {
   width: 100%;
   min-height: 112px;
@@ -850,18 +835,6 @@
 
 .handover-group__body .card {
   margin-bottom: 10px;
-}
-
-.handover-report__intro {
-  display: block;
-  margin-bottom: 4px;
-  line-height: 1.6;
-}
-
-.report-section__expand {
-  flex: 0 0 auto;
-  color: var(--color-primary);
-  font-size: 11px;
 }
 
 .report-section__content {

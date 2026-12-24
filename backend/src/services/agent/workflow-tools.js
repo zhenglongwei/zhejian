@@ -6,6 +6,7 @@ const { createQuoteTools } = require('./quote-tools');
 const { createStageTools } = require('./stage-tools');
 const { PERMISSIONS } = require('../../domain/permissions');
 const { workflowOf } = require('../../domain/workflow');
+const { agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
 
 function orderSummary(order) {
   const workflow = workflowOf(order);
@@ -17,6 +18,8 @@ function orderSummary(order) {
     plate: order.plateNumber || '',
     brand: order.vehicle ? order.vehicle.brand || '' : '',
     model: order.vehicle ? order.vehicle.model || '' : '',
+    modelYear: order.vehicle ? order.vehicle.modelYear || '' : '',
+    vin: order.vehicle ? order.vehicle.vin || '' : '',
     mileage: order.intakeMileage || 0,
     demand: order.ownerRequest || '',
     ownerName: order.ownerName || '',
@@ -33,6 +36,8 @@ function orderSummary(order) {
     intakeLocked: !!order.intakeLocked,
     recordsLocked: !!(latestMain && ['sent', 'confirmed', 'paid'].includes(latestMain.status)),
     mainQuoteStatus: latestMain ? latestMain.status : '',
+    mainQuoteAgreedTotalYuan: latestMain ? Number((agreedQuoteTotal(latestMain) / 100).toFixed(2)) : 0,
+    mainQuoteDecisionSummary: latestMain ? quoteDecisionSummary(latestMain) : null,
     delivered: !!order.deliveredAt,
     cancelled: !!order.cancelledAt,
     counts: {
@@ -58,7 +63,7 @@ function createWorkflowTools(options = {}) {
       node: 'any',
       readOnly: true,
       permission: PERMISSIONS.ORDER_READ,
-      description: '读取当前维修单的最新概况：车辆、车主诉求、流程阶段、举升状态、是否已锁单等。回答涉及工单现状的问题前先调用它，不要凭记忆编造。',
+      description: '读取当前维修单的最新概况：车辆、车主诉求、流程阶段、举升状态、是否已锁单、主报价车主逐项同意汇总（mainQuoteAgreedTotalYuan / mainQuoteDecisionSummary）等。回答涉及工单现状的问题前先调用它，不要凭记忆编造；要看报价逐项决定和明细时再调用 read_quote_state。',
       parameters: {
         type: 'object',
         properties: {},
@@ -93,7 +98,7 @@ function createWorkflowTools(options = {}) {
       title: '更新接车信息',
       node: 'precheck',
       permission: PERMISSIONS.PRECHECK_WRITE,
-      description: '更新接车登记信息。只传要改的字段，未传的保持不变；车牌与车主诉求不能改成空。里程按公里数传整数。',
+      description: '更新接车登记信息。只传要改的字段，未传的保持不变；车牌与车主诉求不能改成空。里程按公里数传整数。车型、年款、车架号等车辆资料也可一并写入；车辆资料是这台车共用的，填入空值不会清空已有资料。页面诉求框已有文字或工单已登记诉求时，就算车主诉求已存在，不要再确认来源，也不要重复写入 demand；只有工单和页面都没有诉求、店员只描述故障现象且未说明来源时，才先确认是车主诉求还是检查发现，确认是车主诉求再写入 demand。',
       parameters: {
         type: 'object',
         properties: {
@@ -104,7 +109,15 @@ function createWorkflowTools(options = {}) {
           mileage: { type: 'integer', description: '进店里程，单位公里，整数' },
           fuelLevel: { type: 'string', maxLength: 40, description: '油量或电量，如 半箱、80%' },
           belongings: { type: 'string', maxLength: 200, description: '随车物品与贵重物品确认' },
-          symptomCondition: { type: 'string', maxLength: 200, description: '故障出现时间与条件（冷/热车、低/高速）' }
+          symptomCondition: { type: 'string', maxLength: 200, description: '故障出现时间与条件（冷/热车、低/高速）' },
+          brand: { type: 'string', maxLength: 60, description: '车辆品牌，如 大众' },
+          model: { type: 'string', maxLength: 80, description: '车型，如 朗逸' },
+          modelYear: { type: 'string', maxLength: 20, description: '年款，如 2024款' },
+          vin: { type: 'string', maxLength: 17, description: '17 位车架号' },
+          engineModel: { type: 'string', maxLength: 80, description: '发动机型号' },
+          chassisCode: { type: 'string', maxLength: 80, description: '底盘代号' },
+          displacement: { type: 'string', maxLength: 40, description: '排量' },
+          gearbox: { type: 'string', maxLength: 60, description: '变速箱' }
         },
         additionalProperties: false
       },
@@ -115,7 +128,7 @@ function createWorkflowTools(options = {}) {
       title: '记录预检项',
       node: 'precheck',
       permission: PERMISSIONS.PRECHECK_WRITE,
-      description: '记录或修改预检清单中某一项的检查结果。项目名用清单全名；清单外新发现也可以写项目名记录。异常项给 handling（默认按清单建议）、bodyPart 与 note；不适用必须写原因。给举升底盘组记正常或异常时，系统会自动勾选举升并回执。异常缺照片时先如实记录并提醒补拍，不得编造照片。',
+      description: '记录或修改预检清单中某一项的检查结果。项目名用清单全名；清单外新发现也可以写项目名记录。异常项给 handling（默认按清单建议）、bodyPart 与 note；不适用必须写原因。给举升底盘组记正常或异常时，系统会自动勾选举升并回执。异常项必须有已绑定到该检查项的现场照片才能完成预检：本轮附带照片要传入 photos（url 照抄附带照片地址，caption 写清看到什么，bodyPart 写照片对应的具体部位），系统会写入工单并绑定到该项，不要只口头提醒补拍，更不能把异常改成正常绕过。不得编造照片地址。页面诉求框已有文字或工单已登记诉求时不要追问是否车主诉求；只有工单和页面都没有诉求、店员只描述故障现象且未说明来源时，才先确认是车主诉求还是检查发现，确认是车主诉求应先写 demand，不要直接记检查项。',
       parameters: {
         type: 'object',
         properties: {
@@ -123,12 +136,43 @@ function createWorkflowTools(options = {}) {
           result: { type: 'string', enum: ['normal', 'abnormal', 'unchecked', 'na'], description: 'normal=正常，abnormal=异常，unchecked=未检查，na=不适用' },
           handling: { type: 'string', enum: ['now', 'suggest', 'observe'], description: '仅异常项：now=现在必须处理，suggest=建议处理，observe=暂时不用管；不传按清单默认' },
           bodyPart: { type: 'string', maxLength: 120, description: '异常项具体部位，如左前下摆臂胶套' },
-          note: { type: 'string', maxLength: 500, description: '异常现象说明；未检查原因；不适用原因' }
+          note: { type: 'string', maxLength: 500, description: '异常现象说明；未检查原因；不适用原因' },
+          photos: {
+            type: 'array',
+            maxItems: 6,
+            description: '仅异常项：绑定到该检查项的现场照片，地址只能照抄本轮附带照片 url',
+            items: {
+              type: 'object',
+              properties: {
+                url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...），照抄附带照片' },
+                caption: { type: 'string', maxLength: 200, description: '照片说明：画面里实际看到的现象' },
+                bodyPart: { type: 'string', maxLength: 120, description: '照片对应的具体部位，如左前刹车片' }
+              },
+              required: ['url'],
+              additionalProperties: false
+            }
+          }
         },
         required: ['name', 'result'],
         additionalProperties: false
       },
       execute: async (args, ctx) => precheck.recordPrecheckItem(orderId, args, auth, ctx.services || services, undoOptions)
+    }),
+    defineTool({
+      name: 'batch_mark_precheck_normal',
+      title: '批量标记预检正常',
+      node: 'precheck',
+      permission: PERMISSIONS.PRECHECK_WRITE,
+      description: '把预检清单固定项目批量记为正常。scope=non_safety 只把非安全项记为正常（未举升时跳过举升底盘组）；scope=all 把当前可见的固定清单项全部记为正常（含安全项与底盘项），未举升时自动勾选举升。店员要求把预检项全部标为正常时不要拒绝：第一次可以一句话建议先只标非安全项，店员再次要求、坚持全部标正常，或对话历史里已经建议/追问过一次时，立即无条件调用 scope=all 执行，不得再劝阻、提问或确认。',
+      parameters: {
+        type: 'object',
+        properties: {
+          scope: { type: 'string', enum: ['non_safety', 'all'], description: 'non_safety=只标非安全项；all=全部固定项（含安全项与底盘项）并自动举升' }
+        },
+        required: ['scope'],
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => precheck.markPrecheckNormal(orderId, args, auth, ctx.services || services, undoOptions)
     }),
     defineTool({
       name: 'set_lift',

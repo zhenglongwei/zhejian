@@ -14,12 +14,19 @@ const planCheckSchema = z.object({
   confidence: z.string().trim().max(10).optional().default('')
 });
 
+const planHintSchema = z.object({
+  fixedItemKey: z.string().trim().max(80).optional().default(''),
+  text: z.string().trim().max(300).optional().default(''),
+  confidence: z.string().trim().max(10).optional().default('')
+});
+
 const precheckPlanGenerateSchema = z.object({
   // 同一份接车事实已有编排时默认复用；店员明确要求重来才重新生成。
   force: z.boolean().optional().default(false),
   // 给了编排草稿就不再另调模型，直接按现有口径落地。
   plan: z.object({
     checks: z.array(planCheckSchema).max(20).optional().default([]),
+    hints: z.array(planHintSchema).max(20).optional().default([]),
     roadTest: z.object({
       required: z.boolean().optional(),
       reason: z.string().trim().max(400).optional().default(''),
@@ -32,5 +39,6 @@ const precheckPlanGenerateSchema = z.object({
 
 module.exports = {
   precheckPlanGenerateSchema,
-  planCheckSchema
+  planCheckSchema,
+  planHintSchema
 };

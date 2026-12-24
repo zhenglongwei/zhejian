@@ -9,133 +9,103 @@
   </view>
 
   <view wx:if="{{!canWrite}}" class="tip">当前仅可查看施工依据。</view>
-  <view wx:if="{{locked}}" class="tip">施工证据已锁定；如需修改，请先由质检打回返工。</view>
+  <view wx:if="{{locked}}" class="tip">施工证据已锁定；如需修改，请先由竣工检验打回返工。</view>
 
-  <view wx:if="{{assist.gaps.length || assist.message || assist.drafting || (assist.showHistory && assist.history.length)}}" class="card assist-card">
-    <view class="assist-card__head">
-      <text class="field-label">AI 留证缺口提醒</text>
-      <text wx:if="{{assist.history.length}}" class="evidence-reuse" bindtap="toggleAssistHistory">{{assist.showHistory ? '收起记录' : '处理记录'}}</text>
+  <view wx:if="{{canWrite && !locked}}" class="attribution-entry" bindtap="chooseAttributionPhotos">
+    <view class="attribution-entry__main">
+      <text class="attribution-entry__title">AI 批量识别</text>
+      <text class="attribution-entry__desc">让 AI 帮你识别图片，完成工单</text>
     </view>
-    <view wx:if="{{assist.drafting}}" class="tiny">AI 正在起草施工说明…</view>
-    <view wx:if="{{assist.message}}" class="work-ai-message">{{assist.message}}</view>
-    <view wx:for="{{assist.gaps}}" wx:for-item="gap" wx:key="title" class="assist-gap">
-      <view class="assist-gap__title">{{gap.title}}</view>
-      <view class="assist-gap__meta">{{gap.confidenceLabel}} · 依据：{{gap.reason}}</view>
-      <view wx:if="{{gap.status === 'pending' && assist.canDecide && gap.judgmentId}}" class="assist-gap__actions">
-        <view class="work-ai-button" data-judgment-id="{{gap.judgmentId}}" data-action="accept" bindtap="decideGap">知道了</view>
-        <view class="work-ai-button work-ai-button--quiet" data-judgment-id="{{gap.judgmentId}}" data-action="reject" bindtap="decideGap">不需要</view>
-      </view>
-      <view wx:else class="assist-gap__status">{{gap.statusLabel}}<block wx:if="{{gap.decidedByName}}"> · {{gap.decidedByName}}</block></view>
-    </view>
-    <view wx:if="{{assist.showHistory}}" class="assist-history">
-      <view wx:for="{{assist.history}}" wx:for-item="record" wx:key="judgmentId" class="assist-history__line">
-        {{record.kindLabel}} · {{record.title}} · {{record.statusLabel}}<block wx:if="{{record.decidedByName}}"> · {{record.decidedByName}}</block>
-      </view>
-      <view wx:if="{{!assist.history.length}}" class="tiny">暂无处理记录</view>
-    </view>
+    <text class="attribution-entry__action">{{attribution.uploading ? '上传中…' : (attribution.attributing ? '识别中…' : '选择图片')}}</text>
   </view>
 
-  <view wx:if="{{canWrite && !locked}}" class="card attribution-card">
-    <view class="attribution-card__head" bindtap="toggleAttributionPanel">
-      <text class="field-label">AI 照片归属</text>
-      <text class="evidence-reuse">{{attribution.expanded ? '收起' : '上传照片，自动判断项目与用途'}}</text>
-    </view>
-    <block wx:if="{{attribution.expanded}}">
-      <view class="tiny">上传后由 AI 判断属于哪个项目、是旧件 / 新件 / 完工照，你只需核对；确认后才会进入施工记录。</view>
-      <view wx:if="{{attribution.attributing}}" class="tiny">AI 正在判断归属…</view>
-      <view wx:if="{{attribution.message}}" class="work-ai-message">{{attribution.message}}</view>
-      <view wx:for="{{attribution.tray}}" wx:for-item="photo" wx:key="clientId" class="attribution-row">
-        <image class="attribution-row__img" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-client-id="{{photo.clientId}}" bindtap="previewTrayPhoto" />
-        <view class="attribution-row__body">
-          <view wx:if="{{photo.uploading}}" class="tiny">上传中…</view>
-          <view wx:elif="{{photo.uploadError}}" class="tiny">上传失败<text class="evidence-reuse" data-client-id="{{photo.clientId}}" bindtap="retryTrayUpload">重试</text></view>
-          <block wx:elif="{{photo.proposal}}">
-            <view class="attribution-row__title">{{photo.proposal.lineName}} · {{photo.proposal.kindLabel}}</view>
-            <view class="attribution-row__meta">{{photo.confidenceLabel}}<block wx:if="{{photo.reason}}"> · {{photo.reason}}</block></view>
-            <view wx:if="{{photo.status === 'pending'}}" class="attribution-row__actions">
-              <view class="work-ai-button" data-client-id="{{photo.clientId}}" data-action="accept" bindtap="decideAttribution">确认</view>
-              <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" bindtap="openOverridePicker">改判</view>
-              <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" data-action="reject" bindtap="decideAttribution">不用</view>
-            </view>
-            <view wx:else class="tiny">{{photo.statusLabel}}<block wx:if="{{photo.decidedByName}}"> · {{photo.decidedByName}}</block></view>
-          </block>
+  <view wx:if="{{canWrite && !locked && (attribution.attributing || attribution.message || attribution.tray.length || attribution.pickerClientId)}}" class="card attribution-card">
+    <view wx:if="{{attribution.attributing}}" class="tiny">AI 正在识别图片…</view>
+    <view wx:if="{{attribution.message}}" class="work-ai-message">{{attribution.message}}</view>
+    <view wx:for="{{attribution.tray}}" wx:for-item="photo" wx:key="clientId" class="attribution-row">
+      <image class="attribution-row__img" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-client-id="{{photo.clientId}}" bindtap="previewTrayPhoto" />
+      <view class="attribution-row__body">
+        <view wx:if="{{photo.uploading}}" class="tiny">上传中…</view>
+        <view wx:elif="{{photo.uploadError}}" class="tiny">上传失败<text class="evidence-reuse" data-client-id="{{photo.clientId}}" bindtap="retryTrayUpload">重试</text></view>
+        <block wx:elif="{{photo.proposal}}">
+          <view class="attribution-row__title">{{photo.proposal.lineName}} · {{photo.proposal.kindLabel}}</view>
+          <view wx:if="{{photo.description}}" class="attribution-row__desc">识别到：{{photo.description}}</view>
+          <view class="attribution-row__meta">{{photo.confidenceLabel}}<block wx:if="{{photo.reason}}"> · {{photo.reason}}</block></view>
+          <view wx:if="{{photo.status === 'pending'}}" class="attribution-row__actions">
+            <view class="work-ai-button" data-client-id="{{photo.clientId}}" data-action="accept" bindtap="decideAttribution">确认</view>
+            <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" bindtap="openOverridePicker">加入已有项目</view>
+            <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" bindtap="createNewItemFromTray">新建项目</view>
+            <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" data-action="reject" bindtap="decideAttribution">不用</view>
+          </view>
+          <view wx:else class="tiny">{{photo.statusLabel}}<block wx:if="{{photo.decidedByName}}"> · {{photo.decidedByName}}</block></view>
+        </block>
+        <block wx:else>
+          <view wx:if="{{attribution.attributing && !photo.requested}}" class="tiny">识别中…</view>
           <block wx:else>
-            <view class="tiny">{{photo.unassignedReason || 'AI 暂未给出归属，请手动选择'}}</view>
+            <view wx:if="{{photo.suggestedName}}" class="attribution-row__title">建议新增项目：{{photo.suggestedName}}</view>
+            <view wx:if="{{photo.description}}" class="attribution-row__desc">识别到：{{photo.description}}</view>
+            <view wx:if="{{photo.outOfScope}}" class="attribution-row__warn">{{photo.unassignedReason || '画面不属于本单施工项目：可能是识别有误，也可能是超出施工范围的项目'}}</view>
+            <view wx:elif="{{photo.unassignedReason}}" class="tiny">{{photo.unassignedReason}}</view>
+            <view wx:if="{{photo.reason}}" class="attribution-row__meta">{{photo.confidenceLabel}}<block wx:if="{{photo.confidenceLabel}}"> · </block>{{photo.reason}}</view>
             <view class="attribution-row__actions">
-              <view class="work-ai-button" data-client-id="{{photo.clientId}}" bindtap="openOverridePicker">手动选择</view>
+              <view class="work-ai-button" data-client-id="{{photo.clientId}}" bindtap="createNewItemFromTray">新建项目</view>
+              <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" bindtap="openOverridePicker">加入已有项目</view>
               <view class="work-ai-button work-ai-button--quiet" data-client-id="{{photo.clientId}}" bindtap="removeTrayPhoto">移除</view>
             </view>
           </block>
-        </view>
+        </block>
       </view>
-      <view wx:if="{{attribution.pickerClientId}}" class="attribution-picker">
-        <view class="attribution-picker__title">选择这张照片的项目与用途</view>
-        <view class="attribution-picker__choices">
-          <view wx:for="{{attribution.pickerLines}}" wx:for-item="line" wx:key="quoteLineId" class="choice {{attribution.pickerLineId === line.quoteLineId ? 'choice--active' : ''}}" data-line-id="{{line.quoteLineId}}" bindtap="pickOverrideLine">{{line.name}}</view>
-        </view>
-        <view wx:if="{{attribution.pickerKinds.length}}" class="attribution-picker__choices">
-          <view wx:for="{{attribution.pickerKinds}}" wx:for-item="option" wx:key="kind" class="choice {{attribution.pickerKind === option.kind ? 'choice--active' : ''}}" data-kind="{{option.kind}}" bindtap="pickOverrideKind">{{option.label}}</view>
-        </view>
-        <view class="attribution-picker__actions">
-          <view class="btn btn--secondary btn--sm" bindtap="closeOverridePicker">取消</view>
-          <view class="btn btn--sm" bindtap="confirmOverride">确定</view>
-        </view>
+    </view>
+    <view wx:if="{{attribution.pickerClientId}}" class="attribution-picker">
+      <view class="attribution-picker__title">选择这张照片的项目与用途</view>
+      <view class="attribution-picker__choices">
+        <view wx:for="{{attribution.pickerLines}}" wx:for-item="line" wx:key="quoteLineId" class="choice {{attribution.pickerLineId === line.quoteLineId ? 'choice--active' : ''}}" data-line-id="{{line.quoteLineId}}" bindtap="pickOverrideLine">{{line.name}}</view>
       </view>
-      <view wx:if="{{!attribution.uploading}}" class="work-add-photo attribution-add" bindtap="chooseAttributionPhotos">
-        <view class="work-add-photo__inner"><text>＋</text><text>上传照片</text></view>
+      <view wx:if="{{attribution.pickerKinds.length}}" class="attribution-picker__choices">
+        <view wx:for="{{attribution.pickerKinds}}" wx:for-item="option" wx:key="kind" class="choice {{attribution.pickerKind === option.kind ? 'choice--active' : ''}}" data-kind="{{option.kind}}" bindtap="pickOverrideKind">{{option.label}}</view>
       </view>
-    </block>
+      <view class="attribution-picker__actions">
+        <view class="btn btn--secondary btn--sm" bindtap="closeOverridePicker">取消</view>
+        <view class="btn btn--sm" bindtap="confirmOverride">确定</view>
+      </view>
+    </view>
   </view>
 
-  <view wx:for="{{items}}" wx:for-item="item" wx:for-index="itemIndex" wx:key="quoteLineId" class="card work-card {{item.completedAt ? 'is-complete' : ''}}" data-index="{{itemIndex}}">
+  <view wx:if="{{canWrite && !locked && newItems.length}}" class="new-item-list">
+    <view wx:for="{{newItems}}" wx:for-item="entry" wx:key="key" class="card new-item-card">
+      <view class="new-item-card__head">
+        <text class="new-item-card__title">新施工项</text>
+        <text class="pill pill--warning">待增项报价</text>
+      </view>
+      <view class="new-item-card__body">
+        <image class="new-item-card__img" src="{{entry.photo.previewUrl || entry.photo.url}}" mode="aspectFill" data-key="{{entry.key}}" bindtap="previewNewItemPhoto" />
+        <view class="new-item-card__main">
+          <input class="input new-item-card__name" value="{{entry.name}}" data-key="{{entry.key}}" bindinput="onNewItemNameInput" maxlength="120" placeholder="填写新项目名称" />
+          <view wx:if="{{entry.description}}" class="attribution-row__desc">识别到：{{entry.description}}</view>
+        </view>
+      </view>
+      <view class="new-item-card__hint">新项目需重新报价，车主同意后才计入施工记录；报不报价由你决定。</view>
+      <view class="new-item-card__actions">
+        <view class="work-ai-button" data-key="{{entry.key}}" bindtap="goSupplementQuote">去增项报价</view>
+        <view class="work-ai-button work-ai-button--quiet" data-key="{{entry.key}}" bindtap="removeNewItem">移除</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:for="{{items}}" wx:for-item="item" wx:for-index="itemIndex" wx:key="quoteLineId" id="work-item-{{item.quoteLineId}}" class="card work-card {{item.completedAt ? 'is-complete' : ''}}" data-index="{{itemIndex}}">
     <view class="work-card__head">
       <view class="work-card__title">{{item.name}}</view>
       <text class="pill {{item.completedAt ? 'pill--success' : (item.missing.length ? 'pill--warning' : 'pill--gray')}}">{{item.completedAt ? '已完工' : (item.missing.length ? '待补' : '可完工')}}</text>
     </view>
     <view class="tiny work-part-text" wx:if="{{item.partText}}">{{item.partText}}</view>
 
-    <view id="work-note-{{itemIndex}}" class="work-note-field {{fieldErrors['work_' + itemIndex + '_note'] ? 'form-field--error' : ''}} {{formErrorFocus === 'work-note-' + itemIndex ? 'form-field--focus' : ''}}">
-      <view class="work-note-summary" data-index="{{itemIndex}}" bindtap="toggleNoteEditor">
-        <text class="work-note-summary__label">施工记录</text>
-        <text class="work-note-summary__text {{item.note ? '' : 'is-generated'}}">{{item.note || item.generatedNote}}</text>
-        <text wx:if="{{item.editable}}" class="work-note-summary__change">{{item.noteExpanded ? '收起' : '补充'}}</text>
-      </view>
-      <textarea
-        wx:if="{{item.noteExpanded}}"
-        class="input input--area work-note {{fieldErrors['work_' + itemIndex + '_note'] ? 'input--error' : ''}}"
-        value="{{item.note}}"
-        data-index="{{itemIndex}}"
-        data-field="work_{{itemIndex}}_note"
-        bindinput="onNoteInput"
-        maxlength="1000"
-        focus="{{noteFocus === itemIndex}}"
-        cursor-spacing="140"
-        placeholder="补充实际施工和验证结果；留空则使用上方自动记录"
-        disabled="{{!item.editable || item.saving}}"
-      />
-      <text wx:if="{{fieldErrors['work_' + itemIndex + '_note']}}" class="field-error-text">{{fieldErrors['work_' + itemIndex + '_note']}}</text>
-    </view>
-
-    <view wx:if="{{item.noteDraft && item.noteDraft.status === 'pending'}}" class="note-draft">
-      <view class="note-draft__head">AI 施工说明初稿 · {{item.noteDraft.confidenceLabel}} · 待核对</view>
-      <view class="note-draft__text">{{item.noteDraft.note}}</view>
-      <view class="note-draft__reason">依据：{{item.noteDraft.reason}}</view>
-      <view class="note-draft__actions">
-        <view class="work-ai-button {{item.noteDraftBusy ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-action="accept" bindtap="decideNoteDraft">采用</view>
-        <view wx:if="{{item.note}}" class="work-ai-button {{item.noteDraftBusy ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-action="override" bindtap="decideNoteDraft">以我写的为准</view>
-        <view class="work-ai-button work-ai-button--quiet {{item.noteDraftBusy ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" data-action="reject" bindtap="decideNoteDraft">不用</view>
-      </view>
-    </view>
-    <view wx:elif="{{item.noteDraft}}" class="note-draft__trace">AI 说明初稿{{item.noteDraft.statusLabel}}<block wx:if="{{item.noteDraft.decidedByName}}"> · {{item.noteDraft.decidedByName}}</block></view>
-
     <view wx:if="{{item.editable}}" class="work-more-tools">
       <view class="work-more-tools__toggle" data-index="{{itemIndex}}" bindtap="toggleMoreTools">
-        <text>补充原因、AI 与检查工具</text>
+        <text>补充原因与检查工具</text>
         <text>{{item.moreToolsExpanded ? '−' : '＋'}}</text>
       </view>
       <block wx:if="{{item.moreToolsExpanded}}">
         <view class="work-ai-tools">
-          <view class="work-ai-button {{item.aiNoteLoading ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="generateWorkNote">{{item.aiNoteLoading ? '整理中…' : '重新起草'}}</view>
           <view class="work-ai-button work-ai-button--quiet {{item.auditLoading ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="auditWorkEvidence">{{item.auditLoading ? '检查中…' : '检查缺项'}}</view>
         </view>
         <view wx:if="{{item.aiMessage}}" class="work-ai-message {{item.aiError ? 'is-error' : ''}}">{{item.aiMessage}}</view>
@@ -241,6 +211,42 @@
       </block>
     </view>
 
+    <view wx:if="{{item.editable}}" class="work-note-ai {{item.noteAiState === 'loading' ? 'is-loading' : ''}}">
+      <view class="work-note-ai__head">
+        <view class="work-note-ai__button {{item.noteAiState === 'loading' ? 'is-disabled' : ''}}" data-index="{{itemIndex}}" bindtap="recognizeWorkNote">
+          <text class="work-note-ai__spark">AI</text>
+          <text>{{item.noteAiState === 'loading' ? '正在识图…' : (item.noteAiApplied ? '重新识图' : 'AI 识图写施工说明')}}</text>
+        </view>
+      </view>
+      <view wx:if="{{item.noteAiMessage}}" class="work-note-ai__message {{item.noteAiState === 'error' ? 'is-error' : ''}} {{item.noteAiState === 'review' ? 'is-review' : ''}}">
+        <text class="work-note-ai__message-text">{{item.noteAiMessage}}</text>
+        <view wx:if="{{item.noteAiProposal}}" class="work-note-ai__proposal">
+          <text class="work-note-ai__proposal-label">AI 建议</text>
+          <text class="work-note-ai__proposal-text">{{item.noteAiProposal}}</text>
+        </view>
+        <view wx:if="{{item.noteAiProposal}}" class="work-note-ai__actions">
+          <text class="work-note-ai__action work-note-ai__action--primary" data-index="{{itemIndex}}" bindtap="applyNoteAiProposal">采用建议</text>
+          <text class="work-note-ai__action" data-index="{{itemIndex}}" bindtap="ignoreNoteAiProposal">保留原文</text>
+        </view>
+      </view>
+    </view>
+
+    <view id="work-note-{{itemIndex}}" class="work-note-field {{fieldErrors['work_' + itemIndex + '_note'] ? 'form-field--error' : ''}} {{formErrorFocus === 'work-note-' + itemIndex ? 'form-field--focus' : ''}}">
+      <textarea
+        class="input input--area work-note {{fieldErrors['work_' + itemIndex + '_note'] ? 'input--error' : ''}}"
+        value="{{item.note}}"
+        data-index="{{itemIndex}}"
+        data-field="work_{{itemIndex}}_note"
+        bindinput="onNoteInput"
+        maxlength="1000"
+        focus="{{noteFocus === itemIndex}}"
+        cursor-spacing="140"
+        placeholder="施工说明"
+        disabled="{{!item.editable || item.saving}}"
+      />
+      <text wx:if="{{fieldErrors['work_' + itemIndex + '_note']}}" class="field-error-text">{{fieldErrors['work_' + itemIndex + '_note']}}</text>
+    </view>
+
     <view wx:if="{{item.showOldPartPicker}}" class="old-part-picker">
       <view class="old-part-picker__title">点选本单检查照片作为旧件依据，原图仍保留在检查记录中</view>
       <view class="work-photos">
@@ -313,18 +319,11 @@
   </view>
 </view>
 
-<ai-assistant
-  wx:if="{{order && canWrite && !locked}}"
-  node="work"
+<agent-chat
+  wx:if="{{order && !loading}}"
   order-id="{{orderId}}"
-  context="{{assistantContext}}"
-  applied="{{assistantApplied}}"
-  bind:open="onAssistantOpen"
-  bind:apply="onAssistantApply"
-  bind:loaded="onAssistantLoaded"
-  bind:resolve="onAssistantResolve"
-  bind:advance="onAssistantAdvance"
-  bind:undo="onAssistantUndo"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
 />
 
 <form-error-panel

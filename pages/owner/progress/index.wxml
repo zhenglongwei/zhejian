@@ -28,7 +28,7 @@
     </view>
 
     <view wx:if="{{progress.reworkReason}}" class="progress-notice">
-      <text class="progress-notice__title">质检复核中</text>
+      <text class="progress-notice__title">返工处理中</text>
       <text class="progress-notice__text">{{progress.reworkReason}}</text>
     </view>
 
@@ -143,14 +143,29 @@
     <view class="progress-card progress-qa">
       <view class="section-head">
         <text class="section-title">问问 AI</text>
-        <text class="section-updated">按本单事实回答，答不了转门店</text>
+        <text class="section-updated">有疑问随时问</text>
       </view>
-      <view class="qa-quick">
+      <view wx:if="{{qaQuick.length}}" class="qa-quick">
         <view wx:for="{{qaQuick}}" wx:key="*this" class="qa-chip" data-question="{{item}}" bindtap="tapQuickQuestion">{{item}}</view>
       </view>
-      <view class="qa-input-row">
-        <input class="qa-input" value="{{qaQuestion}}" placeholder="例如：什么时候能取车？" maxlength="300" bindinput="onQaInput" confirm-type="send" bindconfirm="submitQa" />
-        <button class="owner-btn owner-btn--secondary qa-send" loading="{{qaAsking}}" disabled="{{qaAsking}}" bindtap="submitQa">提问</button>
+      <view class="qa-composer">
+        <textarea
+          class="qa-input"
+          value="{{qaQuestion}}"
+          placeholder="{{qaPlaceholder}}"
+          maxlength="300"
+          auto-height
+          show-confirm-bar="{{false}}"
+          confirm-type="send"
+          bindinput="onQaInput"
+          bindconfirm="submitQa"
+        ></textarea>
+        <view class="qa-composer__foot">
+          <view class="qa-send {{qaAsking ? 'is-disabled' : ''}}" bindtap="submitQa" aria-label="{{qaAsking ? '提问中' : '提问'}}">
+            <view wx:if="{{qaAsking}}" class="qa-send__spinner"></view>
+            <view wx:else class="qa-send__arrow"></view>
+          </view>
+        </view>
       </view>
       <view wx:if="{{qaError}}" class="field-error-text">{{qaError}}</view>
       <view wx:for="{{qaItems}}" wx:key="id" class="qa-item">
@@ -158,8 +173,8 @@
         <view class="qa-item__answer">{{item.answer}}</view>
         <view class="qa-item__status qa-item__status--{{item.status}}">{{item.statusLabel}}<text wx:if="{{item.answeredByName}}"> · {{item.answeredByName}}</text></view>
       </view>
-      <view wx:if="{{!qaItems.length}}" class="progress-empty">有疑问可以直接问；对话会留存为本次服务的记录。</view>
-      <view class="progress-qa__note">AI 不定价、不下安全结论、不替您做决定；涉及具体承诺的问题会转门店答复。</view>
+      <view wx:if="{{!qaItems.length}}" class="qa-empty">有疑问可以直接问；对话会留存为本次服务的记录。</view>
+      <view class="qa-note">AI 会根据本单检测、报价和施工记录中立回答，包括收费与施工是否合理；不会替您做决定。</view>
     </view>
 
     <view class="progress-footer">

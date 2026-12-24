@@ -1,8 +1,8 @@
-// 施工留证 AI 辅助：照片自动归属、施工说明默认起草、留证缺口主动提醒。
+// 施工留证 AI 辅助：照片自动归属、施工说明默认起草、留证缺口检测。
 // 三类结论都写成 AI 判断：可见、可否决、可留痕；确认与否决只改判断状态，
 // 照片与说明仍由店员在施工记录里保存后才写入业务数据。
-// 施工原图含车主与维修现场信息：只有显式启用内部专用视觉服务（workVision）才发送图片；
-// 未启用时按本单留证缺口给出本地建议并标注低把握，由店员逐张核对，手工流程不受影响。
+// 照片自动归属需要识别画面内容：优先内部专用视觉服务（workVision），未启用时复用已启用的助手视觉通道（assistant）；
+// 两者都未配置时不发送图片，由店员手工归入已有项目或新建项目。
 const prisma = require('../lib/prisma');
 const config = require('../config');
 const aiJudgments = require('./ai-judgment-service');
@@ -70,7 +70,7 @@ function assertAssistMutable(order) {
   }
   if (!order.startedAt) throw conflict('请先开始施工，再使用施工留证助手');
   if (order.qualityStatus === 'passed' || (order.settlement && order.settlement.status === 'settled')) {
-    throw conflict('质检已通过或已结算，施工证据已锁定');
+    throw conflict('竣工检验已通过或已结算，施工证据已锁定');
   }
 }
 
@@ -545,81 +545,99 @@ async function assertAttributionUrls(photos, order, options = {}) {
   }
 }
 
-// 未启用内部视觉服务时的本地建议：按本单留证缺口顺序依次填入，把握程度一律为低。
-function localProposals(photos, candidates, options = {}) {
-  const prefix = options.visionEnabled
-    ? '模型未给出可用归属，按本单留证缺口顺序建议归入'
-    : '未启用内部视觉服务，按本单留证缺口顺序建议归入';
-  const queue = [];
-  candidates.filter((candidate) => candidate.mutable).forEach((candidate) => {
-    candidate.missing.forEach((kind) => {
-      queue.push({
-        quoteLineId: candidate.quoteLineId,
-        lineName: candidate.lineName,
-        evidenceKind: kind,
-        kindLabel: photoKindLabel(kind),
-        confidence: 'low',
-        reason: `${prefix}「${candidate.lineName}」的${photoKindLabel(kind)}；请逐张核对`
-      });
-    });
-  });
-  return photos.map((photo) => {
-    const proposal = queue.shift() || null;
-    return {
-      clientId: photo.clientId,
-      url: photo.url,
-      proposal,
-      unassignedReason: proposal ? '' : '本单必留照片已齐，无法从留证缺口推断归属，请人工选择项目与用途'
-    };
-  });
+const UNMATCHED_PHOTO_REASON = '画面不属于本单施工项目：可能是识别有误，也可能是超出施工范围的项目';
+const UNCERTAIN_PHOTO_REASON = 'AI 未能确定这张照片对应的项目：可加入已有项目，或新建项目后按需增项报价';
+const UNAVAILABLE_PHOTO_REASON = 'AI 暂时无法识别图片内容：可加入已有项目，或新建项目后按需增项报价';
+
+function visionReady(vision) {
+  return !!(vision && vision.enabled && vision.baseUrl);
 }
 
-function buildAttributionPrompt(candidates) {
+// 调用方显式指定 visionConfig 时（含关闭）严格按指定配置；否则优先内部专用视觉服务，再复用已启用的助手视觉通道。
+function attributionVision(options = {}) {
+  if (Object.prototype.hasOwnProperty.call(options, 'visionConfig')) {
+    return visionReady(options.visionConfig) ? options.visionConfig : null;
+  }
+  if (visionReady(config.workVision)) return config.workVision;
+  if (visionReady(config.assistant)) return config.assistant;
+  return null;
+}
+
+function buildAttributionPrompt(candidates, photos = []) {
   const lines = candidates.filter((candidate) => candidate.mutable).map((candidate) => {
     return `- quoteLineId=${candidate.quoteLineId}；项目=${candidate.lineName}；可用用途=${candidate.kinds.join(' / ')}`;
   }).join('\n');
+  const roster = photos.map((photo, index) => `${index + 1}. photoId=${photo.clientId}`).join('\n');
   return [
-    '你是维修门店内部施工留证归属助手。逐张判断照片属于哪个施工项目、属于哪种用途。',
-    '只能在下方的项目与用途中选择，不得新增项目，不得改写项目名称。',
+    '你是维修门店内部施工留证归属助手。先看每张照片画面，用一句中文写清画面内容，再判断它是否属于本单已列出的施工项目。',
+    '匹配已有项目时，只能使用下方列出的 quoteLineId 与用途，不得编造项目或改写项目名称，matched 填 true。',
+    '画面内容不属于本单列出的任何项目时（可能是识别错误，也可能是超出本单施工范围的项目），matched 填 false，quoteLineId 与 evidenceKind 留空，并在 suggestedName 里用简短中文给出它对应的施工项目名称。',
     '用途含义：finish 完工效果；new_part 新件或配件身份；old_part 旧件；assembly 装配或修复过程；torque 扭矩或标记；before 施工前状态。',
-    '只评价可见画面，不判断维修质量、故障原因或安全性能，不猜测看不清的品牌与数值；看不清或无法确认时把 confidence 填 low。',
-    '必须覆盖输入中的每一张照片，photoId 原样返回；reason 用一句中文写明画面依据。',
-    '只输出 JSON：{"photos":[{"photoId":"原ID","quoteLineId":"项目ID","evidenceKind":"用途","confidence":"high|medium|low","reason":"依据"}]}',
-    `本单可归属的项目与用途：\n${lines || '- 本单没有可施工的项目'}`
+    '只评价可见画面，不判断维修质量、故障原因或安全性能，不猜测看不清的品牌、型号与数值；看不清或无法确认时把 confidence 填 low。',
+    '必须覆盖输入中的每一张照片。每张图片前都标了 photoId，按顺序对应如下；photoId 必须原样返回，不要自行编号：',
+    roster || '- 本批没有照片',
+    '只输出 JSON：{"photos":[{"photoId":"原ID","description":"画面内容","matched":true,"quoteLineId":"项目ID","evidenceKind":"用途","suggestedName":"","confidence":"high|medium|low","reason":"依据"}]}',
+    `本单已列出的项目与用途：\n${lines || '- 本单没有可施工的项目'}`
   ].join('\n');
 }
 
-// 解析结果里的项目与用途必须来自本单清单；编造或越界的一律丢弃，退回本地建议。
+function attributionResult(row, matched, extra) {
+  return Object.assign({
+    matched,
+    description: row.description,
+    suggestedName: row.suggestedName,
+    quoteLineId: matched ? row.quoteLineId : '',
+    lineName: matched ? row.lineName : '',
+    evidenceKind: matched ? row.evidenceKind : '',
+    kindLabel: matched ? row.kindLabel : '',
+    confidence: row.confidence,
+    reason: row.reason
+  }, extra || {});
+}
+
+// 解析结果里的项目与用途必须来自本单可施工清单；范围外内容只接受模型明确标记的结果，编造或越界的一律丢弃。
 function parseAttribution(content, batch, candidates) {
   const parsed = workAi.parseJson(content);
   const rows = parsed && Array.isArray(parsed.photos) ? parsed.photos : [];
   const byId = new Map(rows.map((row) => [String((row && row.photoId) || ''), row]));
   const byLine = new Map(candidates.map((candidate) => [candidate.quoteLineId, candidate]));
   const result = new Map();
-  batch.forEach((photo) => {
-    const row = byId.get(photo.clientId);
-    if (!row) return;
-    const candidate = byLine.get(cleanText(row.quoteLineId, 80));
-    if (!candidate || !candidate.mutable) return;
-    const kind = cleanText(row.evidenceKind, 30);
-    if (!candidate.kinds.includes(kind)) return;
-    const reason = cleanText(row.reason, REASON_MAX);
-    if (!reason) return;
-    result.set(photo.clientId, {
-      quoteLineId: candidate.quoteLineId,
-      lineName: candidate.lineName,
-      evidenceKind: kind,
-      kindLabel: photoKindLabel(kind),
-      confidence: ['high', 'medium', 'low'].includes(row.confidence) ? row.confidence : 'medium',
-      reason
-    });
+  batch.forEach((photo, index) => {
+    const raw = byId.get(photo.clientId)
+      || byId.get(String(index + 1))
+      || byId.get(`photo_${index + 1}`);
+    if (!raw) return;
+    const reason = cleanText(raw.reason, REASON_MAX);
+    const description = cleanText(raw.description, DETAIL_MAX) || reason;
+    if (!reason || !description) return;
+    const confidence = ['high', 'medium', 'low'].includes(raw.confidence) ? raw.confidence : 'medium';
+    const base = { description, reason, confidence, suggestedName: cleanText(raw.suggestedName, TITLE_MAX) };
+    if (raw.matched === false || String(raw.matched).trim().toLowerCase() === 'false') {
+      result.set(photo.clientId, attributionResult(base, false));
+      return;
+    }
+    const candidate = byLine.get(cleanText(raw.quoteLineId, 80));
+    const kind = cleanText(raw.evidenceKind, 30);
+    if (candidate && candidate.mutable && candidate.kinds.includes(kind)) {
+      result.set(photo.clientId, attributionResult(Object.assign({}, base, {
+        suggestedName: '',
+        quoteLineId: candidate.quoteLineId,
+        lineName: candidate.lineName,
+        evidenceKind: kind,
+        kindLabel: photoKindLabel(kind)
+      }), true));
+      return;
+    }
+    if (raw.matched === undefined && base.suggestedName && !candidate) {
+      result.set(photo.clientId, attributionResult(base, false));
+    }
   });
   return result;
 }
 
 async function requestAttribution(photos, candidates, options = {}) {
-  const vision = options.visionConfig || config.workVision;
-  if (!vision || !vision.enabled || !vision.baseUrl) return new Map();
+  const vision = attributionVision(options);
+  if (!vision) return { used: false, model: '', rows: new Map() };
   const reader = options.readImageBuffer || storage.readImageBuffer;
   const loaded = [];
   for (const photo of photos) {
@@ -627,31 +645,41 @@ async function requestAttribution(photos, candidates, options = {}) {
       const file = await reader(photo.key, { process: storage.AI_INPUT_PROCESS });
       loaded.push(Object.assign({}, photo, { buffer: file.buffer }));
     } catch (error) {
-      // 读取失败的照片退回本地建议，不阻塞其他照片。
+      // 读取失败的照片不发送给模型，由店员手工归入或新建项目。
     }
   }
-  const result = new Map();
+  const rows = new Map();
+  let answered = false;
   for (let index = 0; index < loaded.length; index += VISION_BATCH_SIZE) {
     const batch = loaded.slice(index, index + VISION_BATCH_SIZE);
     try {
       const content = await workAi.requestJson([
-        { type: 'text', text: buildAttributionPrompt(candidates) },
-        ...batch.map((photo) => ({
-          type: 'image_url',
-          image_url: {
-            url: `data:${storage.contentTypeFor(photo.key)};base64,${photo.buffer.toString('base64')}`
+        { type: 'text', text: buildAttributionPrompt(candidates, batch) },
+        ...batch.flatMap((photo) => [
+          { type: 'text', text: `photoId=${photo.clientId}` },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:${storage.contentTypeFor(photo.key)};base64,${photo.buffer.toString('base64')}`
+            }
           }
-        }))
-      ], { ...options, config: vision, requireApiKey: false });
-      parseAttribution(content, batch, candidates).forEach((value, key) => result.set(key, value));
+        ])
+      ], {
+        ...options,
+        config: vision,
+        requireApiKey: false,
+        maxTokens: 400 + batch.length * 260
+      });
+      answered = true;
+      parseAttribution(content, batch, candidates).forEach((value, key) => rows.set(key, value));
     } catch (error) {
-      // 单批失败退回本地建议，不影响归属建议给出。
+      // 单批失败不影响其他照片，失败的照片由店员手工归入或新建项目。
     }
   }
-  return result;
+  return { used: answered, model: vision.model || '', rows };
 }
 
-// 照片自动归属：上传后给出「哪个项目、哪种用途」的建议，店员核对确认后才进入施工记录。
+// 照片自动归属：识别画面内容后给出「哪个项目、哪种用途」的建议；范围外内容提示店员新建项目，确认与报价仍由店员决定。
 async function attributePhotos(orderId, payload, auth, options = {}) {
   const db = client(options);
   const order = options.order || await loadOrder(orderId, auth.storeId, db);
@@ -660,24 +688,65 @@ async function attributePhotos(orderId, payload, auth, options = {}) {
   await assertAttributionUrls(photos, order, options);
   const page = pageState(payload);
   const candidates = buildCandidates(order, page);
-  const vision = options.visionConfig || config.workVision;
   const refined = await requestAttribution(photos, candidates, options);
-  const merged = localProposals(photos, candidates, {
-    visionEnabled: !!(vision && vision.enabled && vision.baseUrl)
-  }).map((item) => {
-    const proposal = refined.get(item.clientId);
-    return proposal ? Object.assign({}, item, { proposal, unassignedReason: '' }) : item;
+  const merged = photos.map((photo) => {
+    const row = refined.rows.get(photo.clientId) || null;
+    if (row && row.matched) {
+      const proposal = {
+        quoteLineId: row.quoteLineId,
+        lineName: row.lineName,
+        evidenceKind: row.evidenceKind,
+        kindLabel: row.kindLabel,
+        confidence: row.confidence,
+        reason: row.reason
+      };
+      return {
+        clientId: photo.clientId,
+        url: photo.url,
+        proposal,
+        description: row.description,
+        outOfScope: false,
+        suggestedName: '',
+        unassignedReason: '',
+        reason: row.reason,
+        confidence: row.confidence
+      };
+    }
+    if (row) {
+      return {
+        clientId: photo.clientId,
+        url: photo.url,
+        proposal: null,
+        description: row.description,
+        outOfScope: true,
+        suggestedName: row.suggestedName,
+        unassignedReason: UNMATCHED_PHOTO_REASON,
+        reason: row.reason,
+        confidence: row.confidence
+      };
+    }
+    return {
+      clientId: photo.clientId,
+      url: photo.url,
+      proposal: null,
+      description: '',
+      outOfScope: false,
+      suggestedName: '',
+      unassignedReason: refined.used ? UNCERTAIN_PHOTO_REASON : UNAVAILABLE_PHOTO_REASON,
+      reason: '',
+      confidence: ''
+    };
   });
   const entries = merged
     .filter((item) => item.proposal)
-    .map((item) => photoEntry(item, candidates, refined.has(item.clientId) ? vision.model : ''));
+    .map((item) => photoEntry(item, candidates, refined.model));
   let skipped = 0;
   if (entries.length) {
     const saved = await aiJudgments.saveJudgments(orderId, entries, auth, options);
     skipped = saved.skipped.length;
   }
   const rows = await loadRows(db, orderId);
-  const view = buildView(order, rows, page, { visionUsed: refined.size > 0, skipped });
+  const view = buildView(order, rows, page, { visionUsed: refined.used, skipped });
   const byClient = new Map(rows
     .filter((row) => row.kind === PHOTO_KIND)
     .map((row) => [row.targetKey, photoView(row)]));
@@ -688,12 +757,15 @@ async function attributePhotos(orderId, payload, auth, options = {}) {
         clientId: item.clientId,
         url: item.url,
         proposal: item.proposal,
+        description: item.description,
+        outOfScope: item.outOfScope,
+        suggestedName: item.suggestedName,
         unassignedReason: item.unassignedReason,
         judgmentId: judgment ? judgment.judgmentId : '',
         status: judgment ? judgment.status : '',
         statusLabel: judgment ? judgment.statusLabel : '',
-        reason: judgment ? judgment.reason : (item.proposal ? item.proposal.reason : item.unassignedReason),
-        confidenceLabel: judgment ? judgment.confidenceLabel : '',
+        reason: judgment ? judgment.reason : item.reason,
+        confidenceLabel: judgment ? judgment.confidenceLabel : (item.confidence ? confidenceLabel(item.confidence) : ''),
         requiresIndividualReview: judgment ? judgment.requiresIndividualReview : true,
         override: judgment ? judgment.override : null,
         decidedByName: judgment ? judgment.decidedByName : '',
@@ -757,7 +829,7 @@ module.exports = {
   noteFacts,
   noteEntry,
   photoEntry,
-  localProposals,
+  attributionVision,
   buildAttributionPrompt,
   parseAttribution,
   buildView,

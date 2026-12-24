@@ -316,6 +316,25 @@ test('预检页不再保留人工照片说明弹层', () => {
   }
 });
 
+test('检查项从异常改判为正常时撤掉它名下的现场照片，接车照与其他项照片保留', () => {
+  const page = loadInspectPage();
+  try {
+    const { photo } = setup(page);
+    const intake = { ...photo, id: 'p_intake', url: 'storage://merchant-photos/s_001/intake/a.jpg', stage: 'intake', itemKey: 'body_parts' };
+    const other = { ...photo, id: 'p_other', url: 'storage://merchant-photos/s_001/inspection/b.jpg', itemKey: 'brake' };
+    page.setData({ photos: [photo, intake, other] });
+    page.setResult({ currentTarget: { dataset: { list: 'checklist', gi: 0, ii: 0, result: 'normal' } } });
+    assert.equal(page.data.checklist[0].items[0].result, 'normal');
+    assert.deepEqual(page.data.photos.map((entry) => entry.itemKey), ['body_parts', 'brake']);
+    // 再改回异常不会凭空恢复已撤掉的照片。
+    page.setResult({ currentTarget: { dataset: { list: 'checklist', gi: 0, ii: 0, result: 'abnormal' } } });
+    assert.equal(page.data.checklist[0].items[0].result, 'abnormal');
+    assert.deepEqual(page.data.photos.map((entry) => entry.itemKey), ['body_parts', 'brake']);
+  } finally {
+    delete global.Page;
+  }
+});
+
 test('中途离开后本地草稿可恢复已勾选与填写内容', () => {
   const store = {};
   const originalWx = global.wx;

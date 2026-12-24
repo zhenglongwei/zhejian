@@ -28,7 +28,9 @@ const {
   ADVICE_MAX,
   BASIS_MAX,
   SOURCE_ITEM_MAX,
-  quoteSourceLabel
+  quoteSourceLabel,
+  isInspectionQuoteName,
+  inspectionQuoteLineError
 } = require('../../../constants/quote-draft');
 
 function client(options) {
@@ -142,6 +144,7 @@ function buildPrompt(facts) {
     '3. 你不定价：不输出任何金额、价格或价格区间；也不下安全结论，不替车主做决定。',
     '4. 配件建议只写方向（如原厂件 / 品牌件、常见规格），不要编造具体型号；工时建议只写工序内容。',
     `5. 最多 ${MAX_QUOTE_DRAFT_LINES} 个项目，项目名称不能重复；没有可报项目就返回空数组。`,
+    '6. 检测/检查类项目（如检查、检测、诊断、拆检、排查、路试等）不能作为正式报价项目，不要输出；检测需要收费时只在依据中说明合并到「深度诊断/拆检费」，不要生成该费用行。',
     '只输出 JSON：{"lines":[{"name":"项目名称","partAdvice":"配件建议","laborAdvice":"工时建议",'
       + '"source":"precheck|teardown|vehicle","sourceItemName":"依据的检测发现名称","basis":"判断依据","confidence":"high|medium|low"}]}',
     `车主诉求：${facts.demand || '未填写'}`,
@@ -174,6 +177,10 @@ function parseDraft(content, facts) {
     const basis = cleanText(row && row.basis, BASIS_MAX);
     if (name.length < 2 || !basis) {
       if (name) undecided.push(name);
+      return;
+    }
+    if (isInspectionQuoteName(name)) {
+      undecided.push(name);
       return;
     }
     if (seen.has(name)) return;
@@ -249,6 +256,14 @@ async function requestDraft(facts, options = {}) {
   }
 }
 
+// 历史草稿里可能夹着检测/检查类项目；读取时隐藏，当前输入没有有效行时允许重新起草。
+function isValidDraftRow(row) {
+  const payload = (row && row.payload) || {};
+  const overrideName = row && row.override && row.override.name;
+  const effectiveName = overrideName || payload.name;
+  return !isInspectionQuoteName(effectiveName);
+}
+
 async function loadRows(db, orderId) {
   return db.aiJudgment.findMany({
     where: { orderId, stage: QUOTE_STAGE, kind: { in: QUOTE_KINDS } },
@@ -318,7 +333,7 @@ function judgmentView(row, context) {
 }
 
 async function buildView(order, rows, auth, options = {}) {
-  const planRows = latestRows(rows);
+  const planRows = latestRows(rows).filter(isValidDraftRow);
   const photoIds = confirmedPhotoIds(order);
   const findings = findingsOf(order).map((item) => Object.assign({}, item, {
     photoId: evidencePhotoIdOf(order, item, photoIds)
@@ -379,8 +394,9 @@ async function draftQuote(orderId, payload, auth, options = {}) {
   const facts = draftFacts(order);
   const existing = await loadRows(db, orderId);
   const inputHash = aiJudgments.inputHashOf(facts);
-  // 同一份检测事实已有草稿时直接复用；店员明确要求重来才重新生成。
-  if (!(payload && payload.force) && existing.some((row) => row.inputHash === inputHash)) {
+  // 同一份检测事实已有有效草稿时直接复用；店员明确要求重来才重新生成。
+  const existingPlan = latestRows(existing).filter(isValidDraftRow);
+  if (!(payload && payload.force) && existingPlan.some((row) => row.inputHash === inputHash)) {
     return Object.assign(await buildView(order, existing, auth, options), { reused: true, undecided: [] });
   }
 
@@ -437,6 +453,7 @@ async function decideDraftItem(orderId, judgmentId, payload, auth, options = {})
     };
     override.label = override.name;
     if (!override.name) throw badRequest('改判时请写明项目名称');
+    if (isInspectionQuoteName(override.name)) throw badRequest(inspectionQuoteLineError(override.name));
   }
   const judgment = await aiJudgments.decideJudgment(orderId, judgmentId, {
     action: action === 'accept' ? 'accept' : 'reject',

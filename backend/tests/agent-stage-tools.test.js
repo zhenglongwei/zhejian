@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createWorkflowTools } = require('../src/services/agent/workflow-tools');
+const { createWorkflowTools, orderSummary } = require('../src/services/agent/workflow-tools');
 const { createStageTools } = require('../src/services/agent/stage-tools');
 const { validateArguments, findTool } = require('../src/services/agent/registry');
 const teardownCap = require('../src/services/agent/teardown-capability');
@@ -12,6 +12,7 @@ const settlementCap = require('../src/services/agent/settlement-capability');
 const deliveryCap = require('../src/services/agent/delivery-capability');
 const caseCap = require('../src/services/agent/case-capability');
 const quoteCap = require('../src/services/agent/quote-capability');
+const { resolveInspectionAuthorization } = require('../src/services/quote-service');
 
 const STORE = 's1';
 const AUTH = { storeId: STORE, employeeId: 'u1', actorName: '测试员工', name: '测试员工', roles: ['owner'] };
@@ -89,11 +90,13 @@ function orderServiceOf(getOrder) {
   return { loadOrder: async () => getOrder() };
 }
 
-test('阶段工具目录：36 个工具、权限、只读与需确认标记完整', () => {
+test('阶段工具目录：38 个工具、权限、只读与需确认标记完整', () => {
   const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
-  assert.equal(tools.length, 36);
+  assert.equal(tools.length, 38);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 36);
+  assert.equal(new Set(names).size, 38);
+  assert.ok(names.includes('set_detection_fee'));
+  assert.ok(names.includes('batch_mark_precheck_normal'));
   assert.deepEqual(tools.filter((tool) => tool.readOnly).map((tool) => tool.name).sort(), [
     'read_case_state',
     'read_completion_state',
@@ -138,6 +141,9 @@ test('阶段工具参数校验：必填、枚举、最少项与多余参数', ()
   const check = (name, args) => validateArguments(findTool(tools, name), args);
 
   assert.match(check('add_quote_lines', { lines: [] }), /至少 1 项/);
+  assert.match(check('set_detection_fee', { priceYuan: '200' }), /必须是数字/);
+  assert.match(check('set_detection_fee', { authorizationId: 'da1', kind: 'bad' }), /只能是 main\/supplement/);
+  assert.equal(check('set_detection_fee', { priceYuan: 200, feeTerms: '可抵扣', note: '拆检异响' }), '');
   assert.match(check('save_work_evidence', {}), /缺少必填参数 project/);
   assert.match(check('save_work_evidence', { project: '更换前刹车片', photos: [{ url: PHOTO('a') }] }), /缺少必填参数 photos\[0\]\.evidenceKind/);
   assert.match(check('create_teardown_authorization', { amountYuan: 100, feeTerms: '可抵扣' }), /缺少必填参数 risks/);
@@ -147,6 +153,9 @@ test('阶段工具参数校验：必填、枚举、最少项与多余参数', ()
   assert.match(check('handover_order', { finalMileage: 1, photos: [] }), /缺少必填参数 ownerConfirmed/);
   assert.match(check('edit_case', { expectedVersion: 1.5 }), /必须是整数/);
   assert.match(check('update_teardown_items', { items: [{ part: 'a', reason: 'b', inspectTarget: 'c', extra: 1 }] }), /不支持的参数 items\[0\]\.extra/);
+  assert.match(check('batch_mark_precheck_normal', {}), /缺少必填参数 scope/);
+  assert.match(check('batch_mark_precheck_normal', { scope: 'safety' }), /只能是 non_safety\/all/);
+  assert.equal(check('batch_mark_precheck_normal', { scope: 'all' }), '');
   assert.equal(check('save_completion', {
     checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true } },
     roadTestDistanceKm: 3,
@@ -571,7 +580,34 @@ test('施工：派工按姓名/编号选在职人员，保存留证与单项完�
   assert.ok(submitted.cues.some((cue) => cue.type === 'submitQuality'));
 });
 
-test('质检：合格需照片并按项目映射复验，打回返工必须写原因', async () => {
+test('施工：留证工具支持同工位共用完工照，字段说明覆盖口吻与占位词', async () => {
+  const order = workOrder({ repairWorks: [] });
+  const harness = workHarness(order);
+  const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
+  const saveWork = findTool(tools, 'save_work_evidence');
+  assert.equal(saveWork.parameters.properties.sharedFinishPhotoId.type, 'string');
+  assert.match(saveWork.parameters.properties.note.description, /技师工作记录口吻/);
+  assert.match(saveWork.parameters.properties.note.description, /待补充\/请填写/);
+  assert.match(saveWork.description, /oldPartPhotoIds/);
+  assert.match(saveWork.description, /sharedFinishPhotoId/);
+  const completeWork = findTool(tools, 'complete_work_item');
+  assert.equal(completeWork.parameters.properties.sharedFinishPhotoId.type, 'string');
+  assert.match(completeWork.description, /服务端会校验该项留证是否齐全/);
+
+  await workCap.saveWorkEvidence('o1', {
+    project: '更换前刹车片',
+    note: '拆下旧片后更换新刹车片并复紧卡钳螺栓',
+    station: '工位 1',
+    sharedFinishPhotoId: 'p_finish',
+    photos: []
+  }, AUTH, harness.services);
+  assert.equal(harness.calls.saveWork.length, 1);
+  assert.equal(harness.calls.saveWork[0].payload.station, '工位 1');
+  assert.equal(harness.calls.saveWork[0].payload.sharedFinishPhotoId, 'p_finish');
+  assert.equal(harness.calls.saveWork[0].payload.note, '拆下旧片后更换新刹车片并复紧卡钳螺栓');
+});
+
+test('质检：合格不强制照片，项目映射复验并可按 quoteLineId 关联照片，打回返工必须写原因', async () => {
   const order = workOrder({ repairCompletedAt: new Date('2026-12-22T04:00:00Z'), qualityStatus: 'pending' });
   const calls = [];
   const services = {
@@ -587,6 +623,7 @@ test('质检：合格需照片并按项目映射复验，打回返工必须写�
   assert.equal(state.mode, 'projects');
   assert.equal(state.projects[0].quoteLineId, 'l1');
   assert.equal(state.canQualityCheck, true);
+  assert.equal(state.requiresNewPhoto, false);
   assert.deepEqual(Object.keys(state.checkLabels), ['function', 'safety', 'leak']);
 
   await assert.rejects(
@@ -598,10 +635,6 @@ test('质检：合格需照片并按项目映射复验，打回返工必须写�
   assert.equal(rework.data.qualityStatus, 'rework');
   assert.ok(rework.cues.some((cue) => cue.type === 'rework'));
 
-  await assert.rejects(
-    () => qualityCap.qualityCheck('o1', { passed: true, projects: [{ name: '更换前刹车片', result: 'passed' }] }, AUTH, services),
-    /至少需要一张本次核验照片/
-  );
   await assert.rejects(
     () => qualityCap.qualityCheck('o1', {
       passed: true,
@@ -618,7 +651,7 @@ test('质检：合格需照片并按项目映射复验，打回返工必须写�
       { name: '更换机油', result: 'passed' }
     ],
     checks: { function: { result: 'passed' } },
-    photos: [{ url: PHOTO('quality-1'), evidenceKind: 'quality' }]
+    photos: [{ url: PHOTO('quality-1'), evidenceKind: 'quality', quoteLineId: 'l1' }]
   }, AUTH, services);
   const sent = calls[1];
   assert.equal(sent.passed, true);
@@ -627,6 +660,7 @@ test('质检：合格需照片并按项目映射复验，打回返工必须写�
   assert.equal(sent.projectChecks[1].quoteLineId, 'l2');
   assert.equal(sent.projectChecks[1].result, 'passed');
   assert.equal(sent.photos[0].evidenceKind, 'quality');
+  assert.equal(sent.photos[0].quoteLineId, 'l1');
   assert.equal(passed.ok, true);
   assert.match(passed.receipt, /2\/2 个施工项目复验正常/);
   assert.equal(passed.data.qualityStatus, 'passed');
@@ -642,7 +676,7 @@ test('质检：合格需照片并按项目映射复验，打回返工必须写�
   );
 });
 
-test('质检：无结构化项目时走标准三检查维度', async () => {
+test('质检：无结构化项目时走标准三检查维度，照片可选', async () => {
   const order = baseOrder({ repairCompletedAt: new Date('2026-12-22T04:00:00Z'), qualityStatus: 'pending' });
   const calls = [];
   const services = {
@@ -651,18 +685,19 @@ test('质检：无结构化项目时走标准三检查维度', async () => {
   };
   const state = await qualityCap.readQualityState('o1', AUTH, services);
   assert.equal(state.mode, 'standard');
-  await qualityCap.qualityCheck('o1', {
+  const passed = await qualityCap.qualityCheck('o1', {
     passed: true,
     checks: {
       function: { result: 'passed' },
       safety: { result: 'passed' },
       leak: { result: 'na', note: '纯电项目无油液检查' }
-    },
-    photos: [{ url: PHOTO('quality-std'), evidenceKind: 'quality' }]
+    }
   }, AUTH, services);
   assert.equal(calls[0].projectChecks, undefined);
   assert.equal(calls[0].checks.leak.result, 'na');
   assert.equal(calls[0].checks.leak.note, '纯电项目无油液检查');
+  assert.deepEqual(calls[0].photos, []);
+  assert.equal(passed.receipt, '质检合格');
 });
 
 test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验地址', async () => {
@@ -698,15 +733,6 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
 
   await assert.rejects(
     () => completionCap.saveCompletion('o1', {
-      checks: { torque: true, cleaning: true },
-      roadTestResult: '未路试',
-      certificateIssued: false,
-      certificateNote: '未购买'
-    }, AUTH, services),
-    /请填写路试里程/
-  );
-  await assert.rejects(
-    () => completionCap.saveCompletion('o1', {
       checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true, l2: true } },
       roadTestDistanceKm: 5,
       roadTestResult: '正常',
@@ -726,6 +752,16 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
   assert.equal(calls[1].certificatePhoto, null);
   assert.equal(calls[1].certificateIssued, false);
   assert.match(unsigned.receipt, /未签发说明：门店未购买纸质合格证/);
+
+  const noMileage = await completionCap.saveCompletion('o1', {
+    checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true, l2: true } },
+    roadTestResult: '路试制动正常',
+    inspector: '张师傅'
+  }, AUTH, services);
+  assert.equal(calls[2].roadTestDistanceKm, null);
+  assert.equal(calls[2].certificateIssued, null);
+  assert.match(noMileage.receipt, /已路试（未登记里程）/);
+  assert.match(noMileage.receipt, /本单无需签发合格证/);
 });
 
 test('竣工：无项目工单走标准模式，仍校验里程与合格证声明', async () => {
@@ -746,6 +782,189 @@ test('竣工：无项目工单走标准模式，仍校验里程与合格证声�
   }, AUTH, services);
   assert.deepEqual(calls[0].checks, { torque: true, roadTest: false, cleaning: true, projects: {} });
   assert.equal(saved.ok, true);
+});
+
+test('竣工检验：待检验工单走合并能力，逐项映射项目检验、照片归属与一次声明，打回返工只传原因', async () => {
+  const order = workOrder({
+    repairCompletedAt: new Date('2026-12-22T04:00:00Z'),
+    qualityStatus: 'pending'
+  });
+  const calls = [];
+  const services = {
+    orderService: orderServiceOf(() => order),
+    workflowService: {
+      submitCompletionInspection: async (orderId, payload) => {
+        calls.push(payload);
+        return order;
+      },
+      saveCompletion: async () => {
+        throw new Error('待检验工单不应走只补录竣工声明的旧接口');
+      }
+    }
+  };
+  const state = await completionCap.readCompletionState('o1', AUTH, services);
+  assert.equal(state.mode, 'projects');
+  assert.equal(state.canInspect, true);
+  assert.equal(state.canDeclare, false);
+  assert.equal(state.inspectionDone, false);
+  assert.equal(state.cleaningRequired, true);
+  assert.equal(state.projects.length, 2);
+  assert.equal(state.projects[0].quoteLineId, 'l1');
+  assert.equal(state.projects[0].name, '更换前刹车片');
+  assert.equal(state.projects[1].quoteLineId, 'l2');
+
+  const waitingOrder = baseOrder({ repairCompletedAt: null, qualityStatus: 'pending' });
+  const waiting = await completionCap.readCompletionState('o1', AUTH, {
+    orderService: orderServiceOf(() => waitingOrder)
+  });
+  assert.equal(waiting.canInspect, false);
+  assert.equal(waiting.canDeclare, false);
+
+  await assert.rejects(
+    () => completionCap.saveCompletion('o1', { passed: false }, AUTH, services),
+    /必须填写返工原因/
+  );
+  await assert.rejects(
+    () => completionCap.saveCompletion('o1', {
+      passed: true,
+      projects: [{ name: '更换前刹车片', result: 'wrong' }],
+      roadTestDistanceKm: 0,
+      roadTestResult: '未路试',
+      certificateIssued: false,
+      certificateNote: '未购买'
+    }, AUTH, services),
+    /检验结果只能是 passed \/ issue \/ not_checked/
+  );
+  await assert.rejects(
+    () => completionCap.saveCompletion('o1', {
+      passed: true,
+      projects: [
+        { name: '更换前刹车片', result: 'passed' },
+        { quoteLineId: 'l2', result: 'passed' }
+      ],
+      photos: [{ url: 'https://evil.test/a.jpg', evidenceKind: 'quality' }],
+      checks: { projects: { l1: true, l2: true }, roadTest: false, cleaning: true },
+      roadTestDistanceKm: 0,
+      roadTestResult: '未路试',
+      certificateIssued: false,
+      certificateNote: '未购买'
+    }, AUTH, services),
+    /照片必须先在对话框上传/
+  );
+  assert.equal(calls.length, 0);
+
+  const passed = await completionCap.saveCompletion('o1', {
+    passed: true,
+    note: '逐项复验正常',
+    checks: { torque: true, roadTest: false, cleaning: true, projects: { l1: true, l2: true } },
+    projects: [
+      { name: '更换前刹车片', result: 'passed' },
+      { quoteLineId: 'l2', result: 'passed', note: '' }
+    ],
+    photos: [{ url: PHOTO('quality-1'), evidenceKind: 'quality', quoteLineId: 'l1' }],
+    roadTestDistanceKm: 0,
+    roadTestResult: '本次未安排道路试验，静态复验正常',
+    inspector: '张师傅',
+    certificateIssued: false,
+    certificateNote: '门店未购买纸质合格证'
+  }, AUTH, services);
+  const sent = calls[0];
+  assert.equal(sent.passed, true);
+  assert.equal(sent.note, '逐项复验正常');
+  assert.deepEqual(sent.checks.projects, { l1: true, l2: true });
+  assert.equal(sent.checks.torque, true);
+  assert.equal(sent.checks.roadTest, false);
+  assert.equal(sent.checks.cleaning, true);
+  assert.deepEqual(sent.projectChecks, [
+    { quoteLineId: 'l1', result: 'passed', note: '' },
+    { quoteLineId: 'l2', result: 'passed', note: '' }
+  ]);
+  assert.equal(sent.photos[0].url, PHOTO('quality-1'));
+  assert.equal(sent.photos[0].evidenceKind, 'quality');
+  assert.equal(sent.photos[0].quoteLineId, 'l1');
+  assert.equal(sent.roadTestDistanceKm, 0);
+  assert.equal(sent.certificateIssued, false);
+  assert.equal(sent.certificateNote, '门店未购买纸质合格证');
+  assert.equal(sent.certificatePhoto, null);
+  assert.equal(passed.ok, true);
+  assert.equal(passed.receipt, '竣工检验通过并已留档：2/2 个施工项目检验正常；未路试（已说明原因）；未签发说明：门店未购买纸质合格证，留存 1 张检验照片');
+  assert.equal(passed.data.qualityStatus, 'passed');
+  assert.equal(passed.data.declared, true);
+  assert.ok(passed.cues.some((cue) => cue.type === 'passed' && cue.stage === 'completion'));
+  assert.ok(passed.cues.some((cue) => cue.type === 'declared' && cue.stage === 'completion'));
+
+  const rework = await completionCap.saveCompletion('o1', {
+    passed: false,
+    reason: '刹车异响未解决'
+  }, AUTH, services);
+  assert.deepEqual(calls[1], { passed: false, reason: '刹车异响未解决' });
+  assert.equal(rework.ok, true);
+  assert.match(rework.receipt, /竣工检验已打回返工：刹车异响未解决/);
+  assert.equal(rework.data.passed, false);
+  assert.equal(rework.data.qualityStatus, 'rework');
+  assert.equal(rework.data.reworkReason, '刹车异响未解决');
+  assert.ok(rework.cues.some((cue) => cue.type === 'rework' && cue.stage === 'completion'));
+});
+
+test('竣工检验：待检验标准旧单一次提交三检验维度、路试与合格证声明', async () => {
+  const order = baseOrder({
+    repairCompletedAt: new Date('2026-12-22T04:00:00Z'),
+    qualityStatus: 'pending'
+  });
+  const calls = [];
+  const services = {
+    orderService: orderServiceOf(() => order),
+    workflowService: {
+      submitCompletionInspection: async (orderId, payload) => {
+        calls.push(payload);
+        return order;
+      }
+    }
+  };
+  const state = await completionCap.readCompletionState('o1', AUTH, services);
+  assert.equal(state.mode, 'standard');
+  assert.equal(state.canInspect, true);
+
+  await assert.rejects(
+    () => completionCap.saveCompletion('o1', {
+      passed: true,
+      checks: { torque: true, roadTest: false, cleaning: true },
+      roadTestDistanceKm: 0,
+      roadTestResult: '未路试，已说明原因',
+      certificateIssued: false,
+      certificateNote: '未购买'
+    }, AUTH, services),
+    /请完成「功能与路试验证」检验/
+  );
+  assert.equal(calls.length, 0);
+
+  const saved = await completionCap.saveCompletion('o1', {
+    passed: true,
+    checks: {
+      function: { result: 'passed', note: '' },
+      safety: { result: 'passed', note: '' },
+      leak: { result: 'na', note: '纯电项目无油液检查' },
+      torque: true, roadTest: false, cleaning: true
+    },
+    roadTestDistanceKm: 0,
+    roadTestResult: '未路试，车主只做常规检查',
+    inspector: '张师傅',
+    certificateIssued: false,
+    certificateNote: '门店未购买纸质合格证'
+  }, AUTH, services);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].projectChecks, undefined);
+  assert.equal(calls[0].checks.function.result, 'passed');
+  assert.equal(calls[0].checks.safety.result, 'passed');
+  assert.equal(calls[0].checks.leak.result, 'na');
+  assert.equal(calls[0].checks.leak.note, '纯电项目无油液检查');
+  assert.equal(calls[0].checks.torque, true);
+  assert.equal(calls[0].checks.cleaning, true);
+  assert.deepEqual(calls[0].photos, []);
+  assert.equal(saved.receipt, '竣工检验通过并已留档：标准检验通过；未路试（已说明原因）；未签发说明：门店未购买纸质合格证');
+  assert.equal(saved.data.qualityStatus, 'passed');
+  assert.equal(saved.data.declared, true);
+  assert.ok(saved.cues.some((cue) => cue.type === 'declared'));
 });
 
 function settlementOrder(overrides = {}) {
@@ -1240,6 +1459,608 @@ test('报价：预检未完成强行发出时，检查报告发布失败不阻�
   assert.equal(saved.length, 1);
   assert.equal(saved[0].forceWithoutPrecheck, true);
   assert.equal(issued.data.quoteId, 'q_forced');
-  assert.match(issued.receipt, /检测报价单已发出（1 项，合计 480 元）/);
+  assert.match(issued.receipt, /检测报价单已生成（1 项，合计 480 元），还没发给车主/);
+  assert.match(issued.receipt, /发送给微信车主/);
+  assert.equal(issued.data.ownerLink.path, '/pages/owner/quote/index?token=t');
+  assert.equal(drafts.size, 0);
+});
+
+test('报价：深度诊断/拆检费可直接填写理由/范围/方法、价格与约定，也可关联已确认授权', async () => {
+  const FEE_TERMS = '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费';
+  const order = baseOrder({
+    precheckCompletedAt: new Date('2026-12-22T01:00:00Z'),
+    diagnosticAuthorizations: [
+      {
+        id: 'da_confirmed',
+        status: 'confirmed',
+        kind: 'deep_diagnosis',
+        amountCents: 20000,
+        feeTerms: FEE_TERMS,
+        scopeReason: '左前刹车分泵异响，需拆检确认',
+        risks: '拆检后可能需要更换分泵',
+        confirmedAt: new Date('2026-12-22T02:00:00Z')
+      },
+      {
+        id: 'da_pending',
+        status: 'pending',
+        kind: 'deep_diagnosis',
+        amountCents: 20000,
+        feeTerms: FEE_TERMS,
+        scopeReason: '右前轮异响',
+        risks: '拆检后可能发现球头松动'
+      }
+    ]
+  });
+  const drafts = new Map();
+  const saved = [];
+  const services = {
+    orderService: orderServiceOf(() => order),
+    quoteService: {
+      validateFeeSplits: () => {},
+      resolveInspectionAuthorization,
+      saveAndIssue: async (orderId, payload) => {
+        saved.push(payload);
+        return {
+          quotes: [{
+            id: 'q_inspection',
+            kind: payload.kind,
+            status: 'sent',
+            version: 1,
+            lines: payload.lines.map((line, index) => Object.assign({ id: `ql_${index}` }, line))
+          }]
+        };
+      }
+    },
+    ownerAccess: {
+      createOwnerToken: () => ({ scope: 'quote', path: '/pages/owner/quote/index?token=t', expiresIn: 3600 })
+    },
+    draftStore: {
+      readDraft: async (ctx, query) => {
+        const row = drafts.get(`${query.orderId}|${query.node}`);
+        return row ? { data: row.data, revision: row.revision, updatedAt: row.updatedAt } : { data: null, revision: 0, updatedAt: null };
+      },
+      saveDraft: async (ctx, input) => {
+        const key = `${input.orderId}|${input.node}`;
+        const previous = drafts.get(key);
+        const row = {
+          orderId: input.orderId,
+          node: input.node,
+          data: JSON.parse(JSON.stringify(input.data)),
+          revision: (previous ? previous.revision : 0) + 1,
+          updatedAt: new Date('2026-12-23T07:00:00Z')
+        };
+        drafts.set(key, row);
+        return row;
+      },
+      clearDraft: async (ctx, query) => {
+        drafts.delete(`${query.orderId}|${query.node}`);
+      }
+    }
+  };
+
+  const state = await quoteCap.readQuoteState('o1', AUTH, services);
+  assert.equal(state.confirmedAuthorizations.length, 1);
+  assert.equal(state.confirmedAuthorizations[0].id, 'da_confirmed');
+  assert.equal(state.confirmedAuthorizations[0].amountYuan, 200);
+  assert.equal(state.confirmedAuthorizations[0].feeTerms, FEE_TERMS);
+
+  await assert.rejects(
+    () => quoteCap.setDetectionFee('o1', {}, AUTH, services),
+    /金额/
+  );
+  await assert.rejects(
+    () => quoteCap.setDetectionFee('o1', { priceYuan: 180, feeTerms: FEE_TERMS }, AUTH, services),
+    /理由、范围与方法/
+  );
+  await assert.rejects(
+    () => quoteCap.setDetectionFee('o1', { priceYuan: 180, feeTerms: ' ', note: '拆检左前轮异响' }, AUTH, services),
+    /收取约定/
+  );
+  await assert.rejects(
+    () => quoteCap.setDetectionFee('o1', { authorizationId: 'da_unknown' }, AUTH, services),
+    /不存在或不属于本单/
+  );
+  await assert.rejects(
+    () => quoteCap.setDetectionFee('o1', { authorizationId: 'da_pending' }, AUTH, services),
+    /还没有得到车主确认/
+  );
+
+  const directNote = '拆检左前轮异响，检查分泵活塞是否卡滞，需拆下前轮';
+  const direct = await quoteCap.setDetectionFee('o1', {
+    priceYuan: 180,
+    feeTerms: FEE_TERMS,
+    note: directNote
+  }, AUTH, services, { secret: 'sec', messageId: 'm0' });
+  assert.equal(direct.ok, true);
+  assert.match(direct.receipt, /深度诊断\/拆检费.*180 元/);
+  assert.equal(direct.data.diagnosticAuthorizationId, '');
+  assert.equal(direct.data.lines[0].kind, 'inspection');
+  assert.equal(direct.data.lines[0].priceYuan, 180);
+  assert.equal(direct.data.lines[0].feeTerms, FEE_TERMS);
+  assert.equal(direct.data.lines[0].note, directNote);
+  assert.equal(drafts.get('o1|quote').data.main.diagnosticAuthorizationId, '');
+
+  const set = await quoteCap.setDetectionFee('o1', { authorizationId: 'da_confirmed' }, AUTH, services, { secret: 'sec', messageId: 'm1' });
+  assert.equal(set.ok, true);
+  assert.match(set.receipt, /深度诊断\/拆检费.*200 元/);
+  assert.equal(set.data.kind, 'main');
+  assert.equal(set.data.diagnosticAuthorizationId, 'da_confirmed');
+  assert.equal(set.data.lines.length, 1);
+  assert.equal(set.data.lines[0].kind, 'inspection');
+  assert.equal(set.data.lines[0].name, '深度诊断/拆检费');
+  assert.equal(set.data.lines[0].priceYuan, 200);
+  assert.equal(set.data.lines[0].feeTerms, FEE_TERMS);
+  assert.equal(set.data.lines[0].note, '左前刹车分泵异响，需拆检确认');
+  assert.equal(set.data.totalYuan, 200);
+  assert.equal(drafts.get('o1|quote').data.main.diagnosticAuthorizationId, 'da_confirmed');
+
+  await assert.rejects(
+    () => quoteCap.updateQuoteLine('o1', { target: '深度诊断/拆检费', priceYuan: 100 }, AUTH, services),
+    /set_detection_fee/
+  );
+
+  const added = await quoteCap.addQuoteLines('o1', {
+    lines: [{ name: '左前刹车分泵拆装检修', priceYuan: 150, supplyType: 'service', note: '卡钳导向销清理润滑' }]
+  }, AUTH, services, { secret: 'sec', messageId: 'm2' });
+  assert.equal(added.data.lines.length, 2);
+  assert.equal(added.data.lines[0].kind, 'inspection');
+  assert.equal(added.data.lines[1].name, '左前刹车分泵拆装检修');
+  assert.equal(added.data.totalYuan, 350);
+
+  const removed = await quoteCap.removeQuoteLine('o1', { target: '深度诊断/拆检费' }, AUTH, services, { secret: 'sec', messageId: 'm3' });
+  assert.equal(removed.data.lines.length, 1);
+  assert.equal(removed.data.diagnosticAuthorizationId, '');
+  assert.equal(removed.data.totalYuan, 150);
+  const reset = await quoteCap.setDetectionFee('o1', { authorizationId: 'da_confirmed' }, AUTH, services, { secret: 'sec', messageId: 'm4' });
+  assert.equal(reset.data.lines.length, 2);
+  assert.equal(reset.data.lines[0].kind, 'inspection');
+  assert.equal(reset.data.totalYuan, 350);
+
+  const draftRow = drafts.get('o1|quote');
+  const originalPrice = draftRow.data.main.lines[0].price;
+  draftRow.data.main.lines[0].price = 19900;
+  await assert.rejects(
+    () => quoteCap.issueQuote('o1', {}, AUTH, services),
+    /与事前授权金额一致/
+  );
+  draftRow.data.main.lines[0].price = originalPrice;
+
+  const issued = await quoteCap.issueQuote('o1', {}, AUTH, services);
+  assert.equal(issued.ok, true);
+  assert.equal(issued.receipt, '检测报价单已生成（2 项，合计 350 元），还没发给车主；请在报价页或工单详情点「发送给微信车主」或复制路径发给车主本人逐项确认');
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].diagnosticAuthorizationId, 'da_confirmed');
+  assert.equal(saved[0].lines.length, 2);
+  assert.equal(saved[0].lines[0].kind, 'inspection');
+  assert.equal(saved[0].lines[0].name, '深度诊断/拆检费');
+  assert.equal(saved[0].lines[0].price, 20000);
+  assert.equal(saved[0].lines[0].feeTerms, FEE_TERMS);
+  assert.equal(saved[0].lines[0].evidence.note, '左前刹车分泵异响，需拆检确认');
+  assert.equal(saved[0].lines[1].kind, 'repair');
+  assert.equal(saved[0].lines[1].price, 15000);
+  assert.equal(drafts.size, 0);
+
+  drafts.set('o1|quote', {
+    revision: 9,
+    updatedAt: new Date('2026-12-23T08:00:00Z'),
+    data: {
+      main: {
+        lines: [{
+          id: 'dl_inspection_fee',
+          kind: 'inspection',
+          name: '深度诊断/拆检费',
+          qty: 1,
+          price: 20000,
+          feeTerms: FEE_TERMS,
+          evidence: { photoId: '', note: '检查左前分泵卡滞' }
+        }],
+        changeReason: '',
+        diagnosticAuthorizationId: ''
+      },
+      supplement: { lines: [], changeReason: '', diagnosticAuthorizationId: '' }
+    }
+  });
+  const draftIssued = await quoteCap.issueQuote('o1', {}, AUTH, services);
+  assert.equal(draftIssued.ok, true);
+  assert.match(draftIssued.receipt, /检测报价单已生成（1 项，合计 200 元）/);
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].diagnosticAuthorizationId, '');
+  assert.equal(saved[1].lines[0].evidence.note, '检查左前分泵卡滞');
+  assert.equal(drafts.size, 0);
+});
+
+test('报价：车主确认按逐项决定汇总，已确认拆检授权标 preauthorized 且未同意的检测费不计入同意金额', async () => {
+  const FEE_TERMS = '检测费可抵扣后续维修费';
+  const withAuth = baseOrder({
+    quotes: [{
+      id: 'q_auth',
+      kind: 'main',
+      status: 'confirmed',
+      version: 1,
+      diagnosticAuthorizationId: 'da_confirmed',
+      totalCents: 35000,
+      lines: [
+        {
+          id: 'ql_inspection',
+          kind: 'inspection',
+          name: '深度诊断/拆检费',
+          qty: 1,
+          priceCents: 20000,
+          feeTerms: FEE_TERMS,
+          decision: 'agree'
+        },
+        {
+          id: 'ql_repair',
+          kind: 'repair',
+          name: '左前刹车分泵拆装检修',
+          qty: 1,
+          priceCents: 15000,
+          decision: 'defer',
+          decisionNote: '本次先观察'
+        }
+      ]
+    }],
+    diagnosticAuthorizations: [{
+      id: 'da_confirmed',
+      status: 'confirmed',
+      kind: 'deep_diagnosis',
+      amountCents: 20000,
+      feeTerms: FEE_TERMS,
+      scopeReason: '左前刹车分泵异响',
+      risks: '拆检后可能需要更换分泵'
+    }]
+  });
+  const servicesFor = (order) => ({
+    orderService: orderServiceOf(() => order),
+    quoteService: { validateFeeSplits: () => {}, resolveInspectionAuthorization },
+    draftStore: {
+      readDraft: async () => ({ data: null, revision: 0, updatedAt: null }),
+      saveDraft: async () => ({ revision: 1 }),
+      clearDraft: async () => {}
+    }
+  });
+
+  const state = await quoteCap.readQuoteState('o1', AUTH, servicesFor(withAuth));
+  assert.equal(state.mainQuote.totalYuan, 350);
+  assert.equal(state.mainQuote.agreedTotalYuan, 200);
+  assert.deepEqual(state.mainQuote.decisionSummary, { agree: 1, defer: 1, reject: 0, pending: 0 });
+  assert.equal(state.mainQuote.lines[0].preauthorized, true);
+  assert.equal(state.mainQuote.lines[0].decision, 'agree');
+  assert.equal(state.mainQuote.lines[1].preauthorized, false);
+  assert.equal(state.mainQuote.lines[1].decision, 'defer');
+  assert.equal(state.mainQuote.lines[1].decisionNote, '本次先观察');
+  assert.match(state.hint, /不能只看 status=confirmed 就当全部同意/);
+  const emptyState = await quoteCap.readQuoteState('o1', AUTH, servicesFor(baseOrder()));
+  assert.match(emptyState.hint, /未关联已确认授权的拆检费车主可选择同意、暂缓或不做/);
+  assert.match(emptyState.hint, /不能只看 status=confirmed 就当作每项都同意/);
+
+  const summary = orderSummary(withAuth);
+  assert.equal(summary.mainQuoteAgreedTotalYuan, 200);
+  assert.deepEqual(summary.mainQuoteDecisionSummary, { agree: 1, defer: 1, reject: 0, pending: 0 });
+
+  const deferredInspection = baseOrder({
+    quotes: [{
+      id: 'q_deferred',
+      kind: 'main',
+      status: 'confirmed',
+      version: 1,
+      diagnosticAuthorizationId: '',
+      totalCents: 35000,
+      lines: [
+        {
+          id: 'ql_inspection',
+          kind: 'inspection',
+          name: '深度诊断/拆检费',
+          qty: 1,
+          priceCents: 20000,
+          feeTerms: FEE_TERMS,
+          decision: 'defer',
+          decisionNote: '暂缓拆检'
+        },
+        {
+          id: 'ql_repair',
+          kind: 'repair',
+          name: '左前刹车分泵拆装检修',
+          qty: 1,
+          priceCents: 15000,
+          decision: 'agree'
+        }
+      ]
+    }]
+  });
+  const deferredState = await quoteCap.readQuoteState('o1', AUTH, servicesFor(deferredInspection));
+  assert.equal(deferredState.mainQuote.lines[0].preauthorized, false);
+  assert.equal(deferredState.mainQuote.lines[0].decision, 'defer');
+  assert.equal(deferredState.mainQuote.lines[1].decision, 'agree');
+  assert.equal(deferredState.mainQuote.agreedTotalYuan, 150);
+  assert.deepEqual(deferredState.mainQuote.decisionSummary, { agree: 1, defer: 1, reject: 0, pending: 0 });
+});
+
+test('报价：车主链接生成失败时回执明确还没发给车主并返回空链接', async () => {
+  const order = baseOrder();
+  const drafts = new Map();
+  const services = {
+    orderService: orderServiceOf(() => order),
+    quoteService: {
+      validateFeeSplits: () => {},
+      saveAndIssue: async () => ({
+        quotes: [{ id: 'q_no_link', kind: 'main', status: 'sent', version: 1 }]
+      })
+    },
+    ownerAccess: {
+      createOwnerToken: () => {
+        throw new Error('owner token secret missing');
+      }
+    },
+    draftStore: {
+      readDraft: async (_ctx, query) => {
+        const row = drafts.get(`${query.orderId}|${query.node}`);
+        return row ? { data: row.data, revision: row.revision, updatedAt: row.updatedAt } : { data: null, revision: 0, updatedAt: null };
+      },
+      saveDraft: async (_ctx, input) => {
+        const key = `${input.orderId}|${input.node}`;
+        const previous = drafts.get(key);
+        const row = {
+          orderId: input.orderId,
+          node: input.node,
+          data: JSON.parse(JSON.stringify(input.data)),
+          revision: (previous ? previous.revision : 0) + 1,
+          updatedAt: new Date('2026-12-23T07:00:00Z')
+        };
+        drafts.set(key, row);
+        return row;
+      },
+      clearDraft: async (_ctx, query) => {
+        drafts.delete(`${query.orderId}|${query.node}`);
+      }
+    }
+  };
+  await quoteCap.addQuoteLines('o1', {
+    lines: [{ name: '更换前刹车片', priceYuan: 480 }]
+  }, AUTH, services, { secret: 'sec', messageId: 'm_q' });
+  const issued = await quoteCap.issueQuote('o1', {}, AUTH, services);
+  assert.equal(issued.ok, true);
+  assert.equal(issued.data.ownerLink, null);
+  assert.match(issued.receipt, /检测报价单已生成（1 项，合计 480 元），但车主确认链接生成失败；还没发给车主/);
+  assert.match(issued.receipt, /发送车主本人确认/);
+  assert.equal(drafts.size, 0);
+});
+
+test('报价：增项不能设置深度诊断/拆检费', async () => {
+  const FEE_TERMS = '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费';
+  const order = baseOrder({
+    quotes: [confirmedQuote([{ name: '左前刹车分泵拆装检修', priceCents: 15000, supplyType: 'service' }])],
+    diagnosticAuthorizations: [{
+      id: 'da1',
+      status: 'confirmed',
+      kind: 'deep_diagnosis',
+      amountCents: 20000,
+      feeTerms: FEE_TERMS,
+      scopeReason: '拆检确认',
+      risks: '拆检风险'
+    }]
+  });
+  const services = {
+    orderService: orderServiceOf(() => order),
+    quoteService: { validateFeeSplits: () => {}, resolveInspectionAuthorization },
+    draftStore: {
+      readDraft: async () => ({ data: null, revision: 0, updatedAt: null }),
+      saveDraft: async () => ({ revision: 1 }),
+      clearDraft: async () => {}
+    }
+  };
+  await assert.rejects(
+    () => quoteCap.setDetectionFee('o1', { kind: 'supplement', authorizationId: 'da1' }, AUTH, services),
+    /增项报价不能新增深度诊断\/拆检费/
+  );
+});
+
+test('报价能力：检测/检查类名称不能加入或改名，旧草稿中的检测行会被隐藏', async () => {
+  const order = baseOrder();
+  const saved = [];
+  const drafts = new Map();
+  drafts.set('o1|quote', {
+    revision: 3,
+    updatedAt: new Date('2026-12-23T08:00:00Z'),
+    data: {
+      main: {
+        lines: [
+          { id: 'dl_check', kind: 'repair', name: '灯光检查', qty: 1, price: 5000, supplyType: 'service' },
+          { id: 'dl_ok', kind: 'repair', name: '更换前刹车片', qty: 1, price: 15000, supplyType: 'service' }
+        ],
+        changeReason: '',
+        diagnosticAuthorizationId: ''
+      },
+      supplement: { lines: [], changeReason: '', diagnosticAuthorizationId: '' }
+    }
+  });
+  const services = {
+    orderService: orderServiceOf(() => order),
+    quoteService: { validateFeeSplits: () => {}, resolveInspectionAuthorization },
+    draftStore: {
+      readDraft: async (_ctx, { orderId }) => drafts.get(`${orderId}|quote`) || { data: null, revision: 0, updatedAt: null },
+      saveDraft: async (_ctx, payload) => {
+        saved.push(payload);
+        const next = {
+          revision: (drafts.get(`${payload.orderId}|quote`).revision || 0) + 1,
+          updatedAt: new Date('2026-12-23T08:10:00Z'),
+          data: payload.data
+        };
+        drafts.set(`${payload.orderId}|quote`, next);
+        return next;
+      },
+      clearDraft: async () => {}
+    }
+  };
+
+  const state = await quoteCap.readQuoteState('o1', AUTH, services);
+  assert.deepEqual(state.drafts.main.lines.map((line) => line.name), ['更换前刹车片']);
+
+  await assert.rejects(
+    () => quoteCap.addQuoteLines('o1', { lines: [{ name: '灯光检查', priceYuan: 50 }] }, AUTH, services),
+    /「灯光检查」属于检测\/检查项目，不能作为正式报价项目；如需收费请合并在「深度诊断\/拆检费」中/
+  );
+  assert.equal(saved.length, 0, '被拒的检测项不写入草稿');
+
+  await assert.rejects(
+    () => quoteCap.updateQuoteLine('o1', { target: '更换前刹车片', name: '拆检正时罩盖', priceYuan: 200 }, AUTH, services),
+    /「拆检正时罩盖」属于检测\/检查项目，不能作为正式报价项目/
+  );
+  assert.equal(saved.length, 0, '被拒的改名不写入草稿');
+
+  const added = await quoteCap.addQuoteLines('o1', {
+    lines: [{ name: '左前大灯检查与近光灯泡更换', priceYuan: 180 }]
+  }, AUTH, services);
+  assert.equal(added.ok, true);
+  assert.deepEqual(drafts.get('o1|quote').data.main.lines.map((line) => line.name), [
+    '更换前刹车片',
+    '左前大灯检查与近光灯泡更换'
+  ]);
+});
+
+test('报价能力：补充报价也不能把检测/检查类名称加入草稿', async () => {
+  const order = baseOrder({
+    quotes: [confirmedQuote([{ name: '左前刹车分泵拆装检修', priceCents: 15000, supplyType: 'service' }])]
+  });
+  let saveCount = 0;
+  const services = {
+    orderService: orderServiceOf(() => order),
+    quoteService: { validateFeeSplits: () => {}, resolveInspectionAuthorization },
+    draftStore: {
+      readDraft: async () => ({ data: null, revision: 0, updatedAt: null }),
+      saveDraft: async () => { saveCount += 1; return { revision: 1 }; },
+      clearDraft: async () => {}
+    }
+  };
+
+  await assert.rejects(
+    () => quoteCap.addQuoteLines('o1', {
+      kind: 'supplement',
+      lines: [{ name: '检查是否需要更换刹车片', priceYuan: 30 }]
+    }, AUTH, services),
+    /属于检测\/检查项目，不能作为正式报价项目；增项报价不能新增「深度诊断\/拆检费」/
+  );
+  assert.equal(saveCount, 0, '被拒的增项检测项不写入草稿');
+});
+
+test('报价：对话上传的照片随补充报价草稿绑定、可换图，生成报价单时落库', async () => {
+  const order = baseOrder({
+    quotes: [confirmedQuote([{ id: 'l_main', name: '更换机油', priceCents: 20000, supplyType: 'service' }])],
+    photos: [{
+      id: 'p_inspect',
+      stage: 'inspect',
+      url: PHOTO('inspect'),
+      caption: '预检照片',
+      captionStatus: 'confirmed'
+    }]
+  });
+  const drafts = new Map();
+  const saved = [];
+  const draftStore = {
+    readDraft: async (ctx, query) => {
+      const row = drafts.get(`${query.orderId}|${query.node}`);
+      return row ? { data: row.data, revision: row.revision, updatedAt: row.updatedAt } : { data: null, revision: 0, updatedAt: null };
+    },
+    saveDraft: async (ctx, input) => {
+      const key = `${input.orderId}|${input.node}`;
+      const previous = drafts.get(key);
+      const row = {
+        orderId: input.orderId,
+        node: input.node,
+        data: JSON.parse(JSON.stringify(input.data)),
+        revision: (previous ? previous.revision : 0) + 1,
+        updatedAt: new Date('2026-12-24T07:00:00Z')
+      };
+      drafts.set(key, row);
+      return row;
+    },
+    clearDraft: async (ctx, query) => {
+      drafts.delete(`${query.orderId}|${query.node}`);
+    }
+  };
+  const services = {
+    orderService: orderServiceOf(() => order),
+    quoteService: {
+      validateFeeSplits: () => {},
+      saveAndIssue: async (orderId, payload) => {
+        saved.push(payload);
+        return { quotes: [{ id: 'q_sup', kind: payload.kind, status: 'sent', version: 1, lines: payload.lines }] };
+      }
+    },
+    ownerAccess: {
+      createOwnerToken: () => ({ scope: 'quote', path: '/pages/owner/quote/index?token=t', expiresIn: 3600 })
+    },
+    draftStore
+  };
+  const PHOTO_A = `storage://merchant-photos/${STORE}/quote/2026/12/24/disc-a.jpg`;
+  const PHOTO_B = `storage://merchant-photos/${STORE}/quote/2026/12/24/disc-b.jpg`;
+
+  const added = await quoteCap.addQuoteLines('o1', {
+    kind: 'supplement',
+    lines: [{
+      name: '更换前刹车盘',
+      priceYuan: 600,
+      photoUrl: PHOTO_A,
+      photoCaption: '旧刹车盘磨损起槽',
+      note: '拆下后发现起槽'
+    }]
+  }, AUTH, services, { secret: 'sec', messageId: 'm_a' });
+  const lineA = drafts.get('o1|quote').data.supplement.lines[0];
+  assert.match(lineA.evidence.photoId, /^ap_/);
+  assert.equal(lineA.evidence.photoUrl, PHOTO_A);
+  assert.equal(lineA.evidence.photoCaption, '旧刹车盘磨损起槽');
+  assert.equal(added.data.lines[0].photoUrl, PHOTO_A);
+  assert.equal(added.data.lines[0].photoCaption, '旧刹车盘磨损起槽');
+
+  await assert.rejects(
+    () => quoteCap.updateQuoteLine('o1', {
+      kind: 'supplement', target: '更换前刹车盘', photoCaption: '待配文'
+    }, AUTH, services),
+    /不能填「待配文」/
+  );
+  await assert.rejects(
+    () => quoteCap.updateQuoteLine('o1', {
+      kind: 'supplement', target: '更换前刹车盘', photoUrl: 'https://evil.test/a.jpg'
+    }, AUTH, services),
+    /照片必须先在对话框上传/
+  );
+
+  await quoteCap.updateQuoteLine('o1', {
+    kind: 'supplement', target: '更换前刹车盘', photoId: 'p_inspect'
+  }, AUTH, services, { secret: 'sec', messageId: 'm_b' });
+  const lineStored = drafts.get('o1|quote').data.supplement.lines[0];
+  assert.equal(lineStored.evidence.photoId, 'p_inspect');
+  assert.equal(lineStored.evidence.photoUrl, '');
+  assert.equal(lineStored.evidence.photoCaption, '');
+
+  await quoteCap.updateQuoteLine('o1', {
+    kind: 'supplement',
+    target: '更换前刹车盘',
+    photoUrl: PHOTO_B,
+    photoCaption: '旧刹车盘边缘起槽'
+  }, AUTH, services, { secret: 'sec', messageId: 'm_c' });
+  const lineB = drafts.get('o1|quote').data.supplement.lines[0];
+  assert.match(lineB.evidence.photoId, /^ap_/);
+  assert.notEqual(lineB.evidence.photoId, lineA.evidence.photoId);
+  assert.equal(lineB.evidence.photoUrl, PHOTO_B);
+  assert.equal(lineB.evidence.photoCaption, '旧刹车盘边缘起槽');
+
+  const pageDraft = quoteCap.draftForPage(drafts.get('o1|quote').data, STORE);
+  assert.match(pageDraft.supplement.lines[0].evidence.photoPreviewUrl, /^http/);
+  assert.deepEqual(quoteCap.draftForPage(null, STORE), {});
+
+  await quoteCap.setQuoteMeta('o1', {
+    kind: 'supplement', changeReason: '拆下后发现刹车盘磨损超差'
+  }, AUTH, services, { secret: 'sec', messageId: 'm_d' });
+  const issued = await quoteCap.issueQuote('o1', { kind: 'supplement' }, AUTH, services);
+  assert.equal(issued.ok, true);
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0].pendingPhotos, [{
+    clientId: lineB.evidence.photoId,
+    url: PHOTO_B,
+    caption: '旧刹车盘边缘起槽'
+  }]);
+  assert.equal(saved[0].lines[0].evidence.photoId, lineB.evidence.photoId);
+  assert.equal(saved[0].lines[0].evidence.photoUrl, undefined);
   assert.equal(drafts.size, 0);
 });

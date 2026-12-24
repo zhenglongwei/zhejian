@@ -164,7 +164,7 @@ function toOrderView(order) {
     qualityChecks: order.qualityChecks || null,
     qualityCheckedAt: millis(order.qualityCheckedAt),
     finalInspection: {
-      declared: !!(order.completionDeclaredAt && order.certificateIssued !== null && order.certificateIssued !== undefined),
+      declared: !!(order.completionDeclaredAt),
       checks: order.finalChecks || null,
       // 竣工已确认车容、工具与随车物品时，交车页直接引用，不再重复勾选。
       cleaningConfirmed: completionCleaningConfirmed(order),
@@ -377,7 +377,7 @@ const CASE_SUMMARY_VERSION = 6;
 // v3 已包含完整费用与异常汇总，可继续发布；v4 是引用结构增强，不强制历史草稿重写。
 const CASE_REQUIRED_SUMMARY_VERSION = 3;
 const CASE_QUALITY_THRESHOLD = 70;
-const CASE_SECTION_KEYS = ['intake', 'finding', 'quote', 'repair', 'delivery', 'faq'];
+const CASE_SECTION_KEYS = ['intake', 'finding', 'quote', 'repair', 'delivery', 'ownerqa', 'faq'];
 const CASE_REVIEW_LABELS = Object.freeze({
   unreviewed: '待检测',
   pending: '检测中',
@@ -481,6 +481,61 @@ function publicMileageKm(value) {
   return Math.max(1000, Math.round(mileage / 1000) * 1000);
 }
 
+const OWNER_QA_PUBLIC_LIMIT = 6;
+const OWNER_QA_PUBLIC_STATUSES = new Set(['answered', 'answered_by_staff']);
+
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function redactOwnerQaText(value, order, max) {
+  let text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const ownerName = String(order && order.ownerName || '').trim();
+  if (ownerName.length >= 2) text = text.split(ownerName).join('车主');
+  [
+    [order && order.plateNumber, '[车牌已隐藏]'],
+    [order && order.ownerPhone, '[联系方式已隐藏]'],
+    [order && order.vehicle && order.vehicle.vin, '[VIN已隐藏]']
+  ].forEach(([raw, replacement]) => {
+    const exact = String(raw || '').trim();
+    if (exact.length < 4) return;
+    text = text.replace(new RegExp(escapeRegex(exact), 'gi'), replacement);
+  });
+  text = text
+    .replace(/1[3-9]\d[\d*]{8}/g, '[联系方式已隐藏]')
+    .replace(/(?<!\d)0\d{2,3}-?\d{7,8}(?!\d)/g, '[联系方式已隐藏]')
+    .replace(/[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼使领][A-Z][A-Z0-9*×X某•●■□_]{4,6}/gi, '[车牌已隐藏]')
+    .replace(/(?<![A-Z0-9*])[A-HJ-NPR-Z0-9*]{17}(?![A-Z0-9*])/g, '[VIN已隐藏]')
+    .replace(/(?<!\d)(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?\s*[T ]?\s*\d{1,2}:\d{2}(?::\d{2})?/g, '[具体时间已隐藏]')
+    .replace(/(?<!\d)(?:19|20)\d{2}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}\s*日?(?!\d)/g, '[具体日期已隐藏]')
+    .replace(/(?:微信号|微信|WeChat|wechat)\s*[:：=]?\s*[A-Za-z][A-Za-z0-9_-]{5,19}/g, '[联系方式已隐藏]')
+    .replace(/(?:QQ|qq)\s*[:：=]?\s*[1-9]\d{4,11}/g, '[联系方式已隐藏]')
+    .replace(/(?<!\d)\d{17}[\dXx](?!\d)|(?<!\d)\d{15}(?!\d)/g, '[证件号已隐藏]')
+    .replace(/[\u4e00-\u9fa5]{1,4}(?:先生|女士|小姐)/g, '车主');
+  return text.slice(0, max).trim();
+}
+
+// 公开案例的「车主关心的问题」：只汇总已答复问答（AI 或历史门店答复），过滤历史未答复占位，并做隐私脱敏与去重。
+function ownerQaItemsForCase(order) {
+  const rows = Array.isArray(order && order.ownerQuestions) ? order.ownerQuestions : [];
+  const ordered = rows
+    .filter((row) => row && OWNER_QA_PUBLIC_STATUSES.has(String(row.status || '')))
+    .slice()
+    .sort((a, b) => (millis(a.askedAt) || 0) - (millis(b.askedAt) || 0));
+  const byQuestion = new Map();
+  ordered.forEach((row) => {
+    const question = redactOwnerQaText(row.question, order, 200);
+    const answer = redactOwnerQaText(row.answer, order, 600);
+    if (!question || !answer) return;
+    const key = question.replace(/[\s，。？！、,.?!:：；;]/g, '').toLowerCase();
+    if (!key) return;
+    if (byQuestion.has(key)) byQuestion.delete(key);
+    byQuestion.set(key, { question, answer });
+  });
+  return Array.from(byQuestion.values()).slice(-OWNER_QA_PUBLIC_LIMIT);
+}
+
 function caseGeneratedContent(order, payload) {
   const amounts = caseAmountSummary(order);
   const repairLines = agreedCaseLines(order)
@@ -545,14 +600,14 @@ function caseGeneratedContent(order, payload) {
     ? order.qualityChecks.projectResults : [];
   const verificationTexts = qualityProjectResults.map((project) => {
     const result = project.result === 'passed'
-      ? '复验正常'
-      : (project.result === 'issue' ? '复验存在异常' : '未执行或无法判断');
+      ? '检验正常'
+      : (project.result === 'issue' ? '检验存在异常' : '未执行或无法判断');
     return `${project.name}：${result}${project.note ? `；${project.note}` : ''}`;
   });
   if (!verificationTexts.length && order.finalChecks && Array.isArray(order.finalChecks.projects)) {
     // 历史竣工单只保留当时的逐项勾选，不推断具体测量或故障件结论。
     order.finalChecks.projects.forEach((project) => {
-      verificationTexts.push(`${project.name}：${project.checked ? '已完成竣工核验（历史记录）' : '未记录竣工核验'}`);
+      verificationTexts.push(`${project.name}：${project.checked ? '已完成竣工检验（历史记录）' : '未记录竣工检验'}`);
     });
   }
   const solution = projectNames.join('、') || '施工内容待补充';
@@ -599,6 +654,9 @@ function caseGeneratedContent(order, payload) {
     return { question: item.question, answer };
   }).slice(0, 6);
   const faqBody = faqItems.map((item) => `问：${item.question}\n答：${item.answer}`).join('\n\n');
+  const ownerQaBody = ownerQaItemsForCase(order)
+    .map((item) => `问：${item.question}\n答：${item.answer}`)
+    .join('\n\n');
 
   const completenessTips = [];
   const completedWorks = (order.repairWorks || []).filter((work) => work.completedAt);
@@ -606,9 +664,9 @@ function caseGeneratedContent(order, payload) {
     completenessTips.push('更换项目未登记故障件鉴定或处理依据，公开稿会保留这一信息缺口');
   }
   if (!qualityProjectResults.length && !order.finalChecks) {
-    completenessTips.push('未读取到逐项目复验结果');
+    completenessTips.push('未读取到逐项目检验结果');
   } else if (qualityProjectResults.some((project) => !project.note)) {
-    completenessTips.push('部分项目只有复验结果，没有具体观察或测量说明');
+    completenessTips.push('部分项目只有检验结果，没有具体观察或测量说明');
   }
   if (!warrantyLines.length) completenessTips.push('未登记项目质保范围或期限');
   const repairAmountProjects = amounts.projects.filter((project) => project.quoteLineKind !== 'inspection');
@@ -620,6 +678,54 @@ function caseGeneratedContent(order, payload) {
   if (!order.roadTestResult && /制动|刹车|转向|悬挂|底盘|传动|发动机/.test(projectNames.join('|'))) {
     completenessTips.push('涉及行驶或安全的项目未记录路试结论');
   }
+
+  const caseSections = [
+    { sectionKey: 'intake', title: '问题概述', body: summary, sortOrder: 0 },
+    {
+      sectionKey: 'finding',
+      title: `检测发现${findings.length ? `（${findings.length} 项）` : ''}`,
+      body: findingText || '本单未记录异常检测发现。',
+      sortOrder: 1
+    },
+    { sectionKey: 'quote', title: '已确认项目与费用', body: quoteBody, sortOrder: 2 },
+    {
+      sectionKey: 'repair',
+      title: '施工过程',
+      body: [
+        workTexts.join('\n') || solution,
+        payload && payload.completedItems ? `交车完成说明：${payload.completedItems}` : ''
+      ].filter(Boolean).join('\n'),
+      sortOrder: 3
+    },
+    {
+      sectionKey: 'delivery',
+      title: '验证、未处理项与质保',
+      body: [
+        ...actionBasisTexts,
+        ...verificationTexts,
+        `整单检验：${order.qualityNote || '已完成核验并合格；未填写总备注'}`,
+        order.roadTestResult ? `路试记录：${order.roadTestResult}` : '路试记录：本单未单独记录路试结论',
+        ...oldPartsTexts,
+        payload && payload.reworkQuality ? `返工与质量：${payload.reworkQuality}` : '',
+        payload && payload.unprocessed ? `本次未处理：${payload.unprocessed}` : '',
+        payload && payload.warrantyNote ? `质保与后续注意：${payload.warrantyNote}` : '',
+        warrantyLines.length ? `项目质保：${warrantyLines.join('；')}` : '本单未登记统一质保期限，具体范围和期限以门店与车主的实际确认凭证为准。',
+        !actionBasisTexts.length && repairLines.some((line) => /更换|替换/.test(line.name))
+          ? '处理依据：本单未单独记录故障件鉴定或更换原因，不能仅凭施工后恢复推定唯一故障件。'
+          : ''
+      ].filter(Boolean).join('\n'),
+      sortOrder: 4
+    }
+  ];
+  if (ownerQaBody) {
+    caseSections.push({ sectionKey: 'ownerqa', title: '车主关心的问题', body: ownerQaBody, sortOrder: 5 });
+  }
+  caseSections.push({
+    sectionKey: 'faq',
+    title: '常见问题',
+    body: faqBody,
+    sortOrder: ownerQaBody ? 6 : 5
+  });
 
   return {
     vehicle,
@@ -639,45 +745,7 @@ function caseGeneratedContent(order, payload) {
     amountSummary: amounts,
     completenessTips,
     priceNote: amounts.priceNote,
-    sections: [
-      { sectionKey: 'intake', title: '问题概述', body: summary, sortOrder: 0 },
-      {
-        sectionKey: 'finding',
-        title: `检测发现${findings.length ? `（${findings.length} 项）` : ''}`,
-        body: findingText || '本单未记录异常检测发现。',
-        sortOrder: 1
-      },
-      { sectionKey: 'quote', title: '已确认项目与费用', body: quoteBody, sortOrder: 2 },
-      {
-        sectionKey: 'repair',
-        title: '施工过程',
-        body: [
-          workTexts.join('\n') || solution,
-          payload && payload.completedItems ? `交车完成说明：${payload.completedItems}` : ''
-        ].filter(Boolean).join('\n'),
-        sortOrder: 3
-      },
-      {
-        sectionKey: 'delivery',
-        title: '验证、未处理项与质保',
-        body: [
-          ...actionBasisTexts,
-          ...verificationTexts,
-          `整单质检：${order.qualityNote || '已完成核验并合格；未填写总备注'}`,
-          order.roadTestResult ? `路试记录：${order.roadTestResult}` : '路试记录：本单未单独记录路试结论',
-          ...oldPartsTexts,
-          payload && payload.reworkQuality ? `返工与质量：${payload.reworkQuality}` : '',
-          payload && payload.unprocessed ? `本次未处理：${payload.unprocessed}` : '',
-          payload && payload.warrantyNote ? `质保与后续注意：${payload.warrantyNote}` : '',
-          warrantyLines.length ? `项目质保：${warrantyLines.join('；')}` : '本单未登记统一质保期限，具体范围和期限以门店与车主的实际确认凭证为准。',
-          !actionBasisTexts.length && repairLines.some((line) => /更换|替换/.test(line.name))
-            ? '处理依据：本单未单独记录故障件鉴定或更换原因，不能仅凭施工后恢复推定唯一故障件。'
-            : ''
-        ].filter(Boolean).join('\n'),
-        sortOrder: 4
-      },
-      { sectionKey: 'faq', title: '常见问题', body: faqBody, sortOrder: 5 }
-    ]
+    sections: caseSections
   };
 }
 
@@ -732,7 +800,7 @@ function toCaseView(item) {
   const photoGroups = item.order && Array.isArray(item.order.photos) ? [
     { key: 'finding', title: '检测依据', stages: ['inspect'] },
     { key: 'repair', title: '施工留证', stages: ['repair'] },
-    { key: 'quality', title: '质检验证', stages: ['quality'] },
+    { key: 'quality', title: '竣工检验', stages: ['quality'] },
     { key: 'delivery', title: '交车车况（内部）', stages: ['delivery'] }
   ].map((group) => ({
     key: group.key,

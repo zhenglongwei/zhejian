@@ -1,4 +1,4 @@
-// 施工能力层：派工、开工、逐项施工留证、单项完工与提交质检，复用施工与流程服务同一套校验。
+// 施工能力层：派工、开工、逐项施工留证、单项完工与提交完工进入竣工检验，复用施工与流程服务同一套校验。
 const workflowService = require('../workflow-service');
 const workService = require('../work-service');
 const employeeService = require('../employee-service');
@@ -61,7 +61,6 @@ function lineView(order, entry) {
   const shared = work ? storedSharedFinishPhoto(order, work) : null;
   const missing = workMissingEvidence(line, work || {}, evidencePhotos, {
     requireActionBasis: true,
-    allowGeneratedNote: true,
     sharedFinishPhoto: shared
   });
   return {
@@ -232,7 +231,7 @@ async function completeRepair(orderId, auth, services) {
   await resolved.workflow.completeRepair(orderId, auth);
   return {
     ok: true,
-    receipt: '施工已提交质检',
+    receipt: '施工已提交完工，进入竣工检验',
     data: { qualityStatus: 'pending' },
     cues: [{ type: 'submitQuality', stage: 'work' }, { type: 'refresh', stage: 'work' }]
   };

@@ -171,8 +171,11 @@ test('小程序端与后端共用同一份拆检口径，没有批量确认入�
   // 拆检范围直接决定车主被授权的内容：只能逐项过目，页面不提供任何批量确认方法。
   assert.doesNotMatch(page, /confirmBatch|batchConfirm|decideAll/);
   const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
-  assert.ok(app.pages.includes('pages/teardown/index'));
-  assert.ok(app.pages.includes('pages/owner/teardown/index'));
+  const routes = app.pages.concat(
+    (app.subpackages || app.subPackages || []).flatMap((pkg) => pkg.pages.map((page) => `${pkg.root}/${page}`))
+  );
+  assert.ok(routes.includes('pages/teardown/index'));
+  assert.ok(routes.includes('pages/owner/teardown/index'));
 });
 
 test('清单草稿逐项过目：确认、否决、改判都要写清三要素', async () => {
@@ -488,13 +491,10 @@ test('车主端拆检报告页展示已拆情况、未拆部位与授权，告�
 
 test('拆检页接入悬浮对话；车主侧未拆检与未检查口径一致', () => {
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/teardown/index.wxml'), 'utf8');
-  assert.match(wxml, /<ai-assistant/);
+  assert.match(wxml, /<agent-chat/);
   assert.match(wxml, /wx:if="\{\{view && !loading && !error && !finished\}\}"/);
-  assert.match(wxml, /node="teardown"/);
-  assert.match(wxml, /bind:apply="onAssistantApply"/);
-  assert.match(wxml, /bind:resolve="onAssistantResolve"/);
-  assert.match(wxml, /bind:advance="onAssistantAdvance"/);
-  assert.match(wxml, /bind:undo="onAssistantUndo"/);
+  assert.match(wxml, /scene="\{\{agentScene\}\}"/);
+  assert.match(wxml, /bind:agentactions="onAgentActions"/);
   assert.match(wxml, /assistantSuggestions/);
   assert.match(wxml, /confirmAssistantSuggestion/);
   assert.match(wxml, /dismissAssistantSuggestion/);
@@ -502,7 +502,7 @@ test('拆检页接入悬浮对话；车主侧未拆检与未检查口径一致',
   assert.match(wxml, /goSupplementQuote/);
   assert.match(wxml, /本次未拆检要写明原因/);
   const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'pages/teardown/index.json'), 'utf8'));
-  assert.equal(json.usingComponents['ai-assistant'], '/components/ai-assistant/index');
+  assert.equal(json.usingComponents['agent-chat'], '/components/agent-chat/index');
 
   const ownerTeardown = fs.readFileSync(path.join(ROOT, 'pages/owner/teardown/index.wxml'), 'utf8');
   assert.match(ownerTeardown, /以下部位本次没有拆检，不代表正常；如需补检请联系门店。/);

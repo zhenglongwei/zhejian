@@ -1,6 +1,7 @@
 const { badRequest, conflict } = require('../lib/http-error');
 const { currentQuote } = require('./order-stage');
 const { parseFinalMileage, derivedOldParts } = require('./evidence');
+const { isInspectionQuoteName, inspectionQuoteLineError } = require('../../../constants/quote-draft');
 
 const INSPECTION_STATES = new Set(['', 'fix', 'watch', 'ok']);
 const INSPECT_STATES = new Set(['none', 'doing', 'done', 'normal', 'skipped']);
@@ -86,7 +87,7 @@ function assertInspectionPayload(payload) {
 }
 
 
-function assertQuoteLines(lines, photos) {
+function assertQuoteLines(lines, photos, options = {}) {
   if (!Array.isArray(lines) || !lines.length) {
     throw badRequest('至少填写一条有效报价');
   }
@@ -98,6 +99,9 @@ function assertQuoteLines(lines, photos) {
     const kind = line.kind || 'repair';
     if (!['repair', 'inspection'].includes(kind)) throw badRequest('报价项目类型不正确');
     if (!line.name || !line.name.trim()) throw badRequest('报价项目名称不能为空');
+    if (kind === 'repair' && isInspectionQuoteName(line.name)) {
+      throw badRequest(inspectionQuoteLineError(line.name, { supplement: options.kind === 'supplement' }));
+    }
     if (!Number.isInteger(line.qty) || line.qty <= 0) throw badRequest('报价数量必须是正整数');
     if (!Number.isInteger(line.price) || line.price <= 0) throw badRequest('报价金额必须大于 0');
 
@@ -107,8 +111,6 @@ function assertQuoteLines(lines, photos) {
 
     if (kind === 'repair' && line.supplyType === 'parts') {
       if (!String(line.partSource || '').trim()) throw badRequest(`「${line.name.trim()}」请选择配件来源`);
-      if (!String(line.partBrand || '').trim()) throw badRequest(`「${line.name.trim()}」请填写配件品牌；无品牌可填“无品牌”`);
-      if (!String(line.partModel || '').trim()) throw badRequest(`「${line.name.trim()}」请填写型号、规格或零件号`);
     }
 
     if (kind === 'inspection') {
@@ -146,7 +148,7 @@ function assertHandover(order, payload) {
   const diagnosisOnly = settlement && settlement.kind === 'diagnosis_only';
   if (!diagnosisOnly) {
     if (!currentConfirmedQuote(order)) throw conflict('车主确认主报价后才能交车');
-    if (order.qualityStatus !== 'passed') throw conflict('质检合格后才能交车');
+    if (order.qualityStatus !== 'passed') throw conflict('竣工检验合格后才能交车');
     assertCompletionReady(order);
   }
   if (!settlement || settlement.status !== 'settled') throw conflict('收款结清后才能交车');

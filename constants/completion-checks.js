@@ -80,10 +80,6 @@ function projectCheckRule(name) {
   return PROJECT_CHECK_RULES.find((rule) => rule.test.test(value)) || DEFAULT_PROJECT_CHECK;
 }
 
-function generatedWorkNote(line) {
-  return `已按确认项目完成：${line && line.name || '施工项目'}`.slice(0, 1000);
-}
-
 function workNeedsActionBasis(line) {
   const name = String(line && line.name || '');
   const supplyType = line && (line.supplyType || (line.partInfo && line.partInfo.supplyType));
@@ -131,43 +127,12 @@ function qualityDimensionsForProjects(projects) {
   };
 }
 
-// 同一核验方法的项目合并为一行：组内项目的核验方法、提示与维度完全一致，合并不会丢信息。
-// 合并只是默认展示与默认提交方式；店员仍可逐项改（展开后按项目单独记录）。
-function groupProjectCheckDefinitions(projects) {
-  const groups = [];
-  const byKey = new Map();
-  (Array.isArray(projects) ? projects : []).forEach((project) => {
-    if (!project || !project.quoteLineId) return;
-    const key = project.methodKey || DEFAULT_PROJECT_CHECK.key;
-    let group = byKey.get(key);
-    if (!group) {
-      group = {
-        methodKey: key,
-        methodLabel: project.methodLabel || DEFAULT_PROJECT_CHECK.label,
-        hint: project.hint || '',
-        roadTest: !!project.roadTest,
-        qualityDimensions: (project.qualityDimensions || ['function']).slice(),
-        projects: []
-      };
-      byKey.set(key, group);
-      groups.push(group);
-    }
-    group.projects.push({ quoteLineId: project.quoteLineId, name: project.name });
-  });
-  return groups.map((group) => Object.assign({}, group, {
-    quoteLineIds: group.projects.map((project) => project.quoteLineId),
-    projectNames: group.projects.map((project) => project.name).join('、')
-  }));
-}
-
 module.exports = {
   PROJECT_CHECK_RULES,
   DEFAULT_PROJECT_CHECK,
   projectCheckRule,
-  generatedWorkNote,
   workNeedsActionBasis,
   workRequiresFinishPhoto,
   buildProjectCheckDefinitions,
-  groupProjectCheckDefinitions,
   qualityDimensionsForProjects
 };

@@ -97,7 +97,7 @@ test('施工页按配件项目计算旧件去向、新件和完工缺项', () =>
     { id: 'pre2', stage: 'intake', url: 'intake.jpg' }
   ];
   const empty = page.makeItem(order, line, true);
-  assert.equal(empty.missing.includes('施工说明'), false);
+  assert.equal(empty.missing.includes('施工说明'), true);
   assert.ok(empty.missing.includes('新件照'));
   assert.ok(empty.missing.includes('旧件去向'));
   assert.equal(empty.groups.reduce((count, group) => count + group.photos.length, 0), 0,
@@ -122,7 +122,7 @@ test('施工页按配件项目计算旧件去向、新件和完工缺项', () =>
   delete global.Page;
 });
 
-test('工单详情与施工页口径一致：自动说明不算缺项，无旧件和检查图引用均已处理', () => {
+test('工单详情与施工页口径一致：空白说明必须补齐，无旧件和检查图引用均已处理', () => {
   const page = loadPage('pages/order/detail/index.js');
   const line = { id: 'l1', kind: 'repair', name: '刹车片更换', supplyType: 'parts', decision: 'agree' };
   const order = {
@@ -137,7 +137,11 @@ test('工单详情与施工页口径一致：自动说明不算缺项，无旧�
     ]
   };
   const notApplicable = page.buildEvidenceViews(order).workItems[0];
-  assert.deepEqual(notApplicable.missing, [], '空白说明和无旧件原因都不再误报');
+  assert.deepEqual(notApplicable.missing, ['施工说明'], '空白说明仍需补填');
+
+  order.works[0].note = '已更换';
+  const filled = page.buildEvidenceViews(order).workItems[0];
+  assert.deepEqual(filled.missing, [], '填写说明且无旧件时不再误报');
 
   order.works[0].oldPartsStatus = 'keep';
   order.works[0].oldPartPhotoIds = ['p_inspect'];
@@ -148,6 +152,34 @@ test('工单详情与施工页口径一致：自动说明不算缺项，无旧�
   order.works[0].oldPartPhotoIds = [];
   const missing = page.buildEvidenceViews(order).workItems[0];
   assert.deepEqual(missing.missing, ['旧件依据'], '只有去向但没有旧件照片时仍提示补依据');
+  delete global.Page;
+});
+
+test('工单详情质检照片按施工项目归属展示，未关联施工项目的照片仍列在本轮质检照片', () => {
+  const page = loadPage('pages/order/detail/index.js');
+  const line = (id, name) => ({ id, kind: 'repair', name, supplyType: 'service', decision: 'agree' });
+  const order = {
+    quotes: [{ id: 'q1', status: 'confirmed', createdAt: 1, lines: [line('l1', '更换刹车片'), line('l2', '清理异物')] }],
+    works: [
+      { id: 'w1', quoteLineId: 'l1', note: '已更换', completedAt: 1 },
+      { id: 'w2', quoteLineId: 'l2', note: '已清理', completedAt: 1 }
+    ],
+    qualityChecks: {
+      projectResults: [
+        { quoteLineId: 'l1', name: '更换刹车片', result: 'passed', note: '' },
+        { quoteLineId: 'l2', name: '清理异物', result: 'not_checked', note: '暂不处理' }
+      ]
+    },
+    photos: [
+      { id: 'p1', stage: 'quality', evidenceKind: 'quality', workId: 'w1', url: 'q1.jpg' },
+      { id: 'p2', stage: 'quality', evidenceKind: 'quality', workId: 'w2', url: 'q2.jpg' },
+      { id: 'p3', stage: 'quality', evidenceKind: 'quality', workId: null, url: 'q3.jpg' }
+    ],
+    inspectionItems: []
+  };
+  const views = page.buildEvidenceViews(order);
+  assert.deepEqual(views.qualityCheckViews.map((item) => item.photos.map((photo) => photo.id)), [['p1'], ['p2']]);
+  assert.deepEqual(views.qualityStagePhotos.map((photo) => photo.id), ['p3']);
   delete global.Page;
 });
 

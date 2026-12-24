@@ -199,15 +199,41 @@ class RealFlow {
     const base64 = fs.readFileSync(filePath).toString('base64');
     const image = await this.mp.evaluate((data) => {
       const fsm = wx.getFileSystemManager();
-      const target = `${wx.env.USER_DATA_PATH}/e2e-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+      // 小程序本地文件目录上限 10MB：同一张测试图固定用同一个文件名，
+      // 每次覆盖写，别把验收跑过的每张图都留在目录里把配额吃满。
+      const safeName = String(data.fileName).replace(/[^0-9A-Za-z.\-]/g, '_');
+      const target = `${wx.env.USER_DATA_PATH}/e2e-${safeName}`;
+      const unlinkAll = (onlyE2e) => {
+        // 目录配额按写入瞬间的占用算，覆盖写会先并存一份旧文件，所以同名文件也必须先删。
+        try {
+          fsm.readdirSync(wx.env.USER_DATA_PATH).forEach((name) => {
+            const base = String(name).split(/[\\/]/).pop();
+            if (onlyE2e && base.indexOf('e2e-') !== 0) return;
+            const full = /^([A-Za-z]:|[\\/])/.test(String(name)) ? String(name) : `${wx.env.USER_DATA_PATH}/${name}`;
+            try {
+              const st = fsm.statSync(full);
+              if (st && st.isDirectory) fsm.rmdirSync(full, true);
+              else fsm.unlinkSync(full);
+            } catch (error) {}
+          });
+        } catch (error) {}
+      };
+      unlinkAll(true);
       const buffer = wx.base64ToArrayBuffer(data.base64);
-      fsm.writeFileSync(target, buffer);
+      try {
+        fsm.writeFileSync(target, buffer);
+      } catch (error) {
+        if (String(error && (error.errMsg || error.message)).indexOf('storage limit') < 0) throw error;
+        // 配额仍不足：连开发者工具自己的日志目录一起清掉再写一次，别把验收判成产品失败。
+        unlinkAll(false);
+        fsm.writeFileSync(target, buffer);
+      }
       const stat = fsm.statSync(target);
       if (!stat.size || stat.size < 1000) {
         throw new Error(`测试图片写入异常：input=${data.base64.length}, buffer=${buffer.byteLength}, stat=${stat.size}`);
       }
       return { tempFilePath: target, size: stat.size, fileType: 'image' };
-    }, { base64 });
+    }, { base64, fileName: path.basename(filePath) });
     await this.mp.mockWxMethod('chooseMedia', { tempFiles: [image], type: 'image' });
     this.log('prepare-test-image', { filePath, target: image.tempFilePath, size: image.size });
     return image;
@@ -253,6 +279,7 @@ class RealFlow {
     const timeout = options.timeout || 8000;
     const started = Date.now();
     let lastError;
+    let detailTapped = false;
     while (Date.now() - started < timeout) {
       try {
         const page = await this.page();
@@ -266,6 +293,29 @@ class RealFlow {
           this.log('input', { selector, value: String(value), actual });
           await sleep(options.after || 250);
           return element;
+        }
+        if (!detailTapped) {
+          const match = /^\.line \[data-index="(\d+)"\]\[data-field="[^"]+"\]$/.exec(selector);
+          if (match) {
+            const index = Number(match[1]);
+            const lineState = await this.mp.evaluate((i) => {
+              const pages = getCurrentPages();
+              const current = pages[pages.length - 1];
+              const line = current && current.data && current.data.lines ? current.data.lines[i] : null;
+              return { detailOpen: !!(line && line.detailOpen) };
+            }, index).catch(() => null);
+            if (lineState && !lineState.detailOpen) {
+              detailTapped = true;
+              const toggleSelector = `.line__detail-toggle[data-index="${index}"]`;
+              const toggle = await page.$(toggleSelector);
+              if (toggle) {
+                await toggle.tap();
+                this.log('tap-selector', { selector: toggleSelector, reason: 'open-line-detail', route: await this.route() });
+                await sleep(350);
+                continue;
+              }
+            }
+          }
         }
       } catch (error) {
         lastError = error;

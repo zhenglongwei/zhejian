@@ -450,7 +450,7 @@ async function cleanup() {
     body: { oldParts: 'keep', cleaned: true, settled: true }
   });
   assert.equal(earlyHandover.status, 409);
-  assert.match(earlyHandover.body.message, /质检合格/);
+  assert.match(earlyHandover.body.message, /竣工检验合格/);
 
   const employees = expectSuccess(await request('/merchant/employees'));
   assert.ok(employees.employees.length, 'seeded technician required');
@@ -584,7 +584,7 @@ async function cleanup() {
     body: { paid: 56000, paymentMethod: 'wechat' }
   });
   assert.equal(earlySettlement.status, 409);
-  assert.match(earlySettlement.body.message, /质检合格/);
+  assert.match(earlySettlement.body.message, /竣工检验合格/);
   const reworkWithoutRecord = await request(`/merchant/orders/${orderId}/complete-repair`, { method: 'POST', body: {} });
   assert.equal(reworkWithoutRecord.status, 409);
   assert.match(reworkWithoutRecord.body.message, /返工记录/);
@@ -627,7 +627,7 @@ async function cleanup() {
     body: { kind: 'repair', paid: 56000, paymentMethod: 'wechat', confirmSettled: true }
   });
   assert.equal(settlementBeforeCompletion.status, 409);
-  assert.match(settlementBeforeCompletion.body.message, /竣工自检/);
+  assert.match(settlementBeforeCompletion.body.message, /请先完成竣工检验并声明合格证/);
 
   const settlementLink = expectSuccess(await request(`/merchant/orders/${orderId}/owner-link`, {
     method: 'POST', body: { scope: 'settlement' }
@@ -1338,23 +1338,18 @@ async function cleanup() {
   }));
   assert.equal(assistAttributed.visionUsed, false, '未启用内部视觉服务时不发送施工照片');
   const assistAttribution = assistAttributed.attributions[0];
-  assert.equal(assistAttribution.proposal.quoteLineId, assistPartsLineId);
-  assert.equal(assistAttribution.proposal.evidenceKind, 'finish');
-  assert.equal(assistAttribution.requiresIndividualReview, true, '本地建议把握低，必须逐张核对');
-
-  const assistBlockedOverride = await request(
-    `/merchant/orders/${assistCreated.id}/work-assist/judgments/${assistAttribution.judgmentId}/decide`,
-    { method: 'POST', body: { action: 'override', quoteLineId: assistServiceLineId, evidenceKind: 'new_part' } }
+  assert.equal(assistAttribution.proposal, null, '没有视觉识别时不猜归属');
+  assert.equal(assistAttribution.description, '');
+  assert.equal(assistAttribution.outOfScope, false);
+  assert.equal(assistAttribution.suggestedName, '');
+  assert.match(assistAttribution.unassignedReason, /新建项目/);
+  assert.match(assistAttribution.unassignedReason, /增项报价/);
+  assert.equal(assistAttribution.judgmentId, '', '没有识别依据不写照片归属判断');
+  assert.equal(assistAttribution.requiresIndividualReview, true);
+  assert.equal(
+    await prisma.aiJudgment.count({ where: { orderId: assistCreated.id, kind: 'work_photo_attribution' } }),
+    0
   );
-  assert.equal(assistBlockedOverride.status, 400, '工时项目不支持新件照用途');
-
-  const assistOverridden = expectSuccess(await request(
-    `/merchant/orders/${assistCreated.id}/work-assist/judgments/${assistAttribution.judgmentId}/decide`,
-    { method: 'POST', body: { action: 'override', quoteLineId: assistServiceLineId, evidenceKind: 'finish' } }
-  ));
-  assert.equal(assistOverridden.judgment.status, 'rejected');
-  assert.equal(assistOverridden.judgment.overridden, true);
-  assert.equal(assistOverridden.judgment.override.quoteLineId, assistServiceLineId);
 
   const assistFinishGap = assistScan.gaps.find((gap) => gap.quoteLineId === assistServiceLineId);
   expectSuccess(await request(
@@ -1371,10 +1366,10 @@ async function cleanup() {
   );
   assert.equal(
     await prisma.aiJudgment.count({ where: { orderId: assistCreated.id, kind: { startsWith: 'work_' } } }),
-    assistScan.gaps.length + 1,
+    assistScan.gaps.length,
     '重复扫描与否决都不新增判断'
   );
-  console.log('21. 施工留证 AI 辅助只读、缺口提醒、默认起草降级、照片归属与留痕接口可用: ok');
+  console.log('21. 施工留证 AI 辅助只读、缺口提醒、默认起草降级、照片归属留痕接口可用: ok');
 
   // 22. 留证门槛放宽：同一工位连续施工可共用一张完工照，纯工时项目可免完工照。
   const relaxCreated = expectSuccess(await request('/merchant/orders', { method: 'POST', body: {} }));
@@ -1476,12 +1471,12 @@ async function cleanup() {
   assert.equal(relaxCompleted.workflowStatus, 'quality_pending');
   console.log('22. 留证门槛放宽：同工位共用完工照、纯工时项目免完工照: ok');
 
-  // 23. 质检 AI 预填：同一核验方法的项目合并为一行；预填可见、可否决、可留痕；合并行提交不削弱如实记录。
+  // 23. 合并竣工检验：每个施工项逐项给检验结果，缺项不能按合格提交；通过时一次完成检验与竣工声明。
   const qualityCreated = expectSuccess(await request('/merchant/orders', { method: 'POST', body: {} }));
   auxiliaryOrderIds.push(qualityCreated.id);
   expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/intake`, {
     method: 'PATCH',
-    body: { plate: '浙A·QCPRE', mileage: '31000 km', demand: '质检预填验证' }
+    body: { plate: '浙A·QCPRE', mileage: '31000 km', demand: '合并竣工检验验证' }
   }));
   await completeQuickPrecheck(qualityCreated.id);
   const qualityQuote = expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/quote`, {
@@ -1510,13 +1505,6 @@ async function cleanup() {
   }));
   expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/start`, { method: 'POST', body: {} }));
 
-  // 施工未完工不能预填：判断可以早，但必须建立在已完工事实之上。
-  const earlyAssist = await request(`/merchant/orders/${qualityCreated.id}/quality-assist`, {
-    method: 'POST', body: {}
-  });
-  assert.equal(earlyAssist.status, 409);
-  assert.match(earlyAssist.body.message, /施工完工后才能预填/);
-
   for (const [lineId, name] of [[qLine1, '前刹车片'], [qLine2, '后刹车片'], [qLine3, '机油机滤']]) {
     expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/work-evidence`, {
       method: 'PUT',
@@ -1537,94 +1525,51 @@ async function cleanup() {
   }
   expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/complete-repair`, { method: 'POST', body: {} }));
 
-  // 只读查看不写任何判断。
-  const qualityRead = expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/quality-assist`));
-  assert.equal(qualityRead.canAssist, true);
-  assert.equal(qualityRead.groups.length, 2);
-  assert.equal(qualityRead.groups[0].prefill, null);
-  assert.equal(
-    await prisma.aiJudgment.count({ where: { orderId: qualityCreated.id, kind: 'quality_prefill' } }),
-    0
-  );
-
-  const qualityDraft = expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/quality-assist`, {
-    method: 'POST', body: {}
-  }));
-  assert.equal(qualityDraft.drafted, 2);
-  const brakeGroup = qualityDraft.groups.find((group) => group.methodKey === 'brake');
-  const oilGroup = qualityDraft.groups.find((group) => group.methodKey === 'oil');
-  assert.deepEqual(brakeGroup.quoteLineIds, [qLine1, qLine2], '两条刹车项目合并为一行');
-  assert.equal(brakeGroup.prefill.result, 'passed');
-  assert.equal(brakeGroup.prefill.risk, 'safety');
-  assert.equal(brakeGroup.prefill.requiresIndividualReview, true, '涉及安全部位的预填禁止批量确认');
-  assert.equal(oilGroup.prefill.result, 'passed');
-  assert.equal(oilGroup.prefill.requiresIndividualReview, false);
-
-  const qualityRedraft = expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/quality-assist`, {
-    method: 'POST', body: {}
-  }));
-  assert.equal(qualityRedraft.drafted, 0, '同一份事实已有判断不再重试');
-
-  const blockedBatch = await request(`/merchant/orders/${qualityCreated.id}/ai-judgments/decide`, {
-    method: 'POST',
-    body: { judgmentIds: [brakeGroup.prefill.judgmentId, oilGroup.prefill.judgmentId], action: 'accept' }
-  });
-  assert.equal(blockedBatch.status, 400);
-  assert.match(blockedBatch.body.message, /必须逐项确认/);
-
-  expectSuccess(await request(
-    `/merchant/orders/${qualityCreated.id}/quality-assist/judgments/${brakeGroup.prefill.judgmentId}/decide`,
-    { method: 'POST', body: { action: 'accept' } }
-  ));
-  expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/ai-judgments/decide`, {
-    method: 'POST', body: { judgmentIds: [oilGroup.prefill.judgmentId], action: 'accept' }
-  }));
-
-  // 合并行缺一行、未知方法都不能按合格提交。
-  const missingGroup = await request(`/merchant/orders/${qualityCreated.id}/quality-check`, {
+  // 缺一项检验结果不能按合格提交。
+  const missingProject = await request(`/merchant/orders/${qualityCreated.id}/completion-inspection`, {
     method: 'POST',
     body: {
       passed: true,
-      projectGroups: [{ methodKey: 'brake', result: 'passed', note: '' }],
-      photos: [{ url: 'test-image://质检核验.jpg', evidenceKind: 'quality' }]
-    }
-  });
-  assert.equal(missingGroup.status, 400);
-  assert.match(missingGroup.body.message, /请选择「更换机油机滤」的复验结果/);
-
-  const unknownGroup = await request(`/merchant/orders/${qualityCreated.id}/quality-check`, {
-    method: 'POST',
-    body: {
-      passed: true,
-      projectGroups: [{ methodKey: 'not_a_method', result: 'passed', note: '' }],
-      photos: [{ url: 'test-image://质检核验.jpg', evidenceKind: 'quality' }]
-    }
-  });
-  assert.equal(unknownGroup.status, 400);
-  assert.match(unknownGroup.body.message, /合并核验行与本单项目不一致/);
-
-  const qualityPassedOrder = expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/quality-check`, {
-    method: 'POST',
-    body: {
-      passed: true,
-      note: '合并行提交',
-      projectGroups: [
-        { methodKey: 'brake', result: 'passed', note: '' },
-        { methodKey: 'oil', result: 'passed', note: '' }
+      projectChecks: [
+        { quoteLineId: qLine1, result: 'passed', note: '' },
+        { quoteLineId: qLine2, result: 'passed', note: '' }
       ],
-      photos: [{ url: 'test-image://质检核验.jpg', evidenceKind: 'quality' }]
+      photos: [{ url: 'test-image://竣工检验核验.jpg', evidenceKind: 'quality', quoteLineId: qLine1 }]
+    }
+  });
+  assert.equal(missingProject.status, 400);
+  assert.match(missingProject.body.message, /请选择「更换机油机滤」的检验结果/);
+
+  const qualityPassedOrder = expectSuccess(await request(`/merchant/orders/${qualityCreated.id}/completion-inspection`, {
+    method: 'POST',
+    body: {
+      passed: true,
+      projectChecks: [
+        { quoteLineId: qLine1, result: 'passed', note: '' },
+        { quoteLineId: qLine2, result: 'passed', note: '' },
+        { quoteLineId: qLine3, result: 'passed', note: '' }
+      ],
+      checks: {
+        projects: { [qLine1]: true, [qLine2]: true, [qLine3]: true },
+        roadTest: false,
+        cleaning: true
+      },
+      roadTestDistanceKm: 0,
+      roadTestResult: '本次未安排道路试验，原地检查正常',
+      certificateIssued: false,
+      certificateNote: '本店未签发纸质合格证',
+      photos: [{ url: 'test-image://竣工检验核验.jpg', evidenceKind: 'quality', quoteLineId: qLine1 }]
     }
   }));
   assert.equal(qualityPassedOrder.qualityStatus, 'passed');
-  assert.equal(qualityPassedOrder.qualityChecks.projectResults.length, 3, '合并行按核验方法展开到每个项目');
+  assert.equal(qualityPassedOrder.finalInspection.declared, true);
+  assert.equal(qualityPassedOrder.qualityChecks.projectResults.length, 3);
   assert.equal(qualityPassedOrder.qualityChecks.projectResults.every((item) => item.result === 'passed'), true);
-
-  const lockedAssist = await request(`/merchant/orders/${qualityCreated.id}/quality-assist`, {
-    method: 'POST', body: {}
-  });
-  assert.equal(lockedAssist.status, 409);
-  assert.match(lockedAssist.body.message, /质检已通过/);
-  console.log('23. 质检 AI 预填：同法项目合并为一行、预填可见可否决、合并行提交不削弱如实记录: ok');
+  const qualityWork = qualityPassedOrder.works.find((item) => item.quoteLineId === qLine1);
+  const qualityPhoto = qualityPassedOrder.photos.find((item) => item.url === 'test-image://竣工检验核验.jpg');
+  assert.ok(qualityWork && qualityPhoto);
+  assert.equal(qualityPhoto.workId, qualityWork.id, '检验照片挂在所属施工项目上');
+  console.log('23. 合并竣工检验：按施工项提交检验结果并一次留档，缺项不能提交: ok');
 
   // 24. 竣工与交车简化：未路试开关、合格证未签发门店默认说明、交车引用竣工车容结论。
   const simplifyCreated = expectSuccess(await request('/merchant/orders', { method: 'POST', body: {} }));
@@ -1672,8 +1617,7 @@ async function cleanup() {
     body: {
       passed: true,
       note: '复验正常',
-      projectGroups: [{ methodKey: 'brake', result: 'passed', note: '' }],
-      photos: [{ url: 'test-image://简化质检.jpg', evidenceKind: 'quality' }]
+      projectChecks: [{ quoteLineId: simplifyLine, result: 'passed', note: '' }]
     }
   }));
 
@@ -1740,7 +1684,7 @@ async function cleanup() {
   assert.equal(await prisma.deliveryReport.findFirst({ where: { orderId: simplifyCreated.id } }), null, '起草不写库');
   console.log('25. 交车报告全文默认起草：一次返回五段草稿且不写库: ok');
 
-  // 交车不再重复勾选车容与随车物品：直接引用竣工核验结论。
+  // 交车不再重复勾选车容与随车物品：直接引用竣工检验结论。
   const simplifyHandover = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/handover`, {
     method: 'POST',
     body: {
@@ -1760,13 +1704,13 @@ async function cleanup() {
       photos: [{ url: 'test-image://简化交车车况.jpg', evidenceKind: 'delivery' }]
     }
   }));
-  assert.equal(simplifyHandover.report.cleaned, true, '车容与随车物品引用竣工核验结论');
+  assert.equal(simplifyHandover.report.cleaned, true, '车容与随车物品引用竣工检验结论');
   assert.equal(simplifyHandover.report.completedItems, draftByKey.get('completed'));
   assert.equal(simplifyHandover.report.settlementNote, draftByKey.get('settlement'));
   const simplifyAudit = await prisma.auditTrail.findFirst({
     where: { orderId: simplifyCreated.id, action: 'delivery.completed' }
   });
-  assert.match(simplifyAudit.text, /引用竣工核验结论/);
+  assert.match(simplifyAudit.text, /引用竣工检验结论/);
   console.log('24. 竣工与交车简化：未路试开关、合格证门店默认说明、交车引用竣工结论: ok');
 
   // 26. 案例自动打码与段落折叠：未改动段落保持自动生成、标记核对留痕、车牌自动识别只给候选区域。
@@ -1873,7 +1817,7 @@ async function cleanup() {
   assert.equal(masked.maskRegions.length, 1);
   console.log('26. 案例自动打码与段落折叠：自动段落保持来源、标记核对留痕、车牌自动识别只给候选区域: ok');
 
-  // 27. 车主端 AI 问答：未配置模型时如实转交门店并沉淀为证据；店员答复后车主可见。
+  // 27. 车主端 AI 问答：只保存中立 AI 回答，不转交门店；商家端转交答复入口已移除。
   const qaLink = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/owner-link`, {
     method: 'POST', body: { scope: 'progress' }
   }));
@@ -1889,45 +1833,49 @@ async function cleanup() {
   });
   assert.equal(tooLongAsk.status, 400, '超长问题被拒');
 
-  const asked = expectSuccess(await request('/owner/qa', {
-    method: 'POST', headers: qaHeaders, body: { question: '什么时候能取车？' }
-  }));
-  assert.equal(asked.status, 'pending_staff', '未配置模型时如实转交门店');
-  assert.equal(asked.handoff, true);
-  assert.match(asked.answer, /转交门店/);
-  const stored = await prisma.ownerQuestion.findFirst({ where: { orderId: simplifyCreated.id } });
-  assert.equal(stored.question, '什么时候能取车？');
-  assert.equal(stored.status, 'pending_staff');
-  assert.ok(stored.facts && stored.facts.confirmedItems.length === 1, '回答所依据的本单事实随对话沉淀');
-  assert.doesNotMatch(JSON.stringify(stored.facts), /SIMPL/);
-  const qaAudit = await prisma.auditTrail.findFirst({
-    where: { orderId: simplifyCreated.id, action: 'owner.question_asked' }
+  const askResult = await request('/owner/qa', {
+    method: 'POST', headers: qaHeaders, body: { question: '这个收费合理吗？' }
   });
-  assert.ok(qaAudit, '提问留痕');
+  if (askResult.status === 200) {
+    const asked = expectSuccess(askResult);
+    assert.equal(asked.status, 'answered', 'AI 直接回答，不产生待门店答复状态');
+    assert.equal(asked.handoff, false);
+    assert.ok(asked.answer && !/留言给门店|转交门店|待门店答复/.test(asked.answer), '回答不出现转交话术');
+    const stored = await prisma.ownerQuestion.findFirst({ where: { orderId: simplifyCreated.id } });
+    assert.equal(stored.question, '这个收费合理吗？');
+    assert.equal(stored.status, 'answered');
+    assert.equal(stored.handoff, false);
+    assert.ok(stored.facts && stored.facts.confirmedItems.length === 1, '回答所依据的本单事实随对话沉淀');
+    assert.doesNotMatch(JSON.stringify(stored.facts), /SIMPL/);
+    const qaAudit = await prisma.auditTrail.findFirst({
+      where: { orderId: simplifyCreated.id, action: 'owner.question_asked' }
+    });
+    assert.ok(qaAudit, '提问留痕');
+    assert.doesNotMatch(qaAudit.text, /转交门店/);
+    const ownerList = expectSuccess(await request('/owner/qa', { method: 'GET', headers: qaHeaders }));
+    assert.equal(ownerList.items.length, 1);
+    assert.equal(ownerList.items[0].status, 'answered');
+    assert.ok(ownerList.items[0].answer);
+  } else {
+    assert.ok([502, 503, 504].includes(askResult.status), `AI 不可用时应直接报错：${JSON.stringify(askResult.body)}`);
+    assert.ok(['AI_NOT_CONFIGURED', 'AI_UPSTREAM_ERROR', 'AI_INVALID_RESPONSE', 'AI_TIMEOUT'].includes(askResult.body.code));
+    const stored = await prisma.ownerQuestion.findFirst({ where: { orderId: simplifyCreated.id } });
+    assert.equal(stored, null, 'AI 失败不落待答复占位记录');
+    const qaAudit = await prisma.auditTrail.findFirst({
+      where: { orderId: simplifyCreated.id, action: 'owner.question_asked' }
+    });
+    assert.equal(qaAudit, null, '未回答的提问不留提问记录');
+    const ownerList = expectSuccess(await request('/owner/qa', { method: 'GET', headers: qaHeaders }));
+    assert.equal(ownerList.items.length, 0);
+  }
 
-  // 店员看到待答复并答复；车主读取到门店答复。
-  const staffList = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/owner-questions`));
-  assert.equal(staffList.pendingCount, 1);
-  assert.equal(staffList.items[0].question, '什么时候能取车？');
-  const emptyAnswer = await request(`/merchant/orders/${simplifyCreated.id}/owner-questions/${asked.id}/answer`, {
-    method: 'POST', body: { answer: '  ' }
+  const removedOwnerQuestions = await request(`/merchant/orders/${simplifyCreated.id}/owner-questions`);
+  assert.equal(removedOwnerQuestions.status, 404, '商家端转交问题列表已移除');
+  const removedStaffAnswer = await request(`/merchant/orders/${simplifyCreated.id}/owner-questions/q1/answer`, {
+    method: 'POST', body: { answer: '门店答复' }
   });
-  assert.equal(emptyAnswer.status, 400, '空答复被拒');
-  const answered = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/owner-questions/${asked.id}/answer`, {
-    method: 'POST', body: { answer: '今天下午 5 点可以取车，届时门店会电话联系您。' }
-  }));
-  assert.equal(answered.status, 'answered_by_staff');
-  const ownerList = expectSuccess(await request('/owner/qa', { method: 'GET', headers: qaHeaders }));
-  assert.equal(ownerList.items.length, 1);
-  assert.equal(ownerList.items[0].status, 'answered_by_staff');
-  assert.match(ownerList.items[0].answer, /下午 5 点/);
-  const staffAfter = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/owner-questions`));
-  assert.equal(staffAfter.pendingCount, 0);
-  const crossAnswer = await request(`/merchant/orders/${orderId}/owner-questions/${asked.id}/answer`, {
-    method: 'POST', body: { answer: '越权答复' }
-  });
-  assert.equal(crossAnswer.status, 404, '不能答复其他工单的问题');
-  console.log('27. 车主端 AI 问答：未配置模型如实转交、对话沉淀为证据、店员答复后车主可见: ok');
+  assert.equal(removedStaffAnswer.status, 404, '商家端代替 AI 答复入口已移除');
+  console.log('27. 车主端 AI 问答：只保存中立 AI 回答、失败不留待答复记录、商家端答复入口已移除: ok');
 
   // 28. 悬浮 AI 助手：统一入口只出草稿；未配置模型时如实降级；采纳与否留痕。
   const emptyAssistant = await request('/merchant/assistant/recognize', {

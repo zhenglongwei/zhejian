@@ -24,9 +24,9 @@ function statusFor(order) {
     return { text: '增项待确认', cls: 'pill--warning' };
   }
   if (order.workflowStatus === 'quote_pending') return { text: '报价待确认', cls: 'pill--danger' };
-  if (order.workflowStatus === 'quality_pending') return { text: '待质检', cls: 'pill--warning' };
+  if (order.workflowStatus === 'quality_pending') return { text: '待竣工检验', cls: 'pill--warning' };
   if (order.workflowStatus === 'rework') return { text: '返工中', cls: 'pill--danger' };
-  if (order.workflowStatus === 'completion_pending') return { text: '待竣工核验', cls: 'pill--warning' };
+  if (order.workflowStatus === 'completion_pending') return { text: '待竣工检验', cls: 'pill--warning' };
   if (order.workflowStatus === 'settlement_pending') return { text: '待结算', cls: 'pill--warning' };
   if (order.workflowStatus === 'paid') return { text: '待交车', cls: 'pill--primary' };
   if (order.workflowStatus === 'diagnosis_delivery') return { text: '待复原提车', cls: 'pill--primary' };
@@ -47,8 +47,8 @@ const NEXT_ACTIONS = {
   ready_to_start: '开始施工',
   repairing: '施工留证',
   rework: '返工留证',
-  quality_pending: '去质检',
-  completion_pending: '竣工核验',
+  quality_pending: '竣工检验',
+  completion_pending: '竣工检验',
   settlement_pending: '结算收款',
   paid: '办理交车',
   diagnosis_delivery: '复原提车'
@@ -62,12 +62,12 @@ function nextActionFor(order) {
 function descFor(order) {
   if (order.cancelledAt) return order.cancelReason || '工单已结束归档';
   if (order.deliveredAt) return '已交车归档';
-  if (order.workflowStatus === 'quote_pending') return '报价已发出，等待车主确认';
-  if (order.workflowStatus === 'supplement_pending') return '补充报价待车主确认，不计入原报价';
-  if (order.workflowStatus === 'quality_pending') return '施工已完工，等待质检';
-  if (order.workflowStatus === 'rework') return '质检返工：' + (order.reworkReason || '待处理');
-  if (order.workflowStatus === 'completion_pending') return '质检已通过，请按施工项目完成竣工核验后再结算';
-  if (order.workflowStatus === 'settlement_pending') return '竣工核验已完成，应收 ' + ((order.amounts && order.amounts.due || 0) / 100).toFixed(2) + ' 元';
+  if (order.workflowStatus === 'quote_pending') return '报价单已生成，待发给车主确认';
+  if (order.workflowStatus === 'supplement_pending') return '增项报价已生成，待发给车主确认，不计入原报价';
+  if (order.workflowStatus === 'quality_pending') return '施工已完工，请完成竣工检验';
+  if (order.workflowStatus === 'rework') return '竣工检验返工：' + (order.reworkReason || '待处理');
+  if (order.workflowStatus === 'completion_pending') return '竣工检验已通过，请补录竣工声明';
+  if (order.workflowStatus === 'settlement_pending') return '竣工检验已完成，应收 ' + ((order.amounts && order.amounts.due || 0) / 100).toFixed(2) + ' 元';
   if (order.workflowStatus === 'paid') return '已收款，可办理交车';
   if (order.workflowStatus === 'diagnosis_delivery') return '诊断/拆检费已结清，请确认车辆复原后由车主提车';
   if (order.workflowStatus === 'assignment_pending') return '车主已确认，等待安排施工人员';
@@ -169,7 +169,7 @@ Page({
       this.setData({
         heroCount: orders.length < 10 ? '0' + orders.length : String(orders.length),
         dateText,
-        heroMeta: `待确认 ${confirmCount} · 待报价 ${quoteCount} · 施工/质检 ${repairCount} · 待结算/交车 ${settlementCount}`,
+        heroMeta: `待确认 ${confirmCount} · 待报价 ${quoteCount} · 施工/检验 ${repairCount} · 待结算/交车 ${settlementCount}`,
         focus,
         appointments,
         todo: todoOrders.map((order) => {

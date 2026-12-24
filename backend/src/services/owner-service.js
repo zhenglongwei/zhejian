@@ -571,7 +571,7 @@ async function ackUnchecked(token, quoteId, body = {}) {
 const WORK_PHOTO_LABELS = {
   before: '施工前', old_part: '旧件记录', new_part: '新件记录',
   assembly: '装配记录', torque: '扭矩标记', finish: '完工照片',
-  quality: '质检验证'
+  quality: '检验照片'
 };
 
 function publicPhoto(photo, storeId) {
@@ -670,7 +670,7 @@ function progressFacts(order) {
     { key: 'confirmed', label: '报价已确认', at: confirmedQuotes[0] && confirmedQuotes[0].confirmedAt || null, done: confirmedQuotes.some((quote) => !!quote.confirmedAt) },
     { key: 'started', label: '开始施工', at: order.startedAt || null, done: !!order.startedAt },
     { key: 'repair', label: '逐项施工与留证', at: doneCount ? (order.repairWorks || []).filter((work) => work.completedAt).slice(-1)[0]?.completedAt : null, done: doneCount > 0, detail: `${doneCount}/${items.length} 项完成` },
-    { key: 'quality', label: '质检复核', at: order.qualityCheckedAt || null, done: order.qualityStatus === 'passed', active: order.qualityStatus === 'pending' || order.qualityStatus === 'rework', status: order.qualityStatus || '' },
+    { key: 'completion', label: '竣工检验', at: order.qualityCheckedAt || order.completionDeclaredAt || null, done: order.qualityStatus === 'passed' && completionDeclared(order), active: order.qualityStatus === 'pending' || order.qualityStatus === 'rework' || (order.qualityStatus === 'passed' && !completionDeclared(order)), status: order.qualityStatus || '' },
     { key: 'settled', label: '费用结清', at: order.settlement && order.settlement.settledAt || null, done: !!(order.settlement && order.settlement.status === 'settled') },
     { key: 'delivered', label: '已交车', at: order.deliveredAt || null, done: !!order.deliveredAt }
   ];
@@ -685,7 +685,7 @@ function progressFacts(order) {
     startedAt: order.startedAt || null,
     repairCompletedAt: order.repairCompletedAt || null,
     qualityStatus: order.qualityStatus || '',
-    reworkReason: order.qualityStatus === 'rework' ? (order.reworkReason || '质检复核未通过，门店正在返工处理') : '',
+    reworkReason: order.qualityStatus === 'rework' ? (order.reworkReason || '竣工检验未通过，门店正在返工处理') : '',
     expectedDeliveryAt: order.expectedDeliveryAt || null,
     totalItems: items.length,
     doneCount,
@@ -750,7 +750,7 @@ function completionFacts(order) {
         hint: project.hint,
         passed,
         value: quality
-          ? (quality.result === 'passed' ? '复验正常' : (quality.result === 'issue' ? '存在异常' : '未执行 / 无法判断'))
+          ? (quality.result === 'passed' ? '检验正常' : (quality.result === 'issue' ? '存在异常' : '未执行 / 无法判断'))
           : (passed ? '已逐项确认（历史记录）' : '未记录'),
         note: quality && quality.note || ''
       };
@@ -780,7 +780,7 @@ function completionFacts(order) {
       key,
       label: { function: '功能与路试验证', safety: '安全部位复紧', leak: '油液与渗漏检查' }[key],
       result: saved ? (saved.result === 'na' ? 'na' : 'passed') : '',
-      resultLabel: saved ? (saved.result === 'na' ? '不适用（已说明）' : '核验合格') : '未记录',
+      resultLabel: saved ? (saved.result === 'na' ? '不适用（已说明）' : '检验正常') : '未记录',
       note: saved && saved.note || ''
     };
   });
@@ -789,7 +789,7 @@ function completionFacts(order) {
     .map((photo) => ({
       id: photo.id,
       url: storage.displayUrl(photo.url, order.storeId),
-      label: photo.evidenceKind === 'certificate' ? '合格证留档' : (photo.evidenceKind === 'quality' ? '质检验证' : '竣工记录'),
+      label: photo.evidenceKind === 'certificate' ? '合格证留档' : (photo.evidenceKind === 'quality' ? '检验照片' : '竣工记录'),
       createdAt: photo.createdAt || null
     }));
   const completedWorks = (order.repairWorks || []).filter((work) => work.completedAt);
@@ -805,10 +805,10 @@ function completionFacts(order) {
       ? 'declared'
       : (order.deliveredAt ? 'historical_missing' : (order.qualityStatus === 'passed' ? 'pending_declaration' : (order.qualityStatus === 'rework' ? 'rework' : 'pending_quality'))),
     statusLabel: declared
-      ? '竣工自检与合格证声明已留档'
+      ? '竣工检验已留档'
       : (order.deliveredAt
         ? '该历史交车工单未留存新版竣工声明'
-        : (order.qualityStatus === 'passed' ? '质检已通过，待门店完成竣工声明' : (order.qualityStatus === 'rework' ? '返工处理中' : '施工与质检尚未完成'))),
+        : (order.qualityStatus === 'passed' ? '竣工检验已通过，待门店完成竣工声明' : (order.qualityStatus === 'rework' ? '返工处理中' : '施工与竣工检验尚未完成'))),
     repairCompletedAt: order.repairCompletedAt || null,
     qualityStatus: order.qualityStatus || '',
     qualityCheckedAt: order.qualityStatus === 'passed' ? (order.qualityCheckedAt || null) : null,

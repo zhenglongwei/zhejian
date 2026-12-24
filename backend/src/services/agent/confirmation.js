@@ -1,10 +1,9 @@
-// 需确认动作的签名确认单与跨页面待执行动作令牌。
-// 两类令牌都由服务端签发并验签，不信任客户端传来的工具名、参数或版本。
+// 需确认动作的签名确认单与草稿撤回令牌。
+// 两类令牌都由服务端签发并验签，不信任客户端传来的工具名或参数。
 const crypto = require('node:crypto');
 const config = require('../../config');
 
 const TTL_MS = 10 * 60 * 1000;
-const ACTION_TTL_MS = 5 * 60 * 1000;
 const UNDO_TTL_MS = 5 * 60 * 1000;
 
 function secretOf(options) {
@@ -59,29 +58,6 @@ function verifyConfirmation(token, options) {
   return payload;
 }
 
-// 跨页面动作令牌：绑定归属节点、签发时的数据版本与对应 AI 回复消息，页面加载后再执行。
-function signAction(data, options) {
-  const payload = {
-    v: 1,
-    k: 'a',
-    o: String(data.orderId || ''),
-    s: String(data.storeId || ''),
-    t: String(data.tool || ''),
-    a: data.args && typeof data.args === 'object' ? data.args : {},
-    n: String(data.node || ''),
-    u: String(data.version || ''),
-    m: String(data.messageId || ''),
-    e: Number(data.expiresAt) || (Date.now() + ACTION_TTL_MS)
-  };
-  return encode(payload, options);
-}
-
-function verifyAction(token, options) {
-  const payload = decode(token, options);
-  if (!payload || payload.k !== 'a') return null;
-  return payload;
-}
-
 // 草稿撤回令牌：绑定节点与保存后的修订号，只允许撤回对应那一步。
 function signUndo(data, options) {
   const payload = {
@@ -106,12 +82,9 @@ function verifyUndo(token, options) {
 
 module.exports = {
   TTL_MS,
-  ACTION_TTL_MS,
   UNDO_TTL_MS,
   signConfirmation,
   verifyConfirmation,
-  signAction,
-  verifyAction,
   signUndo,
   verifyUndo
 };

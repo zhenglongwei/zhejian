@@ -30,7 +30,8 @@ Page({
     qaQuestion: '',
     qaAsking: false,
     qaError: '',
-    qaQuick: ['这钱值不值？', '这个项目能不能不做？', '能不能只修不换？', '什么时候能取车？']
+    qaPlaceholder: '例如：输入您想了解的问题',
+    qaQuick: []
   },
 
   onLoad(options = {}) {
@@ -39,11 +40,19 @@ Page({
     this.loadQa();
   },
 
-  // 车主问答：只依据本单事实回答，答不了的转门店；每一问每一答都留存为记录。
+  // 车主问答：按当前流程阶段给出快捷问法，中立 AI 只依据本单事实回答，不转交门店；每一问每一答都留存为记录。
   loadQa() {
     if (!this.data.token) return Promise.resolve();
     return api.getOwnerQa(this.data.token).then((result) => {
-      this.setData({ qaItems: (result && result.items) || [], qaError: '' });
+      const quick = result && Array.isArray(result.quickQuestions)
+        ? result.quickQuestions.filter(Boolean)
+        : [];
+      const patch = { qaItems: (result && result.items) || [], qaError: '' };
+      if (quick.length) {
+        patch.qaQuick = quick;
+        patch.qaPlaceholder = `例如：${quick[0]}`;
+      }
+      this.setData(patch);
     }).catch(() => {});
   },
 
@@ -85,11 +94,13 @@ Page({
 
   onRetry() {
     this.load();
+    this.loadQa();
   },
 
   onRefresh() {
     this.setData({ refreshing: true });
     this.load(true);
+    this.loadQa();
   },
 
   load(silent) {
@@ -224,6 +235,7 @@ Page({
     api.decideOwnerSupplement(this.data.token, pending.id, payload).then(() => {
       wx.showToast({ title: payload.action === 'confirm' ? '增项已确认' : '已记录暂不处理', icon: 'success' });
       this.load(true);
+      this.loadQa();
     }).catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 }))
       .finally(() => this.setData({ submitting: false }));
   },

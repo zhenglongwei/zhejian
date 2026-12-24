@@ -74,37 +74,34 @@ function cleanup(page) {
   delete global.getApp;
 }
 
-test('采用含待补充占位的施工初稿后聚焦说明，占位不能完工；改成实际内容后解除', async () => {
+test('AI 识图填入含待补充占位的内容时聚焦说明，占位不能完工；改成实际内容后解除', async () => {
   const calls = installWx();
   allowPermissions();
   const page = loadPage('pages/work-evidence/index.js');
   const api = require('../../services/api');
-  const originalDecide = api.decideWorkAssist;
-  api.decideWorkAssist = async (orderId, judgmentId, payload) => ({
-    judgment: { id: judgmentId, status: 'accepted' },
-    assist: {
-      orderId, canAssist: true, gaps: [], photos: [], history: [],
-      notes: [{
-        quoteLineId: 'l1', note: '已完成刹车片更换，制动效果待补充', reason: '依据本单报价起草',
-        confidenceLabel: '把握低', status: 'accepted', statusLabel: '已确认', judgmentId, decidedByName: '陈师傅'
-      }]
-    }
+  const originalWorkAi = api.workAi;
+  api.workAi = async () => ({
+    note: '已完成刹车片更换，制动效果待补充',
+    unclear: false,
+    message: ''
   });
   try {
     const item = page.makeItem({ quotes: [], works: [], photos: [] }, {
       id: 'l1', name: '刹车片更换', supplyType: 'service'
     }, true);
-    const draft = '已完成刹车片更换，制动效果待补充';
-    item.note = '';
-    item.noteDraft = {
-      judgmentId: 'aj1', note: draft, reason: '依据本单报价起草',
-      confidenceLabel: '把握低', status: 'pending', statusLabel: '待确认', decidedByName: ''
-    };
-    page.setData({ items: [item], fieldErrors: {}, formErrors: [] });
-    page.decideNoteDraft({ currentTarget: { dataset: { index: 0, action: 'accept' } } });
+    item.groups = item.groups.map((group) => ({
+      ...group,
+      photos: group.kind === 'finish' ? [{
+        clientId: 'p1', id: '', url: 'storage://merchant-photos/s_001/repair/new.jpg',
+        saved: false, uploading: false, uploadError: false
+      }] : group.photos
+    }));
+    page.setData({ orderId: 'o1', items: [item], fieldErrors: {}, formErrors: [] });
+    page.recognizeWorkNote({ currentTarget: { dataset: { index: 0 } } });
     await new Promise((resolve) => setTimeout(resolve, 110));
 
-    assert.equal(page.data.items[0].note, draft);
+    assert.equal(page.data.items[0].note, '已完成刹车片更换，制动效果待补充');
+    assert.equal(page.data.items[0].noteAiState, 'error');
     assert.equal(page.data.noteFocus, 0);
     assert.match(page.data.fieldErrors.work_0_note, /待补充/);
     assert.ok(calls.scrolls.length >= 1);
@@ -123,7 +120,7 @@ test('采用含待补充占位的施工初稿后聚焦说明，占位不能完�
     page.setActionBasis({ currentTarget: { dataset: { index: 0, value: 'replaced_recovered' } } });
     assert.equal(page.validateWorkItem(0, true), true);
   } finally {
-    api.decideWorkAssist = originalDecide;
+    api.workAi = originalWorkAi;
     cleanup(page);
   }
 });
@@ -298,10 +295,10 @@ test('工作台优先处理卡只留一个主按钮并写下一步动作；空�
     const page = loadPage('pages/workbench/index.js');
     page.refresh();
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(page.data.focus.primaryText, '去质检');
+    assert.equal(page.data.focus.primaryText, '竣工检验');
     assert.equal(page.data.todo.length, 0);
     const wxml = fs.readFileSync(path.join(ROOT, 'pages/workbench/index.wxml'), 'utf8');
-    assert.doesNotMatch(wxml, /看详情/);
+    assert.match(wxml, /class="wb-focus__detail" bindtap="goFocusOrder">查看详情/);
     assert.match(wxml, /wb-todo-empty/);
     assert.match(wxml, /owner-link-detail/);
     assert.doesNotMatch(wxml, /TODAY/);
@@ -334,4 +331,41 @@ test('长店名仅在标题实际溢出时可点击查看完整名称，右侧�
   assert.match(wxss, /\.nav-bar__title[\s\S]*text-overflow:\s*ellipsis/);
   delete global.Component;
   cleanup();
+});
+
+test('工单详情的预检照片不再展示挂在非异常项上的旧检查照片', () => {
+  installWx();
+  allowPermissions();
+  const page = loadPage('pages/order/detail/index.js');
+  const now = Date.now();
+  const order = {
+    id: 'o1', plate: '浙A·JY03', brand: '大众', model: '朗逸',
+    workflowStatus: 'repairing', stage: 'repair', precheckCompletedAt: 1, startedAt: 1,
+    mainQuote: { id: 'q1', kind: 'main', status: 'confirmed', total: 18000, lines: [] },
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'confirmed',
+      lines: [{ id: 'l1', kind: 'repair', name: '更换刹车片', supplyType: 'parts', decision: 'agree' }]
+    }],
+    works: [{ quoteLineId: 'l1', completedAt: 1, note: '已更换' }],
+    photos: [
+      { id: 'p_noise', stage: 'inspect', url: 'https://x/noise.jpg', inspectionItemId: 'i_noise' },
+      { id: 'p_bias', stage: 'inspect', url: 'https://x/noise.jpg', inspectionItemId: 'i_bias' },
+      { id: 'p_free', stage: 'inspect', url: 'https://x/free.jpg', inspectionItemId: '' },
+      { id: 'p_intake', stage: 'intake', url: 'https://x/intake.jpg', inspectionItemId: 'i_bias' }
+    ],
+    inspectionItems: [
+      { id: 'i_noise', name: '异响', result: 'abnormal' },
+      { id: 'i_bias', name: '跑偏', result: 'normal' }
+    ],
+    supplements: [],
+    diagnosticAuthorizations: [],
+    amounts: {},
+    timeline: [3, 2, 1].map((n) => ({ at: now - n * 60000, text: '事件' + n, operator: '店员' }))
+  };
+  try {
+    page.applyOrder(order);
+    assert.deepEqual(page.data.precheckPhotos.map((photo) => photo.id), ['p_noise', 'p_free', 'p_intake']);
+  } finally {
+    cleanup(page);
+  }
 });

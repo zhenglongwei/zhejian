@@ -255,6 +255,52 @@ test('施工凭证：applyDraftItems 按 quoteLineId 恢复，相同 url 照片�
   assert.equal(page.data.items[1].note, '', '无草稿的项不受影响');
 });
 
+test('施工凭证：applyDraftItems 恢复未保存照片后同步刷新可见列表', () => {
+  setupWx();
+  const page = loadPage('../../pages/work-evidence/index.js');
+  page.draft = fakeDraft();
+  page.data.orderId = 'w3';
+  page.data.order = { works: [], photos: [] };
+  global.wx.getFileSystemManager = () => ({ accessSync() {} });
+  page.data.items = [{
+    quoteLineId: 'L1', note: '', oldPartsStatus: '', oldPartsNote: '',
+    groups: [
+      { kind: 'finish', photos: [], visiblePhotos: [], hiddenPhotoCount: 0, expanded: false },
+      { kind: 'assembly', photos: [], visiblePhotos: [], hiddenPhotoCount: 0, expanded: false }
+    ]
+  }];
+  const changed = page.applyDraftItems({
+    version: 2,
+    payload: {
+      items: [{
+        quoteLineId: 'L1',
+        photos: Array.from({ length: 4 }, (_, index) => ({
+          kind: 'finish',
+          url: `storage://f${index}.jpg`,
+          previewUrl: `https://img.test/f${index}.jpg`,
+          clientId: `p${index}`
+        })),
+        pendingPhotos: [{
+          kind: 'assembly',
+          localPath: 'wxfile://tmp/pending.jpg',
+          previewUrl: 'wxfile://tmp/pending.jpg',
+          clientId: 'pend1'
+        }]
+      }]
+    }
+  });
+  assert.equal(changed, true);
+  const finish = page.data.items[0].groups.find((group) => group.kind === 'finish');
+  assert.equal(finish.photos.length, 4);
+  assert.equal(finish.visiblePhotos.length, 3, '默认只显示前三张');
+  assert.equal(finish.visiblePhotos[0].clientId, 'p0', '恢复的照片不用等再次上传就能显示');
+  assert.equal(finish.hiddenPhotoCount, 1);
+  const assembly = page.data.items[0].groups.find((group) => group.kind === 'assembly');
+  assert.equal(assembly.photos.length, 1);
+  assert.equal(assembly.visiblePhotos.length, 1, '待上传照片恢复后也要进入可见列表');
+  assert.equal(assembly.visiblePhotos[0].clientId, 'pend1');
+});
+
 test('交车：serializeDraftData 序列化表单字段、报告段落与未保存照片', () => {
   setupWx();
   const page = loadPage('../../pages/handover/index.js');

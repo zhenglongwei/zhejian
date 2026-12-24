@@ -12,20 +12,13 @@ const { runToolLoop, publicActions } = require('./runtime');
 const { createModelCaller } = require('./model');
 const { findTool, validateArguments } = require('./registry');
 const { can } = require('../../domain/permissions');
-const { signConfirmation, verifyConfirmation, signAction, verifyAction, verifyUndo, TTL_MS: CONFIRM_TTL_MS, ACTION_TTL_MS } = require('./confirmation');
+const { signConfirmation, verifyConfirmation, verifyUndo, TTL_MS: CONFIRM_TTL_MS } = require('./confirmation');
 const draftStore = require('./draft-store');
+const quoteCapability = require('./quote-capability');
 
 const NOTICE_UNAVAILABLE = 'AI 暂不可用，请手工填写';
 const HISTORY_TURNS = 8;
 const REPLY_FALLBACK = '没太听明白，能再说具体一点吗？';
-
-function versionOf(order) {
-  const value = order && order.updatedAt;
-  if (!value) return '';
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toISOString();
-}
 
 async function settleAgentEntry(db, orderId, messageId, token, key, patch) {
   if (!db || !db.assistantMessage || typeof db.assistantMessage.findUnique !== 'function' || typeof db.assistantMessage.update !== 'function') return;
@@ -48,47 +41,6 @@ async function settleAgentEntry(db, orderId, messageId, token, key, patch) {
     await db.assistantMessage.update({ where: { id: messageId }, data: { payload } });
   } catch (error) {
     console.warn('[agent] message entry not updated', error.code || error.name);
-  }
-}
-
-// 同一轮里有多条待执行动作时，前一条执行会推进工单版本；把同一条回复里其余未执行动作的令牌重新签成新版本，避免被误判陈旧。
-async function refreshPendingEntries(db, auth, orderId, messageId, currentToken, newVersion, secret) {
-  if (!db || !db.assistantMessage || typeof db.assistantMessage.findUnique !== 'function' || typeof db.assistantMessage.update !== 'function') return [];
-  if (!messageId) return [];
-  try {
-    const row = await db.assistantMessage.findUnique({ where: { id: messageId } });
-    if (!row || row.orderId !== orderId) return [];
-    const payload = row.payload && typeof row.payload === 'object' ? JSON.parse(JSON.stringify(row.payload)) : {};
-    const list = Array.isArray(payload.pendingActions) ? payload.pendingActions : [];
-    const refreshed = [];
-    let changed = false;
-    const next = list.map((entry) => {
-      if (!entry || !entry.token || entry.token === currentToken) return entry;
-      if (entry.status && entry.status !== 'waiting') return entry;
-      if (entry.expiresAt && Number(entry.expiresAt) <= Date.now()) return entry;
-      const expiresAt = Date.now() + ACTION_TTL_MS;
-      const token = signAction({
-        orderId,
-        storeId: auth.storeId,
-        tool: entry.tool,
-        args: entry.args || {},
-        node: entry.node,
-        version: newVersion,
-        messageId,
-        expiresAt
-      }, { secret });
-      changed = true;
-      refreshed.push({ tool: entry.tool, node: entry.node, token, expiresAt, previousToken: entry.token });
-      return Object.assign({}, entry, { token, expiresAt });
-    });
-    if (changed) {
-      payload.pendingActions = next;
-      await db.assistantMessage.update({ where: { id: messageId }, data: { payload } });
-    }
-    return refreshed;
-  } catch (error) {
-    console.warn('[agent] pending tokens not refreshed', error.code || error.name);
-    return [];
   }
 }
 
@@ -214,6 +166,17 @@ async function runAgent(auth, payload, options = {}) {
     focusField: cleanText(pageInput.focusField, 40),
     summary: keepText(pageInput.summary, 2000)
   };
+  const pageFields = pageInput.fields && typeof pageInput.fields === 'object' ? pageInput.fields : {};
+  const visibleDemand = cleanText(pageFields.demand, 500);
+  let contextOrder = order;
+  if (visibleDemand && String(order.ownerRequest || '').trim() !== visibleDemand) {
+    try {
+      await precheckCapability.updateIntake(orderId, { demand: visibleDemand }, auth, services);
+    } catch (error) {
+      console.warn('[agent] page demand sync failed');
+    }
+    contextOrder = Object.assign({}, order, { ownerRequest: visibleDemand });
+  }
   let precheckState = null;
   try {
     precheckState = await precheckCapability.readPrecheckState(orderId, auth, services);
@@ -227,7 +190,7 @@ async function runAgent(auth, payload, options = {}) {
     content: buildSystemPrompt({
       node,
       page,
-      summary: orderSummary(order),
+      summary: orderSummary(contextOrder),
       precheck: precheckState,
       photos: images.map((image, index) => ({ index: index + 1, url: image.url }))
     })
@@ -285,18 +248,7 @@ async function runAgent(auth, payload, options = {}) {
         services,
         node,
         page,
-        nodeLabel: (target) => NODE_LABELS[target] || target || '',
         authorizeTool: (tool) => toolDenied(auth, tool),
-        // 归属其他节点的写操作不在后台静默改数据：先挂起，由页面跳转到归属页面后再执行。
-        shouldDeferAction: (tool) => !tool.readOnly
-          && !tool.requiresConfirmation
-          && !!tool.node
-          && tool.node !== 'any'
-          && !!node
-          && tool.node !== node,
-        createDeferredAction: (tool, args) => ({
-          preview: tool.preview ? tool.preview(args) : tool.title
-        }),
         createConfirmation: (tool, args) => {
           const expiresAt = Date.now() + CONFIRM_TTL_MS;
           return {
@@ -323,48 +275,11 @@ async function runAgent(auth, payload, options = {}) {
     throw error;
   }
 
-  const pendingSource = Array.isArray(outcome.deferredActions) ? outcome.deferredActions : [];
-  let pendingActions = [];
-  if (pendingSource.length) {
-    let latestOrder = order;
-    try {
-      latestOrder = await (services.orderService || orderService).loadOrder(orderId, auth.storeId, db);
-    } catch (error) {
-      latestOrder = order;
-    }
-    const version = versionOf(latestOrder || order);
-    pendingActions = pendingSource.map((entry) => {
-      const expiresAt = Date.now() + ACTION_TTL_MS;
-      return {
-        token: signAction({
-          orderId,
-          storeId: auth.storeId,
-          tool: entry.tool,
-          args: entry.args,
-          node: entry.node,
-          version,
-          messageId: replyMessageId,
-          expiresAt
-        }, { secret: options.confirmSecret }),
-        tool: entry.tool,
-        title: entry.title,
-        node: entry.node,
-        preview: entry.preview,
-        args: entry.args,
-        messageId: replyMessageId,
-        expiresAt
-      };
-    });
-  }
-
   const actions = publicActions(outcome.events);
   let reply = keepText(outcome.reply, 2000);
   if (!reply) {
     const receipts = actions.filter((action) => action.ok && action.receipt).map((action) => action.receipt);
-    const pendingText = pendingActions.length
-      ? `已安排到「${NODE_LABELS[pendingActions[0].node] || pendingActions[0].node}」页面执行`
-      : '';
-    reply = receipts.length ? receipts.slice(0, 4).join('；') : (pendingText || REPLY_FALLBACK);
+    reply = receipts.length ? receipts.slice(0, 4).join('；') : REPLY_FALLBACK;
   }
   const changed = outcome.events.some((event) => event.ok && !event.readOnly);
   await saveMessage(db, {
@@ -378,8 +293,7 @@ async function runAgent(auth, payload, options = {}) {
     payload: {
       agent: true,
       actions,
-      confirmations: outcome.confirmations,
-      pendingActions
+      confirmations: outcome.confirmations
     },
     applied: null
   });
@@ -397,7 +311,6 @@ async function runAgent(auth, payload, options = {}) {
     reply,
     actions,
     confirmations: outcome.confirmations,
-    pendingActions,
     changed,
     steps: outcome.steps,
     stopped: outcome.stopped,
@@ -448,18 +361,6 @@ async function confirmAgentTool(auth, payload, options = {}) {
   };
   if (resultData.ownerLink && resultData.ownerLink.path) confirmPatch.ownerLink = resultData.ownerLink;
   await settleAgentEntry(db, verified.o, verified.m, payload.token, 'confirmations', confirmPatch);
-  let refreshedPending = [];
-  if (result && result.ok) {
-    try {
-      const latest = await (services.orderService || orderService).loadOrder(verified.o, auth.storeId, db);
-      const nextVersion = versionOf(latest);
-      if (nextVersion) {
-        refreshedPending = await refreshPendingEntries(db, auth, verified.o, verified.m, '', nextVersion, options.confirmSecret);
-      }
-    } catch (error) {
-      refreshedPending = [];
-    }
-  }
   return {
     ok: !!(result && result.ok),
     tool: tool.name,
@@ -467,93 +368,7 @@ async function confirmAgentTool(auth, payload, options = {}) {
     error: result && result.error ? result.error : '',
     cues: result && Array.isArray(result.cues) ? result.cues : [],
     data: resultData,
-    missing: result && Array.isArray(result.missing) ? result.missing : [],
-    refreshedPending
-  };
-}
-
-// 页面加载后执行跨页面挂起动作：验签、比对数据版本，再走同一份注册表与能力层。
-async function executeAgentAction(auth, payload, options = {}) {
-  const db = options.db || prisma;
-  const services = Object.assign({}, options.services || {}, { db });
-  const verified = verifyAction(payload.token, {
-    orderId: payload.orderId,
-    storeId: auth.storeId,
-    secret: options.confirmSecret
-  });
-  if (!verified) throw badRequest('动作已过期或无效，请重新发起');
-  if (payload.node && verified.n && payload.node !== verified.n) {
-    return { ok: false, nodeMismatch: true, tool: verified.t, error: '当前不在对应页面，无法执行' };
-  }
-  const tools = createWorkflowTools({ orderId: verified.o, auth, services, messageId: verified.m, confirmSecret: options.confirmSecret });
-  const tool = findTool(tools, verified.t);
-  if (!tool || tool.readOnly || tool.requiresConfirmation) throw badRequest('这个动作不需要自动执行或已失效');
-  const denied = toolDenied(auth, tool);
-  if (denied) {
-    return { ok: false, tool: tool.name, node: tool.node, error: denied, receipt: '', cues: [], data: {} };
-  }
-  const validationError = validateArguments(tool, verified.a || {});
-  if (validationError) throw badRequest(validationError);
-
-  const order = await (services.orderService || orderService).loadOrder(verified.o, auth.storeId, db);
-  const currentVersion = versionOf(order);
-  if (verified.u && currentVersion && verified.u !== currentVersion) {
-    const error = '页面内容已经变化，请重新告诉我你要做什么';
-    await settleAgentEntry(db, verified.o, verified.m, payload.token, 'pendingActions', { status: 'stale', ok: false, stale: true, error });
-    return { ok: false, stale: true, tool: tool.name, node: tool.node, error, receipt: '', cues: [], data: {} };
-  }
-
-  let result;
-  try {
-    result = await tool.execute(verified.a || {}, {
-      orderId: verified.o,
-      auth,
-      services,
-      source: 'execute'
-    });
-  } catch (error) {
-    result = { ok: false, error: (error && error.message) || '操作失败' };
-  }
-  const ok = !!(result && result.ok);
-  const receipt = result && result.receipt ? result.receipt : '';
-  const errorText = result && result.error ? result.error : '';
-  const cues = result && Array.isArray(result.cues) ? result.cues : [];
-  if (ok) {
-    await auditEvent(db, auth, verified.o, `${tool.title}${receipt ? `：${receipt}` : ''}`);
-  }
-  const resultData = result && result.data && typeof result.data === 'object' ? result.data : {};
-  const pendingPatch = {
-    status: ok ? 'done' : 'error',
-    ok,
-    receipt,
-    error: errorText,
-    cues
-  };
-  if (resultData.ownerLink && resultData.ownerLink.path) pendingPatch.ownerLink = resultData.ownerLink;
-  await settleAgentEntry(db, verified.o, verified.m, payload.token, 'pendingActions', pendingPatch);
-  let refreshedPending = [];
-  if (ok) {
-    try {
-      const latest = await (services.orderService || orderService).loadOrder(verified.o, auth.storeId, db);
-      const nextVersion = versionOf(latest);
-      if (nextVersion && nextVersion !== currentVersion) {
-        refreshedPending = await refreshPendingEntries(db, auth, verified.o, verified.m, payload.token, nextVersion, options.confirmSecret);
-      }
-    } catch (error) {
-      refreshedPending = [];
-    }
-  }
-  return {
-    ok,
-    tool: tool.name,
-    node: tool.node,
-    receipt,
-    error: errorText,
-    cues,
-    data: resultData,
-    missing: result && Array.isArray(result.missing) ? result.missing : [],
-    undo: result && result.undo ? result.undo : null,
-    refreshedPending
+    missing: result && Array.isArray(result.missing) ? result.missing : []
   };
 }
 
@@ -634,59 +449,16 @@ async function getAgentDraft(auth, query, options = {}) {
   const stored = await draftStore.readDraft(services, { orderId: query.orderId, storeId: auth.storeId, node });
   return {
     node,
-    data: stored.data || {},
+    data: node === 'quote' ? quoteCapability.draftForPage(stored.data, auth.storeId) : (stored.data || {}),
     revision: stored.revision || 0,
     updatedAt: stored.updatedAt || null
   };
 }
 
-// 跨页面动作与确认单不绑定发起时的页面实例：新页面打开后按归属节点从已存对话里取回仍有效的条目。
-async function listPending(auth, query, options = {}) {
-  const db = options.db || prisma;
-  const order = await db.repairOrder.findFirst({
-    where: { id: query.orderId, storeId: auth.storeId },
-    select: { id: true }
-  });
-  if (!order) throw notFound('维修单不存在');
-  const node = query.node || 'precheck';
-  let rows = [];
-  try {
-    rows = await db.assistantMessage.findMany({
-      where: { orderId: query.orderId, storeId: auth.storeId, role: 'ai' },
-      orderBy: { createdAt: 'desc' },
-      take: 30
-    });
-  } catch (error) {
-    console.warn('[agent] pending list unavailable', error.code || error.name);
-    return { pendingActions: [], confirmations: [] };
-  }
-  const now = Date.now();
-  const pendingActions = [];
-  const confirmations = [];
-  (rows || []).forEach((row) => {
-    const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
-    (Array.isArray(payload.pendingActions) ? payload.pendingActions : []).forEach((entry) => {
-      if (!entry || !entry.token || entry.node !== node) return;
-      if (entry.status && entry.status !== 'waiting') return;
-      if (entry.expiresAt && Number(entry.expiresAt) <= now) return;
-      pendingActions.push(Object.assign({}, entry, { messageId: row.id, originNode: row.node, createdAt: row.createdAt }));
-    });
-    (Array.isArray(payload.confirmations) ? payload.confirmations : []).forEach((entry) => {
-      if (!entry || !entry.token || entry.node !== node) return;
-      if (entry.status && entry.status !== 'waiting') return;
-      if (entry.expiresAt && Number(entry.expiresAt) <= now) return;
-      confirmations.push(Object.assign({}, entry, { messageId: row.id, originNode: row.node, createdAt: row.createdAt }));
-    });
-  });
-  return { pendingActions, confirmations };
-}
-
 module.exports = {
   runAgent,
   confirmAgentTool,
-  executeAgentAction,
   undoAgentAction,
   getAgentDraft,
-  listPending,
   NOTICE_UNAVAILABLE
 };

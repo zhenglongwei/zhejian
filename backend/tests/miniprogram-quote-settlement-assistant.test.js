@@ -149,6 +149,13 @@ function settlementPage(patch = {}) {
   page.data.quoteTotalText = '1280.00';
   page.data.supplementTotalText = '0.00';
   Object.assign(page.data, patch);
+  if (Object.prototype.hasOwnProperty.call(patch, 'paidText') && patch.paidManual === undefined) {
+    const due = Math.max(0, (Number(page.data.quoteTotal) || 0)
+      - Math.round((Number(page.data.inspectionDiscountText) || 0) * 100)
+      - Math.round((Number(page.data.otherDiscountText) || 0) * 100));
+    page.data.paidManual = patch.paidText !== ''
+      && Math.round((Number(patch.paidText) || 0) * 100) !== due;
+  }
   page.recalc();
   return page;
 }
@@ -426,9 +433,10 @@ test('结算对话填字段：金额归一后落地并同步应收差异，与�
   assert.match(outcome.summary.fieldsText, /其他减免 50/);
   // 收款方式还是页面默认值，按空白直填，不弹待选。
   assert.equal(outcome.conflicts.length, 0);
-  // 实收还没填，与应收不一致：差额说明与实收都得补。
-  assert.equal(page.data.differenceReasonRequired, true);
-  assert.match(outcome.summary.advance.hint, /结算信息还没核对完/);
+  // 实收没手动改过，跟着应收一起降下来，不需要另填差异说明。
+  assert.equal(page.data.paidText, '1230.00');
+  assert.equal(page.data.differenceReasonRequired, false);
+  assert.equal(outcome.summary.advance.status, 'ready');
 
   // 与其余节点同一口径：页面已经写着同样内容的字段不再写第二遍，也不冒充这次填入。
   const again = await page.applyAssistantDraft({
@@ -517,6 +525,59 @@ test('结算对话缺口与确认收款同一口径：差异说明补完仍要�
   }
 });
 
+test('结算金额输入框点进去直接清掉默认 0，离开仍为空时补回 0.00', () => {
+  const page = settlementPage();
+  page.onAmountFocus({ currentTarget: { dataset: { field: 'inspectionDiscountText' } } });
+  assert.equal(page.data.inspectionDiscountText, '');
+  page.onAmountBlur({ currentTarget: { dataset: { field: 'inspectionDiscountText' } } });
+  assert.equal(page.data.inspectionDiscountText, '0.00');
+
+  page.onAmountFocus({ currentTarget: { dataset: { field: 'otherDiscountText' } } });
+  assert.equal(page.data.otherDiscountText, '');
+  page.onAmountBlur({ currentTarget: { dataset: { field: 'otherDiscountText' } } });
+  assert.equal(page.data.otherDiscountText, '0.00');
+
+  // 已有金额不清空，避免误点把填好的数字弄丢。
+  page.setData({ inspectionDiscountText: '120' });
+  page.onAmountFocus({ currentTarget: { dataset: { field: 'inspectionDiscountText' } } });
+  assert.equal(page.data.inspectionDiscountText, '120');
+});
+
+test('实收默认跟着应收走：改减免自动同步，手动改实收不一致才出现差异说明', () => {
+  const page = settlementPage();
+  assert.equal(page.data.paidText, '1280.00');
+  assert.equal(page.data.differenceReasonRequired, false);
+  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['owner'] } } });
+
+  page.onInput({ currentTarget: { dataset: { field: 'inspectionDiscountText' } }, detail: { value: '120' } });
+  assert.equal(page.data.dueText, '1160.00');
+  assert.equal(page.data.paidText, '1160.00');
+  assert.equal(page.data.differenceReasonRequired, false);
+
+  // 点进实收直接清掉默认金额，没改就离开会补回应收。
+  page.onAmountFocus({ currentTarget: { dataset: { field: 'paidText' } } });
+  assert.equal(page.data.paidText, '');
+  page.onAmountBlur({ currentTarget: { dataset: { field: 'paidText' } } });
+  assert.equal(page.data.paidText, '1160.00');
+  assert.equal(page.data.differenceReasonRequired, false);
+
+  // 手动改成与应收不一致：差异说明才出现并必填。
+  page.onAmountFocus({ currentTarget: { dataset: { field: 'paidText' } } });
+  page.onInput({ currentTarget: { dataset: { field: 'paidText' } }, detail: { value: '1100' } });
+  assert.equal(page.data.paidText, '1100');
+  assert.equal(page.data.paidManual, true);
+  assert.equal(page.data.differenceReasonRequired, true);
+
+  // 改回等于应收：原因清掉，重新跟随应收。
+  page.onInput({ currentTarget: { dataset: { field: 'differenceReason' } }, detail: { value: '抹零' } });
+  page.onInput({ currentTarget: { dataset: { field: 'paidText' } }, detail: { value: '1160' } });
+  assert.equal(page.data.differenceReasonRequired, false);
+  assert.equal(page.data.differenceReason, '');
+  page.onInput({ currentTarget: { dataset: { field: 'otherDiscountText' } }, detail: { value: '60' } });
+  assert.equal(page.data.dueText, '1100.00');
+  assert.equal(page.data.paidText, '1100.00');
+});
+
 test('结算页已结清或没有写入权限时对话不落地', async () => {
   const settled = settlementPage();
   settled.data.order.settlement = { status: 'settled' };
@@ -533,8 +594,8 @@ test('结算页已结清或没有写入权限时对话不落地', async () => {
   const blocked = settlementPage({ settlementBlocked: true });
   const gaps = blocked.assistantGaps();
   assert.equal(gaps.length, 1);
-  assert.match(gaps[0].text, /竣工核验/);
-  assert.match(blocked.assistantProgress({}).advance.hint, /请先按施工项目完成竣工核验/);
+  assert.match(gaps[0].text, /竣工检验/);
+  assert.match(blocked.assistantProgress({}).advance.hint, /请先完成竣工检验/);
 });
 
 // ---------- 对话框渲染口径（五个节点共用一个组件） ----------

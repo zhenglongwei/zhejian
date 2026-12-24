@@ -4,6 +4,6 @@
     "nav-bar": "/components/nav-bar/index",
     "empty-state": "/components/empty-state/index",
     "photo-add": "/components/photo-add/index",
-    "ai-assistant": "/components/ai-assistant/index"
+    "agent-chat": "/components/agent-chat/index"
   }
 }

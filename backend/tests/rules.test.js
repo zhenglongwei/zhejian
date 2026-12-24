@@ -69,7 +69,31 @@ test('深度诊断/拆检费是唯一固定首行，约定只需非空且不超�
   assert.throws(() => assertQuoteLines([{ ...inspection, feeTerms: '检'.repeat(81) }], []), /80 个字/);
 });
 
-test('含配件报价必须说明来源、品牌和型号规格，纯服务行不强制', () => {
+test('检测/检查类项目不能作为正式报价项目，带明确维修动作的复合项目照常通过', () => {
+  assert.throws(
+    () => assertQuoteLines([line({ name: '灯光检查', evidence: null })], []),
+    /属于检测\/检查项目.*深度诊断\/拆检费/
+  );
+  assert.throws(
+    () => assertQuoteLines([line({ name: '拆检正时罩盖', evidence: null })], []),
+    /属于检测\/检查项目/
+  );
+  assert.throws(
+    () => assertQuoteLines([line({ name: '检查是否需要更换刹车片', evidence: null })], []),
+    /属于检测\/检查项目/
+  );
+  assert.throws(
+    () => assertQuoteLines([line({ name: '灯光检查', evidence: null })], [], { kind: 'supplement' }),
+    /增项报价不能新增「深度诊断\/拆检费」/
+  );
+  assert.doesNotThrow(() => assertQuoteLines([
+    line({ name: '左前大灯检查与近光灯泡更换', evidence: null }),
+    line({ name: '四轮定位（含道路测试）', evidence: null }),
+    line({ name: '左前刹车分泵拆装检修', evidence: null })
+  ], []));
+});
+
+test('含配件报价只需说明来源，品牌和型号规格选填，纯服务行不强制', () => {
   assert.throws(() => assertQuoteLines([line({ supplyType: undefined, evidence: null })], []), /纯服务\/工时或含配件/);
   assert.doesNotThrow(() => assertQuoteLines([line({ supplyType: 'service', evidence: null })], []));
   const parts = {
@@ -79,9 +103,8 @@ test('含配件报价必须说明来源、品牌和型号规格，纯服务行�
     partModel: '0986AB1195'
   };
   assert.doesNotThrow(() => assertQuoteLines([line({ ...parts, evidence: null })], []));
+  assert.doesNotThrow(() => assertQuoteLines([line({ ...parts, partBrand: '', partModel: '', evidence: null })], []));
   assert.throws(() => assertQuoteLines([line({ ...parts, partSource: '', evidence: null })], []), /配件来源/);
-  assert.throws(() => assertQuoteLines([line({ ...parts, partBrand: '', evidence: null })], []), /配件品牌/);
-  assert.throws(() => assertQuoteLines([line({ ...parts, partModel: '', evidence: null })], []), /型号、规格/);
 });
 
 test('待配文照片不能进入报价', () => {
@@ -113,6 +136,20 @@ test('检查项不自动关联接车照片或未配文照片，只自动关联�
   assert.equal(quotable[0].photoId, 'p_ready');
 });
 
+test('改判为非异常的检查项不再保留原异常照片引用', () => {
+  const existing = [{ id: 'i_bias', name: '跑偏', result: 'abnormal', photoId: 'p_bias', sortOrder: 0 }];
+  const photos = [{ id: 'p_bias', stage: 'inspect', caption: '跑偏', captionStatus: 'confirmed' }];
+  const normal = normalizeItems({ items: [{ name: '跑偏', result: 'normal' }] }, photos, existing, false);
+  assert.equal(normal[0].photoId, null);
+  const abnormal = normalizeItems(
+    { items: [{ name: '跑偏', result: 'abnormal', handling: 'suggest' }] },
+    photos,
+    existing,
+    false
+  );
+  assert.equal(abnormal[0].photoId, 'p_bias');
+});
+
 test('交车要求当前报价已确认且清洁、结算均已确认', () => {
   const order = {
     deliveredAt: null,
@@ -132,9 +169,11 @@ test('交车要求当前报价已确认且清洁、结算均已确认', () => {
     () => assertHandover({ ...order, quotes: [{ kind: 'main', status: 'sent', createdAt: new Date() }] }, handoverPayload()),
     /确认主报价/
   );
-  assert.throws(() => assertHandover({ ...order, qualityStatus: 'pending' }, handoverPayload()), /质检合格/);
-  assert.throws(() => assertHandover({ ...order, completionDeclaredAt: null }, handoverPayload()), /竣工自检.*合格证/);
-  assert.throws(() => assertHandover({ ...order, certificateIssued: null }, handoverPayload()), /竣工自检.*合格证/);
+  assert.throws(() => assertHandover({ ...order, qualityStatus: 'pending' }, handoverPayload()), /竣工检验合格/);
+  assert.throws(() => assertHandover({ ...order, completionDeclaredAt: null }, handoverPayload()), /竣工检验并留档/);
+  assert.doesNotThrow(() => assertHandover({
+    ...order, certificateIssued: null, certificateNo: '', certificateNote: ''
+  }, handoverPayload()));
   assert.throws(() => assertHandover({ ...order, settlement: null }, handoverPayload()), /收款结清/);
   assert.throws(() => assertHandover(order, handoverPayload({ finalMileage: '41000' })), /不能小于进店里程/);
   assert.throws(() => assertHandover(order, handoverPayload({ photos: [] })), /最终车况/);

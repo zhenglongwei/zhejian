@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const prisma = require('../src/lib/prisma');
 const quoteDraft = require('../src/services/quote-draft-service');
+const aiJudgments = require('../src/services/ai-judgment-service');
 
 const AUTH = { storeId: 's1', employeeId: 'u_chen', actorName: '陈师傅', name: '陈师傅' };
 const AI_CONFIG = { baseUrl: 'https://ai.test', apiKey: 'k', model: 'qwen-plus', timeoutMs: 1000 };
@@ -132,6 +133,99 @@ test('AI 只出报价草稿：缺名称、缺依据、编造依据的行被丢�
     assert.deepEqual(Object.keys(line).sort(), ['basis', 'confidence', 'laborAdvice', 'name', 'partAdvice', 'source', 'sourceItemName']);
   });
   assert.match(quoteDraft.buildPrompt(facts), /你不定价/);
+});
+
+test('AI 草稿不产出检测/检查类项目，提示词要求合并进深度诊断/拆检费', () => {
+  const facts = quoteDraft.draftFacts(baseOrder());
+  const draft = quoteDraft.parseDraft(JSON.stringify({
+    lines: [
+      {
+        name: '灯光检查', source: 'precheck', sourceItemName: '刹车片厚度',
+        basis: '预检发现灯光异常', confidence: 'high'
+      },
+      {
+        name: '拆检正时罩盖', source: 'precheck', sourceItemName: '刹车片厚度',
+        basis: '拆检后确认', confidence: 'medium'
+      },
+      {
+        name: '左前大灯检查与近光灯泡更换', source: 'precheck', sourceItemName: '刹车片厚度',
+        basis: '检查后更换灯泡', confidence: 'high'
+      }
+    ]
+  }), facts);
+
+  assert.deepEqual(draft.lines.map((item) => item.name), ['左前大灯检查与近光灯泡更换']);
+  assert.deepEqual(draft.undecided, ['灯光检查', '拆检正时罩盖']);
+  const prompt = quoteDraft.buildPrompt(facts);
+  assert.match(prompt, /检测\/检查类项目/);
+  assert.match(prompt, /深度诊断\/拆检费/);
+});
+
+test('历史草稿夹带检测/检查类项目时读取隐藏，并允许按当前检测事实重新起草', async () => {
+  const order = baseOrder();
+  const db = createDb(order);
+  const facts = quoteDraft.draftFacts(order);
+  db.state.judgments.push({
+    id: 'old_check', orderId: 'o1', stage: 'quote', kind: 'quote_line', targetKey: '灯光检查',
+    inputHash: aiJudgments.inputHashOf(facts),
+    payload: {
+      name: '灯光检查', partAdvice: '', laborAdvice: '',
+      source: 'precheck', sourceItemName: '刹车片厚度'
+    },
+    reason: '预检发现灯光异常', confidence: 'high', risk: 'price', status: 'pending',
+    decidedById: '', decidedByName: '', decidedAt: null, decisionNote: '', override: null,
+    createdAt: new Date(), updatedAt: new Date()
+  });
+
+  const hidden = await quoteDraft.getDraft('o1', AUTH, { client: db });
+  assert.equal(hidden.generated, false);
+  assert.deepEqual(hidden.judgments, []);
+
+  let called = 0;
+  const regenerated = await quoteDraft.draftQuote('o1', {}, AUTH, {
+    client: db,
+    aiConfig: AI_CONFIG,
+    fetchImpl: async () => {
+      called += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{
+            message: {
+              content: JSON.stringify({
+                lines: [{
+                  name: '更换前刹车片', partAdvice: '品牌件', laborAdvice: '拆卸更换',
+                  source: 'precheck', sourceItemName: '刹车片厚度', basis: '预检发现磨损接近极限', confidence: 'high'
+                }]
+              })
+            }
+          }]
+        })
+      };
+    }
+  });
+  assert.equal(called, 1, '没有有效草稿时重新调用 AI');
+  assert.deepEqual(regenerated.judgments.map((item) => item.name), ['更换前刹车片']);
+});
+
+test('AI 推荐改判不能改成检测/检查类项目', async () => {
+  const db = createDb(baseOrder());
+  const view = await quoteDraft.draftQuote('o1', {}, AUTH, {
+    client: db,
+    aiConfig: AI_CONFIG,
+    fetchImpl: aiReply([{
+      name: '更换前刹车片', partAdvice: '品牌件', laborAdvice: '拆卸更换',
+      source: 'precheck', sourceItemName: '刹车片厚度', basis: '预检发现磨损接近极限', confidence: 'high'
+    }])
+  });
+  const judgmentId = view.judgments[0].judgmentId;
+  await assert.rejects(
+    () => quoteDraft.decideDraftItem('o1', judgmentId, {
+      action: 'override', name: '灯光检查', laborAdvice: '检查灯光'
+    }, AUTH, { client: db }),
+    /属于检测\/检查项目.*深度诊断\/拆检费/
+  );
+  assert.equal(db.state.judgments[0].status, 'pending');
 });
 
 test('报价草稿必须逐项过目：涉及价格，不允许批量确认，且确认前不写入报价业务数据', async () => {

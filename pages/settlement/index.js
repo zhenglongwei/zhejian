@@ -96,6 +96,62 @@ function diagnosisCandidates(order) {
   return quoteFees.concat(authorizations);
 }
 
+function settlementOrderView(order, baseDiagnosisOnly) {
+  const authorizations = order.diagnosticAuthorizations || [];
+  const candidates = diagnosisCandidates(order);
+  const settlement = order.settlement;
+  const diagnosisOnly = !!baseDiagnosisOnly
+    || !!(settlement && settlement.kind === 'diagnosis_only')
+    || (!!order.cancelledAt && order.endType === 'diagnosis_only');
+  const selectedCandidate = (settlement && settlement.diagnosisQuoteLineId
+    ? candidates.find((item) => item.quoteLineId === settlement.diagnosisQuoteLineId)
+    : null)
+    || (settlement && settlement.diagnosticAuthorizationId
+      ? candidates.find((item) => item.authorizationId === settlement.diagnosticAuthorizationId)
+      : null)
+    || candidates[0]
+    || null;
+  const selectedCandidateIndex = selectedCandidate ? candidates.indexOf(selectedCandidate) : 0;
+  const quoteTotal = diagnosisOnly
+    ? (selectedCandidate ? selectedCandidate.amount : 0)
+    : ((order.amounts && order.amounts.quoteTotal) || 0);
+  const noteRequired = diagnosisNoteRequired(order, diagnosisOnly);
+  const hasConfirmedMain = (order.quotes || []).some((quote) => (quote.kind || 'main') !== 'supplement' && quote.status === 'confirmed');
+  const completionDeclared = !!(order.finalInspection && order.finalInspection.declared);
+  const inspectionDiscountText = settlement ? yuan(settlement.inspectionDiscount) : '0.00';
+  const otherDiscountText = settlement ? yuan(settlement.otherDiscount) : '0.00';
+  const due = Math.max(0, quoteTotal - cents(inspectionDiscountText) - cents(otherDiscountText));
+  const paidText = settlement ? yuan(settlement.paid) : yuan(due);
+  return {
+    authorizations,
+    diagnosisCandidates: candidates,
+    diagnosisCandidateIndex: selectedCandidateIndex,
+    diagnosisBasisLabel: selectedCandidate ? selectedCandidate.label : '没有已确认的报价内诊断费或事前授权',
+    diagnosisOnly,
+    diagnosisNoteRequired: noteRequired,
+    diagnosisNoteLabel: noteRequired ? '放弃维修与车辆复原说明（必填）' : '放弃维修与车辆复原说明',
+    diagnosisNoteHint: noteRequired
+      ? (hasConfirmedMain
+        ? '车主曾确认维修方案；本次改只结诊断/拆检费，请写清双方新的决定和车辆复原交接情况。'
+        : '尚未向车主发出报价；请写清车主本次不维修的决定，以及车辆检查、拆装后的复原情况。')
+      : '',
+    quoteTotal,
+    quoteTotalText: yuan(quoteTotal),
+    supplementTotalText: yuan(order.amounts && order.amounts.supplementTotal),
+    completionDeclared,
+    settlementBlocked: !diagnosisOnly && !(order.qualityStatus === 'passed' && completionDeclared)
+      && !(settlement && settlement.status === 'settled'),
+    inspectionDiscountText,
+    otherDiscountText,
+    discountReason: settlement ? (settlement.discountReason || '') : '',
+    paidText,
+    paidManual: paidText !== '' && cents(paidText) !== due,
+    differenceReason: settlement ? (settlement.differenceReason || '') : '',
+    note: settlement ? (settlement.note || '') : '',
+    paymentMethod: settlement && settlement.paymentMethod ? settlement.paymentMethod : 'wechat'
+  };
+}
+
 Page({
   data: {
     orderId: '',
@@ -118,6 +174,7 @@ Page({
     due: 0,
     dueText: '0.00',
     paidText: '',
+    paidManual: false,
     differenceReasonRequired: false,
     differenceReason: '',
     paymentMethods: METHODS,
@@ -137,13 +194,17 @@ Page({
     formErrorVisible: false,
     formErrorTitle: '',
     formErrorSummary: '',
-    formErrorFocus: ''
+    formErrorFocus: '',
+    agentScene: { node: 'settlement', focusItem: '', focusField: '', summary: '', ready: false },
+    ownerLink: null,
+    sharePath: '',
+    shareTitle: '结算单 / 付款说明'
   },
 
   onShow() {
     const perm = refreshPermissions(this);
     this.setData({ canSettle: perm.settlementWrite });
-    // 从竣工核验页返回时刷新前置状态，避免已完成核验仍被旧状态拦住。
+    // 从竣工检验页返回时刷新前置状态，避免已完成检验仍被旧状态拦住。
     if (this.data.orderId && this.data.order) {
       api.getOrder(this.data.orderId).then((order) => {
         const settlement = order.settlement;
@@ -155,8 +216,8 @@ Page({
           diagnosisOnly,
           completionDeclared,
           uncheckedNotice: uncheckedNoticeOf(order),
-          settlementBlocked: !diagnosisOnly && order.qualityStatus === 'passed'
-            && !completionDeclared && !(settlement && settlement.status === 'settled')
+          settlementBlocked: !diagnosisOnly && !(order.qualityStatus === 'passed' && completionDeclared)
+            && !(settlement && settlement.status === 'settled')
         });
       }).catch(() => {});
     }
@@ -171,65 +232,109 @@ Page({
       isLocked: () => !!(this.data.order && this.data.order.settlement && this.data.order.settlement.status === 'settled')
     });
     api.getOrder(options.id).then((order) => {
-      const authorizations = order.diagnosticAuthorizations || [];
-      const candidates = diagnosisCandidates(order);
-      const settlement = order.settlement;
-      const diagnosisOnly = options.mode === 'diagnosis'
-        || (settlement && settlement.kind === 'diagnosis_only')
-        || (!!order.cancelledAt && order.endType === 'diagnosis_only');
-      const selectedCandidate = (settlement && settlement.diagnosisQuoteLineId
-        ? candidates.find((item) => item.quoteLineId === settlement.diagnosisQuoteLineId)
-        : null)
-        || (settlement && settlement.diagnosticAuthorizationId
-          ? candidates.find((item) => item.authorizationId === settlement.diagnosticAuthorizationId)
-          : null)
-        || candidates[0]
-        || null;
-      const selectedCandidateIndex = selectedCandidate ? candidates.indexOf(selectedCandidate) : 0;
-      const quoteTotal = diagnosisOnly
-        ? (selectedCandidate ? selectedCandidate.amount : 0)
-        : ((order.amounts && order.amounts.quoteTotal) || 0);
-      const noteRequired = diagnosisNoteRequired(order, diagnosisOnly);
-      const hasConfirmedMain = (order.quotes || []).some((quote) => (quote.kind || 'main') !== 'supplement' && quote.status === 'confirmed');
-      const completionDeclared = !!(order.finalInspection && order.finalInspection.declared);
-      const settlementBlocked = !diagnosisOnly && order.qualityStatus === 'passed' && !completionDeclared
-        && !(settlement && settlement.status === 'settled');
-      this.setData({
+      const view = settlementOrderView(order, options.mode === 'diagnosis');
+      this.setData(Object.assign({
         order,
-        completionDeclared,
-        settlementBlocked,
-        uncheckedNotice: uncheckedNoticeOf(order),
-        authorizations,
-        diagnosisCandidates: candidates,
-        diagnosisCandidateIndex: selectedCandidateIndex,
-        diagnosisBasisLabel: selectedCandidate ? selectedCandidate.label : '没有已确认的报价内诊断费或事前授权',
-        diagnosisOnly,
-        diagnosisNoteRequired: noteRequired,
-        diagnosisNoteLabel: noteRequired ? '放弃维修与车辆复原说明（必填）' : '放弃维修与车辆复原说明',
-        diagnosisNoteHint: noteRequired
-          ? (hasConfirmedMain
-            ? '车主曾确认维修方案；本次改只结诊断/拆检费，请写清双方新的决定和车辆复原交接情况。'
-            : '尚未向车主发出报价；请写清车主本次不维修的决定，以及车辆检查、拆装后的复原情况。')
-          : '',
-        quoteTotal,
-        quoteTotalText: yuan(quoteTotal),
-        supplementTotalText: yuan(order.amounts && order.amounts.supplementTotal),
-        inspectionDiscountText: settlement ? yuan(settlement.inspectionDiscount) : '0.00',
-        otherDiscountText: settlement ? yuan(settlement.otherDiscount) : '0.00',
-        discountReason: settlement ? (settlement.discountReason || '') : '',
-        paidText: settlement ? yuan(settlement.paid) : yuan(quoteTotal),
-        differenceReason: settlement ? (settlement.differenceReason || '') : '',
-        note: settlement ? (settlement.note || '') : '',
-        paymentMethod: settlement && settlement.paymentMethod ? settlement.paymentMethod : 'wechat'
-      }, () => {
+        uncheckedNotice: uncheckedNoticeOf(order)
+      }, view), () => {
         this.recalc();
         if (this.draft.apply()) {
+          this.setData({ paidManual: this.adoptPaidValue(this.data.paidText) });
           this.recalc();
           wx.showToast({ title: '已恢复上次未保存的结算内容', icon: 'none', duration: 2000 });
         }
+        this.syncAgentScene();
       });
     }).catch((error) => wx.showToast({ title: error.message || '结算单加载失败', icon: 'none' }));
   },
+
+  loadOrder(options = {}) {
+    if (options.skipDraft && this.draft) this.draft.clear();
+    return api.getOrder(this.data.orderId).then((order) => {
+      const view = settlementOrderView(order, this.data.diagnosisOnly);
+      this.setData(Object.assign({
+        order,
+        uncheckedNotice: uncheckedNoticeOf(order)
+      }, view), () => {
+        this.recalc();
+        if (!options.skipDraft && this.draft && this.draft.apply()) {
+          this.setData({ paidManual: this.adoptPaidValue(this.data.paidText) });
+          this.recalc();
+          wx.showToast({ title: '已恢复上次未保存的结算内容', icon: 'none', duration: 2000 });
+        }
+        this.syncAgentScene();
+      });
+    }).catch((error) => wx.showToast({ title: error.message || '结算单加载失败', icon: 'none' }));
+  },
+
+  buildAgentScene() {
+    const order = this.data.order || {};
+    const settlement = order.settlement || {};
+    const settled = settlement.status === 'settled';
+    const method = (METHODS.find((item) => item.key === this.data.paymentMethod) || {}).label || this.data.paymentMethod;
+    const summary = [
+      this.data.diagnosisOnly ? '只结诊断/拆检费' : '维修结算',
+      `已确认报价合计 ¥${this.data.quoteTotalText}`,
+      `应收 ¥${this.data.dueText}`,
+      `实收 ¥${this.data.paidText || '0.00'}`,
+      `收款方式 ${method}`,
+      settled ? '已结清' : (this.data.settlementBlocked ? '待先完成竣工检验' : '待确认收款')
+    ].join('；');
+    return {
+      node: 'settlement',
+      focusItem: '',
+      focusField: '',
+      summary,
+      ready: !!(this.data.orderId && order.id)
+    };
+  },
+
+  syncAgentScene() {
+    if (!this.data.orderId) return;
+    const scene = this.buildAgentScene();
+    const last = this.data.agentScene || {};
+    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    this.setData({ agentScene: scene });
+  },
+
+  onAgentActions(event) {
+    const results = (event && event.detail && event.detail.results) || [];
+    const okResults = results.filter((result) => result && result.ok);
+    if (!okResults.length) {
+      const failed = results.find((result) => result && result.error);
+      if (failed) wx.showToast({ title: failed.error, icon: 'none' });
+      return;
+    }
+    const linkResult = okResults.find((result) => result.data && result.data.ownerLink && result.data.ownerLink.path);
+    return this.loadOrder({ skipDraft: true }).then(() => {
+      if (linkResult) {
+        const link = linkResult.data.ownerLink;
+        this.setData({
+          ownerLink: Object.assign({}, link),
+          sharePath: link.path,
+          shareTitle: '结算单 / 付款说明'
+        });
+      }
+    });
+  },
+
+  onShareAppMessage() {
+    return {
+      title: this.data.shareTitle || '结算单 / 付款说明',
+      path: this.data.sharePath || ('/pages/settlement/index?id=' + this.data.orderId)
+    };
+  },
+
+  closeShare() {
+    this.setData({ ownerLink: null });
+  },
+
+  copyPath() {
+    if (!this.data.sharePath) return;
+    wx.setClipboardData({ data: this.data.sharePath });
+  },
+
+  noop() {},
 
   goCompletion() {
     if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
@@ -242,6 +347,40 @@ Page({
 
   onUnload() {
     if (this.draft) this.draft.flush();
+  },
+
+  dueOfInputs() {
+    return Math.max(0, this.data.quoteTotal - cents(this.data.inspectionDiscountText) - cents(this.data.otherDiscountText));
+  },
+
+  // 实收留空或等于应收时跟随应收；只有和应收不一致才算手动改过。
+  adoptPaidValue(value) {
+    if (value === '' || value === null || value === undefined) return false;
+    return cents(value) !== this.dueOfInputs();
+  },
+
+  onAmountFocus(event) {
+    if (!this.data.canSettle) return;
+    const field = event.currentTarget.dataset.field;
+    if (field === 'paidText') {
+      if (!this.data.paidManual) this.setData({ paidText: '' });
+      return;
+    }
+    if (cents(this.data[field]) === 0) this.setData({ [field]: '' });
+  },
+
+  onAmountBlur(event) {
+    if (!this.data.canSettle) return;
+    const field = event.currentTarget.dataset.field;
+    if (this.data[field] !== '') return;
+    if (field === 'paidText') {
+      this.setData({ paidText: yuan(this.data.due), paidManual: false, differenceReasonRequired: false, differenceReason: '' });
+      validation.clearFieldError(this, 'paid');
+      validation.clearFieldError(this, 'differenceReason');
+      if (this.draft) this.draft.schedule();
+      return;
+    }
+    this.setData({ [field]: '0.00' });
   },
 
   onInput(event) {
@@ -258,7 +397,10 @@ Page({
         validation.clearFieldError(this, 'discountReason');
       }
       if (field === 'paidText') {
-        this.setData({ differenceReasonRequired: cents(event.detail.value) !== this.data.due });
+        const paidManual = this.adoptPaidValue(event.detail.value);
+        const patch = { paidManual, differenceReasonRequired: paidManual };
+        if (!paidManual) patch.differenceReason = '';
+        this.setData(patch);
         validation.clearFieldError(this, 'paid');
         validation.clearFieldError(this, 'differenceReason');
       }
@@ -291,8 +433,7 @@ Page({
       diagnosisCandidateIndex: index,
       diagnosisBasisLabel: candidate.label,
       quoteTotal: candidate.amount,
-      quoteTotalText: yuan(candidate.amount),
-      paidText: yuan(candidate.amount)
+      quoteTotalText: yuan(candidate.amount)
     }, () => {
       validation.clearFieldError(this, 'diagnosisBasis');
       validation.clearFieldError(this, 'paid');
@@ -302,15 +443,20 @@ Page({
   },
 
   recalc() {
-    const inspectionDiscount = cents(this.data.inspectionDiscountText);
-    const otherDiscount = cents(this.data.otherDiscountText);
-    const due = Math.max(0, this.data.quoteTotal - inspectionDiscount - otherDiscount);
-    this.setData({
+    const due = this.dueOfInputs();
+    const paidManual = this.data.paidManual && cents(this.data.paidText) !== due;
+    const patch = {
       due,
       dueText: yuan(due),
-      otherDiscountRequired: otherDiscount > 0,
-      differenceReasonRequired: cents(this.data.paidText) !== due
-    });
+      otherDiscountRequired: cents(this.data.otherDiscountText) > 0,
+      paidManual,
+      differenceReasonRequired: paidManual
+    };
+    if (!paidManual) {
+      patch.paidText = yuan(due);
+      patch.differenceReason = '';
+    }
+    this.setData(patch);
   },
 
   // 结算校验只有一个口径：确认收款与对话框进度盘点都读这里。
@@ -433,6 +579,9 @@ Page({
       ['discountTotal', 'discountReason', 'paid', 'differenceReason', 'note'].forEach((key) => {
         validation.clearFieldError(this, key);
       });
+      if (Object.prototype.hasOwnProperty.call(patch, 'paidText')) {
+        this.setData({ paidManual: this.adoptPaidValue(this.data.paidText) });
+      }
       this.recalc();
       if (this.draft) this.draft.schedule();
       resolve();
@@ -593,12 +742,13 @@ Page({
 
     const settleField = (def, value, originIndex) => {
       const current = String(this.data[def.key] == null ? '' : this.data[def.key]);
+      // 金额没填过、收款方式还是页面默认值、实收还在跟随应收时按空白处理：直填而不是弹待选。
+      const untouched = (def.isBlank && def.isBlank(current)) || (def.key === 'paidText' && !this.data.paidManual);
       applier.field({
         label: def.label,
         key: def.key,
         value: String(value == null ? '' : value),
-        // 金额没填过、收款方式还是页面默认值时按空白处理：直填而不是弹待选。
-        current: def.isBlank && def.isBlank(current) ? '' : current,
+        current: untouched ? '' : current,
         same: def.same,
         originIndex,
         write: (next) => {
@@ -688,7 +838,7 @@ Page({
   assistantGaps() {
     const gaps = [];
     if (this.data.settlementBlocked) {
-      gaps.push({ blocking: true, text: '竣工核验：质检合格后还需完成竣工核验与合格证声明' });
+      gaps.push({ blocking: true, text: '竣工检验：需完成竣工检验并留档' });
       return gaps;
     }
     const { rules, values } = this.buildSettlementValidation();
@@ -722,7 +872,7 @@ Page({
         nextLabel: '确认收款',
         hint: gaps.length
           ? (this.data.settlementBlocked
-            ? '请先按施工项目完成竣工核验，再回来确认收款'
+            ? '请先完成竣工检验，再回来确认收款'
             : '结算信息还没核对完：补齐上面列出的缺口后再确认收款')
           : `实收与应收一致，可以确认收款（应收 ${this.data.dueText} 元）`
       }
@@ -795,9 +945,9 @@ Page({
     if (this.data.submitting) return;
     if (this.data.settlementBlocked) {
       wx.showModal({
-        title: '请先完成竣工核验',
-        content: '质检合格后，还需按施工项目完成竣工核验和合格证声明，才能结算收款。',
-        confirmText: '去核验',
+        title: '请先完成竣工检验',
+        content: '需按施工项目完成竣工检验，并登记路试和车容，才能结算收款。',
+        confirmText: '去检验',
         cancelText: '返回',
         success: (result) => { if (result.confirm) this.goCompletion(); }
       });

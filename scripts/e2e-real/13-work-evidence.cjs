@@ -14,36 +14,12 @@ function save() { fs.writeFileSync(resultFile, JSON.stringify(result, null, 2));
       await flow.mp.reLaunch(`/pages/work-evidence/index?id=${ORDER_ID}`);
       await flow.waitRoute('pages/work-evidence/index');
     }
+    await sleep(800);
     let s = await flow.waitFor(async () => {
       const cur = (await flow.state()).pageData;
       return cur.items && cur.items.length ? cur : null;
     }, { timeout: 30000, label: '施工项目加载' });
     await sleep(800);
-    const item = s.items[0];
-    if (!item.note) {
-      // 先真实点击 AI 起草；若服务不可用，保留错误证据并手工填写。
-      await flow.tapText('AI 起草', { exact: true });
-      const ai = await flow.waitFor(async () => {
-        const cur = (await flow.state()).pageData;
-        const it = cur.items[0];
-        if (it.aiSuggestedNote) return { type: 'suggestion', item: it };
-        if (it.aiMessage && /失败|不可用|错误|稍后/.test(it.aiMessage) && !it.aiNoteLoading) return { type: 'error', item: it };
-        return null;
-      }, { timeout: 90000, interval: 1500, label: 'AI 起草结果' }).catch(error => ({ type: 'timeout', error: error.message }));
-      result.aiDraft = ai.type;
-      if (ai.type === 'suggestion') {
-        result.checks.push('AI 起草返回施工说明建议');
-        await flow.screenshot('94-work-ai-suggestion');
-        await flow.tapText('采用', { exact: true });
-      } else {
-        result.issues.push({ type: 'ai-draft', outcome: ai });
-        await flow.screenshot('94-work-ai-unavailable');
-      }
-      s = (await flow.state()).pageData;
-      if (!s.items[0].note) {
-        await flow.inputSelector('.work-note[data-index="0"]', '已检查左前大灯灯泡与供电线路，更换灯泡并复测近光、远光，照明恢复正常');
-      }
-    }
 
     s = (await flow.state()).pageData;
     if (!s.items[0].groups.find(g => g.kind === 'finish').photos.length) {
@@ -67,6 +43,37 @@ function save() { fs.writeFileSync(resultFile, JSON.stringify(result, null, 2));
         return group.photos.some(p => (p.url || p.previewUrl) && !p.uploading && !p.uploadError && p.saved !== false);
       }, { timeout: 60000, interval: 1000, label: '完工照上传' });
       result.checks.push('施工完工照真实上传');
+    }
+
+    s = (await flow.state()).pageData;
+    if (!s.items[0].note) {
+      // 照片上传后再点 AI 识图；若服务不可用或看不清，保留证据并手工填写。
+      await flow.tapText('AI 识图写施工说明', { exact: true });
+      const ai = await flow.waitFor(async () => {
+        const cur = (await flow.state()).pageData;
+        const it = cur.items[0];
+        if (it.noteAiState === 'review' && it.noteAiProposal) return { type: 'proposal', item: it };
+        if (it.noteAiState === 'success' && it.note) return { type: 'filled', item: it };
+        if (it.noteAiState === 'error' && it.noteAiMessage) return { type: 'error', item: it };
+        return null;
+      }, { timeout: 90000, interval: 1500, label: 'AI 识图结果' }).catch(error => ({ type: 'timeout', error: error.message }));
+      result.aiRecognize = ai.type;
+      if (ai.type === 'proposal') {
+        result.checks.push('已有手写说明时 AI 识图展示建议，不自动覆盖');
+        await flow.screenshot('94-work-ai-proposal');
+        await flow.tapText('采用建议', { exact: true });
+        await sleep(600);
+      } else if (ai.type === 'filled') {
+        result.checks.push('AI 识图根据施工照片写入施工说明');
+        await flow.screenshot('94-work-ai-filled');
+      } else {
+        result.issues.push({ type: 'ai-recognize', outcome: ai });
+        await flow.screenshot('94-work-ai-unavailable');
+      }
+      s = (await flow.state()).pageData;
+      if (!s.items[0].note) {
+        await flow.inputSelector('.work-note[data-index="0"]', '已检查左前大灯灯泡与供电线路，更换灯泡并复测近光、远光，照明恢复正常');
+      }
     }
 
     await sleep(1500);

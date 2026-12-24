@@ -99,7 +99,7 @@ async function fillLine(flow, index, data) {
         if (cur.quoteOwnerLink) return { type: 'share', cur };
         if (cur.formErrorVisible) return { type: 'errors', cur };
         const text = await flow.inspect();
-        if (text.some(x => x.text.includes('报价已发出'))) return { type: 'native-success', cur };
+        if (text.some(x => x.text.includes('报价已保存') || x.text.includes('报价已发出'))) return { type: 'native-success', cur };
         return null;
       }, { timeout: 45000, interval: 1000, label: '报价发送结果' });
 

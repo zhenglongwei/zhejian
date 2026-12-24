@@ -53,6 +53,7 @@ function incompleteOrder(overrides = {}) {
 function mockQuoteWrite(t, order) {
   const created = [];
   const audits = [];
+  const createdPhotos = [];
   const originalTransaction = prisma.$transaction;
   const originalFindFirst = prisma.repairOrder.findFirst;
   t.after(() => {
@@ -67,9 +68,12 @@ function mockQuoteWrite(t, order) {
       create: async ({ data }) => { created.push(data); return data; },
       update: async () => ({})
     },
+    photo: {
+      create: async ({ data }) => { createdPhotos.push(data); return data; }
+    },
     auditTrail: { create: async ({ data }) => { audits.push(data); return data; } }
   });
-  return { created, audits };
+  return { created, audits, createdPhotos };
 }
 
 test.after(async () => {
@@ -161,6 +165,111 @@ test('报价与报价草稿的入参接受强行报价标记', () => {
   assert.equal(quoteSchema.parse(Object.assign({ forceWithoutPrecheck: true }, base)).forceWithoutPrecheck, true);
   assert.equal(quoteDraftSchema.parse({}).forceWithoutPrecheck, false);
   assert.equal(quoteDraftSchema.parse({ forceWithoutPrecheck: true }).forceWithoutPrecheck, true);
+});
+
+test('报价入参接受施工页新建项目的待报价照片，默认空数组并限制最多 20 张', () => {
+  const base = { lines: [{ name: '更换刹车油', qty: 1, price: 18000, supplyType: 'service' }] };
+  const photo = {
+    clientId: 'pending_1',
+    url: 'storage://merchant-photos/s1/repair/pending-1.jpg',
+    caption: '刹车油壶液位偏低'
+  };
+  assert.deepEqual(quoteSchema.parse(base).pendingPhotos, []);
+  assert.deepEqual(quoteSchema.parse(Object.assign({ pendingPhotos: [photo] }, base)).pendingPhotos, [photo]);
+  assert.throws(() => quoteSchema.parse(Object.assign({
+    pendingPhotos: Array.from({ length: 21 }, (_, index) => Object.assign({}, photo, { clientId: `pending_${index}` }))
+  }, base)));
+});
+
+test('增项报价把引用的待报价照片落成已确认施工照并改绑依据', async (t) => {
+  const order = incompleteOrder({
+    precheckCompletedAt: new Date('2026-12-19T01:00:00Z'),
+    ownerRequest: '换油时发现油底壳渗油',
+    photos: [{
+      id: 'p_existing', url: 'storage://merchant-photos/s1/repair/existing.jpg',
+      caption: '旧有施工照', captionStatus: 'confirmed', stage: 'repair', sortOrder: 2
+    }],
+    quotes: [{
+      id: 'q_main', kind: 'main', version: 1, status: 'confirmed',
+      issuedAt: new Date('2026-12-19T01:00:00Z'), createdAt: new Date('2026-12-19T01:00:00Z')
+    }]
+  });
+  const { created, createdPhotos } = mockQuoteWrite(t, order);
+  await quotes.saveAndIssue('o1', {
+    kind: 'supplement',
+    changeReason: '拆检发现油底壳渗油',
+    pendingPhotos: [
+      { clientId: 'pending_1', url: 'storage://merchant-photos/s1/repair/pending-1.jpg', caption: '油底壳表面渗油' },
+      { clientId: 'pending_2', url: 'storage://merchant-photos/s1/repair/pending-2.jpg', caption: '没有引用到的照片' }
+    ],
+    lines: [line({ name: '更换油底壳密封垫', evidence: { photoId: 'pending_1', note: '现场可见渗油' } })]
+  }, AUTH);
+
+  assert.equal(created.length, 1, '增项报价已发出');
+  assert.equal(createdPhotos.length, 1, '只为报价行实际引用的待报价照片建档');
+  const materialized = createdPhotos[0];
+  assert.match(materialized.id, /^p_/);
+  assert.equal(materialized.orderId, 'o1');
+  assert.equal(materialized.url, 'storage://merchant-photos/s1/repair/pending-1.jpg');
+  assert.equal(materialized.caption, '油底壳表面渗油');
+  assert.equal(materialized.captionSource, 'manual');
+  assert.equal(materialized.captionStatus, 'confirmed');
+  assert.equal(materialized.stage, 'repair');
+  assert.equal(materialized.sortOrder, 3);
+  assert.equal(created[0].lines.create[0].evidencePhotoId, materialized.id, '报价行依据改绑到已保存的照片');
+  assert.equal(created[0].lines.create[0].name, '更换油底壳密封垫');
+});
+
+test('待报价照片未上传成功、跨店或缺少说明时发不出去，也不落照片', async (t) => {
+  const order = incompleteOrder({
+    precheckCompletedAt: new Date('2026-12-19T01:00:00Z'),
+    ownerRequest: '换油时发现油底壳渗油',
+    quotes: [{
+      id: 'q_main', kind: 'main', version: 1, status: 'confirmed',
+      issuedAt: new Date('2026-12-19T01:00:00Z'), createdAt: new Date('2026-12-19T01:00:00Z')
+    }]
+  });
+  const { created, createdPhotos } = mockQuoteWrite(t, order);
+  const basePayload = (pendingPhoto) => ({
+    kind: 'supplement',
+    changeReason: '拆检发现油底壳渗油',
+    pendingPhotos: [pendingPhoto],
+    lines: [line({ name: '更换油底壳密封垫', evidence: { photoId: 'pending_1', note: '现场可见渗油' } })]
+  });
+
+  await assert.rejects(
+    () => quotes.saveAndIssue('o1', basePayload({
+      clientId: 'pending_1', url: 'https://example.com/pending.jpg', caption: '油底壳表面渗油'
+    }), AUTH),
+    /待报价照片尚未上传成功/
+  );
+  await assert.rejects(
+    () => quotes.saveAndIssue('o1', basePayload({
+      clientId: 'pending_1', url: 'storage://merchant-photos/other/repair/pending.jpg', caption: '油底壳表面渗油'
+    }), AUTH),
+    /图片不存在/
+  );
+  await assert.rejects(
+    () => quotes.saveAndIssue('o1', basePayload({
+      clientId: 'pending_1', url: 'storage://merchant-photos/s1/repair/pending.jpg', caption: '待配文'
+    }), AUTH),
+    /待报价照片缺少说明/
+  );
+  await assert.rejects(
+    () => quotes.saveAndIssue('o1', {
+      kind: 'supplement',
+      changeReason: '拆检发现油底壳渗油',
+      pendingPhotos: [
+        { clientId: 'pending_1', url: 'storage://merchant-photos/s1/repair/pending.jpg', caption: '油底壳表面渗油' },
+        { clientId: 'pending_1', url: 'storage://merchant-photos/s1/repair/pending-2.jpg', caption: '重复标识' }
+      ],
+      lines: [line({ name: '更换油底壳密封垫', evidence: { photoId: 'pending_1', note: '现场可见渗油' } })]
+    }, AUTH),
+    /待报价照片重复/
+  );
+
+  assert.equal(created.length, 0);
+  assert.equal(createdPhotos.length, 0);
 });
 
 test('预检缺口盘点按完成预检的口径列出缺什么，拆检与举升缺口不挡完成预检', () => {

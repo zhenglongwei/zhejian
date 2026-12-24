@@ -13,8 +13,6 @@ const {
   normalizeProjectVerifications,
   derivedOldParts
 } = require('../src/domain/evidence');
-const { generatedWorkNote } = require('../../constants/completion-checks');
-
 function partsLine(overrides) {
   return {
     id: 'l1',
@@ -51,15 +49,18 @@ function photo(kind, id) {
   return { id: id || kind, workId: 'w1', evidenceKind: kind, url: `test-image://${kind}.jpg`, captionStatus: 'confirmed' };
 }
 
-test('历史检查可识别空白说明；新完工允许自动记录，并要求完工照、新件和旧件依据', () => {
+test('历史检查可识别空白说明；新完工始终要求施工说明、完工照、新件和旧件依据', () => {
   const line = partsLine();
   assert.deepEqual(workMissingEvidence(line, null, []), ['施工说明', '逐项完工确认', '完工照', '新件照', '旧件去向', '旧件依据或选择无旧件']);
-  assert.deepEqual(workMissingEvidence(line, null, [], { allowGeneratedNote: true }), ['逐项完工确认', '完工照', '新件照', '旧件去向', '旧件依据或选择无旧件']);
 
   const work = completeWork();
   assert.deepEqual(workMissingEvidence(line, work, [photo('finish')]), ['新件照', '旧件依据或选择无旧件']);
   assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part'), photo('old_part')]), []);
   assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part')]), ['旧件依据或选择无旧件']);
+  assert.deepEqual(workMissingEvidence(line, { ...work, note: '   ' }, [photo('finish'), photo('new_part'), photo('old_part')]), ['施工说明']);
+  assert.deepEqual(workMissingEvidence(line, { ...work, note: '施工内容待补充' }, [photo('finish'), photo('new_part'), photo('old_part')]), ['施工说明中的待补内容']);
+  assert.deepEqual(workMissingEvidence(line, { ...work, note: '已更换前刹车片，请填写实际扭矩' }, [photo('finish'), photo('new_part'), photo('old_part')]), ['施工说明中的待补内容']);
+  assert.deepEqual(workMissingEvidence(line, { ...work, note: '已更换前刹车片，无待补充事项' }, [photo('finish'), photo('new_part'), photo('old_part')]), []);
 });
 
 test('旧件可引用本单检查照片，不移动原图；跨单、施工照和已拒绝照片不能引用', () => {
@@ -83,7 +84,7 @@ test('旧件可引用本单检查照片，不移动原图；跨单、施工照�
 test('无旧件本身就是结论，不再要求重复写原因；纯工时项目不强制新旧件照片', () => {
   const line = partsLine();
   const work = completeWork({ oldPartsStatus: 'not_applicable', oldPartsNote: '', note: '' });
-  assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part')], { allowGeneratedNote: true }), [], '无旧件且施工说明留空也不重复拦截');
+  assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part')]), ['施工说明'], '无旧件也不能省略施工说明');
   work.note = '修复件，没有更换下来的旧件';
   assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part')]), []);
 
@@ -108,13 +109,13 @@ test('整单完工检查覆盖主报价和已同意增项，并指出具体项�
   order.repairWorks.push({ id: 'w2', quoteLineId: 'l2', note: '完成', completedAt: new Date() });
   order.photos.push({ id: 'p2', workId: 'w2', evidenceKind: 'finish', url: 'test-image://finish2.jpg' });
   order.repairWorks[1].note = '';
-  assert.doesNotThrow(() => assertAllWorkEvidence(order), '整车送检也允许已完工项目使用自动施工记录');
+  assert.throws(() => assertAllWorkEvidence(order), /刹车油更换.*施工说明/);
+  order.repairWorks[1].note = '完成';
   assert.doesNotThrow(() => assertAllWorkEvidence(order));
 });
 
-test('系统只对明确预检异常且本次处理的项目补全依据，并生成客观施工记录', () => {
+test('系统只对明确预检异常且本次处理的项目补全依据', () => {
   const line = partsLine({ name: '更换前刹车片' });
-  assert.equal(generatedWorkNote(line), '已按确认项目完成：更换前刹车片');
   assert.equal(suggestWorkActionBasis({
     inspectionItems: [{ name: '刹车片/刹车盘厚度', result: 'abnormal', handling: 'now' }],
     photos: []
@@ -141,7 +142,7 @@ test('项目复验必须明确选择；异常和未执行不能按合格提交�
   const order = orderWith(partsLine({ name: '左前大灯检查与近光灯泡更换' }), completeWork(), []);
   assert.throws(() => assertQualityEvidence({
     projectChecks: [], photos: [{ url: 'new.jpg' }]
-  }, order), /复验结果/);
+  }, order), /检验结果/);
   const passed = assertQualityEvidence({
     projectChecks: [{ quoteLineId: 'l1', result: 'passed' }],
     photos: [{ url: 'new.jpg' }]
@@ -156,24 +157,38 @@ test('项目复验必须明确选择；异常和未执行不能按合格提交�
   assert.throws(() => assertQualityEvidence({
     projectChecks: [{ quoteLineId: 'l1', result: 'issue', note: '灯光仍闪烁' }],
     photos: [{ url: 'new.jpg' }]
-  }, order), /尚未复验正常/);
+  }, order), /检验结果不是正常/);
   assert.throws(() => assertQualityEvidence({
     projectChecks: [{ quoteLineId: 'l1', result: 'not_checked', note: '' }],
     photos: [{ url: 'new.jpg' }]
   }, order), /实际情况/);
 });
 
-test('质检三项必须核验，不适用需原因，并至少有一张本轮新照片', () => {
+test('质检三项必须核验，不适用需原因；照片按需选传，项目照片须属于本次复验清单', () => {
   const checks = {
     function: { result: 'passed' },
     safety: { result: 'passed' },
     leak: { result: 'passed' }
   };
-  assert.throws(() => assertQualityEvidence({ checks, photos: [] }), /核验照片/);
-  assert.throws(() => assertQualityEvidence({ checks, photos: [{ id: 'old', url: 'old.jpg' }] }), /本次质检/);
+  assert.doesNotThrow(() => assertQualityEvidence({ checks, photos: [] }));
   assert.doesNotThrow(() => assertQualityEvidence({ checks, photos: [{ url: 'new.jpg' }] }));
   const withNa = { ...checks, leak: { result: 'na', note: '' } };
-  assert.throws(() => assertQualityEvidence({ checks: withNa, photos: [{ url: 'new.jpg' }] }), /不适用/);
+  assert.throws(() => assertQualityEvidence({ checks: withNa, photos: [] }), /不适用/);
+
+  const order = orderWith(partsLine(), completeWork(), []);
+  const projectPayload = {
+    projectChecks: [{ quoteLineId: 'l1', result: 'passed' }],
+    photos: []
+  };
+  assert.doesNotThrow(() => assertQualityEvidence(projectPayload, order));
+  assert.doesNotThrow(() => assertQualityEvidence({
+    ...projectPayload,
+    photos: [{ url: 'new.jpg', evidenceKind: 'quality', quoteLineId: 'l1' }]
+  }, order));
+  assert.throws(() => assertQualityEvidence({
+    ...projectPayload,
+    photos: [{ url: 'new.jpg', evidenceKind: 'quality', quoteLineId: 'l_missing' }]
+  }, order), /不在本次检验清单/);
 });
 
 test('同一施工照片在保存重试时按 URL、项目和用途去重', async () => {
@@ -198,7 +213,7 @@ test('同一施工照片在保存重试时按 URL、项目和用途去重', asyn
   assert.equal(creates, 2);
 });
 
-test('竣工声明允许如实记录未路试，但里程与勾选必须一致', () => {
+test('竣工声明允许如实记录未路试，已路试不强制登记里程', () => {
   const base = {
     checks: { torque: true, roadTest: false, cleaning: true },
     roadTestDistanceKm: 0,
@@ -209,8 +224,25 @@ test('竣工声明允许如实记录未路试，但里程与勾选必须一致',
   assert.doesNotThrow(() => assertCompletionPayload(base));
   assert.throws(() => assertCompletionPayload({ ...base, checks: { ...base.checks, torque: false } }), /扭矩复紧/);
   assert.throws(() => assertCompletionPayload({ ...base, roadTestDistanceKm: 3 }), /有路试里程/);
-  assert.throws(() => assertCompletionPayload({ ...base, checks: { ...base.checks, roadTest: true } }), /0 公里不能勾选/);
+  const noDistance = { ...base, checks: { ...base.checks, roadTest: true } };
+  delete noDistance.roadTestDistanceKm;
+  assert.doesNotThrow(() => assertCompletionPayload(noDistance));
+  assert.doesNotThrow(() => assertCompletionPayload({ ...base, checks: { ...base.checks, roadTest: true }, roadTestDistanceKm: 0 }));
   assert.throws(() => assertCompletionPayload({ ...base, roadTestResult: '' }), /未路试时请说明原因/);
+});
+
+test('合格证按需登记：无需签发不要求证号或未签发说明，已签发与未签发才校验对应字段', () => {
+  const base = {
+    checks: { torque: true, roadTest: true, cleaning: true },
+    roadTestDistanceKm: 3,
+    roadTestResult: '路试制动正常',
+    inspector: '陈师傅'
+  };
+  assert.doesNotThrow(() => assertCompletionPayload({ ...base, certificateIssued: null }));
+  assert.doesNotThrow(() => assertCompletionPayload({ ...base, certificateIssued: true, certificateNo: 'ZJ-001' }));
+  assert.doesNotThrow(() => assertCompletionPayload({ ...base, certificateIssued: false, certificateNote: '本店暂无资质未签发' }));
+  assert.throws(() => assertCompletionPayload({ ...base, certificateIssued: true, certificateNo: '' }), /纸质证号/);
+  assert.throws(() => assertCompletionPayload({ ...base, certificateIssued: false, certificateNote: '' }), /未签发合格证请填写实际情况说明/);
 });
 
 test('旧件汇总区分全部一致、混合、无配件和尚未登记', () => {

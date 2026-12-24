@@ -2,8 +2,13 @@
 const {
   PLAN_KIND_CHECK,
   PLAN_KIND_ROAD,
+  PLAN_KIND_HINT,
+  HINT_MAX,
   checkMethodLabel,
-  isCheckMethod
+  isCheckMethod,
+  checklistItems,
+  fixedItemByPart,
+  hintTextOf
 } = require('../../../constants/precheck-plan');
 const {
   requiresIndividualReview,
@@ -107,18 +112,82 @@ function roadTestOf(rows) {
 function buildPlanView(rows, options = {}) {
   const planRows = latestPlanRows(rows);
   const checkRows = planRows.filter((row) => row.kind === PLAN_KIND_CHECK);
+  const hintRows = planRows.filter((row) => row.kind === PLAN_KIND_HINT);
   const itemNames = options.itemNames || new Set();
   const teardownParts = options.teardownParts || new Map();
+  const fixedByKey = new Map(checklistItems().map((entry) => [entry.key, entry]));
 
-  const checks = checkRows.map((row) => {
+  const hintByKey = new Map();
+  const mergeHint = (entry, text) => {
+    const value = String(text || '').trim();
+    if (!value) return;
+    if (entry.text.includes(value)) return;
+    entry.text = (entry.text ? `${entry.text}；${value}` : value).slice(0, HINT_MAX);
+  };
+  // 固定项旁的「AI 说明」：一固定项一条，随最近一版编排走。
+  const explicitHintKeys = new Set();
+  hintRows.forEach((row) => {
+    const payload = row.payload || {};
+    const fixedItemKey = payload.fixedItemKey || row.targetKey || '';
+    const fixedItem = fixedByKey.get(fixedItemKey);
+    const text = payload.text || row.reason || '';
+    if (!fixedItemKey || !text) return;
+    explicitHintKeys.add(fixedItemKey);
+    const existing = hintByKey.get(fixedItemKey);
+    if (existing) {
+      mergeHint(existing, text);
+      return;
+    }
+    hintByKey.set(fixedItemKey, {
+      fixedItemKey,
+      fixedItemName: payload.fixedItemName || (fixedItem ? fixedItem.name : ''),
+      text,
+      judgmentId: row.id,
+      confidence: row.confidence || '',
+      confidenceLabel: confidenceLabel(row.confidence)
+    });
+  });
+
+  // 兼容旧版编排：旧记录把固定项同部位的建议存成了症状检测项，读取时折回固定项旁的说明并隐藏重复项。
+  const legacyCollapsedNames = [];
+  const checks = [];
+  checkRows.forEach((row) => {
     const check = effectiveCheck(row);
-    return Object.assign({}, check, judgmentFields(row), {
+    if (!check.requiresTeardown) {
+      const target = fixedByKey.get(check.relatedFixedItemKey || '')
+        || fixedItemByPart(check.part || '', { method: check.method })
+        || fixedItemByPart(check.name || '', { method: check.method });
+      if (target) {
+        legacyCollapsedNames.push(check.name);
+        // 这一版已有显式提示时以新提示为准，旧版折叠文案不再拼进去。
+        if (row.status !== 'rejected' && !explicitHintKeys.has(target.key)) {
+          const existing = hintByKey.get(target.key);
+          if (existing) {
+            mergeHint(existing, hintTextOf(check.name));
+          } else {
+            hintByKey.set(target.key, {
+              fixedItemKey: target.key,
+              fixedItemName: target.name,
+              text: hintTextOf(check.name),
+              judgmentId: row.id,
+              confidence: row.confidence || '',
+              confidenceLabel: confidenceLabel(row.confidence),
+              legacy: true
+            });
+          }
+        }
+        return;
+      }
+    }
+    checks.push(Object.assign({}, check, judgmentFields(row), {
       ai: aiCheckOf(row),
       deleted: row.status === 'rejected',
       inChecklist: !check.requiresTeardown && itemNames.has(check.name),
       teardownItemId: check.requiresTeardown ? (teardownParts.get(check.part) || '') : ''
-    });
+    }));
   });
+
+  const fixedHints = [...hintByKey.values()].filter((hint) => hint.fixedItemKey && hint.text);
 
   const summary = {
     total: checks.length,
@@ -133,6 +202,8 @@ function buildPlanView(rows, options = {}) {
     inputHash: planRows.length ? planRows[planRows.length - 1].inputHash : '',
     stale: !!(options.currentInputHash && planRows.length && options.currentInputHash !== planRows[planRows.length - 1].inputHash),
     checks,
+    fixedHints,
+    legacyCollapsedNames: [...new Set(legacyCollapsedNames)],
     roadTest: roadTestOf(planRows),
     summary
   };

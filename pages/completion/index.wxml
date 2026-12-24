@@ -1,55 +1,84 @@
-<nav-bar title="竣工核验" show-back="{{true}}" bind:back="onBack"></nav-bar>
+<nav-bar title="竣工检验" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
 <view class="page completion-page {{declared ? 'is-declared' : ''}}" wx:if="{{order}}">
   <view class="document-head">
-    <view class="document-head__kicker">竣工留档</view>
+    <view class="document-head__kicker">竣工检验</view>
     <view class="document-head__title">{{order.plate}}</view>
-    <view class="document-head__desc">{{checkMode === 'projects' ? '按本单施工项目逐项核验，再登记路试、车容和合格证声明。' : '按实际情况完成自检和合格证声明。'}}记录会提供给车主核对；未完成不能结算和交车。</view>
+    <view class="document-head__desc">{{checkMode === 'projects' ? '按本单施工项目逐项检验，再登记路试、车容和合格证情况。' : '按实际情况完成检验、路试与车容记录，合格证按需登记。'}}记录会提供给车主核对；未完成不能结算和交车。</view>
   </view>
 
-  <view wx:if="{{order.qualityStatus !== 'passed'}}" class="card completion-blocked">
-    <view class="card-title">尚未进入竣工声明</view>
-    <view class="muted">{{order.qualityStatus === 'rework' ? '质检已打回，请先完成返工并重新通过质检。' : '请先完成施工和质检验证，合格后再填写本页。'}}</view>
+  <view wx:if="{{blockedReason}}" class="card completion-blocked">
+    <view class="card-title">尚不能进行竣工检验</view>
+    <view class="muted">{{blockedReason}}</view>
   </view>
 
   <block wx:else>
     <view wx:if="{{order.deliveredAt && !declared}}" class="card completion-done">
       <view class="card-title">历史交车工单</view>
-      <view class="tiny">本单在新版竣工声明功能上线前已交车，未留存三项自检和合格证有/无声明；归档后不能补写，请以原有质检、交车记录和纸质证件为准。</view>
+      <view class="tiny">本单在新版竣工检验功能上线前已交车，未留存竣工检验和合格证记录；归档后不能补写，请以原有检验、交车记录和纸质证件为准。</view>
     </view>
 
     <view wx:if="{{declared}}" class="card completion-done">
-      <view class="card-title">竣工记录已留档</view>
-      <view class="tiny">声明时间以首次提交为准；合格证已签发后，证号和有/无状态不能直接覆盖。</view>
+      <view class="card-title">竣工检验已留档</view>
+      <view class="tiny">声明时间以首次提交为准；已签发合格证登记后，证号和签发状态不能直接覆盖。</view>
     </view>
 
     <view class="card">
-      <view class="card-title">{{checkMode === 'projects' ? '项目复验与竣工确认' : '完工自检'}}</view>
-      <view wx:if="{{checkMode === 'projects'}}" class="tiny completion-project-intro">
-        <block wx:if="{{projectChecks[0].fromQuality}}">项目复验结果已从质检记录带入，无需重复勾选；如结果有变化，请由质检打回返工后重新复验。</block>
-        <block wx:else>历史工单保留原竣工勾选；请按真实现场结果逐项确认。</block>
-      </view>
-      <view wx:else class="form-legend completion-legend"><text class="form-required">以下均为必填</text><text>按实际检查结果确认</text></view>
+      <view class="card-title">{{checkMode === 'projects' ? '施工项目检验' : '完工检验'}}</view>
+      <view wx:if="{{checkMode !== 'projects'}}" class="form-legend completion-legend"><text class="form-required">以下均为必填</text><text>按实际检查结果确认</text></view>
 
       <view wx:if="{{checkMode === 'projects'}}" class="completion-checks">
-        <view wx:for="{{projectChecks}}" wx:key="quoteLineId" id="completion-project-{{item.quoteLineId}}" class="completion-check {{item.checked ? 'is-checked' : ''}} {{item.fromQuality ? 'is-from-quality' : ''}} {{fieldErrors['project_' + item.quoteLineId] ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-project-' + item.quoteLineId ? 'form-field--focus' : ''}}" data-index="{{index}}" bindtap="toggleProjectCheck">
-          <view class="completion-check__box">{{item.checked ? '✓' : ''}}</view>
+        <view
+          wx:for="{{projectChecks}}"
+          wx:key="quoteLineId"
+          id="completion-project-{{item.quoteLineId}}"
+          class="completion-check completion-project {{fieldErrors['project_' + item.quoteLineId] ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-project-' + item.quoteLineId ? 'form-field--focus' : ''}}"
+        >
           <view class="completion-check__body">
-            <view class="completion-check__title">{{item.name}}<text class="form-required">{{item.fromQuality ? '质检已复验' : '逐项确认'}}</text></view>
-            <view class="completion-check__hint"><text class="completion-method">{{item.methodLabel}}</text>{{item.fromQuality ? ' · 结果正常' : item.hint}}</view>
-            <view wx:if="{{item.note}}" class="completion-check__hint">复验说明：{{item.note}}</view>
+            <view class="completion-check__title">{{item.name}}</view>
+
+            <view wx:if="{{item.fromQuality || readOnly}}" class="completion-project__result">
+              {{item.result === 'passed' || item.checked ? '正常' : (item.result === 'issue' ? '异常 / 返工' : (item.result === 'not_checked' ? '未执行' : ''))}}
+            </view>
+            <view wx:else class="completion-result-options">
+              <view class="choice {{item.result === 'passed' ? 'choice--active' : ''}}" data-index="{{index}}" data-value="passed" bindtap="setProjectResult">正常</view>
+              <view class="choice {{item.result === 'issue' ? 'choice--active is-warning' : ''}}" data-index="{{index}}" data-value="issue" bindtap="setProjectResult">异常 / 返工</view>
+              <view class="choice {{item.result === 'not_checked' ? 'choice--active is-warning' : ''}}" data-index="{{index}}" data-value="not_checked" bindtap="setProjectResult">未执行</view>
+            </view>
+
+            <input
+              wx:if="{{!item.fromQuality && !readOnly && (item.result === 'issue' || item.result === 'not_checked')}}"
+              class="input completion-project__note"
+              value="{{item.note}}"
+              data-index="{{index}}"
+              bindinput="onProjectNoteInput"
+              placeholder="实际情况、原因和后续处理（必填）"
+              maxlength="300"
+            />
+            <view wx:if="{{item.note && (item.fromQuality || readOnly || item.result === 'passed')}}" class="completion-check__hint">{{item.note}}</view>
+
+            <view class="completion-project-photos" wx:if="{{item.photos.length || (!readOnly && !item.fromQuality)}}">
+              <view wx:for="{{item.photos}}" wx:for-item="photo" wx:for-index="photoIndex" wx:key="clientId" class="completion-photo-thumb">
+                <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-index="{{index}}" data-id="{{photo.clientId}}" bindtap="previewProjectPhoto" />
+                <view wx:if="{{photo.uploading || photo.uploadError}}" class="completion-photo-status">{{photo.uploadError ? '上传失败' : '上传中…'}}</view>
+                <view wx:if="{{!readOnly && !item.fromQuality && !photo.saved}}" class="completion-photo-del" data-index="{{index}}" data-id="{{photo.clientId}}" catchtap="removeProjectPhoto">×</view>
+              </view>
+              <view wx:if="{{!readOnly && !item.fromQuality}}" class="completion-add-photo" data-index="{{index}}" bindtap="chooseProjectPhoto">＋ 检验照片</view>
+            </view>
+
             <text wx:if="{{fieldErrors['project_' + item.quoteLineId]}}" class="field-error-text">{{fieldErrors['project_' + item.quoteLineId]}}</text>
+            <text wx:if="{{fieldErrors['projectPhotoUploading_' + item.quoteLineId] || fieldErrors['projectPhotoFailed_' + item.quoteLineId]}}" class="field-error-text">{{fieldErrors['projectPhotoUploading_' + item.quoteLineId] || fieldErrors['projectPhotoFailed_' + item.quoteLineId]}}</text>
           </view>
         </view>
 
-        <view id="completion-road-test" class="completion-check {{roadTestChecked ? 'is-checked' : ''}}" bindtap="toggleRoadTest">
-          <view class="completion-check__box">{{roadTestChecked ? '✓' : ''}}</view>
-          <view class="completion-check__body">
+        <view id="completion-road-test" class="completion-check {{roadTestChecked ? 'is-checked' : ''}} {{fieldErrors.roadTest ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-road-test' ? 'form-field--focus' : ''}}">
+          <view class="completion-check__box" bindtap="toggleRoadTest">{{roadTestChecked ? '✓' : ''}}</view>
+          <view class="completion-check__body" bindtap="toggleRoadTest">
             <view class="completion-check__title">已实际路试 <text class="form-label__optional">未路试可不勾选</text></view>
-            <view class="completion-check__hint">制动、转向、底盘等项目需要路试时，请如实记录里程和结论；未路试请勾选下方「本次未路试」。</view>
+            <text wx:if="{{fieldErrors.roadTest}}" class="field-error-text">{{fieldErrors.roadTest}}</text>
           </view>
         </view>
-        <view id="completion-cleaning" class="completion-check {{cleaningChecked ? 'is-checked' : ''}} {{fieldErrors.cleaning ? 'form-field--error' : ''}}" bindtap="toggleCleaning">
+        <view id="completion-cleaning" class="completion-check {{cleaningChecked ? 'is-checked' : ''}} {{fieldErrors.cleaning ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-cleaning' ? 'form-field--focus' : ''}}" bindtap="toggleCleaning">
           <view class="completion-check__box">{{cleaningChecked ? '✓' : ''}}</view>
           <view class="completion-check__body">
             <view class="completion-check__title">车容、工具与随车物品<text class="form-required">必确认</text></view>
@@ -60,6 +89,21 @@
       </view>
 
       <view wx:else class="completion-checks">
+        <block wx:if="{{order.qualityStatus !== 'passed' && qualityDims.length}}">
+          <view wx:for="{{qualityDims}}" wx:key="key" id="completion-quality-{{item.key}}" class="completion-check completion-dim {{fieldErrors['qualityDim_' + item.key] ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-quality-' + item.key ? 'form-field--focus' : ''}}">
+            <view class="completion-check__body">
+              <view class="completion-check__title">{{item.label}}</view>
+              <view class="completion-result-options">
+                <view class="choice {{item.result === 'passed' ? 'choice--active' : ''}}" data-index="{{index}}" data-value="passed" bindtap="setQualityDim">正常</view>
+                <view class="choice {{item.result === 'na' ? 'choice--active' : ''}}" data-index="{{index}}" data-value="na" bindtap="setQualityDim">不适用</view>
+              </view>
+              <input wx:if="{{item.result === 'na' && !readOnly}}" class="input completion-project__note" value="{{item.note}}" data-index="{{index}}" bindinput="onQualityDimNoteInput" placeholder="请说明不适用原因（必填）" maxlength="300" />
+              <view wx:elif="{{item.result === 'na' && item.note}}" class="completion-check__hint">{{item.note}}</view>
+              <text wx:if="{{fieldErrors['qualityDim_' + item.key]}}" class="field-error-text">{{fieldErrors['qualityDim_' + item.key]}}</text>
+            </view>
+          </view>
+        </block>
+
         <view wx:for="{{checks}}" wx:key="key" id="completion-check-{{item.key}}" class="completion-check {{item.checked ? 'is-checked' : ''}} {{fieldErrors[item.key] ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-check-' + item.key ? 'form-field--focus' : ''}}" data-index="{{index}}" bindtap="toggleCheck">
           <view class="completion-check__box">{{item.checked ? '✓' : ''}}</view>
           <view class="completion-check__body">
@@ -78,8 +122,8 @@
         </view>
       </view>
       <view id="completion-distance" class="completion-field {{fieldErrors.roadTestDistance ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-distance' ? 'form-field--focus' : ''}}">
-        <text class="form-label">路试里程（km）<text class="form-required">必填</text></text>
-        <input class="input {{fieldErrors.roadTestDistance ? 'input--error' : ''}}" type="digit" value="{{roadTestDistance}}" data-field="roadTestDistance" bindinput="onInput" placeholder="如 3.5；未路试请如实填 0" maxlength="8" disabled="{{readOnly || !canWrite || noRoadTest}}" />
+        <text class="form-label">路试里程（km）<text wx:if="{{!roadTestChecked}}" class="form-required">未路试请填 0</text></text>
+        <input class="input {{fieldErrors.roadTestDistance ? 'input--error' : ''}}" type="digit" value="{{roadTestDistance}}" data-field="roadTestDistance" bindinput="onInput" placeholder="已路试可按实际填写；未路试请填 0" maxlength="8" disabled="{{readOnly || !canWrite || noRoadTest}}" />
         <text wx:if="{{fieldErrors.roadTestDistance}}" class="field-error-text">{{fieldErrors.roadTestDistance}}</text>
       </view>
       <view id="completion-road-result" class="completion-field {{fieldErrors.roadTestResult ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-road-result' ? 'form-field--focus' : ''}}">
@@ -91,15 +135,19 @@
 
     <view class="card">
       <view class="card-title">竣工出厂合格证</view>
-      <view class="tiny completion-cert-tip">请按门店真实资质和实际签发情况选择，系统不自动生成证号。</view>
+      <view class="tiny completion-cert-tip">合格证不是每单都签发：通常只有营运车或与安全相关的维修服务需要签发，常规保养或一般维修本单无需签发。请按门店真实资质和实际签发情况选择，系统不自动生成证号。</view>
       <view id="completion-certificate-mode" class="cert-modes {{fieldErrors.certificateMode ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-certificate-mode' ? 'form-field--focus' : ''}}">
+        <view class="cert-mode {{certificateMode === 'na' ? 'is-active' : ''}}" data-value="na" bindtap="selectCertificateMode">
+          <view class="cert-mode__title">本单无需签发</view>
+          <view class="cert-mode__desc">常规保养或一般维修服务</view>
+        </view>
         <view class="cert-mode {{certificateMode === 'yes' ? 'is-active' : ''}}" data-value="yes" bindtap="selectCertificateMode">
           <view class="cert-mode__title">本店已签发</view>
-          <view class="cert-mode__desc">填写纸质合格证真实证号与质检员</view>
+          <view class="cert-mode__desc">营运车或安全相关维修，填写纸质合格证真实证号与检验员</view>
         </view>
         <view class="cert-mode {{certificateMode === 'no' ? 'is-active' : ''}}" data-value="no" bindtap="selectCertificateMode">
           <view class="cert-mode__title">本店未签发</view>
-          <view class="cert-mode__desc">如实填写未签发原因，不作虚假承诺</view>
+          <view class="cert-mode__desc">应签发但本店未签发，如实填写说明</view>
         </view>
       </view>
       <text wx:if="{{fieldErrors.certificateMode}}" class="field-error-text">{{fieldErrors.certificateMode}}</text>
@@ -111,8 +159,8 @@
           <text wx:if="{{fieldErrors.certificateNo}}" class="field-error-text">{{fieldErrors.certificateNo}}</text>
         </view>
         <view id="completion-inspector" class="completion-field {{fieldErrors.inspector ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-inspector' ? 'form-field--focus' : ''}}">
-          <text class="form-label">质检员<text class="form-required">必填</text></text>
-          <input class="input {{fieldErrors.inspector ? 'input--error' : ''}}" value="{{inspector}}" data-field="inspector" bindinput="onInput" placeholder="实际签发/质检人姓名" maxlength="40" disabled="{{readOnly || !canWrite}}" />
+          <text class="form-label">检验员<text class="form-required">必填</text></text>
+          <input class="input {{fieldErrors.inspector ? 'input--error' : ''}}" value="{{inspector}}" data-field="inspector" bindinput="onInput" placeholder="实际签发/检验人姓名" maxlength="40" disabled="{{readOnly || !canWrite}}" />
           <text wx:if="{{fieldErrors.inspector}}" class="field-error-text">{{fieldErrors.inspector}}</text>
         </view>
         <view class="completion-photo">
@@ -139,28 +187,37 @@
       </block>
     </view>
 
-    <view wx:if="{{!canWrite}}" class="tip">当前角色仅可查看竣工记录。</view>
-    <view wx:elif="{{!readOnly}}" class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '保存中…' : '确认并留档'}}</view>
+    <view wx:if="{{!canWrite}}" class="tip">当前角色仅可查看竣工检验记录。</view>
+    <block wx:elif="{{!readOnly}}">
+      <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : (order.qualityStatus === 'passed' ? '确认并留档' : '提交竣工检验')}}</view>
+      <view wx:if="{{order.qualityStatus !== 'passed'}}" class="btn btn--ghost btn--block" bindtap="openRework">打回返工</view>
+    </block>
   </block>
 
   <view wx:if="{{declared}}" class="completion-next-bar">
     <view class="btn btn--block" bindtap="goSettlement">{{order.settlement ? '查看结算' : '下一步：结算收款'}}</view>
     <view class="btn btn--ghost btn--block" bindtap="onBack">返回工单</view>
   </view>
+
+  <view wx:if="{{reworkOpen}}" class="sheet-mask" bindtap="cancelRework">
+    <view class="action-sheet completion-rework-sheet" catchtap="noop">
+      <view class="card-title">打回返工</view>
+      <view id="completion-rework-reason" class="completion-field {{fieldErrors.reworkReason ? 'form-field--error' : ''}} {{formErrorFocus === 'completion-rework-reason' ? 'form-field--focus' : ''}}">
+        <text class="form-label">返工原因<text class="form-required">必填</text></text>
+        <textarea class="input input--area {{fieldErrors.reworkReason ? 'input--error' : ''}}" value="{{reworkReason}}" bindinput="onReworkReasonInput" placeholder="请写清需要返工的项目和问题" maxlength="500" />
+        <text wx:if="{{fieldErrors.reworkReason}}" class="field-error-text">{{fieldErrors.reworkReason}}</text>
+      </view>
+      <view class="btn btn--block {{reworkSubmitting ? 'btn--disabled' : ''}}" bindtap="submitRework">{{reworkSubmitting ? '提交中…' : '确认打回返工'}}</view>
+      <view class="btn btn--ghost btn--block" bindtap="cancelRework">取消</view>
+    </view>
+  </view>
 </view>
 
-<ai-assistant
-  wx:if="{{order && canWrite && !readOnly}}"
-  node="completion"
+<agent-chat
+  wx:if="{{order && !loading}}"
   order-id="{{orderId}}"
-  context="{{assistantContext}}"
-  applied="{{assistantApplied}}"
-  bind:open="onAssistantOpen"
-  bind:apply="onAssistantApply"
-  bind:loaded="onAssistantLoaded"
-  bind:resolve="onAssistantResolve"
-  bind:advance="onAssistantAdvance"
-  bind:undo="onAssistantUndo"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
 />
 
 <form-error-panel

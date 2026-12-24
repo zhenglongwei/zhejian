@@ -19,7 +19,8 @@ const caseOrderInclude = {
   },
   repairWorks: { orderBy: { createdAt: 'asc' } },
   settlement: true,
-  report: true
+  report: true,
+  ownerQuestions: { orderBy: { askedAt: 'asc' }, take: 100 }
 };
 
 const caseInclude = {

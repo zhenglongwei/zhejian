@@ -75,7 +75,7 @@ router.post('/progress/supplements/:quoteId/decision', asyncHandler(async (req, 
   sendData(res, await ownerService.decideProgressSupplement(tokenOf(req), req.params.quoteId, req.body || {}));
 }));
 
-// 车主问答：任何有效车主链接都可提问；AI 只依据本单事实回答，答不了的转店员。
+// 车主问答：任何有效车主链接都可提问；中立的 AI 只依据本单事实回答，不转交门店。
 router.get('/qa', asyncHandler(async (req, res) => {
   sendData(res, await ownerQa.listForOwner(tokenOf(req)));
 }));

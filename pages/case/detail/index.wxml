@@ -134,7 +134,7 @@
         <text class="tiny">{{selectedImageCount}} 张入选</text>
       </view>
       <view class="case-image-notice">公开只需两步：① 选择要展示的照片；② 点“生成公开副本”，车牌会自动识别并框出，人脸、电话和单据手动框选。人物只需遮挡清晰人脸，手臂、身体、腿部或背影入镜无需打码。没有其他敏感内容时，可直接确认生成。内部原图不会公开。</view>
-      <view wx:if="{{!imageCandidates.length}}" class="case-empty-line">本单没有可用于公开的施工或质检照片。</view>
+      <view wx:if="{{!imageCandidates.length}}" class="case-empty-line">本单没有可用于公开的施工或检验照片。</view>
       <view wx:for="{{imageCandidates}}" wx:for-item="image" wx:for-index="imageIndex" wx:key="sourcePhotoId" class="case-image-row {{image.excluded ? 'case-image-row--excluded' : ''}}">
         <view class="case-image-thumb-wrap" data-id="{{image.id}}" data-source="{{image.sourcePhotoId}}" bindtap="previewCandidateImage">
           <image class="case-image-thumb" src="{{image.hasPublicCopy && !image.excluded ? image.publicPreviewUrl : (image.originalPreviewUrl || image.displayUrl)}}" mode="aspectFill" />
@@ -293,17 +293,10 @@
     </view>
   </view>
 </view>
-<ai-assistant
-  wx:if="{{item && canEdit && item.orderId}}"
-  node="case"
+<agent-chat
+  wx:if="{{item && item.orderId}}"
   order-id="{{item.orderId}}"
-  context="{{assistantContext}}"
-  applied="{{assistantApplied}}"
-  bind:open="onAssistantOpen"
-  bind:apply="onAssistantApply"
-  bind:loaded="onAssistantLoaded"
-  bind:resolve="onAssistantResolve"
-  bind:advance="onAssistantAdvance"
-  bind:undo="onAssistantUndo"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
 />
 

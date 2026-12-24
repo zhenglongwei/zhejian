@@ -23,16 +23,17 @@
     </view>
   </view>
 
-  <view class="card next-step" wx:if="{{!order.deliveredAt && !order.cancelledAt}}">
+  <view id="order-next-step" class="card next-step" wx:if="{{!order.deliveredAt && !order.cancelledAt}}">
     <view class="next-step__head">
       <view class="card-title">当前进度 · {{order.workflowLabel || '预检中'}}</view>
     </view>
     <view class="t2" wx:if="{{!order.precheckCompletedAt}}">车辆资料、环车照片和隐患记录都在同一次预检中完成；普通预检免费。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'quote_ready'}}">预检已完成。维修项目与经授权的深度诊断/拆检费可在同一张报价单中确认。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'repairing'}}">施工中发现的新问题，请单独发起增项，车主同意后再计入施工和结算。</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'rework'}}">{{order.reworkReason || '质检未通过，请返工后重新提交。'}}</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'completion_pending'}}">质检已通过。请先按施工项目完成竣工核验和合格证声明，再办理结算收款。</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'settlement_pending'}}">竣工核验已完成。已确认项目合计 {{formattedAmounts.quoteTotalText}}，请核对减免、实收和支付方式。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'rework'}}">{{order.reworkReason || '竣工检验未通过，请返工后重新提交。'}}</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'quality_pending'}}">施工已完工。请按施工项目完成竣工检验、路试与车容确认，合格证按需登记。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'completion_pending'}}">竣工检验已通过。请补录竣工声明和路试信息，再办理结算收款。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'settlement_pending'}}">竣工检验已完成。已确认项目合计 {{formattedAmounts.quoteTotalText}}，请核对减免、实收和支付方式。</view>
     <view class="t2" wx:else>所有关键操作均保留时间和操作记录；需要帮助时可查看下方时间轴。</view>
     <view wx:if="{{workflowActions.length}}" class="workflow-actions">
       <view
@@ -202,17 +203,23 @@
   </view>
 
   <view class="card" wx:if="{{(qualityCheckViews.length && order.qualityCheckedAt) || qualityStagePhotos.length}}">
-    <view class="card-title">质检核验</view>
+    <view class="card-title">竣工检验</view>
     <block wx:if="{{qualityCheckViews.length && order.qualityCheckedAt}}">
       <view wx:for="{{qualityCheckViews}}" wx:key="key" class="quality-view-row">
         <text>{{item.label}}</text>
         <text class="quality-view-row__result">{{item.result || '本轮未记录'}}</text>
         <view wx:if="{{item.note}}" class="tiny">{{item.note}}</view>
+        <view wx:if="{{item.photos && item.photos.length}}" class="photo-grid quality-view-photos">
+          <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="photo-item">
+            <image wx:if="{{photo.previewUrl || photo.url}}" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" bindtap="previewNodePhoto" />
+            <view wx:else class="photo-placeholder">待上传</view>
+          </view>
+        </view>
       </view>
-      <view wx:if="{{order.qualityNote}}" class="tiny">质检备注：{{order.qualityNote}}</view>
+      <view wx:if="{{order.qualityNote}}" class="tiny">检验备注：{{order.qualityNote}}</view>
     </block>
     <view wx:if="{{qualityStagePhotos.length}}" class="node-photos">
-      <view class="tiny">本轮功能、安全与渗漏核验影像</view>
+      <view class="tiny">检验照片</view>
       <view class="photo-grid node-photo-grid">
         <view wx:for="{{qualityStagePhotos}}" wx:for-item="photo" wx:key="id" class="photo-item">
           <image wx:if="{{photo.previewUrl || photo.url}}" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-url="{{photo.previewUrl || photo.url}}" bindtap="previewNodePhoto" />
@@ -221,11 +228,14 @@
       </view>
     </view>
     <view wx:if="{{order.finalInspection.declared}}" class="completion-summary">
-      <view class="completion-summary__title">竣工自检与合格证声明已留档</view>
-      <view class="tiny">路试 {{order.finalInspection.roadTestDistanceKm}} km · {{order.finalInspection.roadTestResult}}</view>
-      <view class="tiny">{{order.finalInspection.certificateIssued ? ('合格证 ' + order.finalInspection.certificateNo + ' · ' + order.finalInspection.inspector) : ('未签发：' + order.finalInspection.certificateNote)}}</view>
+      <view class="completion-summary__title">竣工检验已留档</view>
+      <view wx:if="{{order.finalInspection.roadTestDistanceKm !== null && order.finalInspection.roadTestDistanceKm !== ''}}" class="tiny">路试 {{order.finalInspection.roadTestDistanceKm}} km · {{order.finalInspection.roadTestResult}}</view>
+      <view wx:else class="tiny">路试：{{order.finalInspection.roadTestResult}}</view>
+      <view wx:if="{{order.finalInspection.certificateIssued === true}}" class="tiny">合格证 {{order.finalInspection.certificateNo}} · {{order.finalInspection.inspector}}</view>
+      <view wx:elif="{{order.finalInspection.certificateIssued === false}}" class="tiny">未签发：{{order.finalInspection.certificateNote}}</view>
+      <view wx:else class="tiny">本单无需签发合格证</view>
     </view>
-    <view wx:elif="{{order.qualityStatus === 'passed'}}" class="completion-summary completion-summary--missing">尚待完成扭矩复紧、路试、清洁自检和合格证有/无声明。</view>
+    <view wx:elif="{{order.qualityStatus === 'passed'}}" class="completion-summary completion-summary--missing">尚待补录竣工声明。</view>
   </view>
 
   <view class="card" wx:if="{{deliveryPhotos.length}}">
@@ -255,7 +265,7 @@
         <view wx:if="{{item.decisionNote && item.decision !== 'agree'}}" class="tiny">车主原因：{{item.decisionNote}}</view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="tiny">约定：{{item.feeTerms}}</view>
         <block wx:elif="{{item.supplyType === 'parts'}}">
-          <view class="tiny">配件：{{item.partSource === 'customer' ? '车主自带' : (item.partSource === 'store' ? '门店提供' : '其他来源')}} · {{item.partBrand}} · {{item.partModel}}</view>
+          <view wx:if="{{item.partDetailText}}" class="tiny">配件：{{item.partDetailText}}</view>
           <view wx:if="{{item.warranty}}" class="tiny">质保：{{item.warranty}}</view>
           <view wx:if="{{item.evidence && item.evidence.note}}" class="tiny">依据：{{item.evidence.note}}</view>
         </block>
@@ -329,23 +339,6 @@
     <view wx:if="{{order.caseDraftId}}" class="btn btn--secondary btn--block" bindtap="goCaseDraft">查看案例草稿</view>
   </view>
 
-  <view class="card" wx:if="{{ownerQuestions.length}}">
-    <view class="between">
-      <view class="card-title">车主问答</view>
-      <text wx:if="{{ownerQuestionPending}}" class="pill pill--warning">{{ownerQuestionPending}} 条待答复</text>
-      <text wx:else class="pill pill--success">全部已答复</text>
-    </view>
-    <view wx:for="{{ownerQuestions}}" wx:key="id" class="owner-qa-item">
-      <view class="owner-qa-item__question">{{item.question}}</view>
-      <view class="owner-qa-item__answer">{{item.answer}}</view>
-      <view class="tiny">{{item.statusLabel}}<text wx:if="{{item.answeredByName}}"> · {{item.answeredByName}}</text></view>
-      <view wx:if="{{item.status === 'pending_staff'}}" class="owner-qa-item__reply">
-        <input class="owner-qa-item__input" value="{{ownerAnswerDrafts[index]}}" placeholder="答复车主（车主在进度页可见）" maxlength="600" data-index="{{index}}" bindinput="onOwnerAnswerInput" />
-        <view class="btn btn--secondary owner-qa-item__send" data-index="{{index}}" bindtap="submitOwnerAnswer">答复</view>
-      </view>
-    </view>
-  </view>
-
   <view class="card">
     <view class="between">
       <view class="card-title">时间轴</view>
@@ -390,123 +383,6 @@
     </view>
   </view>
 
-  <view wx:if="{{showQuality}}" class="sheet-mask" bindtap="closeQuality">
-    <scroll-view scroll-y scroll-top="{{qualityScrollTop}}" scroll-with-animation class="action-sheet quality-sheet" catchtap="noop">
-      <view class="card-title">质检结果</view>
-      <view class="quality-mode">
-        <view class="quality-mode__option {{qualityPassed ? 'is-active' : ''}}" data-passed="{{true}}" bindtap="setQualityMode">质检合格</view>
-        <view class="quality-mode__option {{!qualityPassed ? 'is-active is-rework' : ''}}" data-passed="{{false}}" bindtap="setQualityMode">打回返工</view>
-      </view>
-      <view class="quality-step-nav" aria-label="质检分组">
-        <block wx:for="{{qualitySteps}}" wx:for-item="step" wx:key="key">
-          <view
-            wx:if="{{qualityPassed || step.key === 'note'}}"
-            class="quality-step-nav__item {{qualityStep === step.key ? 'is-active' : ''}}"
-            data-step="{{step.key}}"
-            bindtap="jumpQualityStep"
-          >{{step.label}}</view>
-        </block>
-      </view>
-      <block wx:if="{{qualityPassed && qualityStep === 'checks'}}">
-        <view wx:if="{{!qualityLegacyMode}}" id="quality-project-checks">
-          <view class="quality-project-head">
-            <text class="tiny quality-project-intro">同一核验方法的项目已合并为一行；AI 预填只是草稿，异常或未执行需说明原因。</text>
-            <view wx:if="{{qualityAssistBatchable}}" class="quality-batch-btn" bindtap="confirmAllPrefills">一键确认预填</view>
-            <view wx:elif="{{qualityProjectChecks.length > 1}}" class="quality-batch-btn" bindtap="setAllProjectsPassed">其余记正常</view>
-          </view>
-          <view wx:if="{{qualityAssist.loading}}" class="tiny">AI 正在预填核验结果…</view>
-          <view wx:if="{{qualityAssist.message}}" class="tiny quality-prefill__reason">{{qualityAssist.message}}</view>
-          <view wx:for="{{qualityGroups}}" wx:for-item="group" wx:for-index="groupIndex" wx:key="methodKey" id="quality-group-{{groupIndex}}" class="quality-project-row">
-            <view class="quality-project-row__head">
-              <text class="quality-project-row__name">{{group.methodLabel}}</text>
-              <text class="quality-project-row__method">涉及项目：{{group.projectNames}}</text>
-              <text wx:if="{{group.hint}}" class="quality-project-row__method">{{group.hint}}</text>
-            </view>
-            <view wx:if="{{group.prefill}}" class="quality-prefill">
-              <text class="quality-prefill__tag">AI 预填：{{group.prefill.resultLabel}}</text>
-              <text class="quality-prefill__meta">{{group.prefill.confidenceLabel}}<block wx:if="{{group.prefill.riskLabel}}"> · {{group.prefill.riskLabel}}</block> · {{group.prefill.statusLabel}}</text>
-              <text class="quality-prefill__reason">依据：{{group.prefill.reason}}</text>
-              <view wx:if="{{group.prefill.requiresIndividualReview && !group.reviewed}}" class="quality-prefill__warn">
-                <text>涉及安全或把握较低，必须逐项过目</text>
-                <view class="quality-batch-btn" data-group="{{groupIndex}}" catchtap="markGroupReviewed">已过目</view>
-              </view>
-            </view>
-            <view wx:if="{{!group.expanded}}">
-              <view class="quality-check-options">
-                <view class="choice {{group.result === 'passed' ? 'choice--active' : ''}}" data-group="{{groupIndex}}" data-value="passed" bindtap="setGroupResult">正常</view>
-                <view class="choice {{group.result === 'issue' ? 'choice--active is-warning' : ''}}" data-group="{{groupIndex}}" data-value="issue" bindtap="setGroupResult">异常 / 返工</view>
-                <view class="choice {{group.result === 'not_checked' ? 'choice--active is-warning' : ''}}" data-group="{{groupIndex}}" data-value="not_checked" bindtap="setGroupResult">未执行</view>
-              </view>
-              <input wx:if="{{group.result === 'issue' || group.result === 'not_checked'}}" class="input quality-na-note" value="{{group.note}}" data-group="{{groupIndex}}" bindinput="onGroupNoteInput" placeholder="实际情况、原因和后续处理（必填）" maxlength="300" />
-            </view>
-            <view wx:else>
-              <view wx:for="{{group.projects}}" wx:for-item="project" wx:for-index="projectIndex" wx:key="quoteLineId" id="quality-project-{{project.index}}" class="quality-sub-row">
-                <text class="quality-project-row__name">{{project.name}}</text>
-                <view class="quality-check-options">
-                  <view class="choice {{qualityProjectChecks[project.index].result === 'passed' ? 'choice--active' : ''}}" data-index="{{project.index}}" data-value="passed" bindtap="setProjectVerify">正常</view>
-                  <view class="choice {{qualityProjectChecks[project.index].result === 'issue' ? 'choice--active is-warning' : ''}}" data-index="{{project.index}}" data-value="issue" bindtap="setProjectVerify">异常 / 返工</view>
-                  <view class="choice {{qualityProjectChecks[project.index].result === 'not_checked' ? 'choice--active is-warning' : ''}}" data-index="{{project.index}}" data-value="not_checked" bindtap="setProjectVerify">未执行</view>
-                </view>
-                <input wx:if="{{qualityProjectChecks[project.index].result === 'issue' || qualityProjectChecks[project.index].result === 'not_checked'}}" class="input quality-na-note" value="{{qualityProjectChecks[project.index].note}}" data-index="{{project.index}}" bindinput="onProjectVerifyNoteInput" placeholder="实际情况、原因和后续处理（必填）" maxlength="300" />
-              </view>
-            </view>
-            <view class="quality-group-actions">
-              <view class="quality-batch-btn" data-group="{{groupIndex}}" bindtap="toggleGroupExpand">{{group.expanded ? '收起为一行' : '逐项改'}}</view>
-            </view>
-          </view>
-        </view>
-        <view id="quality-checks" class="quality-dimension-summary">
-          <view wx:for="{{qualityChecks}}" wx:key="key" id="quality-na-{{item.key}}" class="quality-check-row {{fieldErrors['na_' + item.key] ? 'form-field--error' : ''}} {{formErrorFocus === 'quality-na-' + item.key ? 'form-field--focus' : ''}}">
-            <view class="quality-check-row__main">
-              <text>{{item.label}}<text wx:if="{{!qualityLegacyMode}}" class="tiny">（按项目结果汇总）</text></text>
-              <view wx:if="{{qualityLegacyMode}}" class="quality-check-options">
-                <view class="choice {{item.result === 'passed' ? 'choice--active' : ''}}" data-key="{{item.key}}" data-value="passed" bindtap="setQualityCheck">核验合格</view>
-                <view class="choice {{item.result === 'na' ? 'choice--active' : ''}}" data-key="{{item.key}}" data-value="na" bindtap="setQualityCheck">不适用</view>
-              </view>
-              <text wx:else class="quality-dimension-result">{{item.result === 'na' ? '不适用' : (item.result === 'passed' ? '随项目确认' : '待项目确认')}}</text>
-            </view>
-            <input wx:if="{{item.result === 'na' && qualityLegacyMode}}" class="input quality-na-note {{fieldErrors['na_' + item.key] ? 'input--error' : ''}}" value="{{item.note}}" data-key="{{item.key}}" bindinput="onQualityCheckNote" placeholder="请说明不适用原因（必填）" maxlength="300" />
-            <text wx:if="{{fieldErrors['na_' + item.key]}}" class="field-error-text">{{fieldErrors['na_' + item.key]}}</text>
-          </view>
-        </view>
-        <view id="quality-photos" class="quality-photo-head {{fieldErrors.qualityPhotos || fieldErrors.qualityUploading || fieldErrors.qualityPhotoFailed ? 'form-field--error' : ''}} {{formErrorFocus === 'quality-photos' ? 'form-field--focus' : ''}}">
-          <text class="form-label">本轮质检照片<text class="form-required">至少 1 张</text></text>
-          <text class="tiny">至少新拍/选择一张，不能沿用施工照</text>
-        </view>
-        <text wx:if="{{fieldErrors.qualityPhotos || fieldErrors.qualityUploading || fieldErrors.qualityPhotoFailed}}" class="field-error-text">{{fieldErrors.qualityPhotos || fieldErrors.qualityUploading || fieldErrors.qualityPhotoFailed}}</text>
-        <view class="quality-photos">
-          <view wx:for="{{qualityPhotos}}" wx:key="clientId" class="photo-item quality-photo-item">
-            <image src="{{item.previewUrl || item.url}}" mode="aspectFill" />
-            <view wx:if="{{item.uploading || item.uploadError}}" class="quality-photo-status">{{item.uploadError ? '上传失败' : '上传中…'}}</view>
-            <view wx:if="{{!item.saved}}" class="quality-photo-del" data-id="{{item.clientId}}" catchtap="removeQualityPhoto">×</view>
-          </view>
-          <view class="quality-add-photo" bindtap="chooseQualityPhoto">＋ 拍核验照</view>
-        </view>
-      </block>
-      <view wx:if="{{qualityStep === 'note'}}" id="quality-note" class="{{fieldErrors.qualityNote ? 'form-field--error' : ''}} {{formErrorFocus === 'quality-note' ? 'form-field--focus' : ''}}">
-        <text class="form-label">质检备注 <text wx:if="{{!qualityPassed}}" class="form-required">返工原因必填</text><text wx:else class="form-label__optional">选填</text></text>
-        <textarea class="input input--area quality-input {{fieldErrors.qualityNote ? 'input--error' : ''}}" value="{{qualityNote}}" bindinput="onQualityInput" placeholder="{{qualityPassed ? '质检备注（选填）' : '请填写不合格原因（必填）'}}" maxlength="500" />
-        <text wx:if="{{fieldErrors.qualityNote}}" class="field-error-text">{{fieldErrors.qualityNote}}</text>
-      </view>
-      <view class="btn btn--block" bindtap="submitQuality">确认提交</view>
-      <view class="btn btn--ghost btn--block" bindtap="closeQuality">取消</view>
-    </scroll-view>
-    <view wx:if="{{qualityPassed}}" class="quality-assistant" catchtap="noop">
-      <ai-assistant
-        node="quality"
-        order-id="{{order.id}}"
-        context="{{assistantContext}}"
-        applied="{{assistantApplied}}"
-        bind:open="onAssistantOpen"
-        bind:apply="onAssistantApply"
-        bind:loaded="onAssistantLoaded"
-        bind:resolve="onAssistantResolve"
-        bind:advance="onAssistantAdvance"
-        bind:undo="onAssistantUndo"
-      />
-    </view>
-  </view>
-
   <view wx:if="{{showEnd}}" class="sheet-mask" bindtap="closeEnd">
     <scroll-view scroll-y scroll-top="{{endScrollTop}}" scroll-with-animation class="action-sheet end-sheet" catchtap="noop">
       <view class="card-title">结束工单</view>
@@ -532,6 +408,13 @@
     <view class="btn btn--secondary btn--block" bindtap="backToWorkbench">返回工作台</view>
   </view>
 </view>
+
+<agent-chat
+  wx:if="{{order && order.id && !loading}}"
+  order-id="{{order.id}}"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
+/>
 
 <form-error-panel
   visible="{{formErrorVisible}}"

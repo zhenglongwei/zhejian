@@ -60,6 +60,7 @@ const FIELD_LABELS = Object.freeze({
   description: '案例描述',
   vehicle: '车型信息',
   storeName: '门店名称',
+  ownerqa: '车主关心的问题',
   address: '地址',
   text: '公开文字'
 });

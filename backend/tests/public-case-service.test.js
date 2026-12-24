@@ -339,6 +339,32 @@ test('完整公开内容返回事实边界，FAQ 单条与正文均标明通用�
   assert.doesNotMatch(faqSection.body, /答：【通用说明】【通用说明】/);
 });
 
+test('车主关心的问题按原意公开，不加 FAQ 通用说明，也不混入 FAQ 列表', () => {
+  const item = makeCase();
+  item.sections.push(
+    {
+      sectionKey: 'ownerqa', title: '车主关心的问题', sortOrder: 5,
+      body: '问：检测结果和报价对得上吗？\n答：前刹车片更换对应右前轮厚度不足。\n\n问：施工合不合理？\n答：已按确认报价更换并完成路试。'
+    },
+    {
+      sectionKey: 'faq', title: '常见问题', sortOrder: 6,
+      body: '问：刹车片多久换一次？\n答：看实际厚度。'
+    }
+  );
+  const view = buildPublicCaseView(item, { fullContent: true });
+  assert.deepEqual(view.sections.map((section) => section.key), ['intake', 'finding', 'ownerqa', 'faq']);
+  const ownerqa = view.sections.find((section) => section.key === 'ownerqa');
+  assert.equal(ownerqa.title, '车主关心的问题');
+  assert.equal(ownerqa.sortOrder, 5);
+  assert.match(ownerqa.body, /问：检测结果和报价对得上吗？\n答：前刹车片更换对应右前轮厚度不足。/);
+  assert.match(ownerqa.body, /问：施工合不合理？\n答：已按确认报价更换并完成路试。/);
+  assert.doesNotMatch(ownerqa.body, /【通用说明】/);
+  const faq = view.sections.find((section) => section.key === 'faq');
+  assert.match(faq.body, /答：【通用说明】看实际厚度。/);
+  assert.equal(view.faq.length, 1);
+  assert.equal(view.faq[0].question, '刹车片多久换一次？');
+});
+
 test('列表和详情只返回当前已发布版本且门店认证 approved 的案例', async () => {
   const variants = [
     makeCase({ id: 'draft', status: 'draft' }),

@@ -48,8 +48,8 @@ function normalizeOrder(order) {
   const labels = {
     prechecking: '预检中', quote_ready: '待报价', quote_pending: '报价待车主确认',
     quote_rejected: '报价未接受', assignment_pending: '待派工', ready_to_start: '待开工',
-    repairing: '施工中', supplement_pending: '增项待确认', quality_pending: '待质检',
-    rework: '返工中', completion_pending: '待竣工核验', settlement_pending: '待结算', paid: '已收款，待交车',
+    repairing: '施工中', supplement_pending: '增项待确认', quality_pending: '待竣工检验',
+    rework: '返工中', completion_pending: '待竣工检验', settlement_pending: '待结算', paid: '已收款，待交车',
     diagnosis_delivery: '待复原提车', archived: '已交车归档', ended: '已结束'
   };
   order.workflowLabel = order.workflowLabel || labels[order.workflowStatus] || '进行中';
@@ -570,6 +570,7 @@ function emptyPrecheckPlan() {
     stale: false,
     canGenerate: false,
     checks: [],
+    fixedHints: [],
     roadTest: { decided: false, required: false, reason: '', confidenceLabel: '' },
     teardownItems: [],
     summary: { total: 0, pending: 0, landed: 0, rejected: 0, teardown: 0 }
@@ -877,7 +878,7 @@ function recognizeVehicleImage(filePath, type) {
   return delay(500).then(() => ({
     type,
     plate: '浙A12345',
-    vin: 'LSVAM4187C2184840',
+    vin: 'LSVAM4187C2184847',
     ownerName: '张三'
   }));
 }
@@ -958,6 +959,66 @@ function assistantTrace(orderId, payload) {
     });
   }
   return delay(40).then(() => ({ recorded: false }));
+}
+
+// 统一工单 agent：页面上下文随消息一起带上，返回回复、动作回执与待确认动作。
+function agentRun(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/assistant/agent',
+      method: 'POST',
+      data: Object.assign({ orderId }, payload || {}),
+      timeout: 120000
+    });
+  }
+  return delay(300).then(() => ({
+    node: (payload && payload.node) || 'precheck',
+    nodeLabel: '预检',
+    aiUsed: false,
+    applicable: false,
+    notice: '演示环境没有 AI 助手，请手工填写',
+    reply: '',
+    actions: [],
+    confirmations: [],
+    changed: false,
+    steps: 0
+  }));
+}
+
+// 店员确认后执行被拦截的动作。
+function agentConfirm(orderId, token) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/assistant/agent/confirm',
+      method: 'POST',
+      data: { orderId, token }
+    });
+  }
+  return delay(120).then(() => ({ ok: false, receipt: '', error: '演示环境没有 AI 助手，请手工填写', cues: [], data: {} }));
+}
+
+// 撤回最近一步服务端草稿修改：令牌绑定修订号，草稿变了就失效。
+function agentUndo(orderId, token) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/assistant/agent/undo',
+      method: 'POST',
+      data: { orderId, token },
+      timeout: 30000
+    });
+  }
+  return delay(120).then(() => ({ ok: false, receipt: '', error: '演示环境没有 AI 助手，请手工填写', cues: [], data: {} }));
+}
+
+// 读取阶段服务端草稿：页面打开或 AI 动作执行后恢复到最新草稿。
+function agentDraft(orderId, node) {
+  if (!useMock()) {
+    return request({
+      url: `/merchant/assistant/agent/draft?orderId=${encodeURIComponent(orderId)}&node=${encodeURIComponent(node || 'quote')}`,
+      timeout: 20000
+    });
+  }
+  return delay(60).then(() => ({ node: node || 'quote', data: {}, revision: 0, updatedAt: null }));
 }
 
 // 同一台车的统一档案：车辆信息 + 历次进店与 AI 对话摘要。
@@ -1164,6 +1225,32 @@ function merchantPost(path, data) {
   return workflowMock(path, data || {});
 }
 
+function applyCompletionMock(order, data) {
+  const checks = data.checks || {};
+  const now = Date.now();
+  order.finalChecks = checks;
+  order.roadTestDistanceKm = data.roadTestDistanceKm;
+  order.roadTestResult = data.roadTestResult;
+  order.completionDeclaredAt = order.completionDeclaredAt || now;
+  order.completionInspector = data.certificateIssued ? data.inspector : (data.inspector || '');
+  order.certificateIssued = data.certificateIssued;
+  order.certificateNo = data.certificateIssued ? data.certificateNo : '';
+  order.certificateNote = data.certificateIssued ? '' : data.certificateNote;
+  order.certificateIssuedAt = data.certificateIssued ? now : null;
+  order.finalInspection = {
+    declared: true,
+    checks,
+    cleaningConfirmed: !!checks.cleaning,
+    roadTestDistanceKm: data.roadTestDistanceKm,
+    roadTestResult: data.roadTestResult,
+    inspector: data.certificateIssued ? data.inspector : (data.inspector || ''),
+    declaredAt: order.completionDeclaredAt,
+    certificateIssued: data.certificateIssued,
+    certificateNo: data.certificateIssued ? data.certificateNo : '',
+    certificateNote: data.certificateIssued ? '' : data.certificateNote
+  };
+}
+
 function workflowMock(path, data) {
   const parts = path.split('/').filter(Boolean);
   const orderIndex = parts.indexOf('orders');
@@ -1191,16 +1278,64 @@ function workflowMock(path, data) {
       order.reworkReason = data.reason || '';
       order.qualityChecks = data.passed ? data.checks : null;
       order.qualityNote = data.passed ? data.note || '' : '';
+      if (data.projectChecks) {
+        order.qualityChecks = Object.assign({}, order.qualityChecks, {
+          projectResults: data.projectChecks.map((item) => Object.assign({}, item, { checked: item.result === 'passed' }))
+        });
+      }
       if (!data.passed) order.repairCompletedAt = null;
       (data.photos || []).forEach((photo) => {
         order.photos = order.photos || [];
+        const work = (order.works || order.repairWorks || []).find((item) => item.quoteLineId === photo.quoteLineId);
         order.photos.push(Object.assign({}, photo, {
           id: 'p_quality_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
           stage: 'quality',
+          workId: work ? work.id : undefined,
           captionStatus: 'confirmed',
           previewUrl: photo.url
         }));
       });
+    } else if (action === 'completion-inspection') {
+      if (!data.passed) {
+        order.qualityStatus = 'rework';
+        order.reworkReason = data.reason || '';
+        order.qualityChecks = null;
+        order.repairCompletedAt = null;
+        order.finalChecks = null;
+        order.finalInspection = null;
+        order.roadTestDistanceKm = null;
+        order.roadTestResult = null;
+        order.certificateIssued = null;
+        order.certificateNo = '';
+        order.certificateNote = '';
+        order.workflowStatus = 'rework';
+      } else {
+        order.qualityStatus = 'passed';
+        order.qualityNote = data.note || '';
+        order.qualityCheckedAt = Date.now();
+        order.qualityChecks = Object.assign({}, data.checks || {});
+        if (data.projectChecks) {
+          order.qualityChecks.projectResults = data.projectChecks.map((item) => Object.assign({}, item, {
+            checked: item.result === 'passed'
+          }));
+        }
+        (data.photos || []).forEach((photo) => {
+          order.photos = order.photos || [];
+          const work = (order.works || order.repairWorks || []).find((item) => item.quoteLineId === photo.quoteLineId);
+          order.photos.push(Object.assign({}, photo, {
+            id: 'p_quality_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            stage: 'quality',
+            workId: work ? work.id : undefined,
+            captionStatus: 'confirmed',
+            previewUrl: photo.url
+          }));
+        });
+        applyCompletionMock(order, data);
+        order.workflowStatus = 'settlement_pending';
+      }
+    } else if (action === 'completion') {
+      applyCompletionMock(order, data);
+      order.workflowStatus = 'settlement_pending';
     } else if (action === 'settlement') {
       const total = order.amounts.quoteTotal || (order.mainQuote ? order.mainQuote.total : 0);
       const due = Math.max(0, total - (data.inspectionDiscount || 0) - (data.otherDiscount || 0));
@@ -1403,6 +1538,13 @@ function workAi(orderId, payload) {
       timeout: 60000
     });
   }
+  if (payload && payload.action === 'recognize') {
+    return delay(400).then(() => ({
+      note: payload.note || '已完成照片对应的施工内容（演示）',
+      unclear: false,
+      message: ''
+    }));
+  }
   return delay(400).then(() => ({
     note: payload.note || '',
     missing: [],
@@ -1486,72 +1628,6 @@ function decideWorkAssist(orderId, judgmentId, payload) {
   return delay(60).then(() => ({ judgment: null, assist: emptyWorkAssist(orderId) }));
 }
 
-// 演示环境没有质检 AI 预填：返回空视图，页面按手工逐项核验继续。
-function emptyQualityAssist(orderId) {
-  return {
-    orderId: orderId || '',
-    canAssist: false,
-    stage: 'quality',
-    stageLabel: '质检',
-    groups: [],
-    counts: { total: 0, pending: 0, accepted: 0, rejected: 0, individual: 0 },
-    drafted: 0,
-    skipped: 0,
-    visionUsed: false
-  };
-}
-
-// 车主问答留痕：店员查看与答复；演示环境没有问答记录。
-function getOwnerQuestions(orderId) {
-  if (!useMock()) {
-    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/owner-questions' });
-  }
-  return delay(60).then(() => ({ orderId, pendingCount: 0, items: [] }));
-}
-
-function answerOwnerQuestion(orderId, questionId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/owner-questions/'
-        + encodeURIComponent(questionId) + '/answer',
-      method: 'POST',
-      data: payload || {}
-    });
-  }
-  return Promise.reject(new Error('演示环境没有车主问答记录'));
-}
-
-function getQualityAssist(orderId) {
-  if (!useMock()) {
-    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quality-assist' });
-  }
-  return delay(60).then(() => emptyQualityAssist(orderId));
-}
-
-function draftQualityAssist(orderId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quality-assist',
-      method: 'POST',
-      data: payload || {},
-      timeout: 60000
-    });
-  }
-  return delay(120).then(() => emptyQualityAssist(orderId));
-}
-
-function decideQualityAssist(orderId, judgmentId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quality-assist/judgments/'
-        + encodeURIComponent(judgmentId) + '/decide',
-      method: 'POST',
-      data: payload || {}
-    });
-  }
-  return delay(60).then(() => ({ judgment: null, assist: emptyQualityAssist(orderId) }));
-}
-
 // 交车报告全文默认起草：演示环境没有 AI，返回空草稿由页面按手工填写继续。
 function draftDeliveryReport(orderId, payload) {
   if (!useMock()) {
@@ -1575,6 +1651,10 @@ function qualityCheck(orderId, payload) {
 
 function saveCompletion(orderId, payload) {
   return merchantPost('/orders/' + encodeURIComponent(orderId) + '/completion', payload);
+}
+
+function submitCompletionInspection(orderId, payload) {
+  return merchantPost('/orders/' + encodeURIComponent(orderId) + '/completion-inspection', payload);
 }
 
 function settleOrder(orderId, payload) {
@@ -1668,6 +1748,10 @@ module.exports = {
   assistantMessages,
   assistantThreads,
   assistantTrace,
+  agentRun,
+  agentConfirm,
+  agentUndo,
+  agentDraft,
   vehicleArchive,
   saveQuote,
   getQuoteDraft,
@@ -1718,15 +1802,11 @@ module.exports = {
   draftWorkNotes,
   attributeWorkPhotos,
   decideWorkAssist,
-  getQualityAssist,
-  getOwnerQuestions,
-  answerOwnerQuestion,
-  draftQualityAssist,
-  decideQualityAssist,
   suggestDeliveryReport,
   draftDeliveryReport,
   qualityCheck,
   saveCompletion,
+  submitCompletionInspection,
   settleOrder,
   endOrder,
   handover,

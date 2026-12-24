@@ -43,6 +43,12 @@ const orderInclude = {
   audits: { orderBy: { createdAt: 'asc' } }
 };
 
+// 详情与交车生成案例时才需要读取车主问答；列表不额外加载。
+const orderDetailInclude = {
+  ...orderInclude,
+  ownerQuestions: { orderBy: { askedAt: 'asc' }, take: 100 }
+};
+
 async function loadOrder(id, storeId, client, forUpdate = false) {
   const db = client || prisma;
   if (forUpdate) {
@@ -50,7 +56,7 @@ async function loadOrder(id, storeId, client, forUpdate = false) {
   }
   const order = await db.repairOrder.findFirst({
     where: { id, storeId },
-    include: orderInclude
+    include: orderDetailInclude
   });
   if (!order) throw notFound('维修单不存在');
   return order;
@@ -330,11 +336,13 @@ function normalizeItems(payload, photos, existingItems, locked) {
       disposition: lockedExisting && unchangedCore ? existingDisposition : legacy.disposition,
       photoId: lockedExisting
         ? (item.photoId || existing.photoId || null)
-        : (item.photoId !== undefined
-          ? item.photoId
-          : (newStyle
-            ? (existing ? existing.photoId : null)
-            : (existing ? existing.photoId : firstPhotoId))),
+        : (mapped.result === 'abnormal'
+          ? (item.photoId !== undefined
+            ? item.photoId
+            : (newStyle
+              ? (existing ? existing.photoId : null)
+              : (existing ? existing.photoId : firstPhotoId)))
+          : null),
       note: lockedExisting
         ? (refillable
           ? (String(item.note || '').trim() || existing.note || null)
@@ -637,6 +645,32 @@ async function updateInspection(orderId, payload, auth) {
       },
       data: { inspectionItemId: null }
     });
+
+    // 报价未发出时改判为非异常的检查项不再保留现场照片：
+    // 页面改判、AI 改判与历史遗留都按最终结论清掉，避免旧照片再进工单预检预览。
+    if (!quoteIssued) {
+      const savedItems = await tx.inspectionItem.findMany({
+        where: { orderId: order.id },
+        select: { id: true, result: true, photoId: true }
+      });
+      const nonAbnormalIds = savedItems
+        .filter((item) => item.result !== 'abnormal')
+        .map((item) => item.id);
+      const referencedPhotoIds = savedItems
+        .filter((item) => item.result === 'abnormal' && item.photoId)
+        .map((item) => item.photoId);
+      if (nonAbnormalIds.length) {
+        await tx.photo.deleteMany({
+          where: {
+            orderId: order.id,
+            stage: 'inspect',
+            inspectionItemId: { in: nonAbnormalIds },
+            ...(referencedPhotoIds.length ? { id: { notIn: referencedPhotoIds } } : {}),
+            evidenceLines: { none: {} }
+          }
+        });
+      }
+    }
 
     await tx.repairOrder.update({
       where: { id: orderId },

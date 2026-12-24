@@ -1,6 +1,8 @@
 // 预检以外的节点（施工、质检、拆检、竣工、交车、案例）共用一套对话框草稿：上下文、提示词与输出结构同构，
 // 只有本节点的清单项、表单字段、照片类别和结论取值不同。落地仍由页面执行，这里只出草稿。
 
+const { isInspectionQuoteName } = require('../../../constants/quote-draft');
+
 const MAX_ITEMS = 40;
 const MAX_CUSTOM = 20;
 const MAX_DETAILS = 12;
@@ -129,18 +131,18 @@ const NODE_DEFS = {
   quality: {
     label: '质检',
     role: '汽车维修门店的质检助手',
-    task: '根据质检照片和店员文字，逐项给出核验结论；有问题时写清备注，并把质检照片留到页面。',
+    task: '根据质检照片和店员文字，逐项给出核验结论；有问题时写清备注。照片不是必传项，有照片时把它归到对应质检项目。',
     itemsHeading: '质检项目（编号｜名称｜当前结论）',
     statusLabels: { passed: '通过', issue: '有问题' },
     statuses: ['passed', 'issue'],
     itemRule: 'items 对应下方「质检项目」：name 照抄项目名称，不要改写、不要新建项目；status 只能是 passed（按照片看核验通过）或 issue（按照片看有问题）。通过项不写备注，passed 时 note 必须留空字符串；有问题时 issue 的 note 必须写清问题部位、现象和该怎么处理，不能留空。核验不到的项目不要给结论。清单之外确实发现的问题写进 custom，name 用 6 到 20 字描述问题，note 写现象与处理建议。',
     fields: [],
-    photoRule: 'photos 里质检照片的 kind 统一填 quality，一张照片只记一次。',
+    photoRule: 'photos 里质检照片的 kind 统一填 quality，name 写照片所属质检项目的名称，一张照片只记一次；看不出对应哪个质检项目的照片不要写进 photos。',
     photoKinds: ['quality'],
     correctRule: '店员在改判已记录的质检结论（intent 为 correct）时：只把被点名要改的那一项写进 corrections，checklistKey 或 name 指明是哪一项，status 写改后的结论（passed 或 issue），reason 写为什么改。改判为 passed 时 note 必须留空字符串，通过项不保留备注，即使店员同时要求写备注也不填；reply 只确认结论已改为通过，不要声称写入了备注（需要时可说明通过项不保留备注）。改判为 issue 时 note 写改后的异常备注（问题部位、现象和处理方式）。没有点名的项目不要动，也不要再写进 items。',
     correctExample: '{"kind":"item","checklistKey":"","name":"","status":"passed","note":"","reason":"","confidence":"","sourceIndex":0}',
     removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
-    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","status":"passed","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"kind":"quality"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","status":"passed","note":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"name":"","kind":"quality"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   quote: {
@@ -150,14 +152,14 @@ const NODE_DEFS = {
     itemsHeading: '报价项目（项目编号｜名称｜数量｜金额｜项目类型｜当前说明）',
     statusLabels: {},
     statuses: [],
-    itemRule: 'lines 是这次要加进报价单的新项目：name 写项目名称（如「更换前刹车片」「工时：更换前刹车片」），qty 是数量（不说就填 1），amountText 是这一项的金额（单位元，只写店员明确说过的数字，例如「680」「1200元」；店员没有说金额就留空字符串，页面会留空由门店填写，绝对不能自己估一个价），note 写这项收钱的依据（对应哪个检测发现或车主要求）。supplyType 只能从 service（纯工时/服务）、parts（含配件/材料）中选，判断不了留空。existingLineKey 是下方报价项目里的项目编号：同名项目已经在这张单上时，把它填进 existingLineKey，页面只补这条已有项目缺的依据，不会重复加一项；对不上任何已有项目就留空。',
+    itemRule: 'lines 是这次要加进报价单的新项目：name 写项目名称（如「更换前刹车片」「工时：更换前刹车片」），qty 是数量（不说就填 1），amountText 是这一项的金额（单位元，只写店员明确说过的数字，例如「680」「1200元」；店员没有说金额就留空字符串，页面会留空由门店填写，绝对不能自己估一个价），note 写这项收钱的依据（对应哪个检测发现或车主要求）。检测/检查类项目（检查、检测、诊断、拆检、排查、路试等）不能写进 lines，也不能把已有项目改成检测/检查类；检测收费不在这里报价，提醒店员在页面「深度诊断/拆检费」中合并处理。supplyType 只能从 service（纯工时/服务）、parts（含配件/材料）中选，判断不了留空。existingLineKey 是下方报价项目里的项目编号：同名项目已经在这张单上时，把它填进 existingLineKey，页面只补这条已有项目缺的依据，不会重复加一项；对不上任何已有项目就留空。',
     fields: [],
     fieldRule: '',
     photoRule: 'photos 只在这次照片确实能当作某一项报价依据时使用：name 写它对应哪一项报价，kind 一律填 evidence；看不出对应哪一项的不要写进 photos。',
     photoKinds: ['evidence'],
     // 金额、数量只认店员这句话里明确说出的数字，禁止模型拿历史价或常识推算后当成改价。
     amountRule: 'amountText 一律是「元」，只写原话里的数字，不要换算、不要打折、不要补零凑数；店员说「降到 600」才是 600，只说「刹车片贵了点」不要给任何金额。要改金额或数量必须写进 corrections 并点名是哪一项，不能同时写进 lines。',
-    questionRule: 'questions 是给门店准备的「车主可能问的问题」：站在车主看完这张报价单的角度，列 2 到 4 条最可能追问的问题，question 是一句话问题，answer 是给店员照着说的口径，口径只能依据下方报价项目、检测发现和工单事实，不能编造承诺（如保证多久、保证不复发、额外送什么）。这些内容只在门店对话里出现，不会发给车主，也不要写进 reply 冒充报价说明。',
+    questionRule: 'questions 是给门店准备的「车主可能问的问题」：站在车主端中立 AI 的角度审视这张报价单，列 2 到 4 条最可能被质疑或追问的问题，question 是一句话问题，answer 先直接说明车主端 AI 会怎么判断（包括对门店不利的结论，如缺少检测依据、疑似重复、收费明显偏高或说明不清），再写给门店的具体改法或应补的依据；判断收费是否偏高要按配件品牌/档次对口径，市场常见价通常是不分品牌的平均价，只要落在该档次大致合理的区间就不列为问题，只有明显超出该档次常见区间、缺少依据或疑似重复时才指出；只能依据下方报价项目、检测发现和工单事实，不得替门店辩护或编造承诺（如保证多久、保证不复发、额外送什么）。这些内容只在门店对话里出现，不会发给车主，也不要写进 reply 冒充报价说明。',
     correctRule: '店员在改这张还没发出的报价单（intent 为 correct）时：只把被点名要改的那一项写进 corrections，用 lineKey（照抄下方报价项目的项目编号）或 name 指明是哪一项；amountText 写改后的金额（元），qty 写改后的数量，note 写改后的依据，name 写改后的名称，没有点名的内容留空字符串表示保持原值；reason 用一句话写为什么改（报价版本与原因由页面按店员填写的变更原因留痕，AI 不自行编造）。金额与页面当前一致时不要产出这一条。要改的内容不要写进 lines。',
     correctExample: '{"kind":"quoteLine","lineKey":"","name":"","amountText":"","qty":"","note":"","reason":"","confidence":"","sourceIndex":0}',
     removeExample: '{"kind":"quoteLine","lineKey":"","name":"","reason":""}',
@@ -212,22 +214,22 @@ const NODE_DEFS = {
   },
 
   completion: {
-    label: '竣工',
-    role: '汽车维修门店的竣工核验助手',
-    task: '根据竣工照片和店员文字，逐项给出复验结论，并起草路试与合格证信息，把竣工照片留到页面。',
-    itemsHeading: '竣工核验项目（编号｜名称｜当前结论）',
+    label: '竣工检验',
+    role: '汽车维修门店的竣工检验助手',
+    task: '根据检验照片和店员文字，逐项给出检验结论，并起草路试与合格证记录（合格证按需），把检验照片留到页面。',
+    itemsHeading: '竣工检验项目（编号｜名称｜当前结论）',
     statusLabels: { pass: '通过', fail: '未通过' },
     statuses: ['pass', 'fail'],
-    itemRule: 'items 对应下方「竣工核验项目」：checklistKey 照抄清单里的编号（如 torque、roadTest、cleaning 或项目编号），name 照抄中文名称；不要把编号写进 name，不要改写名称，也不要新建项目。status 只能是 pass 或 fail；note 写判断依据（照片里看到的防松标记、清洁情况等）。核验不到的项目不要给结论。',
+    itemRule: 'items 对应下方「竣工检验项目」：checklistKey 照抄清单里的编号（如 torque、roadTest、cleaning 或项目编号），name 照抄中文名称；不要把编号写进 name，不要改写名称，也不要新建项目。status 只能是 pass 或 fail；note 写判断依据（照片里看到的防松标记、清洁情况等）。判断不了的项目不要给结论。',
     fields: [
       { key: 'roadTestDistance', label: '路试里程', normalize: mileageDigits },
       { key: 'roadTestResult', label: '路试结论', normalize: (value) => cleanText(value, 200) },
       { key: 'inspector', label: '核验人', normalize: (value) => cleanText(value, 30) },
-      { key: 'certificateMode', label: '合格证', normalize: (value) => { const text = String(value || '').trim(); return text === 'yes' || text === 'no' ? text : ''; } },
+      { key: 'certificateMode', label: '合格证', normalize: (value) => { const text = String(value || '').trim().toLowerCase(); return text === 'yes' || text === 'no' || text === 'na' ? text : ''; } },
       { key: 'certificateNo', label: '合格证编号', normalize: (value) => cleanText(value, 60) },
       { key: 'certificateNote', label: '未签发说明', normalize: (value) => cleanText(value, 300) }
     ],
-    fieldRule: 'roadTestDistance 是路试里程，只写数字（如 3.2），没路试留空；roadTestResult 是路试结论（如「制动正常、无异响」），没路试留空；inspector 是核验人姓名，只在照片或店员文字里明确出现时填写，不要猜；certificateMode 只能是 yes（已签发合格证）或 no（本店未签发），看不出来留空；certificateNo 是合格证编号；certificateNote 是未签发的书面说明。',
+    fieldRule: 'roadTestDistance 是路试里程，只写数字（如 3.2），已路试但没写里程留空，没路试也留空；roadTestResult 是路试结论（如「制动正常、无异响」），没路试也写未路试原因；inspector 是核验人姓名，只在照片或店员文字里明确出现时填写，不要猜；certificateMode 只能是 yes（已签发合格证）、no（本店应签发但未签发）或 na（本单无需签发，常规保养或一般维修默认），店员没提合格证就留空（页面默认按本单无需签发处理），不要默认已签发或未签发；certificateNo 是合格证编号；certificateNote 是未签发的书面说明。',
     photoRule: 'photos 里竣工照片的 kind 统一填 completion，一张照片只记一次。',
     photoKinds: ['completion'],
     correctRule: '店员在改判已记录的竣工结论（intent 为 correct）时：只把被点名要改的内容写进 corrections——改某个核验项目用 kind:"item"（checklistKey 或 name、status 为 pass 或 fail、note），改某个表单字段用 kind:"field"（key 用字段名、value 写改后的新值），每组都写 reason；没有点名的项目与字段不要动，也不要再写进 items 和 fields。',
@@ -696,6 +698,10 @@ function buildDraft(parsed, context) {
   const pushLine = (raw) => {
     const name = cleanText(raw.name, 100);
     if (!name) return;
+    if (isInspectionQuoteName(name)) {
+      pushStep(name, '检测/检查类项目不能列入报价单；如需收费，请在页面「深度诊断/拆检费」中合并设置');
+      return;
+    }
     const existing = resolveEntry(raw) || null;
     const id = existing ? itemIdOf(existing) : `name:${normalizeName(name)}`;
     if (seenLine.has(id)) return;
@@ -744,8 +750,13 @@ function buildDraft(parsed, context) {
     const note = cleanText(raw.note, 500);
     const changesAmount = !!amountText && amountText !== prev.amountText;
     const changesQty = !!qty && qty !== prev.qty;
-    const changesName = !!name && normalizeName(name) !== normalizeName(prev.name);
+    const requestedName = !!name && normalizeName(name) !== normalizeName(prev.name);
+    const blockedName = requestedName && isInspectionQuoteName(name);
+    const changesName = requestedName && !blockedName;
     const changesNote = !!note && note !== prev.note;
+    if (blockedName) {
+      pushStep(entry.name, `检测/检查类项目不能列入报价单，不能改成「${name}」；如需收取检测费请在页面「深度诊断/拆检费」中合并处理`);
+    }
     if (!changesAmount && !changesQty && !changesName && !changesNote) return;
     seenCorrections.add(id);
     seen.add(id);
@@ -1014,7 +1025,8 @@ function buildDraft(parsed, context) {
       if (!sourceIndex || !def.photoKinds.includes(kind)) return;
       if (photos.some((photo) => photo.sourceIndex === sourceIndex && photo.kind === kind)) return;
       const rawName = cleanText(raw.name, 100);
-      const entry = rawName ? (byName.get(normalizeName(rawName)) || byKey.get(rawName)) : null;
+      let entry = rawName ? (byName.get(normalizeName(rawName)) || byKey.get(rawName)) : null;
+      if (!entry && node === 'quality' && items.length === 1) entry = items[0];
       photos.push({
         sourceIndex,
         kind,

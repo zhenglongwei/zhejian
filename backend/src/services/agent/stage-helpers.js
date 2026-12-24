@@ -67,6 +67,10 @@ function normalizeEvidencePhotos(list, storeId, options = {}) {
         }
         photo.evidenceKind = kind || defaultKind;
       }
+      if (options.allowQuoteLineId) {
+        const quoteLineId = cleanText(entry.quoteLineId, 80);
+        if (quoteLineId) photo.quoteLineId = quoteLineId;
+      }
     } else if (allowed.length && defaultKind) {
       photo.evidenceKind = defaultKind;
     }

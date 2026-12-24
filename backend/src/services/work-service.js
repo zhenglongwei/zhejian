@@ -13,7 +13,7 @@ const {
   workMissingEvidence,
   assertAllWorkEvidence
 } = require('../domain/evidence');
-const { generatedWorkNote, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
+const { workRequiresFinishPhoto } = require('../../../constants/completion-checks');
 const { cleanStation } = require('../../../constants/work-evidence');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
@@ -25,7 +25,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
     if (order.deliveredAt || order.report || order.cancelledAt) throw conflict('工单已结束，施工记录不能再修改');
     if (!order.startedAt) throw conflict('请先开始施工，再上传施工留证');
     if (order.qualityStatus === 'passed' || order.settlement?.status === 'settled') {
-      throw conflict('质检已通过或已结算，施工证据已锁定；如需返工请由质检打回');
+      throw conflict('竣工检验已通过或已结算，施工证据已锁定；如需返工请由竣工检验打回');
     }
 
     const confirmedLines = confirmedRepairLines(order);
@@ -35,7 +35,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
     let work = order.repairWorks.find((item) => item.quoteLineId === target.line.id);
     const reworkAllowed = order.qualityStatus === 'rework' && !!order.repairCompletedAt === false;
     if (work && work.completedAt && !reworkAllowed) {
-      throw conflict('该项目已完工；质检打回返工前不能覆盖原完工记录');
+      throw conflict('该项目已完工；竣工检验打回返工前不能覆盖原完工记录');
     }
     const station = payload.station !== undefined ? cleanStation(payload.station) : ((work && work.station) || '');
     if (!work) {
@@ -68,8 +68,6 @@ async function saveWorkEvidence(orderId, payload, auth) {
     let note = payload.note !== undefined ? payload.note : work.note;
     let actionBasis = payload.actionBasis !== undefined ? payload.actionBasis : work.actionBasis;
     if (payload.complete) {
-      // 普通完工不强迫店员写小作文；异常、返工等人工说明仍原样保留。
-      if (!String(note || '').trim()) note = generatedWorkNote(target.line);
       if (!actionBasis && workNeedsActionBasis(target.line)) {
         actionBasis = suggestWorkActionBasis(order, target.line);
       }
@@ -117,7 +115,6 @@ async function saveWorkEvidence(orderId, payload, auth) {
       const photos = order.photos.filter((photo) => photo.workId === work.id || oldPartPhotoIds.includes(photo.id));
       const missing = workMissingEvidence(target.line, candidate, photos, {
         requireActionBasis: true,
-        allowGeneratedNote: true,
         sharedFinishPhoto: storedSharedFinishPhoto(order, candidate)
       });
       if (missing.length) throw conflict(`还缺${missing.join('、')}，请补齐后再确认本项完工`);

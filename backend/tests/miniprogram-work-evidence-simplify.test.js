@@ -65,14 +65,14 @@ test('含配件项目仅多新件和旧件两个主照片位；无旧件时不�
   const page = loadPage();
   const item = page.makeItem({ quotes: [], works: [], photos: [] }, line('parts'), true);
   assert.deepEqual(item.groups.filter((group) => group.primary).map((group) => group.kind), ['finish', 'new_part', 'old_part']);
-  assert.equal(item.missing.includes('施工说明'), false, '空白说明可由系统生成，角标不再提示填写说明');
-  assert.equal(item.noteExpanded, false);
+  assert.equal(item.missing.includes('施工说明'), true, '空白施工说明必须填写');
+  assert.equal('noteExpanded' in item, false);
   assert.equal(item.moreToolsExpanded, false);
   page.setData({ items: [item], fieldErrors: {}, formErrors: [] });
   item.oldPartsStatus = 'not_applicable';
   item.note = '';
   item.actionBasis = 'replaced_recovered';
-  assert.equal(page.validateWorkItem(0, true), true, '无旧件和空白说明均不再重复要求文字');
+  assert.equal(page.validateWorkItem(0, true), false, '空白施工说明必须填写');
   item.note = '待补充实际结果';
   assert.equal(page.validateWorkItem(0, true), false, '占位草稿仍需处理');
   item.note = '划痕修复，未更换配件，无旧件';

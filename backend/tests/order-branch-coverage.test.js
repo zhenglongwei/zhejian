@@ -234,9 +234,9 @@ for (const method of ['cash', 'wechat', 'alipay']) {
     order.certificateIssued = null;
     await assert.rejects(
       () => workflow.settle('o_branch', settlementInput({ paid: 30000, paymentMethod: method }), AUTH),
-      /竣工自检/
+      /竣工检验/
     );
-    assert.equal(order.settlement, null, '未完成竣工核验不能生成结算单');
+    assert.equal(order.settlement, null, '未完成竣工检验不能生成结算单');
     order.completionDeclaredAt = new Date('2026-12-14T02:55:00Z');
     order.certificateIssued = false;
 

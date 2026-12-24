@@ -4,7 +4,7 @@
   <view class="document-head handover-head">
     <view class="document-head__kicker">交车核验</view>
     <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
-    <view class="document-head__desc">{{delivered ? '交车记录已归档，以下为最终车况、报告与责任留痕。' : (formUnlocked ? '前置条件已满足。按车辆物品、费用与未处理项、报告确认三组完成核验。' : '先完成施工、质检、竣工自检和结算，再填写交接资料。')}}</view>
+    <view class="document-head__desc">{{delivered ? '交车记录已归档，以下为最终车况、报告与责任留痕。' : (formUnlocked ? '前置条件已满足。按车辆物品、费用与未处理项、报告确认三组完成核验。' : '先完成施工、竣工检验和结算，再填写交接资料。')}}</view>
   </view>
 
   <ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{delivered}}" bind:rescan="onAlertsRescan"></ai-alerts>
@@ -82,7 +82,7 @@
           </view>
           <view wx:if="{{cleaningFromCompletion}}" id="handover-cleaned" class="check-row">
             <view class="check check--active"></view>
-            <text>车容、工具与随车物品已在竣工核验确认<text class="form-label__optional">引用竣工结论，无需重复勾选</text></text>
+            <text>车容、工具与随车物品已在竣工检验确认<text class="form-label__optional">引用检验结论，无需重复勾选</text></text>
           </view>
           <block wx:else>
             <view id="handover-cleaned" class="check-row {{fieldErrors.cleaned ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-cleaned' ? 'form-field--focus' : ''}}" bindtap="toggleCleaned">
@@ -179,38 +179,31 @@
               wx:for-item="section"
               wx:key="key"
               id="handover-section-nav-{{section.key}}"
-              class="handover-section-nav__item {{activeReportSection === section.key ? 'is-active' : ''}} {{!section.confirmed && section.value ? 'needs-confirm' : ''}}"
+              class="handover-section-nav__item {{activeReportSection === section.key ? 'is-active' : ''}} {{!section.confirmed && (section.value || section.required) ? 'needs-confirm' : ''}}"
               data-key="{{section.key}}"
               bindtap="jumpToReportSection"
             >{{section.shortTitle}}</view>
           </view>
         </scroll-view>
         <view class="card handover-report">
-          <view class="tiny handover-report__intro">报告全文已自动起草，请逐段核对后确认本段；未确认的段落不会写入交车记录。可留空的段落由系统按本单检测、报价、施工、质检和结算记录整理。</view>
-          <view wx:if="{{reportDrafting}}" class="tiny">正在起草全文…</view>
-          <view wx:elif="{{reportDraftNotice && !delivered}}" class="tiny">{{reportDraftNotice}}</view>
+          <view wx:if="{{reportDrafting}}" class="tiny">正在起草报告内容…</view>
           <view wx:for="{{reportSections}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" id="handover-section-{{section.key}}" class="report-section {{section.confirmed ? 'is-confirmed' : ''}} {{fieldErrors['section_' + section.key] ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-section-' + section.key ? 'form-field--focus' : ''}}">
-            <view class="report-section__head" data-key="{{section.key}}" bindtap="toggleReportSection">
+            <view class="report-section__head">
               <view class="report-section__title-wrap">
-                <text class="report-section__title">{{sectionIndex + 1}}. {{section.title}}<text wx:if="{{!delivered && section.required}}" class="form-required">必填</text><text wx:elif="{{!delivered}}" class="form-label__optional">可自动整理</text></text>
+                <text class="report-section__title">{{sectionIndex + 1}}. {{section.title}}<text wx:if="{{!delivered && section.required}}" class="form-required">必填</text></text>
                 <text wx:if="{{delivered}}" class="pill pill--gray">已归档</text>
                 <text wx:elif="{{section.confirmed}}" class="pill pill--green">已核对</text>
-                <text wx:elif="{{section.autoDrafted}}" class="pill pill--warning">自动起草 · 待核对</text>
-                <text wx:else class="pill pill--gray">待核对</text>
+                <text wx:elif="{{section.value}}" class="pill pill--warning">待核对</text>
               </view>
-              <text class="report-section__expand">{{delivered ? (activeReportSection === section.key ? '收起' : '查看') : (activeReportSection === section.key ? '收起' : (section.value ? '查看 / 修改' : '填写'))}}</text>
             </view>
-            <view wx:if="{{activeReportSection === section.key}}" class="report-section__content">
-              <view class="tiny report-section__hint">{{section.hint}}</view>
-              <view wx:if="{{!delivered}}" class="report-section__source">{{section.sourceNote}}</view>
-              <view wx:if="{{!delivered && section.autoDrafted && section.autoReason}}" class="tiny report-section__source">起草依据：{{section.autoReason}}</view>
+            <view class="report-section__content">
               <view wx:if="{{delivered}}" class="handover-note-text report-section__text">
                 <block wx:if="{{section.value}}">{{section.value}}</block>
                 <text wx:elif="{{section.historicalMissing}}" class="muted">历史交车记录未单列本段。</text>
                 <text wx:else class="muted">本段无内容。</text>
               </view>
               <block wx:else>
-                <textarea class="input input--area report-section__input" value="{{section.value}}" data-index="{{sectionIndex}}" bindinput="onReportSectionInput" maxlength="{{section.max}}" placeholder="可直接填写，或点 AI 起草后逐段核对" disabled="{{submitting || section.aiLoading}}" />
+                <textarea class="input input--area report-section__input" value="{{section.value}}" data-index="{{sectionIndex}}" bindinput="onReportSectionInput" maxlength="{{section.max}}" placeholder="填写本段内容" disabled="{{submitting || section.aiLoading}}" />
                 <view wx:if="{{section.draft}}" class="report-draft">
                   <view class="report-draft__title">{{section.draftIsLocal ? '本单事实初稿（尚未采用）' : 'AI 建议草稿（尚未采用）'}}</view>
                   <view class="report-draft__text">{{section.draft}}</view>
@@ -222,10 +215,10 @@
                 </view>
                 <text wx:if="{{fieldErrors['section_' + section.key]}}" class="field-error-text">{{fieldErrors['section_' + section.key]}}</text>
                 <view class="report-section__footer">
-                  <view wx:if="{{section.message}}" class="report-section__message {{section.error ? 'is-error' : ''}}">{{section.message}}</view>
+                  <view wx:if="{{section.error && section.message}}" class="report-section__message is-error">{{section.message}}</view>
                   <view wx:else class="report-section__spacer"></view>
                   <view class="report-section__ai {{section.aiLoading ? 'is-disabled' : ''}}" data-index="{{sectionIndex}}" bindtap="generateReportSection">{{section.aiLoading ? '起草中…' : (section.value ? '重新起草' : 'AI 起草')}}</view>
-                  <view wx:if="{{!section.confirmed}}" class="report-section__button" data-index="{{sectionIndex}}" bindtap="confirmReportSection">确认本段</view>
+                  <view wx:if="{{!section.confirmed && section.value}}" class="report-section__button" data-index="{{sectionIndex}}" bindtap="confirmReportSection">确认本段</view>
                 </view>
               </block>
             </view>
@@ -290,18 +283,11 @@
   </view>
 </view>
 
-<ai-assistant
-  wx:if="{{formUnlocked && !delivered && canHandover}}"
-  node="delivery"
+<agent-chat
+  wx:if="{{order}}"
   order-id="{{orderId}}"
-  context="{{assistantContext}}"
-  applied="{{assistantApplied}}"
-  bind:open="onAssistantOpen"
-  bind:apply="onAssistantApply"
-  bind:loaded="onAssistantLoaded"
-  bind:resolve="onAssistantResolve"
-  bind:advance="onAssistantAdvance"
-  bind:undo="onAssistantUndo"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
 />
 
 <form-error-panel

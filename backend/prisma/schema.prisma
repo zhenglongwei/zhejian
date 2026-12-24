@@ -849,15 +849,16 @@ model StorePart {
   @@index([storeId, lastUsedAt])
 }
 
-// 车主问答留痕：车主问、AI 答或转交店员答复，全部沉淀为证据；facts 记录回答所依据的本单结构化事实。
+// 车主问答留痕：车主问、AI 答，全部沉淀为证据；facts 记录回答所依据的本单结构化事实。
 model OwnerQuestion {
   id             String    @id @default(cuid())
   orderId        String
   storeId        String    @db.VarChar(191)
   question       String    @db.Text
   answer         String    @db.Text
-  // answered=AI 已答复；pending_staff=已转交门店待答复；answered_by_staff=门店已答复。
+  // answered=AI 已答复；answered_by_staff=历史门店答复（只读兼容）；不再产生 pending_staff。
   status         String    @default("answered") @db.VarChar(20)
+  // 历史转交字段，仅为兼容旧数据保留，新记录恒为 false/空字符串。
   handoff        Boolean   @default(false)
   handoffReason  String    @default("") @db.VarChar(200)
   factsHash      String    @default("") @db.VarChar(64)

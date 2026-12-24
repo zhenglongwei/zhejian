@@ -107,7 +107,7 @@
       </view>
       <view wx:if="{{!items.length}}" class="emptynote">还没有拆检部位；确认草稿或手工登记后再发起授权</view>
 
-      <view wx:for="{{items}}" wx:key="id" class="teardown-item">
+      <view wx:for="{{items}}" wx:key="id" id="teardown-item-{{item.id}}" class="teardown-item">
         <view class="between">
           <text class="teardown-item__part">{{item.part}}</text>
           <text class="pill {{item.authorizationStatus === 'confirmed' ? 'pill--success' : (item.authorizationStatus === 'pending' ? 'pill--warning' : 'pill--gray')}}">{{item.authorizationStatusLabel}}</text>
@@ -204,7 +204,7 @@
       <view class="tiny teardown-hint">只有车主已同意授权的部位可以记录；发现异常要写明现象并至少拍一张现场照片；本次未拆检要写明原因。</view>
 
       <view id="teardown-results">
-        <view wx:for="{{recordRows}}" wx:key="id" wx:for-index="rowIndex" class="teardown-record">
+        <view wx:for="{{recordRows}}" wx:key="id" wx:for-index="rowIndex" id="teardown-item-{{item.id}}" class="teardown-record">
           <view class="between">
             <text class="teardown-item__part">{{item.part}}</text>
             <text class="tiny">已授权 {{item.authorizationAmountText}}</text>
@@ -288,18 +288,11 @@
   </block>
 </view>
 
-<ai-assistant
+<agent-chat
   wx:if="{{view && !loading && !error && !finished}}"
-  node="teardown"
   order-id="{{orderId}}"
-  context="{{assistantContext}}"
-  applied="{{assistantApplied}}"
-  bind:open="onAssistantOpen"
-  bind:apply="onAssistantApply"
-  bind:loaded="onAssistantLoaded"
-  bind:resolve="onAssistantResolve"
-  bind:advance="onAssistantAdvance"
-  bind:undo="onAssistantUndo"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
 />
 
 <form-error-panel

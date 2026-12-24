@@ -23,9 +23,9 @@ test('施工中的工单不能进入交车表单，首个待办是施工而不�
     settlement: null
   }));
   assert.equal(readiness.ready, false);
-  assert.equal(readiness.pendingCount, 4);
+  assert.equal(readiness.pendingCount, 3);
   assert.equal(readiness.firstPending.key, 'repair');
-  assert.deepEqual(readiness.items.map((item) => item.done), [true, false, false, false, false]);
+  assert.deepEqual(readiness.items.map((item) => item.done), [true, false, false, false]);
   assert.equal(readiness.items[1].action, 'repair');
   assert.equal(readiness.items[2].action, '');
   assert.equal(readiness.items[2].unlocked, false);
@@ -46,10 +46,10 @@ test('报价未确认时先引导车主确认，已确认但未结算时只缺�
   assert.equal(onlySettlement.ready, false);
   assert.equal(onlySettlement.pendingCount, 1);
   assert.equal(onlySettlement.firstPending.key, 'settlement');
-  assert.equal(onlySettlement.items[4].action, 'settlement');
+  assert.equal(onlySettlement.items[3].action, 'settlement');
 });
 
-test('质检通过但竣工声明缺失时仍不能交车；全部满足后就绪', () => {
+test('竣工检验与合格证声明合并为一项；全部满足后就绪', () => {
   const noCompletion = handoverReadiness(readyOrder({ finalInspection: { declared: false } }));
   assert.equal(noCompletion.pendingCount, 1);
   assert.equal(noCompletion.firstPending.key, 'completion');

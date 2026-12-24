@@ -85,7 +85,7 @@ test('本次未路试：项目模式下同样允许未路试，但车容与随�
   assert.throws(() => assertCompletionPayload(withoutCleaning, order), /车辆清洁/);
 });
 
-test('有路试里程却没勾选路试、里程 0 却勾选路试都按不如实记录拦截', () => {
+test('有路试里程却没勾选路试按不如实记录拦截，已路试可留空或填 0', () => {
   const base = {
     checks: { torque: true, roadTest: false, cleaning: true, projects: {} },
     roadTestResult: '路试正常',
@@ -96,13 +96,13 @@ test('有路试里程却没勾选路试、里程 0 却勾选路试都按不如�
     () => assertCompletionPayload(Object.assign({}, base, { roadTestDistanceKm: 3 }), standardOrder()),
     /有路试里程时请确认路试/
   );
-  assert.throws(
-    () => assertCompletionPayload(Object.assign({}, base, {
-      checks: { torque: true, roadTest: true, cleaning: true, projects: {} },
-      roadTestDistanceKm: 0
-    }), standardOrder()),
-    /里程为 0 公里不能勾选路试/
-  );
+  assert.doesNotThrow(() => assertCompletionPayload(Object.assign({}, base, {
+    checks: { torque: true, roadTest: true, cleaning: true, projects: {} },
+    roadTestDistanceKm: 0
+  }), standardOrder()));
+  const blank = Object.assign({}, base, { checks: { torque: true, roadTest: true, cleaning: true, projects: {} } });
+  delete blank.roadTestDistanceKm;
+  assert.doesNotThrow(() => assertCompletionPayload(blank, standardOrder()));
 });
 
 test('竣工已确认车容与随车物品：交车直接引用，不再重复勾选', () => {
@@ -122,10 +122,10 @@ test('竣工未确认车容与随车物品：交车仍必须勾选', () => {
 
 test('未做竣工声明或历史工单没有竣工结论：不能引用，仍需现场确认', () => {
   assert.equal(completionCleaningConfirmed(handoverOrder({ completionDeclaredAt: null })), false);
-  assert.equal(completionCleaningConfirmed(handoverOrder({ certificateIssued: null })), false);
+  assert.equal(completionCleaningConfirmed(handoverOrder({ certificateIssued: null })), true);
   assert.equal(completionCleaningConfirmed(handoverOrder({ finalChecks: null })), false);
   const historical = handoverOrder({ completionDeclaredAt: null, certificateIssued: null, finalChecks: null });
-  assert.throws(() => assertHandover(historical, handoverPayload({ cleaned: false })), /竣工自检/);
+  assert.throws(() => assertHandover(historical, handoverPayload({ cleaned: false })), /竣工检验/);
 });
 
 test('仅诊断/拆检单没有竣工环节：复原与物品交接仍需现场确认', () => {

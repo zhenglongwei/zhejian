@@ -77,3 +77,22 @@ page {
   color: #8a8f99;
   font-size: 24rpx;
 }
+
+/* Agent 动作回放：页面真实内容的高亮反馈（全站共用） */
+@keyframes agentFlashPulse {
+  0% {
+    box-shadow: 0 0 0 0 var(--color-primary-border);
+  }
+
+  35% {
+    box-shadow: 0 0 0 4px var(--color-primary-light), 0 0 0 6px var(--color-primary-border);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 var(--color-bg-card);
+  }
+}
+
+.agent-flash {
+  animation: agentFlashPulse 1.8s var(--ease-out);
+}

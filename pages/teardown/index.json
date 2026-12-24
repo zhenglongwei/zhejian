@@ -4,6 +4,6 @@
   "usingComponents": {
     "nav-bar": "/components/nav-bar/index",
     "form-error-panel": "/components/form-error-panel/index",
-    "ai-assistant": "/components/ai-assistant/index"
+    "agent-chat": "/components/agent-chat/index"
   }
 }

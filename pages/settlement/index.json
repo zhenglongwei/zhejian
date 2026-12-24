@@ -2,6 +2,6 @@
   "navigationStyle": "custom",
   "usingComponents": {
     "nav-bar": "/components/nav-bar/index",
-    "ai-assistant": "/components/ai-assistant/index"
+    "agent-chat": "/components/agent-chat/index"
   }
 }

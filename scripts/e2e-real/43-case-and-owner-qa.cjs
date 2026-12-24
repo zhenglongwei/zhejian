@@ -1,14 +1,13 @@
 /**
- * F15/F16 真实 UI 验收：案例车牌自动打码与段落折叠、车主端 AI 问答与店员答复。
+ * F15/F16 真实 UI 验收：案例车牌自动打码与段落折叠、车主端 AI 问答（中立回答，不转交门店）。
  * 依赖 42-full-journey.cjs 交车后生成的案例草稿与工单（读取同一份 journey-context.json，需同一 TEST_RUN_ID）。
- * 只通过可见控件推进，不直接写库；AI 不可用时问答必须如实转交门店。
+ * 只通过可见控件推进，不直接写库；不再有转交门店兜底，AI 不可用直接报错。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { RealFlow, sleep, EVIDENCE_DIR } = require('./driver.cjs');
 
 const CONTEXT_FILE = path.join(EVIDENCE_DIR, 'journey-context.json');
-const OWNER_ANSWER = '今天下午 5 点可以取车，届时门店会电话联系您。';
 
 function loadContext() {
   try { return JSON.parse(fs.readFileSync(CONTEXT_FILE, 'utf8')); } catch { return {}; }
@@ -150,7 +149,7 @@ async function caseAutoMask(flow) {
   await flow.screenshot('304-case-auto-mask-saved');
 }
 
-// F16：车主在进度页提问 → AI 不可用时如实转交门店 → 店员在工单详情答复 → 车主看到答复。
+// F16：车主在进度页提问 → 中立 AI 直接回答并留痕 → 商家端不再出现转交问答卡片。
 async function ownerQa(flow, context) {
   const orderId = context.orderId;
   if (!orderId) throw new Error('上下文缺少 orderId');
@@ -174,42 +173,57 @@ async function ownerQa(flow, context) {
     const current = await data(flow);
     return !current.loading && current.progress && current.nodes ? current : null;
   }, { timeout: 45000, interval: 700, label: '车主进度页加载' });
-  await flow.tapText('什么时候能取车？', { exact: true });
+  const delivered = await flow.waitFor(async () => {
+    const current = await data(flow);
+    return current.qaQuick && current.qaQuick.length ? current : null;
+  }, { timeout: 15000, interval: 400, label: '车主快捷问法加载' });
+  const quickQuestions = delivered.qaQuick || [];
+  const beforeCount = (delivered.qaItems || []).length;
+  if (!quickQuestions.includes('施工合不合理？')) {
+    throw new Error(`交车阶段快捷问法未切到施工与交车：${quickQuestions.join('、')}`);
+  }
+  if (quickQuestions.some((question) => /值不值|能不能不做|只修不换/.test(question))) {
+    throw new Error(`交车阶段仍出现报价决策问法：${quickQuestions.join('、')}`);
+  }
+  await flow.tapText('施工合不合理？', { exact: true });
   s = await flow.waitFor(async () => {
     const current = await data(flow);
-    return current.qaItems && current.qaItems.length ? current : null;
-  }, { timeout: 60000, interval: 800, label: '车主提问' });
+    const items = current.qaItems || [];
+    if (current.qaError) return { qaError: current.qaError };
+    return items.length === beforeCount + 1 && items[0].question === '施工合不合理？' ? current : null;
+  }, { timeout: 90000, interval: 1000, label: '车主提问' });
+  if (s.qaError) throw new Error(`AI 问答失败且没有转交兜底：${s.qaError}`);
   const asked = s.qaItems[0];
-  if (asked.question !== '什么时候能取车？') throw new Error(`问题未如实记录：${asked.question}`);
-  if (!/转交门店/.test(asked.answer)) throw new Error(`AI 不可用时应如实转交门店：${asked.answer}`);
-  flow.log('owner-qa-asked', { status: asked.status, statusLabel: asked.statusLabel });
-  await flow.screenshot('305-owner-qa-asked');
+  if (asked.question !== '施工合不合理？') throw new Error(`问题未如实记录：${asked.question}`);
+  if (asked.status !== 'answered' || asked.handoff) {
+    throw new Error(`问答应直接由 AI 回答，不应出现转交状态：${asked.status} / ${asked.handoff}`);
+  }
+  if (!asked.answer || /留言给门店|转交门店|待门店答复/.test(asked.answer)) {
+    throw new Error(`回答缺失或仍含转交话术：${asked.answer}`);
+  }
+  flow.log('owner-qa-answered', {
+    status: asked.status,
+    statusLabel: asked.statusLabel,
+    quickQuestions,
+    answerPreview: String(asked.answer).slice(0, 80)
+  });
+  await flow.screenshot('305-owner-qa-answered');
 
+  // 商家端工单详情不再出现车主问答/代答入口。
   await flow.mp.reLaunch(`/pages/order/detail/index?id=${encodeURIComponent(orderId)}`);
   await flow.waitRoute('pages/order/detail/index');
   s = await flow.waitFor(async () => {
     const current = await data(flow);
-    return current.ownerQuestions && current.ownerQuestions.length && current.ownerQuestionPending > 0 ? current : null;
-  }, { timeout: 45000, interval: 800, label: '店员看到待答复' });
-  await flow.screenshot('306-owner-qa-pending');
-  await flow.inputSelector('.owner-qa-item__input', OWNER_ANSWER);
-  await flow.tapText('答复', { exact: true });
-  s = await flow.waitFor(async () => {
-    const current = await data(flow);
-    return current.ownerQuestionPending === 0
-      && (current.ownerQuestions || []).some((item) => item.status === 'answered_by_staff') ? current : null;
-  }, { timeout: 45000, interval: 800, label: '店员答复' });
-
-  await flow.mp.reLaunch(ownerPath);
-  await flow.waitRoute('pages/owner/progress/index');
-  s = await flow.waitFor(async () => {
-    const current = await data(flow);
-    return (current.qaItems || []).some((item) => item.status === 'answered_by_staff') ? current : null;
-  }, { timeout: 45000, interval: 800, label: '车主看到门店答复' });
-  const answered = s.qaItems.find((item) => item.status === 'answered_by_staff');
-  if (answered.answer !== OWNER_ANSWER) throw new Error(`车主看到的答复与店员填写不一致：${answered.answer}`);
-  flow.log('owner-qa-answered', { status: answered.status, by: answered.answeredByName });
-  await flow.screenshot('307-owner-qa-answered');
+    return current.order && current.workflowActions ? current : null;
+  }, { timeout: 45000, interval: 700, label: '工单详情加载' });
+  const page = await flow.page();
+  const staffQaCards = await page.$$('.owner-qa-item');
+  if (staffQaCards.length) throw new Error('商家端仍展示车主问答代答卡片');
+  if (s.ownerQuestions !== undefined || s.ownerQuestionPending !== undefined) {
+    throw new Error('商家端页面仍加载车主问答数据');
+  }
+  flow.log('staff-owner-qa-handoff-removed', { orderId });
+  await flow.screenshot('306-staff-no-owner-qa-handoff');
 }
 
 async function main() {

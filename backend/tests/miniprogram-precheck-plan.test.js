@@ -120,6 +120,8 @@ function planView(checks, options = {}) {
     empty: !!options.empty,
     message: options.message || '',
     checks: rows,
+    fixedHints: options.fixedHints || [],
+    legacyCollapsedNames: options.legacyCollapsedNames || [],
     roadTest: options.roadTest || { decided: false, required: false, reason: '', confidenceLabel: '' },
     teardownItems: options.teardownItems || [],
     summary: {
@@ -155,6 +157,75 @@ test('小程序端与后端共用同一份症状检测口径', () => {
   assert.match(source, /getPrecheckPlan,\s*generatePrecheckPlan,\s*removePrecheckPlanItem,/);
   const page = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.js'), 'utf8');
   assert.match(page, /constants\/precheck-plan/);
+});
+
+test('固定项同部位的加强建议写在固定项标题下方，不另开项目', () => {
+  installWx();
+  const page = setupPage();
+  const plan = planView([], {
+    generated: true,
+    fixedHints: [{
+      fixedItemKey: 'brake_thickness',
+      fixedItemName: '刹车片/刹车盘厚度',
+      text: '启动后轻踩刹车静止听异响；举升重点看片端面、背板、消音片',
+      judgmentId: 'aj_hint_brake',
+      confidence: 'medium',
+      confidenceLabel: '把握一般'
+    }]
+  });
+  page.applyPlan(plan);
+
+  assert.equal(page.data.extras.length, 0, '固定项已有同一部位时不另开检测项');
+  const brake = findItem(page, 'brake_thickness');
+  assert.equal(brake.aiHint, '启动后轻踩刹车静止听异响；举升重点看片端面、背板、消音片');
+  assert.equal(brake.aiHintExpanded, false, 'AI 说明默认收起');
+  assert.equal(findItem(page, 'suspension').aiHint, '');
+  assert.equal(page.data.plan.fixedHints.length, 1);
+
+  let gi = -1;
+  let ii = -1;
+  page.data.checklist.forEach((group, groupIndex) => {
+    const itemIndex = group.items.findIndex((item) => item.checklistKey === 'brake_thickness');
+    if (itemIndex >= 0) { gi = groupIndex; ii = itemIndex; }
+  });
+  page.toggleFixedHint({ currentTarget: { dataset: { list: 'checklist', gi, index: ii } } });
+  assert.equal(findItem(page, 'brake_thickness').aiHintExpanded, true, '点击「AI 说明」才展开检测方法');
+  page.toggleFixedHint({ currentTarget: { dataset: { list: 'checklist', gi, index: ii } } });
+  assert.equal(findItem(page, 'brake_thickness').aiHintExpanded, false);
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.match(wxml, /catchtap="toggleFixedHint"/);
+  assert.match(wxml, /AI 说明/);
+  assert.match(wxml, /检测方法：\{\{item\.aiHint\}\}/);
+  assert.doesNotMatch(wxml, /待举升/);
+  delete global.wx;
+});
+
+test('旧版同部位症状检测项不再显示：读取时折回固定项提示并隐藏重复项', () => {
+  installWx();
+  const page = setupPage();
+  const built = page.buildChecklist([
+    { id: 'i_old', name: '启动后轻踩刹车静止听异响', groupName: '症状检测', result: '', state: '', disposition: '' }
+  ], false, false, false);
+  page.data.extras = built.extras;
+  assert.equal(page.data.extras.length, 1, '模拟旧数据里已持久化的重复检测项');
+  const plan = planView([], {
+    generated: true,
+    legacyCollapsedNames: ['启动后轻踩刹车静止听异响'],
+    fixedHints: [{
+      fixedItemKey: 'brake_thickness',
+      fixedItemName: '刹车片/刹车盘厚度',
+      text: '启动后轻踩刹车静止听异响',
+      judgmentId: 'aj_legacy_brake',
+      confidence: 'medium',
+      confidenceLabel: '把握一般'
+    }]
+  });
+  page.applyPlan(plan);
+
+  assert.equal(page.data.extras.length, 0, '旧版重复检测项自动隐藏');
+  assert.equal(findItem(page, 'brake_thickness').aiHint, '启动后轻踩刹车静止听异响');
+  delete global.wx;
 });
 
 test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认收起', () => {

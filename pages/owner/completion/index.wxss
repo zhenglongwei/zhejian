@@ -310,6 +310,15 @@ page {
   font-weight: 600;
 }
 
+.cert-none-title {
+  padding: 18rpx 20rpx;
+  border-left: 5rpx solid #C9C3B8;
+  background: #F5F3EE;
+  color: var(--color-text-secondary);
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
 .cert-note {
   margin-top: 14rpx;
   color: var(--color-text-secondary);

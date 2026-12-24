@@ -104,7 +104,7 @@ async function handover(orderId, payload, auth) {
       action: 'delivery.completed',
       text: diagnosisOnly
         ? `店员${auth.actorName || auth.name}现场记录车主提车确认；复原、物品交接及车况影像已归档，未生成维修案例`
-        : `店员${auth.actorName || auth.name}现场记录车主交车确认；里程、车况、旧件、未施工项和质保告知已归档${cleanedFromCompletion ? '，车容与随车物品引用竣工核验结论' : ''}，案例草稿已生成`,
+        : `店员${auth.actorName || auth.name}现场记录车主交车确认；里程、车况、旧件、未施工项和质保告知已归档${cleanedFromCompletion ? '，车容与随车物品引用竣工检验结论' : ''}，案例草稿已生成`,
       channel: 'merchant_proxy'
     });
   });

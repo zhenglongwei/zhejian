@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { defineTool, validateArguments, toProviderTools } = require('../src/services/agent/registry');
-const { runToolLoop } = require('../src/services/agent/runtime');
+const { runToolLoop, publicActions } = require('../src/services/agent/runtime');
 const { requestAgentModel } = require('../src/services/agent/model');
-const { signConfirmation, verifyConfirmation, signAction, verifyAction, verifyUndo } = require('../src/services/agent/confirmation');
+const { signConfirmation, verifyConfirmation, signUndo, verifyUndo } = require('../src/services/agent/confirmation');
 const precheck = require('../src/services/agent/precheck-capability');
-const { runAgent, confirmAgentTool, executeAgentAction, undoAgentAction, listPending } = require('../src/services/agent/agent-service');
+const { runAgent, confirmAgentTool, undoAgentAction } = require('../src/services/agent/agent-service');
 
 const STORE = 's1';
 const AUTH = { storeId: STORE, employeeId: 'u1', actorName: '测试员工', roles: ['owner'] };
@@ -90,6 +90,9 @@ function statefulServices(initialOrder) {
             return item;
           });
         }
+        if (Array.isArray(payload.photos)) {
+          next.photos = payload.photos.map((photo) => Object.assign({}, photo));
+        }
         state.order = next;
         return next;
       },
@@ -114,6 +117,11 @@ function statefulServices(initialOrder) {
             return;
           }
           next[map[key]] = String(payload[key]);
+        });
+        const vehicleFields = ['brand', 'model', 'modelYear', 'vin', 'engineModel', 'chassisCode', 'displacement', 'gearbox'];
+        vehicleFields.forEach((key) => {
+          if (payload[key] === undefined) return;
+          next.vehicle = Object.assign({}, next.vehicle || {}, { [key]: String(payload[key]) });
         });
         state.order = next;
         return next;
@@ -143,7 +151,7 @@ test('工具注册表校验必填、枚举与多余参数', () => {
   assert.equal(validateArguments(tool, { name: 'x', mode: 'a' }), '');
   assert.match(validateArguments(tool, {}), /缺少必填参数 name/);
   assert.match(validateArguments(tool, { name: 'x', mode: 'c' }), /mode 只能是 a\/b/);
-  assert.match(validateArguments(tool, { name: 'x', extra: 1 }), /不支持的参数 extra/);
+  assert.match(validateArguments(tool, { name: 'x', extra: 1 }), /不支持的参数 extra；可用参数：name、mode、flag/);
   assert.equal(toProviderTools([tool])[0].function.name, 'demo_tool');
 });
 
@@ -233,6 +241,206 @@ test('对话内核达到步数上限会停止并保留回执', async () => {
   assert.equal(calls, 2);
   assert.equal(result.events.length, 2);
   assert.ok(result.events.every((event) => event.receipt === '到一步'));
+});
+
+test('模型只回复文字声称已完成改动时，内核要求实际调用工具', async () => {
+  const writes = [];
+  let calls = 0;
+  const tools = [defineTool({
+    name: 'write_note',
+    title: '记录事项',
+    description: '写一条记录',
+    parameters: {
+      type: 'object',
+      properties: { note: { type: 'string' } },
+      required: ['note'],
+      additionalProperties: false
+    },
+    execute: async (args) => {
+      writes.push(args.note);
+      return { ok: true, receipt: `已写入：${args.note}` };
+    }
+  })];
+  const result = await runToolLoop({
+    messages: [{ role: 'user', content: '把刹车片记为异常' }],
+    tools,
+    callModel: async ({ messages }) => {
+      calls += 1;
+      if (calls === 1) return { content: '已将刹车片记为异常。', toolCalls: [] };
+      if (calls === 2) {
+        assert.ok(messages.some((message) => message.role === 'user' && /没有任何工具调用/.test(message.content)));
+        return {
+          content: '',
+          toolCalls: [{ id: 'c1', function: { name: 'write_note', arguments: JSON.stringify({ note: '刹车片异常' }) } }]
+        };
+      }
+      return { content: '已把刹车片记为异常。', toolCalls: [] };
+    }
+  });
+  assert.equal(calls, 3);
+  assert.deepEqual(writes, ['刹车片异常']);
+  assert.equal(result.events.length, 1);
+  assert.equal(result.reply, '已把刹车片记为异常。');
+  assert.equal(result.stopped, 'final');
+});
+
+test('模型只回复文字声称已完成改动但重试后仍无工具调用时不死循环', async () => {
+  let calls = 0;
+  const result = await runToolLoop({
+    messages: [{ role: 'user', content: '记一下' }],
+    tools: [defineTool({
+      name: 'write_note',
+      title: '记录事项',
+      description: '写一条记录',
+      execute: async () => ({ ok: true })
+    })],
+    callModel: async () => {
+      calls += 1;
+      return { content: '已经记录好了。', toolCalls: [] };
+    }
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.stopped, 'final');
+  assert.equal(result.events.length, 0);
+});
+
+test('模型只调用只读工具后用长句声称已批量写入时仍要求实际调用写工具', async () => {
+  const writes = [];
+  let calls = 0;
+  const tools = [
+    defineTool({
+      name: 'read_state',
+      title: '查看状态',
+      readOnly: true,
+      description: '读取当前状态',
+      parameters: { type: 'object', properties: {}, additionalProperties: false },
+      execute: async () => ({ ok: true, data: { pending: ['远近光', '转向灯', '刹车灯'] } })
+    }),
+    defineTool({
+      name: 'write_note',
+      title: '记录事项',
+      readOnly: false,
+      description: '写一条记录',
+      parameters: {
+        type: 'object',
+        properties: { note: { type: 'string' } },
+        required: ['note'],
+        additionalProperties: false
+      },
+      execute: async (args) => {
+        writes.push(args.note);
+        return { ok: true, receipt: `已写入：${args.note}` };
+      }
+    })
+  ];
+  const result = await runToolLoop({
+    messages: [{ role: 'user', content: '把远近光、转向灯、刹车灯记为正常' }],
+    tools,
+    callModel: async ({ messages }) => {
+      calls += 1;
+      if (calls === 1) {
+        return { content: '', toolCalls: [{ id: 'r1', function: { name: 'read_state', arguments: '{}' } }] };
+      }
+      if (calls === 2) {
+        return { content: '已将「远近光」、「转向灯」、「刹车灯」记录为正常。', toolCalls: [] };
+      }
+      assert.ok(messages.some((message) => message.role === 'user' && /没有任何工具调用/.test(message.content)));
+      if (calls === 3) {
+        return {
+          content: '',
+          toolCalls: [{ id: 'c1', function: { name: 'write_note', arguments: JSON.stringify({ note: '远近光正常' }) } }]
+        };
+      }
+      return { content: '已把远近光记为正常。', toolCalls: [] };
+    }
+  });
+  assert.equal(calls, 4);
+  assert.deepEqual(writes, ['远近光正常']);
+  assert.equal(result.events.length, 2);
+  assert.equal(result.stopped, 'final');
+});
+
+test('只读查询后如实说明尚未完成不会误判为已完成改动', async () => {
+  let calls = 0;
+  const result = await runToolLoop({
+    messages: [{ role: 'user', content: '现在还剩什么没记' }],
+    tools: [defineTool({
+      name: 'read_state',
+      title: '查看状态',
+      readOnly: true,
+      description: '读取当前状态',
+      execute: async () => ({ ok: true, data: { remaining: 2 } })
+    })],
+    callModel: async () => {
+      calls += 1;
+      if (calls === 1) {
+        return { content: '', toolCalls: [{ id: 'r1', function: { name: 'read_state', arguments: '{}' } }] };
+      }
+      return { content: '已经检查过当前状态，还有 2 项未完成。', toolCalls: [] };
+    }
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.stopped, 'final');
+});
+
+test('参数名写错时校验提示可用参数，文字假称已发起也会被要求改成真实调用', async () => {
+  let calls = 0;
+  const confirmations = [];
+  const tool = defineTool({
+    name: 'create_auth',
+    title: '发起授权',
+    description: '发起授权',
+    requiresConfirmation: true,
+    preview: (args) => `授权 ${args.amount} 元`,
+    parameters: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number' },
+        channel: { type: 'string', enum: ['pending', 'staff'] }
+      },
+      required: ['amount'],
+      additionalProperties: false
+    },
+    execute: async () => ({ ok: true })
+  });
+  const result = await runToolLoop({
+    messages: [{ role: 'user', content: '发起 200 元授权' }],
+    tools: [tool],
+    ctx: {
+      createConfirmation: (target, args) => {
+        const created = { token: 't1', tool: target.name, args, preview: target.preview(args) };
+        confirmations.push(created);
+        return created;
+      }
+    },
+    callModel: async ({ messages }) => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          content: '',
+          toolCalls: [{ id: 'c1', function: { name: 'create_auth', arguments: JSON.stringify({ amount: 200, confirmAuthor: 'pending' }) } }]
+        };
+      }
+      if (calls === 2) {
+        const last = messages[messages.length - 1];
+        assert.equal(last.role, 'tool');
+        assert.match(last.content, /不支持的参数 confirmAuthor；可用参数：amount、channel/);
+        return { content: '已为拆检发起授权，等待车主确认。', toolCalls: [] };
+      }
+      assert.ok(messages.some((message) => message.role === 'user' && /没有任何工具调用/.test(message.content)));
+      if (calls === 3) {
+        return {
+          content: '',
+          toolCalls: [{ id: 'c2', function: { name: 'create_auth', arguments: JSON.stringify({ amount: 200, channel: 'pending' }) } }]
+        };
+      }
+      return { content: '已生成授权确认卡，请在界面确认。', toolCalls: [] };
+    }
+  });
+  assert.equal(calls, 4);
+  assert.equal(confirmations.length, 1);
+  assert.equal(result.confirmations.length, 1);
+  assert.equal(result.stopped, 'final');
 });
 
 test('需确认工具被内核拦截并生成确认单，不直接执行', async () => {
@@ -528,6 +736,61 @@ test('取消举升的撤回令牌恢复举升与底盘结论，不能重复撤�
   );
 });
 
+test('批量标记预检正常：非安全项跳过安全与未举升底盘，全部项自动举升，可撤回', async () => {
+  const order = baseOrder({
+    liftDone: false,
+    inspectionItems: [
+      { id: 'i1', name: '机油液位', checklistKey: 'fluid_oil', groupName: '舱内/机舱', result: 'normal', handling: '', state: 'ok', disposition: '', bodyPart: '', note: '' },
+      { id: 'i2', name: '刹车片/刹车盘厚度', checklistKey: 'brake_thickness', groupName: '举升底盘', result: 'abnormal', handling: 'now', state: 'fix', disposition: 'quote', bodyPart: '左前刹车片', note: '剩 3mm' }
+    ]
+  });
+  const fake = statefulServices(order);
+  const store = fakeDb();
+  const partial = await precheck.markPrecheckNormal('o1', { scope: 'non_safety' }, AUTH, fake.services, {
+    messageId: 'm_batch_1', secret: 'sec'
+  });
+  assert.equal(partial.ok, true);
+  assert.match(partial.receipt, /已将 10 项非安全项全部记为正常/);
+  assert.equal(partial.data.liftDone, false);
+  assert.equal(partial.data.changed, 9);
+  assert.equal(fake.state.order.liftDone, false);
+  const partialByName = new Map(fake.state.order.inspectionItems.map((item) => [item.name, item]));
+  assert.equal(partialByName.get('远近光').result, 'normal');
+  assert.equal(partialByName.has('刹车灯'), false);
+  assert.equal(partialByName.get('刹车片/刹车盘厚度').result, 'abnormal');
+  assert.equal(partialByName.get('刹车片/刹车盘厚度').bodyPart, '左前刹车片');
+  const tokenPayload = verifyUndo(partial.undo.token, { orderId: 'o1', storeId: STORE, secret: 'sec' });
+  assert.equal(tokenPayload.p.kind, 'precheck_batch_normal');
+
+  const undone = await undoAgentAction(AUTH, { orderId: 'o1', token: partial.undo.token }, {
+    db: store.db, services: fake.services, confirmSecret: 'sec'
+  });
+  assert.equal(undone.ok, true);
+  assert.match(undone.receipt, /已撤回：批量标记预检正常/);
+  assert.equal(fake.state.order.inspectionItems.length, 2);
+  assert.equal(fake.state.order.inspectionItems.find((item) => item.name === '刹车片/刹车盘厚度').result, 'abnormal');
+
+  const all = await precheck.markPrecheckNormal('o1', { scope: 'all' }, AUTH, fake.services, {
+    messageId: 'm_batch_2', secret: 'sec'
+  });
+  assert.equal(all.ok, true);
+  assert.match(all.receipt, /已将 25 项预检项全部记为正常，已勾选举升/);
+  assert.equal(all.data.liftDone, true);
+  assert.equal(all.data.autoLifted, true);
+  assert.equal(all.data.requiredLeft.length, 0);
+  assert.equal(fake.state.order.liftDone, true);
+  assert.equal(fake.state.order.inspectionItems.length, 25);
+  assert.ok(fake.state.order.inspectionItems.every((item) => item.result === 'normal'));
+
+  const allUndone = await undoAgentAction(AUTH, { orderId: 'o1', token: all.undo.token }, {
+    db: store.db, services: fake.services, confirmSecret: 'sec'
+  });
+  assert.equal(allUndone.ok, true);
+  assert.equal(fake.state.order.liftDone, false);
+  assert.equal(fake.state.order.inspectionItems.length, 2);
+  assert.equal(fake.state.order.inspectionItems.find((item) => item.name === '刹车片/刹车盘厚度').result, 'abnormal');
+});
+
 test('接车信息更新返回撤回令牌，撤回恢复原值并在被改过后拒绝', async () => {
   const fake = statefulServices(baseOrder({ fuelLevel: '半箱', intakeMileage: 52000 }));
   const store = fakeDb();
@@ -770,59 +1033,6 @@ test('runAgent 读取整张工单最近对话，并给其他节点历史带上�
   assert.ok(history.some((message) => message.content === '先看下报价'), '当前节点历史不加前缀');
 });
 
-test('确认执行后刷新同一条回复里剩余待执行动作的令牌并保留车主链接', async () => {
-  const order = baseOrder({ updatedAt: '2026-12-22T10:00:00.000Z' });
-  const fake = fakeServices(order);
-  fake.services.orderService.updateInspection = async (orderId, payload) => {
-    fake.calls.updateInspection.push({ orderId, payload });
-    fake.state.order = baseOrder({ updatedAt: '2026-12-22T10:10:00.000Z' });
-    return fake.state.order;
-  };
-  const store = fakeDb();
-  const future = Date.now() + 60000;
-  const confirmToken = signConfirmation({
-    orderId: 'o1', storeId: STORE, tool: 'complete_precheck', args: {}, messageId: 'm_confirm', expiresAt: future
-  }, { secret: 'sec' });
-  const pendingToken = signAction({
-    orderId: 'o1', storeId: STORE, tool: 'update_intake', args: { fuelLevel: '满箱' }, node: 'precheck',
-    version: '2026-12-22T10:00:00.000Z', messageId: 'm_confirm', expiresAt: future
-  }, { secret: 'sec' });
-  await store.db.assistantMessage.create({
-    data: {
-      id: 'm_confirm',
-      orderId: 'o1',
-      storeId: STORE,
-      node: 'precheck',
-      role: 'ai',
-      text: '',
-      payload: {
-        agent: true,
-        actions: [],
-        confirmations: [{
-          tool: 'complete_precheck', title: '完成预检', node: 'precheck', preview: '完成预检并解锁报价',
-          token: confirmToken, messageId: 'm_confirm', expiresAt: future
-        }],
-        pendingActions: [{
-          tool: 'update_intake', title: '改接车信息', node: 'precheck', preview: '油量改成满箱',
-          args: { fuelLevel: '满箱' }, token: pendingToken, messageId: 'm_confirm', expiresAt: future
-        }]
-      }
-    }
-  });
-  const result = await confirmAgentTool(AUTH, { orderId: 'o1', token: confirmToken }, {
-    db: store.db, services: fake.services, confirmSecret: 'sec'
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.refreshedPending.length, 1);
-  assert.equal(result.refreshedPending[0].previousToken, pendingToken);
-  const verified = verifyAction(result.refreshedPending[0].token, { orderId: 'o1', storeId: STORE, secret: 'sec' });
-  assert.equal(verified.u, '2026-12-22T10:10:00.000Z');
-  const stored = store.byId.get('m_confirm').payload;
-  assert.equal(stored.confirmations[0].status, 'done');
-  assert.equal(stored.confirmations[0].token, undefined);
-  assert.equal(stored.pendingActions[0].token, result.refreshedPending[0].token);
-});
-
 test('确认执行后返回并把车主链接写入确认卡', async () => {
   const fake = fakeServices(baseOrder());
   fake.services.teardownService = {
@@ -847,8 +1057,7 @@ test('确认执行后返回并把车主链接写入确认卡', async () => {
         confirmations: [{
           tool: 'publish_teardown_report', title: '发布拆检报告', node: 'teardown', preview: '发布拆检报告',
           token, messageId: 'm_td', expiresAt: future
-        }],
-        pendingActions: []
+        }]
       }
     }
   });
@@ -864,26 +1073,7 @@ test('确认执行后返回并把车主链接写入确认卡', async () => {
   assert.match(settled.ownerLink.path, /^\/pages\/owner\/teardown\/index\?token=/);
 });
 
-test('跨页面动作令牌与确认单互不通用', () => {
-  const action = signAction({
-    orderId: 'o1',
-    storeId: STORE,
-    tool: 'update_precheck_item',
-    args: { name: '远近光', result: 'normal' },
-    node: 'precheck',
-    version: '2026-12-22T10:00:00.000Z',
-    messageId: 'm_1_abc'
-  }, { secret: 'sec' });
-  const verified = verifyAction(action, { orderId: 'o1', storeId: STORE, secret: 'sec' });
-  assert.equal(verified.t, 'update_precheck_item');
-  assert.equal(verified.u, '2026-12-22T10:00:00.000Z');
-  assert.equal(verified.n, 'precheck');
-  assert.equal(verifyConfirmation(action, { orderId: 'o1', storeId: STORE, secret: 'sec' }), null);
-  const confirm = signConfirmation({ orderId: 'o1', storeId: STORE, tool: 'complete_precheck', args: {} }, { secret: 'sec' });
-  assert.equal(verifyAction(confirm, { orderId: 'o1', storeId: STORE, secret: 'sec' }), null);
-});
-
-test('对话内核把归属其他页面的写操作挂起并回传待执行动作', async () => {
+test('对话内核直接执行任意节点的写操作并带回执', async () => {
   const executed = [];
   const tools = [
     defineTool({
@@ -911,12 +1101,7 @@ test('对话内核把归属其他页面的写操作挂起并回传待执行动�
   const result = await runToolLoop({
     messages: [{ role: 'user', content: '顺便改一下报价' }],
     tools,
-    ctx: {
-      node: 'precheck',
-      nodeLabel: (target) => (target === 'quote' ? '报价' : target),
-      shouldDeferAction: (tool) => tool.node !== 'any' && tool.node !== 'precheck',
-      createDeferredAction: (tool) => ({ preview: tool.title })
-    },
+    ctx: { node: 'precheck' },
     callModel: async () => {
       turn += 1;
       if (turn === 1) {
@@ -928,218 +1113,93 @@ test('对话内核把归属其他页面的写操作挂起并回传待执行动�
           ]
         };
       }
-      return { content: '报价改动会带你到报价页执行。', toolCalls: [] };
+      return { content: '报价和预检都改好了。', toolCalls: [] };
     }
   });
-  assert.deepEqual(executed, ['precheck']);
-  assert.equal(result.deferredActions.length, 1);
-  assert.equal(result.deferredActions[0].tool, 'write_quote_line');
-  assert.equal(result.deferredActions[0].node, 'quote');
-  assert.equal(result.events[0].deferred, true);
-  assert.equal(result.events[0].ok, false);
+  assert.deepEqual(executed, ['quote', 'precheck']);
+  assert.equal(result.deferredActions, undefined);
+  assert.equal(result.events.length, 2);
+  assert.equal(result.events[0].ok, true);
   assert.equal(result.events[1].ok, true);
+  const actions = publicActions(result.events);
+  assert.equal(actions.length, 2);
+  assert.equal(actions.some((action) => action.deferred), false);
 });
 
-test('executeAgentAction 执行跨页面动作并拦截陈旧版本', async () => {
-  const order = baseOrder({ updatedAt: '2026-12-22T10:00:00.000Z' });
-  const fake = fakeServices(order);
+test('runAgent 在非预检节点也能直接执行预检写工具', async () => {
+  const fake = statefulServices(baseOrder({ precheckCompletedAt: null, ownerRequest: '' }));
   const store = fakeDb();
-  const token = signAction({
-    orderId: 'o1',
-    storeId: STORE,
-    tool: 'update_precheck_item',
-    args: { name: '远近光', result: 'normal' },
-    node: 'precheck',
-    version: '2026-12-22T10:00:00.000Z',
-    messageId: 'm_1734861600000_abc'
-  }, { secret: 'sec' });
-
-  const mismatch = await executeAgentAction(AUTH, { orderId: 'o1', token, node: 'quote' }, {
-    db: store.db,
-    services: fake.services,
-    confirmSecret: 'sec'
-  });
-  assert.equal(mismatch.ok, false);
-  assert.equal(mismatch.nodeMismatch, true);
-  assert.equal(fake.calls.updateInspection.length, 0);
-
-  const result = await executeAgentAction(AUTH, { orderId: 'o1', token, node: 'precheck' }, {
-    db: store.db,
-    services: fake.services,
-    confirmSecret: 'sec'
-  });
-  assert.equal(result.ok, true);
-  assert.equal(result.tool, 'update_precheck_item');
-  assert.equal(fake.calls.updateInspection.length, 1);
-  assert.ok(result.cues.some((cue) => cue.type === 'focus'));
-
-  fake.state.order = baseOrder({ updatedAt: '2026-12-22T10:05:00.000Z' });
-  const stale = await executeAgentAction(AUTH, { orderId: 'o1', token, node: 'precheck' }, {
-    db: store.db,
-    services: fake.services,
-    confirmSecret: 'sec'
-  });
-  assert.equal(stale.ok, false);
-  assert.equal(stale.stale, true);
-  assert.equal(fake.calls.updateInspection.length, 1);
-  assert.match(stale.error, /页面内容已经变化/);
-});
-
-test('listPending 按归属节点取回仍有效的跨页面动作与确认单，过滤已处理和过期条目', async () => {
-  const store = fakeDb();
-  const future = Date.now() + 60000;
-  await store.db.assistantMessage.create({
-    data: {
-      id: 'm_quote_reply',
-      orderId: 'o1',
-      storeId: STORE,
-      node: 'quote',
-      role: 'ai',
-      text: '',
-      payload: {
-        agent: true,
-        actions: [],
-        pendingActions: [
-          {
-            tool: 'update_precheck_item', title: '记录预检项', node: 'precheck', preview: '记录远近光',
-            args: { name: '远近光', result: 'normal' }, token: 'p_valid', messageId: 'm_quote_reply', expiresAt: future
-          },
-          {
-            tool: 'update_precheck_item', title: '记录预检项', node: 'precheck', preview: '已执行',
-            token: 'p_done', messageId: 'm_quote_reply', status: 'done', ok: true, receipt: '已记录', expiresAt: future
-          },
-          {
-            tool: 'update_precheck_item', title: '记录预检项', node: 'precheck', preview: '过期',
-            token: 'p_expired', messageId: 'm_quote_reply', expiresAt: Date.now() - 1000
-          },
-          {
-            tool: 'issue_quote', title: '发送报价', node: 'quote', preview: '发送报价',
-            token: 'p_other_node', messageId: 'm_quote_reply', expiresAt: future
-          }
-        ],
-        confirmations: [
-          {
-            tool: 'complete_precheck', title: '完成预检', node: 'precheck', preview: '完成预检并解锁报价',
-            token: 'c_valid', messageId: 'm_quote_reply', expiresAt: future
-          },
-          {
-            tool: 'complete_precheck', title: '完成预检', node: 'precheck', preview: '已确认',
-            token: 'c_done', messageId: 'm_quote_reply', status: 'done', ok: true, receipt: '预检完成', expiresAt: future
-          }
-        ]
-      }
+  let turn = 0;
+  const callModel = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: '',
+        toolCalls: [{
+          id: 'call_demand',
+          function: { name: 'update_intake', arguments: JSON.stringify({ demand: '底盘漏油' }) }
+        }]
+      };
     }
-  });
-  const result = await listPending(AUTH, { orderId: 'o1', node: 'precheck' }, { db: store.db });
-  assert.equal(result.pendingActions.length, 1);
-  assert.equal(result.pendingActions[0].token, 'p_valid');
-  assert.equal(result.pendingActions[0].messageId, 'm_quote_reply');
-  assert.equal(result.pendingActions[0].originNode, 'quote');
-  assert.equal(result.confirmations.length, 1);
-  assert.equal(result.confirmations[0].token, 'c_valid');
-  assert.equal(result.confirmations[0].messageId, 'm_quote_reply');
-  await assert.rejects(
-    () => listPending(AUTH, { orderId: 'o_missing', node: 'precheck' }, { db: store.db }),
-    /维修单不存在/
-  );
-});
-
-test('executeAgentAction 成功后把同一条回复里其余待执行动作的令牌刷新到新版本', async () => {
-  const order = baseOrder({
-    updatedAt: '2026-12-22T10:00:00.000Z',
-    inspectionItems: [
-      { id: 'i1', name: '远近光', checklistKey: 'light_low_high', groupName: '车外环检', result: 'unchecked', state: 'pending' }
-    ]
-  });
-  const fake = fakeServices(order);
-  fake.services.orderService.updateInspection = async (orderId, payload) => {
-    fake.calls.updateInspection.push({ orderId, payload });
-    fake.state.order = baseOrder({
-      updatedAt: '2026-12-22T10:05:00.000Z',
-      inspectionItems: order.inspectionItems
-    });
-    return fake.state.order;
+    return { content: '已把车主诉求记为底盘漏油。', toolCalls: [] };
   };
-  const store = fakeDb();
-  const future = Date.now() + 60000;
-  const token1 = signAction({
-    orderId: 'o1', storeId: STORE, tool: 'update_precheck_item',
-    args: { name: '远近光', result: 'normal' }, node: 'precheck',
-    version: '2026-12-22T10:00:00.000Z', messageId: 'm_batch', expiresAt: future
-  }, { secret: 'sec' });
-  const token2 = signAction({
-    orderId: 'o1', storeId: STORE, tool: 'update_intake',
-    args: { fuelLevel: '满箱' }, node: 'precheck',
-    version: '2026-12-22T10:00:00.000Z', messageId: 'm_batch', expiresAt: future
-  }, { secret: 'sec' });
-  await store.db.assistantMessage.create({
-    data: {
-      id: 'm_batch',
-      orderId: 'o1',
-      storeId: STORE,
-      node: 'quote',
-      role: 'ai',
-      text: '',
-      payload: {
-        agent: true,
-        actions: [],
-        confirmations: [],
-        pendingActions: [
-          {
-            tool: 'update_precheck_item', title: '记录预检项', node: 'precheck', preview: '记录远近光正常',
-            args: { name: '远近光', result: 'normal' }, token: token1, messageId: 'm_batch', expiresAt: future
-          },
-          {
-            tool: 'update_intake', title: '改接车信息', node: 'precheck', preview: '油量改成满箱',
-            args: { fuelLevel: '满箱' }, token: token2, messageId: 'm_batch', expiresAt: future
-          },
-          {
-            tool: 'update_intake', title: '改接车信息', node: 'precheck', preview: '已过期',
-            args: { fuelLevel: '半箱' }, token: 'expired_token', messageId: 'm_batch', expiresAt: Date.now() - 1000
-          }
-        ]
-      }
-    }
-  });
-
-  const first = await executeAgentAction(AUTH, { orderId: 'o1', token: token1, node: 'precheck' }, {
-    db: store.db, services: fake.services, confirmSecret: 'sec'
-  });
-  assert.equal(first.ok, true);
-  assert.equal(fake.calls.updateInspection.length, 1);
-  assert.equal(first.refreshedPending.length, 1, '只刷新仍未执行且未过期的动作');
-  const refreshed = first.refreshedPending[0];
-  assert.equal(refreshed.tool, 'update_intake');
-  assert.equal(refreshed.previousToken, token2);
-  const verified = verifyAction(refreshed.token, { orderId: 'o1', storeId: STORE, secret: 'sec' });
-  assert.equal(verified.u, '2026-12-22T10:05:00.000Z');
-  assert.deepEqual(verified.a, { fuelLevel: '满箱' });
-  assert.equal(verified.m, 'm_batch');
-  assert.equal(verifyConfirmation(refreshed.token, { orderId: 'o1', storeId: STORE, secret: 'sec' }), null);
-
-  const stored = store.byId.get('m_batch').payload.pendingActions;
-  assert.equal(stored[0].status, 'done');
-  assert.equal(stored[0].token, undefined);
-  assert.equal(stored[0].receipt, '已把「远近光」记为正常');
-  assert.equal(stored[1].token, refreshed.token);
-  assert.equal(stored[2].token, 'expired_token', '过期令牌不被续期');
-
-  const staleAttempt = await executeAgentAction(AUTH, { orderId: 'o1', token: token2, node: 'precheck' }, {
-    db: store.db, services: fake.services, confirmSecret: 'sec'
-  });
-  assert.equal(staleAttempt.ok, false);
-  assert.equal(staleAttempt.stale, true);
-  assert.equal(fake.calls.updateIntake.length, 0);
-
-  const second = await executeAgentAction(AUTH, { orderId: 'o1', token: refreshed.token, node: 'precheck' }, {
-    db: store.db, services: fake.services, confirmSecret: 'sec'
-  });
-  assert.equal(second.ok, true);
+  const result = await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'quality',
+    text: '车主说底盘漏油',
+    page: { node: 'quality', summary: '总览页' }
+  }, { db: store.db, services: fake.services, callModel });
+  assert.equal(result.changed, true);
+  assert.equal(result.actions.length, 1);
+  assert.equal(result.actions[0].ok, true);
+  assert.equal(result.pendingActions, undefined);
   assert.equal(fake.calls.updateIntake.length, 1);
-  assert.deepEqual(fake.calls.updateIntake[0].payload, { draft: true, fuelLevel: '满箱' });
-  assert.equal(second.refreshedPending.length, 0);
+  assert.deepEqual(fake.calls.updateIntake[0].payload, { draft: true, demand: '底盘漏油' });
+  assert.equal(store.saved[1].payload.pendingActions, undefined);
 });
 
+test('页面诉求框已有文字即视为已登记并先同步工单，可直接批量标记全部正常', async () => {
+  const fake = statefulServices(baseOrder({ ownerRequest: '', liftDone: false, inspectionItems: [] }));
+  const store = fakeDb();
+  const seen = [];
+  let turn = 0;
+  const callModel = async ({ messages }) => {
+    seen.push(messages.slice());
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: '',
+        toolCalls: [{
+          id: 'call_batch',
+          function: { name: 'batch_mark_precheck_normal', arguments: JSON.stringify({ scope: 'all' }) }
+        }]
+      };
+    }
+    return { content: '已把预检项全部记为正常。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'precheck',
+    text: '把预检项目全部标记为正常',
+    page: {
+      node: 'precheck',
+      summary: '接车：诉求 刹车有异响',
+      fields: { demand: '刹车有异响' }
+    }
+  }, { db: store.db, services: fake.services, callModel });
+
+  assert.equal(result.aiUsed, true);
+  assert.equal(result.changed, true);
+  assert.equal(result.actions[0].ok, true);
+  assert.deepEqual(fake.calls.updateIntake[0].payload, { draft: true, demand: '刹车有异响' });
+  assert.equal(fake.state.order.ownerRequest, '刹车有异响');
+  assert.equal(fake.state.order.liftDone, true);
+  assert.equal(fake.state.order.inspectionItems.length, 25);
+  const systemMessage = seen[0][0].content;
+  assert.match(systemMessage, /诉求：刹车有异响/);
+  assert.equal(systemMessage.includes('注意：车主诉求尚未登记'), false);
+  assert.match(systemMessage, /不要反驳、训斥或直接拒绝店员的要求/);
+});
 test('报价草稿服务端保存、可修改可删除，撤回只认最近一步修订', async () => {
   const quote = require('../src/services/agent/quote-capability');
   const { verifyUndo } = require('../src/services/agent/confirmation');
@@ -1240,7 +1300,7 @@ test('报价草稿服务端保存、可修改可删除，撤回只认最近一�
   );
 });
 
-test('发出报价先发布检查报告并清空草稿；主报价确认后只能走补充报价', async () => {
+test('生成报价单先发布检查报告并清空草稿；主报价确认后只能走补充报价', async () => {
   const quote = require('../src/services/agent/quote-capability');
   const realQuoteService = require('../src/services/quote-service');
   const { createWorkflowTools } = require('../src/services/agent/workflow-tools');
@@ -1301,7 +1361,7 @@ test('发出报价先发布检查报告并清空草稿；主报价确认后只�
 
   const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services, messageId: 'm_q2' });
   const names = tools.map((tool) => tool.name);
-  for (const name of ['read_quote_state', 'add_quote_lines', 'update_quote_line', 'remove_quote_line', 'set_quote_meta', 'issue_quote']) {
+  for (const name of ['read_quote_state', 'add_quote_lines', 'set_detection_fee', 'update_quote_line', 'remove_quote_line', 'set_quote_meta', 'issue_quote']) {
     assert.ok(names.includes(name), `缺少报价工具 ${name}`);
   }
   const issueTool = tools.find((tool) => tool.name === 'issue_quote');
@@ -1313,7 +1373,8 @@ test('发出报价先发布检查报告并清空草稿；主报价确认后只�
   }, AUTH, services, { messageId: 'm_q2' });
   const issued = await quote.issueQuote('o1', {}, AUTH, services);
   assert.equal(issued.ok, true);
-  assert.match(issued.receipt, /检测报价单已发出（1 项，合计 480 元）/);
+  assert.match(issued.receipt, /检测报价单已生成（1 项，合计 480 元）/);
+  assert.match(issued.receipt, /还没发给车主/);
   assert.equal(issued.data.kind, 'main');
   assert.equal(issued.data.quoteId, 'q_issued');
   assert.equal(published.length, 1, '发出前没有报告会先发布');
@@ -1371,21 +1432,254 @@ test('发出报价先发布检查报告并清空草稿；主报价确认后只�
     precheckReports: { publish: async () => ({}) }
   }));
   assert.equal(supplementIssued.ok, true);
-  assert.match(supplementIssued.receipt, /补充报价已发出/);
+  assert.match(supplementIssued.receipt, /补充报价已生成/);
+  assert.match(supplementIssued.receipt, /还没发给车主/);
   assert.equal(supplementIssued.data.kind, 'supplement');
 });
 
-test('确认单、跨页面动作、撤回三类令牌互不通用', () => {
-  const { signUndo, verifyUndo } = require('../src/services/agent/confirmation');
+test('确认单与撤回令牌互不通用', () => {
   const confirm = signConfirmation({ orderId: 'o1', storeId: STORE, tool: 'issue_quote', args: {} }, { secret: 'sec' });
-  const action = signAction({ orderId: 'o1', storeId: STORE, tool: 'update_intake', args: {}, node: 'precheck', version: 'v1', messageId: 'm_1' }, { secret: 'sec' });
   const undo = signUndo({ orderId: 'o1', storeId: STORE, node: 'quote', revision: 2, messageId: 'm_1' }, { secret: 'sec' });
   const opts = { orderId: 'o1', storeId: STORE, secret: 'sec' };
   assert.ok(verifyConfirmation(confirm, opts));
-  assert.ok(verifyAction(action, opts));
   assert.ok(verifyUndo(undo, opts));
   assert.equal(verifyConfirmation(undo, opts), null);
-  assert.equal(verifyAction(undo, opts), null);
   assert.equal(verifyUndo(confirm, opts), null);
-  assert.equal(verifyUndo(action, opts), null);
+});
+test('诉求未登记时提示先分清车主诉求与检查发现', () => {
+  const { buildSystemPrompt } = require('../src/services/agent/prompt');
+  const { createWorkflowTools } = require('../src/services/agent/workflow-tools');
+  const emptyDemand = buildSystemPrompt({
+    summary: { plate: '浙A12345', workflowLabel: '预检中', demand: '' },
+    node: 'precheck',
+    page: { node: 'precheck' }
+  });
+  assert.match(emptyDemand, /注意：车主诉求尚未登记/);
+  assert.match(emptyDemand, /先问一句这是车主说的还是检查发现的/);
+  assert.match(emptyDemand, /update_intake 写 demand/);
+  assert.match(emptyDemand, /不需要也不会跳转页面/);
+  assert.match(emptyDemand, /不要反驳、训斥或直接拒绝店员的要求/);
+  assert.match(emptyDemand, /页面诉求框里已有文字.*就算已登记/);
+  assert.match(emptyDemand, /再次要求、坚持全部标正常，或对话历史里你已经建议或追问过一次时，立即用 scope=all 无条件执行/);
+
+  const withDemand = buildSystemPrompt({
+    summary: { plate: '浙A12345', workflowLabel: '预检中', demand: '刹车异响' },
+    node: 'precheck',
+    page: { node: 'precheck' }
+  });
+  assert.equal(withDemand.includes('注意：车主诉求尚未登记'), false);
+
+  const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: fakeServices().services });
+  const intake = tools.find((tool) => tool.name === 'update_intake');
+  const precheckItem = tools.find((tool) => tool.name === 'update_precheck_item');
+  const batchNormal = tools.find((tool) => tool.name === 'batch_mark_precheck_normal');
+  assert.match(intake.description, /页面诉求框已有文字或工单已登记诉求时.*不要再确认来源/);
+  assert.match(intake.description, /确认是车主诉求再写入 demand/);
+  assert.match(precheckItem.description, /页面诉求框已有文字或工单已登记诉求时不要追问/);
+  assert.ok(batchNormal);
+  assert.match(batchNormal.description, /店员再次要求、坚持全部标正常，或对话历史里已经建议\/追问过一次时，立即无条件调用 scope=all/);
+});
+
+test('商家端 AI 在报价与施工节点主动提醒车主端中立视角会怎么质疑、要怎么改', () => {
+  const { buildSystemPrompt } = require('../src/services/agent/prompt');
+  const quotePrompt = buildSystemPrompt({
+    summary: { plate: '浙A12345', workflowLabel: '报价中', demand: '刹车异响' },
+    node: 'quote',
+    page: { node: 'quote' }
+  });
+  assert.match(quotePrompt, /报价提醒（站在车主端中立 AI 的角度）/);
+  assert.match(quotePrompt, /车主端 AI 会怎么质疑、要怎么改/);
+  assert.match(quotePrompt, /是否与已确认\/已同意项目重复/);
+  assert.match(quotePrompt, /价格质疑要按配件品牌\/档次对口径/);
+  assert.match(quotePrompt, /只要落在该档次大致合理的区间就不算偏高/);
+  assert.match(quotePrompt, /不要拿平均价苛责具体品牌件/);
+  assert.match(quotePrompt, /即使结论对门店不利/);
+  assert.match(quotePrompt, /不替门店辩护或淡化/);
+  assert.match(quotePrompt, /店员坚持时照办，只保留一句客观风险提示/);
+  assert.match(quotePrompt, /不要反驳、训斥或直接拒绝店员的要求/);
+
+  const workPrompt = buildSystemPrompt({
+    summary: { plate: '浙A12345', workflowLabel: '施工中', demand: '刹车异响' },
+    node: 'work',
+    page: { node: 'work' }
+  });
+  assert.match(workPrompt, /施工提醒（站在车主端中立 AI 的角度）/);
+  assert.match(workPrompt, /车主端 AI 会怎么看待这段施工和收费、要怎么改/);
+  assert.match(workPrompt, /超出确认范围的未确认增项、重复收费或只施工未留证/);
+  assert.match(workPrompt, /即使对门店不利也要如实提醒，不替门店掩饰/);
+  assert.match(workPrompt, /应补拍、补写说明、修正记录或走补充报价/);
+  assert.match(workPrompt, /店员坚持时照办，只保留一句客观风险提示/);
+});
+
+test('报价工具与提示词同步车主逐项决定和未发送文案', () => {
+  const { buildSystemPrompt } = require('../src/services/agent/prompt');
+  const { createWorkflowTools } = require('../src/services/agent/workflow-tools');
+  const prompt = buildSystemPrompt({
+    summary: { plate: '浙A12345', workflowLabel: '报价中', demand: '刹车异响' },
+    node: 'quote',
+    page: { node: 'quote' }
+  });
+  assert.match(prompt, /未关联已确认拆检授权时，车主可对拆检费选择同意、暂缓或不做/);
+  assert.match(prompt, /生成报价单（issue_quote）.*不会自动发给车主/);
+  assert.match(prompt, /店员没分享前也不要对店员说已经发给车主/);
+  assert.match(prompt, /status=confirmed 只代表整单已确认，不代表每项都同意/);
+  assert.match(prompt, /只有 decision=agree 的项目才进入施工和结算/);
+  assert.match(prompt, /“已写入、已记录、已保存、已发出、已设置、已生成”/);
+  assert.match(prompt, /补充报价必须至少关联一张有确认说明的检测或施工照片/);
+  assert.match(prompt, /本轮对话新上传、还没入库的照片传 photoUrl/);
+  assert.match(prompt, /施工说明必填，按技师工作记录的口吻/);
+  assert.match(prompt, /不要写「照片显示、从照片看/);
+  assert.match(prompt, /sharedFinishPhotoId/);
+  assert.match(prompt, /超出已确认施工范围的新项目/);
+
+  const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
+  const readQuote = tools.find((tool) => tool.name === 'read_quote_state');
+  assert.match(readQuote.description, /agreedTotalYuan、decisionSummary、每行 decision 与 preauthorized/);
+  assert.match(readQuote.description, /status=confirmed 不代表每项都同意/);
+  const addLine = tools.find((tool) => tool.name === 'add_quote_lines');
+  assert.equal(addLine.parameters.properties.lines.items.properties.photoUrl.type, 'string');
+  assert.equal(addLine.parameters.properties.lines.items.properties.photoCaption.type, 'string');
+  const detectionFee = tools.find((tool) => tool.name === 'set_detection_fee');
+  assert.match(detectionFee.description, /车主可对检测费选择同意、暂缓或不做/);
+  const issue = tools.find((tool) => tool.name === 'issue_quote');
+  assert.equal(issue.title, '生成报价单');
+  assert.match(issue.preview({}), /还没发给车主/);
+  assert.match(issue.description, /不会自动通过微信发给车主/);
+  assert.match(issue.description, /未关联已确认授权的拆检费，车主可选择同意、暂缓或不做/);
+  assert.match(issue.description, /本轮照片会在生成时落成正式施工照片并绑定到项目/);
+  const saveWork = tools.find((tool) => tool.name === 'save_work_evidence');
+  assert.match(saveWork.description, /不要写“照片显示\/图片中\/识别到”这类看图描述/);
+  assert.equal(saveWork.parameters.properties.sharedFinishPhotoId.type, 'string');
+});
+
+test('接车车辆资料可写入工单并撤回恢复', async () => {
+  const fake = statefulServices(baseOrder({ vehicle: { brand: '大众', model: '朗逸' } }));
+  const updated = await precheck.updateIntake('o1', {
+    brand: '本田',
+    model: '雅阁',
+    modelYear: '2024款',
+    vin: 'LSVAA123456789012',
+    engineModel: '1.5T',
+    chassisCode: 'CB',
+    displacement: '1.5L',
+    gearbox: 'CVT'
+  }, AUTH, fake.services, { secret: 'sec', messageId: 'm_vehicle' });
+  assert.equal(updated.ok, true);
+  assert.match(updated.receipt, /品牌.*车型.*年款.*车架号/);
+  assert.deepEqual(fake.calls.updateIntake[0].payload, {
+    draft: true,
+    brand: '本田',
+    model: '雅阁',
+    modelYear: '2024款',
+    vin: 'LSVAA123456789012',
+    engineModel: '1.5T',
+    chassisCode: 'CB',
+    displacement: '1.5L',
+    gearbox: 'CVT'
+  });
+  assert.equal(fake.state.order.vehicle.brand, '本田');
+  assert.equal(fake.state.order.vehicle.model, '雅阁');
+  assert.equal(fake.state.order.vehicle.modelYear, '2024款');
+  assert.equal(fake.state.order.vehicle.vin, 'LSVAA123456789012');
+  assert.equal(fake.state.order.vehicle.gearbox, 'CVT');
+
+  await assert.rejects(
+    () => precheck.updateIntake('o1', { vin: '   ' }, AUTH, fake.services),
+    /车架号不能改为空/
+  );
+
+  const tokenPayload = verifyUndo(updated.undo.token, { orderId: 'o1', storeId: STORE, secret: 'sec' });
+  await precheck.undoPrecheck('o1', tokenPayload.p, AUTH, fake.services);
+  const undoPayload = fake.calls.updateIntake[fake.calls.updateIntake.length - 1].payload;
+  assert.equal(undoPayload.brand, '大众');
+  assert.equal(undoPayload.model, '朗逸');
+  assert.equal(undoPayload.modelYear, '');
+  assert.equal(undoPayload.vin, '');
+  assert.equal(fake.state.order.vehicle.brand, '大众');
+  assert.equal(fake.state.order.vehicle.vin, '');
+});
+
+test('预检异常项附带照片写入并绑定到检查项，撤回时移除新增照片', async () => {
+  const fake = statefulServices(baseOrder());
+  const photoUrl = 'storage://merchant-photos/s1/inspection/2026/12/23/brake-pad.jpg';
+  const recorded = await precheck.recordPrecheckItem('o1', {
+    name: '刹车片/刹车盘厚度',
+    result: 'abnormal',
+    handling: 'now',
+    bodyPart: '左前刹车片',
+    note: '左前刹车片剩余约2mm',
+    photos: [{ url: photoUrl, caption: '左前刹车片剩余约2mm，磨损不均', bodyPart: '左前刹车片' }]
+  }, AUTH, fake.services, { secret: 'sec', messageId: 'm_photo' });
+  assert.equal(recorded.ok, true);
+  assert.match(recorded.receipt, /已绑定 1 张现场照片/);
+  assert.deepEqual(recorded.data.missing, []);
+  assert.equal(recorded.data.item.result, 'abnormal');
+  assert.equal(recorded.data.item.photos.length, 1);
+  assert.equal(fake.state.order.liftDone, true);
+
+  const payload = fake.calls.updateInspection[0].payload;
+  assert.equal(payload.liftDone, true);
+  const item = payload.items.find((entry) => entry.name === '刹车片/刹车盘厚度');
+  assert.ok(item);
+  assert.equal(item.key, 'brake_thickness');
+  assert.equal(item.result, 'abnormal');
+  assert.equal(item.handling, 'now');
+  assert.equal(item.bodyPart, '左前刹车片');
+  assert.equal(payload.photos.length, 1);
+  assert.equal(payload.photos[0].url, photoUrl);
+  assert.equal(payload.photos[0].caption, '左前刹车片剩余约2mm，磨损不均');
+  assert.equal(payload.photos[0].bodyPart, '左前刹车片');
+  assert.equal(payload.photos[0].stage, 'inspect');
+  assert.equal(payload.photos[0].itemKey, 'brake_thickness');
+  assert.equal(item.photoId, payload.photos[0].id);
+
+  await assert.rejects(
+    () => precheck.recordPrecheckItem('o1', {
+      name: '远近光',
+      result: 'normal',
+      photos: [{ url: photoUrl }]
+    }, AUTH, fake.services),
+    /只有异常项才需要绑定现场照片/
+  );
+  await assert.rejects(
+    () => precheck.recordPrecheckItem('o1', {
+      name: '发动机渗油',
+      result: 'abnormal',
+      bodyPart: '气门室盖',
+      note: '有油迹',
+      photos: [{ url: 'https://example.com/fake.jpg' }]
+    }, AUTH, fake.services),
+    /不能使用外部链接或编造地址/
+  );
+
+  const tokenPayload = verifyUndo(recorded.undo.token, { orderId: 'o1', storeId: STORE, secret: 'sec' });
+  assert.deepEqual(tokenPayload.p.addedPhotoIds, [payload.photos[0].id]);
+  await precheck.undoPrecheck('o1', tokenPayload.p, AUTH, fake.services);
+  const undoPayload = fake.calls.updateInspection[fake.calls.updateInspection.length - 1].payload;
+  assert.deepEqual(undoPayload.photos, []);
+  assert.equal(undoPayload.items.some((entry) => entry.name === '刹车片/刹车盘厚度'), false);
+});
+
+test('预检异常项改判为正常时清掉原照片引用', async () => {
+  const fake = statefulServices(baseOrder());
+  const photoUrl = 'storage://merchant-photos/s1/inspection/2026/12/23/brake-pad.jpg';
+  await precheck.recordPrecheckItem('o1', {
+    name: '刹车片/刹车盘厚度',
+    result: 'abnormal',
+    handling: 'suggest',
+    bodyPart: '左前刹车片',
+    note: '厚度不足',
+    photos: [{ url: photoUrl, caption: '左前刹车片厚度不足', bodyPart: '左前刹车片' }]
+  }, AUTH, fake.services, { secret: 'sec', messageId: 'm_flip' });
+  assert.ok(fake.calls.updateInspection[0].payload.items.find((entry) => entry.name === '刹车片/刹车盘厚度').photoId);
+
+  await precheck.recordPrecheckItem('o1', {
+    name: '刹车片/刹车盘厚度',
+    result: 'normal'
+  }, AUTH, fake.services, { secret: 'sec', messageId: 'm_flip2' });
+  const payload = fake.calls.updateInspection[1].payload;
+  const item = payload.items.find((entry) => entry.name === '刹车片/刹车盘厚度');
+  assert.equal(item.result, 'normal');
+  assert.equal(item.photoId, null);
+  assert.equal(payload.photos, undefined);
 });

@@ -243,17 +243,23 @@
     <view wx:if="{{queued}}" class="ai-queued">照片上传完成后自动发送</view>
 
     <view class="ai-bar">
-      <view class="ai-bar__add" bindtap="choosePhotos">＋</view>
       <textarea
         class="ai-bar__input"
         value="{{text}}"
         bindinput="onTextInput"
         maxlength="500"
         auto-height
+        show-confirm-bar="{{false}}"
         placeholder="发照片或写一句话"
         disabled="{{sending}}"
-      />
-      <view class="ai-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send">{{sending ? '发送中' : (queued ? '待发送' : '发送')}}</view>
+      ></textarea>
+      <view class="ai-bar__tools">
+        <view class="ai-bar__add" bindtap="choosePhotos">＋</view>
+        <view class="ai-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send" aria-label="{{sending ? '发送中' : (queued ? '待发送' : '发送')}}">
+          <view wx:if="{{sending}}" class="ai-bar__spinner"></view>
+          <view wx:else class="ai-bar__arrow"></view>
+        </view>
+      </view>
     </view>
   </block>
 

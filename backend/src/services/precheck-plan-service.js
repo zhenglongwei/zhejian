@@ -10,16 +10,21 @@ const { recordAudit } = require('./audit-service');
 const {
   PLAN_KIND_CHECK,
   PLAN_KIND_ROAD,
+  PLAN_KIND_HINT,
   PLAN_KINDS,
   MAX_SYMPOM_CHECKS,
   NAME_MAX,
   REASON_MAX,
   RISKS_MAX,
   PART_MAX,
+  HINT_MAX,
   isPlanKind,
   isCheckMethod,
   checklistItems,
-  normalizeCheckName
+  hintTextOf,
+  normalizeCheckName,
+  normalizePartKey,
+  fixedItemByPart
 } = require('../../../constants/precheck-plan');
 const { PART_MAX: TEARDOWN_PART_MAX, REASON_MAX: TEARDOWN_REASON_MAX, INSPECT_TARGET_MAX } = require('../../../constants/teardown');
 const { buildPlanView, effectiveCheck, latestPlanRows, roadTestOf } = require('../domain/precheck-plan');
@@ -72,35 +77,35 @@ function planFacts(order) {
 // 编排规则：页面编排与对话框编排共用同一套口径，避免两处各写一份。
 function planRules() {
   return [
-    '只写与诉求/症状直接相关的检测项，每项写清查什么、为什么查（依据症状推测的故障点位）、怎么查。',
+    '只写与诉求/症状直接相关的检测内容，每项写清查什么、为什么查（依据症状推测的故障点位）、怎么查。',
     '怎么查用 method 表示：visual=目视/听诊，lift=举升检查，road=路试，teardown=需拆检。',
     '只有不拆就看不到、也无法确诊时才用 teardown；teardown 项必须写明 part（拆哪些部位）、teardownWhy（为什么必须拆）、lookFor（拆完看什么），并给出 risks（可预见风险）。',
     '你不判断检查结果，不预填正常或异常，不定价，不下安全结论，也不替车主做决定。',
-    '判重看诊断目的，不看文字是否相似：如果这条检查要确认的问题，固定项在它的检查方式下已经能发现，就不要输出它。',
-    '固定项发现不了的情况必须输出：需要启动瞬间、路试、举升等固定项没有的工况，或固定项没有覆盖的部件；这类项必须在 beyondFixed 里写清固定项为什么覆盖不了，写不出来的不要输出。',
-    '同一部件需要在多种工况下检查时，name 里要写明每种工况都要查，例如「静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套」。',
-    `最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复；relatedFixedItemKey 填与它相关的固定项 key（可为空），只用于在清单里标注补充关系，不代表重复。`,
+    '一个检测项目最多出现一次，按部位分：一个部位最多一项；固定项已有的部位（包括路试固定项：异响、跑偏、抖动、制动效果）不再输出成新的 checks 项；AI 推荐的各项之间同一部位也只能保留一项。',
+    '固定项已有的部位，如果认为有必要强调在某些特定情况下加强检测，写进 hints：fixedItemKey 填对应固定项的 key，text 写具体检测方法（在什么工况下、怎么操作、重点看/听什么），供店员照着做；页面会在对应固定项旁显示「AI 说明」，不另开检测项。',
+    '只有固定项真正覆盖不了的新部位才写进 checks：每项必须写明 part（部位）和 beyondFixed（固定项为什么覆盖不了），写不出 beyondFixed 的不要输出；不要用 relatedFixedItemKey 表达同部位补充，同部位加强建议统一写 hints。',
+    `checks 最多 ${MAX_SYMPOM_CHECKS} 项，名称不能重复；固定项同部位的建议不要写进 checks，统一写进 hints。`,
     '同时判断本次是否需要路试：诉求或症状与行驶中的表现有关（异响、跑偏、抖动、制动、加速、换挡等）时 roadTest.required 为 true，否则为 false；必须写明理由。'
   ];
 }
 
 function buildPrompt(facts) {
   return [
-    '你是汽车维修门店的预检编排助手。门店的预检固定项已经确定，店员会照常逐项检查；你只负责依据车主诉求/症状，给出固定项之外还需要针对性检查的项目。',
+    '你是汽车维修门店的预检编排助手。门店的预检固定项已经确定，店员会照常逐项检查；你只负责依据车主诉求/症状，给出固定项之外还需针对性检查的新部位，以及在固定项下需要加强检测的具体做法。',
     '规则：',
     ...planRules().map((rule, index) => `${index + 1}. ${rule}`),
-    '只输出 JSON：{"checks":[{"name":"查什么（含工况）","purpose":"诊断目的：要确认什么","beyondFixed":"固定项为什么覆盖不了","method":"visual|lift|road|teardown","part":"","teardownWhy":"","lookFor":"","risks":"","relatedFixedItemKey":"","confidence":"high|medium|low"}],'
+    '只输出 JSON：{"checks":[{"name":"查什么（含工况）","part":"部位","purpose":"诊断目的：要确认什么","beyondFixed":"固定项为什么覆盖不了","method":"visual|lift|road|teardown","teardownWhy":"","lookFor":"","risks":"","confidence":"high|medium|low"}],'
+      + '"hints":[{"fixedItemKey":"固定项 key","text":"什么工况下怎么操作、重点看/听什么","confidence":"high|medium|low"}],'
       + '"roadTest":{"required":true,"reason":"理由","confidence":"high|medium|low"}}',
     `车主诉求：${facts.demand || '未填写'}`,
     `故障出现时间与条件：${facts.symptomCondition || '未填写'}`,
     `车辆：${[facts.brand, facts.model, facts.modelYear].filter(Boolean).join(' ') || '未填写'}；进店里程：${facts.mileage} 公里`,
-    `预检固定项（relatedFixedItemKey 只能填这里的 key）：\n${checklistItems().map((entry) => `- ${entry.groupName}｜${entry.key}｜${entry.name}`).join('\n')}`
+    `预检固定项（hints.fixedItemKey 只能填这里的 key）：\n${checklistItems().map((entry) => `- ${entry.groupName}｜${entry.key}｜${entry.name}`).join('\n')}`
   ].join('\n');
 }
 
-// 解析 AI 检测项：缺名称、缺诊断目的或方式不明的行不记为判断；
-// 写不清「固定项为什么覆盖不了」的行不记为判断；名称与固定项完全相同、或彼此完全相同的行直接去重。
-// 名称相近但目的不同的项保留：例如同一部件在启动瞬间与静止状态下要查的东西并不一样。
+// 解析 AI 编排：一个部位最多一项；固定项已有同一部位的不再另开检测项，改为写在该固定项下的加强提示。
+// 缺名称、缺诊断目的、方式不明或写不清「固定项为什么覆盖不了」的 checks 行不记为判断。
 function parsePlan(content) {
   const parsed = parseJson(content);
   if (!parsed || typeof parsed !== 'object') {
@@ -110,15 +115,46 @@ function parsePlan(content) {
   const fixedByName = new Map(fixedItems.map((entry) => [normalizeCheckName(entry.name), entry]));
   const fixedByKey = new Map(fixedItems.map((entry) => [entry.key, entry]));
   const checks = [];
+  const hintByKey = new Map();
+  const addHint = (fixedItemKey, text, confidence) => {
+    const entry = fixedByKey.get(fixedItemKey);
+    const hintText = cleanText(text, HINT_MAX);
+    if (!entry || hintText.length < 2) return;
+    const existing = hintByKey.get(entry.key);
+    if (existing) {
+      if (!existing.text.includes(hintText)) {
+        existing.text = cleanText(`${existing.text}；${hintText}`, HINT_MAX);
+      }
+      return;
+    }
+    hintByKey.set(entry.key, {
+      fixedItemKey: entry.key,
+      fixedItemName: entry.name,
+      text: hintText,
+      confidence: normalizeConfidence(confidence)
+    });
+  };
+  (Array.isArray(parsed.hints) ? parsed.hints : []).slice(0, 20).forEach((row) => {
+    if (!row || typeof row !== 'object') return;
+    const rawKey = cleanText(row.fixedItemKey || row.key, 80);
+    const text = cleanText(row.text || row.hint || row.advice || row.suggestion, HINT_MAX);
+    const entry = fixedByKey.get(rawKey)
+      || fixedByName.get(normalizeCheckName(rawKey))
+      || fixedByName.get(normalizeCheckName(row.fixedItemName || ''));
+    if (!entry) return;
+    addHint(entry.key, text, row.confidence);
+  });
   const undecided = [];
   const deduped = [];
   const landedNames = new Set();
+  const landedParts = new Set();
   (Array.isArray(parsed.checks) ? parsed.checks : []).forEach((row) => {
     if (checks.length >= MAX_SYMPOM_CHECKS) return;
-    const name = cleanText(row && row.name, NAME_MAX);
-    const purpose = cleanText(row && row.purpose, REASON_MAX);
-    const beyondFixed = cleanText(row && row.beyondFixed, REASON_MAX);
-    const method = cleanText(row && row.method, 20);
+    if (!row || typeof row !== 'object') return;
+    const name = cleanText(row.name, NAME_MAX);
+    const purpose = cleanText(row.purpose, REASON_MAX);
+    const beyondFixed = cleanText(row.beyondFixed, REASON_MAX);
+    const method = cleanText(row.method, 20);
     if (name.length < 2 || !purpose || !isCheckMethod(method)) {
       if (name) undecided.push(name);
       return;
@@ -139,30 +175,66 @@ function parsePlan(content) {
       undecided.push(name);
       return;
     }
-    const relatedKey = cleanText(row && row.relatedFixedItemKey, 80);
-    const check = {
-      name,
-      purpose,
-      beyondFixed,
-      method,
-      relatedFixedItemKey: fixedByKey.has(relatedKey) ? relatedKey : '',
-      confidence: normalizeConfidence(row && row.confidence)
-    };
+    const relatedKey = cleanText(row.relatedFixedItemKey, 80);
+    const relatedFixed = fixedByKey.get(relatedKey) || null;
+    const part = cleanText(row.part, PART_MAX);
+    const confidence = normalizeConfidence(row && row.confidence);
+    // 非拆检项与固定项同部位（或标注了固定项）：不另开项目，写成该固定项标题下的加强提示。
+    if (method !== 'teardown') {
+      const fixedTarget = relatedFixed
+        || fixedItemByPart(name, { method })
+        || fixedItemByPart(part, { method });
+      if (fixedTarget) {
+        addHint(fixedTarget.key, hintTextOf(name), row.confidence);
+        deduped.push({ name, fixedItem: fixedTarget.name, hint: true });
+        return;
+      }
+    }
     if (method === 'teardown') {
-      const part = cleanText(row && row.part, PART_MAX);
-      const teardownReason = cleanText(row && row.teardownWhy, REASON_MAX);
-      const lookFor = cleanText(row && row.lookFor, REASON_MAX);
+      const teardownReason = cleanText(row.teardownWhy, REASON_MAX);
+      const lookFor = cleanText(row.lookFor, REASON_MAX);
       if (!part || !teardownReason || !lookFor) {
         undecided.push(name);
         return;
       }
-      check.part = part;
-      check.teardownReason = teardownReason;
-      check.lookFor = lookFor;
-      check.risks = cleanText(row && row.risks, RISKS_MAX);
+      const partKey = normalizePartKey(part);
+      if (landedParts.has(partKey)) {
+        deduped.push({ name, fixedItem: '', samePart: true });
+        return;
+      }
+      landedNames.add(normalized);
+      landedParts.add(partKey);
+      checks.push({
+        name,
+        purpose,
+        beyondFixed,
+        method,
+        part,
+        teardownReason,
+        lookFor,
+        risks: cleanText(row.risks, RISKS_MAX),
+        relatedFixedItemKey: relatedFixed ? relatedFixed.key : '',
+        confidence
+      });
+      return;
+    }
+    // AI 推荐项之间同一部位只留一项。
+    const partKey = normalizePartKey(part || name);
+    if (partKey && landedParts.has(partKey)) {
+      deduped.push({ name, fixedItem: '', samePart: true });
+      return;
     }
     landedNames.add(normalized);
-    checks.push(check);
+    if (partKey) landedParts.add(partKey);
+    checks.push({
+      name,
+      purpose,
+      beyondFixed,
+      method,
+      part,
+      relatedFixedItemKey: relatedFixed ? relatedFixed.key : '',
+      confidence
+    });
   });
 
   const rawRoad = parsed.roadTest && typeof parsed.roadTest === 'object' ? parsed.roadTest : null;
@@ -171,7 +243,7 @@ function parsePlan(content) {
     ? { required: rawRoad.required, reason: roadReason, confidence: normalizeConfidence(rawRoad.confidence) }
     : null;
 
-  return { checks, undecided, deduped, roadTest };
+  return { checks, hints: [...hintByKey.values()], undecided, deduped, roadTest };
 }
 
 async function requestPlan(facts, options = {}) {
@@ -286,9 +358,12 @@ function planViewOf(order, rows) {
     teardownParts: new Map((order.teardownItems || []).map((item) => [item.part, item.id]))
   });
   return Object.assign(view, {
-    // 补充的是哪一项固定项：只作提示，不作为去重依据。
+    // 补充的是哪一项固定项：同部位项在解析时已归入固定项提示，这里保留给兼容展示。
     checks: view.checks.map((check) => Object.assign({}, check, {
       relatedFixedItemName: fixedNameByKey.get(check.relatedFixedItemKey) || ''
+    })),
+    fixedHints: (view.fixedHints || []).map((hint) => Object.assign({}, hint, {
+      fixedItemName: hint.fixedItemName || fixedNameByKey.get(hint.fixedItemKey) || ''
     })),
     canGenerate: canGeneratePlan(order) && !!facts.demand,
     teardownItems: teardownItemViews(order)
@@ -375,10 +450,14 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
   // 对话框这一次调用已经给出编排草稿时直接采用，不再另调模型；否则按诉求调模型编排。
   const supplied = payload && payload.plan ? payload.plan : null;
   const content = supplied
-    ? JSON.stringify({ checks: supplied.checks || [], roadTest: supplied.roadTest || null })
+    ? JSON.stringify({
+      checks: supplied.checks || [],
+      hints: supplied.hints || [],
+      roadTest: supplied.roadTest || null
+    })
     : await requestPlan(facts, options);
   const plan = parsePlan(content);
-  if (!plan.checks.length && !plan.roadTest) {
+  if (!plan.checks.length && !plan.hints.length && !plan.roadTest) {
     return Object.assign(planViewOf(order, existing), {
       empty: true,
       undecided: plan.undecided,
@@ -397,11 +476,11 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     input: facts,
     payload: {
       name: check.name,
+      part: check.part || '',
       purpose: check.purpose,
       beyondFixed: check.beyondFixed,
       relatedFixedItemKey: check.relatedFixedItemKey || '',
       method: check.method,
-      part: check.part || '',
       teardownReason: check.teardownReason || '',
       lookFor: check.lookFor || '',
       risks: check.risks || ''
@@ -412,6 +491,23 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
     risk: check.method === 'teardown' ? 'price' : '',
     model
   }));
+  plan.hints.forEach((hint) => {
+    entries.push({
+      stage: 'precheck',
+      kind: PLAN_KIND_HINT,
+      targetKey: hint.fixedItemKey,
+      input: facts,
+      payload: {
+        fixedItemKey: hint.fixedItemKey,
+        fixedItemName: hint.fixedItemName || '',
+        text: hint.text
+      },
+      reason: hint.text,
+      confidence: hint.confidence,
+      risk: '',
+      model
+    });
+  });
   if (plan.roadTest) {
     entries.push({
       stage: 'precheck',
@@ -438,7 +534,9 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
         status: skipped ? 'rejected' : 'accepted',
         decidedByName: actorName,
         decidedAt: new Date(),
-        decisionNote: skipped ? '店员此前已删除，不再自动加回' : 'AI 推荐项自动加入清单'
+        decisionNote: skipped
+          ? '店员此前已删除，不再自动加回'
+          : (row.kind === PLAN_KIND_HINT ? 'AI 加强检测提示写在固定项下' : 'AI 推荐项自动加入清单')
       }
     });
   }
@@ -452,11 +550,13 @@ async function generatePlan(orderId, auth, payload = {}, options = {}) {
       lookFor: check.lookFor
     });
   }
+  const addedChecks = plan.checks.length - [...removed].filter((name) => plan.checks.some((check) => check.name === name)).length;
   await recordAudit(db, {
     auth,
     orderId,
     action: 'ai.precheck_plan_generated',
-    text: `AI 依据车主诉求编排检测清单：新增 ${plan.checks.length - [...removed].filter((name) => plan.checks.some((check) => check.name === name)).length} 项`
+    text: `AI 依据车主诉求编排检测清单：新增 ${addedChecks} 项`
+      + (plan.hints.length ? `；在 ${plan.hints.length} 项固定项下补充加强检测提示` : '')
       + (plan.roadTest ? `；本次${plan.roadTest.required ? '需要' : '不需要'}路试` : '')
   });
 

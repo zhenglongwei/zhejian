@@ -23,6 +23,7 @@ const SECTION_TITLES = {
   quote: '报价与确认',
   repair: '施工过程',
   delivery: '交车结果',
+  ownerqa: '车主关心的问题',
   faq: '常见问法'
 };
 

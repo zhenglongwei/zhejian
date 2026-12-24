@@ -26,7 +26,10 @@ const agentRunSchema = z.object({
     node: nodeSchema.optional(),
     focusItem: z.string().trim().max(100).optional().default(''),
     focusField: z.string().trim().max(40).optional().default(''),
-    summary: z.string().trim().max(2000).optional().default('')
+    summary: z.string().trim().max(2000).optional().default(''),
+    fields: z.object({
+      demand: z.string().trim().max(500).optional().default('')
+    }).optional().default({})
   }).optional().default({}),
   userMessageId: messageIdSchema.optional(),
   replyMessageId: messageIdSchema.optional()
@@ -35,12 +38,6 @@ const agentRunSchema = z.object({
 const agentConfirmSchema = z.object({
   orderId: orderIdSchema,
   token: z.string().trim().min(10, '缺少确认单').max(4000)
-});
-
-const agentExecuteSchema = z.object({
-  orderId: orderIdSchema,
-  token: z.string().trim().min(10, '缺少待执行动作').max(4000),
-  node: nodeSchema.optional()
 });
 
 const agentUndoSchema = z.object({
@@ -56,7 +53,6 @@ const agentDraftQuerySchema = z.object({
 module.exports = {
   agentRunSchema,
   agentConfirmSchema,
-  agentExecuteSchema,
   agentUndoSchema,
   agentDraftQuerySchema
 };

@@ -21,7 +21,6 @@ const delivery = require('../services/delivery-service');
 const workEvidence = require('../services/work-service');
 const workAi = require('../services/work-ai-service');
 const workAssist = require('../services/work-assist-service');
-const qualityAssist = require('../services/quality-assist-service');
 const cases = require('../services/case-service');
 const caseReviews = require('../services/case-review-service');
 const caseImages = require('../services/case-image-service');
@@ -37,7 +36,6 @@ const precheckReports = require('../services/precheck-report-service');
 const aiJudgments = require('../services/ai-judgment-service');
 const precheckPlan = require('../services/precheck-plan-service');
 const teardown = require('../services/teardown-service');
-const ownerQa = require('../services/owner-qa-service');
 const { submitCertificationSchema } = require('../schemas/certification');
 const { aiJudgmentDecisionSchema, aiJudgmentBatchSchema } = require('../schemas/ai-judgment');
 const { precheckPlanGenerateSchema } = require('../schemas/precheck-plan');
@@ -52,14 +50,13 @@ const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/emplo
 const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
 const { alertScanSchema } = require('../schemas/ai-alert');
 const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantThreadsQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
-const { agentRunSchema, agentConfirmSchema, agentExecuteSchema, agentUndoSchema, agentDraftQuerySchema } = require('../schemas/agent');
+const { agentRunSchema, agentConfirmSchema, agentUndoSchema, agentDraftQuerySchema } = require('../schemas/agent');
 const {
   workAssistScanSchema,
   workAssistNoteSchema,
   workAssistAttributeSchema,
   workAssistDecisionSchema
 } = require('../schemas/work-assist');
-const { qualityAssistDraftSchema, qualityAssistDecisionSchema } = require('../schemas/quality-assist');
 const { registerStoreSchema, updateStoreSchema, feeTermSchema, itemPriceQuerySchema } = require('../schemas/store');
 const { toOrderView } = require('../domain/view');
 const { PERMISSIONS, normalizeRoles } = require('../domain/permissions');
@@ -81,6 +78,7 @@ const {
   assignmentSchema,
   qualitySchema,
   completionSchema,
+  completionInspectionSchema,
   rejectionSchema,
   uncheckedFollowUpSchema,
   settlementSchema,
@@ -177,16 +175,8 @@ router.post('/assistant/agent/confirm', permit(PERMISSIONS.PRECHECK_WRITE), asyn
   sendData(res, await agent.confirmAgentTool(req.auth, parse(agentConfirmSchema, req.body)));
 }));
 
-router.post('/assistant/agent/execute', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
-  sendData(res, await agent.executeAgentAction(req.auth, parse(agentExecuteSchema, req.body)));
-}));
-
 router.post('/assistant/agent/undo', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await agent.undoAgentAction(req.auth, parse(agentUndoSchema, req.body)));
-}));
-
-router.get('/assistant/agent/pending', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await agent.listPending(req.auth, parse(assistantMessagesQuerySchema, req.query)));
 }));
 
 router.get('/assistant/agent/draft', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
@@ -543,26 +533,16 @@ router.post('/orders/:id/complete-repair', permit(PERMISSIONS.REPAIR_WRITE), asy
   sendData(res, await workflow.completeRepair(req.params.id, req.auth));
 }));
 
-router.get('/orders/:id/quality-assist', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await qualityAssist.getAssist(req.params.id, req.auth));
-}));
-
-router.post('/orders/:id/quality-assist', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(qualityAssistDraftSchema, req.body);
-  sendData(res, await qualityAssist.draftAssist(req.params.id, payload, req.auth));
-}));
-
-router.post('/orders/:id/quality-assist/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(qualityAssistDecisionSchema, req.body);
-  sendData(res, await qualityAssist.decideAssist(req.params.id, req.params.judgmentId, payload, req.auth));
-}));
-
 router.post('/orders/:id/quality-check', permit(PERMISSIONS.QUALITY_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await workflow.qualityCheck(req.params.id, parse(qualitySchema, req.body), req.auth));
 }));
 
 router.post('/orders/:id/completion', permit(PERMISSIONS.QUALITY_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await workflow.saveCompletion(req.params.id, parse(completionSchema, req.body), req.auth));
+}));
+
+router.post('/orders/:id/completion-inspection', permit(PERMISSIONS.QUALITY_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await workflow.submitCompletionInspection(req.params.id, parse(completionInspectionSchema, req.body), req.auth));
 }));
 
 router.post('/orders/:id/settlement', permit(PERMISSIONS.SETTLEMENT_WRITE), asyncHandler(async (req, res) => {
@@ -587,15 +567,6 @@ router.post('/orders/:id/delivery-report/ai', permit(PERMISSIONS.HANDOVER_WRITE)
 router.post('/orders/:id/handover', permit(PERMISSIONS.HANDOVER_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(handoverSchema, req.body);
   sendData(res, await delivery.handover(req.params.id, payload, req.auth));
-}));
-
-// 车主问答留痕：店员查看车主问题、答复转交的问题。
-router.get('/orders/:id/owner-questions', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await ownerQa.listForOrder(req.params.id, req.auth.storeId));
-}));
-
-router.post('/orders/:id/owner-questions/:questionId/answer', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req, res) => {
-  sendData(res, await ownerQa.answerByStaff(req.params.id, req.params.questionId, req.auth, req.body || {}));
 }));
 
 router.get('/cases', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {

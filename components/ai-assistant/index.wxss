@@ -893,55 +893,61 @@
 
 /* ---------- 输入栏 ---------- */
 .ai-bar {
-  display: flex;
   flex: 0 0 auto;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 10px 14px 14px;
+  margin: 8px 12px 12px;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
   background: var(--color-bg-card);
+  box-shadow: 0 6px 20px rgba(48, 42, 32, .08);
+}
+
+.ai-bar__input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 120px;
+  height: auto;
+  padding: 0;
+  box-sizing: border-box;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  line-height: 22px;
+  overflow-y: auto;
+}
+
+.ai-bar__tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
 }
 
 .ai-bar__add {
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--color-primary-border);
-  border-radius: var(--radius-full);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: 20px;
-}
-
-.ai-bar__input {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  max-height: 120px;
-  height: auto;
-  padding: 9px 14px;
-  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
   border: 1px solid var(--color-border);
-  border-radius: 20px;
+  border-radius: 12px;
   background: var(--color-bg-page);
-  font-size: 14px;
-  line-height: 20px;
-  overflow-y: auto;
+  color: var(--color-text-primary);
+  font-size: 22px;
+  line-height: 1;
 }
 
 .ai-bar__send {
-  flex: 0 0 auto;
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
   background: var(--color-primary);
   color: #fff;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 40px;
-  box-shadow: 0 2px 8px rgba(31, 78, 61, .2);
 }
 
 .ai-bar__send.is-queued {
@@ -949,7 +955,49 @@
 }
 
 .ai-bar__send.is-disabled {
-  background: var(--color-bg-disabled);
-  color: var(--color-text-disabled);
-  box-shadow: none;
+  opacity: .55;
+}
+
+.ai-bar__arrow {
+  position: relative;
+  width: 18px;
+  height: 18px;
+}
+
+.ai-bar__arrow::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 2px;
+  height: 13px;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.ai-bar__arrow::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 2px;
+  width: 10px;
+  height: 10px;
+  border-top: 2px solid #fff;
+  border-left: 2px solid #fff;
+  transform: rotate(45deg);
+}
+
+.ai-bar__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, .35);
+  border-top-color: #fff;
+  border-radius: var(--radius-full);
+  animation: ai-spin .8s linear infinite;
+}
+
+@keyframes ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

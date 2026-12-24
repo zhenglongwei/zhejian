@@ -199,6 +199,7 @@ test('施工页：纯工时项目不再要求完工照，安全部位与配件�
   assert.equal(labor.requiresFinish, false);
   assert.equal(labor.missing.includes('完工照'), false);
   assert.equal(labor.groups.find((group) => group.kind === 'finish').required, false);
+  labor.note = '已清洗空调风道';
   assert.deepEqual(page.computeLocalAudit(labor).missing, []);
 
   const safety = page.makeItem({ quotes: [], works: [], photos: [] }, line({ name: '四轮定位', supplyType: 'service' }), true);

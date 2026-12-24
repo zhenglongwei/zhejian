@@ -273,11 +273,12 @@ test('AI 不可用时默认起草静默降级，手工流程不受影响', async
   }), /尚未配置/);
 });
 
-test('照片自动归属：未启用内部视觉服务时不发送图片，按缺口给低把握建议；启用后采用模型结果', async () => {
+test('照片自动归属：未配置视觉服务时不发送图片也不猜缺口；启用后识别画面并匹配项目或提示范围外', async () => {
   const order = baseOrder({ quotes: [confirmedQuote([quoteLine()])] });
   const photos = [
     { clientId: 'c1', url: 'storage://merchant-photos/s1/repair/a.jpg' },
-    { clientId: 'c2', url: 'storage://merchant-photos/s1/repair/b.jpg' }
+    { clientId: 'c2', url: 'storage://merchant-photos/s1/repair/b.jpg' },
+    { clientId: 'c3', url: 'storage://merchant-photos/s1/repair/c.jpg' }
   ];
 
   const localDb = createDb(order);
@@ -286,57 +287,137 @@ test('照片自动归属：未启用内部视觉服务时不发送图片，按�
   const local = await workAssist.attributePhotos('o1', { photos, items: [] }, AUTH, Object.assign({
     client: localDb, visionConfig: VISION_OFF, fetchImpl: countingFetch
   }, NO_EXISTING_PHOTO));
-  assert.equal(visionCalls, 0, '未启用内部视觉服务时不发送施工照片');
+  assert.equal(visionCalls, 0, '没有视觉服务时不发送施工照片');
   assert.equal(local.visionUsed, false);
-  const first = local.attributions.find((item) => item.clientId === 'c1');
-  const second = local.attributions.find((item) => item.clientId === 'c2');
-  assert.equal(first.proposal.quoteLineId, 'l1');
-  assert.equal(first.proposal.evidenceKind, 'finish');
-  assert.equal(second.proposal.evidenceKind, 'new_part');
-  assert.equal(first.status, 'pending');
-  assert.equal(first.requiresIndividualReview, true, '本地建议把握低，必须逐张核对');
-  assert.match(first.reason, /未启用内部视觉服务/);
-  assert.equal(localDb.state.judgments.filter((row) => row.kind === PHOTO_KIND).length, 2);
-  assert.equal(localDb.state.judgments[0].confidence, 'low');
+  assert.equal(localDb.state.judgments.length, 0, '不再按留证缺口猜归属');
+  local.attributions.forEach((item) => {
+    assert.equal(item.proposal, null);
+    assert.equal(item.outOfScope, false);
+    assert.equal(item.description, '');
+    assert.match(item.unassignedReason, /暂时无法识别/);
+    assert.match(item.unassignedReason, /新建项目/);
+  });
 
   const visionDb = createDb(order);
+  let sentContent = null;
+  const refinedReply = aiReply({
+    photos: [
+      {
+        photoId: 'c1', description: '拆下的旧刹车片', matched: true, quoteLineId: 'l1',
+        evidenceKind: 'old_part', confidence: 'high', reason: '画面是拆下的旧刹车片'
+      },
+      {
+        photoId: 'c2', description: '举升机旁准备更换的刹车油瓶', matched: false,
+        suggestedName: '更换刹车油', confidence: 'medium', reason: '画面是刹车油瓶，不在本单已列项目里'
+      }
+    ]
+  });
   const refined = await workAssist.attributePhotos('o1', { photos, items: [] }, AUTH, Object.assign({
     client: visionDb,
     visionConfig: VISION_ON,
-    fetchImpl: aiReply({
-      photos: [{ photoId: 'c1', quoteLineId: 'l1', evidenceKind: 'old_part', confidence: 'high', reason: '画面是拆下的旧刹车片' }]
-    }),
+    fetchImpl: async (url, init) => {
+      sentContent = JSON.parse(init.body).messages[0].content;
+      return refinedReply(url, init);
+    },
     readImageBuffer: async () => ({ buffer: Buffer.from('image-bytes') })
   }, NO_EXISTING_PHOTO));
   assert.equal(refined.visionUsed, true);
+  assert.ok(Array.isArray(sentContent));
+  const textParts = sentContent.filter((part) => part.type === 'text').map((part) => part.text);
+  assert.ok(textParts.some((text) => text.includes('1. photoId=c1')), '提示词按顺序列出本批照片 ID');
+  assert.ok(textParts.includes('photoId=c1') && textParts.includes('photoId=c2') && textParts.includes('photoId=c3'), '每张图片前标注对应 photoId');
+  assert.equal(sentContent.filter((part) => part.type === 'image_url').length, 3);
   const refinedFirst = refined.attributions.find((item) => item.clientId === 'c1');
+  assert.equal(refinedFirst.proposal.quoteLineId, 'l1');
   assert.equal(refinedFirst.proposal.evidenceKind, 'old_part');
   assert.equal(refinedFirst.proposal.reason, '画面是拆下的旧刹车片');
+  assert.equal(refinedFirst.description, '拆下的旧刹车片');
+  assert.equal(refinedFirst.outOfScope, false);
   assert.equal(refinedFirst.confidenceLabel, '把握高');
-  // 模型没有覆盖的照片退回本地建议。
+  assert.equal(refinedFirst.status, 'pending');
+
   const refinedSecond = refined.attributions.find((item) => item.clientId === 'c2');
-  assert.equal(refinedSecond.proposal.evidenceKind, 'new_part');
-  assert.match(refinedSecond.reason, /模型未给出可用归属/);
+  assert.equal(refinedSecond.proposal, null);
+  assert.equal(refinedSecond.description, '举升机旁准备更换的刹车油瓶');
+  assert.equal(refinedSecond.outOfScope, true);
+  assert.equal(refinedSecond.suggestedName, '更换刹车油');
+  assert.match(refinedSecond.unassignedReason, /不属于本单施工项目/);
+  assert.match(refinedSecond.unassignedReason, /超出施工范围/);
+  assert.equal(refinedSecond.judgmentId, '', '范围外照片不落已有项目的归属判断');
+
+  const refinedThird = refined.attributions.find((item) => item.clientId === 'c3');
+  assert.equal(refinedThird.proposal, null);
+  assert.equal(refinedThird.outOfScope, false);
+  assert.match(refinedThird.unassignedReason, /未能确定/);
+  assert.match(refinedThird.unassignedReason, /新建项目/);
+  assert.equal(visionDb.state.judgments.filter((row) => row.kind === PHOTO_KIND).length, 1);
 });
 
-test('照片归属解析：编造的项目、越界的用途与空依据一律丢弃', () => {
+test('照片归属视觉配置：优先内部工作视觉，未启用时复用已启用的助手视觉；显式关闭则不发送', () => {
+  const cfg = require('../src/config');
+  const savedWork = cfg.workVision;
+  const savedAssistant = cfg.assistant;
+  try {
+    cfg.workVision = VISION_OFF;
+    cfg.assistant = { enabled: true, baseUrl: 'https://assistant.test', apiKey: 'k', model: 'qwen-vl-plus' };
+    assert.equal(workAssist.attributionVision({}), cfg.assistant);
+    cfg.workVision = VISION_ON;
+    assert.equal(workAssist.attributionVision({}), cfg.workVision);
+    assert.equal(workAssist.attributionVision({ visionConfig: VISION_OFF }), null, '显式关闭必须严格生效');
+    cfg.workVision = VISION_OFF;
+    cfg.assistant = { enabled: false, baseUrl: '', apiKey: '' };
+    assert.equal(workAssist.attributionVision({}), null);
+  } finally {
+    cfg.workVision = savedWork;
+    cfg.assistant = savedAssistant;
+  }
+});
+
+test('照片归属解析：编造的项目、越界的用途与空依据一律丢弃；范围外与描述可被识别', () => {
   const candidates = [
     { quoteLineId: 'l1', lineName: '更换前刹车片', kinds: ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'], mutable: true },
     { quoteLineId: 'l2', lineName: '四轮定位', kinds: ['before', 'assembly', 'torque', 'finish'], mutable: true },
     { quoteLineId: 'l3', lineName: '已完工项目', kinds: ['finish'], mutable: false }
   ];
+  const batch = [{ clientId: 'c1' }, { clientId: 'c2' }, { clientId: 'c3' }, { clientId: 'c4' }, { clientId: 'c5' }, { clientId: 'c6' }, { clientId: 'c7' }, { clientId: 'c8' }];
   const parsed = workAssist.parseAttribution(JSON.stringify({
     photos: [
       { photoId: 'c1', quoteLineId: 'l9', evidenceKind: 'finish', confidence: 'high', reason: '编造的项目' },
       { photoId: 'c2', quoteLineId: 'l2', evidenceKind: 'new_part', confidence: 'high', reason: '工时项目不能挂新件照' },
       { photoId: 'c3', quoteLineId: 'l2', evidenceKind: 'finish', confidence: 'high', reason: '' },
       { photoId: 'c4', quoteLineId: 'l3', evidenceKind: 'finish', confidence: 'high', reason: '已完工项目不能再归属' },
-      { photoId: 'c5', quoteLineId: 'l1', evidenceKind: 'new_part', confidence: 'high', reason: '画面可见新件包装' }
+      { photoId: 'c5', quoteLineId: 'l1', evidenceKind: 'new_part', confidence: 'high', reason: '画面可见新件包装' },
+      {
+        photoId: 'c6', description: '举升机旁的刹车油瓶', matched: false, suggestedName: '更换刹车油',
+        confidence: 'medium', reason: '画面是刹车油瓶，本单没有这个项目'
+      },
+      { photoId: 'c7', quoteLineId: 'l1', evidenceKind: 'finish', confidence: 'high', reason: '旧格式没有 matched，但带了新项目名', suggestedName: '洗车' },
+      {
+        photoId: 'c8', description: '轮胎侧壁鼓包特写', matched: 'false', suggestedName: '更换轮胎',
+        confidence: 'high', reason: '画面是轮胎鼓包，本单没有这个项目'
+      }
     ]
-  }), [{ clientId: 'c1' }, { clientId: 'c2' }, { clientId: 'c3' }, { clientId: 'c4' }, { clientId: 'c5' }], candidates);
-  assert.equal(parsed.size, 1);
+  }), batch, candidates);
+  assert.equal(parsed.size, 4);
+  assert.equal(parsed.get('c5').matched, true);
   assert.equal(parsed.get('c5').evidenceKind, 'new_part');
   assert.equal(parsed.get('c5').kindLabel, '新件 / 配件身份');
+  assert.equal(parsed.get('c5').description, '画面可见新件包装', '只有依据时描述回退为依据');
+  assert.equal(parsed.get('c6').matched, false);
+  assert.equal(parsed.get('c6').description, '举升机旁的刹车油瓶');
+  assert.equal(parsed.get('c6').suggestedName, '更换刹车油');
+  assert.equal(parsed.get('c6').quoteLineId, '');
+  assert.equal(parsed.get('c7').matched, true, '明确给出合法项目时按已有项目匹配，不按建议名另起项目');
+  assert.equal(parsed.get('c8').matched, false, '字符串 false 也按范围外处理');
+  assert.equal(parsed.get('c8').suggestedName, '更换轮胎');
+
+  const indexed = workAssist.parseAttribution(JSON.stringify({
+    photos: [{
+      photoId: '1', description: '装好的刹车片', matched: true, quoteLineId: 'l1',
+      evidenceKind: 'finish', confidence: 'high', reason: '画面清晰'
+    }]
+  }), [{ clientId: 'c1' }], candidates);
+  assert.equal(indexed.get('c1').matched, true, '模型退回序号时按本批顺序对应');
 
   assert.equal(workAssist.parseAttribution('抱歉，我无法判断', [{ clientId: 'c1' }], candidates).size, 0);
 });
@@ -347,7 +428,17 @@ test('照片归属确认与否决只改判断状态；改判必须落在本单�
   const view = await workAssist.attributePhotos('o1', {
     photos: [{ clientId: 'c1', url: 'storage://merchant-photos/s1/repair/a.jpg' }],
     items: []
-  }, AUTH, Object.assign({ client: db, visionConfig: VISION_OFF }, NO_EXISTING_PHOTO));
+  }, AUTH, Object.assign({
+    client: db,
+    visionConfig: VISION_ON,
+    fetchImpl: aiReply({
+      photos: [{
+        photoId: 'c1', description: '装好的刹车片和轮毂', matched: true, quoteLineId: 'l1',
+        evidenceKind: 'finish', confidence: 'high', reason: '画面是刹车片完工状态'
+      }]
+    }),
+    readImageBuffer: async () => ({ buffer: Buffer.from('image-bytes') })
+  }, NO_EXISTING_PHOTO));
   const attribution = view.attributions[0];
   assert.equal(attribution.proposal.quoteLineId, 'l1');
   assert.equal(attribution.proposal.evidenceKind, 'finish');

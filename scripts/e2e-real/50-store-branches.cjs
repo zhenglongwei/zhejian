@@ -120,6 +120,10 @@ async function data(flow) {
   }
   throw lastError;
 }
+function qualityPhotosOf(state) {
+  if (state && state.qualityLegacyMode) return state.qualityPhotos || [];
+  return ((state && state.qualityProjectChecks) || []).reduce((all, item) => all.concat(item.photos || []), []);
+}
 
 async function reload(flow, route, id, ready, extraQuery = '') {
   const url = `/${route}?id=${encodeURIComponent(id)}${extraQuery}`;
@@ -785,13 +789,6 @@ async function completeWork(flow, orderId, options = {}) {
     const item = s.items[index];
     if (item.completedAt && !item.reworking) continue;
     if (!item.note || item.reworking) {
-      if (!item.noteExpanded) {
-        await flow.tapSelector(`.work-note-summary[data-index="${index}"]`, { timeout: 10000 });
-        await flow.waitFor(async () => {
-          const current = await data(flow);
-          return current.items[index] && current.items[index].noteExpanded ? current : null;
-        }, { timeout: 15000, interval: 400, label: '展开施工记录' });
-      }
       await flow.inputSelector(`.work-note[data-index="${index}"]`,
         item.reworking
           ? (options.reworkNote || 'E2E：返工重新调整安装位置并复测，功能恢复')
@@ -932,26 +929,12 @@ async function submitQuality(flow, orderId, options = {}) {
   }
   const state = await data(flow);
   if (!state.qualityLegacyMode) {
-    for (let groupIndex = 0; groupIndex < (state.qualityGroups || []).length; groupIndex += 1) {
+    const projectCount = (state.qualityProjectChecks || []).length;
+    for (let index = 0; index < projectCount; index += 1) {
       const current = await data(flow);
-      const group = current.qualityGroups[groupIndex];
-      if (!group) continue;
-      if (group.prefill && group.prefill.status === 'pending'
-        && group.prefill.requiresIndividualReview && !group.reviewed) {
-        await flow.tapSelector(`#quality-group-${groupIndex} .quality-prefill__warn .quality-batch-btn`, { timeout: 10000 });
-      }
-      const latest = await data(flow);
-      if (latest.qualityGroups[groupIndex].expanded) {
-        for (const project of latest.qualityGroups[groupIndex].projects) {
-          const now = await data(flow);
-          if (!now.qualityProjectChecks[project.index].result) {
-            await flow.tapSelector(`#quality-project-${project.index} .choice[data-value="passed"]`, { timeout: 10000 });
-          }
-        }
-        continue;
-      }
-      if (!latest.qualityGroups[groupIndex].result) {
-        await flow.tapSelector(`#quality-group-${groupIndex} .choice[data-value="passed"]`, { timeout: 10000 });
+      const item = (current.qualityProjectChecks || [])[index];
+      if (item && !item.result) {
+        await flow.tapSelector(`#quality-project-${index} .choice[data-value="passed"]`, { timeout: 10000 });
       }
     }
   } else {
@@ -963,7 +946,7 @@ async function submitQuality(flow, orderId, options = {}) {
   await cleanupTestImages(flow);
   await flow.useTestImage(IMG.quality);
   await flow.tapSelector('.quality-add-photo', { timeout: 10000 });
-  await flow.waitFor(async () => (await data(flow)).qualityPhotos.some((photo) => photo.url && !photo.uploading && !photo.uploadError),
+  await flow.waitFor(async () => qualityPhotosOf(await data(flow)).some((photo) => photo.url && !photo.uploading && !photo.uploadError),
     { timeout: 60000, label: '质检照片上传' });
   await flow.restoreChooseMedia();
   await flow.tapSelector('.quality-step-nav__item[data-step="note"]', { timeout: 10000 });

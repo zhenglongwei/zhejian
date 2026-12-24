@@ -73,7 +73,7 @@ const ACTION_BASIS_LABELS = {
 };
 
 const PROJECT_VERIFY_LABELS = {
-  passed: '复验正常',
+  passed: '检验正常',
   issue: '存在异常，已返工或待处理',
   not_checked: '未执行 / 无法判断'
 };
@@ -105,6 +105,19 @@ function suggestWorkActionBasis(order, line) {
     ? 'confirmed_fault' : '';
 }
 
+function findNotePlaceholder(value) {
+  const text = String(value || '');
+  const pattern = /待(?:补充|补填|补齐|补拍|填写|填|确认|核实|核对|完善|登记|记录|说明|检测|验证)|请(?:在此|自行|根据实际|补充|填写)|此处(?:填写|补充|记录)|TODO|TBD/ig;
+  let match;
+  while ((match = pattern.exec(text))) {
+    const prefix = text.slice(Math.max(0, match.index - 8), match.index);
+    if (/(?:无|没|没有|暂无|不存在|无需|无须|不需|不用)(?:其他|其它|任何|额外|新增)?$/.test(prefix)
+      || /(?:无需|无须|不需|不用|暂无|无)等$/.test(prefix)) continue;
+    return match[0];
+  }
+  return '';
+}
+
 function workMissingEvidence(line, work, photos, options = {}) {
   const missing = [];
   const part = linePartInfo(line);
@@ -112,7 +125,8 @@ function workMissingEvidence(line, work, photos, options = {}) {
     return photo.evidenceKind === kind && photo.url && photo.captionStatus !== 'rejected';
   });
 
-  if (!options.allowGeneratedNote && (!work || !String(work.note || '').trim())) missing.push('施工说明');
+  if (!work || !String(work.note || '').trim()) missing.push('施工说明');
+  else if (findNotePlaceholder(work.note)) missing.push('施工说明中的待补内容');
   if (!work || !work.completedAt) missing.push('逐项完工确认');
   // 留证门槛放宽：纯工时项目可免完工照；同工位连续施工的项目可共用一张完工照。
   if (workRequiresFinishPhoto(line) && !hasPhoto('finish') && !options.sharedFinishPhoto) missing.push('完工照');
@@ -188,7 +202,6 @@ function assertAllWorkEvidence(order) {
     const work = works.find((item) => item.quoteLineId === line.id);
     const photos = work ? photosForWork(order, work.id) : [];
     const missing = workMissingEvidence(line, work, photos, {
-      allowGeneratedNote: true,
       sharedFinishPhoto: work ? storedSharedFinishPhoto(order, work) : null
     });
     if (missing.length) missingByLine.push({ name: line.name, missing });
@@ -196,25 +209,15 @@ function assertAllWorkEvidence(order) {
 
   if (missingByLine.length) {
     const first = missingByLine[0];
-    throw conflict(`「${first.name}」还缺${first.missing.join('、')}，请补齐后再完工提交质检`);
+    throw conflict(`「${first.name}」还缺${first.missing.join('、')}，请补齐后再完工提交竣工检验`);
   }
 }
 
 function normalizeProjectVerifications(payload, order) {
   const definitions = completionCheckDefinitions(order).projects;
   const raw = payload && Array.isArray(payload.projectChecks) ? payload.projectChecks : [];
-  const groups = payload && Array.isArray(payload.projectGroups) ? payload.projectGroups : [];
-  const methodKeys = new Set(definitions.map((project) => project.methodKey));
-  groups.forEach((entry) => {
-    if (!entry || !methodKeys.has(entry.methodKey)) {
-      throw badRequest('合并核验行与本单项目不一致，请刷新后重试');
-    }
-  });
   return definitions.map((project) => {
-    // 逐项改的项目以 projectChecks 为准；未逐项改的按同一核验方法的合并行取值。
-    const saved = raw.find((entry) => entry && entry.quoteLineId === project.quoteLineId)
-      || groups.find((entry) => entry && entry.methodKey === project.methodKey)
-      || {};
+    const saved = raw.find((entry) => entry && entry.quoteLineId === project.quoteLineId) || {};
     const result = ['passed', 'issue', 'not_checked'].includes(saved.result) ? saved.result : '';
     const note = String(saved.note || '').trim().slice(0, 300);
     const checks = {};
@@ -237,12 +240,12 @@ function normalizeProjectVerifications(payload, order) {
 
 function assertProjectVerifications(verifications) {
   for (const project of verifications) {
-    if (!project.result) throw badRequest(`请选择「${project.name}」的复验结果`);
+    if (!project.result) throw badRequest(`请选择「${project.name}」的检验结果`);
     if (project.result !== 'passed' && !project.note) {
       throw badRequest(`「${project.name}」选择异常或未执行时，请填写实际情况和后续处理`);
     }
     if (project.result !== 'passed') {
-      throw badRequest(`「${project.name}」尚未复验正常，不能按质检合格提交；请返工或如实完成后续处理`);
+      throw badRequest(`「${project.name}」检验结果不是正常，不能按竣工检验合格提交；请打回返工或如实完成后续处理`);
     }
   }
 }
@@ -280,7 +283,7 @@ function normalizeQualityChecks(checks, order, projectVerifications) {
 }
 
 function assertQualityEvidence(payload, order) {
-  const projectMode = Array.isArray(payload.projectChecks) || Array.isArray(payload.projectGroups);
+  const projectMode = Array.isArray(payload.projectChecks);
   let projectVerifications = [];
   if (projectMode) {
     projectVerifications = normalizeProjectVerifications(payload, order);
@@ -297,8 +300,12 @@ function assertQualityEvidence(payload, order) {
     }
   }
   const photos = payload.photos || [];
-  if (!photos.some((photo) => !photo.id && photo.url && (!photo.evidenceKind || photo.evidenceKind === 'quality'))) {
-    throw badRequest('本次质检至少上传一张核验照片，不能使用上一轮或其他节点的照片代替');
+  const projectLineIds = new Set(projectVerifications.map((item) => item.quoteLineId));
+  for (const photo of photos) {
+    const quoteLineId = String((photo && photo.quoteLineId) || '').trim();
+    if (quoteLineId && (!projectMode || !projectLineIds.has(quoteLineId))) {
+      throw badRequest('检验照片所属施工项目不在本次检验清单里');
+    }
   }
   return projectVerifications;
 }
@@ -367,7 +374,7 @@ function assertCompletionPayload(payload, order) {
   if (definitions.mode === 'projects') {
     for (const project of definitions.projects) {
       if (!checks.projects.find((item) => item.quoteLineId === project.quoteLineId && item.checked)) {
-        throw badRequest(`请逐项确认「${project.name}」的竣工核验`);
+        throw badRequest(`请逐项确认「${project.name}」的竣工检验`);
       }
     }
     if (!checks.cleaning) throw badRequest('请确认车辆清洁、工具和随车物品无遗留');
@@ -378,10 +385,10 @@ function assertCompletionPayload(payload, order) {
     }
   }
   const rawDistance = payload.roadTestDistanceKm;
-  const distance = Number(rawDistance);
-  if (rawDistance === '' || rawDistance === null || rawDistance === undefined
-    || !Number.isFinite(distance) || distance < 0 || distance > 1000) {
-    throw badRequest('路试里程应为 0–1000 公里；未路试请填 0 并说明原因');
+  const hasDistance = rawDistance !== '' && rawDistance !== null && rawDistance !== undefined;
+  const distance = hasDistance ? Number(rawDistance) : null;
+  if (hasDistance && (!Number.isFinite(distance) || distance < 0 || distance > 1000)) {
+    throw badRequest('路试里程应为 0–1000 公里');
   }
   if (!String(payload.roadTestResult || '').trim()) {
     throw badRequest('请填写真实路试结论；未路试时请说明原因');
@@ -389,29 +396,28 @@ function assertCompletionPayload(payload, order) {
   const roadTestChecked = definitions.mode === 'projects'
     ? !!(payload.checks && payload.checks.roadTest === true)
     : !!checks.roadTest;
-  if (distance > 0 && !roadTestChecked) {
-    throw badRequest('有路试里程时请确认路试；未路试请将里程填 0');
+  if (!roadTestChecked) {
+    if (!hasDistance) {
+      throw badRequest('未路试请将路试里程填 0，并说明未路试原因');
+    }
+    if (distance !== 0) {
+      throw badRequest('有路试里程时请确认路试；未路试请将里程填 0');
+    }
   }
-  if (distance === 0 && roadTestChecked) {
-    throw badRequest('里程为 0 公里不能勾选路试，请按实际情况取消勾选并填写未路试原因');
-  }
-  if (payload.certificateIssued !== true && payload.certificateIssued !== false) {
-    throw badRequest('请声明本店是否签发竣工出厂合格证');
-  }
-  if (payload.certificateIssued) {
+  if (payload.certificateIssued === true) {
     if (!String(payload.certificateNo || '').trim()) {
       throw badRequest('已签发合格证请填写纸质证号');
     }
     if (!String(payload.inspector || '').trim()) {
-      throw badRequest('请填写质检员姓名');
+      throw badRequest('请填写检验员姓名');
     }
-  } else if (!String(payload.certificateNote || '').trim()) {
+  } else if (payload.certificateIssued === false && !String(payload.certificateNote || '').trim()) {
     throw badRequest('未签发合格证请填写实际情况说明');
   }
 }
 
 function completionDeclared(order) {
-  return !!(order.completionDeclaredAt && order.certificateIssued !== null && order.certificateIssued !== undefined);
+  return !!order.completionDeclaredAt;
 }
 
 // 竣工已确认「车容、工具与随车物品」时，交车页直接引用该结论，不再重复勾选。
@@ -422,7 +428,7 @@ function completionCleaningConfirmed(order) {
 
 function assertCompletionReady(order) {
   if (!completionDeclared(order)) {
-    throw conflict('请先完成竣工自检并声明合格证有/无，再办理交车');
+    throw conflict('请先完成竣工检验并留档，再办理交车');
   }
 }
 

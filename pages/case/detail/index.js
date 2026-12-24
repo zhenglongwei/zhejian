@@ -32,7 +32,7 @@ const STATUS_LABELS = {
   withdrawn: '已撤回'
 };
 
-const PUBLIC_SECTION_KEYS = ['intake', 'finding', 'quote', 'repair', 'delivery', 'faq'];
+const PUBLIC_SECTION_KEYS = ['intake', 'finding', 'quote', 'repair', 'delivery', 'ownerqa', 'faq'];
 
 function text(value) {
   return value === undefined || value === null ? '' : String(value);
@@ -170,7 +170,8 @@ Page({
     maskPendingText: '',
     perm: {},
     assistantContext: { items: [] },
-    assistantApplied: null
+    assistantApplied: null,
+    agentScene: { node: 'case', focusItem: '', focusField: '', summary: '', ready: false }
   },
 
   onLoad(options) {
@@ -403,6 +404,7 @@ Page({
     }, derived));
     this.refreshDirty();
     this.syncPreviewGate();
+    this.syncAgentScene();
   },
 
   // 自动生成的段落默认折叠并标注来源；只有店员标记核对后才写「已核对」。
@@ -585,6 +587,45 @@ Page({
     };
   },
 
+  buildAgentScene() {
+    const item = this.data.item || {};
+    const summary = [
+      item.id ? `案例 ID：${item.id}` : '',
+      item.contentVersion ? `内容版本 v${item.contentVersion}` : '',
+      `状态：${this.data.statusText || item.status || '草稿'}`,
+      `图文检测：${this.data.reviewText || '待检测'}`,
+      this.data.dirty ? '有未保存修改' : '',
+      this.data.missingCopyCount ? `${this.data.missingCopyCount} 张入选图片未生成公开副本` : '',
+      this.data.nextStep || ''
+    ].filter(Boolean).join('；');
+    return {
+      node: 'case',
+      focusItem: '',
+      focusField: '',
+      summary,
+      ready: !!(item.id && item.orderId)
+    };
+  },
+
+  syncAgentScene() {
+    if (!this.data.item) return;
+    const scene = this.buildAgentScene();
+    const last = this.data.agentScene || {};
+    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    this.setData({ agentScene: scene });
+  },
+
+  onAgentActions(event) {
+    const results = (event && event.detail && event.detail.results) || [];
+    const okResults = results.filter((result) => result && result.ok);
+    if (!okResults.length) {
+      const failed = results.find((result) => result && result.error);
+      if (failed) wx.showToast({ title: failed.error, icon: 'none' });
+      return;
+    }
+    return this.loadCase({ preserveForm: false, silent: true });
+  },
+
   refreshDerived(patch) {
     if (!this.data.item) return;
     const derived = this.deriveState(this.data.item, {
@@ -593,6 +634,7 @@ Page({
     });
     this.setData(derived);
     this.syncPreviewGate();
+    this.syncAgentScene();
   },
 
   syncPreviewGate() {

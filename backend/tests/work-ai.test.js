@@ -6,10 +6,13 @@ const {
   localEvidenceAudit,
   buildNotePrompt,
   parseNote,
+  buildRecognizePrompt,
+  parseRecognizeResult,
   parseVisionChecks,
   normalizeRequestedPhotos,
   assertUnknownUrlsAvailable
 } = require('../src/services/work-ai-service');
+const storage = require('../src/services/storage-service');
 
 const STORE = 's_001';
 const URL = 'storage://merchant-photos/s_001/repair/2026/12/08/work.jpg';
@@ -67,13 +70,13 @@ test('只读、未开工、未确认项目和已完工项目拒绝 AI 改写', (
   assert.throws(() => assertMutableTarget(order, { quoteLineId: 'l1' }), /已完工/);
 });
 
-test('硬性缺项不包含“逐项完工确认”，并与画面建议分开', () => {
+test('硬性缺项包含施工说明，不包含“逐项完工确认”，并与画面建议分开', () => {
   const order = makeOrder();
   const target = assertMutableTarget(order, { quoteLineId: 'l1' });
   const missing = localEvidenceAudit(target.line, target.work, {
     note: '', oldPartsStatus: '', oldPartsNote: '', photos: []
   }, []);
-  assert.deepEqual(missing.missing.sort(), ['新件照', '旧件依据或选择无旧件', '旧件去向', '完工照'].sort(), '空白说明由完工时自动生成，不再列为硬性缺项');
+  assert.deepEqual(missing.missing.sort(), ['施工说明', '新件照', '旧件依据或选择无旧件', '旧件去向', '完工照'].sort(), '空白说明仍是硬性缺项');
   assert.equal(missing.completionPending, true);
   assert.ok(!missing.missing.includes('逐项完工确认'));
 });
@@ -208,4 +211,179 @@ test('视觉检查只发送当前项目图片，读取失败可单独提示', as
   assert.equal(result.photoChecks.find((check) => check.clientId === 'a').clear, true);
   assert.equal(result.photoChecks.find((check) => check.clientId === 'b').clear, false);
   assert.match(result.photoChecks.find((check) => check.clientId === 'b').advice, /重新上传/);
+});
+
+test('识图提示词结合手写内容和照片用途，结果解析区分有效、看不清和无效响应', () => {
+  const order = makeOrder();
+  const target = assertMutableTarget(order, { quoteLineId: 'l1' });
+  const prompt = buildRecognizePrompt({
+    order,
+    ...target,
+    note: '手写：旧片已拆，新片已装',
+    photos: [{ kind: 'finish' }, { kind: 'new_part' }]
+  });
+  assert.match(prompt, /店员手写内容：手写：旧片已拆，新片已装/);
+  assert.match(prompt, /第 1 张：完工效果/);
+  assert.match(prompt, /第 2 张：新件 \/ 配件身份/);
+  assert.match(prompt, /门店技师写工作记录的口吻/);
+  assert.match(prompt, /做了什么、怎么做的、结果或当前进度怎么样/);
+  assert.match(prompt, /严禁出现“照片显示、从照片看、图片中、画面中、图中、可以看到、识别到、结合施工项目确认/);
+  assert.match(prompt, /不要用“针对…问题，技师已对…进行作业”这类空泛开头/);
+  assert.match(prompt, /已拆下车轮，正在清理/);
+  assert.match(prompt, /严禁编造没有依据的拆装步骤/);
+  assert.match(prompt, /如果手写内容与照片明显冲突，保留手写事实/);
+  assert.match(prompt, /输出前自检/);
+  assert.match(prompt, /前刹车片更换/);
+  assert.match(prompt, /博世/);
+
+  assert.deepEqual(parseRecognizeResult('```json\n{"note":" 已拆旧片并安装新片，制动测试正常 ","unclear":false,"message":""}\n```'), {
+    note: '已拆旧片并安装新片，制动测试正常',
+    unclear: false,
+    message: ''
+  });
+  const unclear = parseRecognizeResult('{"note":"","unclear":true,"message":"照片过暗，请补拍施工部位"}');
+  assert.equal(unclear.note, '');
+  assert.equal(unclear.unclear, true);
+  assert.match(unclear.message, /照片过暗/);
+  const emptyNote = parseRecognizeResult('{"note":"","unclear":false,"message":""}');
+  assert.equal(emptyNote.unclear, true);
+  assert.match(emptyNote.message, /无法确认具体施工内容/);
+  assert.throws(() => parseRecognizeResult('不是 JSON'), /直接手工填写/);
+});
+
+test('AI 识图把当前项目照片和手写内容一起发送，返回建议但不写数据库', async () => {
+  let body = null;
+  const reads = [];
+  const order = makeOrder();
+  const originalNote = order.repairWorks[0].note;
+  const result = await handleWorkAi('o1', {
+    action: 'recognize',
+    quoteLineId: 'l1',
+    note: '手写：旧片已拆，新片已装',
+    photos: [{ clientId: 'a', id: 'p_finish', url: URL, saved: true, evidenceKind: 'finish' }]
+  }, auth(), {
+    order,
+    visionConfig: { ...config, enabled: true, timeoutMs: 45000 },
+    readImageBuffer: async (key, options) => {
+      reads.push({ key, options });
+      return { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+    },
+    fetchImpl: async (url, options) => {
+      body = JSON.parse(options.body);
+      return {
+        ok: true,
+        async json() {
+          return { choices: [{ message: { content: '{"note":"已拆下旧刹车片并安装新刹车片，制动测试正常","unclear":false,"message":""}' } }] };
+        }
+      };
+    }
+  });
+  assert.equal(result.note, '已拆下旧刹车片并安装新刹车片，制动测试正常');
+  assert.equal(result.unclear, false);
+  assert.equal(result.message, '');
+  assert.equal(reads.length, 1);
+  assert.match(reads[0].key, /work\.jpg/);
+  assert.equal(reads[0].options.process, storage.AI_INPUT_PROCESS);
+  assert.equal(body.max_tokens, 600);
+  assert.equal(body.messages[0].content.length, 2);
+  assert.equal(body.messages[0].content[0].type, 'text');
+  assert.match(body.messages[0].content[0].text, /店员手写内容：手写：旧片已拆，新片已装/);
+  assert.equal(body.messages[0].content[1].type, 'image_url');
+  assert.match(body.messages[0].content[1].image_url.url, /^data:image\/jpeg;base64,/);
+  assert.equal(order.repairWorks[0].note, originalNote);
+  assert.equal(order.repairWorks[0].completedAt, null);
+});
+
+test('AI 识图要求本项目照片，跨项目、未上传或未配置视觉服务都会被拒绝', async () => {
+  const order = makeOrder();
+  await assert.rejects(() => handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1', photos: []
+  }, auth(), { order }), /请先上传施工照片/);
+
+  await assert.rejects(() => handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1', photos: [{ clientId: 'a', url: 'local://tmp.jpg', evidenceKind: 'finish' }]
+  }, auth(), { order }), /尚未上传成功/);
+
+  const otherWork = makeOrder();
+  otherWork.photos[0].workId = 'w_other';
+  await assert.rejects(() => handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1',
+    photos: [{ clientId: 'a', id: 'p_finish', url: URL, saved: true, evidenceKind: 'finish' }]
+  }, auth(), { order: otherWork }), /当前施工项目/);
+
+  let reads = 0;
+  let requests = 0;
+  await assert.rejects(() => handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1',
+    photos: [{ clientId: 'a', id: 'p_finish', url: URL, saved: true, evidenceKind: 'finish' }]
+  }, auth(), {
+    order,
+    visionConfig: { enabled: false, baseUrl: 'https://ai.test/v1', apiKey: 'x' },
+    readImageBuffer: async () => { reads += 1; return { buffer: Buffer.from([0xff]) }; },
+    fetchImpl: async () => { requests += 1; }
+  }), /AI 识图尚未配置/);
+  assert.equal(reads, 0);
+  assert.equal(requests, 0);
+});
+
+test('识图时部分照片读取失败保留其余照片，全部失败或超过上限会明确提示', async () => {
+  const order = makeOrder();
+  const photos = [
+    { clientId: 'a', id: 'p_finish', url: URL, saved: true, evidenceKind: 'finish' },
+    { clientId: 'b', id: 'p_new', url: URL.replace('work.jpg', 'new.jpg'), saved: true, evidenceKind: 'new_part' }
+  ];
+  let body = null;
+  const partial = await handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1', note: '', photos
+  }, auth(), {
+    order,
+    visionConfig: { ...config, enabled: true },
+    readImageBuffer: async (key) => {
+      if (key.includes('new.jpg')) throw new Error('read fail');
+      return { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+    },
+    fetchImpl: async (url, options) => {
+      body = JSON.parse(options.body);
+      return {
+        ok: true,
+        async json() {
+          return { choices: [{ message: { content: '{"note":"已更换前刹车片","unclear":false,"message":"手写内容与照片存在出入，请核对"}' } }] };
+        }
+      };
+    }
+  });
+  assert.equal(partial.note, '已更换前刹车片');
+  assert.match(partial.message, /有 1 张照片读取失败，本次只识别了其余 1 张/);
+  assert.match(partial.message, /手写内容与照片存在出入/);
+  assert.equal(body.messages[0].content.length, 2);
+
+  await assert.rejects(() => handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1', note: '', photos
+  }, auth(), {
+    order,
+    visionConfig: { ...config, enabled: true },
+    readImageBuffer: async () => { throw new Error('read fail'); },
+    fetchImpl: async () => { throw new Error('should not request'); }
+  }), /照片读取失败/);
+
+  let listReads = 0;
+  const many = Array.from({ length: 13 }, (_, index) => ({
+    clientId: `p${index + 1}`,
+    url: URL.replace('work.jpg', `many-${index + 1}.jpg`),
+    evidenceKind: index === 12 ? 'new_part' : 'finish'
+  }));
+  const truncated = await handleWorkAi('o1', {
+    action: 'recognize', quoteLineId: 'l1', note: '', photos: many
+  }, auth(), {
+    order,
+    findPhotoByUrl: async () => null,
+    visionConfig: { ...config, enabled: true },
+    readImageBuffer: async () => { listReads += 1; return { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }; },
+    fetchImpl: async () => ({
+      ok: true,
+      async json() { return { choices: [{ message: { content: '{"note":"已按要求完成施工","unclear":false,"message":""}' } }] }; }
+    })
+  });
+  assert.equal(listReads, 12);
+  assert.match(truncated.message, /最多识别前 12 张照片/);
 });

@@ -91,13 +91,13 @@ function workflowOf(order) {
   }
 
   if (order.repairCompletedAt) {
-    if (order.qualityStatus === 'pending') return { status: 'quality_pending', label: '待质检', stage: 'done' };
+    if (order.qualityStatus === 'pending') return { status: 'quality_pending', label: '待竣工检验', stage: 'done' };
     if (order.qualityStatus === 'rework') return { status: 'rework', label: '返工中', stage: 'repair' };
     if (order.qualityStatus === 'passed') {
       const amounts = settlementAmounts(order);
       // 已收款的历史单仍进入交车，避免旧单因后加的竣工声明被卡住。
       if (!completionDeclared(order) && !amounts.settled) {
-        return { status: 'completion_pending', label: '待竣工核验', stage: 'done' };
+        return { status: 'completion_pending', label: '待竣工检验', stage: 'done' };
       }
       if (!amounts.settled) return { status: 'settlement_pending', label: '待结算收款', stage: 'done' };
       return { status: 'paid', label: '已收款，待交车', stage: 'delivery' };

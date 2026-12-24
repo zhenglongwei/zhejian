@@ -33,6 +33,7 @@ function handoverReadiness(order) {
     const repairDone = !!current.repairCompletedAt || current.qualityStatus === 'passed';
     const qualityPassed = current.qualityStatus === 'passed';
     const completionDeclared = !!(current.finalInspection && current.finalInspection.declared);
+    const inspectionDone = qualityPassed && completionDeclared;
     items = [
       {
         key: 'quote',
@@ -51,20 +52,12 @@ function handoverReadiness(order) {
         actionLabel: current.startedAt ? '去施工留证' : '去派工 / 开工'
       },
       {
-        key: 'quality',
-        label: '质检合格',
-        done: qualityPassed,
-        permission: 'qualityWrite',
-        action: 'quality',
-        actionLabel: '去质检'
-      },
-      {
         key: 'completion',
-        label: '竣工自检与合格证声明已完成',
-        done: completionDeclared,
+        label: '竣工检验完成并已声明合格证',
+        done: inspectionDone,
         permission: 'qualityWrite',
         action: 'completion',
-        actionLabel: '去补录'
+        actionLabel: qualityPassed && !completionDeclared ? '去补录' : '去竣工检验'
       },
       {
         key: 'settlement',

@@ -1,28 +1,33 @@
 const { RealFlow, sleep } = require('./driver.cjs');
 const IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/车辆前方.jpg';
+
+function qualityPhotosOf(state) {
+  if (state && state.qualityLegacyMode) return state.qualityPhotos || [];
+  return ((state && state.qualityProjectChecks) || []).reduce((all, item) => all.concat(item.photos || []), []);
+}
 (async () => {
   const flow = await RealFlow.connect();
   try {
     let s = (await flow.state()).pageData;
     if (!s.showQuality) throw new Error('质检面板未打开');
-    if (!s.qualityPhotos.length) {
+    if (!qualityPhotosOf(s).length) {
       await flow.useTestImage(IMAGE);
       const page = await flow.page();
       const add = await page.$('.quality-add-photo');
       await add.tap();
       console.log('QUALITY_PHOTO_TAP');
-      await flow.waitFor(async () => (await flow.state()).pageData.qualityPhotos.length > 0, { timeout: 20000, label: '质检照片进入列表' });
-      await flow.waitFor(async () => (await flow.state()).pageData.qualityPhotos.every(p => p.url && !p.uploading && !p.uploadError), { timeout: 60000, label: '质检照片上传完成' });
+      await flow.waitFor(async () => qualityPhotosOf((await flow.state()).pageData).length > 0, { timeout: 20000, label: '质检照片进入列表' });
+      await flow.waitFor(async () => qualityPhotosOf((await flow.state()).pageData).every(p => p.url && !p.uploading && !p.uploadError), { timeout: 60000, label: '质检照片上传完成' });
     }
     s = (await flow.state()).pageData;
-    console.log('PHOTOS_READY', s.qualityPhotos.length);
+    console.log('PHOTOS_READY', qualityPhotosOf(s).length);
     if (!s.qualityNote) {
       const page = await flow.page();
       const textarea = await page.$('.quality-input');
       await textarea.input('灯光与灯罩修复已复验，施工照片齐全，清洁与随车物品已核对');
     }
     s = (await flow.state()).pageData;
-    if (!s.qualityPhotos.length || !s.qualityNote) throw new Error('质检照片或备注未写入');
+    if (!qualityPhotosOf(s).length || !s.qualityNote) throw new Error('质检照片或备注未写入');
     await flow.screenshot('105-quality-filled');
     const page = await flow.page();
     const submit = await page.$('.quality-sheet .btn--block');

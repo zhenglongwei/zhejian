@@ -18,9 +18,6 @@ Page({
     error: '',
     vehicle: null,
     summary: null,
-    lastVisitText: '',
-    totalText: '',
-    digest: '',
     orders: []
   },
 
@@ -36,14 +33,11 @@ Page({
     }
     this.setData({ loading: true, error: '' });
     api.vehicleArchive(this.data.vehicleId).then((archive) => {
-      const summary = archive.summary || { orderCount: 0, lastVisitAt: null, lastMileage: 0, totalCents: 0 };
+      const summary = archive.summary || { orderCount: 0 };
       this.setData({
         loading: false,
         vehicle: archive.vehicle || null,
         summary,
-        lastVisitText: dateText(summary.lastVisitAt),
-        totalText: summary.totalCents ? formatMoney(summary.totalCents) : '',
-        digest: archive.digest || '',
         orders: (archive.orders || []).map((order) => ({
           id: order.id,
           dateText: dateText(order.createdAt),

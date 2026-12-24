@@ -116,9 +116,9 @@ apiBase: 'http://127.0.0.1:3000/api/v1'
 | GET | `/orders/:id/work-assist` | 施工留证 AI 辅助（只读）：按已保存的单据给出留证缺口与历史判断 |
 | POST | `/orders/:id/work-assist/scan` | 主动扫描留证缺口并留痕：可带页面尚未保存的照片与旧件去向 |
 | POST | `/orders/:id/work-assist/notes` | 施工说明默认起草；不传 `quoteLineId` 时为本单全部可施工项目起草，AI 不可用时静默降级 |
-| POST | `/orders/:id/work-assist/photos` | 照片自动归属：给出项目与用途建议，未启用内部视觉服务时不发送图片 |
+| POST | `/orders/:id/work-assist/photos` | 照片自动归属：识别画面内容，匹配已有项目时直接归入对应项目的待保存分组；范围外提示可能是识别有误或超出施工范围并给出建议新增项目；未启用视觉服务时不发送图片，由店员手工归入或新建项目 |
 | POST | `/orders/:id/work-assist/judgments/:judgmentId/decide` | 确认、否决或改判施工留证的 AI 判断 |
-| POST | `/orders/:id/quote` | 发出报价；已发报价重新编辑时新增版本 |
+| POST | `/orders/:id/quote` | 发出报价；已发报价重新编辑时新增版本；可带 `pendingPhotos` 关联施工页新建项目的待报价照片 |
 | POST | `/orders/:id/confirm` | 车主当面确认报价 |
 | POST | `/orders/:id/handover` | 交车并生成案例草稿 |
 | GET | `/cases?filter=all` | 案例列表；支持 `draft / published` |

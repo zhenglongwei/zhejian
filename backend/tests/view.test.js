@@ -92,6 +92,35 @@ test('受管照片保留稳定键，预览使用限时签名且不污染 url', (
   assert.equal(storage.keyFromUrl(view.photos[0].url), key);
 });
 
+test('竣工完成但本单无需签发合格证时，视图仍标记已留档', () => {
+  const view = toOrderView({
+    id: 'o1',
+    storeId: 's1',
+    plateNumber: '浙A·TEST1',
+    inspectState: 'done',
+    createdAt: new Date(),
+    vehicle: {},
+    photos: [],
+    inspectionItems: [],
+    quotes: [],
+    audits: [],
+    cases: [],
+    qualityStatus: 'passed',
+    finalChecks: { torque: true, roadTest: true, cleaning: true },
+    roadTestDistanceKm: null,
+    roadTestResult: '路试正常',
+    completionDeclaredAt: new Date('2026-12-24T06:00:00Z'),
+    certificateIssued: null,
+    certificateNo: '',
+    certificateNote: ''
+  });
+  assert.equal(view.finalInspection.declared, true);
+  assert.equal(view.finalInspection.roadTestDistanceKm, null);
+  assert.equal(view.finalInspection.certificateIssued, null);
+  assert.equal(view.finalInspection.certificateNo, '');
+  assert.equal(view.finalInspection.certificateNote, '');
+});
+
 test('存储键拒绝目录穿越和非图片路径字符', () => {
   assert.throws(() => storage.keyFromUrl('storage://merchant-photos/s1/../../.env'), /路径不正确/);
   assert.throws(() => storage.keyFromUrl('storage://merchant-photos/s1/a.jpg?x=1'), /路径不正确/);
@@ -177,4 +206,46 @@ test('交车生成案例草稿，但绝不默认通过隐私机审', () => {
   assert.equal(data.sections.create.length, 6);
   assert.ok(data.sections.create.some((section) => section.sectionKey === 'faq'));
   assert.match(data.privacyBlockReasons[0], /机审/);
+});
+
+test('交车时车主问答随案例草稿生成「车主关心的问题」，排在常见问题之前', () => {
+  const data = createCaseData({
+    id: 'o2',
+    storeId: 's1',
+    plateNumber: '浙A·TEST2',
+    ownerName: '张三',
+    ownerRequest: '冷车刹车异响',
+    vehicle: { brand: '丰田', model: '凯美瑞' },
+    inspectionItems: [{ name: '前刹车片', result: 'abnormal', note: '磨损接近下限' }],
+    quotes: [{
+      status: 'confirmed',
+      kind: 'main',
+      createdAt: new Date(),
+      totalCents: 38000,
+      lines: [{ id: 'l1', kind: 'repair', name: '前刹车片更换', supplyType: 'parts', priceCents: 38000, decision: 'agree' }]
+    }],
+    repairWorks: [{ name: '前刹车片更换', note: '已更换并完成路试', completedAt: new Date() }],
+    qualityNote: '复检合格',
+    ownerQuestions: [
+      {
+        id: 'q1', status: 'answered', question: '施工合不合理？',
+        answer: '按确认报价更换前刹车片并完成路试，张先生可核对。',
+        askedAt: new Date('2026-12-20T02:00:00Z')
+      },
+      {
+        id: 'q2', status: 'pending_staff', question: '什么时候能取车？',
+        answer: '已转交门店', askedAt: new Date('2026-12-20T03:00:00Z')
+      }
+    ]
+  }, 'c2');
+  assert.equal(data.sections.create.length, 7);
+  const ownerqa = data.sections.create.find((section) => section.sectionKey === 'ownerqa');
+  assert.ok(ownerqa);
+  assert.equal(ownerqa.title, '车主关心的问题');
+  assert.equal(ownerqa.sortOrder, 5);
+  assert.equal(ownerqa.source, 'generated');
+  assert.equal(ownerqa.body, '问：施工合不合理？\n答：按确认报价更换前刹车片并完成路试，车主可核对。');
+  assert.doesNotMatch(ownerqa.body, /张先生|什么时候能取车|张三|浙A/);
+  const faq = data.sections.create.find((section) => section.sectionKey === 'faq');
+  assert.equal(faq.sortOrder, 6);
 });

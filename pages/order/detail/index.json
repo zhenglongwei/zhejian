@@ -2,6 +2,6 @@
   "navigationStyle": "custom",
   "navigationBarTitleText": "维修单",
   "usingComponents": {
-    "ai-assistant": "/components/ai-assistant/index"
+    "agent-chat": "/components/agent-chat/index"
   }
 }

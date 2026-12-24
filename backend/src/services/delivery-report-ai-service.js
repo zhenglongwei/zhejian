@@ -24,8 +24,8 @@ function redactSensitive(value) {
 
 function qualityStatusText(status) {
   return {
-    passed: '已记录质检合格',
-    pending: '待质检',
+    passed: '已记录竣工检验通过',
+    pending: '待竣工检验',
     rework: '需返工',
     repairing: '施工中',
     '': '未记录'
@@ -174,13 +174,13 @@ function buildFacts(order, section, draft) {
   }
   if (section === 'quality') {
     return common.concat([
-      `质检状态：${qualityStatusText(order.qualityStatus)}`,
-      `质检说明：${clean(order.qualityNote, 800) || '未填写'}`,
-      `质检检查项：${JSON.stringify(order.qualityChecks || null)}`,
-      `竣工核验：${JSON.stringify(order.finalChecks || null)}`,
-      `路试里程：${order.roadTestDistanceKm === undefined ? '未记录' : order.roadTestDistanceKm}；路试结论：${clean(order.roadTestResult, 500) || '未记录'}`,
+      `竣工检验状态：${qualityStatusText(order.qualityStatus)}`,
+      `检验说明：${clean(order.qualityNote, 800) || '未填写'}`,
+      `检验检查项：${JSON.stringify(order.qualityChecks || null)}`,
+      `竣工检验确认项：${JSON.stringify(order.finalChecks || null)}`,
+      `路试里程：${order.roadTestDistanceKm === undefined || order.roadTestDistanceKm === null ? '未记录' : order.roadTestDistanceKm}；路试结论：${clean(order.roadTestResult, 500) || '未记录'}`,
       `返工次数：${order.reworkCount || 0}；最近返工原因：${clean(order.reworkReason, 500) || '无记录'}`,
-      '只陈述已记录的返工、竣工核验和质检事实；质检通过不等于可以承诺未来无故障，不得写“绝对安全、永久正常、制动/路试合格”等无记录内容。没有返工记录就明确写“本单未登记返工”。'
+      '只陈述已记录的返工和竣工检验事实；检验通过不等于可以承诺未来无故障，不得写“绝对安全、永久正常、制动/路试合格”等无记录内容。没有返工记录就明确写“本单未登记返工”。'
     ]).join('\n');
   }
   if (section === 'unprocessed') {
@@ -233,12 +233,13 @@ function buildLocalDraft(order, section) {
     ].filter(Boolean).join('\n');
   }
   if (section === 'quality') {
+    const hasDistance = order.roadTestDistanceKm !== undefined && order.roadTestDistanceKm !== null;
     const roadTest = order.roadTestResult
-      ? `路试记录：${Number(order.roadTestDistanceKm) || 0} 公里；${order.roadTestResult}`
+      ? `路试记录：${hasDistance ? `${Number(order.roadTestDistanceKm) || 0} 公里；` : ''}${order.roadTestResult}`
       : '路试记录：未填写';
     return [
       `竣工检验：${qualityStatusText(order.qualityStatus)}`,
-      order.qualityNote ? `质检说明：${order.qualityNote}` : '',
+      order.qualityNote ? `检验说明：${order.qualityNote}` : '',
       roadTest,
       `返工记录：${order.reworkCount ? `本单登记返工 ${order.reworkCount} 次${order.reworkReason ? `，原因：${order.reworkReason}` : ''}` : '本单未登记返工'}`
     ].filter(Boolean).join('\n');

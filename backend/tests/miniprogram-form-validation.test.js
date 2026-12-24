@@ -143,6 +143,50 @@ test('预检接车校验一次返回车牌、里程、诉求和 VIN 错误，并
   delete global.Page;
 });
 
+test('解析车型配置在提交接口前校验 VIN 规范，含第 9 位校验位', async () => {
+  const wxCalls = installWx();
+  allowAllPermissions();
+  const api = require('../../services/api');
+  const originalDecodeVin = api.decodeVin;
+  const decoded = [];
+  api.decodeVin = (vin) => {
+    decoded.push(vin);
+    return Promise.resolve({ vin, brand: '大众', model: '朗逸 2024款' });
+  };
+  try {
+    const page = loadPage('pages/inspect/index.js');
+    page.schedulePersistDraft = function () {};
+    page.refreshIntakeVehicleMoreSummary = function () {};
+    page.data.intake = { vin: '12345678901234567' };
+    await page.decodeVinModel({});
+    page.data.intake.vin = 'LSVAM4187C2184840';
+    await page.decodeVinModel({});
+    assert.deepEqual(decoded, [], '校验位不符的 17 位车架号不应发出解析请求');
+    assert.match(wxCalls.toasts[wxCalls.toasts.length - 1].title, /第 9 位校验位/);
+
+    page.data.intake.vin = ' lsvam4187c2184847 ';
+    await page.decodeVinModel({});
+    assert.deepEqual(decoded, ['LSVAM4187C2184847'], '校验位正确时规范化后才请求解析接口');
+
+    const blurCalled = [];
+    page.decodeVinModel = (options) => {
+      blurCalled.push(options);
+      return Promise.resolve(null);
+    };
+    page.data.intake.vin = 'LSVAA123456789012';
+    page.onVinBlur();
+    page.data.intake.vin = 'LSVAM4187C2184840';
+    page.onVinBlur();
+    assert.equal(blurCalled.length, 1, '失焦自动解析也只对校验位正确的 VIN 触发');
+    delete require.cache[require.resolve('../../pages/inspect/index.js')];
+  } finally {
+    api.decodeVin = originalDecodeVin;
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+  }
+});
+
 test('预检完成校验汇总全部未确认必检项，而不是只提示第一项', async () => {
   installWx();
   allowAllPermissions();
@@ -277,7 +321,7 @@ test('报价费用拆分默认不启用；差额拦截、余额补平和自带�
     const line = {
       ...page.data.lines[0],
       name: '更换前刹车片', qty: 1, price: 18000, priceText: '180.00',
-      supplyType: 'parts', partSource: 'store', partBrand: '博世', partModel: 'P-001'
+      supplyType: 'parts', partSource: 'store', partBrand: '', partModel: '', warranty: ''
     };
     page.setData({ lines: [line] });
 
@@ -288,6 +332,9 @@ test('报价费用拆分默认不启用；差额拦截、余额补平和自带�
     assert.equal(submissions[0].lines[0].laborFee, null);
     assert.equal(submissions[0].lines[0].otherFee, null);
     assert.equal(submissions[0].lines[0].warranty, '');
+    assert.equal(submissions[0].lines[0].partSource, 'store');
+    assert.equal(submissions[0].lines[0].partBrand, '', '配件品牌选填，可留空提交');
+    assert.equal(submissions[0].lines[0].partModel, '', '型号规格选填，可留空提交');
 
     page.setData({ submitting: false, quoteOwnerLink: null });
     page.toggleFeeSplit({ currentTarget: { dataset: { index: 0 } } });
@@ -318,7 +365,10 @@ test('报价费用拆分默认不启用；差额拦截、余额补平和自带�
       currentTarget: { dataset: { index: 0, field: 'feeSplitNote' } },
       detail: { value: '配件与工时分别列示' }
     });
-    page.selectWarranty({ currentTarget: { dataset: { index: 0, value: '3个月 / 5000公里' } } });
+    page.onLineInput({
+      currentTarget: { dataset: { index: 0, field: 'warranty' } },
+      detail: { value: '3个月 / 5000公里' }
+    });
     assert.equal(page.data.lines[0].warranty, '3个月 / 5000公里');
     page.submit();
     await new Promise((resolve) => setImmediate(resolve));
@@ -346,8 +396,8 @@ test('报价费用拆分默认不启用；差额拦截、余额补平和自带�
 
     const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
     assert.match(wxml, /quote-line-\{\{item\.key\}\}-warranty/);
-    assert.match(wxml, /wx:for-index="warrantyIndex"[^>]*data-index="\{\{index\}\}"[^>]*bindtap="selectWarranty"/, '质保内层循环不能覆盖报价项目下标');
     assert.match(wxml, /bindtap="disableFeeSplit"/);
+    assert.doesNotMatch(wxml, /warranty-presets|selectWarranty/, '质保预设整排已从明细里删掉');
   } finally {
     api.saveQuote = originalSave;
     api.createOwnerLink = originalLink;

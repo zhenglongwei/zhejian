@@ -1,10 +1,14 @@
 // 统一对话内核：不绑定节点、不绑定供应商。
-// 模型可连续调用注册表里的工具；草稿类工具立即执行并带回执，
+// 模型可连续调用注册表里的工具，写操作直接落库并带回执，
 // 需确认的动作只生成确认单交回界面，由确认接口执行，模型不能自行放行。
 const { findTool, validateArguments } = require('./registry');
 
 const DEFAULT_MAX_STEPS = 8;
 const MAX_TOOL_RESULT_CHARS = 6000;
+const WRITE_CLAIM_VERBS = '写入|记录|记为|保存|设置|发出|发起|登记|绑定|更新|添加|删除|修改|提交|发布|完成|开启|打开|生成|派工|开工|完工|结算|收款|交车|归档|质检|通过';
+const UNBACKED_WRITE_CLAIM = new RegExp(
+  `(?:已将|已把|已成功|已[为对在给][^。，,\n]{0,30}?(?:${WRITE_CLAIM_VERBS})|已经[把将为对给][^。，,\n]{0,30}?(?:${WRITE_CLAIM_VERBS})|已(?:${WRITE_CLAIM_VERBS})|已经(?:${WRITE_CLAIM_VERBS}))`
+);
 
 function normalizeCall(call, step, index, usedIds) {
   const raw = call && typeof call === 'object' ? call : {};
@@ -98,7 +102,6 @@ function eventOf(step, tool, args, result) {
   if (result && result.undo) event.undo = result.undo;
   if (result && result.missing && result.missing.length) event.missing = result.missing;
   if (result && result.needsConfirmation) event.pendingConfirmation = true;
-  if (result && result.deferred) event.deferred = true;
   return event;
 }
 
@@ -119,10 +122,10 @@ async function runToolLoop(options = {}) {
 
   const events = [];
   const confirmations = [];
-  const deferredActions = [];
   const usedIds = new Set();
   let lastContent = '';
   let stepCount = 0;
+  let claimGuardRetried = false;
 
   for (let step = 0; step < maxSteps; step += 1) {
     stepCount = step + 1;
@@ -132,11 +135,21 @@ async function runToolLoop(options = {}) {
     lastContent = content;
 
     if (!rawCalls.length) {
+      const hasBackedAction = confirmations.length > 0
+        || events.some((event) => event.ok && !event.readOnly);
+      if (!claimGuardRetried && !hasBackedAction && UNBACKED_WRITE_CLAIM.test(content)) {
+        claimGuardRetried = true;
+        messages.push({ role: 'assistant', content });
+        messages.push({
+          role: 'user',
+          content: '你刚才的回复没有任何工具调用，但文字里声称已经完成改动。请实际调用对应工具完成后再简短回复，不要只回复文字；如果不需要改动，请如实说明没有改动。'
+        });
+        continue;
+      }
       return {
         reply: content,
         events,
         confirmations,
-        deferredActions,
         steps: stepCount,
         stopped: 'final'
       };
@@ -189,26 +202,6 @@ async function runToolLoop(options = {}) {
             preview,
             message: '该操作需要店员在界面上确认后才会执行，请先向店员说明并等待确认，不能当作已完成。'
           };
-        } else if (typeof ctx.shouldDeferAction === 'function' && ctx.shouldDeferAction(tool, parsed.value, ctx)) {
-          const created = typeof ctx.createDeferredAction === 'function'
-            ? await ctx.createDeferredAction(tool, parsed.value, ctx)
-            : {};
-          const detail = created && typeof created === 'object' ? created : {};
-          const label = typeof ctx.nodeLabel === 'function' ? ctx.nodeLabel(tool.node) : tool.node;
-          deferredActions.push({
-            tool: tool.name,
-            title: tool.title,
-            node: tool.node,
-            preview: detail.preview || (tool.preview ? tool.preview(parsed.value) : tool.title),
-            args: parsed.value,
-            eventIndex: events.length
-          });
-          result = {
-            ok: false,
-            deferred: true,
-            node: tool.node,
-            message: `该操作归属于「${label || tool.node}」页面，已安排跳转到该页面后再执行；执行完成前不能当作已完成。`
-          };
         } else {
           try {
             result = await tool.execute(parsed.value, ctx);
@@ -239,7 +232,6 @@ async function runToolLoop(options = {}) {
         reply: lastContent,
         events,
         confirmations,
-        deferredActions,
         steps: stepCount,
         stopped: 'max_steps'
       };
@@ -250,7 +242,6 @@ async function runToolLoop(options = {}) {
     reply: lastContent,
     events,
     confirmations,
-    deferredActions,
     steps: stepCount,
     stopped: 'max_steps'
   };
@@ -269,7 +260,6 @@ function publicActions(events) {
     };
     if (event.error) action.error = event.error;
     if (event.pendingConfirmation) action.pendingConfirmation = true;
-    if (event.deferred) action.deferred = true;
     if (event.undo) action.undo = event.undo;
     if (event.data && typeof event.data === 'object') action.data = event.data;
     if (event.missing && event.missing.length) action.missing = event.missing;

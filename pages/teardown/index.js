@@ -125,7 +125,8 @@ Page({
     assistantContext: { items: [] },
     assistantApplied: null,
     assistantSuggestions: [],
-    abnormalResultItems: []
+    abnormalResultItems: [],
+    agentScene: { node: 'teardown', focusItem: '', focusField: '', summary: '', ready: false }
   },
 
   onLoad(options = {}) {
@@ -204,6 +205,60 @@ Page({
       reports: view.reports || [],
       latestReport: view.latestReport || null
     });
+    this.syncAgentScene(view);
+  },
+
+  buildAgentScene(view) {
+    const source = view || this.data.view || {};
+    const items = source.items || [];
+    const counts = source.counts || {};
+    const names = items.slice(0, 4).map((item) => item.part || '').filter(Boolean).join('、');
+    const summary = [
+      items.length ? `已登记 ${items.length} 个拆检部位（${names}${items.length > 4 ? '等' : ''}）` : '尚未登记拆检部位',
+      `已授权 ${counts.authorized || 0}，待车主确认 ${counts.pending || 0}，缺结果 ${(source.missingResultParts || []).length}`,
+      source.latestReport ? '拆检报告已发布' : '拆检报告未发布',
+      this.data.finished ? '工单已结束' : ''
+    ].filter(Boolean).join('；');
+    return {
+      node: 'teardown',
+      focusItem: '',
+      focusField: '',
+      summary,
+      ready: !!source.orderId && !this.data.loading && !this.data.error && !this.data.finished
+    };
+  },
+
+  syncAgentScene(view) {
+    if (!this.data.orderId) return;
+    const scene = this.buildAgentScene(view);
+    const last = this.data.agentScene || {};
+    if (last.summary === scene.summary && last.ready === scene.ready && last.focusItem === scene.focusItem) return;
+    this.setData({ agentScene: scene });
+  },
+
+  onAgentActions(event) {
+    const results = (event && event.detail && event.detail.results) || [];
+    const okResults = results.filter((result) => result && result.ok);
+    if (!okResults.length) {
+      const failed = results.find((result) => result && result.error);
+      if (failed) wx.showToast({ title: failed.error, icon: 'none' });
+      return;
+    }
+    const orderId = this.data.orderId;
+    if (!orderId) return;
+    const linkResult = okResults.find((result) => result.data && result.data.ownerLink && result.data.ownerLink.path);
+    return api.getTeardown(orderId).then((view) => {
+      this.applyView(view);
+      if (linkResult) {
+        const link = linkResult.data.ownerLink;
+        const isPackage = link.scope === 'package';
+        this.setData({
+          ownerLink: Object.assign({}, link),
+          sharePath: link.path,
+          shareTitle: isPackage ? '检查报告与拆检方案' : '拆检报告'
+        });
+      }
+    }).catch(() => {});
   },
 
   // ---------- AI 清单草稿：逐项过目，没有批量确认 ----------

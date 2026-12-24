@@ -8,7 +8,7 @@ const PHOTO_CAPTIONS = {
   assembly: '装配过程留证',
   torque: '扭矩记录留证',
   finish: '完工留证',
-  quality: '质检验证留证',
+  quality: '检验照片留证',
   certificate: '竣工出厂合格证留档',
   delivery: '最终车况与交接留证',
   dashboard: '交车里程与油量留证',

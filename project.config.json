@@ -94,6 +94,10 @@
       {
         "type": "folder",
         "value": "minitest/"
+      },
+      {
+        "type": "file",
+        "value": "m0-preview-qr.png"
       }
     ],
     "include": []

@@ -8,9 +8,9 @@
   </view>
 
   <view wx:if="{{settlementBlocked}}" class="card owner-payment-alert">
-    <view class="owner-payment-alert__title">先完成竣工核验，再结算收款</view>
-    <view class="tiny">系统会按本单施工项目逐项带出检查方法，并要求登记路试和合格证声明。</view>
-    <view class="btn btn--secondary btn--block settlement-goto-completion" bindtap="goCompletion">去完成竣工核验</view>
+    <view class="owner-payment-alert__title">先完成竣工检验，再结算收款</view>
+    <view class="tiny">请按已确认施工项目逐项检验，并登记路试和车容；合格证按需登记。</view>
+    <view class="btn btn--secondary btn--block settlement-goto-completion" bindtap="goCompletion">去完成竣工检验</view>
   </view>
 
   <view wx:if="{{order.settlement && order.settlement.ownerPaymentNotifiedAt && !order.amounts.settled}}" class="card owner-payment-alert">
@@ -42,7 +42,7 @@
     <view class="tiny">未检查不代表正常；结算只针对已确认的报价和增项，未检查项目不在此次收费范围。</view>
   </view>
 
-  <view class="card settlement-card">
+  <view id="settlement-card" class="card settlement-card">
     <view class="between settlement-row">
       <text class="label">{{diagnosisOnly ? '诊断/拆检费用' : '已确认报价合计'}}</text>
       <text class="settlement-value">¥{{quoteTotalText}}</text>
@@ -54,14 +54,14 @@
       <text wx:if="{{fieldErrors.discountTotal}}" class="field-error-text">{{fieldErrors.discountTotal}}</text>
       <view class="settlement-input-wrap">
         <text>¥</text>
-        <input class="input settlement-input" type="digit" value="{{inspectionDiscountText}}" data-field="inspectionDiscountText" bindinput="onInput" disabled="{{!canSettle}}" />
+        <input class="input settlement-input" type="digit" value="{{inspectionDiscountText}}" data-field="inspectionDiscountText" bindinput="onInput" bindfocus="onAmountFocus" bindblur="onAmountBlur" disabled="{{!canSettle}}" />
       </view>
     </view>
     <view class="settlement-field">
       <text class="form-label">其他减免<text class="form-label__optional">选填，无则为 0</text></text>
       <view class="settlement-input-wrap">
         <text>¥</text>
-        <input class="input settlement-input" type="digit" value="{{otherDiscountText}}" data-field="otherDiscountText" bindinput="onInput" disabled="{{!canSettle}}" />
+        <input class="input settlement-input" type="digit" value="{{otherDiscountText}}" data-field="otherDiscountText" bindinput="onInput" bindfocus="onAmountFocus" bindblur="onAmountBlur" disabled="{{!canSettle}}" />
       </view>
     </view>
     <view id="settlement-discount-reason" class="form-row {{fieldErrors.discountReason ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-discount-reason' ? 'form-field--focus' : ''}}">
@@ -79,12 +79,12 @@
       <text class="form-label">实收<text class="form-required">结清时须等于应收</text></text>
       <view class="settlement-input-wrap">
         <text>¥</text>
-        <input class="input settlement-input {{fieldErrors.paid ? 'input--error' : ''}}" type="digit" value="{{paidText}}" data-field="paidText" bindinput="onInput" disabled="{{!canSettle}}" />
+        <input class="input settlement-input {{fieldErrors.paid ? 'input--error' : ''}}" type="digit" value="{{paidText}}" data-field="paidText" bindinput="onInput" bindfocus="onAmountFocus" bindblur="onAmountBlur" disabled="{{!canSettle}}" />
       </view>
       <text wx:if="{{fieldErrors.paid}}" class="field-error-text">{{fieldErrors.paid}}</text>
     </view>
-    <view id="settlement-difference" class="{{fieldErrors.differenceReason ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-difference' ? 'form-field--focus' : ''}}">
-      <text class="form-label">实收差异说明<text wx:if="{{differenceReasonRequired}}" class="form-required">金额不一致，必填</text><text wx:else class="form-label__optional">选填，金额一致时无需填写</text></text>
+    <view wx:if="{{differenceReasonRequired}}" id="settlement-difference" class="{{fieldErrors.differenceReason ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-difference' ? 'form-field--focus' : ''}}">
+      <text class="form-label">实收差异说明<text class="form-required">金额不一致，必填</text></text>
       <input class="input settlement-diff {{fieldErrors.differenceReason ? 'input--error' : ''}}" value="{{differenceReason}}" data-field="differenceReason" bindinput="onInput" placeholder="实收与应收不一致时填写原因" maxlength="500" disabled="{{!canSettle}}" />
       <text wx:if="{{fieldErrors.differenceReason}}" class="field-error-text">{{fieldErrors.differenceReason}}</text>
     </view>
@@ -112,24 +112,27 @@
   <view class="settlement-tip">确认结清后将记录收款时间和操作人。本轮不支持挂账、在线支付和反结算；如需退款或改账，请由管理员线下处理并补充记录。</view>
 
   <view class="settlement-submit-bar">
-    <view wx:if="{{canSettle}}" class="btn btn--block {{submitting || settlementBlocked ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : (settlementBlocked ? '请先完成竣工核验' : (diagnosisOnly ? '确认收款并结束工单' : '确认收款结清'))}}</view>
+    <view wx:if="{{canSettle}}" class="btn btn--block {{submitting || settlementBlocked ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '提交中…' : (settlementBlocked ? '请先完成竣工检验' : (diagnosisOnly ? '确认收款并结束工单' : '确认收款结清'))}}</view>
     <view wx:else class="settlement-readonly-tip">当前角色仅可查看账单。</view>
   </view>
 </view>
 
-<ai-assistant
-  wx:if="{{order && canSettle && order.settlement.status !== 'settled'}}"
-  node="settlement"
+<agent-chat
+  wx:if="{{order}}"
   order-id="{{orderId}}"
-  context="{{assistantContext}}"
-  applied="{{assistantApplied}}"
-  bind:open="onAssistantOpen"
-  bind:apply="onAssistantApply"
-  bind:loaded="onAssistantLoaded"
-  bind:resolve="onAssistantResolve"
-  bind:advance="onAssistantAdvance"
-  bind:undo="onAssistantUndo"
+  scene="{{agentScene}}"
+  bind:agentactions="onAgentActions"
 />
+
+<view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeShare">
+  <view class="action-sheet" catchtap="noop">
+    <view class="card-title">发送{{shareTitle}}</view>
+    <view class="muted">车主只能查看本单已发起的内容，不能查看成本、内部提示或其他工单。</view>
+    <button class="btn btn--block" open-type="share">发送给微信车主</button>
+    <view class="btn btn--secondary btn--block" bindtap="copyPath">复制小程序页面路径</view>
+    <view class="btn btn--ghost btn--block" bindtap="closeShare">关闭</view>
+  </view>
+</view>
 
 <form-error-panel
   visible="{{formErrorVisible}}"

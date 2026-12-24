@@ -10,6 +10,12 @@ Page({
   data: {
     token: '',
     quoteId: '',
+    qaItems: [],
+    qaQuestion: '',
+    qaAsking: false,
+    qaError: '',
+    qaPlaceholder: '例如：检测结果和报价对得上吗？',
+    qaQuick: ['检测结果和报价对得上吗？', '报价里有没有不合理项目？', '报价项目都有检测依据吗？', '哪些项目可以暂缓或不做？'],
     loading: true,
     error: '',
     detail: null,
@@ -48,6 +54,7 @@ Page({
   onLoad(options = {}) {
     this.setData({ token: options.token || '', quoteId: options.quoteId || '' });
     this.load();
+    this.loadQa();
   },
 
   onBack() {
@@ -57,6 +64,54 @@ Page({
 
   onRetry() {
     this.load();
+    this.loadQa();
+  },
+
+  // 车主问答：报价确认前可结合本单检测、报价与拆检记录追问，中立 AI 直接回答、不转交门店；每一问每一答都会留存。
+  loadQa() {
+    if (!this.data.token) return Promise.resolve();
+    return api.getOwnerQa(this.data.token).then((result) => {
+      const quick = result && Array.isArray(result.quickQuestions)
+        ? result.quickQuestions.filter(Boolean)
+        : [];
+      const patch = { qaItems: (result && result.items) || [], qaError: '' };
+      if (quick.length) {
+        patch.qaQuick = quick;
+        patch.qaPlaceholder = `例如：${quick[0]}`;
+      }
+      this.setData(patch);
+    }).catch(() => {});
+  },
+
+  onQaInput(event) {
+    this.setData({ qaQuestion: event.detail.value });
+  },
+
+  tapQuickQuestion(event) {
+    return this.askQa(event.currentTarget.dataset.question);
+  },
+
+  submitQa() {
+    return this.askQa();
+  },
+
+  askQa(question) {
+    const text = String(question || this.data.qaQuestion || '').trim();
+    if (!text) {
+      this.setData({ qaError: '请输入要问的问题' });
+      return Promise.resolve();
+    }
+    if (this.data.qaAsking) return Promise.resolve();
+    this.setData({ qaAsking: true, qaError: '' });
+    return api.askOwnerQa(this.data.token, { question: text }).then((item) => {
+      this.setData({
+        qaAsking: false,
+        qaQuestion: '',
+        qaItems: [item].concat(this.data.qaItems)
+      });
+    }).catch((error) => {
+      this.setData({ qaAsking: false, qaError: (error && error.message) || '提问未成功，请稍后重试' });
+    });
   },
 
   load() {
@@ -71,11 +126,15 @@ Page({
         ...line,
         amountText: formatMoney(line.amount),
         feeSplitText: line.feeSplit
-          ? `配件 ${formatMoney(line.feeSplit.partsFee)} · 工时 ${formatMoney(line.feeSplit.laborFee)} · 其他 ${formatMoney(line.feeSplit.otherFee)}`
+          ? [
+            `配件 ${formatMoney(line.feeSplit.partsFee)}`,
+            `工时 ${formatMoney(line.feeSplit.laborFee)}`,
+            line.feeSplit.otherFee ? `其他 ${formatMoney(line.feeSplit.otherFee)}` : ''
+          ].filter(Boolean).join(' · ')
           : '打包价，未拆分配件与工时',
         decision: line.decision || (quote.status === 'confirmed' ? 'agree' : ''),
         decisionLabel: DECISION_LABELS[line.decision] || '',
-        partSourceText: SOURCE_LABELS[line.partSource] || '',
+        partSourceLine: [SOURCE_LABELS[line.partSource] || '', String(line.partBrand || '').trim()].filter(Boolean).join(' · '),
         decidedAtText: line.decidedAt ? formatDate(new Date(line.decidedAt).getTime(), true) : ''
       }));
       this.setData({
@@ -175,7 +234,7 @@ Page({
 
   recalculate() {
     const agreed = this.data.lines
-      .filter((line) => line.decision === 'agree')
+      .filter((line) => line.decision === 'agree' || line.preauthorized)
       .reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
     this.setData({ loading: false, agreedText: formatMoney(agreed) });
   },
@@ -204,7 +263,7 @@ Page({
     if (!this.data.canDecide || this.data.submitting) return;
     const index = Number(event.currentTarget.dataset.index);
     const line = this.data.lines[index];
-    if (!line || line.decision === 'agree') return;
+    if (!line || !line.decision || line.decision === 'agree') return;
     this.setData({ reasonIndex: index, reasonDraft: line.decisionNote || '' });
   },
 
@@ -244,25 +303,21 @@ Page({
       return validation.showErrors(this, errors, { title: `还有 ${errors.length} 项未选择`, toast: false });
     }
     const inspection = this.data.lines.find((line) => line.kind === 'inspection');
-    const inspectionIndex = inspection ? this.data.lines.indexOf(inspection) : -1;
-    const inspectionAccepted = inspection && (inspection.decision === 'agree' || inspection.preauthorized);
+    const inspectionAccepted = !!inspection && (inspection.decision === 'agree' || inspection.preauthorized);
     const hasRepairAgree = this.data.lines.some((line) => line.kind !== 'inspection' && line.decision === 'agree');
     if (!hasRepairAgree && !inspectionAccepted) {
+      const message = inspection && this.data.lines.length === 1
+        ? '这份报价只有诊断/拆检费；如不接受，请选择“不接受本次报价”'
+        : (inspection
+          ? '所有项目都未同意；如不接受本次报价，请选择“不接受本次报价”'
+          : '维修项目都不做时，请选择“不接受本次报价”');
       return validation.showErrors(this, [{
-        key: 'repairDecision', label: '施工项目', message: '维修项目都不做时，请选择“不接受本次报价”', target: 'owner-quote-actions'
+        key: 'repairDecision', label: '报价项目', message, target: 'owner-quote-actions'
       }], { title: '请确认本次报价意向', toast: false });
-    }
-    if (inspection && !inspectionAccepted) {
-      return validation.showErrors(this, [{
-        key: `line_${inspectionIndex}`,
-        label: inspection.name || '诊断/拆检费',
-        message: '这笔诊断/拆检费需要您明确同意；如不接受，请选择“不接受本次报价”或联系门店',
-        target: `owner-quote-line-${inspectionIndex}`
-      }], { title: '诊断/拆检费待确认', toast: false });
     }
     wx.showModal({
       title: '确认这份报价？',
-      content: `本次同意施工金额 ${this.data.agreedText}。确认后本版报价锁定，未同意项目不进入施工和结算。${this.data.hasInspection ? '诊断/拆检费按页面所列费用约定执行。' : ''}`,
+      content: `本次同意金额 ${this.data.agreedText}。确认后本版报价锁定，未同意项目不进入施工和结算。${inspectionAccepted ? '诊断/拆检费按页面所列费用约定执行。' : ''}`,
       confirmText: '确认报价',
       success: (res) => {
         if (!res.confirm) return;
@@ -281,6 +336,7 @@ Page({
         }).then(() => {
           wx.showToast({ title: '报价已确认', icon: 'success' });
           this.load();
+          this.loadQa();
         }).catch((error) => {
           wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 });
         }).finally(() => this.setData({ submitting: false }));
@@ -310,6 +366,7 @@ Page({
         }).then(() => {
           wx.showToast({ title: '已反馈门店', icon: 'success' });
           this.load();
+          this.loadQa();
         }).catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none' }))
           .finally(() => this.setData({ submitting: false }));
       }

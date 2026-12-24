@@ -114,7 +114,10 @@ function packageDetail(overrides = {}) {
 
 test('合并包页面已注册，接口已导出，门店端拆检页发送的是合并包链接', () => {
   const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8'));
-  assert.ok(app.pages.includes('pages/owner/package/index'));
+  const routes = app.pages.concat(
+    (app.subpackages || app.subPackages || []).flatMap((pkg) => pkg.pages.map((page) => `${pkg.root}/${page}`))
+  );
+  assert.ok(routes.includes('pages/owner/package/index'));
 
   const source = fs.readFileSync(path.join(ROOT, 'services/api.js'), 'utf8');
   ['getOwnerPackage', 'confirmOwnerPackage'].forEach((name) => {
@@ -246,4 +249,51 @@ test('报价确认页同时展示拆检报告，可展开查看现象与照片',
   assert.match(wxml, /拆检报告/);
   assert.match(wxml, /拆检现象/);
   assert.match(wxml, /teardownReport\.unchecked/);
+});
+
+test('车主端存在深度诊断/拆检费时提示本次只是预报价，没有拆检费不提示', async () => {
+  const api = require('../../services/api');
+  installWx();
+  const originalGet = api.getOwnerQuote;
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
+  const wxss = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxss'), 'utf8');
+  assert.match(wxml, /wx:if="\{\{hasInspection\}\}" class="owner-prequote">本次报价只是预报价，需等最终拆检后才能确定正式报价。/);
+  assert.match(wxss, /\.owner-prequote\b/);
+
+  api.getOwnerQuote = async () => ({
+    quote: {
+      id: 'q_prequote', kind: 'main', status: 'sent', version: 1, total: 10000,
+      lines: [{
+        id: 'l_diag', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, amount: 10000,
+        feeTerms: '检测费可抵扣后续维修费', evidenceNote: '拆检异响来源'
+      }]
+    },
+    canDecide: true,
+    precheckReport: null
+  });
+  try {
+    const withInspection = loadPage('pages/owner/quote/index.js');
+    withInspection.setData({ token: 'tk_quote', quoteId: 'q_prequote' });
+    withInspection.load();
+    await flush();
+    assert.equal(withInspection.data.hasInspection, true);
+
+    api.getOwnerQuote = async () => ({
+      quote: {
+        id: 'q_plain', kind: 'main', status: 'sent', version: 1, total: 20000,
+        lines: [{ id: 'l_repair', kind: 'repair', name: '更换刹车片', qty: 1, price: 20000, amount: 20000 }]
+      },
+      canDecide: true,
+      precheckReport: null
+    });
+    const withoutInspection = loadPage('pages/owner/quote/index.js');
+    withoutInspection.setData({ token: 'tk_quote', quoteId: 'q_plain' });
+    withoutInspection.load();
+    await flush();
+    assert.equal(withoutInspection.data.hasInspection, false);
+  } finally {
+    api.getOwnerQuote = originalGet;
+    delete global.wx;
+    delete global.Page;
+  }
 });

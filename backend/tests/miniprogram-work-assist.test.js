@@ -28,7 +28,21 @@ function loadPage() {
 
 function setup(page) {
   global.getApp = () => ({ globalData: { user: { id: 'u1', roles: ['staff'] }, env: 'api' } });
-  global.wx = { showToast() {}, previewImage() {}, chooseMedia() {} };
+  const store = {};
+  const navigations = [];
+  const toasts = [];
+  global.wx = {
+    showToast(options) { toasts.push(options && options.title); },
+    previewImage() {},
+    chooseMedia() {},
+    getStorageSync(key) { return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : ''; },
+    setStorageSync(key, value) { store[key] = value; },
+    removeStorageSync(key) { delete store[key]; },
+    navigateTo(options) { navigations.push(options && options.url); }
+  };
+  page._store = store;
+  page._navigations = navigations;
+  page._toasts = toasts;
   const order = { id: 'o1', startedAt: Date.now(), quotes: [], works: [], photos: [], qualityStatus: 'repairing' };
   const parts = page.makeItem(order, { id: 'l1', name: '更换前刹车片', qty: 1, supplyType: 'parts' }, true);
   const service = page.makeItem(order, { id: 'l2', name: '四轮定位', qty: 1, supplyType: 'service' }, true);
@@ -98,7 +112,10 @@ function trayPhoto(overrides = {}) {
     reason: '',
     confidenceLabel: '',
     decidedByName: '',
-    unassignedReason: ''
+    unassignedReason: '',
+    description: '',
+    outOfScope: false,
+    suggestedName: ''
   }, overrides);
 }
 
@@ -113,16 +130,16 @@ function restore(api, originals) {
   delete global.getApp;
 }
 
-test('打开页面自动起草施工说明：初稿只展示待核对，不写入施工记录，也不重复起草', async () => {
+test('留证页打开时不再自动起草施工说明，只刷新照片归属能力', async () => {
   const api = require('../../services/api');
   const originals = {
-    scanWorkAssist: api.scanWorkAssist,
+    getWorkAssist: api.getWorkAssist,
     draftWorkNotes: api.draftWorkNotes,
     saveWorkEvidence: api.saveWorkEvidence
   };
   let draftCalls = 0;
   let saves = 0;
-  api.scanWorkAssist = async () => assistView();
+  api.getWorkAssist = async () => assistView({ notes: [pendingNote()] });
   api.draftWorkNotes = async () => {
     draftCalls += 1;
     return assistView({ drafted: 1, notes: [pendingNote()] });
@@ -131,114 +148,15 @@ test('打开页面自动起草施工说明：初稿只展示待核对，不写�
   const page = loadPage();
   try {
     setup(page);
+    assert.equal(typeof page.maybeAutoDraftNotes, 'undefined');
+    assert.equal(typeof page.decideNoteDraft, 'undefined');
     await page.refreshAssist();
     assert.equal(page.data.assist.canAssist, true);
-    assert.equal(page.data.assist.canDecide, true);
-    await page.maybeAutoDraftNotes();
-    assert.equal(draftCalls, 1);
-    const item = page.data.items[0];
-    assert.equal(item.note, '', '初稿不直接写进施工说明');
-    assert.equal(item.noteDraft.judgmentId, 'aj1');
-    assert.equal(item.noteDraft.status, 'pending');
-    assert.equal(item.noteDraft.note, '按报价项目施工，施工内容待补充');
+    assert.equal(page.data.assist.notes, undefined, '不再接收说明初稿');
+    assert.equal(page.data.items[0].note, '');
+    assert.equal(page.data.items[0].noteDraft, undefined);
+    assert.equal(draftCalls, 0);
     assert.equal(saves, 0);
-
-    // 再次刷新不会重复起草。
-    await page.maybeAutoDraftNotes();
-    assert.equal(draftCalls, 1);
-  } finally {
-    restore(api, originals);
-  }
-});
-
-test('采用初稿只填输入框并确认判断，不调用保存接口；否决后不再展示初稿', async () => {
-  const api = require('../../services/api');
-  const originals = { decideWorkAssist: api.decideWorkAssist, saveWorkEvidence: api.saveWorkEvidence };
-  let decided = null;
-  let saves = 0;
-  api.decideWorkAssist = async (orderId, judgmentId, payload) => {
-    decided = { judgmentId, payload };
-    return {
-      judgment: { id: judgmentId, status: payload.action === 'accept' ? 'accepted' : 'rejected' },
-      assist: assistView({
-        notes: [pendingNote({
-          status: payload.action === 'accept' ? 'accepted' : 'rejected',
-          statusLabel: payload.action === 'accept' ? '已确认' : '已否决',
-          decidedByName: '陈师傅'
-        })]
-      })
-    };
-  };
-  api.saveWorkEvidence = async () => { saves += 1; };
-  const page = loadPage();
-  try {
-    setup(page);
-    page.applyAssistView(assistView({ notes: [pendingNote()] }));
-    page.decideNoteDraft({ currentTarget: { dataset: { index: 0, action: 'accept' } } });
-    await flush();
-    assert.equal(decided.judgmentId, 'aj1');
-    assert.equal(decided.payload.action, 'accept');
-    assert.equal(page.data.items[0].note, '按报价项目施工，施工内容待补充');
-    assert.equal(page.data.items[0].noteDraft.status, 'accepted');
-    assert.equal(page.data.items[0].noteDraft.decidedByName, '陈师傅');
-    assert.equal(saves, 0, '确认判断不等于保存施工记录');
-
-    page.applyAssistView(assistView({ notes: [pendingNote()] }));
-    page.decideNoteDraft({ currentTarget: { dataset: { index: 0, action: 'reject' } } });
-    await flush();
-    assert.equal(decided.payload.action, 'reject');
-    assert.equal(page.data.items[0].noteDraft.status, 'rejected');
-    assert.equal(saves, 0);
-  } finally {
-    restore(api, originals);
-  }
-});
-
-test('店员自己写了说明时改判留痕：以我写的为准，不覆盖店员内容', async () => {
-  const api = require('../../services/api');
-  const original = api.decideWorkAssist;
-  let decided = null;
-  api.decideWorkAssist = async (orderId, judgmentId, payload) => {
-    decided = { judgmentId, payload };
-    return { judgment: { id: judgmentId, status: 'rejected' }, assist: assistView() };
-  };
-  const page = loadPage();
-  try {
-    setup(page);
-    page.applyAssistView(assistView({ notes: [pendingNote()] }));
-    page.onNoteInput({ currentTarget: { dataset: { index: 0 } }, detail: { value: '已更换前刹车片并复紧' } });
-    page.decideNoteDraft({ currentTarget: { dataset: { index: 0, action: 'override' } } });
-    await flush();
-    assert.equal(decided.payload.action, 'override');
-    assert.equal(decided.payload.draftNote, '已更换前刹车片并复紧');
-    assert.equal(page.data.items[0].note, '已更换前刹车片并复紧');
-
-    // 没有写说明时不能改判。
-    page.setData({ 'items[0].note': '' });
-    page.decideNoteDraft({ currentTarget: { dataset: { index: 0, action: 'override' } } });
-    await flush();
-    assert.equal(decided.payload.action, 'override');
-  } finally {
-    api.decideWorkAssist = original;
-    delete global.Page;
-    delete global.wx;
-    delete global.getApp;
-  }
-});
-
-test('AI 不可用时默认起草静默降级，手工填写不受影响', async () => {
-  const api = require('../../services/api');
-  const originals = { scanWorkAssist: api.scanWorkAssist, draftWorkNotes: api.draftWorkNotes };
-  api.scanWorkAssist = async () => assistView();
-  api.draftWorkNotes = async () => { throw new Error('AI 助手尚未配置，可继续手工填写和保存'); };
-  const page = loadPage();
-  try {
-    setup(page);
-    await page.refreshAssist();
-    await page.maybeAutoDraftNotes();
-    assert.match(page.data.assist.message, /手工填写/);
-    assert.equal(page.data.items[0].noteDraft, null);
-    assert.equal(page.data.assist.drafting, false);
     page.onNoteInput({ currentTarget: { dataset: { index: 0 } }, detail: { value: '手工施工记录' } });
     assert.equal(page.data.items[0].note, '手工施工记录');
   } finally {
@@ -246,46 +164,37 @@ test('AI 不可用时默认起草静默降级，手工填写不受影响', async
   }
 });
 
-test('留证缺口提醒可见、可否决：处理后重新扫描并留痕', async () => {
+test('留证页不再展示顶部缺口提醒：不渲染缺口，也不扫描留痕', async () => {
   const api = require('../../services/api');
-  const originals = { scanWorkAssist: api.scanWorkAssist, decideWorkAssist: api.decideWorkAssist };
+  const originals = { getWorkAssist: api.getWorkAssist, scanWorkAssist: api.scanWorkAssist };
   let scans = 0;
-  let decided = null;
+  api.getWorkAssist = async () => assistView({ gaps: [pendingGap()] });
   api.scanWorkAssist = async () => {
     scans += 1;
-    return scans === 1
-      ? assistView({ gaps: [pendingGap()] })
-      : assistView({ gaps: [pendingGap({ status: 'rejected', statusLabel: '已否决', decidedByName: '陈师傅' })] });
-  };
-  api.decideWorkAssist = async (orderId, judgmentId, payload) => {
-    decided = { judgmentId, payload };
-    return { judgment: { id: judgmentId, status: 'rejected' }, assist: assistView() };
+    return assistView({ gaps: [pendingGap()] });
   };
   const page = loadPage();
   try {
     setup(page);
     await page.refreshAssist();
-    assert.equal(page.data.assist.gaps.length, 1);
-    assert.equal(page.data.assist.gaps[0].title, '「更换前刹车片」缺完工照');
-    page.decideGap({ currentTarget: { dataset: { judgmentId: 'ag1', action: 'reject' } } });
-    await flush();
-    await flush();
-    assert.equal(decided.judgmentId, 'ag1');
-    assert.equal(decided.payload.action, 'reject');
-    assert.equal(scans, 2, '处理后重新扫描');
-    assert.equal(page.data.assist.gaps[0].status, 'rejected');
-    assert.equal(page.data.assist.gaps[0].decidedByName, '陈师傅');
+    assert.equal(scans, 0, '打开页面不再扫描缺口');
+    assert.equal(page.data.assist.gaps, undefined);
+    assert.equal(page.data.assist.history, undefined);
+    assert.equal(typeof page.decideGap, 'undefined');
+    const file = path.resolve(__dirname, '../../pages/work-evidence/index.wxml');
+    const source = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /AI 留证缺口提醒|assist-card|assist-gap|decideGap|assist\.gaps/);
   } finally {
     restore(api, originals);
   }
 });
 
-test('照片自动归属：上传后给出项目与用途建议，确认后照片落到对应分组且仍未保存', async () => {
+test('照片自动归属：匹配已有项目后直接落入对应分组，仍需店员保存', async () => {
   const api = require('../../services/api');
   const originals = {
     attributeWorkPhotos: api.attributeWorkPhotos,
     decideWorkAssist: api.decideWorkAssist,
-    scanWorkAssist: api.scanWorkAssist
+    getWorkAssist: api.getWorkAssist
   };
   let attributePayload = null;
   let decided = null;
@@ -305,9 +214,9 @@ test('照片自动归属：上传后给出项目与用途建议，确认后照�
         judgmentId: 'ap1',
         status: 'pending',
         statusLabel: '待确认',
-        reason: '未启用内部视觉服务，按本单留证缺口顺序建议归入「更换前刹车片」的新件 / 配件身份；请逐张核对',
-        confidenceLabel: '把握低',
-        requiresIndividualReview: true
+        reason: '画面可见新件包装，属于更换前刹车片的新件 / 配件身份',
+        confidenceLabel: '把握高',
+        requiresIndividualReview: false
       }]
     });
   };
@@ -315,7 +224,7 @@ test('照片自动归属：上传后给出项目与用途建议，确认后照�
     decided = { judgmentId, payload };
     return { judgment: { id: judgmentId, status: 'accepted' }, assist: assistView() };
   };
-  api.scanWorkAssist = async () => assistView();
+  api.getWorkAssist = async () => assistView();
   const page = loadPage();
   try {
     setup(page);
@@ -323,21 +232,13 @@ test('照片自动归属：上传后给出项目与用途建议，确认后照�
     await page.requestAttribution();
     assert.equal(attributePayload.photos.length, 1);
     assert.equal(attributePayload.photos[0].clientId, 'attr_1');
-    const tray = page.data.attribution.tray[0];
-    assert.equal(tray.judgmentId, 'ap1');
-    assert.equal(tray.proposal.evidenceKind, 'new_part');
-    assert.equal(tray.confidenceLabel, '把握低');
-
-    page.decideAttribution({ currentTarget: { dataset: { clientId: 'attr_1', action: 'accept' } } });
-    await flush();
-    await flush();
     assert.equal(decided.judgmentId, 'ap1');
     assert.equal(decided.payload.action, 'accept');
     const group = page.data.items[0].groups.find((entry) => entry.kind === 'new_part');
     assert.equal(group.photos.length, 1);
     assert.equal(group.photos[0].url, 'storage://merchant-photos/s1/repair/a.jpg');
-    assert.equal(group.photos[0].saved, false, '确认判断不等于保存，照片仍待店员保存');
-    assert.equal(page.data.attribution.tray.length, 0);
+    assert.equal(group.photos[0].saved, false, '直接归入不等于保存，照片仍待店员保存');
+    assert.equal(page.data.attribution.tray.length, 0, '匹配照片归入后不再留在待归属列表');
   } finally {
     restore(api, originals);
   }
@@ -360,7 +261,7 @@ test('改判与手动选择：改判写留痕判断；AI 未给出归属的照�
     page.setData({
       'attribution.tray': [
         trayPhoto({ judgmentId: 'ap1', status: 'pending', proposal: { quoteLineId: 'l1', lineName: '更换前刹车片', evidenceKind: 'finish', kindLabel: '完工效果' } }),
-        trayPhoto({ clientId: 'attr_2', url: 'storage://merchant-photos/s1/repair/b.jpg', unassignedReason: '本单必留照片已齐' })
+        trayPhoto({ clientId: 'attr_2', url: 'storage://merchant-photos/s1/repair/b.jpg', unassignedReason: 'AI 暂时无法识别图片内容：可加入已有项目，或新建项目后按需增项报价' })
       ]
     });
 
@@ -399,15 +300,16 @@ test('改判与手动选择：改判写留痕判断；AI 未给出归属的照�
 test('归属失败时给出可理解提示，不影响手工上传与保存', async () => {
   const api = require('../../services/api');
   const original = api.attributeWorkPhotos;
-  api.attributeWorkPhotos = async () => { throw new Error('AI 助手尚未配置，可继续手工填写和保存'); };
+  api.attributeWorkPhotos = async () => { throw new Error('AI 归属暂不可用'); };
   const page = loadPage();
   try {
     setup(page);
     page.setData({ 'attribution.tray': [trayPhoto()] });
     await page.requestAttribution();
-    assert.match(page.data.attribution.message, /手工填写/);
+    assert.match(page.data.attribution.message, /新建项目/);
     assert.equal(page.data.attribution.attributing, false);
     assert.equal(page.data.attribution.tray.length, 1, '照片留在待归属列表，店员可手动选择');
+    assert.match(page.data.attribution.tray[0].unassignedReason, /新建项目/);
   } finally {
     api.attributeWorkPhotos = original;
     delete global.Page;
@@ -416,7 +318,159 @@ test('归属失败时给出可理解提示，不影响手工上传与保存', as
   }
 });
 
-test('施工页模板包含缺口提醒、照片归属与说明初稿区域，标签配平', () => {
+test('照片自动归属展示识别内容与范围外提醒；新建项目保存到本机并可跳增项报价', async () => {
+  const api = require('../../services/api');
+  const workPendingQuote = require('../../utils/work-pending-quote');
+  const originals = {
+    attributeWorkPhotos: api.attributeWorkPhotos,
+    getWorkAssist: api.getWorkAssist,
+    decideWorkAssist: api.decideWorkAssist
+  };
+  api.attributeWorkPhotos = async () => assistView({
+    attributions: [
+      {
+        clientId: 'attr_1',
+        url: 'storage://merchant-photos/s1/repair/a.jpg',
+        proposal: {
+          quoteLineId: 'l1', lineName: '更换前刹车片', evidenceKind: 'finish', kindLabel: '完工效果'
+        },
+        description: '装好的前刹车片与车轮',
+        outOfScope: false,
+        suggestedName: '',
+        unassignedReason: '',
+        judgmentId: 'ap1',
+        status: 'pending',
+        statusLabel: '待确认',
+        reason: '画面是刹车片完工状态',
+        confidenceLabel: '把握高'
+      },
+      {
+        clientId: 'attr_2',
+        url: 'storage://merchant-photos/s1/repair/b.jpg',
+        proposal: null,
+        description: '举升机旁准备更换的刹车油瓶',
+        outOfScope: true,
+        suggestedName: '更换刹车油',
+        unassignedReason: '画面不属于本单施工项目：可能是识别有误，也可能是超出施工范围的项目',
+        judgmentId: '',
+        status: '',
+        statusLabel: '',
+        reason: '画面是刹车油瓶，不在已列项目里',
+        confidenceLabel: '把握中'
+      }
+    ]
+  });
+  api.getWorkAssist = async () => assistView();
+  let decided = null;
+  let decideCalls = 0;
+  api.decideWorkAssist = async (orderId, judgmentId, payload) => {
+    decideCalls += 1;
+    decided = { judgmentId, payload };
+    return { judgment: { id: judgmentId, status: 'rejected' }, assist: assistView() };
+  };
+  const page = loadPage();
+  try {
+    setup(page);
+    page.setData({
+      'attribution.tray': [
+        trayPhoto(),
+        trayPhoto({ clientId: 'attr_2', url: 'storage://merchant-photos/s1/repair/b.jpg', previewUrl: 'https://img/b.jpg' })
+      ]
+    });
+    await page.requestAttribution();
+    const outside = page.data.attribution.tray[0];
+    assert.equal(outside.clientId, 'attr_2', '匹配照片直接归入项目，范围外照片留在待归属');
+    assert.equal(outside.description, '举升机旁准备更换的刹车油瓶');
+    assert.equal(outside.outOfScope, true);
+    assert.equal(outside.suggestedName, '更换刹车油');
+    assert.match(outside.unassignedReason, /不属于本单施工项目/);
+    assert.equal(decided && decided.payload.action, 'accept');
+    const matchedGroup = page.data.items[0].groups.find((entry) => entry.kind === 'finish');
+    assert.equal(matchedGroup.photos.length, 1, '匹配照片已落到施工项待保存分组');
+
+    page.createNewItemFromTray({ currentTarget: { dataset: { clientId: 'attr_2' } } });
+    await flush();
+    assert.equal(page.data.attribution.tray.length, 0, '范围外照片从待归属列表移到新项目');
+    assert.equal(page.data.newItems.length, 1);
+    const created = page.data.newItems[0];
+    assert.ok(created.key.startsWith('wn_'));
+    assert.equal(created.name, '更换刹车油');
+    assert.equal(created.description, '举升机旁准备更换的刹车油瓶');
+    assert.equal(created.photo.url, 'storage://merchant-photos/s1/repair/b.jpg');
+    assert.equal(decideCalls, 1, '没有 AI 判断的照片新建项目时不写判断');
+    assert.equal(workPendingQuote.list('o1').length, 1);
+    assert.equal(workPendingQuote.list('o1')[0].key, created.key);
+
+    page.onNewItemNameInput({
+      currentTarget: { dataset: { key: created.key } },
+      detail: { value: '更换刹车油 DOT4' }
+    });
+    assert.equal(page.data.newItems[0].name, '更换刹车油 DOT4');
+    assert.equal(workPendingQuote.find('o1', created.key).name, '更换刹车油 DOT4');
+
+    page.goSupplementQuote({ currentTarget: { dataset: { key: created.key } } });
+    assert.equal(page._navigations.length, 1);
+    assert.equal(
+      page._navigations[0],
+      '/pages/quote/edit/index?id=o1&kind=supplement&workKey=' + encodeURIComponent(created.key)
+    );
+    assert.equal(page._reloadOnShow, true);
+
+    page.onNewItemNameInput({
+      currentTarget: { dataset: { key: created.key } },
+      detail: { value: '   ' }
+    });
+    page.goSupplementQuote({ currentTarget: { dataset: { key: created.key } } });
+    assert.equal(page._navigations.length, 1, '名称为空时不跳转');
+    assert.match(page._toasts[page._toasts.length - 1], /填写新项目名称/);
+
+    page.removeNewItem({ currentTarget: { dataset: { key: created.key } } });
+    assert.equal(page.data.newItems.length, 0);
+    assert.equal(workPendingQuote.list('o1').length, 0, '移除后本地缓存也清掉');
+  } finally {
+    restore(api, originals);
+  }
+});
+
+test('从已有匹配建议直接新建项目：否决原归属判断并保留照片', async () => {
+  const api = require('../../services/api');
+  const originals = {
+    getWorkAssist: api.getWorkAssist,
+    decideWorkAssist: api.decideWorkAssist
+  };
+  api.getWorkAssist = async () => assistView();
+  let decided = null;
+  api.decideWorkAssist = async (orderId, judgmentId, payload) => {
+    decided = { judgmentId, payload };
+    return { judgment: { id: judgmentId, status: 'rejected' }, assist: assistView() };
+  };
+  const page = loadPage();
+  try {
+    setup(page);
+    page.setData({
+      'attribution.tray': [trayPhoto({
+        judgmentId: 'ap1',
+        status: 'pending',
+        proposal: { quoteLineId: 'l1', lineName: '更换前刹车片', evidenceKind: 'finish', kindLabel: '完工效果' },
+        description: '刹车油壶与油管',
+        suggestedName: '更换刹车油'
+      })]
+    });
+    page.createNewItemFromTray({ currentTarget: { dataset: { clientId: 'attr_1' } } });
+    await flush();
+    await flush();
+    assert.equal(decided.judgmentId, 'ap1');
+    assert.equal(decided.payload.action, 'reject');
+    assert.equal(decided.payload.note, '按新项目处理');
+    assert.equal(page.data.newItems.length, 1);
+    assert.equal(page.data.newItems[0].name, '更换刹车油', '模型没给建议名时回退为空，由店员填写');
+    assert.equal(page.data.attribution.tray.length, 0);
+  } finally {
+    restore(api, originals);
+  }
+});
+
+test('施工页模板包含 AI 批量识别与逐项识图区域，顶部缺口提醒已移除，标签配平', () => {
   const file = path.resolve(__dirname, '../../pages/work-evidence/index.wxml');
   const source = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
   const stack = [];
@@ -429,12 +483,20 @@ test('施工页模板包含缺口提醒、照片归属与说明初稿区域，�
     else stack.push(match[1]);
   }
   assert.deepEqual(stack, []);
-  assert.match(source, /bindtap="decideGap"/);
-  assert.match(source, /bindtap="decideNoteDraft"/);
+  assert.equal(/decideGap|assist-card|assist-gap|assist\.gaps|AI 留证缺口提醒/.test(source), false, '顶部缺口提醒已移除');
+  assert.match(source, /bindtap="recognizeWorkNote"/);
+  assert.match(source, /bindtap="applyNoteAiProposal"/);
+  assert.match(source, /bindtap="ignoreNoteAiProposal"/);
+  assert.match(source, /item\.noteAiProposal/);
+  assert.match(source, /AI 批量识别/);
+  assert.match(source, /让 AI 帮你识别图片，完成工单/);
+  assert.match(source, /bindtap="chooseAttributionPhotos"/);
   assert.match(source, /bindtap="decideAttribution"/);
   assert.match(source, /bindtap="confirmOverride"/);
-  assert.match(source, /assist\.gaps/);
   assert.match(source, /attribution\.tray/);
-  assert.match(source, /item\.noteDraft/);
+  assert.match(source, /建议新增项目/);
+  assert.equal(/decideNoteDraft|item\.noteDraft|generateWorkNote/.test(source), false, '说明初稿入口已移除');
   assert.equal(/applyWorkNoteSuggestion/.test(source), false, '旧的点按钮起草入口已移除');
+  assert.equal(/AI 照片归属|attribution-add|toggleAttributionPanel|上传照片，自动判断项目与用途/.test(source), false,
+    '旧的 AI 照片归属入口与竖长上传按钮已重做');
 });

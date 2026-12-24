@@ -25,6 +25,29 @@ function ensureActive(order) {
   if (order.deliveredAt) throw conflict('工单已交车，不能继续操作');
 }
 
+function normalizeCertificateIssued(value) {
+  if (value === true) return true;
+  if (value === false) return false;
+  return null;
+}
+
+function normalizeRoadTestDistance(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  return Number(value);
+}
+
+function completionRoadTestText(roadTestChecked, distanceKm) {
+  if (!roadTestChecked) return '未路试，已填写原因';
+  if (distanceKm !== null && distanceKm !== undefined && distanceKm > 0) return `路试 ${distanceKm} 公里`;
+  return '已路试（未登记里程）';
+}
+
+function completionCertificateAuditText(certificateIssued, certificateNo, inspector, certificateNote) {
+  if (certificateIssued === true) return `已登记合格证 ${certificateNo}，检验员 ${inspector}`;
+  if (certificateIssued === false) return `门店声明未签发合格证：${certificateNote}`;
+  return '本单无需签发合格证';
+}
+
 async function authorizeDiagnostic(orderId, payload, auth) {
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
@@ -107,8 +130,8 @@ async function completeRepair(orderId, auth) {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
     if (!order.startedAt) throw conflict('请先开始施工');
-    if (order.qualityStatus === 'pending') throw conflict('已提交质检，请勿重复完工');
-    if (order.qualityStatus === 'passed') throw conflict('质检已通过，不能重复提交完工');
+    if (order.qualityStatus === 'pending') throw conflict('已提交竣工检验，请勿重复完工');
+    if (order.qualityStatus === 'passed') throw conflict('竣工检验已通过，不能重复提交完工');
     if (order.settlement && order.settlement.status === 'settled') throw conflict('工单已结清，不能重新提交施工');
     if (order.qualityStatus === 'rework') {
       const reworkSince = order.qualityCheckedAt ? new Date(order.qualityCheckedAt).getTime() : 0;
@@ -117,7 +140,7 @@ async function completeRepair(orderId, auth) {
       }) || (order.photos || []).some((photo) => {
         return photo.stage === 'repair' && new Date(photo.createdAt).getTime() >= reworkSince;
       });
-      if (!hasReworkRecord) throw conflict('请先在“返工记录 / 补照片”中保存返工处理，再重新提交质检');
+      if (!hasReworkRecord) throw conflict('请先在“返工记录 / 补照片”中保存返工处理，再重新提交竣工检验');
     }
     assertAllWorkEvidence(order);
     await tx.repairOrder.update({
@@ -129,7 +152,7 @@ async function completeRepair(orderId, auth) {
         qualityCheckedAt: null
       }
     });
-    await recordAudit(tx, { auth, orderId, action: 'repair.completed', text: '施工完工，提交质检' });
+    await recordAudit(tx, { auth, orderId, action: 'repair.completed', text: '施工完工，提交竣工检验' });
   });
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }
@@ -138,15 +161,30 @@ async function qualityCheck(orderId, payload, auth) {
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     ensureActive(order);
-    if (!order.repairCompletedAt) throw conflict('施工完工后才能质检');
+    if (!order.repairCompletedAt) throw conflict('施工完工后才能进行竣工检验');
     if (order.qualityStatus === 'passed' && payload.passed) return;
-    if (order.qualityStatus === 'rework') throw conflict('返工完成并重新提交质检后才能再次质检');
-    if (order.settlement && order.settlement.status === 'settled') throw conflict('工单已结清，不能修改质检结果');
+    if (order.qualityStatus === 'rework') throw conflict('返工完成并重新提交竣工检验后才能再次检验');
+    if (order.settlement && order.settlement.status === 'settled') throw conflict('工单已结清，不能修改检验结果');
     if (payload.passed) {
       const projectVerifications = assertQualityEvidence(payload, order);
       const qualityChecks = normalizeQualityChecks(payload.checks, order, projectVerifications);
       if (projectVerifications.length) qualityChecks.projectResults = projectVerifications;
-      await appendNodePhotos(tx, order, payload.photos, { stage: 'quality', evidenceKind: 'quality' });
+      const qualityPhotos = Array.isArray(payload.photos) ? payload.photos : [];
+      const workByLine = new Map((order.repairWorks || []).map((work) => [work.quoteLineId, work]));
+      const photoGroups = new Map();
+      qualityPhotos.forEach((photo) => {
+        const lineId = String((photo && photo.quoteLineId) || '');
+        if (!photoGroups.has(lineId)) photoGroups.set(lineId, []);
+        photoGroups.get(lineId).push(photo);
+      });
+      for (const [lineId, list] of photoGroups.entries()) {
+        const work = lineId ? workByLine.get(lineId) : null;
+        await appendNodePhotos(tx, order, list, {
+          stage: 'quality',
+          evidenceKind: 'quality',
+          workId: work ? work.id : undefined
+        });
+      }
       await tx.repairOrder.update({
         where: { id: orderId },
         data: {
@@ -156,7 +194,12 @@ async function qualityCheck(orderId, payload, auth) {
           qualityCheckedAt: new Date()
         }
       });
-      await recordAudit(tx, { auth, orderId, action: 'quality.passed', text: `质检合格，项目复验与本轮影像已留存${payload.note ? `：${payload.note}` : ''}` });
+      await recordAudit(tx, {
+        auth,
+        orderId,
+        action: 'quality.passed',
+        text: `质检合格，项目复验已留存${qualityPhotos.length ? `（含本轮质检照片 ${qualityPhotos.length} 张）` : ''}${payload.note ? `：${payload.note}` : ''}`
+      });
     } else {
       if (order.certificateIssued === true) {
         throw conflict('本单已登记签发合格证，不能直接打回返工；请由管理员按线下质量流程处理');
@@ -190,71 +233,207 @@ async function qualityCheck(orderId, payload, auth) {
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }
 
-async function saveCompletion(orderId, payload, auth) {
-  await prisma.$transaction(async (tx) => {
-    const order = await loadOrder(orderId, auth.storeId, tx, true);
-    ensureActive(order);
-    if (order.qualityStatus !== 'passed') throw conflict('质检合格后才能填写竣工自检与合格证声明');
-    assertCompletionPayload(payload, order);
-    if (order.deliveredAt || order.report) {
-      throw conflict('工单已交车，不能修改竣工记录');
-    }
-    const alreadyDeclared = !!order.completionDeclaredAt;
-    const certificateJustIssued = payload.certificateIssued === true && order.certificateIssued !== true;
-    if (order.certificateIssued === true) {
-      if (payload.certificateIssued !== true) throw conflict('已签发合格证不能改为未签发');
-      if (String(payload.certificateNo) !== order.certificateNo) throw conflict('合格证已登记，证号不能直接修改；如需更正请走线下质量记录');
-    }
-    let certificatePhotoId = order.certificatePhotoId || null;
-    if (payload.certificatePhoto && payload.certificateIssued) {
+async function applyCompletionDeclaration(tx, order, payload, auth) {
+  assertCompletionPayload(payload, order);
+  if (order.deliveredAt || order.report) {
+    throw conflict('工单已交车，不能修改竣工记录');
+  }
+  const alreadyDeclared = !!order.completionDeclaredAt;
+  const certificateIssued = normalizeCertificateIssued(payload.certificateIssued);
+  const roadTestDistanceKm = normalizeRoadTestDistance(payload.roadTestDistanceKm);
+  const finalChecks = normalizeFinalChecks(payload.checks, order);
+  const certificateJustIssued = certificateIssued === true && order.certificateIssued !== true;
+  if (order.certificateIssued === true) {
+    if (certificateIssued !== true) throw conflict('已签发合格证不能改为未签发或无需签发');
+    if (String(payload.certificateNo) !== order.certificateNo) throw conflict('合格证已登记，证号不能直接修改；如需更正请走线下质量记录');
+  }
+  let certificatePhotoId = order.certificatePhotoId || null;
+  if (payload.certificatePhoto && certificateIssued === true) {
+    if (payload.certificatePhoto.id) {
+      const existing = order.photos.find((photo) => photo.id === payload.certificatePhoto.id);
+      if (!existing || existing.stage !== 'completion' || existing.evidenceKind !== 'certificate') {
+        throw badRequest('合格证照片不属于本次竣工记录');
+      }
+      certificatePhotoId = existing.id;
+    } else {
       const created = await appendNodePhotos(tx, order, [payload.certificatePhoto], {
         stage: 'completion', evidenceKind: 'certificate'
       });
       if (created[0]) certificatePhotoId = created[0].id;
+    }
+  }
+  if (certificateIssued !== true) certificatePhotoId = null;
+  await tx.repairOrder.update({
+    where: { id: order.id },
+    data: {
+      finalChecks,
+      roadTestDistanceKm,
+      roadTestResult: payload.roadTestResult,
+      completionDeclaredAt: order.completionDeclaredAt || new Date(),
+      completionInspector: certificateIssued === true ? payload.inspector : (payload.inspector || order.assignedTo?.name || auth.name || ''),
+      certificateIssued,
+      certificateNo: certificateIssued === true ? payload.certificateNo : '',
+      certificateNote: certificateIssued === false ? payload.certificateNote : '',
+      certificatePhotoId,
+      certificateIssuedAt: certificateIssued === true ? (order.certificateIssuedAt || new Date()) : null
+    }
+  });
+  const roadTestText = completionRoadTestText(!!finalChecks.roadTest, roadTestDistanceKm);
+  const certificateText = completionCertificateAuditText(certificateIssued, payload.certificateNo, payload.inspector, payload.certificateNote);
+  if (!alreadyDeclared) {
+    await recordAudit(tx, {
+      auth,
+      orderId: order.id,
+      action: 'completion.declared',
+      text: `竣工检验完成：扭矩复紧、${roadTestText}、车内清洁；${certificateText}`
+    });
+  } else if (certificateJustIssued) {
+    await recordAudit(tx, {
+      auth,
+      orderId: order.id,
+      action: 'completion.certificate_issued',
+      text: `补充登记合格证 ${payload.certificateNo}，检验员 ${payload.inspector}`
+    });
+  }
+}
+
+async function saveCompletion(orderId, payload, auth) {
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(orderId, auth.storeId, tx, true);
+    ensureActive(order);
+    if (order.qualityStatus !== 'passed') throw conflict('请先完成竣工检验，再补录竣工声明');
+    await applyCompletionDeclaration(tx, order, payload, auth);
+  });
+  return toOrderView(await loadOrder(orderId, auth.storeId));
+}
+
+async function submitCompletionInspection(orderId, payload, auth) {
+  await prisma.$transaction(async (tx) => {
+    const order = await loadOrder(orderId, auth.storeId, tx, true);
+    ensureActive(order);
+    if (order.settlement && order.settlement.status === 'settled') {
+      throw conflict('工单已结清，不能修改竣工检验结果');
+    }
+    if (!payload.passed) {
+      if (order.qualityStatus === 'rework') throw conflict('工单已打回返工，请先完成返工并重新提交施工完工');
+      if (order.qualityStatus === 'passed') throw conflict('竣工检验已通过，不能打回返工');
+      if (!order.repairCompletedAt) throw conflict('施工完工后才能进行竣工检验');
+      if (order.certificateIssued === true) {
+        throw conflict('本单已登记签发合格证，不能直接打回返工；请由管理员按线下质量流程处理');
+      }
+      if (!payload.reason.trim()) throw badRequest('打回返工必须填写返工原因');
+      await tx.repairOrder.update({
+        where: { id: orderId },
+        data: {
+          qualityStatus: 'rework',
+          repairCompletedAt: null,
+          qualityCheckedAt: new Date(),
+          qualityChecks: null,
+          qualityNote: '',
+          finalChecks: null,
+          roadTestDistanceKm: null,
+          roadTestResult: null,
+          completionDeclaredAt: null,
+          completionInspector: '',
+          certificateIssued: null,
+          certificateNo: '',
+          certificateNote: '',
+          certificatePhotoId: null,
+          certificateIssuedAt: null,
+          reworkReason: payload.reason,
+          reworkCount: { increment: 1 }
+        }
+      });
+      await recordAudit(tx, { auth, orderId, action: 'completion.rejected', text: `竣工检验打回返工：${payload.reason}` });
+      return;
+    }
+    if (order.qualityStatus === 'passed') {
+      await applyCompletionDeclaration(tx, order, payload, auth);
+      return;
+    }
+    if (order.qualityStatus === 'rework') throw conflict('返工完成并重新提交施工完工后才能再次检验');
+    if (!order.repairCompletedAt) throw conflict('施工完工后才能进行竣工检验');
+    if (order.deliveredAt || order.report) throw conflict('工单已交车，不能修改竣工记录');
+
+    const projectVerifications = assertQualityEvidence(payload, order);
+    const qualityChecks = normalizeQualityChecks(payload.checks, order, projectVerifications);
+    if (projectVerifications.length) qualityChecks.projectResults = projectVerifications;
+    const effectiveOrder = { ...order, qualityChecks };
+    const certificateIssued = normalizeCertificateIssued(payload.certificateIssued);
+    const roadTestDistanceKm = normalizeRoadTestDistance(payload.roadTestDistanceKm);
+    assertCompletionPayload({ ...payload, certificateIssued, roadTestDistanceKm }, effectiveOrder);
+    if (order.certificateIssued === true) {
+      if (certificateIssued !== true) throw conflict('已签发合格证不能改为未签发或无需签发');
+      if (String(payload.certificateNo) !== order.certificateNo) throw conflict('合格证已登记，证号不能直接修改；如需更正请走线下质量记录');
+    }
+
+    const qualityPhotos = Array.isArray(payload.photos) ? payload.photos : [];
+    const workByLine = new Map((order.repairWorks || []).map((work) => [work.quoteLineId, work]));
+    const photoGroups = new Map();
+    qualityPhotos.forEach((photo) => {
+      const lineId = String((photo && photo.quoteLineId) || '');
+      if (!photoGroups.has(lineId)) photoGroups.set(lineId, []);
+      photoGroups.get(lineId).push(photo);
+    });
+    for (const [lineId, list] of photoGroups.entries()) {
+      const work = lineId ? workByLine.get(lineId) : null;
+      await appendNodePhotos(tx, order, list, {
+        stage: 'quality',
+        evidenceKind: 'quality',
+        workId: work ? work.id : undefined
+      });
+    }
+
+    let certificatePhotoId = order.certificatePhotoId || null;
+    if (payload.certificatePhoto && certificateIssued === true) {
       if (payload.certificatePhoto.id) {
         const existing = order.photos.find((photo) => photo.id === payload.certificatePhoto.id);
         if (!existing || existing.stage !== 'completion' || existing.evidenceKind !== 'certificate') {
           throw badRequest('合格证照片不属于本次竣工记录');
         }
         certificatePhotoId = existing.id;
+      } else {
+        const created = await appendNodePhotos(tx, order, [payload.certificatePhoto], {
+          stage: 'completion', evidenceKind: 'certificate'
+        });
+        if (created[0]) certificatePhotoId = created[0].id;
       }
     }
-    if (!payload.certificateIssued) certificatePhotoId = null;
+    if (certificateIssued !== true) certificatePhotoId = null;
+
+    const now = new Date();
+    const finalChecks = normalizeFinalChecks(payload.checks, effectiveOrder);
     await tx.repairOrder.update({
       where: { id: order.id },
       data: {
-        finalChecks: normalizeFinalChecks(payload.checks, order),
-        roadTestDistanceKm: payload.roadTestDistanceKm,
+        qualityStatus: 'passed',
+        qualityNote: payload.note || '',
+        qualityChecks,
+        qualityCheckedAt: now,
+        finalChecks,
+        roadTestDistanceKm,
         roadTestResult: payload.roadTestResult,
-        completionDeclaredAt: order.completionDeclaredAt || new Date(),
-        completionInspector: payload.certificateIssued ? payload.inspector : (payload.inspector || order.assignedTo?.name || auth.name || ''),
-        certificateIssued: payload.certificateIssued,
-        certificateNo: payload.certificateIssued ? payload.certificateNo : '',
-        certificateNote: payload.certificateIssued ? '' : payload.certificateNote,
+        completionDeclaredAt: now,
+        completionInspector: certificateIssued === true ? payload.inspector : (payload.inspector || auth.name || ''),
+        certificateIssued,
+        certificateNo: certificateIssued === true ? payload.certificateNo : '',
+        certificateNote: certificateIssued === false ? payload.certificateNote : '',
         certificatePhotoId,
-        certificateIssuedAt: payload.certificateIssued ? (order.certificateIssuedAt || new Date()) : null
+        certificateIssuedAt: certificateIssued === true ? now : null,
+        reworkReason: ''
       }
     });
-    const roadTestText = payload.checks.roadTest
-      ? `路试 ${payload.roadTestDistanceKm} 公里`
-      : '未路试，已填写原因';
-    if (!alreadyDeclared) {
-      await recordAudit(tx, {
-        auth,
-        orderId,
-        action: 'completion.declared',
-        text: payload.certificateIssued
-          ? `竣工自检完成：扭矩复紧、${roadTestText}、车内清洁；已登记合格证 ${payload.certificateNo}，质检员 ${payload.inspector}`
-          : `竣工自检完成：扭矩复紧、${roadTestText}、车内清洁；门店声明未签发合格证：${payload.certificateNote}`
-      });
-    } else if (certificateJustIssued) {
-      await recordAudit(tx, {
-        auth,
-        orderId,
-        action: 'completion.certificate_issued',
-        text: `补充登记合格证 ${payload.certificateNo}，质检员 ${payload.inspector}`
-      });
-    }
+    const roadTestText = completionRoadTestText(!!finalChecks.roadTest, roadTestDistanceKm);
+    const projectCount = qualityChecks.projectResults ? qualityChecks.projectResults.length : 0;
+    const checkText = projectCount ? `${projectCount} 个施工项目逐项检验通过` : '质量检验合格';
+    const photoText = qualityPhotos.length ? `（含检验照片 ${qualityPhotos.length} 张）` : '';
+    const certificateText = completionCertificateAuditText(certificateIssued, payload.certificateNo, payload.inspector, payload.certificateNote);
+    await recordAudit(tx, {
+      auth,
+      orderId,
+      action: 'completion.inspected',
+      text: `竣工检验通过：${checkText}、${roadTestText}、车内清洁；${certificateText}${photoText}`
+    });
   });
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }
@@ -270,9 +449,9 @@ async function settle(orderId, payload, auth) {
     }
     if (!diagnosisOnly) {
       if (order.qualityStatus !== 'passed') {
-        throw conflict('质检合格后才能结算维修费用');
+        throw conflict('竣工检验合格后才能结算维修费用');
       }
-      // 待收款单补录或确认收款同样要先完成竣工核验，避免绕过前置条件。
+      // 待收款单补录或确认收款同样要先完成竣工检验，避免绕过前置条件。
       assertCompletionReady(order);
     }
     if (diagnosisOnly) {
@@ -361,14 +540,14 @@ async function endWithoutRepair(orderId, payload, auth) {
       throw conflict('请在结算页完成诊断/拆检费收款后结束工单');
     }
     if (payload.settlementMode === 'settled_repair') {
-      throw conflict('维修结算请在质检通过后使用结算功能');
+      throw conflict('维修结算请在竣工检验通过后使用结算功能');
     }
     if (order.settlement && order.settlement.kind === 'diagnosis_only' && order.settlement.status === 'settled') {
       throw conflict('费用已结清，请在详情页办理复原提车，不要直接结束工单');
     }
     const hasUnsettledConfirmedFee = !!confirmedQuoteInspection(order) || confirmedAuthorizations(order).length > 0;
     if (order.startedAt || order.repairCompletedAt || order.qualityStatus === 'passed') {
-      throw conflict('车辆已开始施工；不能按未维修工单直接结束，请按实际项目报价、质检和结算');
+      throw conflict('车辆已开始施工；不能按未维修工单直接结束，请按实际项目报价、竣工检验和结算');
     }
     if (hasUnsettledConfirmedFee) {
       throw conflict('本单有已确认的深度诊断/拆检费，请先在结算页记录收取、减免或免收，再办理提车结束');
@@ -399,6 +578,7 @@ module.exports = {
   completeRepair,
   qualityCheck,
   saveCompletion,
+  submitCompletionInspection,
   settle,
   endWithoutRepair
 };

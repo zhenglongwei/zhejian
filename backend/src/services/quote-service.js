@@ -8,6 +8,7 @@ const { precheckGaps } = require('../domain/precheck');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const storeKnowledge = require('./store-knowledge-service');
+const storage = require('./storage-service');
 const { DECISIONS } = require('../domain/owner-decisions');
 const { findAuthorization, quoteInspectionAuthorization, authorizationScopeSnapshot, authorizationScopeHash } = require('../domain/diagnostic-authorization');
 const { pickReportForQuote } = require('../../../utils/quote-report');
@@ -142,6 +143,64 @@ function nextVersion(order, kind) {
   return quotesOfKind(order, kind).reduce((max, quote) => Math.max(max, quote.version || 0), 0) + 1;
 }
 
+// 施工页新建项目附带的现场照片还在待报价阶段：发报价时落成已确认照片，供报价行依据引用。
+function normalizePendingQuotePhotos(order, input) {
+  const list = Array.isArray(input) ? input : [];
+  if (!list.length) return new Map();
+  if (list.length > 20) throw badRequest('一次最多关联 20 张待报价照片');
+  const byClient = new Map();
+  list.forEach((entry) => {
+    const clientId = String((entry && entry.clientId) || '').trim();
+    if (!clientId) throw badRequest('待报价照片标识缺失，请返回施工页重试');
+    if (byClient.has(clientId)) throw badRequest('待报价照片重复，请刷新后重试');
+    const url = String((entry && entry.url) || '');
+    if (!storage.isManagedKey(url)) throw badRequest('待报价照片尚未上传成功，请返回施工页重试');
+    const caption = String((entry && entry.caption) || '').trim().slice(0, 500);
+    if (!caption || caption === '待配文') throw badRequest('待报价照片缺少说明，请返回施工页填写');
+    storage.signDownloadUrl(storage.keyFromUrl(url), order.storeId);
+    byClient.set(clientId, { clientId, url, caption });
+  });
+  return byClient;
+}
+
+async function materializePendingQuotePhotos(tx, order, lines, pendingByClient) {
+  const referenced = new Set();
+  (lines || []).forEach((line) => {
+    const photoId = line.evidence && line.evidence.photoId;
+    if (photoId && pendingByClient.has(photoId)) referenced.add(photoId);
+  });
+  if (!referenced.size) return { lines, photos: order.photos || [] };
+  const created = new Map();
+  let sortOrder = Math.max(-1, ...(order.photos || []).map((item) => item.sortOrder || 0));
+  for (const clientId of referenced) {
+    const input = pendingByClient.get(clientId);
+    sortOrder += 1;
+    const data = {
+      id: `p_${crypto.randomUUID()}`,
+      orderId: order.id,
+      url: input.url,
+      caption: input.caption,
+      captionSource: 'manual',
+      captionStatus: 'confirmed',
+      stage: 'repair',
+      evidenceKind: '',
+      bodyPart: '',
+      sortOrder
+    };
+    const photo = await tx.photo.create({ data });
+    created.set(clientId, photo || data);
+  }
+  const nextLines = (lines || []).map((line) => {
+    const photoId = line.evidence && line.evidence.photoId;
+    const createdPhoto = photoId ? created.get(photoId) : null;
+    if (!createdPhoto) return line;
+    return Object.assign({}, line, {
+      evidence: Object.assign({}, line.evidence, { photoId: createdPhoto.id })
+    });
+  });
+  return { lines: nextLines, photos: (order.photos || []).concat([...created.values()]) };
+}
+
 // 预检未完成仍要报价时的留痕标记：写清「预检未完成强行报价」与当时缺哪些项。
 function forcedWithoutPrecheckMark(order) {
   const gaps = precheckGaps(order);
@@ -183,7 +242,7 @@ async function saveAndIssue(orderId, payload, auth) {
       throw conflict('主报价确认后才能发起增项报价');
     }
     if (kind === 'supplement' && order.qualityStatus === 'passed') {
-      throw conflict('质检已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
+      throw conflict('竣工检验已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
     }
     // 预检未完成时默认拦住；店员本人选择「仍然报价」时放行，并把「预检未完成强行报价」与当时缺哪些项留在报价单和审计里。
     let forcedMark = '';
@@ -191,7 +250,11 @@ async function saveAndIssue(orderId, payload, auth) {
       if (!payload.forceWithoutPrecheck) throw conflict('请先完成预检，再进入报价');
       forcedMark = forcedWithoutPrecheckMark(order);
     }
-    assertQuoteLines(payload.lines, order.photos);
+    const pendingByClient = normalizePendingQuotePhotos(order, payload.pendingPhotos);
+    const rawLines = Array.isArray(payload.lines) ? payload.lines : [];
+    const materialized = await materializePendingQuotePhotos(tx, order, rawLines, pendingByClient);
+    const lines = materialized.lines;
+    assertQuoteLines(lines, materialized.photos, { kind });
     const currentReportId = pickReportForQuote({ kind }, order);
 
     const changeReason = kind === 'supplement' ? String(payload.changeReason || '').trim() : '';
@@ -201,16 +264,16 @@ async function saveAndIssue(orderId, payload, auth) {
       : changeReason;
     if (kind === 'supplement') {
       if (changeReason.length < 2) throw badRequest('请填写增项原因，便于车主核对');
-      const hasEvidence = payload.lines.some((line) => line.evidence && line.evidence.photoId);
+      const hasEvidence = lines.some((line) => line.evidence && line.evidence.photoId);
       if (!hasEvidence) throw badRequest('增项请至少关联一张已确认说明的检测或施工照片');
     }
 
-    const hasInspectionFee = payload.lines.some((line) => line.kind === 'inspection');
+    const hasInspectionFee = lines.some((line) => line.kind === 'inspection');
     if (kind === 'supplement' && hasInspectionFee) {
       throw badRequest('增项报价不能新增深度诊断/拆检费；该费用须在施工前单独授权');
     }
     const authorization = hasInspectionFee
-      ? resolveInspectionAuthorization(order, payload.lines, payload.diagnosticAuthorizationId)
+      ? resolveInspectionAuthorization(order, lines, payload.diagnosticAuthorizationId)
       : null;
 
     if (previous && previous.status === 'sent') {
@@ -223,8 +286,8 @@ async function saveAndIssue(orderId, payload, auth) {
       });
     }
 
-    const totalCents = payload.lines.reduce((sum, line) => sum + line.qty * line.price, 0);
-    validateFeeSplits(payload.lines);
+    const totalCents = lines.reduce((sum, line) => sum + line.qty * line.price, 0);
+    validateFeeSplits(lines);
     const version = nextVersion(order, kind);
     const quoteId = `q_${crypto.randomUUID()}`;
     await tx.repairQuote.create({
@@ -241,7 +304,7 @@ async function saveAndIssue(orderId, payload, auth) {
         uncheckedSnapshot: uncheckedSnapshotOf(order),
         issuedAt: new Date(),
         lines: {
-          create: payload.lines.map((line, index) => ({
+          create: lines.map((line, index) => ({
             id: `l_${crypto.randomUUID()}`,
             kind: line.kind || 'repair',
             name: line.name.trim(),
@@ -272,20 +335,20 @@ async function saveAndIssue(orderId, payload, auth) {
       }
     });
 
-    await storeKnowledge.rememberParts(tx, payload.lines, auth);
+    await storeKnowledge.rememberParts(tx, lines, auth);
     await tx.repairOrder.update({ where: { id: orderId }, data: { intakeLocked: true } });
     await recordAudit(tx, {
       auth,
       orderId,
       action: kind === 'supplement' ? 'quote.supplement_issued' : 'quote.issued',
-      text: `${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已发出，等待车主确认`
+      text: `${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已生成，等待发给车主确认`
     });
     if (forcedMark) {
       await recordAudit(tx, {
         auth,
         orderId,
         action: 'quote.forced_without_precheck',
-        text: `${forcedMark}；${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已发出，等待车主确认`
+        text: `${forcedMark}；${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已生成，等待发给车主确认`
       });
     }
   });
@@ -347,19 +410,25 @@ async function saveLineDecisions(tx, quote, decisions, decidedBy, now) {
 
 function assertCanConfirmDecisions(quote, decisions, order = null) {
   if (!decisions) return;
-  const inspection = (quote.lines || []).find((line) => line.kind === 'inspection');
+  const lines = quote.lines || [];
+  const inspection = lines.find((line) => line.kind === 'inspection');
   const preauthorized = order ? !!quoteInspectionAuthorization(order, quote) : false;
   const diagnosisAccepted = !!inspection && (preauthorized || decisions.get(inspection.id)?.decision === 'agree');
-  if (inspection && !preauthorized && decisions.get(inspection.id)?.decision !== 'agree') {
-    throw badRequest('这笔诊断/拆检费需要您明确同意；如不接受，请选择“不接受本次报价”或联系门店');
-  }
-  const repairLines = (quote.lines || []).filter((line) => (line.kind || 'repair') === 'repair');
+  const repairLines = lines.filter((line) => (line.kind || 'repair') === 'repair');
   const agreedRepair = repairLines.some((line) => decisions.get(line.id)?.decision === 'agree');
-  // 车主可以接受已告知的诊断/拆检费，同时对全部维修项目选择暂缓或不做。
-  if (repairLines.length && !agreedRepair && !diagnosisAccepted) {
-    throw badRequest(quote.kind === 'supplement'
-      ? '请至少同意一个施工项目；本次都不处理请选择“暂不处理”'
-      : '请至少同意一个施工项目；本次都不做时请选择不接受报价');
+  // 深度诊断/拆检费可以由车主改选暂缓或不做；但整单至少要同意一项，否则应走“不接受本次报价/暂不处理”。
+  if (!diagnosisAccepted && !agreedRepair) {
+    if (quote.kind === 'supplement') {
+      throw badRequest('请至少同意一个项目；本次都不处理请选择“暂不处理”');
+    }
+    if (inspection) {
+      throw badRequest(repairLines.length
+        ? '请至少同意一个项目；本次都不做时请选择“不接受本次报价”'
+        : '这笔诊断/拆检费未同意；如不接受本次报价，请选择“不接受本次报价”或联系门店');
+    }
+    if (repairLines.length) {
+      throw badRequest('请至少同意一个施工项目；本次都不做时请选择不接受报价');
+    }
   }
 }
 

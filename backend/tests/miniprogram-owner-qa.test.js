@@ -108,7 +108,10 @@ function setupProgressPage(options = {}) {
   api.getOwnerProgress = () => Promise.resolve(progressPayload());
   api.getOwnerQa = () => {
     calls.listed += 1;
-    return Promise.resolve({ orderId: 'o1', items: options.history || [] });
+    if (options.quickError) return Promise.reject(new Error('问答加载失败'));
+    const payload = { orderId: 'o1', items: options.history || [] };
+    if (options.quickQuestions) payload.quickQuestions = options.quickQuestions;
+    return Promise.resolve(payload);
   };
   api.askOwnerQa = (token, payload) => {
     calls.asked.push({ token, payload });
@@ -116,10 +119,10 @@ function setupProgressPage(options = {}) {
     return Promise.resolve(options.answer || {
       id: 'q1',
       question: payload.question,
-      answer: '已转交门店；店员答复后会在这里显示。',
-      status: 'pending_staff',
-      statusLabel: '已转交门店',
-      handoff: true
+      answer: '从本单记录看，这个项目有检测依据。',
+      status: 'answered',
+      statusLabel: 'AI 已答复',
+      handoff: false
     });
   };
   api.decideOwnerSupplement = () => Promise.resolve({});
@@ -154,7 +157,7 @@ test('车主进度页：加载历史问答，快捷问题直接提问并把答�
     assert.equal(page.data.qaAsking, false);
     assert.equal(page.data.qaItems.length, 2);
     assert.equal(page.data.qaItems[0].question, '这钱值不值？');
-    assert.equal(page.data.qaItems[0].statusLabel, '已转交门店');
+    assert.equal(page.data.qaItems[0].statusLabel, 'AI 已答复');
     assert.equal(page.data.qaQuestion, '');
   } finally {
     restore();
@@ -196,87 +199,214 @@ test('车主进度页：没有访问凭证时不请求问答', async () => {
   }
 });
 
-function setupDetailPage(options = {}) {
-  const api = require('../../services/api');
-  const originals = {
-    getOwnerQuestions: api.getOwnerQuestions,
-    answerOwnerQuestion: api.answerOwnerQuestion
-  };
-  const calls = { listed: 0, answered: [] };
-  api.getOwnerQuestions = (orderId) => {
-    calls.listed += 1;
-    return Promise.resolve(options.listResult || { orderId, pendingCount: 0, items: [] });
-  };
-  api.answerOwnerQuestion = (orderId, questionId, payload) => {
-    calls.answered.push({ orderId, questionId, payload });
-    if (options.answerError) return Promise.reject(new Error('答复未成功'));
-    return Promise.resolve({ id: questionId, status: 'answered_by_staff' });
-  };
-  const toasts = installWx();
-  allowPermissions();
-  const page = loadPage('pages/order/detail/index.js');
-  page.orderId = 'o1';
-  return { page, calls, toasts, restore: () => Object.assign(api, originals) };
-}
-
-test('工单详情页：转交门店的问题展示待答复，店员答复后刷新列表', async () => {
-  const { page, calls, restore } = setupDetailPage({
-    listResult: {
-      orderId: 'o1',
-      pendingCount: 1,
-      items: [{
-        id: 'q1',
-        question: '什么时候能取车？',
-        answer: '已转交门店；店员答复后会在这里显示。',
-        status: 'pending_staff',
-        statusLabel: '已转交门店',
-        handoff: true
-      }]
-    }
-  });
+test('车主进度页：交车阶段使用施工与交车快捷问法，保留历史问答，刷新时同步更新', async () => {
+  const history = [{
+    id: 'q0',
+    question: '这钱值不值？',
+    answer: '本单项目已有检测依据。',
+    status: 'answered',
+    statusLabel: 'AI 已答复',
+    handoff: false
+  }];
+  const quickQuestions = ['施工合不合理？', '实际施工和确认报价一致吗？', '交车时要核对什么？', '项目质保怎么约定？'];
+  const { page, calls, restore } = setupProgressPage({ history, quickQuestions });
   try {
-    await page.loadOwnerQuestions();
+    page.onLoad({ token: 'owner-token' });
+    await flush();
     assert.equal(calls.listed, 1);
-    assert.equal(page.data.ownerQuestions.length, 1);
-    assert.equal(page.data.ownerQuestionPending, 1);
+    assert.deepEqual(page.data.qaQuick, quickQuestions);
+    assert.equal(page.data.qaPlaceholder, '例如：施工合不合理？');
+    assert.equal(page.data.qaItems.length, 1, '早先的问答保留');
+    assert.equal(page.data.qaItems[0].question, '这钱值不值？');
 
-    page.submitOwnerAnswer({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(calls.answered.length, 0, '空答复不提交');
-    assert.ok(page.toasts === undefined || true);
+    await page.tapQuickQuestion({ currentTarget: { dataset: { question: '施工合不合理？' } } });
+    assert.equal(calls.asked.length, 1);
+    assert.equal(calls.asked[0].payload.question, '施工合不合理？');
+    assert.equal(page.data.qaItems[0].question, '施工合不合理？');
 
-    page.onOwnerAnswerInput({ currentTarget: { dataset: { index: 0 } }, detail: { value: '今天下午 5 点可以取车' } });
-    await page.submitOwnerAnswer({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(calls.answered.length, 1);
-    assert.equal(calls.answered[0].orderId, 'o1');
-    assert.equal(calls.answered[0].questionId, 'q1');
-    assert.equal(calls.answered[0].payload.answer, '今天下午 5 点可以取车');
-    assert.equal(page.data.ownerAnswering, false);
-    assert.equal(calls.listed, 2, '答复后重新读取');
+    page.onRefresh();
+    await flush();
+    assert.equal(calls.listed, 2, '刷新进度同步刷新问答与快捷问法');
+    assert.deepEqual(page.data.qaQuick, quickQuestions);
+    assert.equal(page.data.qaItems.length, 1, '刷新后以服务端历史为准');
+    assert.equal(page.data.qaItems[0].question, '这钱值不值？');
   } finally {
     restore();
     cleanup();
   }
 });
 
-test('工单详情页：答复失败时保留输入并提示', async () => {
-  const { page, calls, toasts, restore } = setupDetailPage({
-    answerError: true,
-    listResult: {
-      orderId: 'o1',
-      pendingCount: 1,
-      items: [{ id: 'q1', question: '能不能只修不换？', answer: '已转交门店', status: 'pending_staff', statusLabel: '已转交门店' }]
-    }
-  });
+test('车主进度页：快捷问法读取失败时不展示过期或跨阶段的决策问法', async () => {
+  const { page, calls, restore } = setupProgressPage({ quickError: true });
   try {
-    await page.loadOwnerQuestions();
-    page.onOwnerAnswerInput({ currentTarget: { dataset: { index: 0 } }, detail: { value: '可以先修，门店检测后答复' } });
-    await page.submitOwnerAnswer({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(calls.answered.length, 1);
-    assert.equal(page.data.ownerAnswering, false);
-    assert.equal(page.data.ownerAnswerDrafts[0], '可以先修，门店检测后答复');
-    assert.ok(toasts.some((title) => title.includes('答复未成功')));
+    page.onLoad({ token: 'owner-token' });
+    await flush();
+    assert.equal(calls.listed, 1);
+    assert.deepEqual(page.data.qaQuick, []);
+    assert.equal(page.data.qaPlaceholder, '例如：输入您想了解的问题');
+    assert.equal(page.data.qaError, '');
+    assert.equal(page.data.qaItems.length, 0);
   } finally {
     restore();
+    cleanup();
+  }
+});
+
+function setupQuotePage(options = {}) {
+  const api = require('../../services/api');
+  const originals = {
+    getOwnerQuote: api.getOwnerQuote,
+    getOwnerQa: api.getOwnerQa,
+    askOwnerQa: api.askOwnerQa
+  };
+  const calls = { asked: [], listed: 0 };
+  const quickQuestions = options.quickQuestions || [
+    '检测结果和报价对得上吗？',
+    '报价里有没有不合理项目？',
+    '这个拆检有必要吗？',
+    '拆检可能有什么后果？'
+  ];
+  api.getOwnerQuote = () => Promise.resolve({
+    orderId: 'o1',
+    plate: '浙A12345',
+    vehicle: '大众 朗逸',
+    storeName: '辙见测试门店',
+    quote: {
+      id: 'q1', kind: 'main', status: 'sent', version: 1, total: 30000,
+      lines: [
+        { id: 'l1', kind: 'repair', name: '更换前刹车片', qty: 1, price: 20000, amount: 20000, feeSplit: { partsFee: 12000, laborFee: 8000 } },
+        { id: 'l2', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, amount: 10000, feeTerms: '拆检不修抵扣拆检费' }
+      ]
+    },
+    precheckReport: null,
+    canDecide: true
+  });
+  api.getOwnerQa = () => {
+    calls.listed += 1;
+    if (options.quickError) return Promise.reject(new Error('问答加载失败'));
+    return Promise.resolve({
+      orderId: 'o1',
+      stage: 'quote',
+      workflowLabel: '报价待车主确认',
+      quickQuestions: options.noQuick ? undefined : quickQuestions,
+      items: options.history || []
+    });
+  };
+  api.askOwnerQa = (token, payload) => {
+    calls.asked.push({ token, payload });
+    if (options.askError) return Promise.reject(new Error('提问未成功，请稍后重试'));
+    return Promise.resolve({
+      id: 'qa1',
+      question: payload.question,
+      answer: '从本单记录看，拆检费与预检刹车片异常对应。',
+      status: 'answered',
+      statusLabel: 'AI 已答复',
+      handoff: false
+    });
+  };
+  const toasts = installWx();
+  allowPermissions();
+  const page = loadPage('pages/owner/quote/index.js');
+  return { page, calls, toasts, restore: () => Object.assign(api, originals) };
+}
+
+test('车主报价确认页：加载阶段快捷问法与历史，点快捷问法或手动输入都能提问并置顶答复', async () => {
+  const history = [{
+    id: 'q0',
+    question: '检测结果和报价对得上吗？',
+    answer: '前刹车片更换与刹车片异常对应。',
+    status: 'answered',
+    statusLabel: 'AI 已答复',
+    handoff: false
+  }];
+  const { page, calls, restore } = setupQuotePage({ history });
+  try {
+    page.onLoad({ token: 'tk_quote', quoteId: 'q1' });
+    await flush();
+    assert.equal(calls.listed, 1);
+    assert.equal(page.data.loading, false);
+    assert.equal(page.data.detail.quote.id, 'q1');
+    assert.equal(page.data.canDecide, true);
+    assert.deepEqual(page.data.qaQuick, [
+      '检测结果和报价对得上吗？',
+      '报价里有没有不合理项目？',
+      '这个拆检有必要吗？',
+      '拆检可能有什么后果？'
+    ]);
+    assert.equal(page.data.qaPlaceholder, '例如：检测结果和报价对得上吗？');
+    assert.equal(page.data.qaItems.length, 1);
+
+    await page.tapQuickQuestion({ currentTarget: { dataset: { question: '这个拆检有必要吗？' } } });
+    assert.equal(calls.asked.length, 1);
+    assert.equal(calls.asked[0].token, 'tk_quote');
+    assert.equal(calls.asked[0].payload.question, '这个拆检有必要吗？');
+    assert.equal(page.data.qaItems.length, 2);
+    assert.equal(page.data.qaItems[0].question, '这个拆检有必要吗？');
+    assert.equal(page.data.qaItems[0].statusLabel, 'AI 已答复');
+    assert.equal(page.data.qaQuestion, '');
+
+    await page.submitQa();
+    assert.equal(calls.asked.length, 1, '空输入不提交');
+    assert.equal(page.data.qaError, '请输入要问的问题');
+
+    page.onQaInput({ detail: { value: '拆检可能有什么后果？' } });
+    await page.submitQa();
+    assert.equal(calls.asked.length, 2);
+    assert.equal(calls.asked[1].payload.question, '拆检可能有什么后果？');
+    assert.equal(page.data.qaItems.length, 3);
+    assert.equal(page.data.qaItems[0].question, '拆检可能有什么后果？');
+    assert.equal(page.data.qaError, '');
+  } finally {
+    restore();
+    cleanup();
+  }
+});
+
+test('车主报价确认页：提问失败展示错误且不写入列表，快捷问法缺失时保留默认问法', async () => {
+  const { page, calls, restore } = setupQuotePage({ askError: true, noQuick: true });
+  try {
+    page.onLoad({ token: 'tk_quote', quoteId: 'q1' });
+    await flush();
+    assert.equal(calls.listed, 1);
+    assert.deepEqual(page.data.qaQuick, [
+      '检测结果和报价对得上吗？',
+      '报价里有没有不合理项目？',
+      '报价项目都有检测依据吗？',
+      '哪些项目可以暂缓或不做？'
+    ]);
+    page.onQaInput({ detail: { value: '报价里有没有不合理项目？' } });
+    await page.submitQa();
+    assert.equal(calls.asked.length, 1);
+    assert.equal(page.data.qaAsking, false);
+    assert.equal(page.data.qaItems.length, 0);
+    assert.equal(page.data.qaError, '提问未成功，请稍后重试');
+  } finally {
+    restore();
+    cleanup();
+  }
+});
+
+test('车主报价确认页：仅有旧版报价加载测试调用 load() 时不请求问答接口', async () => {
+  const api = require('../../services/api');
+  const originalGetQuote = api.getOwnerQuote;
+  const originalGetQa = api.getOwnerQa;
+  let qaCalls = 0;
+  api.getOwnerQuote = async () => ({
+    quote: { id: 'q1', kind: 'main', status: 'sent', version: 1, total: 10000, lines: [] },
+    canDecide: true,
+    precheckReport: null
+  });
+  api.getOwnerQa = async () => { qaCalls += 1; return { items: [] }; };
+  installWx();
+  try {
+    const page = loadPage('pages/owner/quote/index.js');
+    page.setData({ token: 'tk_quote', quoteId: 'q1' });
+    page.load();
+    await flush();
+    assert.equal(qaCalls, 0);
+  } finally {
+    api.getOwnerQuote = originalGetQuote;
+    api.getOwnerQa = originalGetQa;
     cleanup();
   }
 });

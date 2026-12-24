@@ -100,6 +100,12 @@ const quoteSchema = z.object({
   diagnosticAuthorizationId: z.string().max(80).optional().default(''),
   // 预检未完成时由店员本人选择「仍然报价」：服务端放行，并把标记与当时缺哪些项写进报价单与审计。
   forceWithoutPrecheck: z.boolean().optional().default(false),
+  // 施工页新建、尚未落库的现场照片：随报价单发出时落成已确认照片，并把报价行依据绑定到新照片。
+  pendingPhotos: z.array(z.object({
+    clientId: z.string().trim().min(1).max(100),
+    url: z.string().trim().min(1).max(2000),
+    caption: z.string().trim().min(1).max(500)
+  })).max(20).optional().default([]),
   lines: z.array(z.object({
     kind: z.enum(['repair', 'inspection']).optional().default('repair'),
     name: z.string().trim().min(1).max(120),
@@ -147,6 +153,10 @@ const evidencePhotoSchema = z.object({
   evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'quality', 'delivery', 'dashboard', 'belongings']).optional()
 });
 
+const qualityPhotoSchema = evidencePhotoSchema.extend({
+  quoteLineId: z.string().max(80).optional().default('')
+});
+
 const workEvidenceSchema = z.object({
   quoteLineId: z.string().min(1).max(80),
   note: z.string().trim().max(1000).optional().default(''),
@@ -165,7 +175,7 @@ const workEvidenceSchema = z.object({
 });
 
 const workAiSchema = z.object({
-  action: z.enum(['note', 'audit']),
+  action: z.enum(['note', 'audit', 'recognize']),
   quoteLineId: z.string().min(1).max(80),
   note: z.string().trim().max(1000).optional(),
   oldPartsStatus: z.enum(['take', 'keep', 'not_applicable', '']).optional(),
@@ -222,12 +232,6 @@ const qualitySchema = z.object({
   passed: z.boolean(),
   note: z.string().trim().max(500).optional().default(''),
   reason: z.string().trim().max(500).optional().default(''),
-  // 同一核验方法的项目合并为一行提交；逐项改的项目仍走 projectChecks。
-  projectGroups: z.array(z.object({
-    methodKey: z.string().min(1).max(60),
-    result: z.enum(['passed', 'issue', 'not_checked', '']).optional().default(''),
-    note: z.string().trim().max(300).optional().default('')
-  })).optional(),
   projectChecks: z.array(z.object({
     quoteLineId: z.string().min(1).max(80),
     result: z.enum(['passed', 'issue', 'not_checked', '']).optional().default(''),
@@ -238,7 +242,7 @@ const qualitySchema = z.object({
     safety: qualityCheckSchema.optional(),
     leak: qualityCheckSchema.optional()
   }).optional(),
-  photos: z.array(evidencePhotoSchema).max(100).optional().default([])
+  photos: z.array(qualityPhotoSchema).max(100).optional().default([])
 });
 
 const completionSchema = z.object({
@@ -248,10 +252,38 @@ const completionSchema = z.object({
     cleaning: z.boolean().optional().default(false),
     projects: z.record(z.boolean()).optional().default({})
   }),
-  roadTestDistanceKm: z.number().finite().min(0).max(1000),
+  roadTestDistanceKm: z.number().finite().min(0).max(1000).nullable().optional().default(null),
   roadTestResult: z.string().trim().min(1, '请填写路试结论').max(300),
   inspector: z.string().trim().max(40).optional().default(''),
-  certificateIssued: z.boolean(),
+  certificateIssued: z.boolean().nullable().optional().default(null),
+  certificateNo: z.string().trim().max(80).optional().default(''),
+  certificateNote: z.string().trim().max(200).optional().default(''),
+  certificatePhoto: z.object({
+    id: z.string().max(80).optional(),
+    url: z.string().max(2000).min(1),
+    caption: z.string().trim().max(200).optional().default('')
+  }).nullable().optional().default(null)
+});
+
+const completionInspectionSchema = z.object({
+  passed: z.boolean(),
+  note: z.string().trim().max(500).optional().default(''),
+  reason: z.string().trim().max(500).optional().default(''),
+  projectChecks: qualitySchema.shape.projectChecks,
+  checks: z.object({
+    function: qualityCheckSchema.optional(),
+    safety: qualityCheckSchema.optional(),
+    leak: qualityCheckSchema.optional(),
+    torque: z.boolean().optional().default(false),
+    roadTest: z.boolean().optional().default(false),
+    cleaning: z.boolean().optional().default(false),
+    projects: z.record(z.boolean()).optional().default({})
+  }).optional().default({}),
+  photos: z.array(qualityPhotoSchema).max(100).optional().default([]),
+  roadTestDistanceKm: z.number().finite().min(0).max(1000).nullable().optional(),
+  roadTestResult: z.string().trim().max(300).optional().default(''),
+  inspector: z.string().trim().max(40).optional().default(''),
+  certificateIssued: z.boolean().nullable().optional(),
   certificateNo: z.string().trim().max(80).optional().default(''),
   certificateNote: z.string().trim().max(200).optional().default(''),
   certificatePhoto: z.object({
@@ -336,6 +368,7 @@ module.exports = {
   assignmentSchema,
   qualitySchema,
   completionSchema,
+  completionInspectionSchema,
   rejectionSchema,
   uncheckedFollowUpSchema,
   settlementSchema,

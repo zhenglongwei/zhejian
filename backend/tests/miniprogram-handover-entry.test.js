@@ -41,10 +41,10 @@ test('施工中的详情页只显示交车准备清单，不显示提前办理�
   const page = loadDetail();
   page.applyOrder(order());
   assert.equal(page.data.handoverReady, false);
-  assert.equal(page.data.handoverPendingCount, 4);
+  assert.equal(page.data.handoverPendingCount, 3);
   assert.equal(page.data.handoverChecklist[1].key, 'repair');
   assert.equal(page.data.handoverChecklist[1].done, false);
-  assert.equal(page.data.handoverChecklist[4].key, 'settlement');
+  assert.equal(page.data.handoverChecklist[3].key, 'settlement');
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/detail/index.wxml'), 'utf8');
   assert.match(wxml, /wx:if="\{\{handoverReady && canHandover\}\}"/);

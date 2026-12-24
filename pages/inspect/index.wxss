@@ -2643,3 +2643,20 @@
   line-height: 1.6;
   color: #5E5043;
 }
+
+/* 固定项旁的「AI 说明」标签：点击才展开检测方法，不另开检测项 */
+.check-ai-note {
+  padding: 1px 6px;
+  border: 1px solid #B9CDE3;
+  border-radius: 999px;
+  font-size: 20rpx;
+  line-height: 1.65;
+  color: #3E5A7A;
+  background: #F3F7FC;
+  white-space: nowrap;
+}
+
+.check-ai-note.is-open {
+  border-color: #8FB0D2;
+  background: #E7F0FA;
+}

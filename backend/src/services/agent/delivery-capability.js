@@ -51,8 +51,8 @@ function blockersOf(order, ctx) {
   }
   if (!ctx.diagnosisOnly) {
     if (!currentConfirmedQuote(order)) list.push('车主确认主报价后才能交车');
-    if (order.qualityStatus !== 'passed') list.push('质检合格后才能交车');
-    if (!completionDeclared(order)) list.push('请先完成竣工自检与合格证声明');
+    if (order.qualityStatus !== 'passed') list.push('竣工检验合格后才能交车');
+    if (!completionDeclared(order)) list.push('请先完成竣工检验并留档');
   }
   if (!ctx.settlementSettled) list.push('收款结清后才能交车');
   return list;

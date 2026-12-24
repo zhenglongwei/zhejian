@@ -216,3 +216,35 @@ test('无案例的问题页不生成；搜索筛选页 noindex；未知路径返
   assert.match(search, /noindex/);
   assert.equal((await fetch(`${origin}/cases/not-exist`)).status, 404);
 });
+
+test('案例站展示车主关心的问题章节，位于常见问法之前且不混入通用说明', async (t) => {
+  const service = fakeService([makeCase({
+    sections: [
+      { key: 'finding', title: '检测发现', body: '刹车片厚度不足。', sortOrder: 1 },
+      { key: 'repair', title: '施工过程', body: '更换前刹车片。', sortOrder: 2 },
+      {
+        key: 'ownerqa',
+        title: '车主关心的问题',
+        body: '问：施工合不合理？\n答：已按确认报价更换前刹车片并完成路试。',
+        sortOrder: 3
+      },
+      {
+        key: 'faq',
+        title: '常见问题',
+        body: '问：刹车片多久换一次？\n答：以实际厚度为准。',
+        sortOrder: 4
+      }
+    ]
+  })]);
+  const origin = await start(t, service);
+  const detail = await (await fetch(`${origin}/cases/case-1`)).text();
+  assert.ok(detail.includes('车主关心的问题'));
+  assert.ok(detail.includes('施工合不合理？'));
+  assert.ok(detail.includes('已按确认报价更换前刹车片并完成路试。'));
+  assert.match(detail, /车主关心的问题[\s\S]*已按确认报价更换前刹车片并完成路试/);
+
+  const markdown = await (await fetch(`${origin}/cases/case-1.md`)).text();
+  assert.ok(markdown.includes('## 车主关心的问题'));
+  assert.ok(markdown.includes('问：施工合不合理？\n答：已按确认报价更换前刹车片并完成路试。'));
+  assert.ok(markdown.indexOf('## 车主关心的问题') < markdown.indexOf('## 常见问题（通用说明'));
+});

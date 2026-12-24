@@ -335,8 +335,16 @@ test('这次一并给出的检测编排按现有口径归一，结论可以挂�
           risks: '拆装后需更换密封件',
           confidence: 'medium'
         },
-        { name: '再查一遍全车灯光', purpose: '确认灯光', method: 'visual' }
+        { name: '再查一遍全车灯光', purpose: '确认灯光', method: 'visual' },
+        {
+          name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套',
+          purpose: '确认启动瞬间球头是否产生旷量',
+          beyondFixed: '固定项在举升静止状态下查不出启动瞬间的旷量',
+          method: 'lift',
+          confidence: 'medium'
+        }
       ],
+      hints: [{ fixedItemKey: 'brake_thickness', text: '冷车轻踩刹车听异响时重点复看', confidence: 'high' }],
       roadTest: { required: false, reason: '异响只在冷车启动时出现', confidence: 'high' }
     },
     items: [
@@ -348,6 +356,12 @@ test('这次一并给出的检测编排按现有口径归一，结论可以挂�
   // 要素齐全的项落地，写不清「固定项为什么覆盖不了」的项不落地。
   assert.deepEqual(result.plan.checks.map((check) => check.name), ['冷车启动时检查发动机异响', '拆检正时罩盖']);
   assert.equal(result.plan.checks[1].method, 'teardown');
+  // 固定项同部位的检查归入提示，只在固定项标题下方展示，不另开项目。
+  assert.deepEqual(result.plan.hints.map((hint) => hint.fixedItemKey), ['brake_thickness', 'suspension']);
+  assert.equal(result.plan.hints[0].fixedItemName, '刹车片/刹车盘厚度');
+  assert.equal(result.plan.hints[0].text, '冷车轻踩刹车听异响时重点复看');
+  assert.equal(result.plan.hints[1].fixedItemName, '悬挂、球头、摆臂胶套');
+  assert.equal(result.plan.hints[1].text, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套');
   assert.equal(result.plan.roadTest.required, false);
   assert.match(result.plan.roadTest.reason, /冷车启动/);
   // 结论挂到编排出来的项目上；需拆检的项未获车主授权前不记结果。
@@ -362,7 +376,7 @@ test('编排草稿不合规时不产出编排，不影响其余结果', async ()
     items: [{ name: '转向灯', result: 'normal', confidence: 'high', sourceIndex: 1 }]
   }));
   const result = await assistant.recognize(AUTH, payload(), options);
-  assert.deepEqual(result.plan, { checks: [], roadTest: null });
+  assert.deepEqual(result.plan, { checks: [], hints: [], roadTest: null });
   assert.deepEqual(result.checked.map((item) => item.name), ['转向灯']);
 });
 
@@ -638,7 +652,7 @@ test('质检节点：按项目给通过/有问题，非法取值不产出，结�
       { name: '更换机油机滤', status: 'done', note: '随便写的', confidence: 'high', sourceIndex: 1 },
       { name: '四轮定位', status: 'issue', note: '方向盘偏左约 5 度', confidence: 'medium', sourceIndex: 2 }
     ],
-    photos: [{ sourceIndex: 1, kind: 'quality' }]
+    photos: [{ sourceIndex: 1, name: '更换前刹车片', kind: 'quality' }]
   }));
   const result = await assistant.recognize(AUTH, payload({
     node: 'quality',
@@ -657,11 +671,14 @@ test('质检节点：按项目给通过/有问题，非法取值不产出，结�
   assert.equal(result.items[0].existingStatus, 'issue');
   assert.equal(result.items[0].conflict, true);
   assert.equal(result.photos.length, 1);
+  assert.equal(result.photos[0].key, 'ql1');
+  assert.equal(result.photos[0].name, '更换前刹车片');
   // 对不上清单项且本节点没有结论取值的项目落到清单外，不丢弃。
   assert.deepEqual(result.custom.map((item) => item.name), ['四轮定位']);
   const prompt = calls.bodies[0].messages[0].content[0].text;
   assert.match(prompt, /通过项不写备注/);
   assert.match(prompt, /passed 时 note 必须留空字符串/);
+  assert.match(prompt, /name 写照片所属质检项目的名称/);
 });
 
 test('竣工节点：复验结论、路试与合格证字段一起给出，枚举外的值留空', async () => {
@@ -973,7 +990,8 @@ test('提示词限定只写可见事实、不猜、不下安全结论、不写�
   assert.match(prompt, /intake\.symptomCondition 是故障出现的时间与条件/);
   // 编排规则与页面编排共用同一套口径，结论可以引用这次编排出来的项目。
   assert.match(prompt, /plan 是针对车主诉求的检测编排/);
-  assert.match(prompt, /判重看诊断目的/);
+  assert.match(prompt, /一个检测项目最多出现一次，按部位分/);
+  assert.match(prompt, /固定项已有的部位不要写进 plan\.checks，需要加强检测时把具体检测方法写进 plan\.hints/);
   assert.match(prompt, /items 里可以引用你这次在 plan\.checks 里给出的检测项/);
   // 结论必须明确可执行：要么说清故障在哪，要么说清怎么才能确定。
   assert.match(prompt, /结论必须明确、可执行/);
@@ -2083,6 +2101,11 @@ test('报价与结算节点已开放：节点标签与报价提示词的金额�
   assert.match(quotePrompt, /要改金额或数量必须写进 corrections/);
   assert.match(quotePrompt, /车主可能问的问题/);
   assert.match(quotePrompt, /不会发给车主/);
+  assert.match(quotePrompt, /车主端中立 AI 的角度/);
+  assert.match(quotePrompt, /车主端 AI 会怎么判断/);
+  assert.match(quotePrompt, /给门店的具体改法或应补的依据/);
+  assert.match(quotePrompt, /按配件品牌\/档次对口径/);
+  assert.match(quotePrompt, /大致合理的区间就不列为问题/);
 
   const settlePrompt = assistantNode.buildPrompt({
     node: 'settlement',
@@ -2295,4 +2318,70 @@ test('预检提示词单独写明页面上的车主诉求，空着时写未填',
   // 页面没传诉求字段时不占提示词。
   const none = assistant.buildPrompt(Object.assign({}, base, { fields: [] }));
   assert.doesNotMatch(none, /车主诉求（当前页面）/);
+});
+
+test('报价节点：检测/检查类项目不能列入报价行，也不能改名成检测项，检测费并入深度诊断/拆检费', async () => {
+  const { options } = buildOptions(JSON.stringify({
+    intent: 'record',
+    reply: '已整理报价项目',
+    lines: [
+      { name: '灯光检查', amountText: '50', note: '检查大灯亮度', supplyType: 'service' },
+      { name: '更换前刹车片', amountText: '680', qty: '1', supplyType: 'parts', note: '磨损到极限' },
+      { name: '左前大灯检查与近光灯泡更换', amountText: '180', qty: '1', supplyType: 'parts', note: '灯罩老化' }
+    ],
+    questions: []
+  }));
+  const result = await assistant.recognize(AUTH, payload({
+    node: 'quote',
+    images: [],
+    text: '灯光检查50，更换前刹车片680，左前大灯检查并换灯泡180',
+    context: { items: [] }
+  }), options);
+
+  assert.deepEqual(result.lines.map((line) => line.name), ['更换前刹车片', '左前大灯检查与近光灯泡更换']);
+  assert.ok(result.nextSteps.some((step) => step.name === '灯光检查' && /深度诊断\/拆检费/.test(step.text)));
+
+  const { options: correctionOptions } = buildOptions(JSON.stringify({
+    intent: 'correct',
+    reply: '改好了',
+    corrections: [
+      { kind: 'quoteLine', lineKey: 'L1', name: '拆检正时罩盖', amountText: '700', reason: '改名并改价' },
+      { kind: 'quoteLine', lineKey: 'L2', name: '检查是否需要更换刹车片', reason: '改个名' }
+    ]
+  }));
+  const corrected = await assistant.recognize(AUTH, payload({
+    node: 'quote',
+    images: [],
+    text: '把更换前刹车片改成拆检正时罩盖收700，四轮定位改成检查是否需要更换刹车片',
+    context: {
+      items: [
+        { name: '更换前刹车片', checklistKey: 'L1', qty: '1', amountText: '680', supplyType: 'parts', note: '磨损到极限' },
+        { name: '四轮定位（含道路测试）', checklistKey: 'L2', qty: '1', amountText: '200', supplyType: 'service', note: '跑偏' }
+      ]
+    }
+  }), correctionOptions);
+
+  assert.equal(corrected.corrections.length, 1, '纯检测改名不落地，改价仍照常落地');
+  assert.equal(corrected.corrections[0].lineKey, 'L1');
+  assert.equal(corrected.corrections[0].name, '更换前刹车片');
+  assert.equal(corrected.corrections[0].nextName, '更换前刹车片');
+  assert.equal(corrected.corrections[0].amountText, '700');
+  assert.ok(corrected.nextSteps.some((step) => step.name === '更换前刹车片'
+    && /不能改成「拆检正时罩盖」/.test(step.text) && /深度诊断\/拆检费/.test(step.text)));
+  assert.ok(corrected.nextSteps.some((step) => step.name === '四轮定位（含道路测试）'
+    && /不能改成「检查是否需要更换刹车片」/.test(step.text)));
+});
+
+test('报价提示词明确禁止检测/检查类项目作为报价行，并指向深度诊断/拆检费', () => {
+  const quotePrompt = assistantNode.buildPrompt({
+    node: 'quote',
+    text: '灯光检查50',
+    imageCount: 0,
+    facts: {},
+    items: [],
+    fields: [],
+    history: []
+  });
+  assert.match(quotePrompt, /检测\/检查类项目.*不能写进 lines/);
+  assert.match(quotePrompt, /深度诊断\/拆检费/);
 });

@@ -4,6 +4,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '../..');
 const api = require('../../services/api');
+const { checklistItems } = require('../../constants/precheck-plan');
 
 function installWx() {
   const calls = { toasts: [] };
@@ -70,6 +71,12 @@ function setupPage() {
         requiresTeardown: check.method === 'teardown'
       })),
       teardownItems: [],
+      fixedHints: (plan.hints || []).map((hint, index) => Object.assign({
+        judgmentId: 'h' + index,
+        fixedItemName: (checklistItems().find((entry) => entry.key === hint.fixedItemKey) || {}).name || '',
+        confidence: 'medium',
+        confidenceLabel: '把握一般'
+      }, hint)),
       roadTest: plan.roadTest
         ? { decided: true, required: !!plan.roadTest.required, reason: plan.roadTest.reason || '' }
         : { decided: false, required: false, reason: '' },
@@ -735,6 +742,27 @@ test('对话框里说的诉求与故障条件填进接车单，编排由对话�
   assert.ok(page.landedPlan);
   assert.match(applied.summary.planText, /已编排 1 项：冷车启动时检查发动机异响/);
   assert.doesNotMatch(applied.summary.planText, /路试/);
+});
+
+test('对话框只给固定项加强提示时随编排落地并回执，不新建检查项', async () => {
+  const page = setupPage();
+  const applied = await page.applyAssistantDraft({
+    vehicle: {},
+    decoded: null,
+    checked: [],
+    plan: {
+      checks: [],
+      hints: [{ fixedItemKey: 'brake_thickness', text: '冷车轻踩刹车听异响时重点复看', confidence: 'high' }],
+      roadTest: null
+    }
+  }, []);
+  assert.equal(page.apiCalls.generatePrecheckPlan.length, 1);
+  assert.deepEqual(page.apiCalls.generatePrecheckPlan[0].payload.plan.hints.map((hint) => hint.fixedItemKey), ['brake_thickness']);
+  assert.equal(page.landedPlan.fixedHints.length, 1);
+  assert.equal(page.landedPlan.fixedHints[0].fixedItemKey, 'brake_thickness');
+  assert.equal(page.landedPlan.fixedHints[0].text, '冷车轻踩刹车听异响时重点复看');
+  assert.equal(applied.summary.planText, '已在「刹车片/刹车盘厚度」下加提示');
+  assert.deepEqual(applied.summary.plan.hints.map((hint) => hint.fixedItemKey), ['brake_thickness']);
 });
 
 test('已有编排不在对话里重复回执', async () => {
@@ -1463,13 +1491,13 @@ test('施工页：盘点未完工与缺留证的项目，补齐后给出进入�
     const text = gaps.map((gap) => gap.text).join('；');
     assert.ok(gaps.every((gap) => gap.blocking));
     assert.match(text, /未完工 2 项/);
-    assert.match(text, /缺完工照/);
+    assert.match(text, /缺施工说明、完工照/);
     // 配件项目还要旧件去向。
     assert.match(text, /旧件去向/);
 
     let progress = page.assistantProgress({ fields: 0, items: 1, custom: 0, photos: 1 });
     assert.match(progress.text, /这次更新 1 项施工记录/);
-    assert.match(progress.text, /还不能提交质检/);
+    assert.match(progress.text, /还不能提交竣工检验/);
     assert.equal(progress.advance.status, 'blocked');
     assert.deepEqual(progress.advance.choices, ['continue']);
 
@@ -1488,22 +1516,22 @@ test('施工页：盘点未完工与缺留证的项目，补齐后给出进入�
     assertNoBypass(page);
     assert.match(page.toasts[page.toasts.length - 1].title, /继续施工/);
 
-    // 全部完工：出现进入下一步，推进时调用页面原有的提交质检。
+    // 全部完工：出现进入下一步，推进时调用页面原有的提交竣工检验。
     page.data.items = [
-      workItem({ completedAt: Date.now(), requiresFinish: false }),
-      workItem({ quoteLineId: 'l2', name: '更换空滤', completedAt: Date.now(), requiresFinish: false })
+      workItem({ completedAt: Date.now(), requiresFinish: false, note: '已更换前刹车片并复检' }),
+      workItem({ quoteLineId: 'l2', name: '更换空滤', completedAt: Date.now(), requiresFinish: false, note: '已更换空滤' })
     ];
     progress = page.assistantProgress();
     assert.deepEqual(progress.blocking, []);
     assert.equal(progress.advance.status, 'ready');
     assert.deepEqual(progress.advance.choices, ['next']);
-    assert.equal(progress.advance.nextLabel, '提交质检');
-    assert.match(progress.advance.hint, /可以提交质检/);
+    assert.equal(progress.advance.nextLabel, '提交竣工检验');
+    assert.match(progress.advance.hint, /可以提交竣工检验/);
 
     await page.onAssistantAdvance({ detail: { messageId: 'm2', action: 'next' } });
     assert.deepEqual(page.calls, ['submit']);
     assert.equal(page.data.assistantApplied.advance.status, 'done');
-    assert.match(page.data.assistantApplied.advance.hint, /已提交质检/);
+    assert.match(page.data.assistantApplied.advance.hint, /已提交竣工检验/);
   } finally {
     api.assistantTrace = originalTrace;
   }
@@ -1518,15 +1546,11 @@ test('质检页：有问题或未核验时只给继续补齐，全部合格才�
     showQuality: true,
     qualityPassed: true,
     qualityLegacyMode: false,
-    qualityPhotos: [{ clientId: 'q1', url: 'storage://q', uploading: false, uploadError: false }],
+    qualityPhotos: [],
     qualityChecks: [],
     qualityProjectChecks: [
-      { quoteLineId: 'l1', name: '更换前刹车片', result: '', note: '' },
-      { quoteLineId: 'l2', name: '更换空滤', result: '', note: '' }
-    ],
-    qualityGroups: [
-      { methodKey: 'brake', methodLabel: '刹车复验', indices: [0], prefill: null, reviewed: false },
-      { methodKey: 'filter', methodLabel: '滤芯复验', indices: [1], prefill: null, reviewed: false }
+      { quoteLineId: 'l1', name: '更换前刹车片', result: '', note: '', photos: [] },
+      { quoteLineId: 'l2', name: '更换空滤', result: '', note: '', photos: [] }
     ]
   });
   try {
@@ -1606,12 +1630,13 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
     assert.match(text, /核验项未确认 2 项（扭矩复紧、车内清洁）/);
     assert.match(text, /路试里程未填/);
     assert.match(text, /路试结论未填/);
-    assert.match(text, /合格证声明还没选/);
+    assert.equal(page.assistantGaps().some((gap) => /合格证/.test(gap.text)), false);
     assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
 
-    // 质检还没合格时只提醒先回质检。
+    // 旧质检没通过不再单独拦住：同一页可直接完成竣工检验和声明。
     page.data.order.qualityStatus = 'pending';
-    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['质检还没合格：质检合格后才能填写竣工声明']);
+    page.data.order.repairCompletedAt = Date.now();
+    assert.equal(page.assistantGaps().some((gap) => /质检|竣工检验/.test(gap.text)), false);
     page.data.order.qualityStatus = 'passed';
 
     // 已签发还要证号与质检员姓名，未签发要写原因。
@@ -1622,8 +1647,10 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
     ];
     page.data.roadTestDistance = '0';
     page.data.roadTestResult = '本次未安排道路试验';
+    page.data.certificateMode = 'na';
+    assert.deepEqual(page.assistantGaps(), []);
     page.data.certificateMode = 'yes';
-    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['合格证证号未填', '质检员姓名未填']);
+    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['合格证证号未填', '检验员姓名未填']);
 
     page.data.certificateMode = 'no';
     page.data.certificateNote = '';
@@ -2584,15 +2611,14 @@ function qualityNodeData() {
     qualityPassed: true,
     qualityLegacyMode: false,
     qualityNote: '',
-    qualityPhotos: [{ clientId: 'q1', url: 'storage://q', uploading: false, uploadError: false }],
+    qualityPhotos: [],
     qualityChecks: [],
     qualityProjectChecks: [
-      { quoteLineId: 'l1', name: '更换前刹车片', result: '', note: '' },
-      { quoteLineId: 'l2', name: '更换空滤', result: '', note: '' }
-    ],
-    qualityGroups: [
-      { methodKey: 'brake', methodLabel: '刹车复验', indices: [0], prefill: null, reviewed: false },
-      { methodKey: 'filter', methodLabel: '滤芯复验', indices: [1], prefill: null, reviewed: false }
+      {
+        quoteLineId: 'l1', name: '更换前刹车片', result: '', note: '',
+        photos: [{ clientId: 'q1', url: 'storage://q', uploading: false, uploadError: false }]
+      },
+      { quoteLineId: 'l2', name: '更换空滤', result: '', note: '', photos: [] }
     ]
   };
 }
@@ -2608,16 +2634,17 @@ test('质检页：说错后撤回结论与照片复原；改判只动被点名�
           items: [
             { checklistKey: 'l1', name: '更换前刹车片', status: 'passed' },
             { checklistKey: 'l2', name: '更换空滤', status: 'passed' }
-          ]
+          ],
+          photos: [{ sourceIndex: 1, key: 'l1', name: '更换前刹车片', kind: 'quality' }]
         },
         photos: [{ url: 'storage://q2', previewUrl: 'storage://q2' }]
       }
     });
     assert.equal(page.data.qualityProjectChecks[0].result, 'passed');
     assert.equal(page.data.qualityProjectChecks[1].result, 'passed');
-    assert.equal(page.data.qualityPhotos.length, 2);
-    assert.equal(page.data.qualityPhotos[1].isNew, true);
-    assert.equal(page.data.qualityGroups[0].reviewed, true);
+    assert.equal(page.data.qualityProjectChecks[0].photos.length, 2);
+    assert.equal(page.data.qualityProjectChecks[0].photos[1].isNew, true);
+    assert.equal(page.data.qualityProjectChecks[1].photos.length, 0);
     assert.equal(page.assistantSummaries.m1.undoable, true);
     assert.equal(page.assistantSummaries.m1.undo.items.length, 2);
     assert.deepEqual(page.assistantSummaries.m1.undo.photoUrls, ['storage://q2']);
@@ -2626,8 +2653,8 @@ test('质检页：说错后撤回结论与照片复原；改判只动被点名�
     assert.equal(undone.done, true);
     assert.equal(page.data.qualityProjectChecks[0].result, '');
     assert.equal(page.data.qualityProjectChecks[1].result, '');
-    assert.equal(page.data.qualityPhotos.length, 1);
-    assert.equal(page.data.qualityPhotos[0].url, 'storage://q');
+    assert.equal(page.data.qualityProjectChecks[0].photos.length, 1);
+    assert.equal(page.data.qualityProjectChecks[0].photos[0].url, 'storage://q');
     assert.equal(page.assistantSummaries.m1.undoable, false);
     assert.match(page.assistantSummaries.m1.undoneText, /已撤回：更换前刹车片、更换空滤/);
     assert.equal(trace.calls[trace.calls.length - 1].payload.event, 'undo');

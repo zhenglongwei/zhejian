@@ -1,0 +1,243 @@
+<template name="agentMessageList">
+  <block wx:for="{{messages}}" wx:key="id">
+    <view wx:if="{{item.showTime}}" class="agent-time">{{item.time}}</view>
+    <view id="msg-{{item.id}}" class="agent-msg agent-msg--{{item.role}}">
+      <view wx:if="{{item.role === 'ai'}}" class="agent-avatar">AI</view>
+
+      <view wx:if="{{item.role === 'user'}}" class="agent-bubble agent-bubble--user">
+        <view wx:if="{{item.photos.length}}" class="agent-photos">
+          <image
+            wx:for="{{item.photos}}"
+            wx:for-item="photo"
+            wx:key="url"
+            class="agent-photos__item"
+            src="{{photo.previewUrl || photo.url}}"
+            mode="aspectFill"
+          />
+        </view>
+        <text wx:if="{{item.text}}" class="agent-bubble__text">{{item.text}}</text>
+      </view>
+
+      <view wx:else class="agent-bubble agent-bubble--ai">
+        <view wx:if="{{item.status === 'sending'}}" class="agent-typing">
+          <view class="agent-typing__dot"></view>
+          <view class="agent-typing__dot"></view>
+          <view class="agent-typing__dot"></view>
+        </view>
+        <block wx:else>
+          <text wx:if="{{item.text}}" class="agent-bubble__text">{{item.text}}</text>
+
+          <view wx:if="{{item.agent}}" class="agent-result">
+            <view wx:if="{{item.agent.actions.length}}" class="agent-actions">
+              <view
+                wx:for="{{item.agent.actions}}"
+                wx:for-item="action"
+                wx:key="index"
+                class="agent-action {{action.ok ? 'is-ok' : 'is-error'}}"
+              >
+                <text class="agent-action__tag">{{action.ok ? '已办' : '未执行'}}</text>
+                <view class="agent-action__body">
+                  <view class="agent-action__head">
+                    <text class="agent-action__title">{{action.title}}</text>
+                    <text
+                      wx:if="{{action.undo && action.undo.token && !action.undoDone && !historyView}}"
+                      class="agent-action__undo {{action.undoBusy ? 'is-busy' : ''}}"
+                      data-message-id="{{item.id}}"
+                      data-index="{{index}}"
+                      catchtap="undoAction"
+                    >{{action.undoBusy ? '撤回中' : '撤回'}}</text>
+                  </view>
+                  <text wx:if="{{action.receipt}}" class="agent-action__text">{{action.receipt}}</text>
+                  <text wx:if="{{action.undoReceipt}}" class="agent-action__text agent-action__text--undo">{{action.undoReceipt}}</text>
+                  <text wx:if="{{action.undoError}}" class="agent-action__text agent-action__text--error">{{action.undoError}}</text>
+                  <text wx:if="{{action.error}}" class="agent-action__text agent-action__text--error">{{action.error}}</text>
+                  <text wx:if="{{action.missingText}}" class="agent-action__hint">还缺：{{action.missingText}}</text>
+                  <view wx:if="{{action.ownerLink}}" class="agent-owner-link">
+                    <text class="agent-owner-link__label">车主链接</text>
+                    <text
+                      class="agent-owner-link__btn"
+                      data-message-id="{{item.id}}"
+                      data-kind="actions"
+                      data-index="{{index}}"
+                      catchtap="copyOwnerLink"
+                    >{{action.ownerLinkCopied ? '已复制' : '复制路径'}}</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <view wx:if="{{item.agent.confirmations.length}}" class="agent-confirm-list">
+              <view
+                wx:for="{{item.agent.confirmations}}"
+                wx:for-item="confirm"
+                wx:for-index="cIndex"
+                wx:key="index"
+                class="agent-card agent-confirm agent-confirm--{{confirm.status}}"
+              >
+                <view class="agent-card__head">
+                  <text class="agent-card__title">{{confirm.title}}</text>
+                  <text wx:if="{{confirm.status !== 'waiting'}}" class="agent-card__tag">{{confirm.busy ? '执行中' : confirm.statusText}}</text>
+                </view>
+                <view wx:if="{{confirm.preview}}" class="agent-card__preview">{{confirm.preview}}</view>
+                <view wx:if="{{confirm.status === 'waiting' && !historyView}}" class="agent-confirm__actions">
+                  <text
+                    wx:if="{{!confirm.busy}}"
+                    class="agent-confirm__btn agent-confirm__btn--primary"
+                    data-message-id="{{item.id}}"
+                    data-index="{{cIndex}}"
+                    catchtap="confirmAction"
+                  >确认执行</text>
+                  <text
+                    wx:if="{{!confirm.busy}}"
+                    class="agent-confirm__btn"
+                    data-message-id="{{item.id}}"
+                    data-index="{{cIndex}}"
+                    catchtap="cancelConfirm"
+                  >先不执行</text>
+                  <text wx:if="{{confirm.busy}}" class="agent-confirm__btn">执行中…</text>
+                </view>
+                <view wx:if="{{confirm.receipt}}" class="agent-card__receipt">{{confirm.receipt}}</view>
+                <view wx:if="{{confirm.error}}" class="agent-card__error">{{confirm.error}}</view>
+                <view wx:if="{{confirm.ownerLink}}" class="agent-owner-link">
+                  <text class="agent-owner-link__label">车主链接</text>
+                  <text
+                    class="agent-owner-link__btn"
+                    data-message-id="{{item.id}}"
+                    data-kind="confirmations"
+                    data-index="{{cIndex}}"
+                    catchtap="copyOwnerLink"
+                  >{{confirm.ownerLinkCopied ? '已复制' : '复制路径'}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+        </block>
+      </view>
+    </view>
+  </block>
+</template>
+
+<view wx:if="{{!open}}" class="agent-fab" bindtap="open" hover-class="agent-fab--hover">
+  <view class="agent-fab__pulse"></view>
+  <text class="agent-fab__label">AI</text>
+</view>
+
+<view wx:if="{{open}}" class="agent-mask" bindtap="close"></view>
+
+<view wx:if="{{open}}" class="agent-panel">
+  <view class="agent-head">
+    <view class="agent-head__avatar">AI</view>
+    <view class="agent-head__meta">
+      <view class="agent-head__title">AI 助手</view>
+      <view class="agent-head__sub">{{headSub}}</view>
+    </view>
+    <view class="agent-head__history {{historyOpen ? 'is-active' : ''}}" bindtap="toggleHistory">
+      <view class="agent-head__line"></view>
+      <view class="agent-head__line"></view>
+      <view class="agent-head__line"></view>
+    </view>
+    <view class="agent-head__close" bindtap="close">×</view>
+  </view>
+
+  <block wx:if="{{!historyOpen}}">
+    <scroll-view scroll-y scroll-with-animation scroll-into-view="{{scrollIntoView}}" class="agent-chat">
+      <view wx:if="{{loading && !messages.length}}" class="agent-empty">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">正在加载对话…</view>
+      </view>
+      <view wx:elif="{{loadError && !messages.length}}" class="agent-empty" bindtap="loadMessages">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">对话没加载出来</view>
+        <view class="agent-empty__hint">点这里重试</view>
+      </view>
+      <view wx:elif="{{!messages.length}}" class="agent-empty">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">发照片或说一句话</view>
+        <view class="agent-empty__hint">我能帮你记录检查、改接车信息，也能完成预检</view>
+        <view class="agent-empty__hint">改动会直接保存到工单并同步到页面</view>
+      </view>
+
+      <template is="agentMessageList" data="{{messages: messages, historyView: false}}" />
+    </scroll-view>
+
+    <view wx:if="{{attachments.length}}" class="agent-tray">
+      <view wx:for="{{attachments}}" wx:key="id" class="agent-tray__item">
+        <image class="agent-tray__img" src="{{item.previewUrl || item.localPath}}" mode="aspectFill" />
+        <view wx:if="{{item.uploading}}" class="agent-tray__status">上传中</view>
+        <view wx:elif="{{item.uploadError}}" class="agent-tray__status agent-tray__status--error" data-index="{{index}}" bindtap="retryAttachment">失败，点重试</view>
+        <view class="agent-tray__del" data-index="{{index}}" catchtap="removeAttachment">×</view>
+      </view>
+    </view>
+
+    <view wx:if="{{queued}}" class="agent-queued">照片上传完成后自动发送</view>
+
+    <view class="agent-bar">
+      <textarea
+        class="agent-bar__input"
+        value="{{text}}"
+        bindinput="onTextInput"
+        maxlength="500"
+        auto-height
+        show-confirm-bar="{{false}}"
+        placeholder="发照片或写一句话"
+        disabled="{{sending}}"
+      ></textarea>
+      <view class="agent-bar__tools">
+        <view class="agent-bar__add" bindtap="choosePhotos">＋</view>
+        <view class="agent-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send" aria-label="{{sending ? '发送中' : (queued ? '待发送' : '发送')}}">
+          <view wx:if="{{sending}}" class="agent-bar__spinner"></view>
+          <view wx:else class="agent-bar__arrow"></view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <scroll-view wx:if="{{!viewingHistory}}" scroll-y class="agent-chat">
+      <view wx:if="{{threadsLoading && !threads.length}}" class="agent-empty">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">正在加载对话记录…</view>
+      </view>
+      <view wx:elif="{{threadsError && !threads.length}}" class="agent-empty" bindtap="loadThreads">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">对话记录没加载出来</view>
+        <view class="agent-empty__hint">点这里重试</view>
+      </view>
+      <view wx:else class="agent-threads">
+        <view class="agent-threads__title">各节点的对话记录</view>
+        <view
+          wx:for="{{threads}}"
+          wx:key="node"
+          class="agent-thread {{item.node === (scene.node || 'precheck') ? 'agent-thread--current' : ''}}"
+          data-node="{{item.node}}"
+          bindtap="openThread"
+        >
+          <view class="agent-thread__main">
+            <text class="agent-thread__label">{{item.label}}</text>
+            <text wx:if="{{item.node === (scene.node || 'precheck')}}" class="agent-thread__cur">当前</text>
+          </view>
+          <text class="agent-thread__meta">{{item.metaText}}</text>
+          <text class="agent-thread__arrow">›</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <scroll-view wx:else scroll-y scroll-into-view="{{historyScrollIntoView}}" class="agent-chat">
+      <view class="agent-thread__back" bindtap="backToThreads">‹ 全部节点</view>
+      <view wx:if="{{historyLoading && !historyMessages.length}}" class="agent-empty">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">正在加载对话…</view>
+      </view>
+      <view wx:elif="{{historyError && !historyMessages.length}}" class="agent-empty" bindtap="retryThread">
+        <view class="agent-empty__avatar">AI</view>
+        <view class="agent-empty__title">对话没加载出来</view>
+        <view class="agent-empty__hint">点这里重试</view>
+      </view>
+      <view wx:elif="{{!historyMessages.length}}" class="agent-empty">
+        <view class="agent-empty__avatar">{{historyLabel}}</view>
+        <view class="agent-empty__title">「{{historyLabel}}」还没有对话记录</view>
+      </view>
+      <template wx:else is="agentMessageList" data="{{messages: historyMessages, historyView: true}}" />
+    </scroll-view>
+  </block>
+</view>

@@ -111,24 +111,42 @@ function order(patch = {}) {
   }, patch);
 }
 
-function withApi(orderData) {
+function withApi(orderData, handlers = {}) {
   const api = require('../../services/api');
   const original = {
     getOrder: api.getOrder,
     getRecentFeeTerms: api.getRecentFeeTerms,
     getCommonParts: api.getCommonParts,
-    getQuoteDraft: api.getQuoteDraft
+    getQuoteDraft: api.getQuoteDraft,
+    saveQuote: api.saveQuote,
+    createOwnerLink: api.createOwnerLink,
+    publishPrecheckReport: api.publishPrecheckReport,
+    agentDraft: api.agentDraft
   };
-  const calls = { getDraft: 0 };
-  api.getOrder = () => Promise.resolve(orderData);
+  const calls = { getDraft: 0, saves: [], links: [] };
+  let currentOrder = orderData;
+  api.getOrder = () => Promise.resolve(currentOrder);
   api.getRecentFeeTerms = () => Promise.resolve({ terms: [] });
   api.getCommonParts = () => Promise.resolve({ parts: [] });
   api.getQuoteDraft = () => {
     calls.getDraft += 1;
     return Promise.resolve({ orderId: orderData.id, canDraft: false, generated: false, stale: false, judgments: [], findings: [], counts: {} });
   };
+  api.saveQuote = (orderId, lines, options) => {
+    calls.saves.push({ orderId, lines: JSON.parse(JSON.stringify(lines)), options });
+    if (handlers.saveQuote) return handlers.saveQuote(orderId, lines, options);
+    return Promise.resolve(currentOrder);
+  };
+  api.createOwnerLink = (...args) => {
+    calls.links.push(args);
+    if (handlers.createOwnerLink) return handlers.createOwnerLink(...args);
+    return Promise.resolve({ path: '/pages/owner/quote/index?token=test', quoteId: args[2] || '' });
+  };
+  api.publishPrecheckReport = () => Promise.resolve({ ok: true });
+  api.agentDraft = () => (handlers.agentDraft ? handlers.agentDraft() : Promise.resolve({ data: {} }));
   return {
     calls,
+    setOrder(next) { currentOrder = next; },
     restore() { Object.assign(api, original); }
   };
 }
@@ -265,6 +283,231 @@ test('详情页：不展示作废的中间版本，已确认 / 已拒绝的增�
     assert.equal(calls.navigations.length, 1);
     assert.match(calls.navigations[0].url, /\/pages\/quote\/edit\/index\?id=o_sup&kind=supplement&quoteId=q_sup1/);
   } finally {
+    cleanup();
+  }
+});
+
+test('施工页新项目带入增项报价：草稿恢复后仍回填，发出只提交用到的临时照片并在成功后清掉已用项', async () => {
+  installWx();
+  installApp();
+  const workPendingQuote = require('../../utils/work-pending-quote');
+  const orderDraft = require('../../utils/order-draft');
+  const storage = require('../../utils/storage');
+  const oil = workPendingQuote.fromTray({
+    description: '举升机旁准备更换的刹车油瓶',
+    suggestedName: '更换刹车油',
+    clientId: 'c_oil',
+    url: 'storage://merchant-photos/s1/repair/oil.jpg',
+    previewUrl: 'https://img/oil.jpg',
+    caption: '举升机旁准备更换的刹车油瓶'
+  });
+  const throttle = workPendingQuote.fromTray({
+    description: '节气门积碳明显',
+    suggestedName: '清洗节气门',
+    clientId: 'c_thr',
+    url: 'storage://merchant-photos/s1/repair/throttle.jpg',
+    previewUrl: 'https://img/throttle.jpg',
+    caption: '节气门积碳明显'
+  });
+  workPendingQuote.add('o_sup', oil);
+  workPendingQuote.add('o_sup', throttle);
+  const base = order({
+    supplements: [],
+    quotes: [],
+    precheckReports: [{ id: 'r_pre', scope: 'precheck', scopeLabel: '预检报告', publishedAt: '2026-12-20T00:00:00Z' }]
+  });
+  // 上一次退出时已在本机存了另一条报价行：恢复后应保留它，并把施工页带来的新项目重新补回。
+  storage.set(orderDraft.draftKey('o_sup', 'quote-supplement'), {
+    version: orderDraft.VERSION,
+    savedAt: Date.now(),
+    serverUpdatedAt: base.updatedAt,
+    payload: {
+      lines: [{
+        key: 'l_other', name: '四轮定位', qty: 1, price: 20000, priceText: '200.00',
+        note: '', photoId: '', supplyType: 'service', partSource: '', partBrand: '',
+        partModel: '', warranty: '', feeSplitEnabled: false
+      }]
+    }
+  });
+  const issued = supplementQuote({
+    id: 'q_sup_new',
+    version: 1,
+    status: 'sent',
+    total: 18000,
+    changeReason: '拆下后发现刹车油需要更换',
+    lines: [{
+      kind: 'repair', name: '更换刹车油', qty: 1, price: 18000,
+      supplyType: 'service', evidence: { note: '', photoId: 'p_new' }
+    }]
+  });
+  const api = withApi(base, {
+    saveQuote: () => Promise.resolve(Object.assign({}, base, { supplements: [issued], quotes: [issued] }))
+  });
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_sup', kind: 'supplement', workKey: oil.key });
+    await settle();
+
+    assert.equal(page.localDraftRestored, true, '恢复了本机草稿');
+    assert.equal(page.data.workKey, oil.key);
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['四轮定位', '更换刹车油']);
+    const pendingLine = page.data.lines.find((line) => line.name === '更换刹车油');
+    assert.equal(pendingLine.photoId, oil.key);
+    assert.equal(pendingLine.note, '举升机旁准备更换的刹车油瓶');
+    const pendingPhoto = page.data.photos.find((photo) => photo.id === oil.key);
+    assert.ok(pendingPhoto, '临时照片出现在增项现场照片选项里');
+    assert.equal(pendingPhoto.pending, true);
+    assert.equal(pendingPhoto.caption, '举升机旁准备更换的刹车油瓶');
+    assert.ok(page.data.photos.find((photo) => photo.id === throttle.key), '未带入报价行的待报价项目照片也可见可选');
+
+    const pendingIndex = page.data.lines.findIndex((line) => line.name === '更换刹车油');
+    page.onLineInput({ currentTarget: { dataset: { index: pendingIndex, field: 'price' } }, detail: { value: '180' } });
+    page.setLineSupply({ currentTarget: { dataset: { index: pendingIndex, value: 'service' } } });
+    page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'service' } } });
+    page.onChangeReasonInput({ detail: { value: '拆下后发现刹车油需要更换' } });
+
+    page.submit();
+    await settle();
+
+    assert.equal(api.calls.saves.length, 1);
+    const saved = api.calls.saves[0];
+    assert.equal(saved.options.kind, 'supplement');
+    assert.equal(saved.options.changeReason, '拆下后发现刹车油需要更换');
+    assert.deepEqual(saved.options.pendingPhotos, [{
+      clientId: oil.key,
+      url: 'storage://merchant-photos/s1/repair/oil.jpg',
+      caption: '举升机旁准备更换的刹车油瓶'
+    }], '只提交本单确实引用到的临时照片');
+    const savedPendingLine = saved.lines.find((line) => line.name === '更换刹车油');
+    assert.equal(savedPendingLine.evidence.photoId, oil.key);
+    assert.equal(savedPendingLine.evidence.note, '举升机旁准备更换的刹车油瓶');
+
+    const remaining = workPendingQuote.list('o_sup');
+    assert.deepEqual(remaining.map((item) => item.key), [throttle.key], '已用项清掉，未用项保留');
+    assert.ok(page.data.photos.find((photo) => photo.id === throttle.key), '页面保留未用项的临时照片');
+    assert.equal(page.data.photos.find((photo) => photo.id === oil.key), undefined);
+    assert.equal(page.data.workKey, '');
+    assert.equal(page.selectedWorkPending, null);
+  } finally {
+    api.restore();
+    cleanup();
+  }
+});
+
+test('对话框中新上传的照片随增项草稿回到报价页，发出时作为待落库照片提交并清掉', async () => {
+  installWx();
+  installApp();
+  const pendingId = 'ap_0123456789abcdef01234567';
+  const photoUrl = 'storage://merchant-photos/s1/quote/2026/12/24/disc.jpg';
+  const base = order({ supplements: [], quotes: [] });
+  const issued = supplementQuote({
+    id: 'q_sup_disc',
+    status: 'sent',
+    total: 60000,
+    changeReason: '拆下后发现刹车盘磨损超差',
+    lines: [{
+      kind: 'repair', name: '更换前刹车盘', qty: 1, price: 60000,
+      supplyType: 'service', evidence: { note: '拆下后发现起槽', photoId: 'p_new' }
+    }]
+  });
+  const api = withApi(base, {
+    agentDraft: () => Promise.resolve({
+      updatedAt: '2026-12-24T09:00:00Z',
+      data: {
+        supplement: {
+          changeReason: '拆下后发现刹车盘磨损超差',
+          lines: [{
+            id: 'dl_disc',
+            kind: 'repair',
+            name: '更换前刹车盘',
+            qty: 1,
+            price: 60000,
+            supplyType: 'service',
+            evidence: {
+              photoId: pendingId,
+              note: '拆下后发现起槽',
+              photoUrl,
+              photoCaption: '旧刹车盘磨损起槽',
+              photoPreviewUrl: 'https://img/signed/disc.jpg'
+            }
+          }]
+        }
+      }
+    }),
+    saveQuote: () => Promise.resolve(Object.assign({}, base, { supplements: [issued], quotes: [issued] }))
+  });
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_sup', kind: 'supplement' });
+    await settle();
+
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['更换前刹车盘']);
+    assert.equal(page.data.lines[0].photoId, pendingId);
+    assert.equal(page.data.lines[0].note, '拆下后发现起槽');
+    assert.equal(page.data.changeReason, '拆下后发现刹车盘磨损超差');
+    const pendingPhoto = page.data.photos.find((photo) => photo.id === pendingId);
+    assert.ok(pendingPhoto, '对话照片出现在增项现场照片选项里');
+    assert.equal(pendingPhoto.url, photoUrl);
+    assert.equal(pendingPhoto.previewUrl, 'https://img/signed/disc.jpg');
+    assert.equal(pendingPhoto.caption, '旧刹车盘磨损起槽');
+    assert.equal(pendingPhoto.pending, true);
+    assert.equal(pendingPhoto.agentPending, true);
+
+    page.submit();
+    await settle();
+
+    assert.equal(api.calls.saves.length, 1);
+    const saved = api.calls.saves[0];
+    assert.equal(saved.options.kind, 'supplement');
+    assert.deepEqual(saved.options.pendingPhotos, [{
+      clientId: pendingId,
+      url: photoUrl,
+      caption: '旧刹车盘磨损起槽'
+    }]);
+    assert.equal(saved.lines[0].evidence.photoId, pendingId);
+    assert.equal(page.data.photos.find((photo) => photo.id === pendingId), undefined, '保存成功后清掉已落库的临时照片');
+  } finally {
+    api.restore();
+    cleanup();
+  }
+});
+
+test('增项报价发出失败时保留施工页待报价项目与临时照片', async () => {
+  installWx();
+  installApp();
+  const workPendingQuote = require('../../utils/work-pending-quote');
+  const oil = workPendingQuote.fromTray({
+    description: '举升机旁准备更换的刹车油瓶',
+    suggestedName: '更换刹车油',
+    clientId: 'c_oil',
+    url: 'storage://merchant-photos/s1/repair/oil.jpg',
+    previewUrl: 'https://img/oil.jpg',
+    caption: '举升机旁准备更换的刹车油瓶'
+  });
+  workPendingQuote.add('o_sup', oil);
+  const base = order({ supplements: [], quotes: [] });
+  const api = withApi(base, {
+    saveQuote: () => Promise.reject(new Error('保存失败'))
+  });
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_sup', kind: 'supplement', workKey: oil.key });
+    await settle();
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['更换刹车油']);
+    page.onLineInput({ currentTarget: { dataset: { index: 0, field: 'price' } }, detail: { value: '180' } });
+    page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'service' } } });
+    page.onChangeReasonInput({ detail: { value: '拆下后发现刹车油需要更换' } });
+
+    page.submit();
+    await settle();
+
+    assert.equal(api.calls.saves.length, 1);
+    assert.equal(workPendingQuote.list('o_sup').length, 1, '保存失败不清本地待报价项目');
+    assert.ok(page.data.photos.find((photo) => photo.id === oil.key && photo.pending), '临时照片仍留在页面');
+    assert.equal(page.data.workKey, oil.key);
+    assert.equal(page.data.submitting, false);
+  } finally {
+    api.restore();
     cleanup();
   }
 });

@@ -47,7 +47,10 @@ function validateValue(schema, value, path) {
     }
     if (schema.additionalProperties === false) {
       for (const key of Object.keys(value)) {
-        if (!properties[key]) return `不支持的参数 ${describePath(path, key)}`;
+        if (!properties[key]) {
+          const allowed = Object.keys(properties);
+          return `不支持的参数 ${describePath(path, key)}；可用参数：${allowed.length ? allowed.join('、') : '无'}`;
+        }
       }
     }
     for (const key of Object.keys(properties)) {

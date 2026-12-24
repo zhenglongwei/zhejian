@@ -6,14 +6,34 @@ const quoteService = require('../quote-service');
 const precheckReports = require('../precheck-report-service');
 const ownerAccess = require('../owner-access-service');
 const draftStore = require('./draft-store');
+const storage = require('../storage-service');
+const { validatePhotoUrl } = require('./stage-helpers');
 const { signUndo, UNDO_TTL_MS } = require('./confirmation');
 const { badRequest, conflict } = require('../../lib/http-error');
+const { lineDecision, agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
+const { quoteInspectionAuthorization } = require('../../domain/diagnostic-authorization');
+const { isInspectionQuoteName, inspectionQuoteLineError } = require('../../../../constants/quote-draft');
 
 const KINDS = ['main', 'supplement'];
 const MAX_LINES = 100;
 
 function cleanText(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max || 200);
+}
+
+function pendingPhotoIdOf(url) {
+  return `ap_${crypto.createHash('sha1').update(String(url || '')).digest('hex').slice(0, 24)}`;
+}
+
+function storedPhotoCaption(value) {
+  const text = cleanText(value, 500);
+  return text === '待配文' ? '' : text;
+}
+
+function inputPhotoCaption(value) {
+  const text = cleanText(value, 500);
+  if (text === '待配文') throw badRequest('照片说明不能填「待配文」，请写清照片反映的问题和部位');
+  return text;
 }
 
 function yuan(cents) {
@@ -44,10 +64,14 @@ function servicesOf(services) {
   };
 }
 
+function emptyPart() {
+  return { lines: [], changeReason: '', diagnosticAuthorizationId: '' };
+}
+
 function emptyDraftData() {
   return {
-    main: { lines: [], changeReason: '' },
-    supplement: { lines: [], changeReason: '' }
+    main: emptyPart(),
+    supplement: emptyPart()
   };
 }
 
@@ -55,9 +79,39 @@ function normalizeStoredLine(line) {
   if (!line || typeof line !== 'object') return null;
   const name = cleanText(line.name, 120);
   if (!name) return null;
+  if (line.kind !== 'inspection' && isInspectionQuoteName(name)) return null;
+  if (line.kind === 'inspection') {
+    return {
+      id: String(line.id || 'dl_inspection_fee'),
+      kind: 'inspection',
+      name: '深度诊断/拆检费',
+      qty: 1,
+      price: Math.max(0, Math.round(Number(line.price) || 0)),
+      feeTerms: cleanText(line.feeTerms, 80),
+      supplyType: 'service',
+      partSource: '',
+      partBrand: '',
+      partModel: '',
+      warranty: '',
+      partsFee: null,
+      laborFee: null,
+      otherFee: null,
+      feeSplitNote: '',
+      evidence: {
+        photoId: '',
+        note: cleanText(line.evidence && line.evidence.note, 500)
+      }
+    };
+  }
   const qty = Math.max(1, Math.round(Number(line.qty) || 1));
   const price = Math.max(0, Math.round(Number(line.price) || 0));
   const hasSplit = [line.partsFee, line.laborFee, line.otherFee].some((value) => value !== null && value !== undefined);
+  const storedEvidence = line.evidence && typeof line.evidence === 'object' ? line.evidence : {};
+  const photoUrl = cleanText(storedEvidence.photoUrl, 2000);
+  const rawPhotoId = cleanText(storedEvidence.photoId, 80);
+  const photoId = photoUrl
+    ? (rawPhotoId.startsWith('ap_') ? rawPhotoId : pendingPhotoIdOf(photoUrl))
+    : rawPhotoId;
   return {
     id: String(line.id || `dl_${crypto.randomUUID()}`),
     kind: 'repair',
@@ -75,8 +129,10 @@ function normalizeStoredLine(line) {
     otherFee: hasSplit ? Math.max(0, Math.round(Number(line.otherFee) || 0)) : null,
     feeSplitNote: cleanText(line.feeSplitNote, 120),
     evidence: {
-      photoId: cleanText(line.evidence && line.evidence.photoId, 80),
-      note: cleanText(line.evidence && line.evidence.note, 500)
+      photoId,
+      note: cleanText(storedEvidence.note, 500),
+      photoUrl,
+      photoCaption: storedPhotoCaption(storedEvidence.photoCaption)
     }
   };
 }
@@ -88,14 +144,53 @@ function normalizeDraftData(raw) {
     const part = raw[kind] && typeof raw[kind] === 'object' ? raw[kind] : {};
     data[kind].lines = (Array.isArray(part.lines) ? part.lines : []).map(normalizeStoredLine).filter(Boolean);
     data[kind].changeReason = cleanText(part.changeReason, 500);
+    data[kind].diagnosticAuthorizationId = cleanText(part.diagnosticAuthorizationId, 80);
+  });
+  return data;
+}
+
+function pendingPhotoCaptionOf(line, evidence) {
+  return storedPhotoCaption(evidence.photoCaption)
+    || storedPhotoCaption(evidence.note)
+    || cleanText(line && line.name, 120)
+    || '施工照片';
+}
+
+function collectPendingPhotos(lines, storeId) {
+  const byClient = new Map();
+  (lines || []).forEach((line) => {
+    const evidence = line && line.evidence && typeof line.evidence === 'object' ? line.evidence : null;
+    if (!evidence || !evidence.photoUrl) return;
+    const url = validatePhotoUrl(evidence.photoUrl, storeId);
+    const clientId = cleanText(evidence.photoId, 80) || pendingPhotoIdOf(url);
+    if (byClient.has(clientId)) return;
+    byClient.set(clientId, {
+      clientId,
+      url,
+      caption: pendingPhotoCaptionOf(line, evidence)
+    });
+  });
+  return [...byClient.values()];
+}
+
+function draftForPage(raw, storeId) {
+  if (!raw || typeof raw !== 'object' || !Object.keys(raw).length) return {};
+  const data = normalizeDraftData(raw);
+  KINDS.forEach((kind) => {
+    data[kind].lines.forEach((line) => {
+      const url = line.evidence && line.evidence.photoUrl;
+      if (!url) return;
+      line.evidence.photoPreviewUrl = storage.displayUrl(url, storeId) || '';
+    });
   });
   return data;
 }
 
 function draftPart(data, kind) {
   if (!data[kind] || typeof data[kind] !== 'object') {
-    data[kind] = { lines: [], changeReason: '' };
+    data[kind] = emptyPart();
   }
+  if (data[kind].diagnosticAuthorizationId === undefined) data[kind].diagnosticAuthorizationId = '';
   return data[kind];
 }
 
@@ -103,10 +198,12 @@ function lineView(line, index) {
   return {
     序号: index + 1,
     id: line.id,
+    kind: line.kind || 'repair',
     name: line.name,
     qty: line.qty,
     priceYuan: Number(yuan(line.price)),
     subtotalYuan: Number(yuan(line.price * line.qty)),
+    feeTerms: line.feeTerms || '',
     supplyType: line.supplyType,
     partSource: line.partSource,
     partBrand: line.partBrand,
@@ -117,7 +214,9 @@ function lineView(line, index) {
     otherFeeYuan: line.otherFee === null ? null : Number(yuan(line.otherFee)),
     feeSplitNote: line.feeSplitNote,
     note: line.evidence.note,
-    photoId: line.evidence.photoId
+    photoId: line.evidence.photoId,
+    photoUrl: line.evidence.photoUrl || '',
+    photoCaption: line.evidence.photoCaption || ''
   };
 }
 
@@ -125,21 +224,30 @@ function totalCentsOf(lines) {
   return (lines || []).reduce((sum, line) => sum + line.qty * line.price, 0);
 }
 
-function quoteBrief(quote) {
+function quoteBrief(quote, order) {
   if (!quote) return null;
+  const preauthorized = order ? !!quoteInspectionAuthorization(order, quote) : false;
   return {
     id: quote.id,
     kind: quote.kind,
     status: quote.status,
     version: quote.version,
     totalYuan: Number(yuan(quote.totalCents)),
+    agreedTotalYuan: Number(yuan(agreedQuoteTotal(quote))),
+    decisionSummary: quoteDecisionSummary(quote),
     changeReason: quote.changeReason || '',
+    diagnosticAuthorizationId: quote.diagnosticAuthorizationId || '',
     lineCount: (quote.lines || []).length,
     lines: (quote.lines || []).map((line, index) => ({
       序号: index + 1,
+      kind: line.kind || 'repair',
       name: line.name,
       qty: line.qty,
-      priceYuan: Number(yuan(line.priceCents))
+      priceYuan: Number(yuan(line.priceCents)),
+      feeTerms: line.feeTerms || '',
+      decision: lineDecision(line, quote),
+      decisionNote: line.decisionNote || '',
+      preauthorized: preauthorized && line.kind === 'inspection'
     }))
   };
 }
@@ -179,7 +287,7 @@ function assertKindWritable(order, kind) {
     throw conflict('主报价确认后才能编辑补充报价草稿');
   }
   if (order.qualityStatus === 'passed') {
-    throw conflict('质检已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
+    throw conflict('竣工检验已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
   }
 }
 
@@ -200,12 +308,21 @@ async function readDraftData(resolved, orderId, auth) {
 }
 
 function draftView(data, kind, activeKind) {
-  const part = data[kind] || { lines: [], changeReason: '' };
+  const part = data[kind] || emptyPart();
   const total = totalCentsOf(part.lines);
+  const inspectionLine = (part.lines || []).find((line) => line.kind === 'inspection') || null;
   return {
     kind,
     isDefaultKind: kind === activeKind,
     changeReason: part.changeReason,
+    diagnosticAuthorizationId: part.diagnosticAuthorizationId || '',
+    inspectionFee: inspectionLine ? {
+      name: '深度诊断/拆检费',
+      priceYuan: Number(yuan(inspectionLine.price)),
+      feeTerms: inspectionLine.feeTerms || '',
+      note: inspectionLine.evidence.note || '',
+      authorizationId: part.diagnosticAuthorizationId || ''
+    } : null,
     count: part.lines.length,
     totalYuan: Number(yuan(total)),
     lines: part.lines.map(lineView)
@@ -228,6 +345,18 @@ async function readQuoteState(orderId, auth, services) {
       bodyPart: item.bodyPart || '',
       note: item.note || ''
     }));
+  const confirmedAuthorizations = (order.diagnosticAuthorizations || [])
+    .filter((authorization) => authorization && authorization.status === 'confirmed')
+    .map((authorization) => ({
+      id: authorization.id,
+      kind: authorization.kind || '',
+      amountYuan: Number(yuan(authorization.amountCents)),
+      feeTerms: authorization.feeTerms || '',
+      scopeReason: authorization.scopeReason || '',
+      risks: authorization.risks || '',
+      status: authorization.status,
+      confirmedAt: authorization.confirmedAt || null
+    }));
   return {
     orderId,
     plate: order.plateNumber || '',
@@ -235,17 +364,18 @@ async function readQuoteState(orderId, auth, services) {
     precheckReportPublished: (order.precheckReports || []).length > 0,
     defaultKind: activeKind,
     mainLocked,
-    mainQuote: quoteBrief(main),
-    supplements: supplements.slice(-4).map(quoteBrief),
+    mainQuote: quoteBrief(main, order),
+    supplements: supplements.slice(-4).map((quote) => quoteBrief(quote, order)),
     abnormalItems: abnormal,
+    confirmedAuthorizations,
     drafts: {
       main: draftView(stored.data, 'main', activeKind),
       supplement: draftView(stored.data, 'supplement', activeKind)
     },
     draftRevision: stored.revision,
     hint: activeKind === 'supplement'
-      ? '主报价已确认：新增项目走补充报价（kind=supplement），发出前必须有增项原因。'
-      : '主报价未确认：编辑主报价草稿；发出需店员确认，车主已确认的主报价不能再改。'
+      ? '主报价已确认：新增项目走补充报价（kind=supplement），生成前必须有增项原因并至少一项关联已确认照片（工单已有照片传 photoId，本轮对话新上传的照片传 photoUrl + photoCaption）；补充报价不能新增深度诊断/拆检费。生成报价单后还没发给车主，需店员在页面分享；车主逐项决定看 mainQuote.lines[].decision、decisionSummary，已同意金额看 agreedTotalYuan，不能只看 status=confirmed 就当全部同意。'
+      : '主报价未确认：编辑主报价草稿；主报价为检测报价单，需要深度诊断/拆检费时用 set_detection_fee 填写理由/范围/方法、金额与约定（已有车主已确认的拆检授权时可传 authorizationId 关联），排在第一行；生成报价单需店员确认，生成后还没发给车主，需店员在页面分享。未关联已确认授权的拆检费车主可选择同意、暂缓或不做；读取车主确认结果以 mainQuote.lines[].decision、decisionSummary、agreedTotalYuan 为准，不能只看 status=confirmed 就当作每项都同意。'
   };
 }
 
@@ -269,9 +399,36 @@ async function commitDraft(resolved, orderId, auth, data, label, options) {
   return { revision: saved.revision, undo: { token, title: `撤回：${label}` } };
 }
 
-function cleanLineFields(input, base) {
+function cleanLineFields(input, base, options = {}) {
   const args = input || {};
   const src = base || {};
+  const srcEvidence = src.evidence && typeof src.evidence === 'object' ? src.evidence : {};
+  const note = args.note !== undefined ? cleanText(args.note, 500) : cleanText(srcEvidence.note, 500);
+  const srcPhotoUrl = cleanText(srcEvidence.photoUrl, 2000);
+  const srcPhotoCaption = storedPhotoCaption(srcEvidence.photoCaption);
+  let photoId = args.photoId !== undefined ? cleanText(args.photoId, 80) : cleanText(srcEvidence.photoId, 80);
+  let photoUrl = srcPhotoUrl;
+  let photoCaption = srcPhotoCaption;
+  if (args.photoUrl !== undefined && cleanText(args.photoUrl, 2000)) {
+    const validated = validatePhotoUrl(args.photoUrl, options.storeId);
+    photoId = pendingPhotoIdOf(validated);
+    photoUrl = validated;
+    photoCaption = inputPhotoCaption(args.photoCaption)
+      || (validated === srcPhotoUrl ? srcPhotoCaption : '')
+      || cleanText(args.note !== undefined ? args.note : srcEvidence.note, 500)
+      || cleanText(args.name !== undefined ? args.name : src.name, 120)
+      || '现场施工照片';
+  } else if (args.photoId !== undefined) {
+    photoUrl = '';
+    photoCaption = '';
+  } else if (args.photoUrl !== undefined) {
+    if (photoId.startsWith('ap_')) photoId = '';
+    photoUrl = '';
+    photoCaption = '';
+  } else if (photoUrl) {
+    if (!photoId) photoId = pendingPhotoIdOf(photoUrl);
+    if (args.photoCaption !== undefined) photoCaption = inputPhotoCaption(args.photoCaption) || photoCaption;
+  }
   const next = {
     id: src.id || `dl_${crypto.randomUUID()}`,
     kind: 'repair',
@@ -288,10 +445,7 @@ function cleanLineFields(input, base) {
     laborFee: args.laborFeeYuan !== undefined ? centsOf(args.laborFeeYuan, '工时费') : (src.laborFee === undefined ? null : src.laborFee),
     otherFee: args.otherFeeYuan !== undefined ? centsOf(args.otherFeeYuan, '其他费用') : (src.otherFee === undefined ? null : src.otherFee),
     feeSplitNote: args.feeSplitNote !== undefined ? cleanText(args.feeSplitNote, 120) : (src.feeSplitNote || ''),
-    evidence: {
-      photoId: args.photoId !== undefined ? cleanText(args.photoId, 80) : ((src.evidence && src.evidence.photoId) || ''),
-      note: args.note !== undefined ? cleanText(args.note, 500) : ((src.evidence && src.evidence.note) || '')
-    }
+    evidence: { photoId, note, photoUrl, photoCaption }
   };
   if (args.clearFeeSplit) {
     next.partsFee = null;
@@ -300,6 +454,9 @@ function cleanLineFields(input, base) {
     next.feeSplitNote = '';
   }
   if (!next.name) throw badRequest('报价项目名称不能为空');
+  if (isInspectionQuoteName(next.name)) {
+    throw badRequest(inspectionQuoteLineError(next.name, { supplement: options.supplement }));
+  }
   if (!Number.isFinite(next.qty) || next.qty <= 0 || !Number.isInteger(next.qty)) {
     throw badRequest(`「${next.name}」的数量必须是正整数`);
   }
@@ -360,7 +517,10 @@ async function addQuoteLines(orderId, input, auth, services, options) {
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
   if (part.lines.length >= MAX_LINES) throw conflict(`报价项目已达上限 ${MAX_LINES} 项`);
-  const additions = parseLineInputs(args.lines).map((line) => cleanLineFields(line, null));
+  const additions = parseLineInputs(args.lines).map((line) => cleanLineFields(line, null, {
+    supplement: kind === 'supplement',
+    storeId: auth.storeId
+  }));
   if (part.lines.length + additions.length > MAX_LINES) throw conflict(`报价项目不能超过 ${MAX_LINES} 项`);
   part.lines = part.lines.concat(additions);
   const total = totalCentsOf(part.lines);
@@ -380,6 +540,90 @@ async function addQuoteLines(orderId, input, auth, services, options) {
   };
 }
 
+async function setDetectionFee(orderId, input, auth, services, options) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  const kind = resolveKind(order, args.kind);
+  assertKindWritable(order, kind);
+  if (kind !== 'main') {
+    throw badRequest('增项报价不能新增深度诊断/拆检费；该费用只能列入主报价');
+  }
+  const authorizationId = cleanText(args.authorizationId, 80);
+  let price;
+  let feeTerms;
+  let note;
+  if (authorizationId) {
+    const authorization = (order.diagnosticAuthorizations || []).find((item) => item.id === authorizationId);
+    if (!authorization) {
+      throw badRequest('深度诊断/拆检授权不存在或不属于本单');
+    }
+    if (authorization.status !== 'confirmed') {
+      throw badRequest('该拆检授权还没有得到车主确认，确认后才能计入报价');
+    }
+    price = Math.round(Number(authorization.amountCents) || 0);
+    if (!price || price <= 0) {
+      throw badRequest('拆检授权金额不正确，无法生成深度诊断/拆检费');
+    }
+    feeTerms = cleanText(authorization.feeTerms, 80);
+    if (!feeTerms) {
+      throw badRequest('拆检授权缺少费用约定，无法生成深度诊断/拆检费');
+    }
+    note = cleanText(args.note, 500) || cleanText(authorization.scopeReason, 500);
+  } else {
+    price = priceCentsOf(args.priceYuan, '深度诊断/拆检费金额');
+    feeTerms = cleanText(args.feeTerms, 80);
+    if (!feeTerms) {
+      throw badRequest('请填写深度诊断/拆检费的收取约定（feeTerms，不超过 80 字）');
+    }
+    note = cleanText(args.note, 500);
+    if (!note) {
+      throw badRequest('请填写深度诊断/拆检的理由、范围与方法（note）');
+    }
+  }
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  const prior = part.lines.find((line) => line.kind === 'inspection') || null;
+  const inspectionLine = {
+    id: (prior && prior.id) || 'dl_inspection_fee',
+    kind: 'inspection',
+    name: '深度诊断/拆检费',
+    qty: 1,
+    price,
+    feeTerms,
+    supplyType: 'service',
+    partSource: '',
+    partBrand: '',
+    partModel: '',
+    warranty: '',
+    partsFee: null,
+    laborFee: null,
+    otherFee: null,
+    feeSplitNote: '',
+    evidence: { photoId: '', note }
+  };
+  if (authorizationId && typeof resolved.quoteService.resolveInspectionAuthorization === 'function') {
+    resolved.quoteService.resolveInspectionAuthorization(order, [inspectionLine], authorizationId);
+  }
+  part.lines = [inspectionLine].concat(part.lines.filter((line) => line.kind !== 'inspection'));
+  part.diagnosticAuthorizationId = authorizationId;
+  const total = totalCentsOf(part.lines);
+  const label = '设置深度诊断/拆检费';
+  const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  return {
+    ok: true,
+    receipt: authorizationId
+      ? `已将深度诊断/拆检费加入报价草稿：${yuan(price)} 元（按车主已确认的拆检授权关联：${feeTerms}）；草稿合计 ${yuan(total)} 元`
+      : `已将深度诊断/拆检费加入报价草稿：${yuan(price)} 元（约定：${feeTerms}）；草稿合计 ${yuan(total)} 元`,
+    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    cues: [
+      { type: 'fill', stage: 'quote', fields: ['detectionFee'], kind },
+      { type: 'refresh', stage: 'quote' }
+    ],
+    undo: saved.undo
+  };
+}
+
 async function updateQuoteLine(orderId, input, auth, services, options) {
   const args = input || {};
   const resolved = servicesOf(services);
@@ -391,7 +635,13 @@ async function updateQuoteLine(orderId, input, auth, services, options) {
   const index = findLineIndex(part.lines, args.target);
   if (index < 0) throw badRequest(`草稿里没有找到「${cleanText(args.target, 120)}」这一项；请先查看报价草稿的项目名或序号`);
   const before = part.lines[index];
-  const next = cleanLineFields(args, before);
+  if (before.kind === 'inspection') {
+    throw badRequest('「深度诊断/拆检费」请用 set_detection_fee 修改理由/范围/方法、金额或约定，不能按普通维修项目修改');
+  }
+  const next = cleanLineFields(args, before, {
+    supplement: kind === 'supplement',
+    storeId: auth.storeId
+  });
   part.lines[index] = next;
   const total = totalCentsOf(part.lines);
   const label = `修改「${next.name}」`;
@@ -419,6 +669,9 @@ async function removeQuoteLine(orderId, input, auth, services, options) {
   const index = findLineIndex(part.lines, args.target);
   if (index < 0) throw badRequest(`草稿里没有找到「${cleanText(args.target, 120)}」这一项；请先查看报价草稿的项目名或序号`);
   const [removed] = part.lines.splice(index, 1);
+  if (removed.kind === 'inspection') {
+    part.diagnosticAuthorizationId = '';
+  }
   const total = totalCentsOf(part.lines);
   const label = `删除「${removed.name}」`;
   const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
@@ -454,6 +707,28 @@ async function setQuoteMeta(orderId, input, auth, services, options) {
 }
 
 function toServiceLine(line) {
+  if (line.kind === 'inspection') {
+    return {
+      kind: 'inspection',
+      name: '深度诊断/拆检费',
+      qty: 1,
+      price: line.price,
+      feeTerms: line.feeTerms,
+      supplyType: 'service',
+      partSource: '',
+      partBrand: '',
+      partModel: '',
+      warranty: '',
+      partsFee: null,
+      laborFee: null,
+      otherFee: null,
+      feeSplitNote: '',
+      evidence: {
+        photoId: '',
+        note: (line.evidence && line.evidence.note) || ''
+      }
+    };
+  }
   return {
     kind: 'repair',
     name: line.name,
@@ -487,16 +762,31 @@ async function issueQuote(orderId, input, auth, services) {
   const changeReason = args.changeReason !== undefined
     ? cleanText(args.changeReason, 500)
     : part.changeReason;
+  const inspectionLine = part.lines.find((line) => line.kind === 'inspection') || null;
+  if (inspectionLine && kind === 'supplement') {
+    throw badRequest('增项报价不能新增深度诊断/拆检费；该费用须在主报价施工前单独取得授权');
+  }
   if (kind === 'supplement' && changeReason.length < 2) {
     throw badRequest('补充报价需要填写增项原因（至少 2 个字），便于车主核对');
   }
   if (kind === 'supplement' && !part.lines.some((line) => line.evidence.photoId)) {
-    throw badRequest('补充报价请至少关联一张已确认说明的检测或施工照片（在报价项目里传 photoId）');
+    throw badRequest('补充报价请至少关联一张已确认说明的检测或施工照片（工单已有照片传 photoId，本轮对话上传的照片传 photoUrl 和 photoCaption）');
   }
   if (kind === 'main' && !order.precheckCompletedAt && !args.forceWithoutPrecheck) {
     throw conflict('请先完成预检再发出报价；如店员坚持先报价，需明确传 forceWithoutPrecheck=true');
   }
-  const lines = part.lines.map(toServiceLine);
+  let diagnosticAuthorizationId = '';
+  if (inspectionLine) {
+    diagnosticAuthorizationId = cleanText(part.diagnosticAuthorizationId, 80);
+  }
+  const orderedLines = inspectionLine
+    ? [inspectionLine].concat(part.lines.filter((line) => line !== inspectionLine))
+    : part.lines;
+  const lines = orderedLines.map(toServiceLine);
+  const pendingPhotos = collectPendingPhotos(orderedLines, auth.storeId);
+  if (inspectionLine && typeof resolved.quoteService.resolveInspectionAuthorization === 'function') {
+    resolved.quoteService.resolveInspectionAuthorization(order, lines, diagnosticAuthorizationId);
+  }
   resolved.quoteService.validateFeeSplits(lines);
   if (resolved.precheckReports && typeof resolved.precheckReports.publish === 'function'
     && !(order.precheckReports || []).length) {
@@ -506,12 +796,15 @@ async function issueQuote(orderId, input, auth, services) {
       // 预检未完成就强行报价时还没有可发布的检查报告，由报价服务按 forceWithoutPrecheck 继续校验。
     }
   }
-  const updated = await resolved.quoteService.saveAndIssue(orderId, {
+  const issuePayload = {
     kind,
     changeReason,
     forceWithoutPrecheck: !!args.forceWithoutPrecheck,
     lines
-  }, auth);
+  };
+  if (pendingPhotos.length) issuePayload.pendingPhotos = pendingPhotos;
+  if (inspectionLine) issuePayload.diagnosticAuthorizationId = diagnosticAuthorizationId;
+  const updated = await resolved.quoteService.saveAndIssue(orderId, issuePayload, auth);
   await resolved.draftStore.clearDraft({ db: resolved.db }, {
     orderId,
     storeId: auth.storeId,
@@ -531,9 +824,12 @@ async function issueQuote(orderId, input, auth, services) {
       ownerLink = null;
     }
   }
+  const baseReceipt = `${title}已生成（${part.lines.length} 项，合计 ${yuan(totalCents)} 元）`;
   return {
     ok: true,
-    receipt: `${title}已发出（${part.lines.length} 项，合计 ${yuan(totalCents)} 元），等待车主逐项确认`,
+    receipt: ownerLink
+      ? `${baseReceipt}，还没发给车主；请在报价页或工单详情点「发送给微信车主」或复制路径发给车主本人逐项确认`
+      : `${baseReceipt}，但车主确认链接生成失败；还没发给车主，请返回工单详情点「发送车主本人确认」重试`,
     data: {
       kind,
       quoteId: issued ? issued.id : '',
@@ -553,10 +849,12 @@ module.exports = {
   KINDS,
   yuan,
   normalizeDraftData,
+  draftForPage,
   readQuoteState,
   resolveKind,
   defaultKindOf,
   addQuoteLines,
+  setDetectionFee,
   updateQuoteLine,
   removeQuoteLine,
   setQuoteMeta,

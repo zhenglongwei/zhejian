@@ -2,6 +2,11 @@ const { RealFlow, sleep } = require('./driver.cjs');
 const ORDER_ID = 'o_c3159af8-7580-4c20-ac80-7fefb660fe24';
 const IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/施工场景.png';
 
+function qualityPhotosOf(state) {
+  if (state && state.qualityLegacyMode) return state.qualityPhotos || [];
+  return ((state && state.qualityProjectChecks) || []).reduce((all, item) => all.concat(item.photos || []), []);
+}
+
 async function openOrder(flow) {
   await flow.mp.reLaunch(`/pages/order/detail/index?id=${ORDER_ID}`);
   await flow.waitRoute('pages/order/detail/index');
@@ -16,7 +21,7 @@ async function uploadQuality(flow) {
   await flow.tapSelector('.quality-add-photo');
   await flow.waitFor(async () => {
     const cur = (await flow.state()).pageData;
-    return cur.qualityPhotos.some((photo) => photo.url && !photo.uploading && !photo.uploadError);
+    return qualityPhotosOf(cur).some((photo) => photo.url && !photo.uploading && !photo.uploadError);
   }, { timeout: 60000, interval: 800, label: '本轮质检照片' });
   await flow.restoreChooseMedia();
 }

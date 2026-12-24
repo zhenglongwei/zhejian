@@ -20,17 +20,24 @@
     "pages/handover/index",
     "pages/cases/index",
     "pages/case/detail/index",
-    "pages/mine/index",
-    "pages/owner/intake/index",
-    "pages/owner/precheck/index",
-    "pages/owner/diagnosis/index",
-    "pages/owner/teardown/index",
-    "pages/owner/package/index",
-    "pages/owner/quote/index",
-    "pages/owner/progress/index",
-    "pages/owner/completion/index",
-    "pages/owner/settlement/index",
-    "pages/owner/report/index"
+    "pages/mine/index"
+  ],
+  "subpackages": [
+    {
+      "root": "pages/owner",
+      "pages": [
+        "intake/index",
+        "precheck/index",
+        "diagnosis/index",
+        "teardown/index",
+        "package/index",
+        "quote/index",
+        "progress/index",
+        "completion/index",
+        "settlement/index",
+        "report/index"
+      ]
+    }
   ],
   "window": {
     "navigationBarTitleText": "辙见",

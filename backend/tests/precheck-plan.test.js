@@ -10,7 +10,7 @@ const {
 const { buildPlanView, latestPlanRows } = require('../src/domain/precheck-plan');
 const { assertPrecheckComplete } = require('../src/domain/precheck');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
-const { PLAN_KIND_CHECK, PLAN_KIND_ROAD, MAX_SYMPOM_CHECKS } = require('../../constants/precheck-plan');
+const { PLAN_KIND_CHECK, PLAN_KIND_ROAD, PLAN_KIND_HINT, MAX_SYMPOM_CHECKS } = require('../../constants/precheck-plan');
 
 const STORE = 's_001';
 const AUTH = { storeId: STORE, employeeId: 'u_001', actorName: '陈师傅' };
@@ -145,28 +145,30 @@ function aiReply(content) {
   return async () => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
 }
 
-function planReply(checks, roadTest) {
-  return JSON.stringify({ checks, roadTest });
+function planReply(checks, roadTest, hints) {
+  return JSON.stringify(hints ? { checks, hints, roadTest } : { checks, roadTest });
 }
 
 function judgmentOf(client, name) {
   return client.judgments.find((row) => row.kind === PLAN_KIND_CHECK && row.targetKey === name);
 }
 
+const SECOND_CHECK_NAME = '冷车启动瞬间检查发动机机脚胶';
 const SYMPTOM_CHECKS = [
   {
     name: '启动机与发动机支架紧固',
+    part: '启动机与发动机支架',
     purpose: '确认启动机与发动机支架是否松动',
     beyondFixed: '固定项没有查启动机与支架',
     method: 'visual',
     confidence: 'high'
   },
   {
-    name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套',
-    purpose: '确认启动瞬间球头是否产生旷量或异响',
-    beyondFixed: '固定项在举升静止状态下查不出启动瞬间的旷量',
+    name: SECOND_CHECK_NAME,
+    part: '发动机机脚胶',
+    purpose: '确认冷车启动瞬间机脚胶是否产生旷量或异响',
+    beyondFixed: '固定项没有覆盖发动机机脚胶',
     method: 'lift',
-    relatedFixedItemKey: 'suspension',
     confidence: 'medium'
   },
   {
@@ -183,11 +185,11 @@ const SYMPTOM_CHECKS = [
 ];
 const ROAD_NEEDED = { required: true, reason: '异响与行驶状态有关，需要路试确认', confidence: 'medium' };
 
-test('解析检测项：按诊断目的判重；缺目的或缺「固定项为什么覆盖不了」不记为判断；名称完全相同才去重', () => {
+test('解析检测项：同部位固定项改为提示；缺目的或缺「固定项为什么覆盖不了」不记为判断；名称相同去重', () => {
   const fixedName = PRECHECK_CHECKLIST[0].items[0].name;
   const parsed = parsePlan(JSON.stringify({
     checks: [
-      { name: '启动机紧固', purpose: '确认启动机固定是否松动', beyondFixed: '固定项没有查启动机', method: 'visual', confidence: 'high' },
+      { name: '启动机紧固', part: '启动机', purpose: '确认启动机固定是否松动', beyondFixed: '固定项没有查启动机', method: 'visual', confidence: 'high' },
       { name: '缺目的', purpose: '', beyondFixed: '固定项没查', method: 'visual' },
       { name: '方式不明', purpose: '确认异响来源', beyondFixed: '固定项没查', method: 'maybe' },
       { name: fixedName, purpose: '照抄固定项', beyondFixed: '固定项没查', method: 'visual' },
@@ -212,20 +214,29 @@ test('解析检测项：按诊断目的判重；缺目的或缺「固定项为�
     roadTest: { required: true, reason: '' }
   }));
   assert.deepEqual(parsed.checks.map((check) => check.name), [
-    '启动机紧固', '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套', '无关固定项的 key', '拆检齐全'
+    '启动机紧固', '无关固定项的 key', '拆检齐全'
   ]);
   assert.deepEqual(parsed.undecided, ['缺目的', '方式不明', '缺覆盖理由', '拆检缺信息']);
-  // 只有名称完全相同才去重；换了工况、写法更细的补充项保留。
-  assert.deepEqual(parsed.deduped.map((entry) => entry.name), [fixedName, '启动机紧固']);
+  // 名称与固定项完全相同、彼此完全相同去重；固定项同部位的检查改为固定项提示，不另开项目。
+  assert.deepEqual(parsed.deduped.map((entry) => entry.name), [
+    fixedName, '启动机紧固', '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套'
+  ]);
   assert.equal(parsed.deduped[0].fixedItem, fixedName);
-  assert.equal(parsed.checks[1].beyondFixed, '固定项在举升静止状态下查不出启动瞬间的旷量');
-  assert.equal(parsed.checks[1].relatedFixedItemKey, 'suspension');
-  assert.equal(parsed.checks[2].relatedFixedItemKey, '', '无效的固定项 key 不记录');
-  assert.equal(parsed.checks[3].part, '变速箱连接处');
-  assert.equal(parsed.checks[3].teardownReason, '不拆看不到');
-  assert.equal(parsed.checks[3].lookFor, '螺栓是否松动');
-  assert.equal(parsed.checks[3].risks, '可能损坏密封垫');
-  assert.equal(parsed.checks[3].confidence, 'low');
+  assert.equal(parsed.deduped[2].fixedItem, '悬挂、球头、摆臂胶套');
+  assert.equal(parsed.deduped[2].hint, true);
+  assert.deepEqual(parsed.hints, [{
+    fixedItemKey: 'suspension',
+    fixedItemName: '悬挂、球头、摆臂胶套',
+    text: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套',
+    confidence: 'medium'
+  }]);
+  assert.equal(parsed.checks[0].part, '启动机');
+  assert.equal(parsed.checks[1].relatedFixedItemKey, '', '无效的固定项 key 不记录');
+  assert.equal(parsed.checks[2].part, '变速箱连接处');
+  assert.equal(parsed.checks[2].teardownReason, '不拆看不到');
+  assert.equal(parsed.checks[2].lookFor, '螺栓是否松动');
+  assert.equal(parsed.checks[2].risks, '可能损坏密封垫');
+  assert.equal(parsed.checks[2].confidence, 'low');
   assert.equal(parsed.roadTest, null, '路试判断缺理由不算判断');
   assert.throws(() => parsePlan('不是 JSON'), /无法解析/);
 
@@ -238,6 +249,145 @@ test('解析检测项：按诊断目的判重；缺目的或缺「固定项为�
     }))
   }));
   assert.equal(overflow.checks.length, MAX_SYMPOM_CHECKS);
+});
+
+test('固定项同部位的建议写成提示：刹车、路试不再另开项目，同一部位只保留一条提示', () => {
+  const parsed = parsePlan(JSON.stringify({
+    checks: [
+      {
+        name: '启动后轻踩刹车静止听异响',
+        part: '制动',
+        purpose: '确认起步轻踩制动时异响来源',
+        beyondFixed: '固定项未覆盖启动瞬间轻踩制动工况',
+        method: 'visual',
+        confidence: 'medium'
+      },
+      {
+        name: '举升检查刹车片端面/背板/消音片',
+        part: '刹车片',
+        purpose: '确认刹车片表面与背板状态',
+        beyondFixed: '固定项只量厚度，未说明看端面与背板',
+        method: 'lift'
+      },
+      {
+        name: '检查刹车盘表面划痕/蓝斑/沟槽',
+        part: '刹车盘',
+        purpose: '确认刹车盘表面异常',
+        beyondFixed: '固定项只量厚度，未说明看表面',
+        method: 'lift'
+      },
+      {
+        name: '检查刹车卡钳导向销',
+        part: '刹车卡钳',
+        purpose: '确认导向销是否卡滞',
+        beyondFixed: '固定项没有查导向销',
+        method: 'lift'
+      },
+      {
+        name: '路试低速轻/中/重刹监听异响与制动',
+        part: '制动',
+        purpose: '确认不同制动力度下的异响与制动表现',
+        beyondFixed: '固定路试未覆盖分段轻中重刹',
+        method: 'road'
+      },
+      {
+        name: '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套',
+        part: '前悬架摆臂',
+        purpose: '确认启动瞬间球头是否产生旷量',
+        beyondFixed: '固定项在举升静止状态下查不出启动瞬间的旷量',
+        method: 'lift',
+        relatedFixedItemKey: 'suspension'
+      },
+      {
+        name: '启动机搭铁线紧固检查',
+        part: '启动机',
+        purpose: '确认搭铁线紧固',
+        beyondFixed: '固定项没有查启动机搭铁',
+        method: 'visual'
+      },
+      {
+        name: '启动机支架检查',
+        part: '启动机',
+        purpose: '确认支架紧固',
+        beyondFixed: '固定项没有查启动机支架',
+        method: 'visual'
+      }
+    ],
+    hints: [
+      { fixedItemKey: 'brake_thickness', text: '冷车轻踩刹车听异响时重点复看', confidence: 'high' },
+      { fixedItemKey: 'road_shake', text: '高速行驶时重点感受方向盘抖动', confidence: 'medium' }
+    ],
+    roadTest: { required: true, reason: '制动异响与行驶有关', confidence: 'medium' }
+  }));
+  // 所有固定项同部位的检查都改成提示，不再生成检查项；AI 项之间同一部位只留一项。
+  assert.deepEqual(parsed.checks.map((check) => check.name), ['启动机搭铁线紧固检查']);
+  assert.equal(parsed.deduped.filter((entry) => entry.samePart).map((entry) => entry.name)[0], '启动机支架检查');
+  const brake = parsed.hints.find((hint) => hint.fixedItemKey === 'brake_thickness');
+  assert.equal(brake.fixedItemName, '刹车片/刹车盘厚度');
+  assert.match(brake.text, /冷车轻踩刹车听异响时重点复看/);
+  assert.match(brake.text, /启动后轻踩刹车静止听异响/);
+  assert.match(brake.text, /举升检查刹车片端面\/背板\/消音片/);
+  assert.match(brake.text, /刹车盘表面划痕\/蓝斑\/沟槽/);
+  assert.match(brake.text, /刹车卡钳导向销/);
+  assert.equal(parsed.hints.filter((hint) => hint.fixedItemKey === 'brake_thickness').length, 1, '同一固定项只留一条提示');
+  assert.equal(parsed.hints.find((hint) => hint.fixedItemKey === 'road_noise').text, '路试低速轻/中/重刹监听异响与制动');
+  assert.equal(parsed.hints.find((hint) => hint.fixedItemKey === 'road_shake').text, '高速行驶时重点感受方向盘抖动');
+  assert.equal(parsed.hints.find((hint) => hint.fixedItemKey === 'suspension').text, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套');
+  assert.equal(parsed.hints.some((hint) => hint.fixedItemKey === 'light_brake'), false, '刹车灯不抢刹车部位');
+});
+
+test('固定项同部位只写提示：刹车与路试归入固定项，不新建检查项，视图与留痕可读', async () => {
+  const client = makeClient({ ownerRequest: '踩刹车异响' });
+  const reply = planReply([
+    {
+      name: '启动后轻踩刹车静止听异响',
+      part: '制动',
+      purpose: '确认起步轻踩制动时异响来源',
+      beyondFixed: '固定项未覆盖启动瞬间轻踩制动工况',
+      method: 'visual',
+      confidence: 'medium'
+    },
+    {
+      name: '举升检查刹车片端面/背板/消音片',
+      part: '刹车片',
+      purpose: '确认刹车片表面与背板状态',
+      beyondFixed: '固定项只量厚度，未说明看端面与背板',
+      method: 'lift'
+    },
+    {
+      name: '路试低速轻/中/重刹监听异响与制动',
+      part: '制动',
+      purpose: '确认不同制动力度下的异响与制动表现',
+      beyondFixed: '固定路试未覆盖分段制动力度',
+      method: 'road'
+    }
+  ], ROAD_NEEDED, [
+    { fixedItemKey: 'brake_thickness', text: '冷车轻踩刹车听异响时重点复看', confidence: 'high' },
+    { fixedItemKey: 'not_exists', text: '无效 key 忽略' }
+  ]);
+  const plan = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(reply) });
+  assert.equal(plan.generated, true);
+  assert.equal(plan.checks.length, 0);
+  assert.equal(client.items.length, 0, '固定项已有的部位不新建检查项');
+  assert.equal(client.teardownItems.length, 0);
+  assert.equal(plan.fixedHints.length, 2);
+  const brake = plan.fixedHints.find((hint) => hint.fixedItemKey === 'brake_thickness');
+  assert.equal(brake.fixedItemName, '刹车片/刹车盘厚度');
+  assert.match(brake.text, /冷车轻踩刹车听异响时重点复看/);
+  assert.match(brake.text, /启动后轻踩刹车静止听异响/);
+  assert.match(brake.text, /举升检查刹车片端面\/背板\/消音片/);
+  assert.equal(plan.fixedHints.find((hint) => hint.fixedItemKey === 'road_noise').text, '路试低速轻/中/重刹监听异响与制动');
+  const hintRow = client.judgments.find((row) => row.kind === PLAN_KIND_HINT);
+  assert.ok(hintRow, '固定项提示也留判断记录');
+  assert.equal(hintRow.status, 'accepted');
+  assert.equal(hintRow.targetKey, 'brake_thickness');
+  assert.equal(hintRow.payload.fixedItemKey, 'brake_thickness');
+  assert.equal(hintRow.payload.fixedItemName, '刹车片/刹车盘厚度');
+  assert.match(client.audits[client.audits.length - 1].text, /固定项下补充加强检测提示/);
+
+  const again = await getPlan('o1', AUTH, { client });
+  assert.deepEqual(again.fixedHints.map((hint) => hint.fixedItemKey).sort(), ['brake_thickness', 'road_noise']);
+  assert.equal(again.fixedHints.find((hint) => hint.fixedItemKey === 'brake_thickness').text, brake.text);
 });
 
 test('AI 推荐项直接进入同一份清单：不预填结果，拆检项进拆检清单并待车主授权', async () => {
@@ -258,12 +408,11 @@ test('AI 推荐项直接进入同一份清单：不预填结果，拆检项进�
   assert.equal(plan.checks.find((check) => check.requiresTeardown).teardownItemId, client.teardownItems[0].id);
 
   assert.deepEqual(client.items.map((item) => item.name), [
-    '启动机与发动机支架紧固', '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套'
+    '启动机与发动机支架紧固', SECOND_CHECK_NAME
   ]);
   assert.equal(client.items.every((item) => item.groupName === '症状检测' && item.result === ''), true, '只建项目，不预填检查结果');
-  const supplement = plan.checks.find((check) => check.relatedFixedItemKey === 'suspension');
-  assert.equal(supplement.relatedFixedItemName, '悬挂、球头、摆臂胶套', '补充的是哪一项固定项要标出来');
-  assert.equal(supplement.beyondFixed, '固定项在举升静止状态下查不出启动瞬间的旷量');
+  assert.equal(plan.checks.find((check) => check.name === SECOND_CHECK_NAME).beyondFixed, '固定项没有覆盖发动机机脚胶');
+  assert.equal(plan.fixedHints.length, 0, '这份推荐没有固定项同部位的补充');
   assert.equal(client.teardownItems.length, 1);
   assert.equal(client.teardownItems[0].part, '变速箱与发动机连接处');
   assert.equal(client.teardownItems[0].source, 'symptom');
@@ -356,15 +505,15 @@ test('AI 既没给检测项也没给路试判断时如实返回，不写入任�
 test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排也不再加回', async () => {
   const client = makeClient();
   await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
-  const row = judgmentOf(client, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套');
+  const row = judgmentOf(client, SECOND_CHECK_NAME);
 
   const afterRemove = await removePlanItem('o1', row.id, AUTH, { client });
   assert.equal(client.items.length, 1);
   assert.equal(client.items[0].name, '启动机与发动机支架紧固');
-  assert.equal(judgmentOf(client, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').status, 'rejected');
-  assert.equal(judgmentOf(client, '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').decisionNote, '店员删除');
-  assert.match(client.audits[client.audits.length - 1].text, /删除了 AI 推荐的检测项「静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套」/);
-  assert.equal(afterRemove.checks.find((check) => check.name === '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').deleted, true);
+  assert.equal(judgmentOf(client, SECOND_CHECK_NAME).status, 'rejected');
+  assert.equal(judgmentOf(client, SECOND_CHECK_NAME).decisionNote, '店员删除');
+  assert.match(client.audits[client.audits.length - 1].text, new RegExp(`删除了 AI 推荐的检测项「${SECOND_CHECK_NAME}」`));
+  assert.equal(afterRemove.checks.find((check) => check.name === SECOND_CHECK_NAME).deleted, true);
   assert.equal(afterRemove.summary.rejected, 1);
 
   await assert.rejects(() => removePlanItem('o1', row.id, AUTH, { client }), /已经删除/);
@@ -373,8 +522,8 @@ test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排�
   const changed = makeClient({ ownerRequest: '启动时底盘异响，伴随抖动' });
   changed.judgments.push(...client.judgments.map((item) => Object.assign({}, item)));
   const next = await generatePlan('o1', AUTH, {}, { client: changed, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
-  assert.equal(changed.items.some((item) => item.name === '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套'), false);
-  assert.equal(next.checks.find((check) => check.name === '静止状态与启动瞬间都要检查前悬架下摆臂球头及胶套').deleted, true);
+  assert.equal(changed.items.some((item) => item.name === SECOND_CHECK_NAME), false);
+  assert.equal(next.checks.find((check) => check.name === SECOND_CHECK_NAME).deleted, true);
 });
 
 test('已记录结果的项、已随授权发出的拆检部位不能删除；路试判断不能单独删除', async () => {
@@ -457,6 +606,80 @@ test('只认最近一次编排：旧版本的判断不再影响清单', () => {
   assert.equal(view.roadTest.required, false);
 });
 
+test('旧版同部位症状检测项读取时折回固定项提示，不再显示重复检测项', async () => {
+  const order = { ownerRequest: '踩刹车异响', symptomCondition: '冷车时' };
+  const client = makeClient(order);
+  const { inputHashOf } = require('../src/services/ai-judgment-service');
+  const facts = {
+    demand: order.ownerRequest,
+    symptomCondition: order.symptomCondition,
+    brand: '大众',
+    model: '迈腾',
+    modelYear: '2019',
+    mileage: 52000
+  };
+  const hash = inputHashOf(facts);
+  const legacyRows = [
+    {
+      id: 'aj_legacy_1',
+      orderId: 'o1',
+      stage: 'precheck',
+      kind: PLAN_KIND_CHECK,
+      targetKey: '启动后轻踩刹车静止听异响',
+      inputHash: hash,
+      status: 'accepted',
+      payload: {
+        name: '启动后轻踩刹车静止听异响',
+        part: '制动',
+        purpose: '确认起步轻踩制动时异响来源',
+        beyondFixed: '固定项未覆盖启动瞬间轻踩制动工况',
+        relatedFixedItemKey: 'brake_thickness',
+        method: 'visual'
+      },
+      reason: '确认起步轻踩制动时异响来源',
+      confidence: 'medium'
+    },
+    {
+      id: 'aj_legacy_2',
+      orderId: 'o1',
+      stage: 'precheck',
+      kind: PLAN_KIND_CHECK,
+      targetKey: '路试低速轻/中/重刹监听异响与制动',
+      inputHash: hash,
+      status: 'accepted',
+      payload: {
+        name: '路试低速轻/中/重刹监听异响与制动',
+        part: '制动',
+        purpose: '确认不同制动力度下的异响与制动表现',
+        beyondFixed: '固定路试未覆盖分段制动力度',
+        relatedFixedItemKey: 'road_brake',
+        method: 'road'
+      },
+      reason: '确认不同制动力度下的异响与制动表现',
+      confidence: 'medium'
+    }
+  ];
+  client.judgments.push(...legacyRows);
+  client.items.push({
+    id: 'i_legacy_1',
+    orderId: 'o1',
+    name: '启动后轻踩刹车静止听异响',
+    groupName: '症状检测',
+    sortOrder: 0,
+    result: '',
+    state: ''
+  });
+  const view = await getPlan('o1', AUTH, { client });
+  assert.equal(view.checks.length, 0, '旧版同部位检查项不再显示');
+  assert.deepEqual(view.legacyCollapsedNames, ['启动后轻踩刹车静止听异响', '路试低速轻/中/重刹监听异响与制动']);
+  const brake = view.fixedHints.find((hint) => hint.fixedItemKey === 'brake_thickness');
+  assert.ok(brake);
+  assert.equal(brake.fixedItemName, '刹车片/刹车盘厚度');
+  assert.equal(brake.text, '启动后轻踩刹车静止听异响');
+  assert.equal(brake.legacy, true);
+  assert.equal(view.fixedHints.find((hint) => hint.fixedItemKey === 'road_brake').text, '路试低速轻/中/重刹监听异响与制动');
+});
+
 test('对话框给出编排草稿时直接落地，不再另调模型', async () => {
   const client = makeClient();
   const plan = await generatePlan('o1', AUTH, {
@@ -482,4 +705,36 @@ test('对话框给出编排草稿时直接落地，不再另调模型', async ()
   assert.equal(plan.roadTest.required, false);
   assert.deepEqual(client.items.map((item) => item.name), ['冷车启动时检查发动机异响']);
   assert.equal(client.items.every((item) => item.groupName === '症状检测' && item.result === ''), true);
+});
+
+test('对话框草稿只有固定项提示时也能落地，不新建检查项', async () => {
+  const client = makeClient();
+  const plan = await generatePlan('o1', AUTH, {
+    plan: {
+      checks: [{
+        name: '启动后轻踩刹车静止听异响',
+        part: '制动',
+        purpose: '确认起步轻踩制动时异响来源',
+        beyondFixed: '固定项未覆盖启动瞬间轻踩制动工况',
+        method: 'visual',
+        confidence: 'medium'
+      }],
+      hints: [{ fixedItemKey: 'brake_thickness', text: '冷车轻踩刹车时重点听', confidence: 'high' }],
+      roadTest: null
+    },
+    model: 'qwen-vl-plus'
+  }, {
+    client,
+    aiConfig: AI,
+    fetchImpl: () => { throw new Error('给了草稿就不应再调模型'); }
+  });
+  assert.equal(plan.generated, true);
+  assert.equal(plan.checks.length, 0);
+  assert.equal(client.items.length, 0, '固定项同部位不新建检查项');
+  assert.equal(plan.fixedHints.length, 1);
+  assert.equal(plan.fixedHints[0].fixedItemKey, 'brake_thickness');
+  assert.equal(plan.fixedHints[0].fixedItemName, '刹车片/刹车盘厚度');
+  assert.match(plan.fixedHints[0].text, /冷车轻踩刹车时重点听/);
+  assert.match(plan.fixedHints[0].text, /启动后轻踩刹车静止听异响/);
+  assert.equal(plan.roadTest.decided, false);
 });

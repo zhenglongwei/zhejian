@@ -81,6 +81,26 @@ const UNDO_FIELD_LABELS = {
 // AI 依据症状给出的检测项落在同一份清单的这个分组里。
 const SYMPTOM_GROUP_NAME = '症状检测';
 
+// 对话框场景：把接车字段映射成店员看得懂的焦点名，以及页面上的高亮锚点。
+const AGENT_FIELD_LABELS = {
+  'intake.plate': '车牌',
+  'intake.vin': '车架号',
+  'intake.brand': '品牌',
+  'intake.model': '车型',
+  'intake.modelYear': '年款',
+  'intake.engineModel': '发动机型号',
+  'intake.chassisCode': '底盘代号',
+  'intake.displacement': '排量',
+  'intake.gearbox': '变速箱',
+  'intake.mileage': '进店里程',
+  'intake.demand': '车主诉求',
+  'intake.ownerName': '车主姓名',
+  'intake.ownerPhone': '联系电话',
+  fuelLevel: '油量/电量',
+  symptomCondition: '故障出现时间与条件',
+  belongings: '随车物品'
+};
+
 // 这几个接车信息随预检记录一起锁定（报价发出后），不是随接车单锁定。
 const RECORDS_FIELD_PATHS = ['fuelLevel', 'symptomCondition', 'belongings'];
 
@@ -88,16 +108,36 @@ const RECORDS_FIELD_PATHS = ['fuelLevel', 'symptomCondition', 'belongings'];
 const AUTO_PLAN_DEBOUNCE_MS = 3000;
 const AUTO_PLAN_MIN_GAP_MS = 30000;
 const AUTO_PLAN_MIN_DEMAND = 4;
+// 接车登记停止输入后自动存服务端草稿：没点保存就退出，工作台也能按车牌找到这张工单。
+const INTAKE_AUTOSAVE_DEBOUNCE_MS = 800;
 
 // 默认折叠的车辆扩展字段（选填，简单业务用不上）
 const VEHICLE_MORE_FIELDS = ['intake.displacement', 'intake.engineModel', 'intake.chassisCode', 'intake.gearbox'];
 
 const VIN_RE = /^[A-HJ-NPR-Z0-9]{17}$/;
 const VIN_YEAR_CODES = 'ABCDEFGHJKLMNPRSTVWXY123456789';
+const VIN_TRANSLITERATION = {
+  A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8, J: 1, K: 2, L: 3, M: 4, N: 5, P: 7, R: 9, S: 2, T: 3, U: 4, V: 5, W: 6, X: 7, Y: 8, Z: 9
+};
+const VIN_CHECK_WEIGHTS = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2];
 
 function isValidVin(value) {
   const vin = normalizeVin(value);
   return VIN_RE.test(vin) && VIN_YEAR_CODES.includes(vin[9]);
+}
+
+// 校验位按 GB 16735 附录 A：各字符权值乘积求和对 11 取余，余数 10 记为 X。
+function hasValidVinCheckDigit(value) {
+  const vin = normalizeVin(value);
+  if (!VIN_RE.test(vin)) return false;
+  let sum = 0;
+  for (let i = 0; i < 17; i += 1) {
+    const char = vin[i];
+    const digit = char >= '0' && char <= '9' ? Number(char) : VIN_TRANSLITERATION[char];
+    sum += (digit || 0) * VIN_CHECK_WEIGHTS[i];
+  }
+  const remainder = sum % 11;
+  return (remainder === 10 ? 'X' : String(remainder)) === vin[8];
 }
 
 function normalizeVin(value) {
@@ -202,6 +242,9 @@ function makeItemView(options) {
     aiRelatedFixed: '',
     aiMethodLabel: '',
     aiExpanded: false,
+    // 固定项旁的「AI 说明」：AI 同部位建议只作为检测方法提示，不另开检测项。
+    aiHint: '',
+    aiHintExpanded: false,
     // 对话框新建的清单外 AI 推荐项：标注「AI 推荐」，可删除。
     aiAssistant: !!options.aiAssistant,
     // 「现在去检测」定位到这一项时短暂高亮。
@@ -294,6 +337,7 @@ Page({
       message: '',
       checks: [],
       teardownItems: [],
+      fixedHints: [],
       roadTest: { decided: false, required: false, reason: '', confidenceLabel: '' },
       summary: { total: 0, pending: 0, landed: 0, rejected: 0, teardown: 0 }
     },
@@ -305,7 +349,9 @@ Page({
     vinDecoding: false,
     saving: false,
     assistantContext: { items: [] },
-    assistantApplied: null
+    assistantApplied: null,
+    // 统一 Agent 对话壳的页面场景：节点、焦点、页面摘要与页面是否加载完毕。
+    agentScene: { node: 'precheck', focusItem: '', focusField: '', summary: '', ready: false }
   },
 
   onBack() {
@@ -319,11 +365,13 @@ Page({
     if (this._generateTimer) clearTimeout(this._generateTimer);
     this._generateTimer = null;
     this.flushAutoPlan();
+    this.flushAutoSaveIntake();
     this.flushDraft();
   },
 
   onHide() {
     this.flushAutoPlan();
+    this.flushAutoSaveIntake();
     this.flushDraft();
   },
 
@@ -361,8 +409,9 @@ Page({
     this.loadOrder(options.id);
   },
 
-  async loadOrder(orderId) {
+  async loadOrder(orderId, options) {
     try {
+      this.cancelAutoSaveIntake();
       let order = await api.getOrder(orderId);
       const orderLocked = !!(order.deliveredAt || order.cancelledAt || order.report);
       const permissionReadOnly = !this.data.perm.precheckWrite;
@@ -471,7 +520,9 @@ Page({
           this.restorePendingPhotos('photos', draft.pendingPhotos);
           wx.showToast({ title: '已恢复上次未保存的预检内容', icon: 'none', duration: 2000 });
         }
+        this.syncAgentScene();
         this.ensurePlan();
+        if (options && typeof options.onReady === 'function') options.onReady();
       });
       this.lastDecodedVin = order.vin || '';
       this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
@@ -523,6 +574,77 @@ Page({
     }
   },
 
+  // 接车登记自动存服务端草稿：登记到一半没点保存就退出，服务端也已带车牌，工作台和列表能按车牌找到这张工单。
+  scheduleAutoSaveIntake() {
+    if (!this.data.orderId || this.data.readOnly || this.data.intakeLocked) return;
+    if (this._intakeSaveTimer) clearTimeout(this._intakeSaveTimer);
+    this._intakeSaveTimer = setTimeout(() => {
+      this._intakeSaveTimer = null;
+      this.autoSaveIntake();
+    }, INTAKE_AUTOSAVE_DEBOUNCE_MS);
+  },
+
+  flushAutoSaveIntake() {
+    if (!this._intakeSaveTimer) return;
+    clearTimeout(this._intakeSaveTimer);
+    this._intakeSaveTimer = null;
+    this.autoSaveIntake();
+  },
+
+  cancelAutoSaveIntake() {
+    if (this._intakeSaveTimer) { clearTimeout(this._intakeSaveTimer); this._intakeSaveTimer = null; }
+    this._intakeSavePending = false;
+    this._lastIntakeAutoSaveSignature = null;
+    this._intakeSaveToken = (this._intakeSaveToken || 0) + 1;
+  },
+
+  // 只自动落库能确认完整的字段：车牌没输完整、车架号无效或里程还没数字时先不带，
+  // 服务端保留原值，避免半截输入写成正式资料或整次草稿保存失败。
+  autoSaveIntakePayload() {
+    const payload = Object.assign({}, this.intakePayload(), { draft: true });
+    const plate = formatRecognizedPlate(payload.plate);
+    if (!/^[\u4e00-\u9fa5][A-Z]/.test(plate) || plate.replace('·', '').length < 7) delete payload.plate;
+    if (payload.vin && !isValidVin(payload.vin)) delete payload.vin;
+    if (payload.mileage && !String(payload.mileage).replace(/[^0-9]/g, '')) delete payload.mileage;
+    return payload;
+  },
+
+  markIntakeAutoSaved() {
+    if (this._intakeSaveTimer) { clearTimeout(this._intakeSaveTimer); this._intakeSaveTimer = null; }
+    this._intakeSavePending = false;
+    this._intakeSaveToken = (this._intakeSaveToken || 0) + 1;
+    this._lastIntakeAutoSaveSignature = JSON.stringify(this.autoSaveIntakePayload());
+  },
+
+  async autoSaveIntake() {
+    if (!this.data.orderId || this.data.readOnly || this.data.intakeLocked) return;
+    if (this._intakeAutoSaving) {
+      this._intakeSavePending = true;
+      return;
+    }
+    const orderId = this.data.orderId;
+    const payload = this.autoSaveIntakePayload();
+    const signature = JSON.stringify(payload);
+    if (signature === this._lastIntakeAutoSaveSignature) return;
+    const token = (this._intakeSaveToken || 0) + 1;
+    this._intakeSaveToken = token;
+    this._intakeAutoSaving = true;
+    try {
+      const saved = await api.updateOrder(orderId, payload);
+      if (token !== this._intakeSaveToken) return;
+      this._lastIntakeAutoSaveSignature = signature;
+      if (saved && saved.plate && this.data.order) this.setData({ 'order.plate': saved.plate });
+    } catch (error) {
+      // 自动保存失败不打断输入；下次输入或离开页面时会再试。
+    } finally {
+      this._intakeAutoSaving = false;
+      if (token === this._intakeSaveToken && this._intakeSavePending) {
+        this._intakeSavePending = false;
+        this.autoSaveIntake();
+      }
+    }
+  },
+
   scheduleGenerate() {
     if (this.planReadOnly()) return;
     if (this._planRequesting) {
@@ -564,7 +686,12 @@ Page({
       if (plan.empty && plan.message) {
         wx.showToast({ title: plan.message, icon: 'none' });
       } else if (plan.deduped) {
-        wx.showToast({ title: '已去重 ' + plan.deduped + ' 项与预检项目重复的内容', icon: 'none' });
+        wx.showToast({
+          title: plan.fixedHints && plan.fixedHints.length
+            ? '与预检项目同部位的已改为固定项提示'
+            : '已去重 ' + plan.deduped + ' 项与预检项目重复的内容',
+          icon: 'none'
+        });
       } else if (plan.undecided && plan.undecided.length) {
         wx.showToast({ title: '有 ' + plan.undecided.length + ' 项 AI 没写清楚，未加入清单', icon: 'none' });
       }
@@ -614,7 +741,15 @@ Page({
         aiExpanded: false
       });
     });
+    const legacyNames = new Set((source.legacyCollapsedNames || []).filter(Boolean));
+    const extras = legacyNames.size
+      ? this.data.extras.filter((item) => {
+        const blank = (!item.result || item.result === 'unchecked') && !item.note && !item.handling;
+        return !(blank && legacyNames.has(item.name));
+      }).map((item, index) => Object.assign({}, item, { seq: '+' + String(index + 1).padStart(2, '0') }))
+      : this.data.extras;
     this.setData({
+      extras,
       plan: {
         visible: true,
         loading: false,
@@ -627,6 +762,7 @@ Page({
         message: source.message || '',
         checks,
         teardownItems,
+        fixedHints: source.fixedHints || [],
         roadTest: source.roadTest || { decided: false, required: false, reason: '', confidenceLabel: '' },
         summary: source.summary || this.data.plan.summary
       }
@@ -665,6 +801,16 @@ Page({
         ? !!(this.data.plan.teardownItems[index] && this.data.plan.teardownItems[index].aiExpanded)
         : !!(this.data.extras[index] && this.data.extras[index].aiExpanded));
     this.setData({ [path]: !current });
+  },
+
+  toggleFixedHint(event) {
+    const dataset = event.currentTarget.dataset || {};
+    if (dataset.list && dataset.list !== 'checklist') return;
+    const gi = Number(dataset.gi);
+    const index = Number(dataset.index);
+    const item = ((this.data.checklist[gi] || {}).items || [])[index];
+    if (!item || !item.aiHint) return;
+    this.setData({ [`checklist[${gi}].items[${index}].aiHintExpanded`]: !item.aiHintExpanded });
   },
 
   // AI 推荐的检测项已由服务端直接写入清单；页面同步补一条本地项，店员照常逐项记录结果。
@@ -826,6 +972,7 @@ Page({
   clearDraft() {
     if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
     this._lastDraftSignature = null;
+    this.cancelAutoSaveIntake();
     if (this.data.orderId) storage.remove(this.draftKey());
   },
 
@@ -891,6 +1038,82 @@ Page({
         }));
       }
     });
+  },
+
+  // ---------- 统一 Agent 对话：页面场景与焦点同步 ----------
+  rememberAgentFocus(item, field) {
+    if (this.data.readOnly) return;
+    this._agentFocus = {
+      focusItem: item ? (item.name || '') : '',
+      focusField: field || ''
+    };
+    this.syncAgentScene();
+  },
+
+  buildAgentScene() {
+    const intake = this.data.intake || {};
+    const progress = this.data.progress || {};
+    const items = this.allItems();
+    const abnormal = items.filter((item) => item.result === 'abnormal');
+    const missing = items.filter((item) => !item.result || item.result === 'unchecked');
+    const abnormalText = abnormal.slice(0, 6).map((item) => {
+      const label = item.handling ? handlingLabel(item.handling) : '';
+      return `${item.name}${label ? `（${label}）` : ''}`;
+    }).join('、');
+    const missingText = missing.slice(0, 8).map((item) => item.name).join('、');
+    const focus = this._agentFocus || {};
+    let focusItem = focus.focusItem || '';
+    if (!focusItem && !focus.focusField) {
+      const candidate = items.find((item) => item.visible !== false && this.isRequiredNow(item) && !item.result)
+        || items.find((item) => !item.result || item.result === 'unchecked');
+      if (candidate) focusItem = candidate.name;
+    }
+    const focusField = focus.focusField || (focusItem ? 'result' : '');
+    const demand = String(intake.demand || '').trim();
+    const summary = [
+      `预检模式：${this.data.precheckMode === 'full' ? '完整' : '快速'}`,
+      `举升：${this.data.liftDone ? '已举升' : '未举升'}`,
+      `必检进度：${progress.requiredChecked || 0}/${progress.requiredTotal || 0}`,
+      abnormal.length ? `异常 ${abnormal.length} 项：${abnormalText}` : '异常：暂无',
+      `未完成：${missingText || '无'}`,
+      `接车：车牌 ${intake.plate || '未填'}，里程 ${intake.mileage || '未填'}，诉求 ${demand || '未填'}`,
+      this.data.precheckCompleted ? '预检已完成' : ''
+    ].filter(Boolean).join('；').slice(0, 1200);
+    return {
+      node: 'precheck',
+      focusItem,
+      focusField,
+      summary,
+      fields: { demand },
+      ready: !!(this.data.order && !this.data.readOnly)
+    };
+  },
+
+  syncAgentScene() {
+    if (this._aiUnloaded) return;
+    const next = this.buildAgentScene();
+    const prev = this.data.agentScene || {};
+    if (prev.node === next.node && prev.focusItem === next.focusItem
+      && prev.focusField === next.focusField && prev.summary === next.summary
+      && ((prev.fields && prev.fields.demand) || '') === ((next.fields && next.fields.demand) || '')
+      && prev.ready === next.ready) {
+      return;
+    }
+    this.setData({ agentScene: next });
+  },
+
+  async onAgentActions(event) {
+    const detail = (event && event.detail) || {};
+    const results = (Array.isArray(detail.results) ? detail.results : []).filter(Boolean);
+    if (!results.length) return;
+    const failures = results.filter((entry) => !entry.ok);
+    if (failures.length) {
+      const reason = failures[0].error || '';
+      if (reason) wx.showToast({ title: reason, icon: 'none', duration: 2400 });
+    }
+    if (!results.some((entry) => entry.ok)) return;
+    this.clearDraft();
+    await this.loadOrder(this.data.orderId);
   },
 
   allItems() {
@@ -970,6 +1193,18 @@ Page({
     if (Object.keys(patch).length) this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
+  // 项目离开异常结论时，挂在它名下的预检现场照片一并撤掉；接车外观照与已锁定照片保留。
+  photosWithoutItemInspect(photos, itemKeys) {
+    const keys = new Set((Array.isArray(itemKeys) ? itemKeys : [itemKeys]).filter(Boolean));
+    if (!keys.size) return photos;
+    const next = photos.filter((photo) => {
+      if (!photo || photo.locked) return true;
+      if (!keys.has(photo.itemKey)) return true;
+      return (photo.stage || 'inspect') !== 'inspect';
+    });
+    return next.length === photos.length ? photos : next;
+  },
+
   // 路试由诉求决定：需要就整组必做，不需要就整组不安排。
   roadTestRequired() {
     return !!(this.data.plan && this.data.plan.roadTest && this.data.plan.roadTest.required);
@@ -1033,14 +1268,20 @@ Page({
     };
 
     const aiMap = this.aiInfo();
+    const hintMap = new Map(((this.data.plan && this.data.plan.fixedHints) || [])
+      .filter((hint) => hint && hint.fixedItemKey)
+      .map((hint) => [hint.fixedItemKey, hint.text || '']));
     const applyAi = (item, path) => {
       const ai = aiMap.get(item.name);
+      const nextHint = item.checklistKey ? (hintMap.get(item.checklistKey) || '') : '';
       const next = {
         aiJudgmentId: ai ? ai.judgmentId : '',
         aiReason: ai ? (ai.purpose || ai.why || '') : '',
         aiBeyondFixed: ai ? (ai.beyondFixed || '') : '',
         aiRelatedFixed: ai ? (ai.relatedFixedItemName || '') : '',
-        aiMethodLabel: ai ? ai.methodLabel : ''
+        aiMethodLabel: ai ? ai.methodLabel : '',
+        aiHint: nextHint,
+        aiHintExpanded: nextHint ? (nextHint === item.aiHint ? !!item.aiHintExpanded : false) : false
       };
       Object.keys(next).forEach((key) => {
         if (item[key] !== next[key]) patch[path + '.' + key] = next[key];
@@ -1179,6 +1420,7 @@ Page({
       patch.unboundPhotos = unboundPhotos;
     }
     if (Object.keys(patch).length) this.setData(patch);
+    if (typeof this.syncAgentScene === 'function') this.syncAgentScene();
   },
 
   onFilterChange(event) {
@@ -1275,6 +1517,7 @@ Page({
       }
     }
     this.setData({ [field]: value });
+    this.rememberAgentFocus(null, AGENT_FIELD_LABELS[field] || field);
     if (field === 'intake.demand' || field === 'symptomCondition') this.scheduleAutoPlan();
     if (VEHICLE_MORE_FIELDS.some((key) => key === field)) this.refreshIntakeVehicleMoreSummary();
     validation.clearOnInput(this, event, {
@@ -1284,6 +1527,7 @@ Page({
       'intake.vin': 'vin'
     });
     this.schedulePersistDraft();
+    if (field.indexOf('intake.') === 0) this.scheduleAutoSaveIntake();
   },
 
   scanVehicleField(event) {
@@ -1343,7 +1587,8 @@ Page({
       }
       this.setData(patch, () => {
         this.schedulePersistDraft();
-        if (patch['intake.vin'] && isValidVin(validVin)) this.decodeVinModel({ silent: true });
+        if (Object.keys(patch).length) this.scheduleAutoSaveIntake();
+        if (patch['intake.vin'] && isValidVin(validVin) && hasValidVinCheckDigit(validVin)) this.decodeVinModel({ silent: true });
       });
       // 只提示当前入口对应的字段是否识别成功，另一字段能识别就一并回填。
       const requestedOk = type === 'plate' ? !!plate : !!validVin;
@@ -1375,7 +1620,7 @@ Page({
   onVinBlur() {
     if (this.data.intakeLocked) return;
     const vin = normalizeVin(this.data.intake.vin);
-    if (!isValidVin(vin) || vin === this.lastDecodedVin) return;
+    if (!isValidVin(vin) || !hasValidVinCheckDigit(vin) || vin === this.lastDecodedVin) return;
     this.decodeVinModel({ silent: true });
   },
 
@@ -1385,6 +1630,12 @@ Page({
     if (!isValidVin(vin)) {
       if (!settings.silent) {
         wx.showToast({ title: '请核对 17 位车架号及第 10 位年份码', icon: 'none' });
+      }
+      return Promise.resolve(null);
+    }
+    if (!hasValidVinCheckDigit(vin)) {
+      if (!settings.silent) {
+        wx.showToast({ title: '车架号第 9 位校验位不正确，请核对', icon: 'none' });
       }
       return Promise.resolve(null);
     }
@@ -1411,6 +1662,7 @@ Page({
       this.lastDecodedVin = vin;
       this.setData(patch, () => this.refreshIntakeVehicleMoreSummary());
       this.schedulePersistDraft();
+      if (Object.keys(patch).length) this.scheduleAutoSaveIntake();
       if (!settings.silent) wx.showToast({ title: brand || model ? '车型已带出' : '未查到车型，请手工填写', icon: 'none' });
       return result;
     }).catch((error) => {
@@ -1488,6 +1740,7 @@ Page({
 
   onBelongingsInput(event) {
     this.setData({ belongings: event.detail.value });
+    this.rememberAgentFocus(null, AGENT_FIELD_LABELS.belongings);
     this.schedulePersistDraft();
   },
 
@@ -1496,6 +1749,7 @@ Page({
     if (this.data.readOnly) return;
     const liftDone = !!event.detail.value;
     const patch = { liftDone };
+    const dropKeys = [];
     this.data.checklist.forEach((group, gi) => {
       if (!group.liftRequired) return;
       group.items.forEach((item, ii) => {
@@ -1511,6 +1765,7 @@ Page({
         }
         // 未举升：整组自动记为未检；店员手动填过的未检与不适用保持不变。
         if (item.result === 'unchecked' || item.result === 'na') return;
+        if (item.result === 'normal' || item.result === 'abnormal') dropKeys.push(item.key);
         patch[path + '.result'] = 'unchecked';
         patch[path + '.handling'] = '';
         patch[path + '.handlingLabel'] = '';
@@ -1520,19 +1775,30 @@ Page({
         patch[path + '.errorText'] = '';
       });
     });
-    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+    if (dropKeys.length) {
+      const photos = this.photosWithoutItemInspect(this.data.photos, dropKeys);
+      if (photos !== this.data.photos) patch.photos = photos;
+    }
+    this.setData(patch, () => {
+      this._agentFocus = { focusItem: '', focusField: '举升' };
+      this.syncItemPhotos();
+      this.refreshGroupSummaries();
+      this.schedulePersistDraft();
+    });
   },
 
   // 兜底：未举升时把举升组里仍未表态的项补记为未检（草稿回填、编排变化后可能漏掉）。
   syncLiftAutoUnchecked() {
     if (this.data.liftDone || this.data.readOnly || this.data.recordsLocked) return;
     const patch = {};
+    const dropKeys = [];
     this.data.checklist.forEach((group, gi) => {
       if (!group.liftRequired) return;
       group.items.forEach((item, ii) => {
         if (item.locked) return;
         if (item.result === 'unchecked' || item.result === 'na') return;
         const path = `checklist[${gi}].items[${ii}]`;
+        if (item.result === 'normal' || item.result === 'abnormal') dropKeys.push(item.key);
         patch[path + '.result'] = 'unchecked';
         patch[path + '.handling'] = '';
         patch[path + '.handlingLabel'] = '';
@@ -1542,7 +1808,11 @@ Page({
         patch[path + '.errorText'] = '';
       });
     });
-    if (Object.keys(patch).length) this.setData(patch);
+    if (dropKeys.length) {
+      const photos = this.photosWithoutItemInspect(this.data.photos, dropKeys);
+      if (photos !== this.data.photos) patch.photos = photos;
+    }
+    if (Object.keys(patch).length) this.setData(patch, () => { this.syncItemPhotos(); });
   },
 
   onLiftTap(event) {
@@ -1557,6 +1827,7 @@ Page({
     const dataset = event.currentTarget.dataset;
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
     if (!item || item.locked) return;
+    this.rememberAgentFocus(item, 'result');
     const result = dataset.result;
     if (item.liftBlocked && (result === 'normal' || result === 'abnormal')) {
       wx.showToast({ title: '未举升时该项只能记未检查或不适用', icon: 'none' });
@@ -1583,7 +1854,11 @@ Page({
     // 店员动手改过，AI 的重点标记随之取消；口述代记的「按口述」标记也一样。
     if (item.aiReview) patch[path + '.aiReview'] = '';
     if (item.oral) patch[path + '.oral'] = false;
-    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+    if (item.result === 'abnormal' && nextResult !== 'abnormal') {
+      const photos = this.photosWithoutItemInspect(this.data.photos, item.key);
+      if (photos !== this.data.photos) patch.photos = photos;
+    }
+    this.setData(patch, () => { this.syncItemPhotos(); this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
   setHandling(event) {
@@ -1591,6 +1866,7 @@ Page({
     const dataset = event.currentTarget.dataset;
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
     if (!item || item.locked) return;
+    this.rememberAgentFocus(item, 'handling');
     const handling = dataset.handling;
     if (!handling || item.handling === handling) return;
     const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
@@ -1611,6 +1887,7 @@ Page({
     const dataset = event.currentTarget.dataset;
     const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
+    if (item) this.rememberAgentFocus(item, 'note');
     const note = event.detail.value;
     const patch = { [path + '.note']: note };
     if (item && item.aiReview) patch[path + '.aiReview'] = '';
@@ -1635,6 +1912,7 @@ Page({
     const dataset = event.currentTarget.dataset;
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
     if (!item) return;
+    this.rememberAgentFocus(item, 'bodyPart');
     const value = event.detail.value;
     const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
     const patch = { [path + '.bodyPart']: value };
@@ -2345,6 +2623,10 @@ Page({
       bodyPart: conflict.bodyPart,
       note: conflict.note
     }, { overwrite: true });
+    if (conflict.result !== 'abnormal') {
+      const nextPhotos = this.photosWithoutItemInspect(this.data.photos, ref.item.key);
+      if (nextPhotos !== this.data.photos) patch.photos = nextPhotos;
+    }
     if (conflict.result === 'abnormal' && conflict.photoUrl) {
       const nextPhotos = this.data.photos.slice();
       this.attachAssistantPhoto(nextPhotos, {
@@ -2380,8 +2662,12 @@ Page({
 
   // 对话框这次给出的编排：按现有口径落地到同一份清单，先落地结论才挂得上。
   async landAssistantPlan(plan) {
-    const draft = plan && Array.isArray(plan.checks) ? plan : null;
-    if (!draft || (!draft.checks.length && !draft.roadTest)) return { text: '', skipped: '' };
+    const source = plan && typeof plan === 'object' ? plan : null;
+    const checks = source && Array.isArray(source.checks) ? source.checks : [];
+    const hints = source && Array.isArray(source.hints) ? source.hints : [];
+    const roadTest = source ? source.roadTest || null : null;
+    const draft = source ? { checks, hints, roadTest } : null;
+    if (!draft || (!draft.checks.length && !draft.hints.length && !draft.roadTest)) return { text: '', skipped: '' };
     if (this.planReadOnly()) return { text: '', skipped: '检测清单已锁定，不能再编排' };
     // 编排接口返回的是清单里的累计编排：只回执本轮真正新增的项目，已有编排不重复报。
     const beforeChecks = new Set([
@@ -2390,22 +2676,32 @@ Page({
         .map((check) => check.name),
       ...((this.data.extras || []).map((item) => item.name))
     ].filter(Boolean));
+    const beforeHints = new Set((((this.data.plan || {}).fixedHints) || [])
+      .map((hint) => `${hint.fixedItemKey}|${hint.text}`));
     const beforeRoad = !!((this.data.plan || {}).roadTest || {}).decided
       && !!((this.data.plan || {}).roadTest || {}).required;
     try {
       const view = await api.generatePrecheckPlan(this.data.orderId, {
-        plan: { checks: draft.checks, roadTest: draft.roadTest || null }
+        plan: { checks: draft.checks, hints: draft.hints, roadTest: draft.roadTest || null }
       });
       this.applyPlan(view);
       const names = (((view || {}).checks) || [])
         .filter((check) => !check.deleted && check.name && !beforeChecks.has(check.name))
         .map((check) => check.name);
+      const newHints = (((view || {}).fixedHints) || [])
+        .filter((hint) => hint && hint.fixedItemKey && !beforeHints.has(`${hint.fixedItemKey}|${hint.text}`));
       const road = view && view.roadTest && view.roadTest.decided ? view.roadTest : null;
       const parts = [];
       if (names.length) {
         const shown = names.slice(0, 2).map((name) => (name.length > 18 ? `${name.slice(0, 18)}…` : name));
         const more = names.length > shown.length ? '等' : '';
         parts.push(`已编排 ${names.length} 项：${shown.join('、')}${more}`);
+      }
+      if (newHints.length) {
+        const fixedNames = [...new Set(newHints.map((hint) => hint.fixedItemName || hint.fixedItemKey))];
+        const shown = fixedNames.slice(0, 2).map((name) => `「${name.length > 14 ? `${name.slice(0, 14)}…` : name}」`).join('、');
+        const more = fixedNames.length > 2 ? '等' : '';
+        parts.push(`${parts.length ? '并' : '已'}在${shown}${more}下加提示`);
       }
       // 只在本次真的变为需要路试时才回执；不需要路试、或早就安排过路试，都不再占一行。
       if (road && road.required === true && !beforeRoad) parts.push(parts.length ? '并安排路试' : '已安排路试');
@@ -2546,7 +2842,7 @@ Page({
       return entry && entry.value ? String(entry.value).trim() : '';
     };
     const photoAt = (sourceIndex) => (sourceIndex > 0 ? photos[sourceIndex - 1] : null);
-    const nextPhotos = this.data.photos.slice();
+    let nextPhotos = this.data.photos.slice();
     let vinFilled = '';
     let intakeTouched = false;
 
@@ -2628,6 +2924,7 @@ Page({
       if (fieldPatch.belongings) fieldPatch.belongingOptions = this.belongingOptionsFromText(fieldPatch.belongings);
       this.setData(fieldPatch, () => this.schedulePersistDraft());
       this.refreshIntakeVehicleMoreSummary();
+      if (Object.keys(fieldPatch).some((key) => key.indexOf('intake.') === 0)) this.scheduleAutoSaveIntake();
     }
     if (intakeTouched) await this.saveAssistantIntake();
 
@@ -2665,7 +2962,13 @@ Page({
     }
 
     // 起笔：店员说「已举升/没举升」或直接说出举升组项目的发现时自动勾选/取消举升，并通知店员。
+    const photosBeforeLift = this.data.photos;
     const liftNote = await this.applyAssistantLiftState(result.liftState, undo);
+    if (this.data.photos !== photosBeforeLift) {
+      const addedByDraft = nextPhotos.filter((photo) => photo && photo.evidenceKind === 'dashboard'
+        && !this.data.photos.some((entry) => entry.url === photo.url && entry.evidenceKind === 'dashboard'));
+      nextPhotos = this.data.photos.concat(addedByDraft);
+    }
     const liftText = liftNote.text;
 
     const refs = this.itemRefs();
@@ -2744,6 +3047,9 @@ Page({
       }
       this.recordAssistantUndoItem(undo, item);
       this.writeAssistantItemState(patch, ref, { result: nextResult, bodyPart: nextBodyPart, note: nextNote });
+      if (item.result === 'abnormal' && nextResult !== 'abnormal') {
+        nextPhotos = this.photosWithoutItemInspect(nextPhotos, item.key);
+      }
       if (nextResult === 'abnormal' && photoAt(fix.sourceIndex)) {
         this.attachAssistantPhoto(nextPhotos, photoAt(fix.sourceIndex), item.key, {
           bodyPart: nextBodyPart,
@@ -2949,7 +3255,10 @@ Page({
     });
 
     if (extrasChanged) patch.extras = nextExtras;
-    if (nextPhotos.length !== this.data.photos.length) patch.photos = nextPhotos;
+    if (nextPhotos.length !== this.data.photos.length
+      || nextPhotos.some((photo, index) => photo !== this.data.photos[index])) {
+      patch.photos = nextPhotos;
+    }
 
     // 分不清是不是车主诉求时的追问：车主诉求空着才给选项，点了以后由页面写进接车单。
     let ask = null;
@@ -2994,7 +3303,7 @@ Page({
     };
     if (ask) summary.ask = ask;
     // 这次给出的编排草稿随应用结果存回：重新进入页面后仍能按店员的选择落地。
-    if (result.plan && Array.isArray(result.plan.checks)) summary.plan = result.plan;
+    if (result.plan && (Array.isArray(result.plan.checks) || Array.isArray(result.plan.hints))) summary.plan = result.plan;
     if (vinFilled) {
       this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
       this.vinDecodePromise = null;
@@ -3418,6 +3727,7 @@ Page({
     if (opts.record !== false && undo && !undo.lift) undo.lift = { value: !!this.data.liftDone };
     const patch = { liftDone: target };
     const reverted = [];
+    const dropKeys = [];
     this.data.checklist.forEach((group, gi) => {
       if (!group.liftRequired) return;
       group.items.forEach((item, ii) => {
@@ -3444,6 +3754,7 @@ Page({
         }
         // 已手动记为未检查或不适用：保持原样，其余结论（含自动未检）一律回退为未检查。
         if (item.result === 'unchecked' || item.result === 'na') return;
+        if (wasRecorded) dropKeys.push(item.key);
         patch[path + '.result'] = 'unchecked';
         patch[path + '.autoUnchecked'] = true;
         patch[path + '.handling'] = '';
@@ -3460,7 +3771,10 @@ Page({
         }
       });
     });
+    const photos = this.photosWithoutItemInspect(this.data.photos, dropKeys);
+    if (photos !== this.data.photos) patch.photos = photos;
     await new Promise((resolve) => this.setData(patch, resolve));
+    this.syncItemPhotos();
     this.refreshGroupSummaries();
     this.schedulePersistDraft();
     if (target) return { changed: true, text: '已勾选举升' };
@@ -4174,6 +4488,7 @@ Page({
     }, patch));
     this.applySavedOrder(saved);
     this.ensurePlan();
+    this.markIntakeAutoSaved();
     return saved;
   },
 
@@ -4201,6 +4516,7 @@ Page({
       });
       this.applySavedOrder(saved);
       this.ensurePlan();
+      this.markIntakeAutoSaved();
       const failed = this.countFailedPhotos();
       wx.showToast({
         title: failed.total ? ('草稿已保存，' + failed.total + ' 张照片待重试或删除') : '草稿已保存',

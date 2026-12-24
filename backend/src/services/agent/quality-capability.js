@@ -48,7 +48,7 @@ async function readQualityState(orderId, auth, services) {
     checkLabels: QUALITY_CHECK_LABELS,
     confirmedLines: confirmedRepairLines(order).map(({ line }) => ({ quoteLineId: line.id, name: line.name })),
     saved: checks || null,
-    requiresNewPhoto: true
+    requiresNewPhoto: false
   };
 }
 
@@ -118,9 +118,9 @@ async function qualityCheck(orderId, args, auth, services) {
     allowedKinds: ['quality'],
     defaultKind: 'quality',
     captionMax: 200,
-    max: 30
+    max: 30,
+    allowQuoteLineId: true
   });
-  if (!photos.length) throw badRequest('质检合格至少需要一张本次核验照片，请先上传照片');
   const payload = {
     passed: true,
     note: cleanText(input.note, 500),
@@ -133,9 +133,10 @@ async function qualityCheck(orderId, args, auth, services) {
   }
   await resolved.workflow.qualityCheck(orderId, payload, auth);
   const projectChecks = payload.projectChecks;
+  const photoText = photos.length ? `，已留存 ${photos.length} 张质检验证照片` : '';
   const receipt = projectChecks
-    ? `质检合格：${projectChecks.filter((item) => item.result === 'passed').length}/${projectChecks.length} 个施工项目复验正常，已留存 ${photos.length} 张质检验证照片`
-    : `质检合格，已留存 ${photos.length} 张质检验证照片`;
+    ? `质检合格：${projectChecks.filter((item) => item.result === 'passed').length}/${projectChecks.length} 个施工项目复验正常${photoText}`
+    : `质检合格${photoText}`;
   return {
     ok: true,
     receipt,

@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { planCheckSchema } = require('./precheck-plan');
+const { planCheckSchema, planHintSchema } = require('./precheck-plan');
 
 const MAX_IMAGES = 9;
 const MAX_TEXT = 500;
@@ -261,6 +261,7 @@ const assistantTraceSchema = z.object({
     // 这次给出的编排草稿：店员稍后选择采用新诉求时仍能落地。
     plan: z.object({
       checks: z.array(planCheckSchema).max(20).optional().default([]),
+      hints: z.array(planHintSchema).max(20).optional().default([]),
       roadTest: z.object({
         required: z.boolean().optional(),
         reason: z.string().trim().max(400).optional().default(''),

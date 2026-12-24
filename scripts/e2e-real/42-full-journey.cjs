@@ -24,6 +24,10 @@ function saveContext(patch) {
   return next;
 }
 async function data(flow) { return (await flow.state()).pageData; }
+function qualityPhotosOf(state) {
+  if (state && state.qualityLegacyMode) return state.qualityPhotos || [];
+  return ((state && state.qualityProjectChecks) || []).reduce((all, item) => all.concat(item.photos || []), []);
+}
 async function reload(flow, route, id, ready) {
   const url = `/${route}?id=${encodeURIComponent(id)}`;
   // 上一步的延迟跳转可能覆盖本次 reLaunch，路由不符时重试。
@@ -423,14 +427,6 @@ async function startRepairAndWork(flow, context) {
   s = await data(flow);
   const item = s.items[0];
   if (!item.note) {
-    // 施工记录默认折叠成摘要，点开后才出现输入框。
-    if (!item.noteExpanded) {
-      await flow.tapSelector('.work-note-summary[data-index="0"]', { timeout: 10000 });
-      s = await flow.waitFor(async () => {
-        const current = await data(flow);
-        return current.items[0] && current.items[0].noteExpanded ? current : null;
-      }, { timeout: 15000, interval: 400, label: '展开施工记录' });
-    }
     await flow.inputSelector('.work-note[data-index="0"]', '检查左前大灯灯泡与供电线路，更换近光灯泡并复测远近光，照明恢复正常');
   } else if (!item.completedAt) {
     // 上次保存失败后，服务端可能尚无说明；本地草稿也可能已恢复，保持实际页面值即可。
@@ -485,27 +481,12 @@ async function qualityAndCompletion(flow, context) {
     assertApplied(flow, qualityAi, 'quality');
     const qualityState = await data(flow);
     if (!qualityState.qualityLegacyMode) {
-      // 同一核验方法的项目合并为一行；涉及安全或把握较低的预填必须逐项过目。
-      for (let groupIndex = 0; groupIndex < (qualityState.qualityGroups || []).length; groupIndex += 1) {
+      const projectCount = (qualityState.qualityProjectChecks || []).length;
+      for (let index = 0; index < projectCount; index += 1) {
         const current = await data(flow);
-        const group = current.qualityGroups[groupIndex];
-        if (!group) continue;
-        if (group.prefill && group.prefill.status === 'pending'
-          && group.prefill.requiresIndividualReview && !group.reviewed) {
-          await flow.tapSelector(`#quality-group-${groupIndex} .quality-prefill__warn .quality-batch-btn`, { timeout: 10000 });
-        }
-        if (group.expanded) {
-          for (const project of group.projects) {
-            const state = await data(flow);
-            if (!state.qualityProjectChecks[project.index].result) {
-              await flow.tapSelector(`#quality-project-${project.index} .choice[data-value="passed"]`, { timeout: 10000 });
-            }
-          }
-          continue;
-        }
-        const latest = await data(flow);
-        if (!latest.qualityGroups[groupIndex].result) {
-          await flow.tapSelector(`#quality-group-${groupIndex} .choice[data-value="passed"]`, { timeout: 10000 });
+        const item = (current.qualityProjectChecks || [])[index];
+        if (item && !item.result) {
+          await flow.tapSelector(`#quality-project-${index} .choice[data-value="passed"]`, { timeout: 10000 });
         }
       }
     } else {
@@ -518,7 +499,7 @@ async function qualityAndCompletion(flow, context) {
     // 核验与照片在同一步骤：直接上传本轮质检照片，再切到备注步骤。
     await flow.useTestImage(QUALITY_IMAGE);
     await flow.tapSelector('.quality-add-photo', { timeout: 10000 });
-    await flow.waitFor(async () => (await data(flow)).qualityPhotos.some((photo) => photo.url && !photo.uploading && !photo.uploadError),
+    await flow.waitFor(async () => qualityPhotosOf(await data(flow)).some((photo) => photo.url && !photo.uploading && !photo.uploadError),
       { timeout: 60000, label: '质检照片上传' });
     await flow.restoreChooseMedia();
     await flow.tapSelector('.quality-step-nav__item[data-step="note"]', { timeout: 10000 });

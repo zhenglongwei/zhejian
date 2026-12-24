@@ -4,7 +4,7 @@ const orderDraft = require('../../utils/order-draft');
 const tempFiles = require('../../utils/temp-files');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
-const { buildProjectCheckDefinitions } = require('../../constants/completion-checks');
+const { buildProjectCheckDefinitions, qualityDimensionsForProjects } = require('../../constants/completion-checks');
 const { createApplier, emptyUndo, rememberUndoField, rememberUndoItem, rememberUndoPhoto, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../utils/assistant-draft');
 
 const NO_ROAD_TEST_REASON = '本次未安排道路试验';
@@ -12,9 +12,21 @@ const CERT_NOTE_KEY = 'completion_cert_note';
 
 const CHECK_DEFS = [
   { key: 'torque', label: '扭矩复紧', hint: '按维修要求复紧，扭矩/防松标记已核对' },
-  { key: 'roadTest', label: '路试', hint: '按实际路试情况填写里程与结论；未路试不能勾选' },
+  { key: 'roadTest', label: '路试', hint: '按实际路试情况勾选；里程可留空，未路试不能勾选' },
   { key: 'cleaning', label: '车内清洁', hint: '车内已清洁，工具和随车物品无遗留' }
 ];
+
+const QUALITY_DIM_DEFS = [
+  { key: 'function', label: '功能与路试验证' },
+  { key: 'safety', label: '安全部位复紧' },
+  { key: 'leak', label: '油液与渗漏检查' }
+];
+
+function projectResultOf(project) {
+  if (!project) return '';
+  if (project.result) return project.result;
+  return project.checked ? 'passed' : '';
+}
 
 Page({
   data: {
@@ -24,17 +36,22 @@ Page({
     canWrite: false,
     readOnly: false,
     declared: false,
+    blockedReason: '',
     checkMode: 'standard',
     checks: CHECK_DEFS.map((item) => ({ ...item, checked: false })),
+    qualityDims: [],
     projectChecks: [],
     confirmedProjectCount: 0,
+    reworkOpen: false,
+    reworkReason: '',
+    reworkSubmitting: false,
     roadTestChecked: false,
     noRoadTest: false,
     cleaningChecked: false,
     roadTestDistance: '',
     roadTestResult: '',
     inspector: '',
-    certificateMode: '',
+    certificateMode: 'na',
     certificateNo: '',
     certificateNote: '',
     certificateNoteDefault: '',
@@ -49,7 +66,8 @@ Page({
     formErrorSummary: '',
     formErrorFocus: '',
     assistantContext: { items: [] },
-    assistantApplied: null
+    assistantApplied: null,
+    agentScene: { node: 'completion', focusItem: '', focusField: '', summary: '', ready: false }
   },
 
   onShow() {
@@ -61,7 +79,7 @@ Page({
     this.setData({ orderId: options.id });
     this.draft = orderDraft.create(this, {
       node: 'completion',
-      keys: ['checks', 'projectChecks', 'roadTestChecked', 'noRoadTest', 'cleaningChecked', 'roadTestDistance', 'roadTestResult', 'inspector', 'certificateMode', 'certificateNo', 'certificateNote', 'certificatePhoto'],
+      keys: ['checks', 'qualityDims', 'projectChecks', 'roadTestChecked', 'noRoadTest', 'cleaningChecked', 'roadTestDistance', 'roadTestResult', 'inspector', 'certificateMode', 'certificateNo', 'certificateNote', 'certificatePhoto'],
       getOrder: () => this.data.order,
       isLocked: () => this.data.readOnly
     });
@@ -97,9 +115,18 @@ Page({
   },
 
   load() {
-    api.getOrder(this.data.orderId).then((order) => {
+    return api.getOrder(this.data.orderId).then((order) => {
       const inspection = order.finalInspection || {};
       const declared = !!inspection.declared;
+      const qualityStatus = order.qualityStatus || '';
+      const inspectionPassed = qualityStatus === 'passed';
+      const rework = qualityStatus === 'rework';
+      const canInspect = inspectionPassed || (!rework && !!order.repairCompletedAt);
+      const blockedReason = !canInspect
+        ? (rework
+          ? (order.reworkReason ? `竣工检验已打回返工：${order.reworkReason}` : '竣工检验已打回返工，请完成返工并重新提交施工完工后再检验。')
+          : '请先完成施工并提交完工，再进行竣工检验。')
+        : '';
       const savedChecks = inspection.checks || {};
       const checks = CHECK_DEFS.map((item) => ({ ...item, checked: !!savedChecks[item.key] }));
       const repairLines = (order.quotes || [])
@@ -110,20 +137,52 @@ Page({
       const qualityResults = order.qualityChecks && Array.isArray(order.qualityChecks.projectResults)
         ? order.qualityChecks.projectResults : [];
       const hasQualityResults = qualityResults.length > 0;
+      const works = order.works || order.repairWorks || [];
+      const workByLine = new Map(works.map((work) => [work.quoteLineId, work]));
+      const qualityPhotos = (order.photos || []).filter((photo) => photo && photo.stage === 'quality');
       const projectChecks = definitions.map((project) => {
         const saved = savedProjects.find((item) => item.quoteLineId === project.quoteLineId);
         const quality = qualityResults.find((item) => item.quoteLineId === project.quoteLineId);
+        const work = workByLine.get(project.quoteLineId);
+        const photos = qualityPhotos
+          .filter((photo) => work && photo.workId === work.id)
+          .map((photo) => ({
+            clientId: photo.id,
+            id: photo.id,
+            url: photo.url,
+            previewUrl: photo.previewUrl || photo.url,
+            saved: true
+          }));
+        const savedResult = saved ? (saved.result || (saved.checked ? 'passed' : '')) : '';
+        const result = hasQualityResults
+          ? (quality ? quality.result : '')
+          : (declared ? savedResult : '');
         return {
           ...project,
           checked: hasQualityResults
             ? !!(quality && quality.result === 'passed')
             : (declared ? !!saved && saved.checked : false),
-          result: quality ? quality.result : '',
-          note: quality ? quality.note || '' : '',
+          result,
+          note: quality ? quality.note || '' : ((saved && saved.note) || ''),
+          photos,
           fromQuality: hasQualityResults
         };
       });
       const checkMode = projectChecks.length ? 'projects' : 'standard';
+      const dims = qualityDimensionsForProjects(definitions);
+      const savedDims = order.qualityChecks || {};
+      const qualityDims = !inspectionPassed && !projectChecks.length
+        ? QUALITY_DIM_DEFS.map((dim) => {
+          const saved = savedDims[dim.key] || {};
+          const applicable = dims[dim.key] !== false;
+          return {
+            ...dim,
+            applicable,
+            result: saved.result || (applicable ? '' : 'na'),
+            note: saved.note || (applicable ? '' : '本单无相关作业，无需检查')
+          };
+        })
+        : [];
       const roadTestChecked = checkMode === 'projects'
         ? !!savedChecks.roadTest
         : checks.some((item) => item.key === 'roadTest' && item.checked);
@@ -136,9 +195,11 @@ Page({
       this.setData({
         order,
         declared,
-        readOnly: declared || order.deliveredAt,
+        blockedReason,
+        readOnly: declared || !!order.deliveredAt || !canInspect,
         checkMode,
         checks,
+        qualityDims,
         projectChecks,
         confirmedProjectCount: projectChecks.filter((item) => item.checked).length,
         roadTestChecked,
@@ -147,7 +208,7 @@ Page({
         roadTestDistance: distanceText,
         roadTestResult: inspection.roadTestResult || '',
         inspector: inspection.inspector || order.assignedToName || '',
-        certificateMode: certIssued === true ? 'yes' : (certIssued === false ? 'no' : ''),
+        certificateMode: certIssued === true ? 'yes' : (certIssued === false ? 'no' : (order.deliveredAt && !declared ? '' : 'na')),
         certificateNo: inspection.certificateNo || '',
         certificateNote: inspection.certificateNote || '',
         certificatePhoto: inspection.certificatePhotoUrl ? {
@@ -161,20 +222,67 @@ Page({
         if (this.draft && this.draft.apply()) {
           wx.showToast({ title: '已恢复上次未保存的竣工内容', icon: 'none', duration: 2000 });
           this.resumeCertificatePhoto();
+          this.resumeProjectPhotos();
         }
         this.prefillCertificateNote();
         if (hasQualityResults) {
-          // 本地草稿不能覆盖服务端已保存的项目复验结论。
+          // 本地草稿不能覆盖服务端已保存的检验结论。
           this.setData({
             projectChecks,
             confirmedProjectCount: projectChecks.filter((item) => item.checked).length
           });
         }
+        this.syncAgentScene();
       });
     }).catch((error) => {
       this.setData({ loading: false });
       wx.showToast({ title: error.message || '竣工记录加载失败', icon: 'none' });
     });
+  },
+
+  buildAgentScene() {
+    const order = this.data.order || {};
+    const projectChecks = this.data.projectChecks || [];
+    const passed = projectChecks.filter((item) => projectResultOf(item) === 'passed').length;
+    const statusText = order.qualityStatus === 'passed'
+      ? (this.data.declared ? '竣工检验已通过并留档' : '竣工检验已通过，待补录竣工声明')
+      : (order.qualityStatus === 'rework'
+        ? '竣工检验打回返工中，暂不能提交'
+        : (this.data.blockedReason ? '尚未完工，暂不能进行竣工检验' : '待完成竣工检验'));
+    const summary = [
+      statusText,
+      this.data.declared ? '竣工记录已留档' : '竣工声明未提交',
+      projectChecks.length ? `项目检验 ${passed}/${projectChecks.length}` : '',
+      this.data.roadTestDistance !== '' ? `路试里程 ${this.data.roadTestDistance} km` : '',
+      this.data.certificateMode === 'yes' ? '合格证已签发' : (this.data.certificateMode === 'no' ? '本店未签发合格证' : (this.data.certificateMode === 'na' ? '本单无需签发合格证' : ''))
+    ].filter(Boolean).join('；');
+    return {
+      node: 'completion',
+      focusItem: '',
+      focusField: '',
+      summary,
+      ready: !!(this.data.orderId && order.id && !this.data.loading)
+    };
+  },
+
+  syncAgentScene() {
+    if (!this.data.orderId) return;
+    const scene = this.buildAgentScene();
+    const last = this.data.agentScene || {};
+    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    this.setData({ agentScene: scene });
+  },
+
+  onAgentActions(event) {
+    const results = (event && event.detail && event.detail.results) || [];
+    const okResults = results.filter((result) => result && result.ok);
+    if (!okResults.length) {
+      const failed = results.find((result) => result && result.error);
+      if (failed) wx.showToast({ title: failed.error, icon: 'none' });
+      return;
+    }
+    if (this.draft) this.draft.clear();
+    return this.load();
   },
 
   toggleCheck(event) {
@@ -186,11 +294,74 @@ Page({
     const patch = { [`checks[${index}].checked`]: checked };
     if (key === 'roadTest') {
       patch.roadTestChecked = checked;
-      if (checked) patch.noRoadTest = false;
+      if (checked) {
+        patch.noRoadTest = false;
+        if (String(this.data.roadTestDistance) === '0') patch.roadTestDistance = '';
+        if (this.data.roadTestResult === NO_ROAD_TEST_REASON) patch.roadTestResult = '';
+      }
     }
     if (key === 'cleaning') patch.cleaningChecked = checked;
     this.setData(patch);
-    if (checked) validation.clearFieldError(this, key);
+    if (checked) {
+      validation.clearFieldError(this, key);
+      if (key === 'roadTest') {
+        validation.clearFieldError(this, 'roadTestDistance');
+        validation.clearFieldError(this, 'roadTestResult');
+      }
+    }
+    if (this.draft) this.draft.schedule();
+  },
+
+  setProjectResult(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const result = event.currentTarget.dataset.value;
+    const project = this.data.projectChecks[index];
+    if (!project || project.fromQuality) return;
+    if (!['passed', 'issue', 'not_checked'].includes(result)) return;
+    const patch = {
+      [`projectChecks[${index}].result`]: result,
+      [`projectChecks[${index}].checked`]: result === 'passed'
+    };
+    if (result === 'passed') patch[`projectChecks[${index}].note`] = '';
+    patch.confirmedProjectCount = this.data.projectChecks.filter((item, itemIndex) => (
+      itemIndex === index ? result === 'passed' : projectResultOf(item) === 'passed'
+    )).length;
+    this.setData(patch);
+    validation.clearFieldError(this, 'project_' + project.quoteLineId);
+    if (this.draft) this.draft.schedule();
+  },
+
+  onProjectNoteInput(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const project = this.data.projectChecks[index];
+    if (!project || project.fromQuality) return;
+    this.setData({ [`projectChecks[${index}].note`]: event.detail.value });
+    validation.clearFieldError(this, 'project_' + project.quoteLineId);
+    if (this.draft) this.draft.schedule();
+  },
+
+  setQualityDim(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const result = event.currentTarget.dataset.value;
+    const dim = this.data.qualityDims[index];
+    if (!dim || !['passed', 'na'].includes(result)) return;
+    const patch = { [`qualityDims[${index}].result`]: result };
+    if (result === 'passed') patch[`qualityDims[${index}].note`] = '';
+    this.setData(patch);
+    validation.clearFieldError(this, 'qualityDim_' + dim.key);
+    if (this.draft) this.draft.schedule();
+  },
+
+  onQualityDimNoteInput(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const dim = this.data.qualityDims[index];
+    if (!dim) return;
+    this.setData({ [`qualityDims[${index}].note`]: event.detail.value });
+    validation.clearFieldError(this, 'qualityDim_' + dim.key);
     if (this.draft) this.draft.schedule();
   },
 
@@ -199,26 +370,205 @@ Page({
     const index = Number(event.currentTarget.dataset.index);
     const project = this.data.projectChecks[index];
     if (!project || project.fromQuality) return;
-    const checked = !project.checked;
-    this.setData({
-      [`projectChecks[${index}].checked`]: checked,
-      confirmedProjectCount: this.data.projectChecks.filter((item, itemIndex) => (
-        itemIndex === index ? checked : item.checked
-      )).length
+    this.setProjectResult({
+      currentTarget: { dataset: { index, value: projectResultOf(project) === 'passed' ? 'issue' : 'passed' } }
     });
-    if (checked) validation.clearFieldError(this, 'project_' + project.quoteLineId);
+  },
+
+  chooseProjectPhoto(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const project = this.data.projectChecks[index];
+    if (!project || project.fromQuality) return;
+    wx.chooseMedia({
+      count: 6,
+      mediaType: ['image'],
+      sourceType: ['camera', 'album'],
+      sizeType: ['compressed'],
+      success: (res) => {
+        const currentProject = this.data.projectChecks[index];
+        if (!currentProject) return;
+        const photos = (res.tempFiles || []).filter((file) => file && file.tempFilePath).map((file, photoIndex) => ({
+          clientId: `qp_${Date.now()}_${photoIndex}`,
+          localPath: file.tempFilePath,
+          previewUrl: file.tempFilePath,
+          url: '',
+          saved: false,
+          uploading: true,
+          uploadError: false
+        }));
+        if (!photos.length) return;
+        this.setData({
+          [`projectChecks[${index}].photos`]: (currentProject.photos || []).concat(photos)
+        });
+        if (this.draft) this.draft.schedule();
+        photos.forEach((photo) => {
+          api.uploadImage(photo.localPath, 'quality').then((uploaded) => {
+            this.updateProjectPhoto(index, photo.clientId, {
+              url: uploaded.url,
+              previewUrl: uploaded.previewUrl || uploaded.url,
+              uploading: false,
+              uploadError: false
+            });
+          }).catch(() => {
+            this.updateProjectPhoto(index, photo.clientId, { uploading: false, uploadError: true });
+          });
+        });
+      }
+    });
+  },
+
+  updateProjectPhoto(projectIndex, clientId, patch) {
+    const projects = this.data.projectChecks || [];
+    let targetIndex = projectIndex;
+    let target = projects[targetIndex];
+    if (!target || !(target.photos || []).some((photo) => photo.clientId === clientId)) {
+      targetIndex = projects.findIndex((item) => (item.photos || []).some((photo) => photo.clientId === clientId));
+      target = projects[targetIndex];
+    }
+    if (!target) return;
+    const updatedPhotos = (target.photos || []).map((photo) => photo.clientId === clientId
+      ? Object.assign({}, photo, patch)
+      : photo);
+    this.setData({ [`projectChecks[${targetIndex}].photos`]: updatedPhotos });
+    const project = this.data.projectChecks[targetIndex];
+    if (project && patch.uploading === false && !patch.uploadError) {
+      validation.clearFieldError(this, 'projectPhoto_' + project.quoteLineId);
+    }
     if (this.draft) this.draft.schedule();
+  },
+
+  removeProjectPhoto(event) {
+    if (this.data.readOnly || !this.data.canWrite) return;
+    const projectIndex = Number(event.currentTarget.dataset.index);
+    const clientId = event.currentTarget.dataset.id;
+    const project = this.data.projectChecks[projectIndex];
+    if (!project || project.fromQuality) return;
+    this.setData({
+      [`projectChecks[${projectIndex}].photos`]: (project.photos || []).filter((photo) => photo.clientId !== clientId)
+    });
+    validation.clearFieldError(this, 'projectPhoto_' + project.quoteLineId);
+    if (this.draft) this.draft.schedule();
+  },
+
+  previewProjectPhoto(event) {
+    const projectIndex = Number(event.currentTarget.dataset.index);
+    const clientId = event.currentTarget.dataset.id;
+    const project = this.data.projectChecks[projectIndex];
+    if (!project) return;
+    const urls = (project.photos || []).map((photo) => photo.previewUrl || photo.url).filter(Boolean);
+    const current = (project.photos || []).find((photo) => photo.clientId === clientId);
+    const currentUrl = current && (current.previewUrl || current.url);
+    if (!currentUrl) return;
+    wx.previewImage({ current: currentUrl, urls });
+  },
+
+  resumeProjectPhotos() {
+    const projects = this.data.projectChecks || [];
+    let missing = false;
+    projects.forEach((project, projectIndex) => {
+      (project.photos || []).forEach((photo) => {
+        if (!photo || photo.saved || photo.url || photo.uploading || !photo.localPath) return;
+        if (!tempFiles.exists(photo.localPath)) {
+          const current = this.data.projectChecks[projectIndex];
+          if (current) {
+            this.setData({
+              [`projectChecks[${projectIndex}].photos`]: (current.photos || []).filter((item) => item.clientId !== photo.clientId)
+            });
+          }
+          missing = true;
+          return;
+        }
+        this.updateProjectPhoto(projectIndex, photo.clientId, { uploading: true, uploadError: false });
+        api.uploadImage(photo.localPath, 'quality').then((uploaded) => {
+          this.updateProjectPhoto(projectIndex, photo.clientId, {
+            url: uploaded.url,
+            previewUrl: uploaded.previewUrl || uploaded.url,
+            uploading: false,
+            uploadError: false
+          });
+        }).catch(() => {
+          this.updateProjectPhoto(projectIndex, photo.clientId, { uploading: false, uploadError: true });
+        });
+      });
+    });
+    if (missing) {
+      wx.showToast({ title: '检验照片没能恢复，请重新拍摄', icon: 'none', duration: 2600 });
+    }
+  },
+
+  openRework() {
+    if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    if (this.data.readOnly || !this.data.order) return;
+    if (this.data.order.qualityStatus !== 'pending' && this.data.order.qualityStatus !== 'passed') {
+      wx.showToast({ title: this.data.blockedReason || '当前不能打回返工', icon: 'none' });
+      return;
+    }
+    if (this.data.order.qualityStatus === 'passed') {
+      wx.showToast({ title: '竣工检验已通过，不能打回返工', icon: 'none' });
+      return;
+    }
+    this.setData({
+      reworkOpen: true,
+      reworkReason: '',
+      fieldErrors: {},
+      formErrors: [],
+      formErrorVisible: false
+    });
+  },
+
+  noop() {},
+
+  onReworkReasonInput(event) {
+    if (this.data.reworkSubmitting) return;
+    this.setData({ reworkReason: event.detail.value });
+    validation.clearFieldError(this, 'reworkReason');
+  },
+
+  cancelRework() {
+    if (this.data.reworkSubmitting) return;
+    this.setData({ reworkOpen: false, reworkReason: '' });
+  },
+
+  submitRework() {
+    if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
+    if (this.data.reworkSubmitting) return;
+    const reason = String(this.data.reworkReason || '').trim();
+    if (!reason) {
+      return validation.showErrors(this, [{
+        key: 'reworkReason',
+        label: '返工原因',
+        message: '请填写返工原因，便于施工人员处理',
+        target: 'completion-rework-reason'
+      }], { title: '打回返工待完善' });
+    }
+    this.setData({ reworkSubmitting: true });
+    api.submitCompletionInspection(this.data.orderId, { passed: false, reason }).then(() => {
+      if (this.draft) this.draft.clear();
+      this.setData({ reworkSubmitting: false, reworkOpen: false, reworkReason: '', submitting: false });
+      wx.showToast({ title: '已打回返工', icon: 'success' });
+      return this.load();
+    }).catch((error) => {
+      this.setData({ reworkSubmitting: false });
+      wx.showToast({ title: error.message || '打回返工失败', icon: 'none', duration: 2600 });
+    });
   },
 
   toggleRoadTest() {
     if (this.data.readOnly || !this.data.canWrite) return;
     const checked = !this.data.roadTestChecked;
-    if (checked && Number(this.data.roadTestDistance) === 0) {
-      wx.showToast({ title: '请先填写大于 0 的真实路试里程', icon: 'none' });
-      return;
+    const patch = { roadTestChecked: checked };
+    if (checked) {
+      patch.noRoadTest = false;
+      if (String(this.data.roadTestDistance) === '0') patch.roadTestDistance = '';
+      if (this.data.roadTestResult === NO_ROAD_TEST_REASON) patch.roadTestResult = '';
     }
-    this.setData({ roadTestChecked: checked, ...(checked ? { noRoadTest: false } : {}) });
-    if (checked) validation.clearFieldError(this, 'roadTest');
+    this.setData(patch);
+    if (checked) {
+      validation.clearFieldError(this, 'roadTest');
+      validation.clearFieldError(this, 'roadTestDistance');
+      validation.clearFieldError(this, 'roadTestResult');
+    }
     if (this.draft) this.draft.schedule();
   },
 
@@ -266,7 +616,7 @@ Page({
   selectCertificateMode(event) {
     if (this.data.readOnly || !this.data.canWrite) return;
     const mode = event.currentTarget.dataset.value;
-    if (!['yes', 'no'].includes(mode)) return;
+    if (!['na', 'yes', 'no'].includes(mode)) return;
     this.setData({ certificateMode: mode });
     validation.clearFieldError(this, 'certificateMode');
     if (mode === 'no') this.prefillCertificateNote();
@@ -376,7 +726,7 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  // ---------- 悬浮 AI 对话框：竣工核验 ----------
+  // ---------- 悬浮 AI 对话框：竣工检验 ----------
   onAssistantOpen() {
     this.setData({ assistantContext: this.buildAssistantContext() });
   },
@@ -543,7 +893,10 @@ Page({
     const index = this.completionProjectIndex(conflict);
     if (index < 0) return '核验项目已不在清单里';
     rememberUndoItem(undo, this.completionUndoProject(this.data.projectChecks[index]));
-    this.setData({ [`projectChecks[${index}].checked`]: conflict.result === 'pass' }, () => this.refreshConfirmedCount());
+    this.setData({
+      [`projectChecks[${index}].checked`]: conflict.result === 'pass',
+      [`projectChecks[${index}].result`]: conflict.result === 'pass' ? 'passed' : 'issue'
+    }, () => this.refreshConfirmedCount());
     return '';
   },
 
@@ -556,7 +909,7 @@ Page({
       roadTestDistance: '路试里程',
       roadTestResult: '路试结论',
       inspector: '核验人',
-      certificateMode: '合格证声明',
+      certificateMode: '合格证记录',
       certificateNo: '合格证编号',
       certificateNote: '未签发说明'
     }[key] || '';
@@ -568,7 +921,12 @@ Page({
   },
 
   completionFieldDisplay(key, value) {
-    if (key === 'certificateMode') return value === 'yes' ? '已签发' : (value === 'no' ? '本店未签发' : '');
+    if (key === 'certificateMode') {
+      if (value === 'yes') return '已签发';
+      if (value === 'no') return '本店未签发';
+      if (value === 'na') return '本单无需签发';
+      return '';
+    }
     return String(value == null ? '' : value);
   },
 
@@ -669,7 +1027,7 @@ Page({
       const key = String(draft.key || '');
       const value = String(draft.value == null ? '' : draft.value);
       if (!this.completionFieldKeys().includes(key) || !value) return;
-      if (key === 'certificateMode' && value !== 'yes' && value !== 'no') return;
+      if (key === 'certificateMode' && !['na', 'yes', 'no'].includes(value)) return;
       const display = this.completionFieldDisplay(key, value);
       applier.field({
         label: this.completionFieldLabel(key),
@@ -693,7 +1051,7 @@ Page({
       const target = standardIndex >= 0 ? this.data.checks[standardIndex] : null;
       const projectIndex = standardIndex >= 0 ? -1 : this.completionProjectIndex(draft);
       if (!target && projectIndex < 0) {
-        applier.addReview(`${draft.name}（不在本次竣工核验项里，需另行确认）`);
+        applier.addReview(`${draft.name}（不在本次竣工检验项里，需另行确认）`);
         return;
       }
       const existing = target ? !!target.checked : !!this.data.projectChecks[projectIndex].checked;
@@ -728,6 +1086,7 @@ Page({
           }
           rememberUndoItem(undo, this.completionUndoProject(this.data.projectChecks[projectIndex]));
           patch[`projectChecks[${projectIndex}].checked`] = next;
+          patch[`projectChecks[${projectIndex}].result`] = next ? 'passed' : 'issue';
           if (draft.note) patch[`projectChecks[${projectIndex}].note`] = String(draft.note).slice(0, 300);
           patch.confirmedProjectCount = true;
         }
@@ -793,7 +1152,7 @@ Page({
       }
       const index = this.completionProjectIndex(fix);
       if (index < 0) {
-        applier.addSkipped(`${fix.name || '核验项目'}（不在本次竣工核验项里，未改判）`);
+        applier.addSkipped(`${fix.name || '核验项目'}（不在本次竣工检验项里，未改判）`);
         return;
       }
       const project = this.data.projectChecks[index];
@@ -806,6 +1165,7 @@ Page({
       }
       rememberUndoItem(undo, this.completionUndoProject(project));
       patch[`projectChecks[${index}].checked`] = next;
+      patch[`projectChecks[${index}].result`] = next ? 'passed' : 'issue';
       patch[`projectChecks[${index}].note`] = nextNote;
       patch.confirmedProjectCount = true;
       receipts.push(correctionReceipt(
@@ -865,7 +1225,7 @@ Page({
       }
       const index = this.completionProjectIndex(entry);
       if (index < 0) {
-        applier.addSkipped(`${entry.name || '核验项目'}（不在本次竣工核验项里）`);
+        applier.addSkipped(`${entry.name || '核验项目'}（不在本次竣工检验项里）`);
         return;
       }
       const project = this.data.projectChecks[index];
@@ -876,6 +1236,7 @@ Page({
       }
       rememberUndoItem(undo, this.completionUndoProject(project));
       patch[`projectChecks[${index}].checked`] = false;
+      patch[`projectChecks[${index}].result`] = '';
       patch[`projectChecks[${index}].note`] = '';
       patch.confirmedProjectCount = true;
       receipts.push(correctionReceipt(
@@ -943,19 +1304,43 @@ Page({
     const gaps = [];
     const order = this.data.order || {};
     if (this.data.declared) return gaps;
-    if (order.qualityStatus !== 'passed') {
-      gaps.push({ blocking: true, text: '质检还没合格：质检合格后才能填写竣工声明' });
+    const needsInspection = order.qualityStatus !== 'passed';
+    const canInspect = !needsInspection || (order.qualityStatus !== 'rework' && !!order.repairCompletedAt);
+    if (!canInspect) {
+      gaps.push({
+        blocking: true,
+        text: order.qualityStatus === 'rework'
+          ? '已打回返工：请先完成返工并重新提交施工完工'
+          : '尚未完工：请先完成施工并提交完工'
+      });
       return gaps;
     }
-    const distance = Number(this.data.roadTestDistance);
+    const distanceText = String(this.data.roadTestDistance == null ? '' : this.data.roadTestDistance).trim();
+    const distance = Number(distanceText);
+    const distanceEmpty = distanceText === '';
+    const distanceValid = !distanceEmpty && Number.isFinite(distance) && distance >= 0 && distance <= 1000;
+    const roadTestChecked = !!this.data.roadTestChecked;
     const projectMode = this.data.checkMode === 'projects';
     const names = (list) => list.slice(0, 5).join('、') + (list.length > 5 ? ' 等' : '');
     const unchecked = [];
     const fromQuality = [];
     if (projectMode) {
       (this.data.projectChecks || []).forEach((item) => {
-        if (item.checked) return;
-        (item.fromQuality ? fromQuality : unchecked).push(item.name);
+        if (item.fromQuality) {
+          if (!item.checked) fromQuality.push(item.name);
+          return;
+        }
+        const result = projectResultOf(item);
+        if (result === 'passed' || item.checked) return;
+        if (result && result !== 'passed') {
+          if (!String(item.note || '').trim()) {
+            gaps.push({ blocking: true, text: `「${item.name}」异常或未执行时请填写实际情况和后续处理` });
+          } else {
+            gaps.push({ blocking: true, text: `「${item.name}」尚未检验正常，请打回返工或如实处理` });
+          }
+          return;
+        }
+        unchecked.push(item.name);
       });
     } else {
       (this.data.checks || []).forEach((check) => {
@@ -963,32 +1348,38 @@ Page({
         if (check.key === 'roadTest' || check.checked) return;
         unchecked.push(check.label);
       });
+      if (needsInspection) {
+        (this.data.qualityDims || []).forEach((dim) => {
+          if (!dim.result) {
+            gaps.push({ blocking: true, text: `「${dim.label}」检验结果未选` });
+          } else if (dim.result === 'na' && !String(dim.note || '').trim()) {
+            gaps.push({ blocking: true, text: `「${dim.label}」不适用时请说明原因` });
+          }
+        });
+      }
     }
     if (fromQuality.length) {
-      gaps.push({ blocking: true, text: `「${names(fromQuality)}」尚无质检合格结果，请回质检确认` });
+      gaps.push({ blocking: true, text: `「${names(fromQuality)}」尚无检验合格结果，请先完成检验` });
     }
     if (unchecked.length) {
       gaps.push({ blocking: true, text: `核验项未确认 ${unchecked.length} 项（${names(unchecked)}）` });
     }
     if (projectMode && !this.data.cleaningChecked) gaps.push({ blocking: true, text: '车容与物品还没确认' });
-    if (this.data.roadTestDistance === '' || !Number.isFinite(distance) || distance < 0 || distance > 1000) {
+    if (!distanceValid && !(distanceEmpty && roadTestChecked)) {
       gaps.push({ blocking: true, text: '路试里程未填或不真实（0–1000 公里）' });
     }
     const roadTestResult = String(this.data.roadTestResult || '').trim();
     if (!roadTestResult) {
       gaps.push({ blocking: true, text: '路试结论未填：未路试也要写明原因' });
-    } else if ((distance > 0 || !this.data.roadTestChecked) && roadTestResult.length < 5) {
+    } else if ((distance > 0 || !roadTestChecked) && roadTestResult.length < 5) {
       gaps.push({ blocking: true, text: '路试结论太短，请写清实际路试情况或未路试原因' });
     }
-    if (distance > 0 && !this.data.roadTestChecked) {
+    if (distance > 0 && !roadTestChecked) {
       gaps.push({ blocking: true, text: '有路试里程但没勾选「已路试」：未路试请把里程填 0' });
-    }
-    if (!this.data.certificateMode) {
-      gaps.push({ blocking: true, text: '合格证声明还没选（已签发 / 本店未签发）' });
     }
     if (this.data.certificateMode === 'yes') {
       if (!String(this.data.certificateNo || '').trim()) gaps.push({ blocking: true, text: '合格证证号未填' });
-      if (!String(this.data.inspector || '').trim()) gaps.push({ blocking: true, text: '质检员姓名未填' });
+      if (!String(this.data.inspector || '').trim()) gaps.push({ blocking: true, text: '检验员姓名未填' });
     }
     if (this.data.certificateMode === 'no' && !String(this.data.certificateNote || '').trim()) {
       gaps.push({ blocking: true, text: '本店未签发合格证，未签发说明未填' });
@@ -1156,7 +1547,11 @@ Page({
       }
       const projectIndex = this.completionProjectIndex(entry);
       if (projectIndex < 0) return;
-      projectFixes[projectIndex] = { checked: entry.result === 'pass', note: String(entry.note || '').slice(0, 300) };
+      projectFixes[projectIndex] = {
+        checked: entry.result === 'pass',
+        result: entry.result === 'pass' ? 'passed' : (entry.note ? 'issue' : ''),
+        note: String(entry.note || '').slice(0, 300)
+      };
       names.push(this.data.projectChecks[projectIndex].name);
     });
     Object.keys(standardFixes).forEach((rawIndex) => {
@@ -1173,6 +1568,7 @@ Page({
     Object.keys(projectFixes).forEach((rawIndex) => {
       const index = Number(rawIndex);
       patch[`projectChecks[${index}].checked`] = projectFixes[rawIndex].checked;
+      patch[`projectChecks[${index}].result`] = projectFixes[rawIndex].result;
       patch[`projectChecks[${index}].note`] = projectFixes[rawIndex].note;
     });
     if (Object.keys(projectFixes).length) {
@@ -1240,39 +1636,112 @@ Page({
   submit() {
     if (!ensurePermission(this, PERMISSIONS.QUALITY_WRITE)) return;
     if (this.data.submitting || this.data.readOnly) return;
-    if (!this.data.order || this.data.order.qualityStatus !== 'passed') {
-      wx.showToast({ title: '质检合格后才能填写竣工声明', icon: 'none' });
+    const order = this.data.order || {};
+    if (!order.id) return;
+    const needsInspection = order.qualityStatus !== 'passed';
+    if (order.qualityStatus === 'rework' || (needsInspection && !order.repairCompletedAt)) {
+      wx.showToast({
+        title: order.qualityStatus === 'rework'
+          ? '已打回返工，请先完成返工并重新提交施工完工'
+          : '请先完成施工并提交完工，再进行竣工检验',
+        icon: 'none'
+      });
       return;
     }
-    const distance = Number(this.data.roadTestDistance);
+    const distanceText = String(this.data.roadTestDistance == null ? '' : this.data.roadTestDistance).trim();
+    const distance = distanceText === '' ? null : Number(distanceText);
     const values = this.data;
     const projectMode = this.data.checkMode === 'projects';
-    const rules = projectMode ? this.data.projectChecks.map((item) => ({
-      key: 'project_' + item.quoteLineId,
-      label: item.name,
-      validate: () => item.checked,
-      message: item.fromQuality ? `「${item.name}」尚无质检合格结果，请返回质检确认` : `请逐项确认「${item.name}」的核验结果`,
-      target: 'completion-project-' + item.quoteLineId
-    })) : this.data.checks.map((item) => ({
-      key: item.key,
-      label: item.label,
-      // 未路试是合法状态：不勾选时由下方里程=0和未路试原因共同约束。
-      validate: () => item.key === 'roadTest' || item.checked,
-      message: `请确认「${item.label}」`,
-      target: 'completion-check-' + item.key
-    }));
+    const errors = [];
     if (projectMode) {
-      rules.push({
+      this.data.projectChecks.forEach((item) => {
+        const result = item.fromQuality ? (item.checked ? 'passed' : '') : projectResultOf(item);
+        const target = 'completion-project-' + item.quoteLineId;
+        if (!result) {
+          errors.push({
+            key: 'project_' + item.quoteLineId,
+            label: item.name,
+            message: item.fromQuality ? `「${item.name}」尚无检验合格结果，请先完成检验` : `请选择「${item.name}」的检验结果`,
+            target
+          });
+        } else if (result !== 'passed' && !String(item.note || '').trim()) {
+          errors.push({
+            key: 'project_' + item.quoteLineId,
+            label: item.name,
+            message: '异常或未执行时，请填写实际情况和后续处理',
+            target
+          });
+        } else if (result !== 'passed') {
+          errors.push({
+            key: 'project_' + item.quoteLineId,
+            label: item.name,
+            message: `「${item.name}」尚未检验正常，请打回返工或如实完成后续处理`,
+            target
+          });
+        }
+        if (needsInspection) {
+          const photos = item.photos || [];
+          if (photos.some((photo) => photo.uploading)) {
+            errors.push({
+              key: 'projectPhotoUploading_' + item.quoteLineId,
+              label: item.name + ' 检验照片',
+              message: '照片正在上传，请稍候',
+              target
+            });
+          } else if (photos.some((photo) => photo.uploadError || !photo.url)) {
+            errors.push({
+              key: 'projectPhotoFailed_' + item.quoteLineId,
+              label: item.name + ' 检验照片',
+              message: '请删除上传失败的照片或重新选择',
+              target
+            });
+          }
+        }
+      });
+    } else if (needsInspection) {
+      (this.data.qualityDims || []).forEach((dim) => {
+        const target = 'completion-quality-' + dim.key;
+        if (!dim.result) {
+          errors.push({
+            key: 'qualityDim_' + dim.key,
+            label: dim.label,
+            message: '请选择正常或不适用',
+            target
+          });
+        } else if (dim.result === 'na' && !String(dim.note || '').trim()) {
+          errors.push({
+            key: 'qualityDim_' + dim.key,
+            label: dim.label,
+            message: '选择“不适用”后必须填写原因',
+            target
+          });
+        }
+      });
+    }
+    const rules = projectMode
+      ? [{
         key: 'cleaning', label: '车容与物品', target: 'completion-cleaning',
         validate: () => values.cleaningChecked,
         message: '请确认车辆清洁、工具和随车物品无遗留'
-      });
-    }
+      }]
+      : this.data.checks.map((item) => ({
+        key: item.key,
+        label: item.label,
+        // 未路试是合法状态：不勾选时由下方里程=0和未路试原因共同约束。
+        validate: () => item.key === 'roadTest' || item.checked,
+        message: `请确认「${item.label}」`,
+        target: 'completion-check-' + item.key
+      }));
     rules.push(
       {
         key: 'roadTestDistance', label: '路试里程', target: 'completion-distance',
-        validate: (value) => value !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 1000,
-        message: '请填写真实路试里程（0–1000 公里）'
+        validate: (value) => {
+          const text = String(value == null ? '' : value).trim();
+          if (text === '') return !!values.roadTestChecked;
+          const num = Number(text);
+          return Number.isFinite(num) && num >= 0 && num <= 1000;
+        },
+        message: '请填写 0–1000 公里的路试里程；未路试请填 0'
       },
       {
         key: 'roadTestResult', label: '路试结论', target: 'completion-road-result',
@@ -1286,20 +1755,16 @@ Page({
         key: 'roadTest', label: '路试里程与勾选一致性', target: 'completion-road-test',
         validate: () => !(Number(values.roadTestDistance) > 0) || !!values.roadTestChecked,
         message: '有路试里程时请勾选「已路试」；未路试请将里程填 0'
-      },
-      {
-        key: 'certificateMode', label: '合格证声明', target: 'completion-certificate-mode',
-        message: '请选择“已签发”或“未签发”'
       }
     );
     if (values.certificateMode === 'yes') {
       rules.push(
         { key: 'certificateNo', label: '合格证证号', target: 'completion-certificate-no' },
-        { key: 'inspector', label: '质检员姓名', target: 'completion-inspector' }
+        { key: 'inspector', label: '检验员姓名', target: 'completion-inspector' }
       );
       // 照片还在上传（或上次没上传完）时不能提交，否则合格证照片会被悄悄丢掉。
-      const pending = this.data.certificatePhoto;
-      if (pending && pending.localPath && !pending.url) {
+      const pendingPhoto = this.data.certificatePhoto;
+      if (pendingPhoto && pendingPhoto.localPath && !pendingPhoto.url) {
         wx.showToast({ title: '合格证照片还没上传完成，请稍候或重新拍摄', icon: 'none', duration: 2600 });
         return;
       }
@@ -1308,37 +1773,81 @@ Page({
       rules.push({ key: 'certificateNote', label: '未签发说明', target: 'completion-certificate-note' });
     }
     const result = validation.collectErrors(rules, values);
-    if (!result.valid) {
-      return validation.showErrors(this, result.errors, { title: '竣工记录待完善' });
+    const allErrors = errors.concat(result.errors);
+    if (allErrors.length) {
+      return validation.showErrors(this, allErrors, { title: '竣工检验待完善' });
     }
     const photo = this.data.certificatePhoto;
     this.setData({ submitting: true });
-    const checks = this.data.checks.reduce((result, item) => {
-      result[item.key] = item.checked;
-      return result;
+    const checks = this.data.checks.reduce((accumulator, item) => {
+      accumulator[item.key] = item.checked;
+      return accumulator;
     }, {});
     if (projectMode) {
-      checks.projects = this.data.projectChecks.reduce((result, item) => {
-        result[item.quoteLineId] = item.checked;
-        return result;
+      checks.projects = this.data.projectChecks.reduce((accumulator, item) => {
+        accumulator[item.quoteLineId] = item.fromQuality
+          ? !!item.checked
+          : projectResultOf(item) === 'passed';
+        return accumulator;
       }, {});
       checks.roadTest = this.data.roadTestChecked;
       checks.cleaning = this.data.cleaningChecked;
+    } else if (needsInspection) {
+      (this.data.qualityDims || []).forEach((dim) => {
+        checks[dim.key] = { result: dim.result || 'na', note: String(dim.note || '').trim() };
+      });
     }
-    api.saveCompletion(this.data.orderId, {
+    const certificateIssued = this.data.certificateMode === 'yes'
+      ? true : (this.data.certificateMode === 'no' ? false : null);
+    const commonPayload = {
       checks,
       roadTestDistanceKm: distance,
       roadTestResult: this.data.roadTestResult.trim(),
       inspector: this.data.inspector.trim(),
-      certificateIssued: this.data.certificateMode === 'yes',
-      certificateNo: this.data.certificateNo.trim(),
-      certificateNote: this.data.certificateNote.trim(),
-      certificatePhoto: this.data.certificateMode === 'yes' && photo && photo.url ? {
+      certificateIssued,
+      certificateNo: certificateIssued === true ? this.data.certificateNo.trim() : '',
+      certificateNote: certificateIssued === false ? this.data.certificateNote.trim() : '',
+      certificatePhoto: certificateIssued === true && photo && photo.url ? {
         id: photo.saved ? (photo.id || '') : '',
         url: photo.url,
         caption: '竣工出厂合格证留档'
       } : null
-    }).then((order) => {
+    };
+    let request;
+    if (needsInspection) {
+      const photos = [];
+      if (projectMode) {
+        this.data.projectChecks.forEach((item) => {
+          (item.photos || []).forEach((photoItem) => {
+            if (photoItem && photoItem.url) {
+              photos.push({
+                url: photoItem.url,
+                evidenceKind: 'quality',
+                caption: '',
+                quoteLineId: item.quoteLineId
+              });
+            }
+          });
+        });
+      }
+      const payload = Object.assign({
+        passed: true,
+        note: '',
+        reason: '',
+        photos
+      }, commonPayload);
+      if (projectMode) {
+        payload.projectChecks = this.data.projectChecks.map((item) => ({
+          quoteLineId: item.quoteLineId,
+          result: projectResultOf(item),
+          note: String(item.note || '').trim()
+        }));
+      }
+      request = api.submitCompletionInspection(this.data.orderId, payload);
+    } else {
+      request = api.saveCompletion(this.data.orderId, commonPayload);
+    }
+    request.then((savedOrder) => {
       if (this.draft) this.draft.clear();
       if (this.data.certificateMode === 'no' && this.data.certificateNote.trim()) {
         storage.set(CERT_NOTE_KEY, this.data.certificateNote.trim());
@@ -1347,9 +1856,11 @@ Page({
         submitting: false,
         declared: true,
         readOnly: true,
-        order: order || this.data.order
+        blockedReason: '',
+        reworkOpen: false,
+        order: savedOrder || this.data.order
       });
-      wx.showToast({ title: '竣工记录已留档', icon: 'success' });
+      wx.showToast({ title: needsInspection ? '竣工检验已通过并留档' : '竣工记录已留档', icon: 'success' });
     }).catch((error) => {
       this.setData({ submitting: false });
       wx.showToast({ title: error.message || '保存失败', icon: 'none', duration: 2600 });

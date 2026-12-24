@@ -11,31 +11,11 @@ const { createApplier, emptyUndo, rememberUndoField, rememberUndoPhoto, undoHasC
 
 const OLD_PART_LABELS = { take: '全部车主带走', keep: '全部门店留存', not_applicable: '无旧件 / 不适用', mixed: '按各项目登记（混合）' };
 const REPORT_SECTION_DEFS = [
-  {
-    key: 'completed', field: 'completedItems', title: '已完成项目', shortTitle: '已完成', required: false, max: 2000,
-    hint: '留空将按已确认报价、施工记录和完工状态自动整理；只有已完工记录才会写成已完成。',
-    sourceNote: '依据：检测诉求、已确认报价、施工记录、配件与质保信息'
-  },
-  {
-    key: 'quality', field: 'reworkQuality', title: '返工与质量记录', shortTitle: '返工质量', required: false, max: 2000,
-    hint: '留空将按质检结论、返工记录和竣工核验结果整理；没有记录的内容不会补写。',
-    sourceNote: '依据：质检项、返工次数与原因、路试和竣工核验记录'
-  },
-  {
-    key: 'unprocessed', field: 'unprocessed', title: '本次未处理', shortTitle: '未处理', required: false, max: 2000,
-    hint: '留空将逐项汇总预检观察项、车主暂缓/拒绝项目和未接受增项。',
-    sourceNote: '依据：预检异常观察项、报价决定、暂缓/拒绝及未接受增项'
-  },
-  {
-    key: 'warranty', field: 'warrantyNote', title: '质保与后续', shortTitle: '质保后续', required: true, max: 500,
-    hint: '请核对各项目已登记质保，并补充实际已告知车主的后续注意事项。',
-    sourceNote: '依据：各施工项目已登记质保；未登记的期限必须由店员按实际告知补充'
-  },
-  {
-    key: 'settlement', field: 'settlementNote', title: '费用与结算说明', shortTitle: '费用结算', required: false, max: 2000,
-    hint: '留空将按结算单整理应收、实收、优惠和支付方式，金额不能由 AI 重新估算。',
-    sourceNote: '依据：已确认报价、优惠、结算单、实收金额与支付方式'
-  }
+  { key: 'completed', field: 'completedItems', title: '已完成项目', shortTitle: '已完成', required: false, max: 2000 },
+  { key: 'quality', field: 'reworkQuality', title: '返工与质量记录', shortTitle: '返工质量', required: false, max: 2000 },
+  { key: 'unprocessed', field: 'unprocessed', title: '本次未处理', shortTitle: '未处理', required: false, max: 2000 },
+  { key: 'warranty', field: 'warrantyNote', title: '质保与后续', shortTitle: '质保后续', required: true, max: 500 },
+  { key: 'settlement', field: 'settlementNote', title: '费用与结算说明', shortTitle: '费用结算', required: false, max: 2000 }
 ];
 
 function mileageDigits(value) {
@@ -95,7 +75,6 @@ Page({
       { key: 'report', no: '03', label: '报告与质保' }
     ],
     activeReportSection: '',
-    reportCollapsed: true,
     noteExpanded: false,
     submitChecklist: [],
     submitPendingCount: 0,
@@ -103,18 +82,19 @@ Page({
     showSubmitConfirm: false,
     submitSummary: null,
     assistantContext: { items: [] },
-    assistantApplied: null
+    assistantApplied: null,
+    agentScene: { node: 'delivery', focusItem: '', focusField: '', summary: '', ready: false }
   },
 
   onShow() {
     const perm = refreshPermissions(this);
     this.setData({ canHandover: perm.handoverWrite, canQuality: perm.qualityWrite });
-    // 从竣工补录页返回时只刷新声明摘要，不覆盖顾问尚未提交的交车表单。
+    // 从竣工检验页返回时只刷新声明摘要，不覆盖顾问尚未提交的交车表单。
     if (this.data.order && this.data.orderId && !this.data.delivered) {
       api.getOrder(this.data.orderId).then((latest) => {
         const patch = { order: latest };
         if (!this.data.settled && latest.settlement && latest.settlement.status === 'settled') patch.settled = true;
-        // 竣工补录后返回：车容、工具与随车物品已确认就直接引用，不再重复勾选。
+        // 竣工检验后返回：车容、工具与随车物品已确认就直接引用，不再重复勾选。
         const latestCleaning = this.cleaningFromCompletion(latest);
         patch.cleaningFromCompletion = latestCleaning;
         if (latestCleaning && !this.data.delivered) patch.cleaned = true;
@@ -175,7 +155,7 @@ Page({
     wx.navigateBack();
   },
 
-  // 竣工核验已确认车容、工具与随车物品时，交车页直接引用竣工结论，不再重复勾选。
+  // 竣工检验已确认车容、工具与随车物品时，交车页直接引用检修结论，不再重复勾选。
   cleaningFromCompletion(order) {
     const current = order || this.data.order;
     if (!current) return false;
@@ -199,7 +179,12 @@ Page({
       isLocked: () => this.data.delivered,
       customSnapshot: () => this.serializeDraftData()
     });
-    api.getOrder(options.id).then((order) => {
+    this.loadHandover();
+  },
+
+  loadHandover(options = {}) {
+    if (options.skipDraft && this.draft) this.draft.clear();
+    return api.getOrder(this.data.orderId).then((order) => {
       const diagnosisOnly = !!(order.settlement && order.settlement.kind === 'diagnosis_only');
       const report = order.report || null;
       const delivered = !!order.deliveredAt || !!order.report;
@@ -248,16 +233,53 @@ Page({
       }, () => {
         this.refreshReadiness(order);
         this.refreshSubmitState();
-        const draft = this.draft && this.draft.read();
+        const draft = options.skipDraft ? null : (this.draft && this.draft.read());
         if (draft && !delivered && !order.cancelledAt && this.applyDraftData(draft)) {
           wx.showToast({ title: '已恢复上次未提交的交车信息', icon: 'none', duration: 2000 });
         }
         this.refreshMileageHint();
         this.scanAlerts();
         this.refreshSubmitState();
-        this.autoDraftReport();
+        this.syncAgentScene();
+        if (!options.skipDraft) this.autoDraftReport();
       });
     }).catch((error) => wx.showToast({ title: error.message || '交车信息加载失败', icon: 'none' }));
+  },
+
+  buildAgentScene() {
+    const order = this.data.order || {};
+    const readiness = this.data.readiness || {};
+    const summary = [
+      this.data.delivered ? '已交车归档' : (this.data.formUnlocked ? '前置条件已满足，可填写交车核验' : `交车前置条件还差 ${readiness.pendingCount || 0} 项`),
+      this.data.delivered ? '' : `车容/物品 ${this.data.cleaned ? '已确认' : '未确认'}，费用 ${this.data.settled ? '已结清' : '未结清'}，车主确认 ${this.data.ownerConfirmed ? '已记录' : '未记录'}`,
+      this.data.finalMileage ? `交车里程 ${this.data.finalMileage} km` : ''
+    ].filter(Boolean).join('；');
+    return {
+      node: 'delivery',
+      focusItem: '',
+      focusField: '',
+      summary,
+      ready: !!(this.data.orderId && order.id)
+    };
+  },
+
+  syncAgentScene() {
+    if (!this.data.orderId) return;
+    const scene = this.buildAgentScene();
+    const last = this.data.agentScene || {};
+    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    this.setData({ agentScene: scene });
+  },
+
+  onAgentActions(event) {
+    const results = (event && event.detail && event.detail.results) || [];
+    const okResults = results.filter((result) => result && result.ok);
+    if (!okResults.length) {
+      const failed = results.find((result) => result && result.error);
+      if (failed) wx.showToast({ title: failed.error, icon: 'none' });
+      return;
+    }
+    return this.loadHandover({ skipDraft: true });
   },
 
   // 报告全文默认起草：打开交车页就把还没填的段落起草好，店员只做核对。
@@ -375,7 +397,7 @@ Page({
     else wx.redirectTo({ url: '/pages/order/detail/index?id=' + orderId });
     const hints = {
       ownerQuote: '请在工单顶部发送报价给车主本人确认',
-      quality: '请在工单顶部完成质检',
+      quality: '请在工单顶部完成竣工检验',
       repair: '请先在工单顶部完成派工、开工和施工送检'
     };
     setTimeout(() => wx.showToast({ title: hints[action] || '请先完成该项准备', icon: 'none', duration: 2400 }), 250);
@@ -403,11 +425,6 @@ Page({
   jumpToGroup(event) {
     const group = event.currentTarget.dataset.group;
     this.locateGroup(group);
-  },
-
-  toggleReportSection(event) {
-    const key = event.currentTarget.dataset.key;
-    this.setData({ activeReportSection: this.data.activeReportSection === key ? '' : key });
   },
 
   jumpToReportSection(event) {
@@ -839,7 +856,7 @@ Page({
 
   toggleCleaned() {
     if (this.data.delivered || this.data.submitting) return;
-    // 已引用竣工核验结论时不再重复勾选。
+    // 已引用竣工检验结论时不再重复勾选。
     if (this.data.cleaningFromCompletion) return;
     this.setData({ cleaned: !this.data.cleaned }, () => this.refreshSubmitState());
     if (this.data.cleaned) validation.clearFieldError(this, 'cleaned');

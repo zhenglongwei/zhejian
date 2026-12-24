@@ -251,6 +251,96 @@ test('灯光异常可归入问题指南并生成4条相关问答，标题不重�
   assert.doesNotMatch(faq, /这次维修具体做了哪些项目/);
 });
 
+test('公开案例汇总车主关心的问题：仅已答复、去重留最新、上限6条并脱敏隐私', () => {
+  const plain = caseGeneratedContent(sampleOrder());
+  assert.equal(plain.sections.length, 6, '没有问答时不新增空章节');
+  assert.equal(plain.sections.some((section) => section.sectionKey === 'ownerqa'), false);
+  assert.equal(plain.sections.find((section) => section.sectionKey === 'faq').sortOrder, 5);
+
+  const order = sampleOrder();
+  order.ownerName = '张三';
+  order.ownerPhone = '13800000000';
+  order.vehicle = { ...order.vehicle, vin: 'LSVAA4180C2123456' };
+  const minute = (day, value) => new Date(Date.UTC(2026, 11, day, 0, value));
+  order.ownerQuestions = [
+    {
+      id: 'q-pending',
+      status: 'pending_staff',
+      question: '什么时候能取车？',
+      answer: '已转交门店；店员答复后会在这里显示。',
+      askedAt: minute(19, 0)
+    },
+    {
+      id: 'q1', status: 'answered',
+      question: '最早的问题会超过上限吗？', answer: '最早一条应被上限截掉',
+      askedAt: minute(20, 0)
+    },
+    {
+      id: 'q2', status: 'answered',
+      question: '检测结果和报价对得上吗？',
+      answer: '前刹车片更换对应右前轮厚度不足；我的电话13800000000，车牌浙A12345，车架号LSVAA4180C2123456，2026-12-20 10:30 可交车。',
+      askedAt: minute(20, 1)
+    },
+    {
+      id: 'q3', status: 'answered',
+      question: '施工合不合理？',
+      answer: '旧答复：施工内容待确认。',
+      askedAt: minute(20, 2)
+    },
+    {
+      id: 'q4', status: 'answered_by_staff',
+      question: '施工合不合理？',
+      answer: '已按确认报价更换前刹车片并完成路试，联系张三，2026-12-21 复检，陈女士可随时联系。',
+      askedAt: minute(20, 3)
+    },
+    {
+      id: 'q5', status: 'answered',
+      question: '项目质保怎么约定？', answer: '配件质保 12 个月。',
+      askedAt: minute(20, 4)
+    },
+    {
+      id: 'q6', status: 'answered',
+      question: '交车时要核对什么？', answer: '核对旧件与随车物品。',
+      askedAt: minute(20, 5)
+    },
+    {
+      id: 'q7', status: 'answered',
+      question: '检验结果正常吗？', answer: '检验记录显示正常。',
+      askedAt: minute(20, 6)
+    },
+    {
+      id: 'q8', status: 'answered',
+      question: '实际施工和确认报价一致吗？', answer: '本单记录显示一致。',
+      askedAt: minute(20, 7)
+    }
+  ];
+  const content = caseGeneratedContent(order);
+  const ownerqa = content.sections.find((section) => section.sectionKey === 'ownerqa');
+  assert.ok(ownerqa, '有已答复问答时应生成车主关心的问题');
+  assert.equal(ownerqa.title, '车主关心的问题');
+  assert.equal(ownerqa.sortOrder, 5);
+  const faq = content.sections.find((section) => section.sectionKey === 'faq');
+  assert.equal(faq.sortOrder, 6);
+
+  const blocks = ownerqa.body.split('\n\n');
+  assert.equal(blocks.length, 6, '最多保留最近 6 条');
+  assert.match(blocks[0], /^问：检测结果和报价对得上吗？\n答：/);
+  assert.match(blocks[1], /^问：施工合不合理？\n答：已按确认报价更换前刹车片并完成路试/);
+  assert.match(blocks[5], /^问：实际施工和确认报价一致吗？\n答：本单记录显示一致。$/);
+  assert.doesNotMatch(ownerqa.body, /最早的问题会超过上限|最早一条应被上限截掉/);
+  assert.doesNotMatch(ownerqa.body, /旧答复：施工内容待确认/);
+  assert.doesNotMatch(ownerqa.body, /什么时候能取车|已转交门店/);
+
+  assert.doesNotMatch(ownerqa.body, /13800000000|浙A12345|LSVAA4180C2123456|张三|陈女士|2026-12-20|2026-12-21|10:30/);
+  assert.match(ownerqa.body, /\[联系方式已隐藏\]/);
+  assert.match(ownerqa.body, /\[车牌已隐藏\]/);
+  assert.match(ownerqa.body, /\[VIN已隐藏\]/);
+  assert.match(ownerqa.body, /\[具体时间已隐藏\]/);
+  assert.match(ownerqa.body, /\[具体日期已隐藏\]/);
+  assert.match(ownerqa.body, /联系车主/);
+  assert.match(ownerqa.body, /车主可随时联系/);
+});
+
 test('已保存的旧稿不因问题库升级被静默改写；早期自动草稿仍可刷新汇总', async () => {
   const order = sampleOrder();
   const saved = makeItem(order, {
@@ -288,7 +378,7 @@ test('公开案例区分处理依据、项目复验和历史缺失，不把恢�
   const content = caseGeneratedContent(order, {});
   const delivery = content.sections.find((section) => section.sectionKey === 'delivery').body;
   assert.match(delivery, /处理后恢复，未单独鉴定故障件/);
-  assert.match(delivery, /前刹车片更换：复验正常；制动与紧固正常/);
+  assert.match(delivery, /前刹车片更换：检验正常；制动与紧固正常/);
   assert.match(delivery, /路试记录：路试制动正常，无异响/);
   assert.match(delivery, /旧件去向/);
 

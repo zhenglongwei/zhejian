@@ -11,7 +11,7 @@ const PUBLIC_IMAGE_PREFIX = 'public-cases/';
 const PUBLIC_IMAGE_PROCESS = 'image/resize,w_1600/quality,q_90';
 const SAFE_PUBLIC_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/;
 // 新增正文分组时必须显式加入公开白名单，避免内部备注分组被意外带出。
-const PUBLIC_SECTION_KEYS = new Set(['intake', 'finding', 'quote', 'repair', 'delivery', 'faq']);
+const PUBLIC_SECTION_KEYS = new Set(['intake', 'finding', 'quote', 'repair', 'delivery', 'ownerqa', 'faq']);
 const PUBLIC_PRIVACY_RISK_CODES = new Set([
   'TEXT_PLATE',
   'TEXT_PHONE',

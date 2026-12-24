@@ -131,6 +131,12 @@ test('工作台待确认主按钮生成车主本人链接，不再直接进入�
     page.goFaceConfirm();
     assert.equal(calls.navigations.length, 1);
     assert.match(calls.navigations[0].url, /\/pages\/confirm\/index\?id=o_a98j6&mode=face&quoteId=q_main/);
+
+    page.setData({ ownerLink: { path: '/pages/owner/quote/index?token=owner-token' } });
+    page.goFocusOrder();
+    assert.equal(page.data.ownerLink, null);
+    assert.equal(calls.navigations.length, 2);
+    assert.match(calls.navigations[1].url, /\/pages\/order\/detail\/index\?id=o_a98j6/);
   } finally {
     api.createOwnerLink = original;
     delete global.wx;
@@ -277,7 +283,7 @@ function quoteEditPageForSubmit() {
       partSource: '', partBrand: '', partModel: '', warranty: '', photoId: ''
     }]
   });
-  page.draft = { clear() {}, flush() {}, schedule() {} };
+  page.draft = { clear() {}, flush() {}, schedule() {}, markApplied() {} };
   return page;
 }
 
@@ -305,7 +311,8 @@ test('报价编辑页发出后直接生成新报价的车主链接，不再只�
     assert.deepEqual(linkRequest, { orderId: 'o_a98j6', scope: 'quote', quoteId: 'q_new' });
     assert.equal(page.data.quoteOwnerLink.path, '/pages/owner/quote/index?token=new');
     assert.equal(page.data.submitting, false);
-    assert.match(page.data.quoteOwnerLinkTitle, /报价已发出/);
+    assert.match(page.data.quoteOwnerLinkTitle, /报价单已生成/);
+    assert.match(page.data.quoteOwnerLinkTip, /还没发给车主/);
     const share = page.onShareAppMessage();
     assert.equal(share.path, '/pages/owner/quote/index?token=new');
   } finally {
@@ -345,6 +352,8 @@ test('已事前确认的诊断费不显示重复选择，车主可只提交维�
     ]
   });
   try {
+    page.recalculate();
+    assert.equal(page.data.agreedText, '¥100', '已事前确认的诊断费也计入同意金额');
     page.submit();
     await flush();
     assert.equal(calls.modals.length, 1, '不得因维修项目全部暂缓而提前拦截');
@@ -358,6 +367,57 @@ test('已事前确认的诊断费不显示重复选择，车主可只提交维�
     });
     const wxml = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
     assert.match(wxml, /canDecide && !item\.preauthorized/);
+  } finally {
+    api.decideOwnerQuote = originalDecide;
+    delete global.wx;
+    delete global.Page;
+  }
+});
+
+test('未事前确认的诊断/拆检费可改选不做，有同意的维修项目即可提交', async () => {
+  const api = require('../../services/api');
+  const calls = installWx({
+    showModal: (opts) => {
+      calls.modals.push(opts);
+      if (opts.success) opts.success({ confirm: true });
+    }
+  });
+  const originalDecide = api.decideOwnerQuote;
+  let request = null;
+  api.decideOwnerQuote = (token, quoteId, payload) => {
+    request = { token, quoteId, payload };
+    return Promise.resolve({});
+  };
+  const page = loadPage('pages/owner/quote/index.js');
+  page.load = () => {};
+  page.setData({
+    token: 'owner-token',
+    canDecide: true,
+    submitting: false,
+    detail: { quote: { id: 'q_main' } },
+    lines: [
+      { id: 'l_diag', kind: 'inspection', decision: 'reject', decisionNote: '暂时不拆检', amount: 10000 },
+      { id: 'l_repair', kind: 'repair', decision: 'agree', amount: 20000 }
+    ]
+  });
+  try {
+    page.recalculate();
+    assert.equal(page.data.agreedText, '¥200', '未同意的诊断费不计入同意金额');
+    page.submit();
+    await flush();
+    assert.equal(calls.modals.length, 1);
+    assert.doesNotMatch(calls.modals[0].content, /诊断\/拆检费按页面所列费用约定执行/);
+    assert.deepEqual(request, {
+      token: 'owner-token',
+      quoteId: 'q_main',
+      payload: {
+        action: 'confirm',
+        decisions: [
+          { lineId: 'l_diag', decision: 'reject', note: '暂时不拆检' },
+          { lineId: 'l_repair', decision: 'agree', note: '' }
+        ]
+      }
+    });
   } finally {
     api.decideOwnerQuote = originalDecide;
     delete global.wx;
@@ -591,7 +651,10 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
     mainQuote: {
       id: 'q_old', kind: 'main', status: 'sent', diagnosticAuthorizationId: '',
       lines: [
-        { id: 'l_diag', kind: 'inspection', price: 10000, feeTerms },
+        {
+          id: 'l_diag', kind: 'inspection', price: 10000, feeTerms,
+          evidence: { photoId: '', note: '拆装前检查卡扣与固定位' }
+        },
         {
           id: 'l_repair', kind: 'repair', name: '更换刹车片', qty: 1, price: 30000,
           supplyType: 'service', evidence: { note: '记录', photoId: '' }
@@ -611,11 +674,14 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
   try {
     assert.equal(page.data.detectionStandardChecked, false);
     assert.equal(page.data.detectionCustomTerms, custom);
+    assert.equal(page.data.detectionCustomOpen, true);
+    assert.equal(page.data.detectionNote, '拆装前检查卡扣与固定位');
     page.submit();
     await flush();
     assert.ok(savedPayload);
     assert.equal(savedPayload[0].kind, 'inspection');
     assert.equal(savedPayload[0].feeTerms, feeTerms);
+    assert.equal(savedPayload[0].evidence.note, '拆装前检查卡扣与固定位');
   } finally {
     api.getOrder = originalGet;
     api.saveQuote = originalSave;
@@ -650,10 +716,13 @@ test('选择匹配的事前授权后，自定义条款完整显示并按原文�
   try {
     assert.equal(page.data.detectionStandardChecked, false);
     assert.equal(page.data.detectionCustomTerms, custom);
+    assert.equal(page.data.detectionCustomOpen, true);
+    assert.equal(page.data.detectionNote, '检查漏电');
     assert.equal(page.data.lockedAuthorizationTerms, feeTerms);
     page.submit();
     await flush();
     assert.equal(inspectionLine.feeTerms, feeTerms);
+    assert.equal(inspectionLine.evidence.note, '检查漏电');
   } finally {
     api.saveQuote = originalSave;
     api.createOwnerLink = originalLink;
@@ -663,7 +732,53 @@ test('选择匹配的事前授权后，自定义条款完整显示并按原文�
   }
 });
 
-test('报价已保存但分享链接失败时明确告知已发出，不恢复成可重复提交', async () => {
+test('报价编辑页对话确认生成报价但没有链接时锁定页面并明确告知车主还没收到', async () => {
+  const api = require('../../services/api');
+  const calls = installWx();
+  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
+  const page = quoteEditPageForSubmit();
+  page.setData({
+    order: pendingOrder({ photos: [], inspectionItems: [], precheckReports: [publishedReport()] }),
+    lines: [],
+    photos: []
+  });
+  const originalGetOrder = api.getOrder;
+  const originalDraft = api.agentDraft;
+  api.getOrder = () => Promise.resolve(pendingOrder({
+    photos: [],
+    inspectionItems: [],
+    precheckReports: [publishedReport()]
+  }));
+  api.agentDraft = () => Promise.resolve({ data: {} });
+  try {
+    page.onAgentActions({
+      detail: {
+        results: [{
+          tool: 'issue_quote',
+          ok: true,
+          data: { kind: 'main', quoteId: 'q_new', version: 1, totalYuan: 480, ownerLink: null }
+        }]
+      }
+    });
+    await flush();
+    await flush();
+    assert.equal(page.data.readOnly, true, '报价已落库，页面应锁定为只读');
+    assert.ok(!page.data.quoteOwnerLink);
+    assert.equal(calls.modals.length, 1);
+    assert.match(calls.modals[0].title, /报价单已生成，分享入口未生成/);
+    assert.match(calls.modals[0].content, /车主还没收到这份报价/);
+    calls.modals[0].success({ confirm: true });
+    assert.ok(calls.navigations.some((item) => item.navigateBack));
+  } finally {
+    api.getOrder = originalGetOrder;
+    api.agentDraft = originalDraft;
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+  }
+});
+
+test('报价已保存但分享链接失败时明确告知车主还没收到，不恢复成可重复提交', async () => {
   const api = require('../../services/api');
   const calls = installWx();
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
@@ -676,10 +791,11 @@ test('报价已保存但分享链接失败时明确告知已发出，不恢复�
     page.submit();
     await flush();
     await flush();
-    assert.equal(page.data.submitting, true, '报价已发出后不得允许再次保存发版');
+    assert.equal(page.data.submitting, true, '报价已保存后不得允许再次保存发版');
     assert.equal(calls.toasts.length, 0);
     assert.equal(calls.modals.length, 1);
-    assert.match(calls.modals[0].title, /报价已发出/);
+    assert.match(calls.modals[0].title, /报价已保存/);
+    assert.match(calls.modals[0].content, /车主还没收到/);
     calls.modals[0].success({ confirm: true });
     assert.ok(calls.navigations.some((item) => item.navigateBack));
   } finally {
@@ -757,45 +873,16 @@ test('I-1 详情页切换附带报告：重新生成链接并携带所选 report
   }
 });
 
-test('I-1 diagnosis 事前告知链接在无报告时仍可生成（报价编辑页入口）', async () => {
-  const api = require('../../services/api');
-  installWx();
-  global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
-  const page = loadPage('pages/quote/edit/index.js');
-  page.data.orderId = 'o_no_report';
-  page.setData({
-    authForm: { amountText: '100', scopeReason: '检查漏电原因', kind: 'deep_diagnosis', confirmChannel: 'pending' },
-    authStandardChecked: true
-  });
-  const originalDiagnose = api.diagnose;
-  const originalLink = api.createOwnerLink;
-  let request = null;
-  let diagnosePayload = null;
-  api.diagnose = (orderId, payload) => {
-    diagnosePayload = payload;
-    return Promise.resolve({
-      diagnosticAuthorizations: [{ id: 'da1', status: 'pending', createdAt: 1 }],
-      precheckReports: []
-    });
-  };
-  api.createOwnerLink = (orderId, scope, quoteId, authorizationId, reportId) => {
-    request = { scope, quoteId, authorizationId, reportId };
-    return Promise.resolve({ path: '/pages/owner/diagnosis/index?token=d' });
-  };
-  try {
-    page.createAuthorization();
-    await flush();
-    await flush();
-    assert.deepEqual(request, { scope: 'diagnosis', quoteId: '', authorizationId: 'da1', reportId: undefined });
-    assert.equal(diagnosePayload.feeTerms, '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费');
-    assert.equal(page.data.diagnosisLink.path, '/pages/owner/diagnosis/index?token=d');
-  } finally {
-    api.diagnose = originalDiagnose;
-    api.createOwnerLink = originalLink;
-    delete global.wx;
-    delete global.getApp;
-    delete global.Page;
-  }
+test('报价编辑页的拆检说明随报价单一起提交，不再单独创建事前告知', () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.js'), 'utf8');
+  assert.doesNotMatch(wxml, /先让车主确认拆检范围与费用/);
+  assert.doesNotMatch(wxml, /auth-form/);
+  assert.doesNotMatch(wxml, /diagnosisLink/);
+  assert.doesNotMatch(js, /api\.diagnose/);
+  assert.doesNotMatch(js, /createAuthorization/);
+  assert.match(wxml, /bindinput="onDetectionNoteInput"/);
+  assert.match(wxml, /bindtap="openDetectionCustom"/);
 });
 
 test('I-1 工作台无报告发报价：不请求链接，确认后跳转发布页', async () => {
@@ -944,7 +1031,7 @@ test('报价项目自动匹配检查项照片：临时主图 ID 不阻断，已�
     findings: [
       { id: 'i_body', title: '车身划痕、漆面与外观件', photoId: 'new_photos_temp_0', note: '漆面破损' },
       { id: 'i_brake', title: '右后刹车片', photoId: 'new_photos_temp_1', note: '厚度不足' },
-      { id: 'i_other', title: '未关联照片的检查项', photoId: 'missing' }
+      { id: 'i_other', title: '后备箱锁扣', photoId: 'missing' }
     ],
     mainQuote: null,
     quotes: [],
