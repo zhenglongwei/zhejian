@@ -1683,3 +1683,113 @@ test('预检异常项改判为正常时清掉原照片引用', async () => {
   assert.equal(item.photoId, null);
   assert.equal(payload.photos, undefined);
 });
+
+const DIAGNOSIS_ARGS = {
+  symptomSummary: '启动时底盘嗡嗡异响，路试异响项已记异常',
+  causes: [{
+    title: '发动机机脚胶老化',
+    basis: '启动瞬间发动机抖动会通过机脚传到车身',
+    confirm: '原地启动用听诊器听机脚附近，看异响是否随转速变化',
+    ruleOut: '机脚无裂纹、怠速无抖动且异响与转速无关'
+  }],
+  steps: [
+    { type: 'ask_owner', text: '冷车启动和热车启动都有这个声音吗' },
+    { type: 'road_test', text: '路试重点听低速起步时异响是否重现' }
+  ],
+  missingInfo: '还没确认冷热车差异'
+};
+
+const SUGGESTION_ARGS = {
+  checks: [{ name: '发动机机脚胶检查', part: '发动机支架', purpose: '验证机脚老化导致的共振异响', method: 'visual' }]
+};
+
+test('runAgent 诊断场景：先出结构化诊断再出加查建议卡，诊断随回复返回并保存', async () => {
+  const fake = fakeServices(baseOrder({
+    ownerRequest: '启动时底盘有异响',
+    inspectionItems: [{ id: 'i1', name: '异响', checklistKey: 'road_noise', groupName: '路试', result: 'abnormal', note: '启动时有嗡嗡的异响' }]
+  }));
+  const store = fakeDb();
+  let turn = 0;
+  const callModel = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return { content: '', toolCalls: [{ id: 'call_1', function: { name: 'diagnose_precheck', arguments: JSON.stringify(DIAGNOSIS_ARGS) } }] };
+    }
+    if (turn === 2) {
+      return { content: '', toolCalls: [{ id: 'call_2', function: { name: 'add_precheck_suggestions', arguments: JSON.stringify(SUGGESTION_ARGS) } }] };
+    }
+    return { content: '先看诊断卡，重点怀疑机脚胶。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'precheck',
+    text: '帮我诊断一下'
+  }, { db: store.db, services: fake.services, callModel, confirmSecret: 'sec' });
+
+  assert.equal(result.diagnosis.symptomSummary, DIAGNOSIS_ARGS.symptomSummary);
+  assert.equal(result.diagnosis.causes.length, 1);
+  assert.equal(result.diagnosis.causes[0].ruleOut, DIAGNOSIS_ARGS.causes[0].ruleOut);
+  assert.equal(result.diagnosis.steps.length, 2);
+  assert.equal(result.diagnosis.missingInfo, DIAGNOSIS_ARGS.missingInfo);
+  assert.equal(result.confirmations.length, 1);
+  assert.equal(result.confirmations[0].tool, 'add_precheck_suggestions');
+  assert.match(result.confirmations[0].preview, /怎么查：目视/);
+  assert.equal(fake.calls.updateInspection.length, 0, '店员未确认前不加查、不写清单');
+
+  const saved = store.saved.find((row) => row.role === 'ai');
+  assert.equal(saved.payload.diagnosis.symptomSummary, DIAGNOSIS_ARGS.symptomSummary);
+});
+
+test('runAgent 只出加查建议卡时自动要求补齐诊断，不允许只回执式回复', async () => {
+  const fake = fakeServices();
+  const store = fakeDb();
+  const injected = [];
+  let turn = 0;
+  const callModel = async ({ messages }) => {
+    turn += 1;
+    const last = messages[messages.length - 1];
+    if (last && last.role === 'user' && /diagnose_precheck/.test(String(last.content))) injected.push(String(last.content));
+    if (turn === 1) {
+      return { content: '', toolCalls: [{ id: 'call_1', function: { name: 'add_precheck_suggestions', arguments: JSON.stringify(SUGGESTION_ARGS) } }] };
+    }
+    if (turn === 2) return { content: '已在对话框生成建议卡，请点采用并加入清单。', toolCalls: [] };
+    if (turn === 3) {
+      return { content: '', toolCalls: [{ id: 'call_3', function: { name: 'diagnose_precheck', arguments: JSON.stringify(DIAGNOSIS_ARGS) } }] };
+    }
+    return { content: '先看诊断卡。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'precheck',
+    text: '帮我诊断一下'
+  }, { db: store.db, services: fake.services, callModel, confirmSecret: 'sec' });
+
+  assert.ok(injected.length >= 1, '缺诊断时必须要求模型补齐');
+  assert.equal(result.diagnosis.symptomSummary, DIAGNOSIS_ARGS.symptomSummary);
+  assert.equal(result.confirmations.length, 1);
+  assert.equal(result.reply, '先看诊断卡。');
+});
+
+test('runAgent 模型在调用工具那轮写的分析文字不会被丢掉', async () => {
+  const fake = fakeServices();
+  const store = fakeDb();
+  let turn = 0;
+  const callModel = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: '症状归纳：启动时底盘嗡嗡异响。可能是机脚胶老化，也可能是排气管干涉。',
+        toolCalls: [{ id: 'call_1', function: { name: 'read_order', arguments: '{}' } }]
+      };
+    }
+    return { content: '', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'precheck',
+    text: '帮我诊断一下'
+  }, { db: store.db, services: fake.services, callModel });
+
+  assert.match(result.reply, /机脚胶老化/);
+  assert.match(result.reply, /排气管干涉/);
+});

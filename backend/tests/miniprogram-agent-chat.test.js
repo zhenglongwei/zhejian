@@ -645,6 +645,7 @@ test('统一对话组件 WXML 标签配平并包含确认与动作回执卡片',
   }
   assert.deepEqual(stack, [], '存在未闭合标签');
   assert.match(source, /catchtap="confirmAction"/);
+  assert.match(source, /采用并加入清单/, '加查建议确认卡主按钮文案为采用并加入清单');
   assert.match(source, /catchtap="cancelConfirm"/);
   assert.match(source, /agent-confirm/);
   assert.match(source, /copyOwnerLink/);
@@ -780,19 +781,21 @@ test('快捷提问：预检节点按诉求/异常/焦点项生成，点一下直
   comp.data.quickPrompts = [];
   comp.refreshQuickPrompts();
   assert.equal(comp.data.quickPrompts.length, 4);
-  assert.equal(comp.data.quickPrompts[0].label, '问诊怎么问车主');
-  assert.ok(comp.data.quickPrompts.some((q) => q.label === '分析故障原因'));
+  assert.equal(comp.data.quickPrompts[0].label, '怎么问车主症状');
 
-  comp.onSceneChange({
+  const nextScene = {
     node: 'precheck',
     focusItem: '机油液位/油质',
     summary: '预检模式：快速；必检进度：10/13；异常 2 项：机油液位（建议处理）、右前轮胎；接车：诉求 冷车抖动',
     fields: { demand: '冷车抖动' },
     ready: true
-  });
+  };
+  comp.setData({ scene: nextScene });
+  comp.onSceneChange(nextScene);
   const labels = comp.data.quickPrompts.map((q) => q.label);
-  assert.ok(labels.includes('「机油液位/油质…」怎么查') || labels.some((l) => l.indexOf('机油液位') >= 0), '焦点项生成专属检查方法问题');
-  assert.ok(labels.includes('生成加查清单'));
+  assert.ok(labels.some((l) => l.indexOf('机油液位') >= 0) || comp.data.quickPrompts.some((q) => q.prompt.indexOf('机油液位') >= 0), '焦点项生成专属检查方法问题');
+  assert.ok(!labels.some((l) => /「|…/.test(l)), '按钮短文案不带书名号或省略号');
+  assert.ok(labels.includes('异常要紧吗'));
   assert.equal(new Set(labels).size, labels.length, '快捷问题不重复');
 
   let sentText = '';
@@ -828,4 +831,105 @@ test('快捷提问：其他节点给各自业务问题，预检已完成时不�
   assert.match(wxml, /agent-quick-grid/);
   assert.match(wxml, /agent-quick-bar/);
   assert.match(wxml, /catchtap="onQuickPrompt"/);
+});
+
+test('快捷提问随上下文变化：打开对话框拉取贴合页面状态的提问，每轮回复后重新猜并替换', async () => {
+  const comp = setupComponent({
+    orderId: 'o_qp_live',
+    scene: { node: 'precheck', focusItem: '', focusField: '', summary: '必检进度：2/13；异常：暂无；接车：诉求 怠速抖动', fields: { demand: '怠速抖动' }, ready: true }
+  });
+  const originalApi = api.agentQuickPrompts;
+  const calls = [];
+  let replyBatch = 0;
+  api.agentQuickPrompts = async (orderId, payload) => {
+    calls.push({ orderId, payload });
+    replyBatch += 1;
+    if (replyBatch === 1) {
+      return { source: 'ai', items: [
+        { label: '怠速抖怎么问诊', prompt: '怠速抖动怎么问清车主什么条件最明显' },
+        { label: '机脚胶怎么查', prompt: '发动机机脚胶怎么检查坏没坏' },
+        { label: '先查点火还是油压', prompt: '怠速抖动先查点火线圈还是机油压力' }
+      ] };
+    }
+    return { source: 'ai', items: [
+      { label: '火花塞怎么拆看', prompt: '火花塞拆下来怎么看积碳和间隙' },
+      { label: '点火线圈怎么测', prompt: '点火线圈不拆怎么先测好坏' },
+      { label: '换火花塞贵吗', prompt: '换一组火花塞大概多少钱工时多少' }
+    ] };
+  };
+  try {
+    comp.loadMessages = () => Promise.resolve();
+    comp.open();
+    await flush();
+    await flush();
+    assert.equal(comp.data.quickPrompts[0].label, '怠速抖怎么问诊', '打开后替换为贴合当前诉求的 AI 猜测');
+    assert.equal(calls.length, 1, '首次打开只拉一次，不被历史加载重复触发');
+    assert.equal(calls[0].payload.page.demand, '怠速抖动');
+
+    // 发完一轮问答：AI 回复写进消息后立刻触发新一轮猜测
+    comp.setData({ messages: [
+      { id: 'u1', role: 'user', text: '怠速抖动怎么查', status: 'done' },
+      { id: 'a1', role: 'ai', text: '', status: 'sending' }
+    ] });
+    comp.finishMessage('a1', { aiUsed: true, reply: '可能是火花塞间隙大或点火线圈漏电，建议先看火花塞。' }, 'precheck');
+    assert.ok(comp.data.quickPrompts.some((q) => /火花塞|点火/.test(q.label)), 'AI 一回复完本地立即切到刚聊的部位话题，不等网络');
+    await flush();
+    await flush();
+    assert.equal(calls.length, 2, '每轮问答结束重新拉取一次追问');
+    assert.ok(calls[1].payload.messages.some((m) => m.text.includes('怠速抖动怎么查')), '第二次请求带上了本轮对话记录');
+    assert.equal(comp.data.quickPrompts[0].label, '火花塞怎么拆看', 'AI 新猜测返回后替换按钮');
+  } finally {
+    api.agentQuickPrompts = originalApi;
+  }
+});
+
+test('诊断分析随回复渲染成诊断卡：症状归纳、可能原因、排查方案、还缺信息都在', () => {
+  const comp = setupComponent({ orderId: 'o_diag', scene: { node: 'precheck', ready: true } });
+  comp.setData({ messages: [{ id: 'm_diag', role: 'ai', status: 'sending', text: '' }] });
+  comp.finishMessage('m_diag', {
+    aiUsed: true,
+    reply: '先看诊断卡，重点怀疑机脚胶。',
+    actions: [],
+    confirmations: [],
+    diagnosis: {
+      symptomSummary: '启动时底盘嗡嗡异响，路试异响项已记异常',
+      causes: [{
+        title: '发动机机脚胶老化',
+        basis: '启动瞬间发动机抖动会通过机脚传到车身',
+        confirm: '原地启动用听诊器听机脚附近',
+        ruleOut: '机脚无裂纹且异响与转速无关'
+      }],
+      steps: [
+        { type: 'ask_owner', text: '冷热车启动都有吗' },
+        { type: 'teardown', text: '前面都排除了再拆检机脚' }
+      ],
+      missingInfo: '还没确认冷热车差异'
+    }
+  }, 'precheck');
+
+  const diagnosis = comp.data.messages[0].agent.diagnosis;
+  assert.ok(diagnosis, '诊断卡必须渲染出来');
+  assert.equal(diagnosis.symptomSummary, '启动时底盘嗡嗡异响，路试异响项已记异常');
+  assert.equal(diagnosis.causes.length, 1);
+  assert.equal(diagnosis.causes[0].confirm, '原地启动用听诊器听机脚附近');
+  assert.equal(diagnosis.steps.length, 2);
+  assert.equal(diagnosis.steps[0].label, '补问车主');
+  assert.equal(diagnosis.steps[1].type, 'teardown');
+  assert.equal(diagnosis.missingInfo, '还没确认冷热车差异');
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.wxml'), 'utf8');
+  assert.match(wxml, /AI 诊断分析/);
+  assert.match(wxml, /症状归纳/);
+  assert.match(wxml, /可能原因/);
+  assert.match(wxml, /排查方案/);
+  assert.match(wxml, /还缺信息/);
+  assert.match(wxml, /怎么算确认/);
+  assert.match(wxml, /怎么算排除/);
+});
+
+test('没有诊断输出时不渲染诊断卡，旧的对话记录照常显示', () => {
+  const comp = setupComponent({ orderId: 'o_nodiag', scene: { node: 'precheck', ready: true } });
+  comp.setData({ messages: [{ id: 'm_plain', role: 'ai', status: 'sending', text: '' }] });
+  comp.finishMessage('m_plain', { aiUsed: true, reply: '已记录。', actions: [], confirmations: [] }, 'precheck');
+  assert.equal(comp.data.messages[0].agent, null, '既无动作也无诊断时不渲染结果区');
 });

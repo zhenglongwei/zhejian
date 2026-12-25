@@ -154,7 +154,9 @@ function buildPlanView(rows, options = {}) {
   const checks = [];
   checkRows.forEach((row) => {
     const check = effectiveCheck(row);
-    if (!check.requiresTeardown) {
+    // 对话框里店员明确确认「采用并加入清单」的项已按独立检查项落库，绝不能再按固定项同部位折叠隐藏。
+    const confirmedInDialog = row.model === 'agent_dialog' || !!(row.input && row.input.source === 'agent_dialog');
+    if (!check.requiresTeardown && !confirmedInDialog) {
       const target = fixedByKey.get(check.relatedFixedItemKey || '')
         || fixedItemByPart(check.part || '', { method: check.method })
         || fixedItemByPart(check.name || '', { method: check.method });

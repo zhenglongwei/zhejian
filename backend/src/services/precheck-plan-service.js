@@ -475,6 +475,7 @@ function teardownItemViews(order) {
       part: view.part,
       reason: view.reason,
       inspectTarget: view.inspectTarget,
+      source: item.source || '',
       sourceLabel: view.sourceLabel,
       sourceItemName: view.sourceItemName,
       result: view.result,
@@ -517,7 +518,7 @@ async function getPlan(orderId, auth, options = {}) {
 }
 
 // 非拆检项写入检查项，店员照常逐项记录结果（拆前结论）。
-async function ensureCheckItem(db, orderId, name) {
+async function ensureCheckItem(db, orderId, name, bodyPart = '') {
   const itemName = cleanText(name, NAME_MAX);
   if (!itemName) return;
   const existing = await db.inspectionItem.findFirst({ where: { orderId, name: itemName }, select: { id: true } });
@@ -528,6 +529,7 @@ async function ensureCheckItem(db, orderId, name) {
       id: `i_${crypto.randomUUID()}`,
       orderId,
       name: itemName,
+      bodyPart: cleanText(bodyPart, 120),
       groupName: SYMPTOM_GROUP_NAME,
       sortOrder: (maxSort._max.sortOrder === null || maxSort._max.sortOrder === undefined
         ? -1
@@ -874,7 +876,7 @@ async function addSuggestedChecks(orderId, auth, input = {}, options = {}) {
       });
     }
     for (const item of landed) {
-      await ensureCheckItem(db, orderId, item.name);
+      await ensureCheckItem(db, orderId, item.name, item.part);
     }
     await recordAudit(db, {
       auth,

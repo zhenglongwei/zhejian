@@ -969,7 +969,9 @@ function toMessage(row, storeId) {
     agent: payload.agent
       ? {
         actions: Array.isArray(payload.actions) ? payload.actions : [],
-        confirmations: Array.isArray(payload.confirmations) ? payload.confirmations : []
+        confirmations: Array.isArray(payload.confirmations) ? payload.confirmations : [],
+        // 诊断分析卡：重进对话仍能看到这一轮 AI 给出的症状归纳、可能原因与排查方案。
+        diagnosis: payload.diagnosis && typeof payload.diagnosis === 'object' ? payload.diagnosis : null
       }
       : null,
     applied: applied

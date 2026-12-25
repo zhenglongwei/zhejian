@@ -3,11 +3,38 @@
 const { defineTool } = require('./registry');
 const precheck = require('./precheck-capability');
 const precheckPlanService = require('../precheck-plan-service');
+const { checkMethodLabel } = require('../../../../constants/precheck-plan');
 const { createQuoteTools } = require('./quote-tools');
 const { createStageTools } = require('./stage-tools');
 const { PERMISSIONS } = require('../../domain/permissions');
 const { workflowOf } = require('../../domain/workflow');
 const { agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
+
+// 诊断分析的排查步骤类型：补问车主 / 原地目视听诊 / 上仪器检测（不拆件）/ 路试 / 拆检（需车主授权）。
+const DIAGNOSIS_STEP_TYPES = ['ask_owner', 'visual', 'instrument', 'road_test', 'teardown'];
+
+function cleanDiagnosisText(value, max) {
+  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+// 诊断分析统一成一份结构：症状归纳 + 可能原因（依据/怎么确认/怎么排除）+ 排查方案 + 还缺什么信息。
+function normalizeDiagnosis(args) {
+  const source = args || {};
+  return {
+    symptomSummary: cleanDiagnosisText(source.symptomSummary, 200),
+    causes: (Array.isArray(source.causes) ? source.causes : []).slice(0, 3).map((cause) => ({
+      title: cleanDiagnosisText(cause && cause.title, 60),
+      basis: cleanDiagnosisText(cause && cause.basis, 200),
+      confirm: cleanDiagnosisText(cause && cause.confirm, 200),
+      ruleOut: cleanDiagnosisText(cause && cause.ruleOut, 200)
+    })),
+    steps: (Array.isArray(source.steps) ? source.steps : []).slice(0, 6).map((step) => ({
+      type: DIAGNOSIS_STEP_TYPES.includes(step && step.type) ? step.type : 'visual',
+      text: cleanDiagnosisText(step && step.text, 200)
+    })),
+    missingInfo: cleanDiagnosisText(source.missingInfo, 200)
+  };
+}
 
 function orderSummary(order) {
   const workflow = workflowOf(order);
@@ -125,13 +152,76 @@ function createWorkflowTools(options = {}) {
       execute: async (args, ctx) => precheck.updateIntake(orderId, args, auth, ctx.services || services, undoOptions)
     }),
     defineTool({
+      name: 'diagnose_precheck',
+      title: '诊断分析',
+      node: 'precheck',
+      readOnly: true,
+      permission: PERMISSIONS.ORDER_READ,
+      description: '【预检诊断分析（结构化输出，系统自动展示为「AI 诊断分析」卡）】店员问「可能什么毛病/故障原因」「怎么查」「还要查什么/帮我诊断一下」「要不要路试或拆检」时必须调用：把症状归纳、可能原因方向和排查方案结构化交给系统。必须先读 read_order 和 read_precheck_state，基于本单车主诉求、故障工况、已记异常和未检查项分析，不下定论、不报价、不替车主决定。诊断卡由系统展示，回复正文只写一两句引导，不要重复整篇分析，也不要只回「已生成建议卡」这类回执。',
+      parameters: {
+        type: 'object',
+        properties: {
+          symptomSummary: { type: 'string', minLength: 4, maxLength: 200, description: '一句话归纳症状，必须引用本单事实（车主诉求、故障工况、已记录的异常）' },
+          causes: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 3,
+            description: '可能原因方向 1 到 3 个，按可能性从高到低',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string', minLength: 2, maxLength: 60, description: '原因方向名称，如「发动机机脚胶老化」' },
+                basis: { type: 'string', minLength: 2, maxLength: 200, description: '依据：什么现象指向它' },
+                confirm: { type: 'string', minLength: 2, maxLength: 200, description: '怎么查才算确认它' },
+                ruleOut: { type: 'string', minLength: 2, maxLength: 200, description: '怎么查才算排除它' }
+              },
+              required: ['title', 'basis', 'confirm', 'ruleOut'],
+              additionalProperties: false
+            }
+          },
+          steps: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 6,
+            description: '排查方案，按先后顺序',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string', enum: DIAGNOSIS_STEP_TYPES, description: 'ask_owner 补问车主，visual 原地目视/听诊，instrument 上仪器检测（不拆件、不用授权），road_test 路试观察，teardown 拆检（需车主授权）' },
+                text: { type: 'string', minLength: 2, maxLength: 200, description: '具体怎么做、观察什么' }
+              },
+              required: ['type', 'text'],
+              additionalProperties: false
+            }
+          },
+          missingInfo: { type: 'string', maxLength: 200, description: '信息不足时写明还缺什么、要补问车主哪一句或补做什么检测；信息足够时留空' }
+        },
+        required: ['symptomSummary', 'causes', 'steps'],
+        additionalProperties: false
+      },
+      execute: async (args) => ({
+        ok: true,
+        receipt: '',
+        data: { diagnosis: normalizeDiagnosis(args) }
+      })
+    }),
+    defineTool({
       name: 'add_precheck_suggestions',
-      title: '追加预检建议检查项',
+      title: '建议补充检查项',
       node: 'precheck',
       readOnly: false,
-      requiresConfirmation: false,
+      requiresConfirmation: true,
+      companionTool: 'diagnose_precheck',
       permission: PERMISSIONS.PRECHECK_WRITE,
-      description: '【预检对话框加查落库工具】当你（对话助手）结合车主诉求、已记异常、路试症状和检查结果分析后，判断需要补充【不拆件】的检查项目且现有清单还没有时，把建议加查项写入预检清单（纯数据库落库、毫秒级完成，不预填检查结果，前端会自动刷新显示）。只在你确实要往清单里加新项目时调用；只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（拆检方向只能在回复文字里说明并建议去发起拆检授权，绝不作为普通加查项写入）。非预检节点不要调用。',
+      preview: (args) => {
+        const lines = (Array.isArray(args && args.checks) ? args.checks : []).slice(0, 6).map((item, index) => {
+          const part = item && item.part ? `（${item.part}）` : '';
+          const method = item && item.method ? `｜怎么查：${checkMethodLabel(item.method)}` : '';
+          return `${index + 1}. ${(item && item.name) || ''}${part}：${(item && item.purpose) || ''}${method}`;
+        });
+        return ['建议补充以下检查项：', ...lines, '点「采用并加入清单」后才会加入预检清单，不自动填写检查结果。'].join('\n');
+      },
+      description: '【预检对话框加查建议卡（需店员确认采用才生效）】必须在 diagnose_precheck 之后调用：只有诊断后确实要补具体的不拆件检查项时才用。系统会在对话回复下方生成一张建议卡（列出项目名称、部位、验证哪个怀疑点、怎么查），由店员决定点「采用并加入清单」还是「不用」。未确认前绝不写入清单，确认后才纯落库把不拆件待检项加进清单且不预填结果。调用后绝不能对店员说「已加进清单」，要说「点下面采用并加入清单才会加进去」。只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（在诊断卡的排查方案里说明即可；拆检必须走拆检授权流程，不作为普通加查项写入）。非预检节点不要调用。',
       parameters: {
         type: 'object',
         properties: {
@@ -163,7 +253,7 @@ function createWorkflowTools(options = {}) {
         const added = result.added || [];
         const skipped = (result.skipped || []).filter((name) => !added.some((item) => item.name === name));
         const receipt = added.length
-          ? `已把 ${added.length} 项建议检查加进预检清单：${added.map((item) => item.name).join('、')}`
+          ? `已按你的确认把 ${added.length} 项检查加进预检清单：${added.map((item) => item.name).join('、')}`
           : (skipped.length ? '建议的部位已在清单中或已检查过，未重复添加' : '未新增检查项');
         return {
           ok: true,

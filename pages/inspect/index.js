@@ -57,8 +57,8 @@ const FIELD_ORIGIN = {
 };
 
 const GROUP_CODES = ['A', 'B', 'C', 'D'];
-// 检查分组物理顺序：车外环检 → 舱内/机舱 → 路试（若有路试需求）→ 举升底盘。
-// 路试不强制，显示时始终位于举升之前；无必检需求的路试为选检。
+// 检查分组物理顺序：车外环检 → 舱内/机舱 → 路试 → 举升底盘。
+// 路试组默认常驻显示（位于举升之前），默认为选检；AI 判定本次需要路试时整组升级为必检。
 const PHYSICAL_GROUP_ORDER = ['exterior', 'cabin', 'road', 'lift'];
 
 // 撤回时告诉店员撤回了哪几项：接车信息用中文名，不用字段路径。
@@ -302,7 +302,6 @@ Page({
     // 本单 AI 开关：默认开启；关闭时只展示预置固定清单，不自动调 AI，手动「AI 识别」仍可用。
     aiAssistEnabled: true,
     planDiagnosisCollapsed: false,
-    roadOptIn: false,
     symptomCondition: '',
     checklist: [],
     extras: [],
@@ -441,11 +440,17 @@ Page({
           inspectState: 'doing',
           timelineText: order.inspectState === 'skipped' ? '报价后补做检测' : '开始预检'
         });
+        // 本机刚把状态推进为 doing 导致服务端 updatedAt 变新，同步草稿时间戳，避免自己的草稿被误判过期。
+        this.syncDraftOrderUpdatedAt(order && order.updatedAt);
       }
 
+      const keepLocalDraft = !!(options && options.keepLocalDraft);
       const draft = this.readDraft();
       let draftRestored = false;
-      if (this.shouldUseDraft(draft, order)) {
+      if (keepLocalDraft) {
+        // 对话框确认加查后原地合并：本页刚写的草稿就是最新勾选，直接回填到新拉回来的清单上，不受时间戳差影响。
+        draftRestored = !!(draft && !order.precheckCompletedAt && !['done', 'normal'].includes(order.inspectState));
+      } else if (this.shouldUseDraft(draft, order)) {
         // 本地草稿优先于服务端：接车资料、模式、举升与勾选状态都用本地最新值回填
         order = Object.assign({}, order, draft.intake, {
           fuelLevel: draft.fuelLevel,
@@ -521,7 +526,8 @@ Page({
         symptomCondition: order.symptomCondition || '',
         checklist: built.checklist,
         extras: built.extras,
-        photos,
+        // 加查合并刷新时保留当前页照片数组（含正在上传/待重传的本地照片），避免重复排队上传或丢图。
+        photos: keepLocalDraft ? this.data.photos : photos,
         recordsLocked,
         intakeLocked,
         orderLocked,
@@ -533,7 +539,9 @@ Page({
         this.syncItemPhotos();
         this.refreshGroupSummaries();
         this.refreshIntakeVehicleMoreSummary();
-        if (draftRestored) {
+        if (draftRestored && keepLocalDraft) {
+          this.syncDraftOrderUpdatedAt(order.updatedAt);
+        } else if (draftRestored) {
           // 上次没上传完的照片：本地临时文件还在就重新排队上传，被清理掉了就提示重拍。
           this.restorePendingPhotos('photos', draft.pendingPhotos);
           wx.showToast({ title: '已恢复上次未保存的预检内容', icon: 'none', duration: 2000 });
@@ -599,8 +607,14 @@ Page({
     if (signature === this._lastSavedInputSignature) return;
     this._autoPlanSaving = true;
     try {
-      await api.updateOrder(this.data.orderId, { demand, symptomCondition: this.data.symptomCondition || '', draft: true });
+      const saved = await api.updateOrder(this.data.orderId, { demand, symptomCondition: this.data.symptomCondition || '', draft: true });
       this._lastSavedInputSignature = signature;
+      // 诉求/故障条件自动保存会把服务端 updatedAt 推新；必须同步到本地草稿时间戳并更新 this.data.order，
+      // 否则下次进来 shouldUseDraft 会以为服务端被别的端改过而整份丢弃本地勾选/备注缓存。
+      if (saved && saved.updatedAt) {
+        if (this.data.order) this.setData({ 'order.updatedAt': saved.updatedAt });
+        this.syncDraftOrderUpdatedAt(saved.updatedAt);
+      }
       this.schedulePlanAfterFindingsChange();
     } catch (error) {
       // 自动保存失败不打断输入；下次停止输入或手动诊断前会再试一次。
@@ -710,8 +724,9 @@ Page({
       this.refreshGroupSummaries();
     });
     try {
-      await api.updateOrder(this.data.orderId, { aiAssistEnabled: enabled, draft: true });
-      if (this.data.order) this.setData({ 'order.aiAssistEnabled': enabled });
+      const saved = await api.updateOrder(this.data.orderId, { aiAssistEnabled: enabled, draft: true });
+      if (this.data.order) this.setData({ 'order.aiAssistEnabled': enabled, 'order.updatedAt': (saved && saved.updatedAt) || this.data.order.updatedAt });
+      if (saved && saved.updatedAt) this.syncDraftOrderUpdatedAt(saved.updatedAt);
     } catch (error) {
       this.setData({ aiAssistEnabled: !enabled, 'plan.aiAssistEnabled': !enabled }, () => this.refreshGroupSummaries());
       wx.showToast({ title: 'AI 开关保存失败，请重试', icon: 'none' });
@@ -759,9 +774,9 @@ Page({
     this.setData({ planDiagnosisCollapsed: !this.data.planDiagnosisCollapsed });
   },
 
-  // 去路试（始终可选，不强制）：露出路试组（位于举升前），展开并滚动定位到路试组。
+  // 去路试（始终可选，不强制）：展开并滚动定位到路试组（常驻显示，位于举升前）。
   onGoRoadTest() {
-    this.setData({ roadOptIn: true, planDiagnosisCollapsed: false }, () => {
+    this.setData({ planDiagnosisCollapsed: false }, () => {
       this.syncChecklistOrder();
       this.data.checklist.forEach((group, gi) => {
         if (group.group === 'road' && group.collapsed) {
@@ -834,6 +849,8 @@ Page({
       methodLabel: check.methodLabel || checkMethodLabel(check.method)
     }));
     const byPart = new Map(checks.filter((check) => check.requiresTeardown && !check.deleted).map((check) => [check.part, check]));
+    // AI 建议的拆检部位只在对话框里给出、由店员决定是否采用；未发起授权且无结果的 AI 建议不自动出现在预检页。
+    // 已发起车主授权、已有拆检结果或手动添加的拆检项照常展示。
     const teardownItems = (source.teardownItems || []).map((item) => {
       const ai = byPart.get(item.part);
       return Object.assign({}, item, {
@@ -844,7 +861,7 @@ Page({
         aiMethodLabel: ai ? ai.methodLabel : '',
         aiExpanded: false
       });
-    });
+    }).filter((item) => item.authorizationId || item.result || (!item.aiJudgmentId && item.source !== 'symptom' && item.sourceLabel !== '症状推导'));
     const legacyNames = new Set((source.legacyCollapsedNames || []).filter(Boolean));
     const extras = legacyNames.size
       ? this.data.extras.filter((item) => {
@@ -876,7 +893,8 @@ Page({
       this.syncChecklistOrder();
       this.refreshGroupSummaries();
     });
-    this.addPlanChecks(source);
+    // 不再把 plan.checks（AI 建议）自动塞进清单：AI 建议只在对话框展示并由店员确认采用；
+    // 店员确认落库或手动新增的项已在 loadOrder 的 inspectionItems -> extras 中带出。
   },
 
   // 店员删除 AI 推荐项：清单里去掉，AI 判断记为否决留痕，后续不再自动加回。
@@ -1111,6 +1129,15 @@ Page({
     if (this.data.orderId) storage.remove(this.draftKey());
   },
 
+  // 本机自己调 updateOrder 后同步本地草稿里的服务端时间戳（不重写草稿内容本身）。
+  syncDraftOrderUpdatedAt(updatedAt) {
+    if (!updatedAt || !this.data.orderId) return;
+    const draft = this.readDraft();
+    if (!draft) return;
+    draft.orderUpdatedAt = updatedAt;
+    storage.set(this.draftKey(), draft);
+  },
+
   // 仅在未完成、未锁定且本地草稿不比服务端旧时才采用本地草稿
   shouldUseDraft(draft, order) {
     if (!draft || !order) return false;
@@ -1272,8 +1299,18 @@ Page({
       if (reason) wx.showToast({ title: reason, icon: 'none', duration: 2400 });
     }
     if (!results.some((entry) => entry.ok)) return;
-    this.clearDraft();
-    await this.loadOrder(this.data.orderId);
+    // 仅「确认采用 AI 加查项」时，只新增了检查项、没改已有项结果：绝不能 clearDraft 把店员未提交的勾选/备注抹掉。
+    // 先把当前页未落盘输入强制写进草稿，再带着本地草稿合并服务端新清单（保留本地勾选与正在上传的照片）。
+    const okResults = results.filter((entry) => entry.ok);
+    const onlyAddChecks = okResults.every((entry) => entry.tool === 'add_precheck_suggestions');
+    if (onlyAddChecks) {
+      this._lastDraftSignature = null;
+      this.flushDraft();
+      await this.loadOrder(this.data.orderId, { keepLocalDraft: true });
+    } else {
+      this.clearDraft();
+      await this.loadOrder(this.data.orderId);
+    }
     await this.ensurePlan();
     this.refreshGroupSummaries();
   },
@@ -1384,7 +1421,7 @@ Page({
     return next.length === photos.length ? photos : next;
   },
 
-  // 路试由诉求决定：需要就整组必做，不需要就整组不安排。
+  // 路试需不需要由诉求/AI 判定：需要时整组升级为必检，不需要时保持选检（组头标「选检」）。
   roadTestRequired() {
     return !!(this.data.plan && this.data.plan.roadTest && this.data.plan.roadTest.required);
   },
@@ -1392,14 +1429,6 @@ Page({
   isRequiredNow(item) {
     if (item.roadItem) return this.roadTestRequired();
     return !!(this.data.precheckMode === 'full' ? item.fullRequired : item.quickRequired);
-  },
-
-  // 路试组是否展示：AI/规则判定需要路试、AI 诊断建议路试或症状笼统需补工况、店员主动选择，或 AI 不可用时的兜底露出。
-  roadGroupVisible() {
-    const d = this.data.plan.diagnosis;
-    const aiSuggest = !!(d && ((d.roadTestAdvice && d.roadTestAdvice.suggested) || (d.needMoreInfo && d.needMoreInfo.needed)));
-    const aiFallback = !!(this.aiAssistEnabled() && this.data.plan.error);
-    return this.roadTestRequired() || !!this.data.roadOptIn || aiSuggest || aiFallback;
   },
 
   // 格式化诊断段视图：附动作中文标签，措辞保持「待排查方向」口径。
@@ -1534,7 +1563,8 @@ Page({
       const counts = { normal: 0, abnormal: 0, na: 0, unchecked: 0 };
       let groupRequiredLeft = 0;
       let groupVisible = 0;
-      const hidden = group.group === 'road' && !this.roadGroupVisible();
+      // 路试组常驻显示（位于举升前），不再按需整组隐藏；无需路试时保持选检。
+      const hidden = false;
       if (group.hidden !== hidden) {
         group.hidden = hidden;
         patch[`checklist[${gi}].hidden`] = hidden;
@@ -2955,11 +2985,12 @@ Page({
   async saveAssistantIntake() {
     if (this.data.intakeLocked || !this.data.orderId) return;
     try {
-      await api.updateOrder(this.data.orderId, {
+      const saved = await api.updateOrder(this.data.orderId, {
         demand: String(this.data.intake.demand || '').trim(),
         symptomCondition: this.data.symptomCondition || '',
         draft: true
       });
+      if (saved && saved.updatedAt) this.syncDraftOrderUpdatedAt(saved.updatedAt);
       // 同一份诉求已由对话框编排过，页面不再重复编排。
       this._lastAutoPlanSignature = this.planInputSignature();
     } catch (error) {
@@ -4819,6 +4850,9 @@ Page({
         manageIntakePhotos: true
       });
       this.applySavedOrder(saved);
+      // 手动保存草稿成功后把本地草稿同步为最新服务端快照（含最新 updatedAt），避免残留旧时间戳草稿干扰下次恢复。
+      this._lastDraftSignature = null;
+      this.flushDraft();
       this.ensurePlan();
       const failed = this.countFailedPhotos();
       wx.showToast({

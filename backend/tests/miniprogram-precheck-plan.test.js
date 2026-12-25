@@ -252,14 +252,18 @@ test('预检页移除内嵌编排卡片与说明按钮，保留异常项 AI 识�
   assert.deepEqual(stack, [], '清理后 WXML 标签配平');
 });
 
-test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认收起', () => {
+test('AI 建议未确认采用时不自动进入预检页清单；确认落库后出现在清单且标 AI 推荐、理由收起', () => {
   installWx();
   const page = setupPage();
   const plan = planView([{ name: '启动机与发动机支架紧固' }]);
   page.applyPlan(plan);
 
+  assert.equal(page.data.extras.length, 0, '未在对话框确认采用的 AI 建议不自动出现在预检页清单');
+
+  // 店员在对话框点击「采用并加入清单」落库（或模拟 loadOrder 已带出待检项）后，清单项交互正常。
+  page.addPlanChecks(plan);
   const added = page.data.extras.find((item) => item.name === '启动机与发动机支架紧固');
-  assert.ok(added, 'AI 推荐项直接出现在同一份清单里');
+  assert.ok(added, '采用后的检查项出现在同一份清单里');
   assert.equal(added.groupName, '症状检测');
   assert.equal(added.result, '', '只建项目，不预填检查结果');
   assert.equal(added.aiJudgmentId, 'aj_启动机与发动机支架紧固');
@@ -268,7 +272,6 @@ test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认�
   assert.equal(added.aiExpanded, false, '理由默认收起');
   assert.equal(page.data.extrasMeta.title, '症状检测');
 
-  // 点击「为什么查」才展开整段理由。
   page.toggleAiReason({ currentTarget: { dataset: { list: 'extras', index: 0 } } });
   assert.equal(page.data.extras[0].aiExpanded, true);
   page.toggleAiReason({ currentTarget: { dataset: { list: 'extras', index: 0 } } });
@@ -282,7 +285,7 @@ test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认�
   delete global.wx;
 });
 
-test('需拆检的项进入同一份清单并标待车主授权，未授权不能记录结果', () => {
+test('AI 未授权建议拆检项不自动出现在预检页；已发起车主授权的拆检项照常展示', () => {
   installWx();
   const page = setupPage();
   const check = {
@@ -297,19 +300,22 @@ test('需拆检的项进入同一份清单并标待车主授权，未授权不�
     inChecklist: false,
     teardownItemId: 't1'
   };
-  page.applyPlan(planView([check], { teardownItems: [TEARDOWN_ITEM] }));
-  assert.equal(page.data.plan.teardownItems.length, 1);
+  // 仅 AI 建议、未发起授权：不自动展示在预检页
+  page.applyPlan(planView([check], { teardownItems: [Object.assign({}, TEARDOWN_ITEM, { source: 'symptom' })] }));
+  assert.equal(page.data.plan.teardownItems.length, 0, 'AI 未采用拆检建议不自动冒出在预检页');
+  assert.equal(page.data.extras.length, 0);
+
+  // 已发起车主授权（或手动添加）：照常展示并标明授权状态
+  page.applyPlan(planView([check], {
+    teardownItems: [Object.assign({}, TEARDOWN_ITEM, { authorizationId: 'da_1', authorizationStatus: 'pending', authorizationStatusLabel: '待车主确认' })]
+  }));
+  assert.equal(page.data.plan.teardownItems.length, 1, '已发起授权的拆检项正常展示');
   assert.equal(page.data.plan.teardownItems[0].recordable, false);
   assert.equal(page.data.plan.teardownItems[0].aiJudgmentId, 'aj_变速箱与发动机连接处');
-  assert.equal(page.data.plan.teardownItems[0].aiExpanded, false);
-  assert.equal(page.data.extras.length, 0, '拆检项不进入普通检查项');
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
   assert.match(wxml, /需拆检 · 待车主授权/);
   assert.match(wxml, /未获车主授权，不能拆检、不能记录结果/);
-  assert.doesNotMatch(wxml, /为什么必须拆/);
-  assert.doesNotMatch(wxml, /拆完看什么/);
-  assert.doesNotMatch(wxml, /catchtap="toggleAiReason"/);
   delete global.wx;
 });
 
@@ -339,20 +345,22 @@ test('删除 AI 推荐项：清单同步移除，服务端留痕', async () => {
   }
 });
 
-test('路试由诉求决定：未判断或不需要时整组移除，需要时升级为必做', () => {
+test('路试组常驻显示：未判断或不需要时为选检，需要时升级为必做', () => {
   installWx();
   const page = setupPage();
   const roadIndex = page.data.checklist.findIndex((group) => group.group === 'road');
-  assert.equal(page.data.checklist[roadIndex].hidden, true, '未判断时本次不安排路试');
-  assert.equal(page.allItems().some((item) => item.roadItem), false);
+  assert.equal(page.data.checklist[roadIndex].hidden, false, '路试组常驻显示');
+  assert.equal(page.allItems().filter((item) => item.roadItem).length, 4);
   assert.equal(page.data.progress.requiredTotal, 13);
-  assert.equal(page.data.progress.total, 25);
+  assert.equal(page.data.progress.total, 29);
 
   page.applyPlan(planView([], {
     roadTest: { decided: true, required: false, reason: '诉求与行驶表现无关', confidenceLabel: '把握高' }
   }));
-  assert.equal(page.data.checklist[roadIndex].hidden, true);
-  assert.equal(page.allItems().some((item) => item.roadItem), false);
+  assert.equal(page.data.checklist[roadIndex].hidden, false);
+  const roadItemsOptional = page.allItems().filter((item) => item.roadItem);
+  assert.equal(roadItemsOptional.length, 4);
+  assert.equal(roadItemsOptional.every((item) => !item.requiredNow), true, '不需要路试时保持选检');
 
   page.applyPlan(planView([], {
     roadTest: { decided: true, required: true, reason: '异响与行驶状态有关', confidenceLabel: '把握一般' }
@@ -402,7 +410,7 @@ test('页面内任何操作都不自动调 AI 生成：打字与记异常只保�
   }
 });
 
-test('对话框生成加查建议后 onAgentActions 刷新工单与已有建议项合入清单，且不再额外调 AI 生成', async () => {
+test('店员在对话框确认采用后落库，onAgentActions 刷新带入新项且不再调 AI；未采用建议不混入', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
@@ -410,20 +418,29 @@ test('对话框生成加查建议后 onAgentActions 刷新工单与已有建议�
   const originalGenerate = api.generatePrecheckPlan;
   const originalLoadOrder = page.loadOrder;
   let generated = 0;
-  page.loadOrder = async () => {};
-  api.getPrecheckPlan = async () => planView([{ name: '右前下摆臂球头间隙' }], {
+  // 模拟确认后服务端已把「右前下摆臂球头间隙」写入 inspectionItem，loadOrder 重建 extras 带出。
+  page.loadOrder = async () => {
+    page.setData({
+      extras: [{
+        key: 'i_adopted_1', name: '右前下摆臂球头间隙', groupName: '症状检测',
+        result: '', note: '', handling: '', aiJudgmentId: 'aj_adopt_1'
+      }]
+    });
+  };
+  api.getPrecheckPlan = async () => planView([
+    { name: '右前下摆臂球头间隙' },
+    { name: '店员没点采用的项' }
+  ], {
     generated: true,
     diagnosis: { symptomSummary: '过坎异响', directions: [], roadTestAdvice: { suggested: true, reason: '确认异响工况' } }
   });
   api.generatePrecheckPlan = async () => { generated += 1; return planView([]); };
   try {
     await page.onAgentActions({ detail: { results: [{ ok: true, tool: 'add_precheck_suggestions' }] } });
-    assert.equal(generated, 0, '对话框工具已落库，页面只读拉取不再重复调 AI');
-    assert.ok(page.data.extras.some((item) => item.name === '右前下摆臂球头间隙'), '新加查建议项出现在页面清单 extras 中');
-    const added = page.data.extras.find((item) => item.name === '右前下摆臂球头间隙');
-    assert.ok(added.aiJudgmentId, '对话框来源的建议项带 judgmentId 可删除');
-    const road = page.data.checklist.find((g) => g.group === 'road');
-    assert.equal(road.hidden, false, '诊断建议路试时页面路试组自动露出');
+    assert.equal(generated, 0, '对话框已确认落库，页面只读拉取不再调 AI 生成');
+    const names = page.data.extras.map((item) => item.name);
+    assert.deepEqual(names, ['右前下摆臂球头间隙'], '只保留确认采用已落库的项，未点采用的 AI 建议不混入清单');
+    assert.ok(!page.data.extras[0].aiJudgmentId || page.data.extras.length === 1, '不重复添加同一项');
   } finally {
     api.getPrecheckPlan = originalGet;
     api.generatePrecheckPlan = originalGenerate;
@@ -475,12 +492,13 @@ function fillFirstGroupsRequired(page) {
   page.refreshGroupSummaries();
 }
 
-test('历史工单 aiAssistEnabled=false 不影响建议项展示与提交，不丢已填记录', () => {
+test('已确认采用入清单的建议项在历史开关关闭时照常展示与提交，不丢已填记录', () => {
   installWx();
   const page = setupPage();
   page.data.aiAssistEnabled = false;
   page.data.order = { aiAssistEnabled: false };
   page.applyPlan(planView([{ name: '启动机与发动机支架紧固' }]));
+  page.addPlanChecks(page.data.plan);
   const aiExtra = page.data.extras.find((item) => item.name === '启动机与发动机支架紧固');
   assert.ok(aiExtra);
   aiExtra.result = 'abnormal';
@@ -577,13 +595,13 @@ test('举升组整组不适用入口已移除', () => {
   assert.doesNotMatch(source, /fillLiftGroupNa/);
 });
 
-test('路试插队到举升前：按 itemKey 寻址不受分组位置变化影响，路试建议未强制时为选检', () => {
+test('路试插队到举升前：按 itemKey 寻址不受分组位置变化影响，路试未强制时为常驻选检', () => {
   installWx();
   const page = setupPage();
-  // 初始物理顺序已是 车外 → 舱内 → 路试(隐藏) → 举升；未要求路试时路试隐藏，举升排在舱内后。
+  // 初始物理顺序即 车外 → 舱内 → 路试(常驻选检) → 举升。
   assert.deepEqual(page.data.checklist.map((g) => g.group), ['exterior', 'cabin', 'road', 'lift']);
   const roadGroupInit = page.data.checklist.find((g) => g.group === 'road');
-  assert.equal(roadGroupInit.hidden, true);
+  assert.equal(roadGroupInit.hidden, false);
 
   // AI 判定需要路试：applyPlan 后 syncChecklistOrder 保持 车外 → 舱内 → 路试 → 举升，且路试位于举升前、必检。
   page.applyPlan(planView([], { roadTest: { decided: true, required: true, reason: '制动异响需路试', confidenceLabel: '把握高' } }));
@@ -604,12 +622,8 @@ test('路试插队到举升前：按 itemKey 寻址不受分组位置变化影�
   // 举升组未被串改（仍受未举升闸门保护，可继续记 unchecked）。
   assert.equal(page.data.checklist[liftGi].items[0].note || '', '');
 
-  // 手动勾选「去路试（可选）」而 AI 未标必检：路试组露出但为选检，不增加必检缺口。
+  // AI 判定不需要路试：路试组保持常驻选检，不增加必检缺口，已填结果不丢。
   page.applyPlan(planView([], { roadTest: { decided: true, required: false, reason: '', confidenceLabel: '' } }));
-  assert.equal(page.data.checklist.find((g) => g.group === 'road').hidden, true);
-  page.setData({ roadOptIn: true });
-  page.syncChecklistOrder();
-  page.refreshGroupSummaries();
   const roadGroupOptional = page.data.checklist.find((g) => g.group === 'road');
   assert.equal(roadGroupOptional.hidden, false);
   assert.equal(roadGroupOptional.items[0].requiredNow, false, '可选路试不强制必检');
@@ -703,6 +717,25 @@ test('诊断后新记异常绝不自动触发 AI 重跑；手动路试开关可�
     assert.equal(road.items[0].requiredNow, false, '手动去路试不强制必检');
   } finally {
     api.generatePrecheckPlan = originalGenerate;
+    delete global.wx;
+  }
+});
+
+test('预检页拆检区过滤未授权的症状推导旧建议（兼容 sourceLabel），不误伤已授权项', () => {
+  installWx();
+  try {
+    const page = setupPage();
+    page.data.extras = [{ id: 'i1', name: '底盘悬挂衬套检查', result: '', key: 'i1' }];
+    page.applyPlan(planView([], {
+      teardownItems: [
+        { id: 't_old', part: '飞轮壳盖板', result: '', authorizationId: '', sourceLabel: '症状推导' },
+        { id: 't_src', part: '油底壳', result: '', authorizationId: '', source: 'symptom', sourceLabel: '症状推导' },
+        { id: 't_ok', part: '变速箱油底壳', result: '', authorizationId: 'auth_1', source: 'symptom', sourceLabel: '症状推导' }
+      ]
+    }));
+    assert.equal(page.data.extras.length, 1, '已落库 extras 保留');
+    assert.deepEqual(page.data.plan.teardownItems.map((item) => item.id), ['t_ok'], '未授权旧症状推导拆检项被隐藏');
+  } finally {
     delete global.wx;
   }
 });

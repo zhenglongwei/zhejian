@@ -28,6 +28,48 @@
           <text wx:if="{{item.text}}" class="agent-bubble__text">{{item.text}}</text>
 
           <view wx:if="{{item.agent}}" class="agent-result">
+            <view wx:if="{{item.agent.diagnosis}}" class="agent-card agent-diagnosis">
+              <view class="agent-card__head">
+                <text class="agent-card__title">AI 诊断分析</text>
+              </view>
+              <view wx:if="{{item.agent.diagnosis.symptomSummary}}" class="agent-diagnosis__section">
+                <text class="agent-diagnosis__label">症状归纳</text>
+                <text class="agent-diagnosis__text">{{item.agent.diagnosis.symptomSummary}}</text>
+              </view>
+              <view wx:if="{{item.agent.diagnosis.causes.length}}" class="agent-diagnosis__section">
+                <text class="agent-diagnosis__label">可能原因</text>
+                <view
+                  wx:for="{{item.agent.diagnosis.causes}}"
+                  wx:for-item="cause"
+                  wx:for-index="causeIndex"
+                  wx:key="causeIndex"
+                  class="agent-diagnosis__cause"
+                >
+                  <text class="agent-diagnosis__cause-title">{{causeIndex + 1}}. {{cause.title}}</text>
+                  <text wx:if="{{cause.basis}}" class="agent-diagnosis__line">依据：{{cause.basis}}</text>
+                  <text wx:if="{{cause.confirm}}" class="agent-diagnosis__line">怎么算确认：{{cause.confirm}}</text>
+                  <text wx:if="{{cause.ruleOut}}" class="agent-diagnosis__line">怎么算排除：{{cause.ruleOut}}</text>
+                </view>
+              </view>
+              <view wx:if="{{item.agent.diagnosis.steps.length}}" class="agent-diagnosis__section">
+                <text class="agent-diagnosis__label">排查方案</text>
+                <view
+                  wx:for="{{item.agent.diagnosis.steps}}"
+                  wx:for-item="step"
+                  wx:for-index="stepIndex"
+                  wx:key="stepIndex"
+                  class="agent-diagnosis__step"
+                >
+                  <text class="agent-diagnosis__tag agent-diagnosis__tag--{{step.type}}">{{step.label}}</text>
+                  <text class="agent-diagnosis__line">{{step.text}}</text>
+                </view>
+              </view>
+              <view wx:if="{{item.agent.diagnosis.missingInfo}}" class="agent-diagnosis__section agent-diagnosis__section--warn">
+                <text class="agent-diagnosis__label">还缺信息</text>
+                <text class="agent-diagnosis__text">{{item.agent.diagnosis.missingInfo}}</text>
+              </view>
+            </view>
+
             <view wx:if="{{item.agent.actions.length}}" class="agent-actions">
               <view
                 wx:for="{{item.agent.actions}}"
@@ -75,8 +117,8 @@
                 class="agent-card agent-confirm agent-confirm--{{confirm.status}}"
               >
                 <view class="agent-card__head">
-                  <text class="agent-card__title">{{confirm.title}}</text>
-                  <text wx:if="{{confirm.status !== 'waiting'}}" class="agent-card__tag">{{confirm.busy ? '执行中' : confirm.statusText}}</text>
+                  <text class="agent-card__title">{{confirm.tool === 'add_precheck_suggestions' ? 'AI 建议补充的检查项' : confirm.title}}</text>
+                  <text wx:if="{{confirm.status !== 'waiting'}}" class="agent-card__tag">{{confirm.busy ? '执行中' : (confirm.tool === 'add_precheck_suggestions' && confirm.status === 'done' ? '已采用' : (confirm.tool === 'add_precheck_suggestions' && confirm.status === 'cancelled' ? '未采用' : confirm.statusText))}}</text>
                 </view>
                 <view wx:if="{{confirm.preview}}" class="agent-card__preview">{{confirm.preview}}</view>
                 <view wx:if="{{confirm.status === 'waiting' && !historyView}}" class="agent-confirm__actions">
@@ -86,14 +128,14 @@
                     data-message-id="{{item.id}}"
                     data-index="{{cIndex}}"
                     catchtap="confirmAction"
-                  >确认执行</text>
+                  >{{confirm.tool === 'add_precheck_suggestions' ? '采用并加入清单' : '确认执行'}}</text>
                   <text
                     wx:if="{{!confirm.busy}}"
                     class="agent-confirm__btn"
                     data-message-id="{{item.id}}"
                     data-index="{{cIndex}}"
                     catchtap="cancelConfirm"
-                  >先不执行</text>
+                  >{{confirm.tool === 'add_precheck_suggestions' ? '不用' : '先不执行'}}</text>
                   <text wx:if="{{confirm.busy}}" class="agent-confirm__btn">执行中…</text>
                 </view>
                 <view wx:if="{{confirm.receipt}}" class="agent-card__receipt">{{confirm.receipt}}</view>

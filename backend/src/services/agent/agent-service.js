@@ -57,6 +57,16 @@ function toolDenied(auth, tool) {
   return can(auth && auth.roles, tool.permission) ? '' : `当前账号没有「${tool.title}」的操作权限`;
 }
 
+// 诊断分析随本轮工具输出带回：取最后一次成功的结构化诊断，供对话框渲染诊断卡并随对话记录保存。
+function diagnosisOf(events) {
+  let found = null;
+  (events || []).forEach((event) => {
+    const diagnosis = event && event.ok && event.data && event.data.diagnosis;
+    if (diagnosis && typeof diagnosis === 'object') found = diagnosis;
+  });
+  return found;
+}
+
 function newMessageId() {
   return `m_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
 }
@@ -276,6 +286,7 @@ async function runAgent(auth, payload, options = {}) {
   }
 
   const actions = publicActions(outcome.events);
+  const diagnosis = diagnosisOf(outcome.events);
   let reply = keepText(outcome.reply, 2000);
   if (!reply) {
     const receipts = actions.filter((action) => action.ok && action.receipt).map((action) => action.receipt);
@@ -293,7 +304,8 @@ async function runAgent(auth, payload, options = {}) {
     payload: {
       agent: true,
       actions,
-      confirmations: outcome.confirmations
+      confirmations: outcome.confirmations,
+      ...(diagnosis ? { diagnosis } : {})
     },
     applied: null
   });
@@ -311,6 +323,7 @@ async function runAgent(auth, payload, options = {}) {
     reply,
     actions,
     confirmations: outcome.confirmations,
+    diagnosis,
     changed,
     steps: outcome.steps,
     stopped: outcome.stopped,

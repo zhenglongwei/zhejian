@@ -897,3 +897,23 @@ test('对话框加查纯落库 addSuggestedChecks：不调模型、只写不拆�
     /不能再往预检清单加新项目/
   );
 });
+
+test('对话框确认采用的加查项即使命中固定项同部位关键词，也不折叠进 legacyCollapsedNames', () => {
+  const names = ['发动机机脚胶检查', '底盘油液渗漏点定位', '底盘悬挂衬套检查'];
+  const rows = names.map((name, idx) => ({
+    id: `aj_dialog_${idx}`,
+    orderId: 'o1',
+    stage: 'precheck',
+    kind: PLAN_KIND_CHECK,
+    targetKey: name,
+    inputHash: 'hash_dialog',
+    input: { source: 'agent_dialog', names },
+    model: 'agent_dialog',
+    status: 'accepted',
+    payload: { name, part: '底盘/机脚', purpose: '排查异响', method: idx === 0 ? 'lift' : 'visual', requiresTeardown: false }
+  }));
+  const view = buildPlanView(rows, { itemNames: new Set(names) });
+  assert.deepEqual(view.legacyCollapsedNames, [], '对话框确认项不得进 legacyCollapsedNames');
+  assert.equal(view.checks.length, 3, '3 项全部保留在 plan.checks');
+  assert.ok(view.checks.every((check) => check.inChecklist === true && check.judgmentId));
+});

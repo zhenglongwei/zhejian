@@ -16,6 +16,37 @@ const STATUS_TEXT = {
   cancelled: '已取消'
 };
 
+// 诊断卡里排查方案的步骤类型：与后端 diagnose_precheck 的 steps.type 一一对应。
+const DIAGNOSIS_STEP_LABELS = {
+  ask_owner: '补问车主',
+  visual: '原地检查',
+  instrument: '仪器检测 · 不拆件',
+  road_test: '路试',
+  teardown: '拆检 · 需车主授权'
+};
+
+function normalizeDiagnosis(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const symptomSummary = String(raw.symptomSummary || '').trim();
+  const causes = (Array.isArray(raw.causes) ? raw.causes : [])
+    .map((cause) => ({
+      title: String((cause && cause.title) || '').trim(),
+      basis: String((cause && cause.basis) || '').trim(),
+      confirm: String((cause && cause.confirm) || '').trim(),
+      ruleOut: String((cause && cause.ruleOut) || '').trim()
+    }))
+    .filter((cause) => cause.title);
+  const steps = (Array.isArray(raw.steps) ? raw.steps : [])
+    .map((step) => {
+      const type = step && DIAGNOSIS_STEP_LABELS[step.type] ? step.type : 'visual';
+      return { type, label: DIAGNOSIS_STEP_LABELS[type], text: String((step && step.text) || '').trim() };
+    })
+    .filter((step) => step.text);
+  const missingInfo = String(raw.missingInfo || '').trim();
+  if (!symptomSummary && !causes.length && !steps.length) return null;
+  return { symptomSummary, causes, steps, missingInfo };
+}
+
 function messageId() {
   return 'm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
 }
@@ -67,10 +98,88 @@ const OTHER_NODE_PROMPTS = {
   ]
 };
 
-function quickPromptsOf(scene) {
+const LOCAL_PART_WORDS = [
+  '机油压力', '火花塞', '点火线圈', '喷油嘴', '节气门体', '气缸压缩', '正时链条', '正时皮带', '机脚胶', '发动机机脚胶',
+  '油底壳', '气门室盖', '冷却液', '节温器', '水泵', '氧传感器', '三元催化', '碳罐电磁阀', '变速箱油', '半轴球笼',
+  '下摆臂', '摆臂胶套', '摆臂球头', '球头间隙', '拉杆球头', '轮毂轴承', '减震器', '顶胶', '刹车片', '刹车盘',
+  '制动液', '刹车油', '刹车分泵', '轮胎花纹', '四轮定位', '电瓶', '蓄电池', '发电机', '启动机', '保险丝', '继电器',
+  '燃油泵', '汽油泵', '空气滤芯', '空调滤芯', '机油滤芯', '燃油压力'
+];
+
+function cleanFocusName(name) {
+  return String(name || '').replace(/(…|\.\.\.)+$/g, '').trim()
+    .replace(/^(检查|查|查看)/, '')
+    .replace(/(的检查|检查)$/, '')
+    .trim()
+    .slice(0, 8);
+}
+
+function localKeywordsOf(text, limit = 2) {
+  const source = String(text || '');
+  const found = [];
+  LOCAL_PART_WORDS.slice().sort((a, b) => b.length - a.length).forEach((word) => {
+    if (found.length >= limit) return;
+    if (source.includes(word) && !found.includes(word)) found.push(word);
+  });
+  return found.slice(0, limit);
+}
+
+function hasPendingSuggestCard(messages) {
+  const list = messages || [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (!list[i]) continue;
+    const confirmations = (list[i].agent && list[i].agent.confirmations) || [];
+    if (confirmations.some((c) => c && c.status === 'waiting' && c.tool === 'add_precheck_suggestions')) return true;
+  }
+  return false;
+}
+
+function quickPromptsOf(scene, messages = [], hasPendingConfirm = false) {
   const s = scene || {};
   const node = s.node || 'precheck';
   const summary = String(s.summary || '');
+  const list = Array.isArray(messages) ? messages : [];
+  const doneMessages = list.filter((m) => m && m.text && m.status !== 'sending');
+  const lastAi = [...doneMessages].reverse().find((m) => m.role !== 'user' && m.text);
+  const lastUser = [...doneMessages].reverse().find((m) => m.role === 'user' && m.text);
+  const demand = (s.fields && typeof s.fields.demand === 'string')
+    ? s.fields.demand.trim()
+    : (summary.indexOf('诉求 未填') >= 0 ? '' : '已填');
+
+  // 有对话上下文：本地先从刚聊的内容里秒出过渡追问，随后由 AI 精修替换。
+  if (lastAi) {
+    const kws = localKeywordsOf(`${lastUser ? lastUser.text : ''} ${lastAi.text}`, 2);
+    const kw = kws[0] || '';
+    const out = [];
+    if (hasPendingConfirm) {
+      out.push({
+        label: '只加其中一项',
+        prompt: '刚才建议的加查项目里我只想先加最关键的一项，帮我看看先加哪个。'
+      });
+    }
+    if (kw) {
+      out.push({
+        label: `${kw.slice(0, 6)}怎么测`,
+        prompt: `针对你刚提到的「${kw}」，在店里具体怎么检查和测量？正常范围和异常表现是什么？`
+      });
+      out.push({
+        label: `怎么确认是${kw.slice(0, 4)}`,
+        prompt: `怎么才能确认问题确实出在「${kw}」上？给我简单的排除步骤。`
+      });
+    }
+    if (/路试/.test(lastAi.text)) {
+      out.push({ label: '路试怎么跑', prompt: `关于你刚建议的路试，具体跑什么路况、车速多少，路上重点听什么感觉什么？${kw ? `想确认是不是${kw}的问题。` : ''}` });
+    }
+    if (/拆检|拆开/.test(lastAi.text)) {
+      out.push({ label: '能不拆先测吗', prompt: `你刚提到可能拆检${kw ? `「${kw}」` : ''}，拆之前有没有不拆件的办法先测出来？拆检要先办什么授权？` });
+    }
+    out.push(
+      { label: '下一步先查哪个', prompt: '按你刚才说的排查方向，帮我排一下先后顺序：先做哪个不拆件的检查，再做哪步？' },
+      { label: '大概要花多少钱', prompt: '先别生成报价单，按你刚才分析的维修方向，帮我估一下大概涉及哪些配件和工时，怎么跟车主解释。' }
+    );
+    return out.slice(0, 4);
+  }
+
   if (node !== 'precheck') {
     return (OTHER_NODE_PROMPTS[node] || [
       { label: '这单下一步干啥', prompt: '帮我看看当前工单进行到哪一步了，下一步我该做什么、怎么做。' },
@@ -78,16 +187,15 @@ function quickPromptsOf(scene) {
     ]).slice(0, 4);
   }
 
-  const demand = (s.fields && typeof s.fields.demand === 'string')
-    ? s.fields.demand.trim()
-    : (summary.indexOf('诉求 未填') >= 0 || summary.indexOf('诉求：未填') >= 0 ? '' : '已填');
   const abMatch = summary.match(/异常\s*(\d+)\s*项/);
   const abnormalCount = abMatch ? Number(abMatch[1]) || 0 : 0;
   const doneMatch = summary.match(/必检进度：(\d+)\/(\d+)/);
   const doneCount = doneMatch ? Number(doneMatch[1]) || 0 : 0;
   const totalCount = doneMatch ? Number(doneMatch[2]) || 0 : 0;
   const completed = summary.indexOf('预检已完成') >= 0;
-  const focusItem = String(s.focusItem || '').trim();
+  const focusName = cleanFocusName(s.focusItem);
+  const demandWords = localKeywordsOf(demand, 1);
+  const demandTopic = demandWords[0] || (demand && demand !== '已填' ? demand.replace(/[，。,.\s].*$/, '').slice(0, 6) : '');
 
   if (completed) {
     return [
@@ -98,27 +206,31 @@ function quickPromptsOf(scene) {
   }
 
   const candidates = [];
-  const focusLabel = focusItem ? ('「' + focusItem.slice(0, 7) + (focusItem.length > 7 ? '…' : '') + '」怎么查') : '';
-  const focusChip = focusItem ? {
-    label: focusLabel,
-    prompt: '我现在准备查「' + focusItem + '」，告诉我具体操作手法、重点看或听什么，以及出现什么现象算异常。'
-  } : null;
-  const causeChip = { label: '分析故障原因', prompt: '请结合车主诉求、症状工况和目前已记录的异常检查结果，帮我分析最可能的故障原因和排查方向。' };
-  const listChip = { label: '生成加查清单', prompt: '请帮我生成针对性的预检加查建议清单并加进清单，注意跟清单已有项目和已查部位去重。' };
-  const roadChip = { label: '要路试还是拆检', prompt: '根据现在的症状和已查结果，需不需要做路试、上仪器检测（不拆件）还是拆检？帮我判断并说明理由。' };
-  const ownerChip = { label: '整理给车主的话', prompt: '把目前查到的异常整理成车主听得懂的口语说明，讲清楚严不严重、为什么要查，先给我看看不用发出去。' };
-  const gapChip = { label: '核对预检缺口', prompt: '帮我核对一下当前预检进度：必检项、异常部位、处理结论和原因说明还差哪些没完成？' };
-
   if (!demand) {
-    candidates.push({ label: '问诊怎么问车主', prompt: '车主诉求还没写清楚，帮我列 3 句最实用的话，教我怎么问清车主的故障现象和出现时机。' });
+    candidates.push({ label: '怎么问车主症状', prompt: '车主诉求还没写清楚，教我用三句大白话问清车主具体是什么故障现象、什么时候出现、什么条件下最明显。' });
+  } else if (demandTopic) {
+    candidates.push({ label: `${demandTopic.slice(0, 5)}怎么查`, prompt: `车主诉求是「${demand}」，结合目前的预检进度，帮我列出最该先查的几项（优先不拆件的），说清先查哪个。` });
   }
-  candidates.push(causeChip);
-  if (focusChip) candidates.push(focusChip);
-  candidates.push(listChip);
-  candidates.push(roadChip);
-  if (abnormalCount > 0) candidates.push(ownerChip);
-  if (!demand || (totalCount > 0 && doneCount >= totalCount)) candidates.push(gapChip);
-  candidates.push(gapChip);
+  if (focusName) {
+    candidates.push({
+      label: focusName.length <= 6 ? `${focusName}怎么查` : '当前这项怎么查',
+      prompt: `我现在准备查「${focusName}」这一项，告诉我具体操作手法、重点看或听什么，以及出现什么现象算异常。`
+    });
+  }
+  if (abnormalCount > 0) {
+    candidates.push({ label: '异常要紧吗', prompt: '目前预检记了异常，帮我结合车主诉求讲讲这些异常哪个最要紧、可能是什么原因，下一步怎么确认。' });
+  }
+  if (demand) {
+    candidates.push({ label: '可能什么原因', prompt: `车主来修「${demand}」，根据目前已填的检查情况，帮我分析最可能的故障原因和排查方向。` });
+  }
+  candidates.push(
+    { label: '要路试还是拆检', prompt: '根据现在的症状和已查结果，需不需要做路试、上仪器检测（不拆件）还是拆检？帮我判断并说明理由。' },
+    { label: '核对预检缺口', prompt: '帮我核对一下当前预检进度：必检项、异常部位、处理结论和原因说明还差哪些没完成？' },
+    { label: '先查哪几项', prompt: '帮我看看现在预检做到这一步，最该先查哪几项（优先不拆件、不用仪器的），告诉我为什么。' }
+  );
+  if (totalCount > 0 && doneCount >= totalCount) {
+    candidates.push({ label: '可以结束预检吗', prompt: '帮我看看现在的预检结果能不能收尾进入下一步报价，还有没有什么容易漏查的隐患。' });
+  }
 
   const seen = {};
   const result = [];
@@ -223,8 +335,9 @@ function agentViewOf(agent) {
     .filter((action) => action && !action.readOnly && !action.pendingConfirmation)
     .map(normalizeAction);
   const confirmations = (Array.isArray(agent.confirmations) ? agent.confirmations : []).map(normalizeConfirmation);
-  if (!actions.length && !confirmations.length) return null;
-  return { actions, confirmations };
+  const diagnosis = normalizeDiagnosis(agent.diagnosis);
+  if (!actions.length && !confirmations.length && !diagnosis) return null;
+  return { actions, confirmations, diagnosis };
 }
 
 function toViewMessage(raw) {
@@ -311,11 +424,60 @@ Component({
   },
 
   methods: {
-    refreshQuickPrompts(sceneOverride) {
-      const next = quickPromptsOf(sceneOverride || this.data.scene);
+    refreshQuickPrompts() {
+      // AI 已为当前对话内容生成过快捷提问时，不被本地快照盖回；对话推进或页面状态变化时才刷新本地过渡。
+      if (this._aiPromptKey && this._aiPromptKey === this._dialogKey()) return;
+      const next = quickPromptsOf(this.data.scene, this.data.messages, hasPendingSuggestCard(this.data.messages));
       if (JSON.stringify(next) !== JSON.stringify(this.data.quickPrompts || [])) {
         this.setData({ quickPrompts: next });
       }
+    },
+
+    _dialogKey() {
+      const msgs = (this.data.messages || []).filter((m) => m && m.text && m.status !== 'sending').slice(-6);
+      const scene = this.data.scene || {};
+      return [
+        scene.node || '',
+        scene.summary || '',
+        hasPendingSuggestCard(this.data.messages) ? '1' : '0',
+        msgs.map((m) => `${m.role}:${String(m.text).length}:${String(m.text).slice(0, 30)}`).join('|')
+      ].join('#');
+    },
+
+    _fetchQuickPrompts() {
+      if (!this.data.open || !this.data.orderId) return;
+      const dialogKey = this._dialogKey();
+      if (this._aiPromptKey === dialogKey && (this.data.quickPrompts || []).length >= 2) return;
+      const seq = (this._quickPromptSeq || 0) + 1;
+      this._quickPromptSeq = seq;
+      const scene = this.data.scene || {};
+      const msgs = (this.data.messages || [])
+        .filter((m) => m && m.text && m.status !== 'sending')
+        .slice(-6)
+        .map((m) => ({ role: m.role === 'user' ? 'user' : 'ai', text: String(m.text).slice(0, 500) }));
+      api.agentQuickPrompts(this.data.orderId, {
+        node: scene.node || 'precheck',
+        page: {
+          node: scene.node || 'precheck',
+          focusItem: scene.focusItem || '',
+          focusField: scene.focusField || '',
+          summary: scene.summary || '',
+          demand: (scene.fields && scene.fields.demand) || ''
+        },
+        messages: msgs,
+        hasPendingConfirm: hasPendingSuggestCard(this.data.messages)
+      }).then((res) => {
+        if (this._unloaded || !this.data.open || seq !== this._quickPromptSeq) return;
+        if (this._dialogKey() !== dialogKey) {
+          // 等待期间对话又推进了，重新拉最新一轮
+          this._fetchQuickPrompts();
+          return;
+        }
+        const items = (res && Array.isArray(res.items)) ? res.items.filter((it) => it && it.label && it.prompt) : [];
+        if (items.length < 2) return;
+        this._aiPromptKey = dialogKey;
+        this.setData({ quickPrompts: items.slice(0, 4) });
+      }).catch(() => {});
     },
 
     onQuickPrompt(event) {
@@ -339,7 +501,7 @@ Component({
         nodeLabel: agentExecutor.nodeLabel(node),
         headSub: this.data.historyOpen ? this.data.headSub : chatSub(node)
       });
-      this.refreshQuickPrompts(target);
+      this.refreshQuickPrompts();
       if (changed && !this.data.historyOpen) this.loadMessages();
     },
 
@@ -348,7 +510,12 @@ Component({
       this.setData({ open: true });
       this.refreshQuickPrompts();
       this.triggerEvent('open');
-      this.loadMessages();
+      // 先等历史对话加载回来，再按「真实对话记录 + 当前页面状态」生成一次猜你想问，避免拉到旧列表后又重拉。
+      Promise.resolve(this.loadMessages()).then(() => {
+        if (this._unloaded || !this.data.open) return;
+        this.refreshQuickPrompts();
+        this._fetchQuickPrompts();
+      });
     },
 
     close() {
@@ -676,7 +843,10 @@ Component({
         source: 'send',
         replyMessageId: id
       });
+      // 一轮问答结束：先按刚聊的关键词秒出过渡追问，再由 AI 按最新对话上下文重新生成替换。
+      this._aiPromptKey = '';
       this.refreshQuickPrompts();
+      this._fetchQuickPrompts();
     },
 
     updateMessage(id, patch) {
@@ -782,6 +952,9 @@ Component({
           changed: !!view.ok,
           source: 'confirm'
         });
+        this._aiPromptKey = '';
+        this.refreshQuickPrompts();
+        this._fetchQuickPrompts();
       }).catch((error) => {
         this.patchConfirmation(dataset.messageId, index, {
           busy: false,

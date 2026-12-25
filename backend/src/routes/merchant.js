@@ -6,6 +6,7 @@ const orders = require('../services/order-service');
 const vehicleOcr = require('../services/vehicle-ocr.service');
 const assistant = require('../services/assistant-service');
 const agent = require('../services/agent/agent-service');
+const quickPromptsService = require('../services/agent/quick-prompts-service');
 const vehicleArchive = require('../services/vehicle-archive-service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
@@ -169,6 +170,10 @@ router.post('/assistant/trace', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler
 // 统一工单 agent：同一套内核与工具注册表驱动，返回回复、动作回执与待确认动作。
 router.post('/assistant/agent', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await agent.runAgent(req.auth, parse(agentRunSchema, req.body)));
+}));
+
+router.post('/assistant/agent/quick-prompts', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await quickPromptsService.suggestQuickPrompts(req.auth, req.body || {}));
 }));
 
 router.post('/assistant/agent/confirm', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {

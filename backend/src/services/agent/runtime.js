@@ -4,6 +4,7 @@
 const { findTool, validateArguments } = require('./registry');
 
 const DEFAULT_MAX_STEPS = 8;
+const MAX_COMPANION_RETRIES = 2;
 const MAX_TOOL_RESULT_CHARS = 6000;
 const WRITE_CLAIM_VERBS = '写入|记录|记为|保存|设置|发出|发起|登记|绑定|更新|添加|删除|修改|提交|发布|完成|开启|打开|生成|派工|开工|完工|结算|收款|交车|归档|质检|通过';
 const UNBACKED_WRITE_CLAIM = new RegExp(
@@ -85,6 +86,18 @@ function stringifyResult(result) {
   });
 }
 
+// 确认卡声明了配套工具时（如加查建议必须先有诊断分析），本轮还没有配套工具的成功输出就返回它的名字。
+function missingCompanionTool(tools, confirmations, events) {
+  for (const confirmation of confirmations || []) {
+    const tool = findTool(tools, confirmation && confirmation.tool);
+    const companion = tool && tool.companionTool;
+    if (!companion) continue;
+    if ((events || []).some((event) => event.name === companion && event.ok)) continue;
+    return companion;
+  }
+  return '';
+}
+
 function eventOf(step, tool, args, result) {
   const event = {
     step,
@@ -124,15 +137,21 @@ async function runToolLoop(options = {}) {
   const confirmations = [];
   const usedIds = new Set();
   let lastContent = '';
+  // 模型在调用工具的那一轮里写的分析文字：末轮没再写正文时用它兜底，避免分析被丢掉。
+  let lastToolStepContent = '';
   let stepCount = 0;
   let claimGuardRetried = false;
+  // 配套输出最多催两次：出建议卡后催一次，末轮只回回执再催一次，仍缺就按现状返回。
+  let companionRetries = 0;
+  let extraSteps = 0;
 
-  for (let step = 0; step < maxSteps; step += 1) {
+  for (let step = 0; step < maxSteps + extraSteps; step += 1) {
     stepCount = step + 1;
     const response = await callModel({ messages, tools }) || {};
     const content = typeof response.content === 'string' ? response.content : '';
     const rawCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
     lastContent = content;
+    if (rawCalls.length && content.trim()) lastToolStepContent = content;
 
     if (!rawCalls.length) {
       const hasBackedAction = confirmations.length > 0
@@ -146,8 +165,20 @@ async function runToolLoop(options = {}) {
         });
         continue;
       }
+      // 末轮只回了回执、配套输出仍缺：同样要求补齐。
+      const missingCompanion = missingCompanionTool(tools, confirmations, events);
+      if (missingCompanion && companionRetries < MAX_COMPANION_RETRIES) {
+        companionRetries += 1;
+        extraSteps += 1;
+        messages.push({ role: 'assistant', content });
+        messages.push({
+          role: 'user',
+          content: `这一轮还没有调用 ${missingCompanion}：请先调用它给出结构化诊断（症状归纳、可能原因、排查方案），再简短回复店员；不要只回复「已生成建议卡」这类回执。`
+        });
+        continue;
+      }
       return {
-        reply: content,
+        reply: content.trim() ? content : lastToolStepContent,
         events,
         confirmations,
         steps: stepCount,
@@ -227,9 +258,21 @@ async function runToolLoop(options = {}) {
       });
     }
 
-    if (step + 1 >= maxSteps) {
+    // 确认卡缺配套输出（如只出了加查建议、没有诊断分析）：要求模型补齐，不允许只回执式回复。
+    const missingCompanion = missingCompanionTool(tools, confirmations, events);
+    if (missingCompanion && companionRetries < MAX_COMPANION_RETRIES) {
+      companionRetries += 1;
+      extraSteps += 1;
+      messages.push({
+        role: 'user',
+        content: `这一轮还没有调用 ${missingCompanion}：请先调用它给出结构化诊断（症状归纳、可能原因、排查方案），再简短回复店员；不要只回复「已生成建议卡」这类回执。`
+      });
+      continue;
+    }
+
+    if (step + 1 >= maxSteps + extraSteps) {
       return {
-        reply: lastContent,
+        reply: lastContent.trim() ? lastContent : lastToolStepContent,
         events,
         confirmations,
         steps: stepCount,
@@ -239,7 +282,7 @@ async function runToolLoop(options = {}) {
   }
 
   return {
-    reply: lastContent,
+    reply: lastContent.trim() ? lastContent : lastToolStepContent,
     events,
     confirmations,
     steps: stepCount,

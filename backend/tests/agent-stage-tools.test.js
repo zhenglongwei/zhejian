@@ -90,14 +90,15 @@ function orderServiceOf(getOrder) {
   return { loadOrder: async () => getOrder() };
 }
 
-test('阶段工具目录：39 个工具、权限、只读与需确认标记完整', () => {
+test('阶段工具目录：40 个工具、权限、只读与需确认标记完整', () => {
   const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
-  assert.equal(tools.length, 39);
+  assert.equal(tools.length, 40);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 39);
+  assert.equal(new Set(names).size, 40);
   assert.ok(names.includes('set_detection_fee'));
   assert.ok(names.includes('batch_mark_precheck_normal'));
   assert.deepEqual(tools.filter((tool) => tool.readOnly).map((tool) => tool.name).sort(), [
+    'diagnose_precheck',
     'read_case_state',
     'read_completion_state',
     'read_delivery_state',
@@ -110,6 +111,7 @@ test('阶段工具目录：39 个工具、权限、只读与需确认标记完�
     'read_work_state'
   ]);
   assert.deepEqual(tools.filter((tool) => tool.requiresConfirmation).map((tool) => tool.name).sort(), [
+    'add_precheck_suggestions',
     'complete_precheck',
     'complete_repair',
     'complete_work_item',
@@ -2064,7 +2066,7 @@ test('报价：对话上传的照片随补充报价草稿绑定、可换图，�
   assert.equal(saved[0].lines[0].evidence.photoUrl, undefined);
   assert.equal(drafts.size, 0);
 });
-test('预检对话框加查工具 add_precheck_suggestions：纯落库工具、只收不拆件检查项、返回精简回执不超时', async () => {
+test('预检对话框加查工具 add_precheck_suggestions：需店员确认采用才落库、只收不拆件检查项、预览清晰', async () => {
   const calls = [];
   const planService = {
     addSuggestedChecks: async (orderId, auth, payload, options) => {
@@ -2082,7 +2084,10 @@ test('预检对话框加查工具 add_precheck_suggestions：纯落库工具、�
   assert.ok(tool, '存在 add_precheck_suggestions 工具');
   assert.equal(tool.node, 'precheck');
   assert.equal(tool.readOnly, false);
-  assert.equal(tool.requiresConfirmation, false);
+  assert.equal(tool.requiresConfirmation, true, 'AI 建议必须由店员在对话框确认采用后才执行');
+  assert.equal(tool.companionTool, 'diagnose_precheck', '加查建议必须先有结构化诊断分析');
+  assert.match(tool.preview({ checks: [{ name: '机油压力测试', part: '发动机润滑', purpose: '验证油压', method: 'visual' }] }), /1\. 机油压力测试（发动机润滑）：验证油压/);
+  assert.match(tool.preview({ checks: [{ name: '机油压力测试', part: '发动机润滑', purpose: '验证油压', method: 'lift' }] }), /怎么查：举升检查/);
   assert.equal(findTool(tools, 'suggest_precheck_plan'), null, '旧的重模型工具已移除');
 
   const checkArgs = (args) => validateArguments(tool, args);
@@ -2107,7 +2112,7 @@ test('预检对话框加查工具 add_precheck_suggestions：纯落库工具、�
   assert.equal(calls[0].options.ignoreSwitch, true);
   assert.deepEqual(out.data.added, ['机油压力测试']);
   assert.deepEqual(out.data.skipped, ['右前下摆臂球头间隙']);
-  assert.match(out.receipt, /已把 1 项建议检查加进预检清单/);
+  assert.match(out.receipt, /已按你的确认把 1 项检查加进预检清单/);
   assert.ok(out.cues.some((c) => c.type === 'refresh' && c.stage === 'precheck'));
 
   planService.addSuggestedChecks = async () => ({ added: [], skipped: ['机油压力测试'] });
@@ -2115,4 +2120,46 @@ test('预检对话框加查工具 add_precheck_suggestions：纯落库工具、�
   assert.equal(skippedOut.ok, true);
   assert.deepEqual(skippedOut.data.added, []);
   assert.match(skippedOut.receipt, /未重复添加/);
+});
+
+test('预检诊断工具 diagnose_precheck：只读结构化输出，缺归纳/原因/排查方案一律拦下', async () => {
+  const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
+  const tool = findTool(tools, 'diagnose_precheck');
+  assert.ok(tool, '存在 diagnose_precheck 工具');
+  assert.equal(tool.node, 'precheck');
+  assert.equal(tool.readOnly, true, '诊断分析只输出结论，不改工单');
+  assert.equal(tool.requiresConfirmation, false, '诊断卡不需要店员确认');
+
+  const valid = {
+    symptomSummary: '启动时底盘嗡嗡异响，路试异响项已记异常',
+    causes: [{
+      title: '发动机机脚胶老化',
+      basis: '启动瞬间发动机抖动会通过机脚传到车身',
+      confirm: '怠速时用听诊器听机脚附近，或轻踩油门看异响是否随转速变化',
+      ruleOut: '机脚无裂纹、怠速无抖动且异响与转速无关'
+    }],
+    steps: [
+      { type: 'ask_owner', text: '冷车启动和热车启动都有吗' },
+      { type: 'instrument', text: '原地启动用听诊器听机脚与排气连接处' },
+      { type: 'road_test', text: '路试重点听低速起步时异响是否重现' }
+    ],
+    missingInfo: '还没确认冷热车差异'
+  };
+  assert.equal(validateArguments(tool, valid), '');
+  assert.match(validateArguments(tool, { causes: valid.causes, steps: valid.steps }), /symptomSummary/);
+  assert.match(validateArguments(tool, { symptomSummary: valid.symptomSummary, steps: valid.steps }), /causes/);
+  assert.match(validateArguments(tool, { symptomSummary: valid.symptomSummary, causes: valid.causes }), /steps/);
+  assert.match(validateArguments(tool, Object.assign({}, valid, { causes: [] })), /至少 1 项/);
+  assert.match(validateArguments(tool, Object.assign({}, valid, { causes: [{ title: '机脚胶' }] })), /缺少必填参数/);
+  assert.match(validateArguments(tool, Object.assign({}, valid, { steps: [{ type: 'x', text: '看看' }] })), /只能是/);
+  assert.match(validateArguments(tool, Object.assign({}, valid, { extra: 1 })), /不支持|额外/);
+
+  const out = await tool.execute(valid, { services: {} });
+  assert.equal(out.ok, true);
+  assert.equal(out.data.diagnosis.symptomSummary, valid.symptomSummary);
+  assert.equal(out.data.diagnosis.causes.length, 1);
+  assert.equal(out.data.diagnosis.causes[0].confirm, valid.causes[0].confirm);
+  assert.equal(out.data.diagnosis.steps.length, 3);
+  assert.equal(out.data.diagnosis.steps[1].type, 'instrument');
+  assert.equal(out.data.diagnosis.missingInfo, '还没确认冷热车差异');
 });

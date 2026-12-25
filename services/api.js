@@ -986,6 +986,18 @@ function agentRun(orderId, payload) {
 }
 
 // 店员确认后执行被拦截的动作。
+function agentQuickPrompts(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/assistant/agent/quick-prompts',
+      method: 'POST',
+      data: Object.assign({ orderId }, payload || {}),
+      timeout: 15000
+    });
+  }
+  return delay(120).then(() => ({ items: [], source: 'fallback' }));
+}
+
 function agentConfirm(orderId, token) {
   if (!useMock()) {
     return request({
@@ -1749,6 +1761,7 @@ module.exports = {
   assistantThreads,
   assistantTrace,
   agentRun,
+  agentQuickPrompts,
   agentConfirm,
   agentUndo,
   agentDraft,

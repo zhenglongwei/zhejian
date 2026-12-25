@@ -253,6 +253,7 @@
           <view class="check-group__main">
             <view class="check-group__title-row">
               <text class="check-group__name">{{group.groupName}}</text>
+              <text wx:if="{{group.group === 'road' && !(plan.roadTest && plan.roadTest.required)}}" class="check-badge check-badge--optional">选检</text>
               <text wx:if="{{group.abnormalCount}}" class="check-group__abnormal">{{group.abnormalCount}} 异常</text>
             </view>
             <view class="check-group__meta">

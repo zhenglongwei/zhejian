@@ -18,6 +18,8 @@ function defineTool(def) {
     parameters,
     readOnly: !!def.readOnly,
     requiresConfirmation: !!def.requiresConfirmation,
+    // 配套工具：本次对话里必须先有它的成功输出，本工具的确认卡才允许单独成立（如加查建议必须先有诊断分析）。
+    companionTool: String(def.companionTool || '').trim(),
     permission: String(def.permission || '').trim(),
     preview: typeof def.preview === 'function' ? def.preview : null,
     execute: def.execute
