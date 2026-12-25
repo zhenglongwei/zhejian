@@ -520,7 +520,7 @@ test('举升联动：说出举升组项目的发现时自动勾选举升并记�
   assert.equal(applied.summary.undoable, true);
   // 进度里不再出现举升待做，给出明确下一步。
   assert.match(applied.summary.progressText, /还不能完成预检/);
-  assert.match(applied.summary.progressText, /下一步：给「悬挂、球头、摆臂胶套」补现场照片/);
+  assert.match(applied.summary.progressText, /下一步：先检查「远近光」/);
   assert.doesNotMatch(applied.summary.progressText, /需举升|举升组未举升/);
 
   // 撤回后举升与检查项都回到原样。
@@ -1223,7 +1223,7 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
   assert.deepEqual(applied.summary.advance.choices, ['quote']);
   assert.equal(applied.summary.advance.hint, '');
 
-  // 异常项没有现场照片与说明、接车信息没填时也要点名，并给出最该先做的一步。
+  // 异常项没写部位与说明、接车信息没填时也要点名，并给出最该先做的一步。
   page.data.intake.plate = '';
   page.data.intake.mileage = '';
   const missing = await page.applyAssistantDraft({
@@ -1231,7 +1231,7 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
     decoded: null,
     checked: [{ name: '刹车灯', result: 'abnormal', bodyPart: '', note: '', confidence: 'high', sourceIndex: 0 }]
   }, []);
-  assert.match(missing.summary.progressText, /异常项缺照片或说明/);
+  assert.match(missing.summary.progressText, /异常项证据不全/);
   assert.match(missing.summary.progressText, /车牌、进店里程、车主诉求未填/);
   assert.match(missing.summary.progressText, /下一步：给「刹车灯」补/);
 
@@ -1244,14 +1244,14 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
     nextSteps: [{ name: '刹车灯', text: '还需补拍照片：正后方清晰特写' }]
   }, []);
   assert.match(withNext.summary.nextText, /还需补拍照片/);
-  assert.match(withNext.summary.progressText, /异常项缺照片或说明/);
+  assert.match(withNext.summary.progressText, /还不能完成预检/);
   assert.doesNotMatch(withNext.summary.progressText, /下一步：/);
 
   // 店员主动问还缺什么时才展开完整缺口。
   const asked = await page.applyAssistantDraft({ vehicle: {}, decoded: null, checked: [], intent: 'ask' }, []);
   assert.match(asked.summary.progressText, /还缺：/);
   assert.match(asked.summary.progressText, /必检项未完成/);
-  assert.match(asked.summary.progressText, /异常项缺照片或说明/);
+  assert.match(asked.summary.progressText, /异常项证据不全/);
   assert.match(asked.summary.progressText, /需拆检的项未获车主授权/);
   assert.match(asked.summary.progressText, /举升组未举升/);
   assert.match(asked.summary.progressText, /车主诉求未填/);
@@ -2930,8 +2930,8 @@ function handoverNodeData(overrides) {
     readiness: { ready: true, items: [] },
     diagnosisOnly: false,
     reportSections: [
-      { key: 'repair', field: 'repairSummary', title: '维修说明', value: '', required: true, confirmed: false, usedAi: false, message: '', error: false },
-      { key: 'warranty', field: 'warrantySummary', title: '质保提示', value: '', required: false, confirmed: false, usedAi: false, message: '', error: false }
+      { key: 'repair', field: 'repairSummary', title: '维修说明', shortTitle: '维修', value: '', required: true, confirmed: false, usedAi: false, message: '', echo: '', error: false },
+      { key: 'warranty', field: 'warrantySummary', title: '质保提示', shortTitle: '质保', value: '', required: false, confirmed: false, usedAi: false, message: '', echo: '', error: false }
     ],
     pendingItems: [],
     pendingConfirmed: true,
@@ -2954,6 +2954,8 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
     const page = setupAssistantPage('pages/handover/index.js', handoverNodeData());
     const context = page.buildAssistantContext();
     assert.deepEqual(context.fields.map((field) => field.key), ['repairSummary', 'warrantySummary', 'finalMileage', 'fuelLevel']);
+    page.refreshSubmitState();
+    assert.match(page.data.agentScene.summary, /报告 0\/2 段已核对，必填未填：维修/);
 
     await page.onAssistantApply({
       detail: {
@@ -2978,6 +2980,8 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
     assert.equal(page.data.fuelLevel, '半箱');
     assert.equal(page.data.reportRequiredCount, 1);
     assert.equal(page.data.reportConfirmedCount, 1);
+    assert.equal(page.data.reportSections[0].echo, '对话框已填入本段，请核对');
+    assert.match(page.data.agentScene.summary, /报告 2\/2 段已核对/);
     assert.equal(page.data.photos.length, 1);
     assert.equal(page.data.photos[0].isNew, true);
     assert.equal(page.assistantSummaries.m1.undoable, true);
@@ -2986,6 +2990,7 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
     const undone = await page.undoAssistantApply('m1');
     assert.equal(undone.done, true);
     assert.equal(page.data.reportSections[0].value, '');
+    assert.equal(page.data.reportSections[0].echo, '');
     assert.equal(page.data.reportSections[0].confirmed, false);
     assert.equal(page.data.reportSections[0].usedAi, false);
     assert.equal(page.data.reportSections[1].value, '');

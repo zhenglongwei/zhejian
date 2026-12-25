@@ -6,11 +6,11 @@ const { HANDLING_META, handlingOptions, handlingLabel } = require('../../constan
 const { checkMethodLabel } = require('../../constants/precheck-plan');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
+const { inspectDraftKey } = require('../../utils/intake-draft');
 
 const INSPECT_DRAFT_VERSION = 1;
 // AI 一次最多综合这么多张现场照片，避免请求体过大。
 const MAX_AI_PHOTOS = 12;
-function inspectDraftKey(orderId) { return 'inspect_draft_' + orderId; }
 function draftSignatureOf(draft) {
   return JSON.stringify({
     items: draft.items, intake: draft.intake, fuelLevel: draft.fuelLevel,
@@ -57,6 +57,9 @@ const FIELD_ORIGIN = {
 };
 
 const GROUP_CODES = ['A', 'B', 'C', 'D'];
+// 检查分组物理顺序：车外环检 → 舱内/机舱 → 路试（若有路试需求）→ 举升底盘。
+// 路试不强制，显示时始终位于举升之前；无必检需求的路试为选检。
+const PHYSICAL_GROUP_ORDER = ['exterior', 'cabin', 'road', 'lift'];
 
 // 撤回时告诉店员撤回了哪几项：接车信息用中文名，不用字段路径。
 const UNDO_FIELD_LABELS = {
@@ -80,6 +83,13 @@ const UNDO_FIELD_LABELS = {
 
 // AI 依据症状给出的检测项落在同一份清单的这个分组里。
 const SYMPTOM_GROUP_NAME = '症状检测';
+const DIAGNOSIS_ACTION_LABELS = {
+  road_test: '路试确认',
+  instrument: '上仪器检测 · 不拆件',
+  disassembly: '拆检 · 需车主授权',
+  repair: '修复方向',
+  recheck: '补充工况复测'
+};
 
 // 对话框场景：把接车字段映射成店员看得懂的焦点名，以及页面上的高亮锚点。
 const AGENT_FIELD_LABELS = {
@@ -106,10 +116,10 @@ const RECORDS_FIELD_PATHS = ['fuelLevel', 'symptomCondition', 'belongings'];
 
 // 自动编排节奏：停止输入 3 秒后才编排，两次自动编排至少间隔 30 秒，诉求太短不编排。
 const AUTO_PLAN_DEBOUNCE_MS = 3000;
-const AUTO_PLAN_MIN_GAP_MS = 30000;
 const AUTO_PLAN_MIN_DEMAND = 4;
-// 接车登记停止输入后自动存服务端草稿：没点保存就退出，工作台也能按车牌找到这张工单。
-const INTAKE_AUTOSAVE_DEBOUNCE_MS = 800;
+// 本地草稿与对话场景按停手后一次写入，避免每敲一键都往视图层推整页数据、同步写一大块缓存。
+const DRAFT_PERSIST_DEBOUNCE_MS = 800;
+const AGENT_SCENE_THROTTLE_MS = 400;
 
 // 默认折叠的车辆扩展字段（选填，简单业务用不上）
 const VEHICLE_MORE_FIELDS = ['intake.displacement', 'intake.engineModel', 'intake.chassisCode', 'intake.gearbox'];
@@ -218,6 +228,8 @@ function makeItemView(options) {
     fullRequired: entry ? entry.full === 'required' : false,
     liftRequired: !!options.liftRequired,
     liftBlocked,
+    // 症状型项（路试）：异常是行驶症状，不是部位，证据不要求填写部位。
+    symptomOnly: !!options.symptomOnly,
     requiredNow: false,
     visible: true,
     invalid: false,
@@ -287,6 +299,10 @@ Page({
     precheckCompleted: false,
     precheckMode: 'quick',
     liftDone: false,
+    // 本单 AI 开关：默认开启；关闭时只展示预置固定清单，不自动调 AI，手动「AI 识别」仍可用。
+    aiAssistEnabled: true,
+    planDiagnosisCollapsed: false,
+    roadOptIn: false,
     symptomCondition: '',
     checklist: [],
     extras: [],
@@ -364,14 +380,16 @@ Page({
     if (this.onNetworkRestored) wx.offNetworkStatusChange(this.onNetworkRestored);
     if (this._generateTimer) clearTimeout(this._generateTimer);
     this._generateTimer = null;
+    if (this._agentSceneTimer) clearTimeout(this._agentSceneTimer);
+    this._agentSceneTimer = null;
+    if (this._autoPhotoTimers) Object.keys(this._autoPhotoTimers).forEach((k) => clearTimeout(this._autoPhotoTimers[k]));
+    this._autoPhotoTimers = {};
     this.flushAutoPlan();
-    this.flushAutoSaveIntake();
     this.flushDraft();
   },
 
   onHide() {
     this.flushAutoPlan();
-    this.flushAutoSaveIntake();
     this.flushDraft();
   },
 
@@ -411,7 +429,6 @@ Page({
 
   async loadOrder(orderId, options) {
     try {
-      this.cancelAutoSaveIntake();
       let order = await api.getOrder(orderId);
       const orderLocked = !!(order.deliveredAt || order.cancelledAt || order.report);
       const permissionReadOnly = !this.data.perm.precheckWrite;
@@ -499,6 +516,7 @@ Page({
         belongingOptions: this.belongingOptionsFromText(order.belongings || ''),
         precheckCompleted: !!order.precheckCompletedAt,
         precheckMode: order.precheckMode === 'full' ? 'full' : 'quick',
+        aiAssistEnabled: order.aiAssistEnabled !== false,
         liftDone,
         symptomCondition: order.symptomCondition || '',
         checklist: built.checklist,
@@ -532,14 +550,19 @@ Page({
     }
   },
 
-  // ---------- AI 症状检测建议：AI 只出草稿，店员确认、改判或否决之后才进入清单 ----------
+  // ---------- AI 预检辅助：开关（本单级，默认开）+ 先诊断后清单 + 首轮在车外/机舱必检完成后触发 ----------
+  // 页面内嵌 AI 已合并到悬浮「AI 助手」对话框：建议项始终展示，不受历史工单开关影响而隐藏。
+  aiAssistEnabled() {
+    return true;
+  },
+
   planReadOnly() {
     return !!(this.data.readOnly || this.data.recordsLocked || this.data.precheckCompleted);
   },
 
-  // 诉求或症状停止输入后自动保存，并按节奏触发 AI 编排：输入慢、间隔长也不会反复分析。
+  // 诉求或症状停止输入后只自动保存草稿，绝不自动调 AI；AI 诊断由店员手动点「AI 诊断建议」发起。
   scheduleAutoPlan() {
-    if (this.planReadOnly() || this.data.intakeLocked) return;
+    if (this.planReadOnly() || this.data.intakeLocked || !this.data.orderId) return;
     if (this._autoPlanTimer) clearTimeout(this._autoPlanTimer);
     this._autoPlanTimer = setTimeout(() => {
       this._autoPlanTimer = null;
@@ -554,166 +577,247 @@ Page({
     this.autoSaveAndPlan();
   },
 
-  // 诉求照常自动保存；编排按最小间隔排队，同一份内容只编排一次。
+  // 已记录的异常发现（症状）摘要：作为诊断输入指纹的一部分。
+  findingsSignature() {
+    return this.allItems()
+      .filter((item) => item.result === 'abnormal')
+      .map((item) => [item.key, String(item.bodyPart || '').trim(), String(item.note || '').trim()].join('|'))
+      .sort()
+      .join(';');
+  },
+
+  planInputSignature() {
+    const demand = String(this.data.intake.demand || '').trim();
+    const symptomCondition = this.data.symptomCondition || '';
+    return demand + '|' + symptomCondition + '|' + this.findingsSignature();
+  },
+
   async autoSaveAndPlan() {
     if (this.planReadOnly() || this.data.intakeLocked || this._autoPlanSaving || !this.data.orderId) return;
     const demand = String(this.data.intake.demand || '').trim();
-    if (!demand) return;
-    const symptomCondition = this.data.symptomCondition || '';
-    const signature = demand + '|' + symptomCondition;
-    if (signature === this._lastAutoPlanSignature) return;
+    const signature = this.planInputSignature();
+    if (signature === this._lastSavedInputSignature) return;
     this._autoPlanSaving = true;
     try {
-      await api.updateOrder(this.data.orderId, { demand, symptomCondition, draft: true });
-      this._lastAutoPlanSignature = signature;
-      if (demand.length >= AUTO_PLAN_MIN_DEMAND) this.scheduleGenerate();
+      await api.updateOrder(this.data.orderId, { demand, symptomCondition: this.data.symptomCondition || '', draft: true });
+      this._lastSavedInputSignature = signature;
+      this.schedulePlanAfterFindingsChange();
     } catch (error) {
-      // 自动保存失败不打断输入；下次停止输入会再试一次。
+      // 自动保存失败不打断输入；下次停止输入或手动诊断前会再试一次。
     } finally {
       this._autoPlanSaving = false;
     }
   },
 
-  // 接车登记自动存服务端草稿：登记到一半没点保存就退出，服务端也已带车牌，工作台和列表能按车牌找到这张工单。
-  scheduleAutoSaveIntake() {
-    if (!this.data.orderId || this.data.readOnly || this.data.intakeLocked) return;
-    if (this._intakeSaveTimer) clearTimeout(this._intakeSaveTimer);
-    this._intakeSaveTimer = setTimeout(() => {
-      this._intakeSaveTimer = null;
-      this.autoSaveIntake();
-    }, INTAKE_AUTOSAVE_DEBOUNCE_MS);
+  // 车外环检 + 舱内/机舱两组的必检项是否都已有结果（仅用于组头进度提示，不触发 AI）。
+  firstGroupsReady() {
+    const firstGroups = this.data.checklist.filter((group) => group.group === 'exterior' || group.group === 'cabin');
+    if (firstGroups.length < 2) return false;
+    return firstGroups.every((group) => group.items.every((item) => {
+      if (item.hidden || item.liftBlocked) return true;
+      return this.isRequiredNow(item) ? !!item.result : true;
+    }));
   },
 
-  flushAutoSaveIntake() {
-    if (!this._intakeSaveTimer) return;
-    clearTimeout(this._intakeSaveTimer);
-    this._intakeSaveTimer = null;
-    this.autoSaveIntake();
-  },
-
-  cancelAutoSaveIntake() {
-    if (this._intakeSaveTimer) { clearTimeout(this._intakeSaveTimer); this._intakeSaveTimer = null; }
-    this._intakeSavePending = false;
-    this._lastIntakeAutoSaveSignature = null;
-    this._intakeSaveToken = (this._intakeSaveToken || 0) + 1;
-  },
-
-  // 只自动落库能确认完整的字段：车牌没输完整、车架号无效或里程还没数字时先不带，
-  // 服务端保留原值，避免半截输入写成正式资料或整次草稿保存失败。
-  autoSaveIntakePayload() {
-    const payload = Object.assign({}, this.intakePayload(), { draft: true });
-    const plate = formatRecognizedPlate(payload.plate);
-    if (!/^[\u4e00-\u9fa5][A-Z]/.test(plate) || plate.replace('·', '').length < 7) delete payload.plate;
-    if (payload.vin && !isValidVin(payload.vin)) delete payload.vin;
-    if (payload.mileage && !String(payload.mileage).replace(/[^0-9]/g, '')) delete payload.mileage;
-    return payload;
-  },
-
-  markIntakeAutoSaved() {
-    if (this._intakeSaveTimer) { clearTimeout(this._intakeSaveTimer); this._intakeSaveTimer = null; }
-    this._intakeSavePending = false;
-    this._intakeSaveToken = (this._intakeSaveToken || 0) + 1;
-    this._lastIntakeAutoSaveSignature = JSON.stringify(this.autoSaveIntakePayload());
-  },
-
-  async autoSaveIntake() {
-    if (!this.data.orderId || this.data.readOnly || this.data.intakeLocked) return;
-    if (this._intakeAutoSaving) {
-      this._intakeSavePending = true;
-      return;
-    }
-    const orderId = this.data.orderId;
-    const payload = this.autoSaveIntakePayload();
-    const signature = JSON.stringify(payload);
-    if (signature === this._lastIntakeAutoSaveSignature) return;
-    const token = (this._intakeSaveToken || 0) + 1;
-    this._intakeSaveToken = token;
-    this._intakeAutoSaving = true;
-    try {
-      const saved = await api.updateOrder(orderId, payload);
-      if (token !== this._intakeSaveToken) return;
-      this._lastIntakeAutoSaveSignature = signature;
-      if (saved && saved.plate && this.data.order) this.setData({ 'order.plate': saved.plate });
-    } catch (error) {
-      // 自动保存失败不打断输入；下次输入或离开页面时会再试。
-    } finally {
-      this._intakeAutoSaving = false;
-      if (token === this._intakeSaveToken && this._intakeSavePending) {
-        this._intakeSavePending = false;
-        this.autoSaveIntake();
-      }
-    }
-  },
-
-  scheduleGenerate() {
-    if (this.planReadOnly()) return;
-    if (this._planRequesting) {
-      this._autoPlanPending = true;
-      return;
-    }
-    const wait = AUTO_PLAN_MIN_GAP_MS - (Date.now() - (this._lastAutoPlanAt || 0));
-    if (wait > 0) {
-      if (this._generateTimer) clearTimeout(this._generateTimer);
-      this._generateTimer = setTimeout(() => {
-        this._generateTimer = null;
-        this.scheduleGenerate();
-      }, wait);
-      return;
-    }
-    this._lastAutoPlanAt = Date.now();
-    this.requestPlan(false);
+  // 新记异常/改备注后只标记「有更新」，不自动调 AI；等店员再次手动点「AI 诊断建议」。
+  schedulePlanAfterFindingsChange() {
+    if (!this.data.plan || !this.data.plan.generated) return;
+    const stale = this.planInputSignature() !== this._lastAutoPlanSignature;
+    if (stale !== this.data.plan.stale) this.setData({ 'plan.stale': stale });
   },
 
   async ensurePlan() {
     if (!this.data.orderId || this.data.plan.loading) return;
+    // 只读拉取已有建议项（对话框工具写入的加查项等），绝不触发 AI 生成，避免后台自动跑模型打断店员。
     try {
       const plan = await api.getPrecheckPlan(this.data.orderId);
       if (this._aiUnloaded) return;
       this.applyPlan(plan);
-      if (!plan.generated && plan.canGenerate && !this.planReadOnly()) this.requestPlan(false);
+      if (plan.generated) {
+        const signature = this.planInputSignature();
+        this._lastAutoPlanSignature = signature;
+        this._lastSavedInputSignature = signature;
+      }
     } catch (error) {
-      this.setData({ 'plan.visible': true, 'plan.error': error.message || 'AI 检测清单暂不可用，可按默认清单检查' });
+      // 静默失败：预置手工清单照常可用。
     }
   },
 
-  async requestPlan(force) {
+  async requestPlan(force, requestOptions = {}) {
+    const opts = requestOptions || {};
     if (this._planRequesting || this.planReadOnly()) return;
+    if (!this.aiAssistEnabled()) return;
+    this._lastAutoPlanAt = Date.now();
+    const seq = (this._planSeq || 0) + 1;
+    const requestSignature = this.planInputSignature();
+    this._planSeq = seq;
     this._planRequesting = true;
+    this._lastAutoPlanSignature = requestSignature;
     this.setData({ 'plan.visible': true, 'plan.loading': true, 'plan.error': '' });
     try {
-      const plan = await api.generatePrecheckPlan(this.data.orderId, { force: !!force });
-      this.applyPlan(plan);
-      if (plan.empty && plan.message) {
-        wx.showToast({ title: plan.message, icon: 'none' });
-      } else if (plan.deduped) {
-        wx.showToast({
-          title: plan.fixedHints && plan.fixedHints.length
-            ? '与预检项目同部位的已改为固定项提示'
-            : '已去重 ' + plan.deduped + ' 项与预检项目重复的内容',
-          icon: 'none'
-        });
-      } else if (plan.undecided && plan.undecided.length) {
-        wx.showToast({ title: '有 ' + plan.undecided.length + ' 项 AI 没写清楚，未加入清单', icon: 'none' });
+      // 带上当前已记录的异常发现（含路试症状与补充工况），让本轮诊断基于最新症状；AI 有延迟，旧诊断/清单在返回前保留。
+      const findings = this.allItems({ includeSwitchHidden: true })
+        .filter((item) => item.result === 'abnormal')
+        .map((item) => ({ name: item.name, bodyPart: item.bodyPart || '', note: item.note || '' }));
+      const plan = await api.generatePrecheckPlan(this.data.orderId, { force: !!force, findings });
+      if (this._aiUnloaded || !this.aiAssistEnabled()) {
+        this.setData({ 'plan.loading': false });
+        return;
+      }
+      // AI 分析期间店员又记录了新发现：只标 stale 提示可手动再点，绝不自动排队重跑。
+      const changedDuringFlight = this.planInputSignature() !== requestSignature;
+      this.applyPlan(Object.assign({}, plan, { stale: changedDuringFlight || !!plan.stale }));
+      if (!opts.silent) {
+        if (plan.empty && plan.message) {
+          wx.showToast({ title: plan.message, icon: 'none' });
+        } else if (opts.manualFeedback) {
+          wx.showToast({
+            title: changedDuringFlight ? '已出诊断建议；期间有新检查信息可再点刷新' : '已更新诊断与检测建议',
+            icon: 'none'
+          });
+        } else if (!plan.empty && plan.deduped) {
+          wx.showToast({
+            title: plan.fixedHints && plan.fixedHints.length
+              ? '与预检项目同部位的已改为固定项提示'
+              : '已去重 ' + plan.deduped + ' 项与预检项目重复的内容',
+            icon: 'none'
+          });
+        }
       }
     } catch (error) {
-      this.setData({ 'plan.loading': false, 'plan.error': error.message || 'AI 检测清单暂不可用，可按默认清单检查' });
+      if (!this._aiUnloaded && this.aiAssistEnabled()) {
+        this.setData({ 'plan.loading': false, 'plan.error': error.message || 'AI 诊断与清单暂时不可用，可按默认清单检查' }, () => {
+          this.refreshGroupSummaries();
+        });
+      } else {
+        this.setData({ 'plan.loading': false }, () => this.refreshGroupSummaries());
+      }
     } finally {
       this._planRequesting = false;
-      if (this._autoPlanPending) {
-        this._autoPlanPending = false;
-        this.scheduleGenerate();
+      this._autoPlanPending = false;
+    }
+  },
+
+  planDiagnosisEmpty(plan) {
+    return !plan || !plan.diagnosis || !(plan.diagnosis.directions || []).length;
+  },
+
+  async onAiAssistToggle(event) {
+    const enabled = !!(event.detail && event.detail.value);
+    if (enabled === this.aiAssistEnabled()) return;
+    this._planSeq = (this._planSeq || 0) + 1;
+    this.setData({ aiAssistEnabled: enabled, 'plan.aiAssistEnabled': enabled }, () => {
+      this.refreshGroupSummaries();
+    });
+    try {
+      await api.updateOrder(this.data.orderId, { aiAssistEnabled: enabled, draft: true });
+      if (this.data.order) this.setData({ 'order.aiAssistEnabled': enabled });
+    } catch (error) {
+      this.setData({ aiAssistEnabled: !enabled, 'plan.aiAssistEnabled': !enabled }, () => this.refreshGroupSummaries());
+      wx.showToast({ title: 'AI 开关保存失败，请重试', icon: 'none' });
+      return;
+    }
+    if (!enabled) {
+      if (this._autoPlanTimer) { clearTimeout(this._autoPlanTimer); this._autoPlanTimer = null; }
+      if (this._generateTimer) { clearTimeout(this._generateTimer); this._generateTimer = null; }
+      this._autoPlanPending = false;
+      return;
+    }
+    // 中途重新开启：只拉取已有结果展示，不自动请求 AI；由店员自己决定是否点「AI 诊断建议」。
+    await this.ensurePlan();
+  },
+
+  // 手动「AI 诊断建议」唯一入口：先把刚改的最新诉求/症状保存到后端，再发起一次诊断。
+  async manualDiagnose() {
+    if (!this.aiAssistEnabled()) {
+      wx.showToast({ title: '请先开启卡片右上角的 AI 辅助', icon: 'none' });
+      return;
+    }
+    if (this._manualDiagnosing || this._planRequesting || this.planReadOnly() || this.data.intakeLocked) return;
+    this._manualDiagnosing = true;
+    try {
+      if (this._autoPlanTimer) { clearTimeout(this._autoPlanTimer); this._autoPlanTimer = null; }
+      if (this.planInputSignature() !== this._lastSavedInputSignature) {
+        await this.autoSaveAndPlan();
       }
+      if (!this.aiAssistEnabled() || this._planRequesting || this.planReadOnly()) return;
+      await this.requestPlan(true, { silent: false, manualFeedback: true });
+    } finally {
+      this._manualDiagnosing = false;
     }
   },
 
   retryPlan() {
-    this.requestPlan(false);
+    this.manualDiagnose();
   },
 
-  // 手动重新编排不受自动间隔限制。
   regeneratePlan() {
-    this._lastAutoPlanAt = Date.now();
-    this.requestPlan(true);
+    this.manualDiagnose();
+  },
+
+  togglePlanDiagnosis() {
+    this.setData({ planDiagnosisCollapsed: !this.data.planDiagnosisCollapsed });
+  },
+
+  // 去路试（始终可选，不强制）：露出路试组（位于举升前），展开并滚动定位到路试组。
+  onGoRoadTest() {
+    this.setData({ roadOptIn: true, planDiagnosisCollapsed: false }, () => {
+      this.syncChecklistOrder();
+      this.data.checklist.forEach((group, gi) => {
+        if (group.group === 'road' && group.collapsed) {
+          this.setData({ [`checklist[${gi}].collapsed`]: false });
+        }
+      });
+      this.refreshGroupSummaries();
+      this.scrollToGroupClass('.group-road');
+    });
+  },
+
+  // AI 建议补充举升信息时直达举升组（不强制勾选已举升，不强制记录结果）。
+  onGoLiftGroup() {
+    this.setData({ planDiagnosisCollapsed: false }, () => {
+      this.data.checklist.forEach((group, gi) => {
+        if (group.group === 'lift' && group.collapsed) {
+          this.setData({ [`checklist[${gi}].collapsed`]: false });
+        }
+      });
+      this.scrollToGroupClass('.group-lift');
+    });
+  },
+
+  scrollToGroupClass(selector) {
+    let query = wx.createSelectorQuery && wx.createSelectorQuery();
+    if (query && typeof query.in === 'function') query = query.in(this);
+    if (!query) return;
+    query.select(selector).boundingClientRect();
+    query.selectViewport().scrollOffset();
+    query.exec((res) => {
+      const rect = res && res[0];
+      const vp = res && res[1];
+      if (rect && vp && typeof vp.scrollTop === 'number' && wx.pageScrollTo) {
+        wx.pageScrollTo({ scrollTop: Math.max(0, vp.scrollTop + rect.top - 120), duration: 200 });
+      }
+    });
+  },
+
+  // 补充车主症状描述：展开接车登记里的「故障出现时间与条件」并滚动定位（路试与补充描述二选一，均不强制）。
+  onGoSupplementSymptom() {
+    this.setData({ intakeExpanded: true, intakeMoreExpanded: true, planDiagnosisCollapsed: false }, () => {
+      if (wx.pageScrollTo && wx.createSelectorQuery) {
+        const query = wx.createSelectorQuery().in(this);
+        query.select('#field-symptomCondition').boundingClientRect();
+        query.selectViewport().scrollOffset();
+        query.exec((res) => {
+          const rect = res && res[0];
+          const vp = res && res[1];
+          if (rect && vp && typeof vp.scrollTop === 'number' && wx.pageScrollTo) {
+            wx.pageScrollTo({ scrollTop: Math.max(0, vp.scrollTop + rect.top - 120), duration: 200 });
+          } else if (wx.pageScrollTo) {
+            wx.pageScrollTo({ selector: '#field-symptomCondition', duration: 200 });
+          }
+        });
+      }
+    });
   },
 
   aiInfo() {
@@ -754,6 +858,8 @@ Page({
         visible: true,
         loading: false,
         error: '',
+        aiAssistEnabled: this.aiAssistEnabled(),
+        diagnosis: this.formatDiagnosis(source.diagnosis),
         generated: !!source.generated,
         stale: !!source.stale,
         canGenerate: !!source.canGenerate,
@@ -766,7 +872,10 @@ Page({
         roadTest: source.roadTest || { decided: false, required: false, reason: '', confidenceLabel: '' },
         summary: source.summary || this.data.plan.summary
       }
-    }, () => this.refreshGroupSummaries());
+    }, () => {
+      this.syncChecklistOrder();
+      this.refreshGroupSummaries();
+    });
     this.addPlanChecks(source);
   },
 
@@ -791,12 +900,17 @@ Page({
   toggleAiReason(event) {
     const dataset = event.currentTarget.dataset;
     const list = dataset.list;
-    const index = dataset.index;
+    const index = Number(dataset.itemKey && list === 'checklist'
+      ? this.resolveItemPosition(list, dataset.gi, dataset.index, dataset.itemKey).ii
+      : dataset.index);
+    const gi = dataset.itemKey && list === 'checklist'
+      ? this.resolveItemPosition(list, dataset.gi, dataset.index, dataset.itemKey).gi
+      : Number(dataset.gi);
     const path = list === 'checklist'
-      ? `checklist[${dataset.gi}].items[${index}].aiExpanded`
+      ? `checklist[${gi}].items[${index}].aiExpanded`
       : (list === 'teardown' ? `plan.teardownItems[${index}].aiExpanded` : `extras[${index}].aiExpanded`);
     const current = list === 'checklist'
-      ? !!(this.data.checklist[dataset.gi] && this.data.checklist[dataset.gi].items[index] && this.data.checklist[dataset.gi].items[index].aiExpanded)
+      ? !!(this.data.checklist[gi] && this.data.checklist[gi].items[index] && this.data.checklist[gi].items[index].aiExpanded)
       : (list === 'teardown'
         ? !!(this.data.plan.teardownItems[index] && this.data.plan.teardownItems[index].aiExpanded)
         : !!(this.data.extras[index] && this.data.extras[index].aiExpanded));
@@ -806,29 +920,32 @@ Page({
   toggleFixedHint(event) {
     const dataset = event.currentTarget.dataset || {};
     if (dataset.list && dataset.list !== 'checklist') return;
-    const gi = Number(dataset.gi);
-    const index = Number(dataset.index);
-    const item = ((this.data.checklist[gi] || {}).items || [])[index];
+    const pos = this.resolveItemPosition('checklist', dataset.gi, dataset.ii !== undefined ? dataset.ii : dataset.index, dataset.itemKey);
+    const item = ((this.data.checklist[pos.gi] || {}).items || [])[pos.ii];
     if (!item || !item.aiHint) return;
-    this.setData({ [`checklist[${gi}].items[${index}].aiHintExpanded`]: !item.aiHintExpanded });
+    this.setData({ [`checklist[${pos.gi}].items[${pos.ii}].aiHintExpanded`]: !item.aiHintExpanded });
   },
 
   // AI 推荐的检测项已由服务端直接写入清单；页面同步补一条本地项，店员照常逐项记录结果。
   addPlanChecks(plan) {
+    if (!this.aiAssistEnabled()) return;
     const landed = ((plan || {}).checks || [])
       .filter((check) => !check.deleted && !check.requiresTeardown && check.name);
     if (!landed.length) return;
     const existing = new Set(this.allItems().map((item) => item.name));
     const additions = landed.filter((check) => !existing.has(check.name));
     if (!additions.length) return;
-    const next = this.data.extras.concat(additions.map((check, index) => makeItemView({
-      key: 'plan_' + Date.now() + '_' + index,
-      name: check.name,
-      groupName: SYMPTOM_GROUP_NAME,
-      entry: null,
-      saved: null,
-      seq: '+' + String(this.data.extras.length + index + 1).padStart(2, '0')
-    })));
+    const next = this.data.extras.concat(additions.map((check, index) => Object.assign(
+      makeItemView({
+        key: 'plan_' + Date.now() + '_' + index,
+        name: check.name,
+        groupName: SYMPTOM_GROUP_NAME,
+        entry: null,
+        saved: null,
+        seq: '+' + String(this.data.extras.length + index + 1).padStart(2, '0')
+      }),
+      { aiJudgmentId: check.judgmentId || '', aiReason: check.purpose || '' }
+    )));
     this.setData({ extras: next }, () => {
       this.refreshGroupSummaries();
       this.schedulePersistDraft();
@@ -848,8 +965,13 @@ Page({
       if (item.checklistKey) byKey.set(item.checklistKey, item);
     });
 
+    const orderIndex = (key) => {
+      const idx = PHYSICAL_GROUP_ORDER.indexOf(key);
+      return idx < 0 ? PHYSICAL_GROUP_ORDER.length : idx;
+    };
+    const groups = PRECHECK_CHECKLIST.slice().sort((a, b) => orderIndex(a.group) - orderIndex(b.group));
     let seq = 0;
-    const checklist = PRECHECK_CHECKLIST.map((group, gi) => ({
+    const checklist = groups.map((group, gi) => ({
       group: group.group,
       groupName: group.groupName,
       code: GROUP_CODES[gi] || String(gi + 1),
@@ -869,6 +991,7 @@ Page({
           seq: String(seq).padStart(2, '0'),
           liftRequired: !!group.liftRequired,
           roadItem: group.group === 'road',
+          symptomOnly: !!group.symptomOnly,
           liftDone,
           // 报价发出后原记录锁定；记为「未检查」的项仍允许补检补录结论，原报价快照不变。
           locked: readOnly || (recordsLocked && !!(saved && (saved.state || (saved.result && saved.result !== 'unchecked'))))
@@ -900,7 +1023,7 @@ Page({
   // 只缓存可序列化的勾选与文字状态；照片由上传队列与服务端兜底，不写入本地避免超限
   serializeDraft() {
     if (this.data.readOnly || this.data.recordsLocked) return null;
-    const items = this.allItems().map((item) => ({
+    const items = this.allItems({ includeSwitchHidden: true }).map((item) => ({
       checklistKey: item.checklistKey || '',
       name: item.name || '',
       groupName: item.groupName || '',
@@ -947,18 +1070,31 @@ Page({
     if (this._draftTimer) clearTimeout(this._draftTimer);
     this._draftTimer = setTimeout(() => {
       this._draftTimer = null;
-      this.flushDraft();
-    }, 250);
+      this.writeDraftAsync();
+    }, DRAFT_PERSIST_DEBOUNCE_MS);
+  },
+
+  // 打字中途的缓存落库走异步，不占输入线程；离开页面和提交前仍用同步 flushDraft 保证写进去。
+  writeDraftAsync() {
+    const draft = this.claimDraftToPersist();
+    if (!draft) return;
+    storage.setAsync(this.draftKey(), draft);
+  },
+
+  claimDraftToPersist() {
+    if (this.data.readOnly || this.data.recordsLocked || !this.data.orderId) return null;
+    const draft = this.serializeDraft();
+    if (!draft) return null;
+    const signature = draftSignatureOf(draft);
+    if (signature === this._lastDraftSignature) return null;
+    this._lastDraftSignature = signature;
+    return draft;
   },
 
   flushDraft() {
     if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
-    if (this.data.readOnly || this.data.recordsLocked || !this.data.orderId) return;
-    const draft = this.serializeDraft();
+    const draft = this.claimDraftToPersist();
     if (!draft) return;
-    const signature = draftSignatureOf(draft);
-    if (signature === this._lastDraftSignature) return;
-    this._lastDraftSignature = signature;
     storage.set(this.draftKey(), draft);
   },
 
@@ -972,7 +1108,6 @@ Page({
   clearDraft() {
     if (this._draftTimer) { clearTimeout(this._draftTimer); this._draftTimer = null; }
     this._lastDraftSignature = null;
-    this.cancelAutoSaveIntake();
     if (this.data.orderId) storage.remove(this.draftKey());
   },
 
@@ -1041,13 +1176,14 @@ Page({
   },
 
   // ---------- 统一 Agent 对话：页面场景与焦点同步 ----------
-  rememberAgentFocus(item, field) {
+  rememberAgentFocus(item, field, options) {
     if (this.data.readOnly) return;
     this._agentFocus = {
       focusItem: item ? (item.name || '') : '',
       focusField: field || ''
     };
-    this.syncAgentScene();
+    if (options && options.soon) this.syncAgentSceneSoon();
+    else this.syncAgentScene();
   },
 
   buildAgentScene() {
@@ -1102,6 +1238,30 @@ Page({
     this.setData({ agentScene: next });
   },
 
+  // 打字时不逐键把整份页面摘要（约 2KB）推给视图层：首个变化立刻同步，之后的按键合并到停手后一次。
+  syncAgentSceneSoon() {
+    const now = Date.now();
+    if (!this._agentSceneSyncedAt || now - this._agentSceneSyncedAt > AGENT_SCENE_THROTTLE_MS) {
+      this._agentSceneSyncedAt = now;
+      this.syncAgentScene();
+      return;
+    }
+    if (this._agentSceneTimer) return;
+    this._agentSceneTimer = setTimeout(() => {
+      this._agentSceneTimer = null;
+      this._agentSceneSyncedAt = Date.now();
+      this.syncAgentScene();
+    }, AGENT_SCENE_THROTTLE_MS);
+  },
+
+  flushAgentSceneSoon() {
+    if (!this._agentSceneTimer) return;
+    clearTimeout(this._agentSceneTimer);
+    this._agentSceneTimer = null;
+    this._agentSceneSyncedAt = Date.now();
+    this.syncAgentScene();
+  },
+
   async onAgentActions(event) {
     const detail = (event && event.detail) || {};
     const results = (Array.isArray(detail.results) ? detail.results : []).filter(Boolean);
@@ -1114,23 +1274,42 @@ Page({
     if (!results.some((entry) => entry.ok)) return;
     this.clearDraft();
     await this.loadOrder(this.data.orderId);
+    await this.ensurePlan();
+    this.refreshGroupSummaries();
   },
 
-  allItems() {
+  allItems(options = {}) {
+    const includeSwitchHidden = !!(options && options.includeSwitchHidden);
+    const keep = (item) => !item.hidden && (includeSwitchHidden || !item.aiSwitchHidden);
     return this.data.checklist
       .reduce((acc, group) => acc.concat(group.items), [])
-      .filter((item) => !item.hidden)
-      .concat(this.data.extras);
+      .filter(keep)
+      .concat(this.data.extras.filter((item) => includeSwitchHidden || !item.aiSwitchHidden));
   },
 
-  itemPath(list, gi, ii) {
-    return list === 'checklist' ? `checklist[${gi}].items[${ii}]` : `extras[${ii}]`;
+  // 按稳定 item.key 在当前 checklist 里解析实时位置，避免路试插队/AI 项增删后按旧下标写错行。
+  resolveItemPosition(list, gi, ii, itemKey) {
+    if (list !== 'checklist') return { gi: Number(gi) || 0, ii: Number(ii) || 0 };
+    if (itemKey) {
+      for (let g = 0; g < this.data.checklist.length; g += 1) {
+        const items = this.data.checklist[g].items || [];
+        const found = items.findIndex((entry) => entry && entry.key === itemKey);
+        if (found >= 0) return { gi: g, ii: found };
+      }
+    }
+    return { gi: Number(gi) || 0, ii: Number(ii) || 0 };
   },
 
-  findItem(list, gi, ii) {
+  itemPath(list, gi, ii, itemKey) {
+    const pos = this.resolveItemPosition(list, gi, ii, itemKey);
+    return list === 'checklist' ? `checklist[${pos.gi}].items[${pos.ii}]` : `extras[${pos.ii}]`;
+  },
+
+  findItem(list, gi, ii, itemKey) {
     if (list === 'checklist') {
-      const group = this.data.checklist[Number(gi)];
-      return group ? group.items[Number(ii)] : null;
+      const pos = this.resolveItemPosition(list, gi, ii, itemKey);
+      const group = this.data.checklist[pos.gi];
+      return group ? group.items[pos.ii] : null;
     }
     return this.data.extras[Number(ii)] || null;
   },
@@ -1138,7 +1317,7 @@ Page({
   itemRefs() {
     const refs = [];
     this.data.checklist.forEach((group, gi) => group.items.forEach((item, ii) => {
-      refs.push({ item, list: 'checklist', gi, ii, path: `checklist[${gi}].items[${ii}]` });
+      refs.push({ item, itemKey: item.key, list: 'checklist', gi, ii, path: `checklist[${gi}].items[${ii}]` });
     }));
     this.data.extras.forEach((item, ii) => {
       refs.push({ item, list: 'extras', gi: 0, ii, path: `extras[${ii}]` });
@@ -1215,6 +1394,66 @@ Page({
     return !!(this.data.precheckMode === 'full' ? item.fullRequired : item.quickRequired);
   },
 
+  // 路试组是否展示：AI/规则判定需要路试、AI 诊断建议路试或症状笼统需补工况、店员主动选择，或 AI 不可用时的兜底露出。
+  roadGroupVisible() {
+    const d = this.data.plan.diagnosis;
+    const aiSuggest = !!(d && ((d.roadTestAdvice && d.roadTestAdvice.suggested) || (d.needMoreInfo && d.needMoreInfo.needed)));
+    const aiFallback = !!(this.aiAssistEnabled() && this.data.plan.error);
+    return this.roadTestRequired() || !!this.data.roadOptIn || aiSuggest || aiFallback;
+  },
+
+  // 格式化诊断段视图：附动作中文标签，措辞保持「待排查方向」口径。
+  formatDiagnosis(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const directions = (Array.isArray(raw.directions) ? raw.directions : []).map((item, index) => {
+      const action = DIAGNOSIS_ACTION_LABELS[item.action] ? item.action : 'instrument';
+      return {
+        key: `d${index}`,
+        title: item.title || '待排查方向',
+        rationale: item.rationale || '',
+        action,
+        actionLabel: DIAGNOSIS_ACTION_LABELS[action],
+        actionText: item.actionText || '',
+        located: !!item.located,
+        confidenceLabel: item.confidence === 'high' ? '倾向较高' : (item.confidence === 'low' ? '待排除' : '参考')
+      };
+    });
+    const roadAdvice = raw.roadTestAdvice || {};
+    const info = raw.needMoreInfo || {};
+    const needMoreInfo = { needed: !!info.needed, askText: info.askText || '' };
+    const roadTestAdvice = { suggested: !!roadAdvice.suggested, reason: roadAdvice.reason || '', optional: true };
+    if (!raw.symptomSummary && !directions.length && !needMoreInfo.needed && !roadTestAdvice.suggested && !raw.repairAdvice) {
+      return null;
+    }
+    return {
+      symptomSummary: raw.symptomSummary || '',
+      directions,
+      roadTestAdvice,
+      needMoreInfo,
+      repairAdvice: raw.repairAdvice || '',
+      showRoadPrompt: roadTestAdvice.suggested || needMoreInfo.needed
+    };
+  },
+
+  // 按物理顺序排列分组（车外 → 舱内/机舱 → 路试 → 举升），路试插队时保留原组对象引用与组内已填内容。
+  syncChecklistOrder() {
+    const current = this.data.checklist || [];
+    if (!current.length) return;
+    const orderIndex = (key) => {
+      const idx = PHYSICAL_GROUP_ORDER.indexOf(key);
+      return idx < 0 ? PHYSICAL_GROUP_ORDER.length : idx;
+    };
+    const sorted = current.slice().sort((a, b) => orderIndex(a.group) - orderIndex(b.group));
+    const next = sorted.map((group, index) => {
+      const code = GROUP_CODES[index] || String(index + 1);
+      if (group.code === code) return group;
+      return Object.assign({}, group, { code });
+    });
+    const changed = next.some((group, index) => group !== current[index]);
+    if (!changed) return;
+    this.setData({ checklist: next }, () => this.refreshGroupSummaries());
+  },
+
   itemMatchesFilter(item, filter) {
     if (filter === 'abnormal') return item.result === 'abnormal';
     if (filter === 'unchecked') return !item.result || item.result === 'unchecked';
@@ -1225,6 +1464,7 @@ Page({
   refreshGroupSummaries() {
     const patch = {};
     const filter = this.data.checkFilter;
+    const firstGroupsDone = this.firstGroupsReady();
     let all = this.allItems();
     const photos = this.data.photos;
     let abnormalAll = 0;
@@ -1239,7 +1479,7 @@ Page({
 
     const evidenceOf = (item) => {
       const photoReady = photos.some((photo) => photo.itemKey === item.key && photo.url && !photo.uploadError);
-      const bodyReady = !!(item.bodyPart && String(item.bodyPart).trim());
+      const bodyReady = item.symptomOnly ? true : !!(item.bodyPart && String(item.bodyPart).trim());
       const noteReady = !!(item.note && String(item.note).trim());
       const handlingReady = !!item.handling;
       return {
@@ -1247,7 +1487,7 @@ Page({
         bodyReady,
         noteReady,
         handlingReady,
-        evidenceComplete: photoReady && bodyReady && noteReady && handlingReady
+        evidenceComplete: bodyReady && noteReady && handlingReady
       };
     };
 
@@ -1268,7 +1508,9 @@ Page({
     };
 
     const aiMap = this.aiInfo();
-    const hintMap = new Map(((this.data.plan && this.data.plan.fixedHints) || [])
+    const aiOn = this.aiAssistEnabled();
+    const hintList = aiOn ? ((this.data.plan && this.data.plan.fixedHints) || []) : [];
+    const hintMap = new Map(hintList
       .filter((hint) => hint && hint.fixedItemKey)
       .map((hint) => [hint.fixedItemKey, hint.text || '']));
     const applyAi = (item, path) => {
@@ -1292,7 +1534,7 @@ Page({
       const counts = { normal: 0, abnormal: 0, na: 0, unchecked: 0 };
       let groupRequiredLeft = 0;
       let groupVisible = 0;
-      const hidden = group.group === 'road' && !this.roadTestRequired();
+      const hidden = group.group === 'road' && !this.roadGroupVisible();
       if (group.hidden !== hidden) {
         group.hidden = hidden;
         patch[`checklist[${gi}].hidden`] = hidden;
@@ -1300,13 +1542,22 @@ Page({
       group.items.forEach((item, ii) => {
         const path = `checklist[${gi}].items[${ii}]`;
         applyAi(item, path);
+        const switchHidden = !aiOn && !item.checklistKey && !!item.aiJudgmentId;
+        if (item.aiSwitchHidden !== switchHidden) {
+          item.aiSwitchHidden = switchHidden;
+          patch[path + '.aiSwitchHidden'] = switchHidden;
+        }
+        if (hidden || switchHidden) {
+          if (item.hidden !== hidden) {
+            item.hidden = hidden;
+            patch[path + '.hidden'] = hidden;
+          }
+          updateItemState(item, path, false, false, false);
+          return;
+        }
         if (item.hidden !== hidden) {
           item.hidden = hidden;
           patch[path + '.hidden'] = hidden;
-        }
-        if (hidden) {
-          updateItemState(item, path, false, false, false);
-          return;
         }
         const bucket = item.result === 'na' ? 'na' : (counts[item.result] !== undefined ? item.result : 'unchecked');
         counts[bucket] += 1;
@@ -1323,19 +1574,20 @@ Page({
         updateItemState(item, path, requiredNow, visible, true);
       });
       requiredLeft += groupRequiredLeft;
-      const total = group.items.length;
-      const confirmed = group.items.filter((item) => !!item.result).length;
+      const total = group.items.filter((item) => !item.aiSwitchHidden).length;
+      const activeDone = group.items.filter((item) => !item.aiSwitchHidden && !!item.result).length;
       const summary = '正常 ' + counts.normal + ' · 异常 ' + counts.abnormal + ' · 未检查 ' + counts.unchecked
         + (counts.na ? ' · 不适用 ' + counts.na : '');
       const groupPatch = {
         summary,
-        doneCount: confirmed,
+        activeTotal: total,
+        doneCount: activeDone,
         abnormalCount: counts.abnormal,
         uncheckedCount: counts.unchecked,
         naCount: counts.na,
         requiredLeft: groupRequiredLeft,
         visibleCount: groupVisible,
-        percent: total ? Math.round(confirmed / total * 100) : 0
+        percent: total ? Math.round(activeDone / total * 100) : 0
       };
       Object.keys(groupPatch).forEach((key) => {
         if (group[key] !== groupPatch[key]) patch[`checklist[${gi}].${key}`] = groupPatch[key];
@@ -1343,25 +1595,35 @@ Page({
     });
 
     const extras = this.data.extras;
-    const symptomCount = extras.filter((item) => item.groupName === SYMPTOM_GROUP_NAME).length;
+    extras.forEach((item, ei) => {
+      const path = `extras[${ei}]`;
+      applyAi(item, path);
+      const switchHidden = !aiOn && !!item.aiJudgmentId;
+      if (item.aiSwitchHidden !== switchHidden) {
+        item.aiSwitchHidden = switchHidden;
+        patch[path + '.aiSwitchHidden'] = switchHidden;
+      }
+    });
+    const activeExtras = extras.filter((item) => !item.aiSwitchHidden);
+    const symptomCount = activeExtras.filter((item) => item.groupName === SYMPTOM_GROUP_NAME).length;
     const extrasMeta = {
-      total: extras.length,
-      doneCount: extras.filter((item) => !!item.result).length,
-      abnormalCount: extras.filter((item) => item.result === 'abnormal').length,
+      total: activeExtras.length,
+      doneCount: activeExtras.filter((item) => !!item.result).length,
+      abnormalCount: activeExtras.filter((item) => item.result === 'abnormal').length,
       visibleCount: 0,
-      title: symptomCount && symptomCount === extras.length
+      title: symptomCount && symptomCount === activeExtras.length
         ? SYMPTOM_GROUP_NAME
         : (symptomCount ? '症状检测与其他发现' : '其他发现')
     };
-    extras.forEach((item, ei) => {
-      applyAi(item, `extras[${ei}]`);
+    activeExtras.forEach((item) => {
+      const ei = extras.indexOf(item);
       const visible = this.itemMatchesFilter(Object.assign({}, item, { requiredNow: false }), filter);
       if (visible) extrasMeta.visibleCount += 1;
       updateItemState(item, `extras[${ei}]`, false, visible);
     });
 
     all = this.allItems();
-    const total = this.data.checklist.reduce((sum, group) => sum + (group.hidden ? 0 : group.items.length), 0);
+    const total = this.data.checklist.reduce((sum, group) => sum + (group.hidden ? 0 : group.items.filter((item) => !item.aiSwitchHidden).length), 0) + activeExtras.length;
     const shown = all;
     const unchecked = Math.max(total - checked, 0);
     const percent = requiredTotal ? Math.round(requiredChecked / requiredTotal * 100) : 0;
@@ -1419,6 +1681,7 @@ Page({
         || photo.uploadError !== oldUnbound[index].uploadError)) {
       patch.unboundPhotos = unboundPhotos;
     }
+    if (this.data.firstGroupsDone !== firstGroupsDone) patch.firstGroupsDone = firstGroupsDone;
     if (Object.keys(patch).length) this.setData(patch);
     if (typeof this.syncAgentScene === 'function') this.syncAgentScene();
   },
@@ -1435,7 +1698,12 @@ Page({
   },
 
   toggleGroup(event) {
-    const gi = Number(event.currentTarget.dataset.gi);
+    const dataset = event.currentTarget.dataset;
+    let gi = Number(dataset.gi);
+    if (dataset.group) {
+      const found = this.data.checklist.findIndex((entry) => entry.group === dataset.group);
+      if (found >= 0) gi = found;
+    }
     const group = this.data.checklist[gi];
     if (!group) return;
     this.setData({ [`checklist[${gi}].collapsed`]: !group.collapsed });
@@ -1517,7 +1785,7 @@ Page({
       }
     }
     this.setData({ [field]: value });
-    this.rememberAgentFocus(null, AGENT_FIELD_LABELS[field] || field);
+    this.rememberAgentFocus(null, AGENT_FIELD_LABELS[field] || field, { soon: true });
     if (field === 'intake.demand' || field === 'symptomCondition') this.scheduleAutoPlan();
     if (VEHICLE_MORE_FIELDS.some((key) => key === field)) this.refreshIntakeVehicleMoreSummary();
     validation.clearOnInput(this, event, {
@@ -1527,7 +1795,6 @@ Page({
       'intake.vin': 'vin'
     });
     this.schedulePersistDraft();
-    if (field.indexOf('intake.') === 0) this.scheduleAutoSaveIntake();
   },
 
   scanVehicleField(event) {
@@ -1587,7 +1854,6 @@ Page({
       }
       this.setData(patch, () => {
         this.schedulePersistDraft();
-        if (Object.keys(patch).length) this.scheduleAutoSaveIntake();
         if (patch['intake.vin'] && isValidVin(validVin) && hasValidVinCheckDigit(validVin)) this.decodeVinModel({ silent: true });
       });
       // 只提示当前入口对应的字段是否识别成功，另一字段能识别就一并回填。
@@ -1662,7 +1928,6 @@ Page({
       this.lastDecodedVin = vin;
       this.setData(patch, () => this.refreshIntakeVehicleMoreSummary());
       this.schedulePersistDraft();
-      if (Object.keys(patch).length) this.scheduleAutoSaveIntake();
       if (!settings.silent) wx.showToast({ title: brand || model ? '车型已带出' : '未查到车型，请手工填写', icon: 'none' });
       return result;
     }).catch((error) => {
@@ -1825,7 +2090,7 @@ Page({
   setResult(event) {
     if (this.data.readOnly) return;
     const dataset = event.currentTarget.dataset;
-    const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     if (!item || item.locked) return;
     this.rememberAgentFocus(item, 'result');
     const result = dataset.result;
@@ -1833,7 +2098,7 @@ Page({
       wx.showToast({ title: '未举升时该项只能记未检查或不适用', icon: 'none' });
       return;
     }
-    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     const nextResult = item.result === result ? '' : result;
     const patch = {};
     patch[path + '.result'] = nextResult;
@@ -1858,18 +2123,18 @@ Page({
       const photos = this.photosWithoutItemInspect(this.data.photos, item.key);
       if (photos !== this.data.photos) patch.photos = photos;
     }
-    this.setData(patch, () => { this.syncItemPhotos(); this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+    this.setData(patch, () => { this.syncItemPhotos(); this.refreshGroupSummaries(); this.schedulePersistDraft(); this.schedulePlanAfterFindingsChange(); });
   },
 
   setHandling(event) {
     if (this.data.readOnly) return;
     const dataset = event.currentTarget.dataset;
-    const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     if (!item || item.locked) return;
     this.rememberAgentFocus(item, 'handling');
     const handling = dataset.handling;
     if (!handling || item.handling === handling) return;
-    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     const patch = {
       [path + '.handling']: handling,
       [path + '.handlingLabel']: handlingLabel(handling),
@@ -1885,8 +2150,8 @@ Page({
 
   onItemNoteInput(event) {
     const dataset = event.currentTarget.dataset;
-    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
-    const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     if (item) this.rememberAgentFocus(item, 'note');
     const note = event.detail.value;
     const patch = { [path + '.note']: note };
@@ -1905,16 +2170,16 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
-    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); this.schedulePlanAfterFindingsChange(); });
   },
 
   onItemBodyPartInput(event) {
     const dataset = event.currentTarget.dataset;
-    const item = this.findItem(dataset.list, dataset.gi, dataset.ii);
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     if (!item) return;
     this.rememberAgentFocus(item, 'bodyPart');
     const value = event.detail.value;
-    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii);
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     const patch = { [path + '.bodyPart']: value };
     if (item.aiReview) patch[path + '.aiReview'] = '';
     if (item.invalid) {
@@ -2069,7 +2334,11 @@ Page({
         [`${listKey}[${index}].uploading`]: false,
         [`${listKey}[${index}].uploadError`]: false
       }, () => {
-        if (listKey === 'photos') this.syncItemPhotos();
+        if (listKey === 'photos') {
+          this.syncItemPhotos();
+          const uploadedPhoto = current[index];
+          if (uploadedPhoto && uploadedPhoto.itemKey) this.scheduleAutoItemRecognition(uploadedPhoto.itemKey);
+        }
         this.schedulePersistDraft();
       });
       return uploaded;
@@ -2142,7 +2411,11 @@ Page({
         [`${listKey}[${index}].uploading`]: false,
         [`${listKey}[${index}].uploadError`]: false
       }, () => {
-        if (listKey === 'photos') this.syncItemPhotos();
+        if (listKey === 'photos') {
+          this.syncItemPhotos();
+          const uploadedPhoto = current[index];
+          if (uploadedPhoto && uploadedPhoto.itemKey) this.scheduleAutoItemRecognition(uploadedPhoto.itemKey);
+        }
         this.schedulePersistDraft();
       });
       return uploaded;
@@ -2276,8 +2549,38 @@ Page({
     this.runItemRecognition(ref, collected, !!dataset.force);
   },
 
+  // 开关开启时：异常项照片上传成功后自动识别（同组连续多张 600ms 合并为一次），不覆盖已填内容，失败回落手工填写。
+  scheduleAutoItemRecognition(itemKey) {
+    // 页面照片自动识别已移除：识别与诊断统一走右下角悬浮「AI 助手」对话框，避免后台占算力与打扰。
+    return;
+    this._autoPhotoTimers = this._autoPhotoTimers || {};
+    if (this._autoPhotoTimers[itemKey]) clearTimeout(this._autoPhotoTimers[itemKey]);
+    this._autoPhotoTimers[itemKey] = setTimeout(() => {
+      delete this._autoPhotoTimers[itemKey];
+      this.runAutoItemRecognition(itemKey);
+    }, 600);
+  },
+
+  runAutoItemRecognition(itemKey) {
+    if (!this.aiAssistEnabled() || this.data.readOnly) return;
+    const ref = this.itemRefByKey(itemKey);
+    if (!ref || ref.item.locked || ref.item.result !== 'abnormal') return;
+    if (ref.item.aiState === 'loading') return;
+    const candidates = this.data.photos.filter((photo) => photo.itemKey === itemKey);
+    if (candidates.some((photo) => photo.uploading)) return;
+    const collected = this.collectItemPhotos(ref);
+    if (collected.error) return;
+    const stamp = collected.photos.map((photo) => photo.key || photo.url || photo.id).join('|');
+    this._autoRecognizedStamps = this._autoRecognizedStamps || {};
+    if (this._autoRecognizedStamps[itemKey] === stamp) return;
+    this._autoRecognizedStamps[itemKey] = stamp;
+    this.runItemRecognition(ref, collected, false);
+  },
+
   runItemRecognition(ref, collected, force) {
     const ownerKey = ref.item.key;
+    this._autoRecognizedStamps = this._autoRecognizedStamps || {};
+    this._autoRecognizedStamps[ownerKey] = collected.photos.map((photo) => photo.key || photo.url || photo.id).join('|');
     const request = this.nextAiRequest(ownerKey);
     const count = collected.photos.length;
     const partial = collected.total > count ? `（仅识别前 ${count} 张）` : '';
@@ -2298,7 +2601,8 @@ Page({
       context: {
         itemName: item.name || '',
         bodyPart: item.bodyPart || '',
-        note: item.note || ''
+        note: item.note || '',
+        symptomOnly: !!item.symptomOnly
       }
     }).then((result) => {
       if (!this.isAiRequestCurrent(ownerKey, request)) return;
@@ -2328,7 +2632,7 @@ Page({
     const patch = {};
     const proposal = { bodyPart: '', note: '' };
     const conflicts = [];
-    let nextBodyPart = String(item.bodyPart || '').trim();
+    const nextBodyPart = String(item.bodyPart || '').trim();
     let nextNote = String(item.note || '').trim();
 
     const applyText = (field, value, label) => {
@@ -2337,14 +2641,15 @@ Page({
       const current = String(item[field] || '').trim();
       if (!current) {
         patch[ref.path + '.' + field] = suggestion;
-        if (field === 'bodyPart') nextBodyPart = suggestion;
+        if (field === 'bodyPart') proposal.bodyPart = suggestion;
         if (field === 'note') nextNote = suggestion;
       } else if (current !== suggestion) {
         proposal[field] = suggestion;
         conflicts.push(label);
       }
     };
-    applyText('bodyPart', result.bodyPart, '部位');
+    // 症状型项不填部位：AI 只识别并描述症状。
+    if (!item.symptomOnly) applyText('bodyPart', result.bodyPart, '部位');
     applyText('note', result.note, '现象说明');
 
     if ((result.bodyPart || result.note) && (item.invalid)) {
@@ -2352,7 +2657,7 @@ Page({
       patch[ref.path + '.errorText'] = '';
     }
 
-    if (result.bodyPart && !String(item.bodyPart || '').trim()) {
+    if (!item.symptomOnly && result.bodyPart && !String(item.bodyPart || '').trim()) {
       this.data.photos.forEach((photo, index) => {
         if (photo.itemKey === item.key) patch[`photos[${index}].bodyPart`] = result.bodyPart;
       });
@@ -2361,9 +2666,9 @@ Page({
     let message = result.cached ? '已使用上次识别结果，填入后请核对' : '已填入，请核对后提交';
     if (conflicts.length) {
       message = (result.cached ? '上次识别结果：' : '') + conflicts.join('、') + '已有内容，未覆盖；可采用建议';
-    } else if (!nextBodyPart && !nextNote) {
-      message = '未识别出可填内容，请补充具体部位和现象说明';
-    } else if (!nextBodyPart) {
+    } else if (!nextNote) {
+      message = item.symptomOnly ? '未识别出可填内容，请补充症状描述' : '未识别出可填内容，请补充具体部位和现象说明';
+    } else if (!item.symptomOnly && !nextBodyPart) {
       message = '已填入现象说明，请补充具体部位';
     } else if (!nextNote) {
       message = '已填入部位，请补充看到的情况和处理建议';
@@ -2380,6 +2685,7 @@ Page({
       this.refreshGroupSummaries();
       this.syncItemPhotos();
       this.schedulePersistDraft();
+      this.schedulePlanAfterFindingsChange();
     });
   },
 
@@ -2389,9 +2695,10 @@ Page({
     if (!ref || !proposal) return;
     const patch = {};
     ['bodyPart', 'note'].forEach((field) => {
+      if (ref.item.symptomOnly && field === 'bodyPart') return;
       if (proposal[field]) patch[ref.path + '.' + field] = proposal[field];
     });
-    if (proposal.bodyPart) {
+    if (!ref.item.symptomOnly && proposal.bodyPart) {
       this.data.photos.forEach((photo, index) => {
         if (photo.itemKey === ref.item.key) patch[`photos[${index}].bodyPart`] = proposal.bodyPart;
       });
@@ -2654,7 +2961,7 @@ Page({
         draft: true
       });
       // 同一份诉求已由对话框编排过，页面不再重复编排。
-      this._lastAutoPlanSignature = String(this.data.intake.demand || '').trim() + '|' + (this.data.symptomCondition || '');
+      this._lastAutoPlanSignature = this.planInputSignature();
     } catch (error) {
       // 保存失败不阻塞这次应用；店员保存预检时会再存一次。
     }
@@ -2722,7 +3029,7 @@ Page({
       patch[ref.path + '.handlingLabel'] = handlingLabel(handling);
       patch[ref.path + '.handlingDescription'] = (HANDLING_META[handling] || {}).desc || '';
     }
-    if (suggestion.bodyPart && (opts.overwrite || !String(item.bodyPart || '').trim())) {
+    if (!item.symptomOnly && suggestion.bodyPart && (opts.overwrite || !String(item.bodyPart || '').trim())) {
       patch[ref.path + '.bodyPart'] = suggestion.bodyPart;
     }
     if (suggestion.note && (opts.overwrite || !String(item.note || '').trim())) {
@@ -2924,7 +3231,6 @@ Page({
       if (fieldPatch.belongings) fieldPatch.belongingOptions = this.belongingOptionsFromText(fieldPatch.belongings);
       this.setData(fieldPatch, () => this.schedulePersistDraft());
       this.refreshIntakeVehicleMoreSummary();
-      if (Object.keys(fieldPatch).some((key) => key.indexOf('intake.') === 0)) this.scheduleAutoSaveIntake();
     }
     if (intakeTouched) await this.saveAssistantIntake();
 
@@ -3037,7 +3343,7 @@ Page({
       const nextResult = ['normal', 'abnormal', 'unchecked', 'na'].includes(String(fix.result || ''))
         ? fix.result
         : (item.result || '');
-      const nextBodyPart = String(fix.bodyPart || '').trim() || item.bodyPart || '';
+      const nextBodyPart = item.symptomOnly ? '' : (String(fix.bodyPart || '').trim() || item.bodyPart || '');
       const nextNote = String(fix.note || '').trim() || item.note || '';
       if (nextResult === (item.result || '')
         && nextBodyPart === (item.bodyPart || '')
@@ -3154,7 +3460,7 @@ Page({
       }
       if (existing) {
         // 结论一致：只补空白的部位与说明。
-        if (!String(item.bodyPart || '').trim() && suggestion.bodyPart) patch[ref.path + '.bodyPart'] = suggestion.bodyPart;
+        if (!item.symptomOnly && !String(item.bodyPart || '').trim() && suggestion.bodyPart) patch[ref.path + '.bodyPart'] = suggestion.bodyPart;
         if (!String(item.note || '').trim() && suggestion.note) patch[ref.path + '.note'] = suggestion.note;
         return;
       }
@@ -3367,8 +3673,7 @@ Page({
       if (item.result === 'abnormal') {
         const missing = [];
         if (!item.handling) missing.push('处理结论');
-        if (!photos.some((photo) => photo.itemKey === item.key && photo.url && !photo.uploadError)) missing.push('现场照片');
-        if (!String(item.bodyPart || '').trim()) missing.push('具体部位');
+        if (!item.symptomOnly && !String(item.bodyPart || '').trim()) missing.push('具体部位');
         if (!String(item.note || '').trim()) missing.push('现象说明');
         if (missing.length) abnormalGaps.push({ name: item.name, missing });
         return;
@@ -3398,7 +3703,7 @@ Page({
         count: abnormalGaps.length,
         entries: abnormalGaps,
         names: abnormalGaps.map((entry) => entry.name),
-        text: `异常项缺照片或说明 ${abnormalGaps.length} 项：${lines.join('；')}`
+        text: `异常项证据不全 ${abnormalGaps.length} 项：${lines.join('；')}`
       });
     }
     if (naGaps.length) {
@@ -3514,7 +3819,7 @@ Page({
       } else {
         const summary = blocking.map((gap) => {
           if (gap.kind === 'required') return `必检项未完成 ${gap.count} 项`;
-          if (gap.kind === 'evidence') return `异常项缺照片或说明 ${gap.count} 项`;
+          if (gap.kind === 'evidence') return `异常项证据不全 ${gap.count} 项`;
           if (gap.kind === 'na') return `不适用原因未填 ${gap.count} 项`;
           if (gap.kind === 'lift') return `未举升却已记录结论 ${gap.count} 项`;
           if (gap.kind === 'intake') return `${gap.names.join('、')}未填`;
@@ -3988,7 +4293,7 @@ Page({
     const labels = { unchecked: '已记为未检', normal: '已记为正常', abnormal: '已记为异常' };
     wx.showToast({
       title: result === 'abnormal'
-        ? '已记为异常，请补照片与说明'
+        ? '已记为异常，请补部位与说明'
         : `「${item.name}」${labels[result] || '已记录'}`,
       icon: 'none'
     });
@@ -4232,10 +4537,7 @@ Page({
         if (!item.handling) {
           message = '请选择处理结论';
           toast = '请选择处理结论';
-        } else if (!this.data.photos.some((photo) => photo.itemKey === item.key && photo.url && !photo.uploadError)) {
-          message = '请至少上传 1 张现场照片';
-          toast = '异常项至少需要 1 张照片';
-        } else if (!item.bodyPart || !String(item.bodyPart).trim()) {
+        } else if (!item.symptomOnly && (!item.bodyPart || !String(item.bodyPart).trim())) {
           message = '请注明具体部位';
           toast = '请注明具体部位';
         } else if (!item.note || !String(item.note).trim()) {
@@ -4311,8 +4613,11 @@ Page({
         const ref = firstError.ref;
         return new Promise((resolve) => {
           const expandAndScroll = () => {
-            const group = ref.list === 'checklist' ? this.data.checklist[ref.gi] : null;
-            const expand = group && group.collapsed ? { [`checklist[${ref.gi}].collapsed`]: false } : {};
+            const pos = ref.list === 'checklist'
+              ? this.resolveItemPosition('checklist', ref.gi, ref.ii, ref.itemKey || (ref.item && ref.item.key))
+              : { gi: ref.gi };
+            const group = ref.list === 'checklist' ? this.data.checklist[pos.gi] : null;
+            const expand = group && group.collapsed ? { [`checklist[${pos.gi}].collapsed`]: false } : {};
             this.setData(expand, () => setTimeout(resolve, 100));
           };
           if (this.data.checkFilter !== 'all') {
@@ -4363,7 +4668,7 @@ Page({
       const bound = photos.find((photo) => photo.itemKey === item.key && photo.url && !photo.uploadError);
       return bound ? bound.id : '';
     };
-    return this.allItems().map((item) => ({
+    return this.allItems({ includeSwitchHidden: true }).map((item) => ({
       id: item.id || undefined,
       key: item.key,
       name: item.name,
@@ -4488,7 +4793,6 @@ Page({
     }, patch));
     this.applySavedOrder(saved);
     this.ensurePlan();
-    this.markIntakeAutoSaved();
     return saved;
   },
 
@@ -4516,7 +4820,6 @@ Page({
       });
       this.applySavedOrder(saved);
       this.ensurePlan();
-      this.markIntakeAutoSaved();
       const failed = this.countFailedPhotos();
       wx.showToast({
         title: failed.total ? ('草稿已保存，' + failed.total + ' 张照片待重试或删除') : '草稿已保存',
@@ -4624,9 +4927,10 @@ Page({
     if (!this.data.markNormalSheet.visible || this.data.saving) return;
     const total = this.data.markNormalSheet.total;
     const patch = { 'markNormalSheet.visible': false };
-    this.markNormalCandidates().forEach(({ gi, ii }) => {
-      patch[`checklist[${gi}].items[${ii}].result`] = 'normal';
-      patch[`checklist[${gi}].items[${ii}].handling`] = '';
+    this.markNormalCandidates().forEach(({ item }) => {
+      const path = this.itemPath('checklist', 0, 0, item.key);
+      patch[`${path}.result`] = 'normal';
+      patch[`${path}.handling`] = '';
     });
     this.setData(patch, () => {
       this.refreshGroupSummaries();

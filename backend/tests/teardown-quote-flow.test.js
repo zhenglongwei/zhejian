@@ -317,7 +317,7 @@ test('车主进度每个节点带具体内容：报价明细、竣工检验与�
       safety: { result: 'passed', note: '' },
       leak: { result: 'na', note: '' }
     },
-    finalChecks: { projects: [{ name: '更换前刹车片', checked: true }], torque: true, roadTest: true, cleaning: true },
+    finalChecks: { mode: 'projects', projects: [{ name: '更换前刹车片', checked: true }], roadTest: true, cleaning: true },
     roadTestResult: '制动正常，无异响',
     roadTestDistanceKm: 6,
     report: {
@@ -335,7 +335,9 @@ test('车主进度每个节点带具体内容：报价明细、竣工检验与�
   assert.ok(facts.quality, '竣工检验节点带检验内容');
   assert.equal(facts.quality.projectResults[0].resultLabel, '检验正常');
   assert.equal(facts.quality.checks.find((check) => check.key === 'leak').resultLabel, '不适用');
-  assert.equal(facts.quality.finalChecks.items.length, 3);
+  // 项目制单不再显示固定的「扭矩复紧」行，最终检验只剩路试与清洁两项。
+  assert.equal(facts.quality.finalChecks.items.length, 2);
+  assert.equal(facts.quality.finalChecks.items.some((item) => item.key === 'torque'), false);
   assert.equal(facts.quality.roadTestDistanceKm, 6);
   assert.ok(facts.quality.declaredAt);
   assert.ok(facts.delivery, '交车节点带交车摘要');

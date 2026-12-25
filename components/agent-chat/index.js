@@ -26,6 +26,110 @@ function clock(value) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+// 根据当前节点与页面摘要猜测店员下一步想问什么，生成快捷提问（点一下直接发送）。
+const OTHER_NODE_PROMPTS = {
+  quote: [
+    { label: '拟报价草稿', prompt: '根据已查到的预检异常，帮我整理一份报价草稿思路（先别提交，把建议项目和依据列给我确认）。' },
+    { label: '查报价问题', prompt: '帮我审视一下当前报价单，站在车主角度指出可能被质疑的地方：有没有缺依据、重复、配件费工时费不清或把检查费单列。' },
+    { label: '写拆检费说明', prompt: '帮我看看这份报价里「深度诊断/拆检费」的理由、范围、方法说明该怎么写更清楚规范。' },
+    { label: '怎么跟车主说', prompt: '帮我把当前报价里的关键项目用车主听得懂的大白话解释一下，讲清楚为什么要修、不修有什么风险。' }
+  ],
+  teardown: [
+    { label: '拟拆检部位原因', prompt: '根据预检异常和车主诉求，帮我梳理建议拆检的部位和每个部位要查什么（拆检必须走授权）。' },
+    { label: '写拆检结论', prompt: '我口述一下拆开后看到的情况，你帮我整理成规范的拆检结论记录，我说完你再调工具。' },
+    { label: '拆检费怎么写', prompt: '帮我看看拆检授权里的拆检费理由、检测范围和收费约定该怎么写清楚，避免车主误解。' },
+    { label: '还差哪些授权', prompt: '帮我看一下当前工单拆检授权和拆检记录的状态，还差哪些步骤。' }
+  ],
+  work: [
+    { label: '写施工说明', prompt: '我口述一下刚做的施工操作，你帮我整理成规范的施工说明文案（写清做了什么、怎么做、结果如何），我说完你再记录。' },
+    { label: '查留证缺口', prompt: '帮我核对当前施工项目的留证缺口：施工说明、处理依据、旧件去向和各类照片还缺什么？' },
+    { label: '整理增项说明', prompt: '施工中发现新问题需要增项，帮我理一下增项原因怎么写清楚，以及需要补哪些照片说明。' }
+  ],
+  quality: [
+    { label: '核对质检缺口', prompt: '帮我核对当前竣工检验的完成情况：各检验项、路试情况和车容检查还差哪些没填？' },
+    { label: '写路试结论', prompt: '我告诉你路试时试了什么、车是什么表现，帮我整理成规范的竣工路试结论。' }
+  ],
+  completion: [
+    { label: '核对竣工资料', prompt: '帮我核对一下进入竣工/完工环节还缺哪些必查项或确认项。' }
+  ],
+  settlement: [
+    { label: '核对结算明细', prompt: '帮我核对当前结算金额和报价、已确认项目的对应关系，看有没有不一致的地方。' }
+  ],
+  handover: [
+    { label: '写交车叮嘱', prompt: '根据本单修了什么，帮我列 3–5 条交车时要口头叮嘱车主的用车和保养注意事项。' }
+  ],
+  delivery: [
+    { label: '写交车叮嘱', prompt: '根据本单修了什么，帮我列 3–5 条交车时要口头叮嘱车主的用车和保养注意事项。' }
+  ],
+  case: [
+    { label: '检查案例隐私', prompt: '帮我检查这个维修案例公开内容里有没有泄露车主隐私（车牌、电话、人物、具体时间、整车外观等）。' },
+    { label: '润色案例故事', prompt: '把这个案例整理成车主看得懂的故障排查故事（非广告口吻，突出怎么找到问题怎么修好）。' }
+  ]
+};
+
+function quickPromptsOf(scene) {
+  const s = scene || {};
+  const node = s.node || 'precheck';
+  const summary = String(s.summary || '');
+  if (node !== 'precheck') {
+    return (OTHER_NODE_PROMPTS[node] || [
+      { label: '这单下一步干啥', prompt: '帮我看看当前工单进行到哪一步了，下一步我该做什么、怎么做。' },
+      { label: '查这单缺什么', prompt: '帮我核对一下当前环节还有哪些必填信息、必做项目或确认流程没完成。' }
+    ]).slice(0, 4);
+  }
+
+  const demand = (s.fields && typeof s.fields.demand === 'string')
+    ? s.fields.demand.trim()
+    : (summary.indexOf('诉求 未填') >= 0 || summary.indexOf('诉求：未填') >= 0 ? '' : '已填');
+  const abMatch = summary.match(/异常\s*(\d+)\s*项/);
+  const abnormalCount = abMatch ? Number(abMatch[1]) || 0 : 0;
+  const doneMatch = summary.match(/必检进度：(\d+)\/(\d+)/);
+  const doneCount = doneMatch ? Number(doneMatch[1]) || 0 : 0;
+  const totalCount = doneMatch ? Number(doneMatch[2]) || 0 : 0;
+  const completed = summary.indexOf('预检已完成') >= 0;
+  const focusItem = String(s.focusItem || '').trim();
+
+  if (completed) {
+    return [
+      { label: '整理给车主的话', prompt: '把本单预检发现的问题整理成车主听得懂的口语说明，讲清楚严不严重、为什么要修，先给我看看不用发出去。' },
+      { label: '分析异常原因', prompt: '结合预检已经记录下来的异常现象，帮我讲讲可能对应的故障原因和后续维修方向（只分析，不加新检查项）。' },
+      { label: '保养与用车建议', prompt: '根据这台车的情况，帮我列几条交车时给车主的保养和用车建议，口语化不要广告词。' }
+    ];
+  }
+
+  const candidates = [];
+  const focusLabel = focusItem ? ('「' + focusItem.slice(0, 7) + (focusItem.length > 7 ? '…' : '') + '」怎么查') : '';
+  const focusChip = focusItem ? {
+    label: focusLabel,
+    prompt: '我现在准备查「' + focusItem + '」，告诉我具体操作手法、重点看或听什么，以及出现什么现象算异常。'
+  } : null;
+  const causeChip = { label: '分析故障原因', prompt: '请结合车主诉求、症状工况和目前已记录的异常检查结果，帮我分析最可能的故障原因和排查方向。' };
+  const listChip = { label: '生成加查清单', prompt: '请帮我生成针对性的预检加查建议清单并加进清单，注意跟清单已有项目和已查部位去重。' };
+  const roadChip = { label: '要路试还是拆检', prompt: '根据现在的症状和已查结果，需不需要做路试、上仪器检测（不拆件）还是拆检？帮我判断并说明理由。' };
+  const ownerChip = { label: '整理给车主的话', prompt: '把目前查到的异常整理成车主听得懂的口语说明，讲清楚严不严重、为什么要查，先给我看看不用发出去。' };
+  const gapChip = { label: '核对预检缺口', prompt: '帮我核对一下当前预检进度：必检项、异常部位、处理结论和原因说明还差哪些没完成？' };
+
+  if (!demand) {
+    candidates.push({ label: '问诊怎么问车主', prompt: '车主诉求还没写清楚，帮我列 3 句最实用的话，教我怎么问清车主的故障现象和出现时机。' });
+  }
+  candidates.push(causeChip);
+  if (focusChip) candidates.push(focusChip);
+  candidates.push(listChip);
+  candidates.push(roadChip);
+  if (abnormalCount > 0) candidates.push(ownerChip);
+  if (!demand || (totalCount > 0 && doneCount >= totalCount)) candidates.push(gapChip);
+  candidates.push(gapChip);
+
+  const seen = {};
+  const result = [];
+  for (let i = 0; i < candidates.length && result.length < 4; i += 1) {
+    if (seen[candidates[i].label]) continue;
+    seen[candidates[i].label] = true;
+    result.push(candidates[i]);
+  }
+  return result;
+}
+
 function chatSub(node) {
   return `${agentExecutor.nodeLabel(node)} · 发照片或写一句话`;
 }
@@ -159,6 +263,7 @@ Component({
     maxPhotos: MAX_PHOTOS,
     nodeLabel: '预检',
     headSub: '',
+    quickPrompts: [],
     messages: [],
     attachments: [],
     text: '',
@@ -188,12 +293,15 @@ Component({
       const node = scene.node || 'precheck';
       const session = agentSession.read(this.data.orderId);
       this.setData({
-        open: !!session.open,
+        // 进入新页面时弹层始终默认收起，只由店员主动点击悬浮「AI」按钮打开，绝不自动盖住详情页。
+        // 未发送的草稿文字仍保留，方便跨页面继续输入。
+        open: false,
         text: session.text || '',
         nodeLabel: agentExecutor.nodeLabel(node),
         headSub: chatSub(node)
       });
       this._lastNode = node;
+      this.refreshQuickPrompts();
       if (this.data.orderId) this.loadMessages();
     },
     detached() {
@@ -203,20 +311,42 @@ Component({
   },
 
   methods: {
+    refreshQuickPrompts(sceneOverride) {
+      const next = quickPromptsOf(sceneOverride || this.data.scene);
+      if (JSON.stringify(next) !== JSON.stringify(this.data.quickPrompts || [])) {
+        this.setData({ quickPrompts: next });
+      }
+    },
+
+    onQuickPrompt(event) {
+      if (this.data.historyOpen) return;
+      if (this.data.sending) {
+        wx.showToast({ title: '上一条还在回复，请稍等', icon: 'none' });
+        return;
+      }
+      const prompt = String(((event && event.currentTarget && event.currentTarget.dataset) || {}).prompt || '').trim();
+      if (!prompt) return;
+      this.setData({ text: prompt }, () => this.send());
+    },
+
     onSceneChange(next) {
-      const node = next.node || 'precheck';
+      const target = next && typeof next === 'object' ? next : {};
+      const node = target.node || 'precheck';
       const changed = node !== this._lastNode;
       this._lastNode = node;
+      // 严禁在 scene 的 observer 里 setData({ scene })：回写同名 property 会再次触发 observer 形成死循环卡死页面。
       this.setData({
         nodeLabel: agentExecutor.nodeLabel(node),
         headSub: this.data.historyOpen ? this.data.headSub : chatSub(node)
       });
+      this.refreshQuickPrompts(target);
       if (changed && !this.data.historyOpen) this.loadMessages();
     },
 
     open() {
       agentSession.patch(this.data.orderId, { open: true, text: this.data.text || '' });
       this.setData({ open: true });
+      this.refreshQuickPrompts();
       this.triggerEvent('open');
       this.loadMessages();
     },
@@ -368,6 +498,7 @@ Component({
           scrollIntoView: messages.length ? 'msg-' + messages[messages.length - 1].id : ''
         });
         this.triggerEvent('loaded', { messages });
+        this.refreshQuickPrompts();
       }).catch(() => {
         if (this._loadSeq !== seq || this._unloaded) return;
         this.setData({ loading: false, loadError: true });
@@ -545,6 +676,7 @@ Component({
         source: 'send',
         replyMessageId: id
       });
+      this.refreshQuickPrompts();
     },
 
     updateMessage(id, patch) {

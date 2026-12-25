@@ -31,65 +31,18 @@ Page({
     formErrorTitle: '',
     formErrorSummary: '',
     formErrorFocus: '',
-    qaItems: [],
-    qaQuestion: '',
-    qaAsking: false,
-    qaError: '',
-    qaPlaceholder: '例如：输入您想了解的问题',
-    qaQuick: []
+    openNodes: {}
   },
 
   onLoad(options = {}) {
     this.setData({ token: options.token || '' });
     this.load();
-    this.loadQa();
   },
 
-  // 车主问答：按当前流程阶段给出快捷问法，中立 AI 只依据本单事实回答，不转交门店；每一问每一答都留存为记录。
-  loadQa() {
-    if (!this.data.token) return Promise.resolve();
-    return api.getOwnerQa(this.data.token).then((result) => {
-      const quick = result && Array.isArray(result.quickQuestions)
-        ? result.quickQuestions.filter(Boolean)
-        : [];
-      const patch = { qaItems: (result && result.items) || [], qaError: '' };
-      if (quick.length) {
-        patch.qaQuick = quick;
-        patch.qaPlaceholder = `例如：${quick[0]}`;
-      }
-      this.setData(patch);
-    }).catch(() => {});
-  },
-
-  onQaInput(event) {
-    this.setData({ qaQuestion: event.detail.value });
-  },
-
-  tapQuickQuestion(event) {
-    return this.askQa(event.currentTarget.dataset.question);
-  },
-
-  submitQa() {
-    return this.askQa();
-  },
-
-  askQa(question) {
-    const text = String(question || this.data.qaQuestion || '').trim();
-    if (!text) {
-      this.setData({ qaError: '请输入要问的问题' });
-      return Promise.resolve();
-    }
-    if (this.data.qaAsking) return Promise.resolve();
-    this.setData({ qaAsking: true, qaError: '' });
-    return api.askOwnerQa(this.data.token, { question: text }).then((item) => {
-      this.setData({
-        qaAsking: false,
-        qaQuestion: '',
-        qaItems: [item].concat(this.data.qaItems)
-      });
-    }).catch((error) => {
-      this.setData({ qaAsking: false, qaError: (error && error.message) || '提问未成功，请稍后重试' });
-    });
+  toggleNode(event) {
+    const key = event.currentTarget.dataset.key;
+    if (!key) return;
+    this.setData({ [`openNodes.${key}`]: !this.data.openNodes[key] });
   },
 
   onBack() {
@@ -99,13 +52,11 @@ Page({
 
   onRetry() {
     this.load();
-    this.loadQa();
   },
 
   onRefresh() {
     this.setData({ refreshing: true });
     this.load(true);
-    this.loadQa();
   },
 
   load(silent) {
@@ -195,6 +146,40 @@ Page({
             : ''
         }))
       } : null;
+      // 收起的节点只留一行摘要，展开才看全文，避免进度页整屏密排。
+      const summaryFor = (node) => {
+        if (node.key === 'confirmed') return quoteBlocks.length ? `${quoteBlocks.length} 张单据 · 主报价 ${quoteBlocks[0].totalText}` : '';
+        if (node.key === 'teardown') {
+          if (teardownReport) return `拆检报告 · 发现异常 ${(teardownReport.summary || {}).abnormal || 0} 项`;
+          return progress.teardownPending ? '拆检进行中' : '';
+        }
+        if (node.key === 'repair') return items.length ? `${progress.doneCount}/${progress.totalItems} 项已完成` : '';
+        if (node.key === 'completion') return quality ? `${(quality.projectResults || []).length} 项检验已记录` : '';
+        if (node.key === 'settled') return settlement ? `应收 ${settlement.dueText} · 实收 ${settlement.paidText}` : '';
+        if (node.key === 'delivered') {
+          if (!progress.delivery) return '';
+          return progress.delivery.finalMileage ? `交车里程 ${progress.delivery.finalMileage} km` : '交车信息已记录';
+        }
+        return '';
+      };
+      const nodes = (progress.nodes || []).map((node) => ({
+        ...node,
+        atText: node.at ? formatDate(new Date(node.at).getTime(), true) : '',
+        summary: summaryFor(node),
+        hasContent: node.key === 'repair'
+          || (node.key === 'confirmed' && quoteBlocks.length > 0)
+          || (node.key === 'teardown' && !!teardownReport)
+          || (node.key === 'completion' && !!quality)
+          || (node.key === 'settled' && !!settlement)
+          || (node.key === 'delivered' && !!progress.delivery)
+      }));
+      const currentKey = (nodes.find((node) => node.active) || nodes[nodes.length - 1] || {}).key || '';
+      const openNodes = {};
+      nodes.forEach((node) => {
+        openNodes[node.key] = Object.prototype.hasOwnProperty.call(this.data.openNodes, node.key)
+          ? this.data.openNodes[node.key]
+          : node.key === currentKey;
+      });
       this.setData({
         progress,
         items,
@@ -207,10 +192,8 @@ Page({
         quoteBlocks,
         quality,
         delivery: progress.delivery || null,
-        nodes: (progress.nodes || []).map((node) => ({
-          ...node,
-          atText: node.at ? formatDate(new Date(node.at).getTime(), true) : ''
-        })),
+        nodes,
+        openNodes,
         loading: false,
         refreshing: false,
         error: '',
@@ -308,7 +291,6 @@ Page({
     api.decideOwnerSupplement(this.data.token, pending.id, payload).then(() => {
       wx.showToast({ title: payload.action === 'confirm' ? '增项已确认' : '已记录暂不处理', icon: 'success' });
       this.load(true);
-      this.loadQa();
     }).catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 }))
       .finally(() => this.setData({ submitting: false }));
   },

@@ -51,6 +51,12 @@ function checklistItemOf(item) {
   return null;
 }
 
+// 症状型项（路试）：异常是行驶症状，不是具体部位，证据不要求填写部位。
+function isSymptomOnlyItem(item) {
+  const def = checklistItemOf(item);
+  return !!(def && def.group.symptomOnly);
+}
+
 function isBoundPhoto(photo, item) {
   if (!photo) return false;
   const key = item.key || '';
@@ -101,10 +107,9 @@ function assertPrecheckComplete(order, payload, options = {}) {
         throw badRequest(`异常项「${name}」请选择处理结论（${['now', 'suggest', 'observe'].map(handlingLabel).join('/')}）`);
       }
       const bound = photos.filter((photo) => isBoundPhoto(photo, item));
-      if (!bound.some((photo) => String(photo.url || '').trim())) {
-        throw badRequest(`异常项「${name}」至少需要一张已上传成功的现场照片`);
-      }
-      if (!bound.some((photo) => String(photo.bodyPart || '').trim())) {
+      if (!isSymptomOnlyItem(item)
+        && !String(item.bodyPart || '').trim()
+        && !bound.some((photo) => String(photo.bodyPart || '').trim())) {
         throw badRequest(`异常项「${name}」请注明具体部位（如右前刹车片）`);
       }
       if (!String(item.note || '').trim()) {
@@ -161,8 +166,9 @@ function precheckGaps(order, options = {}) {
       const missing = [];
       if (!item.handling) missing.push('处理结论');
       const bound = photos.filter((photo) => isBoundPhoto(photo, item));
-      if (!bound.some((photo) => String(photo.url || '').trim())) missing.push('现场照片');
-      if (!bound.some((photo) => String(photo.bodyPart || '').trim())) missing.push('具体部位');
+      if (!isSymptomOnlyItem(item)
+        && !String(item.bodyPart || '').trim()
+        && !bound.some((photo) => String(photo.bodyPart || '').trim())) missing.push('具体部位');
       if (!String(item.note || '').trim()) missing.push('现象说明');
       if (missing.length) abnormalGaps.push(`「${name}」缺${missing.join('、')}`);
     }
@@ -172,7 +178,7 @@ function precheckGaps(order, options = {}) {
     }
   });
   if (abnormalGaps.length) {
-    gaps.push({ kind: 'abnormal', blocking: true, text: `异常项缺照片或说明 ${abnormalGaps.length} 项：${abnormalGaps.join('；')}` });
+    gaps.push({ kind: 'abnormal', blocking: true, text: `异常项证据不全 ${abnormalGaps.length} 项：${abnormalGaps.join('；')}` });
   }
   if (liftConflicts.length) {
     gaps.push({ kind: 'lift_conflict', blocking: true, text: `未举升却已记录结论 ${liftConflicts.length} 项（${liftConflicts.join('、')}），需改为未检查或不适用` });

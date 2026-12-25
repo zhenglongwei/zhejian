@@ -699,8 +699,9 @@ async function settleAndHandover(flow, context) {
   for (const section of s.reportSections) {
     const before = (await data(flow)).reportSections.find((entry) => entry.key === section.key);
     if (before.confirmed) continue;
-    if ((await data(flow)).activeReportSection !== section.key) {
-      await flow.tapSelector(`#handover-section-${section.key} .report-section__head`, { timeout: 10000 });
+    if (!String(before.value || '').trim()) {
+      await flow.inputSelector(`#handover-section-${section.key} textarea`,
+        'E2E：门店已按本单检测、报价、施工与结算记录核对本段内容。', { timeout: 10000 });
       await sleep(300);
     }
     const button = await (await flow.page()).$(`#handover-section-${section.key} .report-section__button`);

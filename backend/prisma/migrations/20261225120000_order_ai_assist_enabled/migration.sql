@@ -1,0 +1,1 @@
+ALTER TABLE RepairOrder ADD COLUMN `aiAssistEnabled` BOOLEAN NOT NULL DEFAULT true;

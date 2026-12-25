@@ -3,6 +3,7 @@ const { formatMoney, formatRelative, formatDate } = require('../../utils/format'
 const { ORDER_TABS, STAGE_LABELS } = require('../../constants/enums');
 const { syncTabBar } = require('../../utils/tabbar');
 const { refreshPermissions } = require('../../constants/permissions');
+const { plateOf } = require('../../utils/intake-draft');
 
 function orderAmountText(order) {
   if (order.settlement && order.settlement.status === 'settled') {
@@ -45,6 +46,7 @@ Page({
         orders: orders.map((order) => {
           const status = orderStatus(order);
           return Object.assign({}, order, {
+            plate: plateOf(order),
             stageLabel: STAGE_LABELS[order.stage] || order.stage,
             statusText: status.text,
             statusClass: status.cls,

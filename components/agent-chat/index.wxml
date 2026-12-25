@@ -152,9 +152,14 @@
       </view>
       <view wx:elif="{{!messages.length}}" class="agent-empty">
         <view class="agent-empty__avatar">AI</view>
-        <view class="agent-empty__title">发照片或说一句话</view>
-        <view class="agent-empty__hint">我能帮你记录检查、改接车信息，也能完成预检</view>
-        <view class="agent-empty__hint">改动会直接保存到工单并同步到页面</view>
+        <view class="agent-empty__title">发照片，或点下面直接问</view>
+        <view class="agent-empty__hint">能帮你分析故障原因、列加查建议，也能记录检查、改接车信息</view>
+        <view class="agent-quick-empty" wx:if="{{quickPrompts.length}}">
+          <view class="agent-quick-empty__title">猜你想问 · 点一下直接发</view>
+          <view class="agent-quick-grid">
+            <view wx:for="{{quickPrompts}}" wx:key="label" class="quick-chip" data-prompt="{{item.prompt}}" catchtap="onQuickPrompt" hover-class="quick-chip--hover">{{item.label}}</view>
+          </view>
+        </view>
       </view>
 
       <template is="agentMessageList" data="{{messages: messages, historyView: false}}" />
@@ -170,6 +175,12 @@
     </view>
 
     <view wx:if="{{queued}}" class="agent-queued">照片上传完成后自动发送</view>
+
+    <scroll-view wx:if="{{messages.length && quickPrompts.length}}" class="agent-quick-bar" scroll-x show-scrollbar="{{false}}">
+      <view class="agent-quick-bar__inner">
+        <view wx:for="{{quickPrompts}}" wx:key="label" class="quick-chip quick-chip--pill" data-prompt="{{item.prompt}}" catchtap="onQuickPrompt" hover-class="quick-chip--hover">{{item.label}}</view>
+      </view>
+    </scroll-view>
 
     <view class="agent-bar">
       <textarea

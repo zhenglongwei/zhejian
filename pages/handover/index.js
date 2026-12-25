@@ -252,6 +252,7 @@ Page({
     const summary = [
       this.data.delivered ? '已交车归档' : (this.data.formUnlocked ? '前置条件已满足，可填写交车核验' : `交车前置条件还差 ${readiness.pendingCount || 0} 项`),
       this.data.delivered ? '' : `车容/物品 ${this.data.cleaned ? '已确认' : '未确认'}，费用 ${this.data.settled ? '已结清' : '未结清'}，车主确认 ${this.data.ownerConfirmed ? '已记录' : '未记录'}`,
+      this.reportSceneText(),
       this.data.finalMileage ? `交车里程 ${this.data.finalMileage} km` : ''
     ].filter(Boolean).join('；');
     return {
@@ -261,6 +262,25 @@ Page({
       summary,
       ready: !!(this.data.orderId && order.id)
     };
+  },
+
+  // 报告段落现在全部常驻可见，页面上不再写说明文字，还差几段只能由对话框回答，所以把进度同步给模型。
+  reportSceneText() {
+    if (this.data.delivered) return '';
+    const sections = this.data.reportSections || [];
+    if (!sections.length) return '';
+    const pending = sections.filter((section) => !section.confirmed && String(section.value || '').trim())
+      .map((section) => section.shortTitle || section.title);
+    const blank = sections.filter((section) => section.required && !String(section.value || '').trim())
+      .map((section) => section.shortTitle || section.title);
+    const confirmed = sections.filter((section) => section.confirmed && String(section.value || '').trim()).length;
+    const leftBlank = sections.length - pending.length - blank.length - confirmed;
+    return [
+      `报告 ${confirmed}/${sections.length} 段已核对`,
+      pending.length ? `待核对：${pending.join('、')}` : '',
+      blank.length ? `必填未填：${blank.join('、')}` : '',
+      leftBlank > 0 ? `留空待系统整理 ${leftBlank} 段` : ''
+    ].filter(Boolean).join('，');
   },
 
   syncAgentScene() {
@@ -462,6 +482,7 @@ Page({
   },
 
   refreshSubmitState() {
+    this.syncAgentScene();
     if (!this.data.formUnlocked || this.data.delivered) return;
     const errors = this.collectSubmitErrors();
     const labels = errors.map((error) => error.label);
@@ -666,6 +687,7 @@ Page({
         draftReason: '',
         draftIsLocal: false,
         message: '',
+        echo: '',
         error: false,
         usedAi: !!(report && Array.isArray(report.aiSectionsUsed) && report.aiSectionsUsed.includes(definition.key))
       };
@@ -700,6 +722,7 @@ Page({
     const patch = {
       value: event.detail.value,
       confirmed: false,
+      echo: '',
       message: event.detail.value
         ? (section.autoDrafted ? '内容已修改，请重新核对后确认本段' : '内容已修改，请重新采用本段')
         : '',
@@ -759,6 +782,7 @@ Page({
       draftReason: '',
       confirmed: true,
       message: '本段已采用并核对；修改后需重新确认',
+      echo: '',
       error: false,
       usedAi: !section.draftIsLocal
     });
@@ -778,6 +802,7 @@ Page({
     this.updateReportSection(index, {
       confirmed: true,
       message: '本段已核对',
+      echo: '',
       error: false
     });
     validation.clearFieldError(this, `section_${section.key}`);
@@ -1146,6 +1171,7 @@ Page({
         changed = true;
         const next = Object.assign({}, section, restore.flags, {
           message: '',
+          echo: '',
           error: false
         });
         if (restore.touched) {
@@ -1307,6 +1333,7 @@ Page({
       value,
       confirmed: true,
       message: '已采用新内容，请核对后确认本段',
+      echo: '已采用新内容，请核对本段',
       error: false,
       usedAi: true
     });
@@ -1345,6 +1372,7 @@ Page({
               value: next,
               confirmed: true,
               message: '已按对话框草稿填入，请核对后确认本段',
+              echo: '对话框已填入本段，请核对',
               error: false,
               usedAi: true
             };
@@ -1401,6 +1429,7 @@ Page({
         value,
         confirmed: true,
         message: '已按你的更正改为新内容，请核对后确认本段',
+        echo: '已按你的更正改为本段',
         error: false,
         usedAi: true
       };
@@ -1441,7 +1470,7 @@ Page({
         return;
       }
       this.rememberHandoverSection(undo, section);
-      sectionPatches[index] = { value: '', confirmed: false, message: '', error: false, usedAi: false };
+      sectionPatches[index] = { value: '', confirmed: false, message: '', echo: '', error: false, usedAi: false };
       receipts.push(correctionReceipt('remove', section.title, `原来是「${current}」`, '已清空并取消确认', entry.reason));
     });
 

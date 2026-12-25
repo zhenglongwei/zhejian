@@ -183,7 +183,6 @@ async function confirmHandoverReportSections(flow) {
       .filter((entry) => !entry.section.confirmed);
     if (!pending.length) return true;
     const { section, index } = pending[0];
-    await flow.tapSelector(`.report-section__head[data-key="${section.key}"]`, { timeout: 8000 }).catch(() => {});
     await sleep(500);
     const now = await data(flow);
     const current = (now.reportSections || [])[index] || {};

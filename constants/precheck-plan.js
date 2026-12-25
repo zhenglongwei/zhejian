@@ -8,7 +8,8 @@ const { PRECHECK_CHECKLIST } = require('./precheck-checklist');
 const PLAN_KIND_CHECK = 'symptom_check';
 const PLAN_KIND_ROAD = 'road_test';
 const PLAN_KIND_HINT = 'fixed_hint';
-const PLAN_KINDS = [PLAN_KIND_CHECK, PLAN_KIND_ROAD, PLAN_KIND_HINT];
+const PLAN_KIND_DIAGNOSIS = 'plan_diagnosis';
+const PLAN_KINDS = [PLAN_KIND_CHECK, PLAN_KIND_ROAD, PLAN_KIND_HINT, PLAN_KIND_DIAGNOSIS];
 
 // 怎么查：目视/听诊、举升检查、路试、需拆检。
 const CHECK_METHODS = ['visual', 'lift', 'road', 'teardown'];
@@ -152,6 +153,7 @@ module.exports = {
   PLAN_KIND_CHECK,
   PLAN_KIND_ROAD,
   PLAN_KIND_HINT,
+  PLAN_KIND_DIAGNOSIS,
   PLAN_KINDS,
   CHECK_METHODS,
   CHECK_METHOD_LABELS,

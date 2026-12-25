@@ -152,6 +152,7 @@ function toOrderView(order) {
     precheckMode: order.precheckMode || 'quick',
     quotePath: order.quotePath || '',
     symptomCondition: order.symptomCondition || '',
+    aiAssistEnabled: order.aiAssistEnabled !== false,
     liftDone: !!order.liftDone,
     fuelLevel: order.fuelLevel || '',
     belongings: order.belongings || '',

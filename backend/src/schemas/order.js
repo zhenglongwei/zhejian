@@ -36,6 +36,7 @@ const intakeSchema = z.object({
   demand: z.string().trim().max(300).optional().default(''),
   // 故障出现时间与条件：与诉求一起自动保存，供 AI 编排检测清单。
   symptomCondition: z.string().trim().max(300).optional(),
+  aiAssistEnabled: z.boolean().optional(),
   ownerName: z.string().trim().max(40).optional(),
   ownerPhone: z.string().trim().max(20).optional(),
   expectedDeliveryAt: z.number().int().positive().nullable().optional(),
@@ -60,7 +61,8 @@ const inspectionSchema = z.object({
   timelineText: z.string().trim().max(120).optional(),
   precheckMode: z.enum(['quick', 'full']).optional(),
   quotePath: z.enum(['direct', 'after_teardown', '']).optional().default(''),
-  symptomCondition: z.string().trim().max(300).optional().default(''),
+  symptomCondition: z.string().trim().max(300).optional(),
+  aiAssistEnabled: z.boolean().optional(),
   liftDone: z.boolean().optional(),
   // 新版预检页把历史 intake 照片一并纳入 A 组管理；旧客户端不传时仍保留原接车照片。
   manageIntakePhotos: z.boolean().optional().default(false),

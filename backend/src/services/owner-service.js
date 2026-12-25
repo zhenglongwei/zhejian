@@ -712,11 +712,16 @@ function progressFacts(order) {
         note: saved ? saved.note || '' : ''
       };
     }),
-    finalChecks: finalChecks ? {
-      projects: (Array.isArray(finalChecks.projects) ? finalChecks.projects : [])
-        .map((project) => ({ name: project.name || '', checked: !!project.checked })),
-      items: Object.keys(FINAL_CHECK_LABELS).map((key) => ({ key, label: FINAL_CHECK_LABELS[key], checked: !!finalChecks[key] }))
-    } : null,
+    finalChecks: finalChecks ? (() => {
+      const projects = (Array.isArray(finalChecks.projects) ? finalChecks.projects : [])
+        .map((project) => ({ name: project.name || '', checked: !!project.checked }));
+      // 项目制工单的扭矩复紧已并入项目逐项检验，固定三行只属于历史标准单，与完工详情页同口径。
+      const itemKeys = finalChecks.mode === 'projects' ? ['roadTest', 'cleaning'] : Object.keys(FINAL_CHECK_LABELS);
+      return {
+        projects,
+        items: itemKeys.map((key) => ({ key, label: FINAL_CHECK_LABELS[key], checked: !!finalChecks[key] }))
+      };
+    })() : null,
     roadTestResult: order.roadTestResult || '',
     roadTestDistanceKm: order.roadTestDistanceKm === null || order.roadTestDistanceKm === undefined
       ? null : Number(order.roadTestDistanceKm)

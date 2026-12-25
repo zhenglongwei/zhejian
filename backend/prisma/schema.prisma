@@ -189,6 +189,8 @@ model RepairOrder {
   quotePath            String    @default("") @db.VarChar(30)
   symptomCondition     String    @default("") @db.VarChar(300)
   liftDone             Boolean   @default(false)
+  // 本单是否允许 AI 参与预检（诊断、清单编排与图片自动识别）；默认开启，店员可按单关闭。
+  aiAssistEnabled      Boolean   @default(true)
   fuelLevel            String    @default("")
   belongings           String    @default("") @db.VarChar(500)
   assignedToId         String?

@@ -115,6 +115,7 @@ function planView(checks, options = {}) {
   }, check));
   return {
     generated: options.generated === undefined ? rows.length > 0 : options.generated,
+    diagnosis: options.diagnosis !== undefined ? options.diagnosis : null,
     stale: !!options.stale,
     canGenerate: options.canGenerate !== false,
     empty: !!options.empty,
@@ -194,9 +195,7 @@ test('固定项同部位的加强建议写在固定项标题下方，不另开�
   assert.equal(findItem(page, 'brake_thickness').aiHintExpanded, false);
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
-  assert.match(wxml, /catchtap="toggleFixedHint"/);
-  assert.match(wxml, /AI 说明/);
-  assert.match(wxml, /检测方法：\{\{item\.aiHint\}\}/);
+  assert.doesNotMatch(wxml, /catchtap="toggleFixedHint"/, 'AI 说明按钮已随页面内嵌 AI 一并移除');
   assert.doesNotMatch(wxml, /待举升/);
   delete global.wx;
 });
@@ -228,6 +227,31 @@ test('旧版同部位症状检测项不再显示：读取时折回固定项提�
   delete global.wx;
 });
 
+test('预检页移除内嵌编排卡片与说明按钮，保留异常项 AI 识图入口与右下角悬浮对话框', () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.doesNotMatch(wxml, /plan-card/, '内嵌 AI 检测建议卡片已删除');
+  assert.doesNotMatch(wxml, /AI 检测建议/);
+  assert.doesNotMatch(wxml, /manualDiagnose|onAiAssistToggle/);
+  assert.match(wxml, /bindtap="recognizeItem"/, '异常证据区保留 AI 识图填单入口');
+  assert.doesNotMatch(wxml, /catchtap="recognizeUnboundPhoto"/);
+  assert.doesNotMatch(wxml, /toggleFixedHint|toggleAiReason/);
+  assert.doesNotMatch(wxml, /AI 写说明/);
+  assert.match(wxml, /<agent-chat[\s\S]*?bind:agentactions="onAgentActions"/, '保留悬浮 AI 助手入口');
+
+  const clean = wxml.replace(/<!--[\s\S]*?-->/g, '');
+  const stack = [];
+  const tagPattern = /<\/?([a-zA-Z][\w-]*)(?:\s[^<>]*?)?\/?>/g;
+  let match;
+  while ((match = tagPattern.exec(clean))) {
+    const token = match[0];
+    const name = match[1];
+    if (token.startsWith('<!') || token.endsWith('/>')) continue;
+    if (token.startsWith('</')) assert.equal(stack.pop(), name, '闭合标签 ' + name + ' 不匹配');
+    else stack.push(name);
+  }
+  assert.deepEqual(stack, [], '清理后 WXML 标签配平');
+});
+
 test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认收起', () => {
   installWx();
   const page = setupPage();
@@ -252,7 +276,7 @@ test('AI 推荐项直接进入同一份清单，标注 AI 推荐，理由默认�
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
   assert.match(wxml, /AI 推荐/);
-  assert.match(wxml, /为什么查/);
+  assert.doesNotMatch(wxml, /catchtap="toggleAiReason"/);
   assert.match(wxml, /check-item__remove/);
   assert.match(wxml, /catchtap="removePlanItem"/);
   delete global.wx;
@@ -283,6 +307,9 @@ test('需拆检的项进入同一份清单并标待车主授权，未授权不�
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
   assert.match(wxml, /需拆检 · 待车主授权/);
   assert.match(wxml, /未获车主授权，不能拆检、不能记录结果/);
+  assert.doesNotMatch(wxml, /为什么必须拆/);
+  assert.doesNotMatch(wxml, /拆完看什么/);
+  assert.doesNotMatch(wxml, /catchtap="toggleAiReason"/);
   delete global.wx;
 });
 
@@ -338,7 +365,7 @@ test('路试由诉求决定：未判断或不需要时整组移除，需要时�
   delete global.wx;
 });
 
-test('停止输入 3 秒后才编排；输入慢不会反复触发；内容没变不重复编排', async () => {
+test('页面内任何操作都不自动调 AI 生成：打字与记异常只保存草稿/标更新', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
@@ -349,71 +376,63 @@ test('停止输入 3 秒后才编排；输入慢不会反复触发；内容没�
   api.updateOrder = async (orderId, patch) => { saved.push(patch); return {}; };
   api.generatePrecheckPlan = async () => { generated += 1; return planView([{ name: '启动机紧固' }]); };
   try {
-    // 诉求太短不编排。
-    page.setData({ 'intake.demand': '异响' });
-    page.scheduleAutoPlan();
-    await wait(3300);
-    assert.equal(saved.length, 1, '诉求照常自动保存');
-    assert.equal(generated, 0);
-
-    // 输入慢、间隔长：连续几次输入只触发一次编排。
     page.setData({ 'intake.demand': '启动时底盘异响' });
     page.scheduleAutoPlan();
-    await wait(800);
-    page.setData({ 'intake.demand': '启动时底盘异响，' });
-    page.scheduleAutoPlan();
-    await wait(800);
-    page.setData({ 'intake.demand': '启动时底盘异响，冷车明显' });
-    page.scheduleAutoPlan();
-    assert.equal(generated, 0, '还在输入，不触发编排');
-    await wait(3300);
-    assert.equal(saved.length, 2);
-    assert.equal(generated, 1);
-    assert.equal(page.data.plan.generated, true);
+    page.flushAutoPlan();
+    await flush();
+    await flush();
+    assert.equal(saved.length, 1, '打字只触发自动保存草稿');
+    assert.equal(generated, 0, '打字保存不触发 AI');
 
-    // 同样的内容不重复保存、不重复编排。
+    fillFirstGroupsRequired(page);
+    page.schedulePlanAfterFindingsChange();
+    page.setData({ 'intake.demand': '启动时底盘异响，伴随抖动' });
     page.scheduleAutoPlan();
-    await wait(3300);
-    assert.equal(saved.length, 2);
-    assert.equal(generated, 1);
-
-    // 两次自动编排至少间隔 30 秒：诉求变更先保存，编排排队等待。
-    page.setData({ 'intake.demand': '启动时底盘异响，伴随方向盘抖动' });
-    page.scheduleAutoPlan();
-    await wait(3300);
-    assert.equal(saved.length, 3);
-    assert.equal(generated, 1, '间隔内不重复分析');
-    assert.ok(page._generateTimer, '编排排队等待间隔结束');
+    page.flushAutoPlan();
+    await flush();
+    await flush();
+    assert.equal(saved.length, 2, '诉求变更后自动保存最新草稿');
+    assert.equal(generated, 0, '页面任何自动流程都不调 generatePrecheckPlan，诊断统一走 AI 助手对话框');
+    assert.equal(page._generateTimer, undefined, '无后台重排定时器');
   } finally {
     api.updateOrder = originalUpdate;
     api.generatePrecheckPlan = originalGenerate;
-    if (page._generateTimer) clearTimeout(page._generateTimer);
+    if (page._autoPlanTimer) clearTimeout(page._autoPlanTimer);
     delete global.wx;
   }
 });
 
-test('手动重新编排不受间隔限制', async () => {
+test('对话框生成加查建议后 onAgentActions 刷新工单与已有建议项合入清单，且不再额外调 AI 生成', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
-  const original = api.generatePrecheckPlan;
-  const forces = [];
-  api.generatePrecheckPlan = async (orderId, payload) => {
-    forces.push(payload && payload.force);
-    return planView([{ name: '启动机紧固' }]);
-  };
+  const originalGet = api.getPrecheckPlan;
+  const originalGenerate = api.generatePrecheckPlan;
+  const originalLoadOrder = page.loadOrder;
+  let generated = 0;
+  page.loadOrder = async () => {};
+  api.getPrecheckPlan = async () => planView([{ name: '右前下摆臂球头间隙' }], {
+    generated: true,
+    diagnosis: { symptomSummary: '过坎异响', directions: [], roadTestAdvice: { suggested: true, reason: '确认异响工况' } }
+  });
+  api.generatePrecheckPlan = async () => { generated += 1; return planView([]); };
   try {
-    page.regeneratePlan();
-    await flush();
-    assert.deepEqual(forces, [true]);
-    assert.equal(page.data.plan.generated, true);
+    await page.onAgentActions({ detail: { results: [{ ok: true, tool: 'add_precheck_suggestions' }] } });
+    assert.equal(generated, 0, '对话框工具已落库，页面只读拉取不再重复调 AI');
+    assert.ok(page.data.extras.some((item) => item.name === '右前下摆臂球头间隙'), '新加查建议项出现在页面清单 extras 中');
+    const added = page.data.extras.find((item) => item.name === '右前下摆臂球头间隙');
+    assert.ok(added.aiJudgmentId, '对话框来源的建议项带 judgmentId 可删除');
+    const road = page.data.checklist.find((g) => g.group === 'road');
+    assert.equal(road.hidden, false, '诊断建议路试时页面路试组自动露出');
   } finally {
-    api.generatePrecheckPlan = original;
+    api.getPrecheckPlan = originalGet;
+    api.generatePrecheckPlan = originalGenerate;
+    page.loadOrder = originalLoadOrder;
     delete global.wx;
   }
 });
 
-test('登记诉求后进入页面自动编排一次；AI 不可用时手工流程不受影响', async () => {
+test('进入页面 ensurePlan 只读拉取已有建议项，不自动跑 AI；接口不可用时静默不影响手工清单', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
@@ -428,13 +447,17 @@ test('登记诉求后进入页面自动编排一次；AI 不可用时手工流�
   try {
     await page.ensurePlan();
     await flush();
-    assert.equal(generated, 1);
-    assert.equal(page.data.plan.generated, true);
-
-    api.getPrecheckPlan = async () => { throw new Error('AI 检测清单尚未配置，可按默认清单检查'); };
+    assert.equal(generated, 0, '刚进页面只拉已有结果不调 AI');
+    fillFirstGroupsRequired(page);
+    page.schedulePlanAfterFindingsChange();
     await page.ensurePlan();
-    assert.equal(page.data.plan.error, 'AI 检测清单尚未配置，可按默认清单检查');
-    assert.equal(page.data.progress.requiredTotal, 13, 'AI 不可用时清单保持预检固定项');
+    await flush();
+    assert.equal(generated, 0, '环车机舱填齐后也不自动调 AI');
+
+    api.getPrecheckPlan = async () => { throw new Error('AI 暂不可用'); };
+    await page.ensurePlan();
+    assert.equal(page.data.plan.error, '', '不再在页面弹 AI 错误提示');
+    assert.equal(page.data.progress.requiredTotal, 13, 'AI 不可用时预置固定清单不受影响');
   } finally {
     api.getPrecheckPlan = originalGet;
     api.generatePrecheckPlan = originalGenerate;
@@ -442,7 +465,54 @@ test('登记诉求后进入页面自动编排一次；AI 不可用时手工流�
   }
 });
 
-test('预检已完成或只读时不再发起编排', async () => {
+function fillFirstGroupsRequired(page) {
+  page.data.checklist.forEach((group) => {
+    if (group.group !== 'exterior' && group.group !== 'cabin') return;
+    group.items.forEach((item) => {
+      if (!item.hidden && !item.liftBlocked && page.isRequiredNow(item)) item.result = 'normal';
+    });
+  });
+  page.refreshGroupSummaries();
+}
+
+test('历史工单 aiAssistEnabled=false 不影响建议项展示与提交，不丢已填记录', () => {
+  installWx();
+  const page = setupPage();
+  page.data.aiAssistEnabled = false;
+  page.data.order = { aiAssistEnabled: false };
+  page.applyPlan(planView([{ name: '启动机与发动机支架紧固' }]));
+  const aiExtra = page.data.extras.find((item) => item.name === '启动机与发动机支架紧固');
+  assert.ok(aiExtra);
+  aiExtra.result = 'abnormal';
+  aiExtra.bodyPart = '右前发动机支架';
+  aiExtra.note = '胶套开裂渗油';
+  aiExtra.handling = 'now';
+  page.refreshGroupSummaries();
+
+  assert.equal(page.aiAssistEnabled(), true);
+  assert.equal(page.allItems().some((item) => item.name === aiExtra.name), true, '建议项不被隐藏开关过滤');
+  const submitted = page.inspectionItemsPayload();
+  const kept = submitted.find((item) => item.name === aiExtra.name);
+  assert.ok(kept && kept.note === '胶套开裂渗油');
+  delete global.wx;
+});
+
+test('对话框回执全部失败时提示原因且不触发页面重载，部分成功时正常刷新', async () => {
+  installWx();
+  const wxCalls = { toasts: [] };
+  global.wx.showToast = (o) => { wxCalls.toasts.push(o); };
+  const page = setupPage();
+  let loaded = 0;
+  page.loadOrder = async () => { loaded += 1; };
+  await page.onAgentActions({ detail: { results: [{ ok: false, tool: 'add_precheck_suggestions', error: '当前状态不能追加检查项' }] } });
+  assert.equal(loaded, 0);
+  assert.ok(wxCalls.toasts.some((t) => /不能追加/.test(t.title)));
+  await page.onAgentActions({ detail: { results: [{ ok: false, error: 'bad' }, { ok: true, tool: 'update_precheck_item' }] } });
+  assert.equal(loaded, 1);
+  delete global.wx;
+});
+
+test('预检已完成或锁单时 planReadOnly 为 true，requestPlan 不发起诊断', async () => {
   installWx();
   const api = require('../../services/api');
   const page = setupPage();
@@ -451,7 +521,7 @@ test('预检已完成或只读时不再发起编排', async () => {
   api.generatePrecheckPlan = async () => { generated += 1; return planView([]); };
   try {
     page.data.precheckCompleted = true;
-    await page.requestPlan(false);
+    await page.requestPlan(true);
     assert.equal(generated, 0);
     assert.equal(page.planReadOnly(), true);
   } finally {
@@ -505,4 +575,134 @@ test('举升组整组不适用入口已移除', () => {
   assert.doesNotMatch(wxml, /lift-bulk/);
   assert.doesNotMatch(wxml, /fillLiftGroupNa/);
   assert.doesNotMatch(source, /fillLiftGroupNa/);
+});
+
+test('路试插队到举升前：按 itemKey 寻址不受分组位置变化影响，路试建议未强制时为选检', () => {
+  installWx();
+  const page = setupPage();
+  // 初始物理顺序已是 车外 → 舱内 → 路试(隐藏) → 举升；未要求路试时路试隐藏，举升排在舱内后。
+  assert.deepEqual(page.data.checklist.map((g) => g.group), ['exterior', 'cabin', 'road', 'lift']);
+  const roadGroupInit = page.data.checklist.find((g) => g.group === 'road');
+  assert.equal(roadGroupInit.hidden, true);
+
+  // AI 判定需要路试：applyPlan 后 syncChecklistOrder 保持 车外 → 舱内 → 路试 → 举升，且路试位于举升前、必检。
+  page.applyPlan(planView([], { roadTest: { decided: true, required: true, reason: '制动异响需路试', confidenceLabel: '把握高' } }));
+  const orderAfter = page.data.checklist.map((g) => g.group);
+  const roadGi = orderAfter.indexOf('road');
+  const liftGi = orderAfter.indexOf('lift');
+  assert.ok(roadGi > 1 && roadGi < liftGi, '路试显示时排在举升前');
+  const roadGroup = page.data.checklist[roadGi];
+  assert.equal(roadGroup.hidden, false);
+  assert.equal(roadGroup.items[0].requiredNow, true);
+
+  // 模拟路试显示前后的旧下标：旧 gi 指向路试，但插队后传入 itemKey，结果/说明/部位必须写到路试项。
+  const roadKey = roadGroup.items[0].key;
+  page.setResult({ currentTarget: { dataset: { list: 'checklist', gi: liftGi, ii: 0, itemKey: roadKey, result: 'abnormal' } } });
+  page.onItemNoteInput({ currentTarget: { dataset: { list: 'checklist', gi: liftGi, ii: 0, itemKey: roadKey } }, detail: { value: '60km/h 轻踩制动方向盘抖，建议检查制动盘' } });
+  assert.equal(roadGroup.items[0].result, 'abnormal');
+  assert.match(roadGroup.items[0].note, /方向盘抖/);
+  // 举升组未被串改（仍受未举升闸门保护，可继续记 unchecked）。
+  assert.equal(page.data.checklist[liftGi].items[0].note || '', '');
+
+  // 手动勾选「去路试（可选）」而 AI 未标必检：路试组露出但为选检，不增加必检缺口。
+  page.applyPlan(planView([], { roadTest: { decided: true, required: false, reason: '', confidenceLabel: '' } }));
+  assert.equal(page.data.checklist.find((g) => g.group === 'road').hidden, true);
+  page.setData({ roadOptIn: true });
+  page.syncChecklistOrder();
+  page.refreshGroupSummaries();
+  const roadGroupOptional = page.data.checklist.find((g) => g.group === 'road');
+  assert.equal(roadGroupOptional.hidden, false);
+  assert.equal(roadGroupOptional.items[0].requiredNow, false, '可选路试不强制必检');
+  assert.equal(roadGroupOptional.items[0].result, 'abnormal', '重排/开关显示不丢已填结果');
+  delete global.wx;
+});
+
+test('诊断数据契约：方向标签不标价（供对话框/车主报告使用），页面不再渲染内嵌诊断卡', () => {
+  installWx();
+  const page = setupPage();
+  page.applyPlan(planView([], {
+    diagnosis: {
+      symptomSummary: '车主反映低速过坎右前方异响，机舱检查见右前摆臂胶套渗油',
+      directions: [
+        { title: '下摆臂衬套/球头', rationale: '低速过坎异响且胶套渗油', action: 'disassembly', actionText: '拆解右前下摆臂检查球头间隙', confidence: 'high', located: false },
+        { title: '机油压力/电路', rationale: '若伴随亮灯需读故障码', action: 'instrument', actionText: '用诊断仪读故障码与油压数据流', confidence: 'medium', located: true }
+      ],
+      roadTestAdvice: { suggested: true, reason: '路试确认异响出现的颠簸类型' },
+      needMoreInfo: { needed: false },
+      repairAdvice: '若确认球头间隙超限，建议更换下摆臂总成'
+    }
+  }));
+  const d = page.data.plan.diagnosis;
+  assert.ok(d);
+  assert.equal(d.directions[0].actionLabel, '拆检 · 需车主授权');
+  assert.equal(d.directions[1].actionLabel, '上仪器检测 · 不拆件');
+  assert.doesNotMatch(JSON.stringify(d), /[¥￥]\s*\d/);
+
+  const order = page.data.checklist.map((g) => g.group);
+  assert.ok(order.indexOf('road') < order.indexOf('lift'));
+  const road = page.data.checklist.find((g) => g.group === 'road');
+  assert.equal(road.hidden, false);
+  assert.equal(road.items[0].requiredNow, false);
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.doesNotMatch(wxml, /plan-diag__dir/);
+  delete global.wx;
+});
+
+test('症状笼统引导：给方向同时引导补路试或补描述，均不强制，补描述会展开时间条件折叠区', () => {
+  installWx();
+  const page = setupPage();
+  page.applyPlan(planView([], {
+    diagnosis: {
+      symptomSummary: '车主只说“开着不舒服”',
+      directions: [{ title: '行驶系/制动系统', rationale: '描述过于笼统', action: 'road_test', actionText: '平直路面 40-60km/h 匀速与轻制动各试一次' }],
+      roadTestAdvice: { suggested: true, reason: '需路试明确是跑偏、抖动还是异响' },
+      needMoreInfo: { needed: true, askText: '“不舒服”可能是跑偏、抖动或异响，建议做一次可选路试或补充出现速度/工况' }
+    }
+  }));
+  assert.equal(page.data.plan.diagnosis.needMoreInfo.needed, true);
+  const road = page.data.checklist.find((g) => g.group === 'road');
+  assert.equal(road.hidden, false);
+  assert.equal(road.items[0].requiredNow, false, '建议路试未标必检时仍选检');
+  page.setData({ intakeMoreExpanded: false });
+  page.onGoSupplementSymptom();
+  assert.equal(page.data.intakeMoreExpanded, true);
+  assert.equal(page.data.intakeExpanded, true);
+  const liftGi = page.data.checklist.findIndex((g) => g.group === 'lift');
+  page.setData({ [`checklist[${liftGi}].collapsed`]: true });
+  page.onGoLiftGroup();
+  assert.equal(page.data.checklist[liftGi].collapsed, false, '去看举升项会展开举升组并允许往下查');
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.doesNotMatch(wxml, /去路试（可选）/);
+  assert.doesNotMatch(wxml, /去看举升项/);
+  assert.doesNotMatch(wxml, /补充症状描述/);
+  assert.doesNotMatch(wxml, /onGoSupplementSymptom/);
+  delete global.wx;
+});
+
+test('诊断后新记异常绝不自动触发 AI 重跑；手动路试开关可露出可选路试组', async () => {
+  installWx();
+  const api = require('../../services/api');
+  const page = setupPage();
+  const originalGenerate = api.generatePrecheckPlan;
+  let genCalls = 0;
+  api.generatePrecheckPlan = async () => { genCalls += 1; return planView([]); };
+  try {
+    page.applyPlan(planView([], {
+      diagnosis: { symptomSummary: '初步判断右前异响', directions: [{ title: '悬挂胶套', rationale: '初报', action: 'instrument', actionText: '检查胶套' }], roadTestAdvice: { suggested: false }, needMoreInfo: { needed: false } }
+    }));
+    const cabinItem = page.data.checklist.find((g) => g.group === 'cabin').items.find((i) => !i.hidden);
+    page.setResult({ currentTarget: { dataset: { list: 'checklist', gi: 1, ii: page.data.checklist[1].items.indexOf(cabinItem), itemKey: cabinItem.key, result: 'abnormal' } } });
+    await flush();
+    assert.equal(genCalls, 0, '新记异常不自动发起后台 AI 生成');
+    assert.equal(page._generateTimer, undefined, '不自动发起后台生成定时器');
+    page.onGoRoadTest();
+    const road = page.data.checklist.find((g) => g.group === 'road');
+    assert.equal(road.hidden, false);
+    assert.equal(road.items[0].requiredNow, false, '手动去路试不强制必检');
+  } finally {
+    api.generatePrecheckPlan = originalGenerate;
+    delete global.wx;
+  }
 });

@@ -25,6 +25,62 @@ function photoView(photo, storeId, signed = true) {
   };
 }
 
+// 车主报告诊断段：分层客观呈现「症状归纳 → 排查方向 → 修复参考」，不带内部 prompt 指令与报价金额。
+const OWNER_DIAGNOSIS_ACTION_LABELS = {
+  road_test: '路试确认',
+  instrument: '仪器检测（不拆件）',
+  disassembly: '拆检确认（需您授权）',
+  repair: '维修处理方向',
+  recheck: '补充工况复测'
+};
+
+function ownerDiagnosisView(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const directions = (Array.isArray(raw.directions) ? raw.directions : [])
+    .map((item) => {
+      if (!item || typeof item !== 'object' || !String(item.title || '').trim()) return null;
+      return {
+        title: String(item.title || '').trim().slice(0, 60),
+        rationale: String(item.rationale || '').trim().slice(0, 300),
+        actionText: String(item.actionText || '').trim().slice(0, 300),
+        actionLabel: OWNER_DIAGNOSIS_ACTION_LABELS[item.action] || '进一步检查'
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+  const symptomSummary = String(raw.symptomSummary || '').trim().slice(0, 200);
+  const repairAdvice = String(raw.repairAdvice || '').trim().slice(0, 300);
+  if (!symptomSummary && !directions.length && !repairAdvice) return null;
+  return {
+    symptomSummary,
+    directions,
+    repairAdvice,
+    notice: '以上是结合目前已知症状与检查发现整理的初步排查方向，供您了解诊断思路，不代表最终故障结论；是否需要处理及具体费用，以门店另行出具并由您确认的报价单为准。'
+  };
+}
+
+async function loadOwnerDiagnosis(order, db) {
+  if (!order || order.aiAssistEnabled === false) return null;
+  const aiJudgment = db && db.aiJudgment;
+  if (!aiJudgment || typeof aiJudgment.findMany !== 'function') return null;
+  try {
+    const rows = await aiJudgment.findMany({
+      where: { orderId: order.id, stage: 'precheck', kind: 'plan_diagnosis' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 1
+    });
+    const row = (rows || [])[0];
+    let payload = row && row.payload;
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload); } catch (error) { payload = null; }
+    }
+    return ownerDiagnosisView(payload && payload.diagnosis);
+  } catch (error) {
+    // 诊断段读取失败不影响既有检查报告出具。
+    return null;
+  }
+}
+
 function itemView(order, item, options) {
   const meta = HANDLING_META[item.handling] || null;
   const photos = itemPhotos(order, item).map((photo) => photoView(photo, order.storeId, !options || options.signedPhotos !== false));
@@ -174,6 +230,7 @@ function buildSnapshot(order, reportMeta = {}, options = {}) {
       mileage: Number(order.intakeMileage) || 0
     },
     demand: order.ownerRequest || '',
+    diagnosis: options.ownerDiagnosis || null,
     inspectedAt: isoDate(order.precheckCompletedAt || order.updatedAt || order.createdAt),
     precheckMode: order.precheckMode || 'quick',
     summary: {
@@ -219,7 +276,7 @@ async function preview(orderId, storeId, deps = {}) {
   const latest = (order.precheckReports || [])[0] || null;
   // 已有报告时优先沿用其范围，避免预览徽标与最新已发布报告/重发选择不一致。
   const defaultScope = (latest && latest.scope) || deriveScope(order);
-  const snapshot = buildSnapshot(order, { scope: defaultScope });
+  const snapshot = buildSnapshot(order, { scope: defaultScope }, { ownerDiagnosis: await loadOwnerDiagnosis(order, deps.prisma || prisma) });
   // 现象说明已含处理建议，发布只校验异常项是否选了处理结论。
   const missingHandling = (order.inspectionItems || [])
     .filter((item) => item.result === 'abnormal' && !HANDLING_META[item.handling])
@@ -270,7 +327,8 @@ async function publish(orderId, auth, scope, deps = {}) {
     }
     const latest = (order.precheckReports || [])[0];
     finalScope = requestedScope || deriveScope(order);
-    const currentSnapshot = buildSnapshot(order, { publishedAt: latest?.publishedAt, scope: finalScope }, { signedPhotos: false });
+    const ownerDiagnosis = await loadOwnerDiagnosis(order, tx);
+    const currentSnapshot = buildSnapshot(order, { publishedAt: latest?.publishedAt, scope: finalScope }, { signedPhotos: false, ownerDiagnosis });
     if (latest) {
       const previousContent = JSON.parse(JSON.stringify(latest.snapshot || {}));
       const currentContent = JSON.parse(JSON.stringify(currentSnapshot));
@@ -306,7 +364,7 @@ async function publish(orderId, auth, scope, deps = {}) {
     version = (latest?.version || 0) + 1;
     reportId = `pr_${crypto.randomUUID()}`;
     const publishedAt = new Date();
-    const snapshot = buildSnapshot(order, { id: reportId, version, publishedAt, scope: finalScope }, { signedPhotos: false });
+    const snapshot = buildSnapshot(order, { id: reportId, version, publishedAt, scope: finalScope }, { signedPhotos: false, ownerDiagnosis });
     await tx.precheckReport.create({
       data: {
         id: reportId,
@@ -451,6 +509,7 @@ module.exports = {
   draftAdvice,
   getReportForOwner,
   buildSnapshot,
+  ownerDiagnosisView,
   deriveScope,
   assertCanPublish
 };

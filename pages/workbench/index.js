@@ -3,11 +3,33 @@ const { formatDate } = require('../../utils/format');
 const { syncTabBar } = require('../../utils/tabbar');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const { buildReportPicker } = require('../../utils/quote-report');
+const { plateOf } = require('../../utils/intake-draft');
 
 const OWNER_LINK_TIPS = {
   quote: '车主打开后可逐项同意、暂缓或不做，并由本人确认。链接 7 天内有效。',
   supplement: '车主可核对新增项目、照片和增项原因，并由本人确认。链接 7 天内有效。'
 };
+
+// 首页只渲染卡片和「下一步」按钮；报告与报价明细只在点「发车主确认」时用于配对报告版本。
+// 这里只带配对需要的字段，不把整份报告摘要和报价行塞进 setData，避免首页首屏传输过大。
+function reportPickerOf(report) {
+  return {
+    id: report.id,
+    version: report.version,
+    scope: report.scope || 'precheck',
+    scopeLabel: report.scopeLabel || '',
+    publishedAt: report.publishedAt || null
+  };
+}
+
+function quotePickerOf(quote) {
+  return {
+    id: quote.id,
+    kind: quote.kind || 'main',
+    status: quote.status || '',
+    precheckReportId: quote.precheckReportId || ''
+  };
+}
 
 function pendingQuoteOf(order) {
   if (!order) return null;
@@ -139,7 +161,7 @@ Page({
         focus = {
           id: focusOrder.id,
           workflowStatus: focusOrder.workflowStatus,
-          plate: focusOrder.plate,
+          plate: plateOf(focusOrder),
           brand: focusOrder.brand,
           model: focusOrder.model,
           mileage: focusOrder.mileage,
@@ -147,8 +169,8 @@ Page({
           statusClass: status.cls,
           tipText: descFor(focusOrder),
           quoteId: pendingQuote ? pendingQuote.id : '',
-          precheckReports: focusOrder.precheckReports || [],
-          quotes: focusOrder.quotes || [],
+          precheckReports: (focusOrder.precheckReports || []).map(reportPickerOf),
+          quotes: (focusOrder.quotes || []).map(quotePickerOf),
           primaryText: nextActionFor(focusOrder)
         };
       }
@@ -176,7 +198,7 @@ Page({
           const status = statusFor(order);
           return {
             id: order.id,
-            plate: order.plate,
+            plate: plateOf(order),
             name: `${order.brand} ${order.model}`,
             desc: descFor(order),
             statusText: status.text,

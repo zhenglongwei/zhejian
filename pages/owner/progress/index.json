@@ -2,6 +2,7 @@
   "navigationStyle": "custom",
   "navigationBarTitleText": "施工进度",
   "usingComponents": {
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "owner-qa-chat": "/components/owner-qa-chat/index"
   }
 }

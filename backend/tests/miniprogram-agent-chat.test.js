@@ -415,7 +415,7 @@ test('确认卡片点确认后直接执行工具并更新状态，失败不显�
     api.agentConfirm = originalConfirm;
   }
 });
-test('对话会话打开状态与未发送文字跨组件重建仍保留', () => {
+test('新页面挂载时对话弹层默认收起（不自动盖住详情页），未发送文字跨组件重建仍保留', () => {
   const first = setupComponent({ orderId: 'o_chat_session' });
   const definition = loadDefinition('components/agent-chat/index.js', 'Component');
   // 复用已挂载的组件方法，重新走 attached 读取会话。
@@ -430,14 +430,42 @@ test('对话会话打开状态与未发送文字跨组件重建仍保留', () =>
     first.data.scene = { node: 'precheck', ready: false };
     first.onTextInput({ detail: { value: '先记一笔' } });
     first.open();
+    // 模拟上次在别的页面开着 AI 助手没关（storage 里 open:true），进入详情页重新挂载：
     definition.lifetimes.attached.call(first);
-    assert.equal(first.data.open, true);
-    assert.equal(first.data.text, '先记一笔');
+    assert.equal(first.data.open, false, '进入新页面弹层必须默认收起，绝不自动弹出盖住详情页');
+    assert.equal(first.data.text, '先记一笔', '未发送草稿文字保留');
+    first.open();
+    assert.equal(first.data.open, true, '店员主动点击悬浮按钮才打开');
     first.close();
     assert.equal(first.data.open, false);
   } finally {
     api.assistantMessages = originalMessages;
   }
+});
+
+test('scene observer 防死循环回归：onSceneChange 绝不 setData 回写 scene property，只更新标题与快捷提问', () => {
+  const comp = setupComponent({ orderId: 'o_chat_loop' });
+  comp._lastNode = 'precheck';
+  comp.loadMessages = async () => {};
+  const writtenKeys = [];
+  const originalSetData = comp.setData;
+  comp.setData = function trackedSetData(patch, cb) {
+    writtenKeys.push(...Object.keys(patch || {}));
+    originalSetData.call(this, patch, cb);
+  };
+  for (let i = 0; i < 5; i += 1) {
+    comp.onSceneChange({
+      node: 'precheck',
+      focusItem: i % 2 ? '' : '机油液位/油质',
+      focusField: '',
+      summary: `预检模式：快速；必检进度：${i}/13；异常：暂无`,
+      fields: { demand: i % 2 ? '怠速抖动' : '' },
+      ready: true
+    });
+  }
+  assert.equal(writtenKeys.includes('scene'), false, 'observer 内 setData 不得包含 key scene，否则死循环卡死页面');
+  assert.ok(comp.data.quickPrompts.length > 0, '快捷提问随场景正常刷新');
+  assert.equal(comp.data.nodeLabel, '预检');
 });
 
 test('页面执行器按工单阶段推导对话节点，只保留节点标签映射', () => {
@@ -742,4 +770,62 @@ test('总览页静默刷新期间不进入加载态', async () => {
     api.getOrder = originalGetOrder;
     delete global.Page;
   }
+});
+test('快捷提问：预检节点按诉求/异常/焦点项生成，点一下直接把问题发给 AI', () => {
+  const comp = setupComponent({
+    scene: { node: 'precheck', focusItem: '', focusField: '', summary: '预检模式：快速；必检进度：0/13；异常：暂无；接车：诉求 未填', fields: { demand: '' }, ready: true }
+  });
+  comp._lastNode = 'precheck';
+  comp.loadMessages = async () => {};
+  comp.data.quickPrompts = [];
+  comp.refreshQuickPrompts();
+  assert.equal(comp.data.quickPrompts.length, 4);
+  assert.equal(comp.data.quickPrompts[0].label, '问诊怎么问车主');
+  assert.ok(comp.data.quickPrompts.some((q) => q.label === '分析故障原因'));
+
+  comp.onSceneChange({
+    node: 'precheck',
+    focusItem: '机油液位/油质',
+    summary: '预检模式：快速；必检进度：10/13；异常 2 项：机油液位（建议处理）、右前轮胎；接车：诉求 冷车抖动',
+    fields: { demand: '冷车抖动' },
+    ready: true
+  });
+  const labels = comp.data.quickPrompts.map((q) => q.label);
+  assert.ok(labels.includes('「机油液位/油质…」怎么查') || labels.some((l) => l.indexOf('机油液位') >= 0), '焦点项生成专属检查方法问题');
+  assert.ok(labels.includes('生成加查清单'));
+  assert.equal(new Set(labels).size, labels.length, '快捷问题不重复');
+
+  let sentText = '';
+  comp.send = function send() { sentText = this.data.text; };
+  comp.onQuickPrompt({ currentTarget: { dataset: { prompt: comp.data.quickPrompts[0].prompt } } });
+  assert.equal(sentText, comp.data.quickPrompts[0].prompt, '点击 chip 直接把完整 prompt 走 send 发送');
+  assert.equal(comp.data.text, comp.data.quickPrompts[0].prompt);
+
+  // 正在回复时不重复发送并提示
+  comp.data.sending = true;
+  sentText = '';
+  comp.onQuickPrompt({ currentTarget: { dataset: { prompt: '另一个问题' } } });
+  assert.equal(sentText, '', 'sending 中不重复发送');
+  assert.ok(comp.wxCalls.toasts.some((t) => /稍等/.test(t.title)));
+});
+
+test('快捷提问：其他节点给各自业务问题，预检已完成时不再推加新检查项', () => {
+  const quoteComp = setupComponent({ scene: { node: 'quote', focusItem: '', focusField: '', summary: '', ready: true } });
+  quoteComp.refreshQuickPrompts();
+  const quoteLabels = quoteComp.data.quickPrompts.map((q) => q.label);
+  assert.ok(quoteLabels.includes('查报价问题'));
+  assert.ok(!quoteLabels.includes('分析故障原因'));
+
+  const doneComp = setupComponent({
+    scene: { node: 'precheck', focusItem: '', focusField: '', summary: '预检模式：快速；异常：暂无；预检已完成', fields: { demand: '保养' }, ready: true }
+  });
+  doneComp.refreshQuickPrompts();
+  const doneLabels = doneComp.data.quickPrompts.map((q) => q.label);
+  assert.ok(doneLabels.includes('整理给车主的话'));
+  assert.ok(!doneLabels.includes('生成加查清单'));
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.wxml'), 'utf8');
+  assert.match(wxml, /agent-quick-grid/);
+  assert.match(wxml, /agent-quick-bar/);
+  assert.match(wxml, /catchtap="onQuickPrompt"/);
 });

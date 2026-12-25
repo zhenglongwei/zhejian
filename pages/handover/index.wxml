@@ -216,6 +216,7 @@
                 <text wx:if="{{fieldErrors['section_' + section.key]}}" class="field-error-text">{{fieldErrors['section_' + section.key]}}</text>
                 <view class="report-section__footer">
                   <view wx:if="{{section.error && section.message}}" class="report-section__message is-error">{{section.message}}</view>
+                  <view wx:elif="{{section.echo}}" class="report-section__message">{{section.echo}}</view>
                   <view wx:else class="report-section__spacer"></view>
                   <view class="report-section__ai {{section.aiLoading ? 'is-disabled' : ''}}" data-index="{{sectionIndex}}" bindtap="generateReportSection">{{section.aiLoading ? '起草中…' : (section.value ? '重新起草' : 'AI 起草')}}</view>
                   <view wx:if="{{!section.confirmed && section.value}}" class="report-section__button" data-index="{{sectionIndex}}" bindtap="confirmReportSection">确认本段</view>

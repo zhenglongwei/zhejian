@@ -2,6 +2,7 @@
 // 每个工具声明归属节点、参数校验、是否需要店员确认，并返回回执、语义动作与撤回信息。
 const { defineTool } = require('./registry');
 const precheck = require('./precheck-capability');
+const precheckPlanService = require('../precheck-plan-service');
 const { createQuoteTools } = require('./quote-tools');
 const { createStageTools } = require('./stage-tools');
 const { PERMISSIONS } = require('../../domain/permissions');
@@ -124,18 +125,70 @@ function createWorkflowTools(options = {}) {
       execute: async (args, ctx) => precheck.updateIntake(orderId, args, auth, ctx.services || services, undoOptions)
     }),
     defineTool({
+      name: 'add_precheck_suggestions',
+      title: '追加预检建议检查项',
+      node: 'precheck',
+      readOnly: false,
+      requiresConfirmation: false,
+      permission: PERMISSIONS.PRECHECK_WRITE,
+      description: '【预检对话框加查落库工具】当你（对话助手）结合车主诉求、已记异常、路试症状和检查结果分析后，判断需要补充【不拆件】的检查项目且现有清单还没有时，把建议加查项写入预检清单（纯数据库落库、毫秒级完成，不预填检查结果，前端会自动刷新显示）。只在你确实要往清单里加新项目时调用；只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（拆检方向只能在回复文字里说明并建议去发起拆检授权，绝不作为普通加查项写入）。非预检节点不要调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          checks: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 6,
+            description: '要追加的不拆件检查项，1 到 6 项，须避开清单已有的部位',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', minLength: 1, maxLength: 60, description: '简短具体的检查项名称，如「机油压力测试」「右前轮轴承检查」' },
+                part: { type: 'string', maxLength: 120, description: '涉及的具体部位（路试工况类可写「行驶中」），不要空泛写「全车」' },
+                purpose: { type: 'string', minLength: 1, maxLength: 200, description: '查这一项是为了验证哪个怀疑点' },
+                method: { type: 'string', enum: ['visual', 'lift', 'road'], description: '检查方式：visual 目视/原地仪器检测，lift 举升检查，road 路试观察；不含拆检' }
+              },
+              required: ['name', 'purpose'],
+              additionalProperties: false
+            }
+          }
+        },
+        required: ['checks'],
+        additionalProperties: false
+      },
+      async execute(args, ctx) {
+        const runtimeServices = Object.assign({}, services || {}, (ctx && ctx.services) || {});
+        const planService = runtimeServices.precheckPlan || precheckPlanService;
+        const result = await planService.addSuggestedChecks(orderId, auth, { checks: args.checks || [] }, { ignoreSwitch: true });
+        const added = result.added || [];
+        const skipped = (result.skipped || []).filter((name) => !added.some((item) => item.name === name));
+        const receipt = added.length
+          ? `已把 ${added.length} 项建议检查加进预检清单：${added.map((item) => item.name).join('、')}`
+          : (skipped.length ? '建议的部位已在清单中或已检查过，未重复添加' : '未新增检查项');
+        return {
+          ok: true,
+          receipt,
+          cues: [{ type: 'refresh', stage: 'precheck' }],
+          data: {
+            added: added.map((item) => item.name),
+            skipped
+          }
+        };
+      }
+    }),
+    defineTool({
       name: 'update_precheck_item',
       title: '记录预检项',
       node: 'precheck',
       permission: PERMISSIONS.PRECHECK_WRITE,
-      description: '记录或修改预检清单中某一项的检查结果。项目名用清单全名；清单外新发现也可以写项目名记录。异常项给 handling（默认按清单建议）、bodyPart 与 note；不适用必须写原因。给举升底盘组记正常或异常时，系统会自动勾选举升并回执。异常项必须有已绑定到该检查项的现场照片才能完成预检：本轮附带照片要传入 photos（url 照抄附带照片地址，caption 写清看到什么，bodyPart 写照片对应的具体部位），系统会写入工单并绑定到该项，不要只口头提醒补拍，更不能把异常改成正常绕过。不得编造照片地址。页面诉求框已有文字或工单已登记诉求时不要追问是否车主诉求；只有工单和页面都没有诉求、店员只描述故障现象且未说明来源时，才先确认是车主诉求还是检查发现，确认是车主诉求应先写 demand，不要直接记检查项。',
+      description: '记录或修改预检清单中某一项的检查结果。项目名用清单全名；清单外新发现也可以写项目名记录。异常项给 handling（默认按清单建议）与 note（部位项另填 bodyPart 具体部位；路试等行驶症状项只需 note 写清症状与工况，bodyPart 留空）；不适用必须写原因。给举升底盘组记正常或异常时，系统会自动勾选举升并回执。异常项必须有处理结论和现象说明才能完成预检（部位类需具体部位，行驶症状类免部位）；现场照片是选拍项，没有照片也能完成，不要强求店员补拍。本轮附带照片要传入 photos（url 照抄附带照片地址，caption 写清看到什么，bodyPart 写照片对应的具体部位），系统会写入工单并绑定到该项。不能把异常改成正常绕过校验。不得编造照片地址。页面诉求框已有文字或工单已登记诉求时不要追问是否车主诉求；只有工单和页面都没有诉求、店员只描述故障现象且未说明来源时，才先确认是车主诉求还是检查发现，确认是车主诉求应先写 demand，不要直接记检查项。',
       parameters: {
         type: 'object',
         properties: {
           name: { type: 'string', minLength: 1, maxLength: 100, description: '检查项目名称（清单全名或清单外项目名）' },
           result: { type: 'string', enum: ['normal', 'abnormal', 'unchecked', 'na'], description: 'normal=正常，abnormal=异常，unchecked=未检查，na=不适用' },
           handling: { type: 'string', enum: ['now', 'suggest', 'observe'], description: '仅异常项：now=现在必须处理，suggest=建议处理，observe=暂时不用管；不传按清单默认' },
-          bodyPart: { type: 'string', maxLength: 120, description: '异常项具体部位，如左前下摆臂胶套' },
+          bodyPart: { type: 'string', maxLength: 120, description: '部位类异常的具体部位，如左前下摆臂胶套；路试行驶症状类异常可留空' },
           note: { type: 'string', maxLength: 500, description: '异常现象说明；未检查原因；不适用原因' },
           photos: {
             type: 'array',
@@ -146,7 +199,7 @@ function createWorkflowTools(options = {}) {
               properties: {
                 url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...），照抄附带照片' },
                 caption: { type: 'string', maxLength: 200, description: '照片说明：画面里实际看到的现象' },
-                bodyPart: { type: 'string', maxLength: 120, description: '照片对应的具体部位，如左前刹车片' }
+                bodyPart: { type: 'string', maxLength: 120, description: '照片对应的部位（路试症状照片可留空）' }
               },
               required: ['url'],
               additionalProperties: false

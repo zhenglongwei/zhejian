@@ -70,7 +70,11 @@ function buildPrompt(context, imageCount = 1) {
   const itemName = String(context.itemName || '').slice(0, 100);
   const bodyPart = String(context.bodyPart || '').slice(0, 120);
   const note = String(context.note || '').slice(0, 500);
+  const symptomOnly = !!context.symptomOnly;
   const multi = imageCount > 1;
+  const partRule = symptomOnly
+    ? '4. bodyPart 一律留空字符串：本项是行驶症状，不是具体部位，不要推测位置。'
+    : '4. bodyPart 填照片中可辨认的具体位置，2到20个汉字；无法确定具体位置就留空字符串。';
   return [
     multi
       ? `你是汽车维修门店的预检记录助手。下面是同一检查项的 ${imageCount} 张现场照片，请综合所有照片，只描述照片中直接可见的内容，并在此基础上给出一条保守的处理建议，帮助店员填写异常部位和现象说明。`
@@ -79,7 +83,7 @@ function buildPrompt(context, imageCount = 1) {
     '1. 只写看得见的部位、状态、读数、配件或操作；不要根据检查项文字推断照片中看不到的故障。',
     '2. 不判断故障原因，不下安全结论（不要写“可以继续行驶”“不影响安全”“安全合格”），不编造看不清的数值、品牌、零件号或价格。',
     '3. 不描述或转写车牌、车架号、手机号、人员身份等无关信息。',
-    '4. bodyPart 填照片中可辨认的具体位置，2到20个汉字；无法确定具体位置就留空字符串。',
+    partRule,
     multi
       ? '5. note 先综合全部照片写出直接可见的异常情况，再用分号写一条处理建议（如建议进一步检查、清洁、紧固、更换或尽快复查），合计 10 到 100 个汉字；不要逐张复述，照片之间信息不一致时以看得清、证据更明确的为准；建议只能基于可见情况，异响、功能失效、故障原因等静态照片无法确认的内容不要猜测，无法确认就留空字符串。'
       : '5. note 先写照片直接可见的异常情况，再用分号写一条处理建议（如建议进一步检查、清洁、紧固、更换或尽快复查），合计 10 到 80 个汉字；建议只能基于可见情况，异响、功能失效、故障原因等静态照片无法确认的内容不要猜测，无法确认就留空字符串。',

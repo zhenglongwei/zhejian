@@ -1,0 +1,90 @@
+<view wx:if="{{!open}}" class="agent-fab" bindtap="open" hover-class="agent-fab--hover">
+  <view class="agent-fab__pulse"></view>
+  <text class="agent-fab__label">AI</text>
+</view>
+
+<view wx:if="{{open}}" class="agent-mask" bindtap="close"></view>
+
+<view wx:if="{{open}}" class="agent-panel">
+  <view class="agent-head">
+    <view class="agent-head__avatar">AI</view>
+    <view class="agent-head__meta">
+      <view class="agent-head__title">问问 AI</view>
+      <view class="agent-head__sub">中立回答 · 只依据本单记录</view>
+    </view>
+    <view class="agent-head__close" bindtap="close">×</view>
+  </view>
+
+  <scroll-view scroll-y scroll-with-animation scroll-into-view="{{scrollIntoView}}" class="agent-chat">
+    <view wx:if="{{loading && !messages.length}}" class="agent-empty">
+      <view class="agent-empty__avatar">AI</view>
+      <view class="agent-empty__title">正在加载对话…</view>
+    </view>
+    <view wx:elif="{{loadError && !messages.length}}" class="agent-empty" bindtap="load">
+      <view class="agent-empty__avatar">AI</view>
+      <view class="agent-empty__title">对话没加载出来</view>
+      <view class="agent-empty__hint">点这里重试</view>
+    </view>
+    <view wx:elif="{{!messages.length}}" class="agent-empty">
+      <view class="agent-empty__avatar">AI</view>
+      <view class="agent-empty__title">有疑问随时问</view>
+      <view class="agent-empty__hint">AI 根据本单检测、报价、施工与结算记录中立回答</view>
+      <view class="agent-empty__hint">每一问每一答都会留存为本次服务的记录</view>
+    </view>
+
+    <block wx:for="{{messages}}" wx:key="id">
+      <view wx:if="{{item.showTime}}" class="agent-time">{{item.time}}</view>
+      <view id="msg-{{item.id}}" class="agent-msg agent-msg--{{item.role}}">
+        <view wx:if="{{item.role === 'ai'}}" class="agent-avatar">AI</view>
+
+        <view wx:if="{{item.role === 'user'}}" class="agent-bubble agent-bubble--user">
+          <text class="agent-bubble__text">{{item.text}}</text>
+        </view>
+
+        <view wx:else class="agent-bubble agent-bubble--ai {{item.status === 'error' ? 'is-error' : ''}}">
+          <view wx:if="{{item.status === 'sending'}}" class="agent-typing">
+            <view class="agent-typing__dot"></view>
+            <view class="agent-typing__dot"></view>
+            <view class="agent-typing__dot"></view>
+          </view>
+          <block wx:else>
+            <text class="agent-bubble__text">{{item.text}}</text>
+            <view wx:if="{{item.tag}}" class="oq-tag">{{item.tag}}</view>
+            <view
+              wx:if="{{item.status === 'error'}}"
+              class="oq-retry"
+              data-id="{{item.id}}"
+              catchtap="retryMessage"
+            >没答上来，点这里重试</view>
+          </block>
+        </view>
+      </view>
+    </block>
+  </scroll-view>
+
+  <scroll-view wx:if="{{quick.length}}" scroll-x enhanced show-scrollbar="{{false}}" class="oq-quick">
+    <view wx:for="{{quick}}" wx:key="*this" class="oq-chip" data-question="{{item}}" bindtap="tapQuick">{{item}}</view>
+  </scroll-view>
+
+  <view class="agent-bar">
+    <textarea
+      class="agent-bar__input"
+      value="{{text}}"
+      bindinput="onTextInput"
+      bindconfirm="send"
+      maxlength="300"
+      auto-height
+      show-confirm-bar="{{false}}"
+      confirm-type="send"
+      placeholder="{{placeholder}}"
+      disabled="{{sending}}"
+    ></textarea>
+    <view class="agent-bar__tools">
+      <view class="oq-bar-note">对话留存为服务记录</view>
+      <view class="agent-bar__send {{sending ? 'is-disabled' : ''}}" bindtap="send" aria-label="{{sending ? '提问中' : '提问'}}">
+        <view wx:if="{{sending}}" class="agent-bar__spinner"></view>
+        <view wx:else class="agent-bar__arrow"></view>
+      </view>
+    </view>
+  </view>
+</view>

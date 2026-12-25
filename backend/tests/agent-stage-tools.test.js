@@ -90,11 +90,11 @@ function orderServiceOf(getOrder) {
   return { loadOrder: async () => getOrder() };
 }
 
-test('阶段工具目录：38 个工具、权限、只读与需确认标记完整', () => {
+test('阶段工具目录：39 个工具、权限、只读与需确认标记完整', () => {
   const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
-  assert.equal(tools.length, 38);
+  assert.equal(tools.length, 39);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 38);
+  assert.equal(new Set(names).size, 39);
   assert.ok(names.includes('set_detection_fee'));
   assert.ok(names.includes('batch_mark_precheck_normal'));
   assert.deepEqual(tools.filter((tool) => tool.readOnly).map((tool) => tool.name).sort(), [
@@ -2063,4 +2063,56 @@ test('报价：对话上传的照片随补充报价草稿绑定、可换图，�
   assert.equal(saved[0].lines[0].evidence.photoId, lineB.evidence.photoId);
   assert.equal(saved[0].lines[0].evidence.photoUrl, undefined);
   assert.equal(drafts.size, 0);
+});
+test('预检对话框加查工具 add_precheck_suggestions：纯落库工具、只收不拆件检查项、返回精简回执不超时', async () => {
+  const calls = [];
+  const planService = {
+    addSuggestedChecks: async (orderId, auth, payload, options) => {
+      calls.push({ orderId, payload, options });
+      return {
+        added: [{ name: '机油压力测试', part: '发动机润滑系统', purpose: '验证机油压力是否不足' }],
+        skipped: ['右前下摆臂球头间隙']
+      };
+    },
+    // 若误调 generatePlan 说明回退到了慢模型链路，直接失败。
+    generatePlan: async () => { throw new Error('不应再调用慢速 generatePlan'); }
+  };
+  const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: { precheckPlan: planService } });
+  const tool = findTool(tools, 'add_precheck_suggestions');
+  assert.ok(tool, '存在 add_precheck_suggestions 工具');
+  assert.equal(tool.node, 'precheck');
+  assert.equal(tool.readOnly, false);
+  assert.equal(tool.requiresConfirmation, false);
+  assert.equal(findTool(tools, 'suggest_precheck_plan'), null, '旧的重模型工具已移除');
+
+  const checkArgs = (args) => validateArguments(tool, args);
+  assert.equal(checkArgs({ checks: [{ name: '机油压力测试', part: '发动机润滑', purpose: '查油压', method: 'visual' }] }), '');
+  assert.match(checkArgs({ checks: [] }), /至少/);
+  assert.match(checkArgs({}), /checks/);
+  // 拆检绝不能通过普通加查工具绕过授权写入
+  assert.match(checkArgs({ checks: [{ name: '拆检变速箱油底壳', purpose: '拆', method: 'teardown' }] }), /只能是/);
+  assert.match(checkArgs({ checks: [{ name: '机油压力测试' }] }), /purpose/);
+  assert.match(checkArgs({ checks: [{ name: '机油压力测试', purpose: '查' }], extra: 1 }), /不支持|额外/);
+
+  const out = await tool.execute({
+    checks: [
+      { name: '机油压力测试', part: '发动机润滑', purpose: '查油压', method: 'visual' },
+      { name: '右前下摆臂球头间隙', part: '右前悬挂', purpose: '查间隙', method: 'lift' }
+    ]
+  }, { services: {} });
+  assert.equal(out.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].orderId, 'o1');
+  assert.equal(calls[0].payload.checks.length, 2);
+  assert.equal(calls[0].options.ignoreSwitch, true);
+  assert.deepEqual(out.data.added, ['机油压力测试']);
+  assert.deepEqual(out.data.skipped, ['右前下摆臂球头间隙']);
+  assert.match(out.receipt, /已把 1 项建议检查加进预检清单/);
+  assert.ok(out.cues.some((c) => c.type === 'refresh' && c.stage === 'precheck'));
+
+  planService.addSuggestedChecks = async () => ({ added: [], skipped: ['机油压力测试'] });
+  const skippedOut = await tool.execute({ checks: [{ name: '机油压力测试', purpose: '查油压' }] }, { services: {} });
+  assert.equal(skippedOut.ok, true);
+  assert.deepEqual(skippedOut.data.added, []);
+  assert.match(skippedOut.receipt, /未重复添加/);
 });

@@ -38,8 +38,6 @@
       <view class="tiny teardown-hint">AI 只出草稿：以预检异常项为主、车型常见故障为补充。每个部位都要逐项过目，确认后才进入清单。</view>
       <view wx:if="{{draftMessage}}" class="tiny teardown-hint">{{draftMessage}}</view>
 
-      <view wx:if="{{!judgments.length}}" class="emptynote">还没有草稿；AI 不可用时可直接手工登记部位</view>
-
       <view wx:for="{{judgments}}" wx:key="judgmentId" class="teardown-judgment">
         <view class="between">
           <text class="teardown-judgment__part">{{item.part}}</text>
@@ -105,8 +103,6 @@
         <view class="card-title">拆检清单</view>
         <text wx:if="{{canEditItems && !finished}}" class="tiny teardown-link" bindtap="openItemForm">+ 手工登记</text>
       </view>
-      <view wx:if="{{!items.length}}" class="emptynote">{{quoteAuthorized ? '还没有拆检部位；确认草稿或手工登记后自动纳入已确认授权' : '还没有拆检部位；确认草稿或手工登记后再发起授权'}}</view>
-
       <view wx:for="{{items}}" wx:key="id" id="teardown-item-{{item.id}}" class="teardown-item">
         <view class="between">
           <text class="teardown-item__part">{{item.part}}</text>

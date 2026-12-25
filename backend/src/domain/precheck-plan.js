@@ -3,6 +3,7 @@ const {
   PLAN_KIND_CHECK,
   PLAN_KIND_ROAD,
   PLAN_KIND_HINT,
+  PLAN_KIND_DIAGNOSIS,
   HINT_MAX,
   checkMethodLabel,
   isCheckMethod,
@@ -197,10 +198,19 @@ function buildPlanView(rows, options = {}) {
     teardown: checks.filter((check) => check.requiresTeardown).length
   };
 
+  const diagnosisRow = planRows.find((row) => row.kind === PLAN_KIND_DIAGNOSIS) || null;
+  const diagnosisPayload = diagnosisRow && diagnosisRow.payload && typeof diagnosisRow.payload === 'object'
+    ? diagnosisRow.payload
+    : null;
+  const diagnosis = diagnosisPayload && diagnosisPayload.diagnosis && typeof diagnosisPayload.diagnosis === 'object'
+    ? diagnosisPayload.diagnosis
+    : null;
+
   return {
     generated: planRows.length > 0,
     inputHash: planRows.length ? planRows[planRows.length - 1].inputHash : '',
     stale: !!(options.currentInputHash && planRows.length && options.currentInputHash !== planRows[planRows.length - 1].inputHash),
+    diagnosis,
     checks,
     fixedHints,
     legacyCollapsedNames: [...new Set(legacyCollapsedNames)],

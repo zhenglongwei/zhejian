@@ -98,7 +98,7 @@ test('店员选择仍然报价时放行：报价单留标记、审计写明当�
   const mark = created[0].changeReason;
   assert.match(mark, /预检未完成强行报价/);
   assert.match(mark, /必检项未完成/);
-  assert.match(mark, /异常项缺照片或说明/);
+  assert.match(mark, /异常项证据不全/);
   assert.match(mark, /需拆检的项未获车主授权/);
   assert.match(mark, /举升组未举升/);
   assert.match(mark, /车主诉求未填/);
@@ -107,7 +107,7 @@ test('店员选择仍然报价时放行：报价单留标记、审计写明当�
   assert.ok(forced, '审计里留下强行报价动作');
   assert.match(forced.text, /预检未完成强行报价/);
   assert.match(forced.text, /必检项未完成/);
-  assert.match(forced.text, /异常项缺照片或说明/);
+  assert.match(forced.text, /异常项证据不全/);
   assert.ok(audits.some((audit) => audit.action === 'quote.issued'));
 });
 
@@ -276,7 +276,7 @@ test('预检缺口盘点按完成预检的口径列出缺什么，拆检与举�
   const gaps = precheckGaps(incompleteOrder());
   const text = gaps.map((gap) => gap.text).join('；');
   assert.match(text, /必检项未完成/);
-  assert.match(text, /异常项缺照片或说明/);
+  assert.match(text, /异常项证据不全/);
   assert.match(text, /需拆检的项未获车主授权/);
   assert.match(text, /举升组未举升/);
   assert.match(text, /车主诉求未填/);

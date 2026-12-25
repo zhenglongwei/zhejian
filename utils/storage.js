@@ -17,6 +17,16 @@ function set(key, value) {
   }
 }
 
+// 大块缓存（如预检草稿）用异步写，避免同步写盘卡住输入。
+function setAsync(key, value) {
+  try {
+    const task = wx.setStorage({ key: PREFIX + key, data: value });
+    if (task && typeof task.catch === 'function') task.catch(() => {});
+  } catch (error) {
+    // ignore
+  }
+}
+
 function remove(key) {
   try {
     wx.removeStorageSync(PREFIX + key);
@@ -25,4 +35,4 @@ function remove(key) {
   }
 }
 
-module.exports = { get, set, remove };
+module.exports = { get, set, setAsync, remove };

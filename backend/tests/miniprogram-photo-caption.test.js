@@ -256,27 +256,51 @@ test('识别失败保留已有填写，不清空照片说明', async () => {
   }
 });
 
-test('没有可用照片时不发起识别，上传成功后也不会自动调用', async () => {
+test('异常照片上传后不再自动识别（页面内嵌 AI 已移除，识别统一走 AI 助手对话框）', async () => {
   const api = require('../../services/api');
   const original = api.suggestPhotoCaption;
+  const originalUpload = api.uploadImage;
   const originalWx = global.wx;
   global.wx = { showToast: () => {} };
   let calls = 0;
-  api.suggestPhotoCaption = async () => { calls += 1; return { caption: '不应调用' }; };
+  api.suggestPhotoCaption = async () => {
+    calls += 1;
+    return { bodyPart: '左前大灯总成', note: '左前大灯不亮，插头松动', caption: '左前大灯' };
+  };
+  let uploadSeq = 0;
+  api.uploadImage = async () => {
+    uploadSeq += 1;
+    return { url: `storage://uploaded/auto${uploadSeq}.jpg`, key: `auto${uploadSeq}`, previewUrl: `http://127.0.0.1/auto${uploadSeq}.jpg` };
+  };
   const page = loadInspectPage();
   try {
-    setup(page);
+    setup(page, { url: '', key: '', uploading: true });
     page.data.photos = [];
-    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
-    assert.equal(calls, 0);
-    assert.equal(page.data.checklist[0].items[0].aiState, undefined);
+    page.itemRefByKey = () => ({ item: page.data.checklist[0].items[0], list: 'checklist', gi: 0, ii: 0, path: 'checklist[0].items[0]' });
+    page.updateItemAi = (ref, patch) => {
+      Object.keys(patch).forEach((k) => { page.data.checklist[0].items[0][k] = patch[k]; });
+    };
+    page.data.photos = [{
+      id: 'new_1', itemKey: 'c_light', localPath: '/tmp/a.jpg', url: '', uploading: true, uploadError: false, locked: false
+    }];
+    page.startPhotoUpload('photos', page.data.photos[0]);
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.equal(calls, 0, '照片上传完成不后台自动调 vision 模型');
+    assert.equal(page.data.checklist[0].items[0].note, '左前大灯不亮', '原有手工/预置说明不被自动识别覆盖');
+
+    page.data.photos = [{
+      id: 'new_2', itemKey: 'c_light', localPath: '/tmp/b.jpg', url: '', uploading: true, uploadError: false, locked: false
+    }];
+    page.startPhotoUpload('photos', page.data.photos[0]);
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.equal(calls, 0, '多次上传也不会触发自动识别');
   } finally {
     api.suggestPhotoCaption = original;
+    api.uploadImage = originalUpload;
     if (originalWx === undefined) delete global.wx; else global.wx = originalWx;
     delete global.Page;
   }
 });
-
 test('预检页 WXML 标签配平，说明面板包含人工编辑和失败提示', () => {
   const file = path.resolve(__dirname, '../../pages/inspect/index.wxml');
   const source = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
@@ -294,7 +318,7 @@ test('预检页 WXML 标签配平，说明面板包含人工编辑和失败提�
     }
   }
   assert.deepEqual(stack, [], '存在未闭合标签');
-  assert.match(source, /bindtap="recognizeItem"/);
+  assert.match(source, /bindtap="recognizeItem"/, '异常项保留「AI 识别并填写部位 / 现象与建议」入口');
   assert.match(source, /bindtap="applyAiProposal"/);
   assert.match(source, /item\.aiProposal/);
   assert.doesNotMatch(source, /识别本张/);

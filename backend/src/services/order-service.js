@@ -250,6 +250,7 @@ async function updateIntake(orderId, payload, auth) {
         intakeMileage: mileage,
         ownerRequest: payload.demand !== undefined ? payload.demand : order.ownerRequest,
         ...(payload.symptomCondition !== undefined ? { symptomCondition: payload.symptomCondition } : {}),
+        ...(payload.aiAssistEnabled !== undefined ? { aiAssistEnabled: payload.aiAssistEnabled } : {}),
         expectedDeliveryAt: payload.expectedDeliveryAt ? new Date(payload.expectedDeliveryAt) : null,
         ...(payload.fuelLevel !== undefined ? { fuelLevel: payload.fuelLevel } : {}),
         ...(payload.belongings !== undefined ? { belongings: payload.belongings } : {}),
@@ -681,10 +682,21 @@ async function updateInspection(orderId, payload, auth) {
         ...(payload.precheckMode ? { precheckMode: payload.precheckMode } : {}),
         ...(payload.quotePath !== undefined ? { quotePath: payload.quotePath } : {}),
         ...(payload.symptomCondition !== undefined ? { symptomCondition: payload.symptomCondition } : {}),
+        ...(payload.aiAssistEnabled !== undefined ? { aiAssistEnabled: payload.aiAssistEnabled } : {}),
         ...(payload.liftDone !== undefined ? { liftDone: payload.liftDone } : {}),
         ...(payload.complete ? { precheckCompletedAt: new Date() } : {})
       }
     });
+
+    if (payload.aiAssistEnabled !== undefined
+      && (order.aiAssistEnabled !== false) !== payload.aiAssistEnabled) {
+      await recordAudit(tx, {
+        auth,
+        orderId,
+        action: 'precheck.ai_assist_toggled',
+        text: payload.aiAssistEnabled ? '店员开启本单 AI 辅助预检' : '店员关闭本单 AI 辅助预检'
+      });
+    }
 
     await recordAudit(tx, {
       auth,

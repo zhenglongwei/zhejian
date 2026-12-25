@@ -5,7 +5,8 @@ const {
   getPlan,
   generatePlan,
   removePlanItem,
-  roadTestRequired
+  roadTestRequired,
+  planFacts
 } = require('../src/services/precheck-plan-service');
 const { buildPlanView, latestPlanRows } = require('../src/domain/precheck-plan');
 const { assertPrecheckComplete } = require('../src/domain/precheck');
@@ -469,7 +470,7 @@ test('同一份接车事实不重复生成；诉求变了就是新的一版', as
   assert.equal(next.checks.length, 3);
 });
 
-test('诉求变更后旧编排标记为过期；AI 不可用或没写诉求时不生成', async () => {
+test('诉求变更后旧编排标记为过期；AI 不可用时拒绝，空诉求也可首轮诊断', async () => {
   const client = makeClient();
   await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
   client.repairOrder.findFirst = async () => ({
@@ -487,19 +488,110 @@ test('诉求变更后旧编排标记为过期；AI 不可用或没写诉求时�
   );
   assert.equal(unavailable.judgments.length, 0);
 
+  // 保养/空诉求单同样允许首轮分析（判断是否有异常由模型结合环检机舱结果做），不再硬拦诉求为空。
   const noDemand = makeClient({ ownerRequest: '  ' });
-  await assert.rejects(() => generatePlan('o1', AUTH, {}, { client: noDemand, aiConfig: AI }), /车主诉求/);
+  const emptyFirst = await generatePlan('o1', AUTH, {}, {
+    client: noDemand,
+    aiConfig: AI,
+    fetchImpl: aiReply(JSON.stringify({ diagnosis: null, checks: [], hints: [], roadTest: null }))
+  });
+  assert.equal(emptyFirst.empty, true);
   await assert.rejects(() => generatePlan('o_missing', AUTH, {}, { client: noDemand, aiConfig: AI }), /不存在/);
 });
 
-test('AI 既没给检测项也没给路试判断时如实返回，不写入任何判断', async () => {
+test('AI 无异常输出时返回 empty=true，写入一条空诊断占位行用于同输入防重', async () => {
   const client = makeClient();
-  const plan = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply([], null)) });
-  assert.equal(plan.generated, false);
+  let calls = 0;
+  const countingFetch = async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: planReply([], null) } }] }) };
+  };
+  const plan = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: countingFetch });
   assert.equal(plan.empty, true);
+  assert.equal(plan.diagnosis, null);
+  assert.equal(plan.checks.length, 0);
   assert.match(plan.message, /没有给出需要补充的检测项/);
-  assert.equal(client.judgments.length, 0);
+  assert.equal(client.judgments.length, 1);
+  assert.equal(client.judgments[0].kind, 'plan_diagnosis');
   assert.equal(client.items.length, 0);
+
+  // 同一份输入再来一次直接命中占位行，不重复调模型。
+  await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: countingFetch });
+  assert.equal(calls, 1);
+  assert.equal(client.judgments.length, 1);
+});
+
+test('工单 AI 开关关闭时：拒绝生成清单并返回 aiAssistEnabled=false / canGenerate=false', async () => {
+  const client = makeClient({ aiAssistEnabled: false });
+  const view = await getPlan('o1', AUTH, { client });
+  assert.equal(view.aiAssistEnabled, false);
+  assert.equal(view.canGenerate, false);
+  await assert.rejects(
+    () => generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) }),
+    (error) => error.status === 409 && error.code === 'AI_ASSIST_DISABLED'
+  );
+  assert.equal(client.judgments.length, 0);
+});
+
+test('诊断段契约：先方向后清单、动作白名单清洗、needMoreInfo 时清空硬凑清单并允许 force 覆盖', async () => {
+  const { parseDiagnosis } = require('../src/services/precheck-plan-service');
+  const parsed = parseDiagnosis({
+    symptomSummary: '  冷车启动  底盘异响 ',
+    directions: [
+      { title: '悬挂胶套/机脚胶', rationale: '冷车异响指向橡胶件', action: 'teardown_wrong', actionText: '检查机脚胶旷量', located: true },
+      { title: '', rationale: '', actionText: '' }
+    ],
+    roadTestAdvice: { suggested: true, reason: '过减速带复核', optional: false },
+    needMoreInfo: { needed: true, askText: '补充响的时候车速和路面' },
+    repairAdvice: '待定'
+  });
+  assert.equal(parsed.symptomSummary, '冷车启动 底盘异响');
+  assert.equal(parsed.directions.length, 1);
+  assert.equal(parsed.directions[0].action, 'instrument');
+  assert.equal(parsed.directions[0].located, true);
+  assert.equal(parsed.roadTestAdvice.optional, true);
+
+  const client = makeClient();
+  const replyWithInfo = JSON.stringify({
+    diagnosis: {
+      symptomSummary: '行驶异响',
+      directions: [{ title: '底盘悬挂', rationale: '车主描述异响', action: 'road_test', actionText: '路试确认工况' }],
+      roadTestAdvice: { suggested: true, reason: '需路试确认' },
+      needMoreInfo: { needed: true, askText: '建议补路试或补充异响出现的速度' }
+    },
+    checks: SYMPTOM_CHECKS,
+    hints: [],
+    roadTest: { required: true, reason: '路试确认异响', confidence: 'high' }
+  });
+  const first = await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(replyWithInfo) });
+  assert.ok(first.diagnosis);
+  assert.equal(first.diagnosis.needMoreInfo.needed, true);
+  assert.equal(first.checks.length, 0, 'needMoreInfo 时不硬凑 checks');
+  assert.equal(client.items.length, 0, 'needMoreInfo 时不落检查项');
+
+  // force 重试：同一 inputHash 下新诊断覆盖旧诊断行（不新增重复诊断行）。
+  const later = JSON.stringify({
+    diagnosis: {
+      symptomSummary: '行驶异响（已结合路试）',
+      directions: [{ title: '右前下摆臂', rationale: '右转过坎响', action: 'instrument', actionText: '用听诊器复查右前悬挂' }],
+      roadTestAdvice: { suggested: false },
+      needMoreInfo: { needed: false }
+    },
+    checks: SYMPTOM_CHECKS,
+    roadTest: { required: false, reason: '已定位方向', confidence: 'medium' }
+  });
+  const second = await generatePlan('o1', AUTH, { force: true }, { client, aiConfig: AI, fetchImpl: aiReply(later) });
+  assert.equal(second.diagnosis.symptomSummary, '行驶异响（已结合路试）');
+  assert.equal(second.checks.length, 3, '覆盖后诊断与最新清单同属最新 inputHash 批次');
+  assert.equal(client.judgments.filter((row) => row.kind === 'plan_diagnosis').length, 1);
+});
+
+test('planFacts 把拆检发现一并纳入诊断依据', () => {
+  const facts = planFacts({
+    ownerRequest: '底盘异响',
+    teardownItems: [{ part: '右前下摆臂', finding: '球头防尘套破裂', result: 'abnormal' }]
+  });
+  assert.ok(facts.findings.some((item) => item.name.includes('右前下摆臂') && item.note.includes('防尘套')));
 });
 
 test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排也不再加回', async () => {
@@ -737,4 +829,71 @@ test('对话框草稿只有固定项提示时也能落地，不新建检查项',
   assert.match(plan.fixedHints[0].text, /冷车轻踩刹车时重点听/);
   assert.match(plan.fixedHints[0].text, /启动后轻踩刹车静止听异响/);
   assert.equal(plan.roadTest.decided, false);
+});
+
+test('planFacts: 已记录异常发现进入编排依据，仅取异常项并按名排序', () => {
+  const order = {
+    ownerRequest: '行驶跑偏',
+    symptomCondition: '高速明显',
+    inspectionItems: [
+      { name: '跑偏', bodyPart: '', note: '平直路面向右跑偏', result: 'abnormal' },
+      { name: '灯光', bodyPart: '', note: '', result: 'normal' },
+      { name: '抖动', bodyPart: '方向盘', note: '80km/h 方向盘抖动', result: 'abnormal' }
+    ]
+  };
+  const facts = planFacts(order);
+  assert.deepEqual(facts.findings, [
+    { name: '抖动', bodyPart: '方向盘', note: '80km/h 方向盘抖动' },
+    { name: '跑偏', bodyPart: '', note: '平直路面向右跑偏' }
+  ]);
+});
+
+test('planFacts: 页面随请求带上的本地发现优先于工单已存记录', () => {
+  const order = {
+    ownerRequest: '异响',
+    inspectionItems: [{ name: '旧发现', bodyPart: 'A', note: '已落库', result: 'abnormal' }]
+  };
+  const supplied = [{ name: '新发现', bodyPart: '', note: '本地刚记录', result: 'abnormal' }];
+  const facts = planFacts(order, supplied);
+  assert.deepEqual(facts.findings, [{ name: '新发现', bodyPart: '', note: '本地刚记录' }]);
+});
+
+test('对话框加查纯落库 addSuggestedChecks：不调模型、只写不拆件待检项、跳过固定/已有/已查部位/店员删过项', async () => {
+  const { addSuggestedChecks } = require('../src/services/precheck-plan-service');
+  const client = makeClient();
+  // 预置一个已有异常检查项（同部位已记录结果）和一条店员删过的判断记录
+  client.items.push({ id: 'it_1', orderId: 'o1', name: '机油液位/油质', groupName: '舱内与发动机舱', sortOrder: 0, result: 'abnormal', bodyPart: '发动机油底壳' });
+  client.judgments.push({
+    id: 'aj_del', orderId: 'o1', stage: 'precheck', kind: PLAN_KIND_CHECK, targetKey: '正时皮带检查',
+    status: 'rejected', inputHash: 'h_old', payload: { name: '正时皮带检查' }, createdAt: new Date(1)
+  });
+  const result = await addSuggestedChecks('o1', AUTH, {
+    checks: [
+      { name: '机油液位/油质', part: '发动机油底壳', purpose: '固定项不重复加', method: 'visual' },
+      { name: '气门室盖垫渗油复查', part: '发动机油底壳', purpose: '同部位已检查过不重复加', method: 'visual' },
+      { name: '正时皮带检查', part: '发动机正时侧', purpose: '店员删过的不加回', method: 'visual' },
+      { name: '机油压力测试', part: '机油滤清器座', purpose: '验证机油压力是否偏低', method: 'visual' },
+      { name: '冷却液冰点与渗漏测试', part: '冷却系统', purpose: '排除高温与渗漏', method: 'visual' }
+    ]
+  }, { client });
+  assert.deepEqual(result.added.map((item) => item.name), ['机油压力测试', '冷却液冰点与渗漏测试']);
+  assert.ok(result.skipped.includes('正时皮带检查'));
+  // 落进了 inspectionItem 且 result 为空（不预填结果），groupName 为症状检测组，无拆检项
+  const addedItems = client.items.filter((row) => ['机油压力测试', '冷却液冰点与渗漏测试'].includes(row.name));
+  assert.equal(addedItems.length, 2);
+  assert.ok(addedItems.every((row) => row.result === '' && row.groupName === require('../src/services/precheck-plan-service').SYMPTOM_GROUP_NAME));
+  assert.equal(client.teardownItems.length, 0);
+  assert.ok(client.judgments.filter((row) => row.model === 'agent_dialog').every((row) => row.status === 'accepted'));
+  assert.ok(client.audits.length >= 1);
+
+  const locked = makeClient();
+  const origFind = locked.repairOrder.findFirst;
+  locked.repairOrder.findFirst = async (q) => {
+    const base = await origFind(q);
+    return base ? Object.assign({}, base, { precheckCompletedAt: new Date() }) : null;
+  };
+  await assert.rejects(
+    () => addSuggestedChecks('o1', AUTH, { checks: [{ name: '冷却液压力测试', purpose: '查泄漏', method: 'visual' }] }, { client: locked }),
+    /不能再往预检清单加新项目/
+  );
 });

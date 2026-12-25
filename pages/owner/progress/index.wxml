@@ -90,15 +90,18 @@
         <view wx:for="{{nodes}}" wx:key="key" class="node {{item.done ? 'is-done' : ''}} {{item.active ? 'is-active' : ''}}">
           <view class="node__rail"><view class="node__dot"></view></view>
           <view class="node__body">
-            <view class="node__title-row">
+            <view class="node__title-row" data-key="{{item.key}}" bindtap="toggleNode">
               <text class="node__title">{{item.label}}</text>
               <text wx:if="{{item.detail}}" class="node__detail">{{item.detail}}</text>
+              <view class="node__chev {{openNodes[item.key] ? 'is-open' : ''}}"></view>
             </view>
             <view wx:if="{{item.atText}}" class="node__time">{{item.atText}}</view>
             <view wx:elif="{{item.active}}" class="node__time">当前处理中</view>
+            <view wx:if="{{!openNodes[item.key] && item.summary}}" class="node__summary">{{item.summary}}</view>
 
-            <!-- 每个节点带具体内容：与商家车辆总览同口径，进度不再是空时间轴 -->
-            <view wx:if="{{item.key === 'confirmed' && quoteBlocks.length}}" class="node__content">
+            <!-- 每个节点带具体内容：与商家车辆总览同口径，点标题展开/收起 -->
+            <view wx:if="{{openNodes[item.key] && item.hasContent}}" class="node__content">
+            <view wx:if="{{item.key === 'confirmed' && quoteBlocks.length}}">
               <view wx:for="{{quoteBlocks}}" wx:for-item="block" wx:key="id" class="quote-block">
                 <view class="quote-block__head">
                   <text class="quote-block__title">{{block.blockTitle}}</text>
@@ -127,7 +130,7 @@
               </view>
             </view>
 
-            <view wx:elif="{{item.key === 'teardown' && teardownReport}}" class="node__content">
+            <view wx:elif="{{item.key === 'teardown' && teardownReport}}">
               <view class="teardown-stats">
                 <text class="teardown-stats__danger">发现异常 {{teardownReport.summary.abnormal}}</text>
                 <text>未见异常 {{teardownReport.summary.normal}}</text>
@@ -155,7 +158,7 @@
               </view>
             </view>
 
-            <view wx:elif="{{item.key === 'repair'}}" class="node__content">
+            <view wx:elif="{{item.key === 'repair'}}">
               <view wx:if="{{!items.length}}" class="progress-empty">报价确认后，这里会逐项显示施工状态和现场照片。</view>
               <view wx:for="{{items}}" wx:for-item="work" wx:key="id" class="work-item">
                 <view class="work-item__head">
@@ -174,19 +177,22 @@
               </view>
             </view>
 
-            <view wx:elif="{{item.key === 'completion' && quality}}" class="node__content">
+            <view wx:elif="{{item.key === 'completion' && quality}}">
+              <view wx:if="{{quality.projectResults.length}}" class="node-sub__title">项目检验</view>
               <view wx:for="{{quality.projectResults}}" wx:for-item="proj" wx:key="name" class="quality-project">
-                <view class="node-kv">
-                  <text class="node-kv__label">{{proj.name}}</text>
-                  <text class="node-kv__value {{proj.result === 'issue' ? 'is-issue' : ''}}">{{proj.resultLabel}}</text>
+                <view class="quality-project__head">
+                  <text class="quality-project__name">{{proj.name}}</text>
+                  <text class="quality-project__result {{proj.result === 'issue' ? 'is-issue' : ''}}">{{proj.resultLabel}}</text>
                 </view>
                 <view wx:if="{{proj.note}}" class="quote-line__meta">{{proj.note}}</view>
               </view>
+              <view wx:if="{{quality.checks.length}}" class="node-sub__title">常规检验</view>
               <view wx:for="{{quality.checks}}" wx:for-item="check" wx:key="key" class="node-kv">
                 <text class="node-kv__label">{{check.label}}</text>
                 <text class="node-kv__value">{{check.resultLabel}}</text>
               </view>
               <block wx:if="{{quality.finalChecks}}">
+                <view class="node-sub__title">最终检验</view>
                 <view wx:for="{{quality.finalChecks.items}}" wx:for-item="fc" wx:key="key" class="node-kv">
                   <text class="node-kv__label">{{fc.label}}</text>
                   <text class="node-kv__value {{fc.checked ? '' : 'is-issue'}}">{{fc.checked ? '已执行' : '未记录'}}</text>
@@ -201,7 +207,7 @@
               <view wx:if="{{quality.declaredAtText}}" class="quote-line__meta">竣工声明：{{quality.declaredAtText}}<text wx:if="{{quality.inspector}}"> · {{quality.inspector}}</text></view>
             </view>
 
-            <view wx:elif="{{item.key === 'settled' && settlement}}" class="node__content">
+            <view wx:elif="{{item.key === 'settled' && settlement}}">
               <view wx:for="{{settlement.feeGroups}}" wx:for-item="group" wx:key="key" class="fee-row">
                 <view class="fee-row__main">
                   <text class="fee-row__label">{{group.label}}</text>
@@ -230,7 +236,7 @@
               </view>
             </view>
 
-            <view wx:elif="{{item.key === 'delivered' && delivery}}" class="node__content">
+            <view wx:elif="{{item.key === 'delivered' && delivery}}">
               <view wx:if="{{delivery.finalMileage}}" class="node-kv">
                 <text class="node-kv__label">交车里程</text>
                 <text class="node-kv__value">{{delivery.finalMileage}} km</text>
@@ -247,46 +253,10 @@
               <view wx:if="{{delivery.unprocessed}}" class="quote-line__meta">未处理事项：{{delivery.unprocessed}}</view>
               <view wx:if="{{delivery.note}}" class="quote-line__meta">交车备注：{{delivery.note}}</view>
             </view>
+            </view>
           </view>
         </view>
       </view>
-    </view>
-
-    <view class="progress-card progress-qa">
-      <view class="section-head">
-        <text class="section-title">问问 AI</text>
-        <text class="section-updated">有疑问随时问</text>
-      </view>
-      <view wx:if="{{qaQuick.length}}" class="qa-quick">
-        <view wx:for="{{qaQuick}}" wx:key="*this" class="qa-chip" data-question="{{item}}" bindtap="tapQuickQuestion">{{item}}</view>
-      </view>
-      <view class="qa-composer">
-        <textarea
-          class="qa-input"
-          value="{{qaQuestion}}"
-          placeholder="{{qaPlaceholder}}"
-          maxlength="300"
-          auto-height
-          show-confirm-bar="{{false}}"
-          confirm-type="send"
-          bindinput="onQaInput"
-          bindconfirm="submitQa"
-        ></textarea>
-        <view class="qa-composer__foot">
-          <view class="qa-send {{qaAsking ? 'is-disabled' : ''}}" bindtap="submitQa" aria-label="{{qaAsking ? '提问中' : '提问'}}">
-            <view wx:if="{{qaAsking}}" class="qa-send__spinner"></view>
-            <view wx:else class="qa-send__arrow"></view>
-          </view>
-        </view>
-      </view>
-      <view wx:if="{{qaError}}" class="field-error-text">{{qaError}}</view>
-      <view wx:for="{{qaItems}}" wx:key="id" class="qa-item">
-        <view class="qa-item__question">{{item.question}}</view>
-        <view class="qa-item__answer">{{item.answer}}</view>
-        <view class="qa-item__status qa-item__status--{{item.status}}">{{item.statusLabel}}<text wx:if="{{item.answeredByName}}"> · {{item.answeredByName}}</text></view>
-      </view>
-      <view wx:if="{{!qaItems.length}}" class="qa-empty">有疑问可以直接问；对话会留存为本次服务的记录。</view>
-      <view class="qa-note">AI 会根据本单检测、报价和施工记录中立回答，包括收费与施工是否合理；不会替您做决定。</view>
     </view>
 
     <view class="progress-footer">
@@ -296,6 +266,8 @@
     </view>
   </block>
 </view>
+
+<owner-qa-chat token="{{token}}" />
 
 <form-error-panel
   visible="{{formErrorVisible}}"

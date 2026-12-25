@@ -527,7 +527,7 @@ test('预检状态盘点：未举升时举升组不计必检缺口，必检项�
   assert.ok(Array.isArray(state.unchecked));
 });
 
-test('预检记录：清单全名归一到固定项，举升组自动勾选举升并提示补照片', async () => {
+test('预检记录：清单全名归一到固定项，举升组自动勾选举升，照片选拍不再提示缺口', async () => {
   const fake = fakeServices();
   const result = await precheck.recordPrecheckItem('o1', {
     name: '刹车片',
@@ -539,7 +539,7 @@ test('预检记录：清单全名归一到固定项，举升组自动勾选举�
   assert.equal(result.data.item.name, '刹车片/刹车盘厚度');
   assert.equal(result.data.item.handling, 'now');
   assert.equal(result.data.autoLifted, true);
-  assert.deepEqual(result.data.missing, ['现场照片']);
+  assert.deepEqual(result.data.missing, []);
   assert.match(result.receipt, /已把「刹车片\/刹车盘厚度」记为异常/);
   assert.match(result.receipt, /已勾选举升/);
   assert.ok(result.cues.some((cue) => cue.type === 'toggle' && cue.field === 'liftDone' && cue.value === true));

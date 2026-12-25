@@ -1,0 +1,45 @@
+/* 悬浮对话壳与商家端 agent-chat 同一套外观，单车问答只在此基础上加快捷问法与重试 */
+@import "../agent-chat/index.wxss";
+
+.oq-quick {
+  flex: 0 0 auto;
+  padding: 8px 14px 0;
+  white-space: nowrap;
+  background: var(--color-bg-page);
+}
+
+.oq-chip {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-card);
+  color: var(--color-primary);
+  font-size: var(--font-label);
+  line-height: 1.5;
+}
+
+.oq-bar-note {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-micro);
+  line-height: 36px;
+}
+
+.oq-tag {
+  margin-top: 6px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-micro);
+  line-height: 1.5;
+}
+
+.oq-retry {
+  margin-top: 6px;
+  color: var(--color-primary);
+  font-size: var(--font-micro);
+  line-height: 1.5;
+}
+
+.agent-bubble--ai.is-error {
+  color: var(--color-danger);
+}

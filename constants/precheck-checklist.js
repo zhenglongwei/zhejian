@@ -9,8 +9,10 @@
 //   quantified      磨损/读数类：异常说明建议带数值或档位（如“前片剩 3mm”）
 //   liftRequired    需举升才能检查：无举升条件时只能记“未检查/无法举升”，不得记正常
 //   defaultAction   异常后默认处理结论：now 现在必须做 / suggest 可以再等等 / observe 暂时不用管
-//   bodyPartExample 异常证据“具体部位”示例
+//   bodyPartExample 异常证据“具体部位”示例（症状型分组不用填部位，留空）
 //   noteExample     异常证据“现象说明”示例
+//   symptomOnly     症状型分组：项目本身是行驶中表现出的症状，不是具体部位；
+//                   异常时只需写清症状描述（现象说明），不要求填写具体部位
 const PRECHECK_CHECKLIST = [
   {
     group: 'exterior',
@@ -58,12 +60,15 @@ const PRECHECK_CHECKLIST = [
   },
   {
     group: 'road',
-    groupName: '路试（按需）',
+    groupName: '路试',
+    // 路试项是行驶中表现出的症状（异响/跑偏/抖动/制动效果），不是具体部位：
+    // 异常时只记录症状本身的工况与表现，不要求填写部位。
+    symptomOnly: true,
     items: [
-      { key: 'road_noise', name: '异响', quick: 'conditional', full: 'conditional', safety: false, defaultAction: 'now', bodyPartExample: '左前悬挂', noteExample: '低速通过减速带时左前悬挂有咯噔异响' },
-      { key: 'road_pull', name: '跑偏', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', bodyPartExample: '方向盘', noteExample: '平直路面直行时方向盘偏右，车辆向右跑偏' },
-      { key: 'road_shake', name: '抖动', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', bodyPartExample: '方向盘', noteExample: '车速 80km/h 时方向盘明显抖动' },
-      { key: 'road_brake', name: '制动效果', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', bodyPartExample: '制动踏板', noteExample: '60km/h 制动时踏板偏软，车辆减速迟缓' }
+      { key: 'road_noise', name: '异响', quick: 'conditional', full: 'conditional', safety: false, defaultAction: 'now', noteExample: '低速通过减速带时前部有咯噔异响' },
+      { key: 'road_pull', name: '跑偏', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', noteExample: '平直路面直行时车辆向右跑偏' },
+      { key: 'road_shake', name: '抖动', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', noteExample: '车速 80km/h 时方向盘明显抖动' },
+      { key: 'road_brake', name: '制动效果', quick: 'conditional', full: 'conditional', safety: true, defaultAction: 'now', noteExample: '60km/h 制动时踏板偏软、减速迟缓' }
     ]
   }
 ];

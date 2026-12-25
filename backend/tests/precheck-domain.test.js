@@ -5,7 +5,8 @@ const {
   assertPrecheckComplete,
   resultHandlingToLegacy,
   legacyToResultHandling,
-  checklistItemOf
+  checklistItemOf,
+  precheckGaps
 } = require('../src/domain/precheck');
 
 // 构造指定模式的必检项载荷；lift 组未举升时记 na，其余记 normal
@@ -96,12 +97,30 @@ test('assertPrecheckComplete: 路试条件项未检查不拦截', () => {
   assertPrecheckComplete({}, payload);
 });
 
-test('assertPrecheckComplete: 异常项缺照片时拒绝', () => {
+test('assertPrecheckComplete: 异常项缺照片也能通过（现场照片选拍）', () => {
   const payload = basePayload();
-  payload.items.push(abnormalEvidence('light_turn'));
-  assert.throws(() => assertPrecheckComplete({}, payload), (err) => {
-    return err.status === 400 && /转向灯/.test(err.message) && /照片/.test(err.message);
-  });
+  payload.items.push({ ...abnormalEvidence('light_turn'), bodyPart: '左前转向灯' });
+  assertPrecheckComplete({}, payload);
+});
+
+test('assertPrecheckComplete: 路试症状项异常不填部位也能通过', () => {
+  const payload = basePayload();
+  payload.items.push(abnormalEvidence('road_noise'));
+  assertPrecheckComplete({}, payload);
+});
+
+test('precheckGaps: 路试症状项不把部位列为缺口，缺现象说明仍提示', () => {
+  const road = abnormalEvidence('road_pull');
+  let gaps = precheckGaps({ inspectionItems: [road], photos: [] });
+  let abnormal = gaps.find((g) => g.kind === 'abnormal');
+  assert.ok(!abnormal, '证据齐全的路试症状项不应有异常缺口');
+
+  const incomplete = { ...road, note: '' };
+  gaps = precheckGaps({ inspectionItems: [incomplete], photos: [] });
+  abnormal = gaps.find((g) => g.kind === 'abnormal');
+  assert.ok(abnormal, '缺现象说明仍需提示');
+  assert.match(abnormal.text, /现象说明/);
+  assert.ok(!abnormal.text.includes('具体部位'));
 });
 
 test('assertPrecheckComplete: 异常项照片未注明部位时拒绝', () => {
@@ -180,11 +199,11 @@ test('assertPrecheckComplete: 举升后举升组必检项未填仍拒绝', () =>
   });
 });
 
-test('assertPrecheckComplete: 自由发现项异常同样需要证据', () => {
+test('assertPrecheckComplete: 自由发现项异常同样需要部位与说明，照片选拍', () => {
   const payload = basePayload();
   payload.items.push({ key: 'k_extra', name: '左前叶子板变形', result: 'abnormal', handling: 'suggest', note: '叶子板变形' });
-  assert.throws(() => assertPrecheckComplete({}, payload), /照片/);
-  payload.photos.push({ id: 'p_1', url: 'storage://p1', caption: '叶子板', stage: 'inspect', itemKey: 'k_extra', bodyPart: '左前叶子板' });
+  assert.throws(() => assertPrecheckComplete({}, payload), /部位/);
+  payload.items[payload.items.length - 1].bodyPart = '左前叶子板';
   assertPrecheckComplete({}, payload);
 });
 

@@ -207,3 +207,54 @@ test('报告快照不包含内部员工、openid、成本或存储 key', () => {
     assert.equal(serialized.includes(forbidden), false, forbidden);
   }
 });
+
+test('车主报告诊断段：preview 与车主快照带初步排查方向，开关关闭或空诊断时不输出', async () => {
+  const diagnosisRow = {
+    id: 'aj1', kind: 'plan_diagnosis', createdAt: new Date('2026-12-25T10:00:00Z'),
+    payload: {
+      diagnosis: {
+        symptomSummary: '冷车启动后前舱异响，跑热后减轻',
+        directions: [
+          { title: '发电机皮带及张紧轮', rationale: '冷车异响与橡胶件老化吻合', actionText: '检查皮带裂纹与张紧力', action: 'instrument', confidence: 'medium' },
+          { title: '右前悬架顶胶', rationale: '转向或颠簸时异响需排查', actionText: '举升检查顶胶间隙', action: 'road_test', confidence: 'low' }
+        ],
+        needMoreInfo: { needed: true, question: '店员请补充冷车水温', reason: '信息少' },
+        repairAdvice: '确认皮带老化后更换皮带及张紧组件'
+      }
+    }
+  };
+  const dbWithDiagnosis = {
+    aiJudgment: { findMany: async (args) => (args.where.orderId === 'o1' ? [diagnosisRow] : []) }
+  };
+  const orderWithSwitch = order([item({ result: 'normal', handling: '' })]);
+  const preview = await reportService.preview('o1', 's1', {
+    loadOrder: async () => orderWithSwitch,
+    prisma: dbWithDiagnosis
+  });
+  const d = preview.report.diagnosis;
+  assert.ok(d, '诊断段应存在');
+  assert.equal(d.symptomSummary, '冷车启动后前舱异响，跑热后减轻');
+  assert.equal(d.directions.length, 2);
+  assert.equal(d.directions[0].actionLabel, '仪器检测（不拆件）');
+  assert.equal(d.directions[1].actionLabel, '路试确认');
+  assert.equal('needMoreInfo' in d, false, '车主端不输出店员补信息提示');
+  assert.equal('confidence' in d.directions[0], false);
+  assert.match(d.notice, /初步排查方向/);
+  assert.match(d.notice, /报价单/);
+
+  const ownerView = await reportService.getReportForOwner({ ...orderWithSwitch, precheckReports: [{ id: 'pr1', scope: 'precheck', snapshot: preview.report, publishedAt: new Date() }] });
+  assert.equal(ownerView.diagnosis.directions.length, 2);
+
+  const offPreview = await reportService.preview('o1', 's1', {
+    loadOrder: async () => ({ ...orderWithSwitch, aiAssistEnabled: false }),
+    prisma: dbWithDiagnosis
+  });
+  assert.equal(offPreview.report.diagnosis, null, '本单关闭 AI 开关时报告不带诊断段');
+
+  const emptyDb = { aiJudgment: { findMany: async () => [{ payload: { diagnosis: { symptomSummary: '', directions: [], repairAdvice: '', needMoreInfo: { needed: true } } } }] } };
+  const emptyPreview = await reportService.preview('o1', 's1', {
+    loadOrder: async () => orderWithSwitch,
+    prisma: emptyDb
+  });
+  assert.equal(emptyPreview.report.diagnosis, null, '无实质诊断结论（纯追问店员）不输出空段');
+});

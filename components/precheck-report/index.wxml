@@ -20,6 +20,24 @@
     <view class="pcr-demand__text">{{report.demand}}</view>
   </view>
 
+  <view wx:if="{{report.diagnosis}}" class="pcr-card pcr-diagnosis">
+    <view class="pcr-section-head">
+      <text class="pcr-section-title">症状分析与排查方向</text>
+      <text class="pcr-section-aside">初步分析</text>
+    </view>
+    <view wx:if="{{report.diagnosis.symptomSummary}}" class="pcr-diagnosis__summary">{{report.diagnosis.symptomSummary}}</view>
+    <view wx:for="{{report.diagnosis.directions}}" wx:for-item="dir" wx:key="title" class="pcr-diagnosis__dir">
+      <view class="pcr-diagnosis__dir-head">
+        <text class="pcr-diagnosis__dir-title">{{dir.title}}</text>
+        <text class="pcr-diagnosis__dir-tag">{{dir.actionLabel}}</text>
+      </view>
+      <view wx:if="{{dir.rationale}}" class="pcr-diagnosis__line">现象依据：{{dir.rationale}}</view>
+      <view wx:if="{{dir.actionText}}" class="pcr-diagnosis__line pcr-diagnosis__line--how">检查方式：{{dir.actionText}}</view>
+    </view>
+    <view wx:if="{{report.diagnosis.repairAdvice}}" class="pcr-diagnosis__repair">维修方向参考：{{report.diagnosis.repairAdvice}}</view>
+    <view class="pcr-diagnosis__notice">{{report.diagnosis.notice}}</view>
+  </view>
+
   <view class="pcr-card pcr-summary">
     <view class="pcr-section-head">
       <text class="pcr-section-title">本次检查概况</text>

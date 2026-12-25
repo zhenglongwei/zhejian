@@ -502,3 +502,65 @@
 .pcr--compact .pcr-notice {
   margin-bottom: 12rpx;
 }
+
+.pcr-diagnosis__summary {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 1.55;
+  color: #1F4E3D;
+}
+
+.pcr-diagnosis__dir {
+  margin-top: 14rpx;
+  padding: 16rpx;
+  border-radius: 10rpx;
+  background: #F6F8F5;
+}
+
+.pcr-diagnosis__dir-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.pcr-diagnosis__dir-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #24382E;
+}
+
+.pcr-diagnosis__dir-tag {
+  font-size: 20rpx;
+  color: #1F4E3D;
+  background: rgba(31, 78, 61, .1);
+  border-radius: 4rpx;
+  padding: 2rpx 10rpx;
+  white-space: nowrap;
+}
+
+.pcr-diagnosis__line {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  line-height: 1.55;
+  color: #55645B;
+}
+
+.pcr-diagnosis__line--how {
+  color: #2D4036;
+}
+
+.pcr-diagnosis__repair {
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  line-height: 1.55;
+  color: #2D4036;
+}
+
+.pcr-diagnosis__notice {
+  margin-top: 14rpx;
+  font-size: 20rpx;
+  line-height: 1.55;
+  color: #8A958E;
+}

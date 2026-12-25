@@ -75,10 +75,6 @@ const REPORTS = {
       s = (await flow.state()).pageData;
       const section = s.reportSections.find(x => x.key === key);
       if (section.confirmed) continue;
-      if (s.activeReportSection !== key) {
-        await flow.tapSelector(`#handover-section-${key} .report-section__head`);
-        await sleep(400);
-      }
       await flow.inputSelector(`#handover-section-${key} textarea`, value);
       await flow.tapSelector(`#handover-section-${key} .report-section__footer .report-section__button`);
       await flow.waitFor(async () => {

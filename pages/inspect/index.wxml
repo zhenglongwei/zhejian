@@ -179,46 +179,7 @@
       <view class="inspect-caption">
         <text class="inspect-caption__no">{{index + 1}}</text>
         <input class="input inspect-caption__input" value="{{item.caption}}" data-index="{{item.photosIndex}}" bindinput="onCaptionInput" placeholder="照片说明（选填）" disabled="{{item.locked}}" />
-        <view wx:if="{{!item.locked && !readOnly}}" class="inspect-caption__ai {{item.aiLoading ? 'is-loading' : ''}}" data-index="{{item.photosIndex}}" catchtap="recognizeUnboundPhoto">{{item.aiLoading ? '识别中…' : 'AI 写说明'}}</view>
       </view>
-      <view wx:if="{{item.aiMessage}}" class="photo-ai-note {{item.aiProposal ? 'is-review' : ''}}">
-        <text class="photo-ai-note__text">{{item.aiMessage}}</text>
-        <text wx:if="{{item.aiProposal}}" class="photo-ai-note__action" data-index="{{item.photosIndex}}" catchtap="applyUnboundAiProposal">采用建议</text>
-      </view>
-    </view>
-  </view>
-
-  <view wx:if="{{plan.visible}}" class="card plan-card">
-    <view class="plan-head">
-      <view class="card-title">AI 检测建议</view>
-      <text class="plan-head__state">
-        <block wx:if="{{plan.loading}}">AI 编排中…</block>
-        <block wx:elif="{{plan.generated}}">
-          <block wx:if="{{plan.summary.landed && plan.fixedHints.length}}">已按诉求加入 {{plan.summary.landed}} 项 · 固定项下 {{plan.fixedHints.length}} 条提示</block>
-          <block wx:elif="{{plan.summary.landed}}">已按诉求加入 {{plan.summary.landed}} 项</block>
-          <block wx:elif="{{plan.fixedHints.length}}">已在固定项下加 {{plan.fixedHints.length}} 条提示</block>
-          <block wx:else>已按诉求编排</block>
-        </block>
-        <block wx:else>尚未编排</block>
-      </text>
-    </view>
-    <view class="plan-note">AI 按车主诉求/症状把固定项之外需要加查的检测项直接加进下方清单（标注「AI 推荐」），不预填检查结果；固定项已有同一部位时，加强检测的建议写在对应固定项标题下方，不再另开项目。不需要的项目点右侧「删除」。</view>
-    <view class="plan-note">
-      <block wx:if="{{plan.roadTest.decided}}">{{plan.roadTest.required ? '本次需要路试，路试项已升级为必做。' : '本次不需要路试，路试项已移除。'}}</block>
-      <block wx:else>登记诉求后自动判断本次是否需要路试。</block>
-    </view>
-
-    <view wx:if="{{plan.error}}" class="plan-error">
-      <text>{{plan.error}}</text>
-      <text wx:if="{{!plan.readOnly}}" class="plan-error__retry" bindtap="retryPlan">重试</text>
-    </view>
-    <view wx:elif="{{!plan.generated && !plan.loading}}" class="plan-empty">
-      <text wx:if="{{plan.canGenerate}}">停止输入车主诉求后，AI 会自动给出针对性检测项。</text>
-      <text wx:else>当前按预检固定项检查；登记车主诉求后 AI 可补充针对性检测项。</text>
-    </view>
-    <view wx:if="{{plan.generated && !plan.loading && !plan.readOnly}}" class="plan-stale">
-      <text wx:if="{{plan.stale}}">车主诉求已变更，当前清单依据的是旧诉求。</text>
-      <text class="plan-stale__action" bindtap="regeneratePlan">重新编排</text>
     </view>
   </view>
 
@@ -257,7 +218,7 @@
         <view class="check-progress__dot"></view>
         <text>{{completionHint}}</text>
       </view>
-      <view class="form-legend checklist-legend">必检项需确认结果（正常、异常、未检或不适用）；异常项需补齐处理结论、照片、部位和现象说明；不适用需填写原因；其余为选填。</view>
+      <view class="form-legend checklist-legend">必检项需确认结果（正常、异常、未检或不适用）；异常项需补齐处理结论和现象说明，涉及具体部位的再补部位；路试症状项只描述症状本身；不适用需填写原因；其余为选填。</view>
     </view>
 
     <view class="precheck-report-entry" bindtap="goPrecheckReport">
@@ -286,8 +247,8 @@
     </view>
 
     <block wx:for="{{checklist}}" wx:for-item="group" wx:for-index="gi" wx:key="group">
-      <view class="check-group {{group.abnormalCount ? 'has-abnormal' : ''}} {{group.collapsed ? 'is-collapsed' : ''}}" hidden="{{group.hidden || (checkFilter !== 'all' && !group.visibleCount)}}">
-        <view class="check-group__head" data-gi="{{gi}}" bindtap="toggleGroup">
+      <view class="check-group group-{{group.group}} {{group.abnormalCount ? 'has-abnormal' : ''}} {{group.collapsed ? 'is-collapsed' : ''}}" hidden="{{group.hidden || (checkFilter !== 'all' && !group.visibleCount)}}">
+        <view class="check-group__head" data-gi="{{gi}}" data-group="{{group.group}}" bindtap="toggleGroup">
           <view class="check-group__code">{{group.code}}</view>
           <view class="check-group__main">
             <view class="check-group__title-row">
@@ -295,7 +256,7 @@
               <text wx:if="{{group.abnormalCount}}" class="check-group__abnormal">{{group.abnormalCount}} 异常</text>
             </view>
             <view class="check-group__meta">
-              <text>{{checkFilter === 'all' ? group.doneCount + '/' + group.items.length + ' 已确认' : '当前显示 ' + group.visibleCount + ' 项'}}</text>
+              <text>{{checkFilter === 'all' ? group.doneCount + '/' + (group.activeTotal || group.items.length) + ' 已确认' : '当前显示 ' + group.visibleCount + ' 项'}}</text>
               <text wx:if="{{group.requiredLeft}}" class="check-group__required"> · 必检剩 {{group.requiredLeft}}</text>
             </view>
             <view class="check-group__track"><view class="check-group__bar" style="width: {{group.percent}}%;"></view></view>
@@ -325,7 +286,7 @@
       </view>
     </block>
 
-    <block wx:if="{{extras.length && (checkFilter === 'all' || extrasMeta.visibleCount)}}">
+    <block wx:if="{{extrasMeta.total && (checkFilter === 'all' || extrasMeta.visibleCount)}}">
       <view class="check-group check-group--extra {{extrasMeta.abnormalCount ? 'has-abnormal' : ''}}">
         <view class="check-group__head">
           <view class="check-group__code">＋</view>
@@ -360,20 +321,11 @@
           <view wx:for="{{plan.teardownItems}}" wx:key="id" class="plan-item teardown-item">
             <view class="plan-item__head">
               <text class="plan-item__name">{{item.part}}</text>
-              <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
               <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
               <text class="check-badge {{item.recordable ? 'check-badge--required' : 'check-badge--lift'}}">{{item.recordable ? '车主已授权' : '需拆检 · 待车主授权'}}</text>
               <text wx:if="{{item.authorizationId && !item.recordable}}" class="plan-item__conf">{{item.authorizationStatusLabel}}</text>
-              <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="teardown" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
               <text wx:if="{{item.aiJudgmentId && !item.authorizationId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
             </view>
-            <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">
-              <view>为什么查：{{item.aiReason}}</view>
-              <view wx:if="{{item.aiBeyondFixed}}">固定项为什么不够：{{item.aiBeyondFixed}}</view>
-              <view wx:if="{{item.aiMethodLabel}}">怎么查：{{item.aiMethodLabel}}</view>
-            </view>
-            <view class="plan-item__reason">为什么必须拆：{{item.reason}}</view>
-            <view class="plan-item__reason">拆完看什么：{{item.inspectTarget}}</view>
             <view wx:if="{{item.result}}" class="plan-item__reason">拆后结论：{{item.resultLabel}}{{item.finding ? ' · ' + item.finding : ''}}</view>
             <view wx:elif="{{!item.recordable}}" class="plan-item__reason plan-item__reason--warn">未获车主授权，不能拆检、不能记录结果。</view>
             <view wx:if="{{!readOnly}}" class="plan-item__actions">
@@ -398,7 +350,6 @@
       <view class="check-empty-filter__btn" data-filter="all" bindtap="onFilterChange">返回全部清单</view>
     </view>
   </view>
-
   <view class="inspect-bottom-space"></view>
   <view wx:if="{{!readOnly}}" class="inspect-action-bar">
     <view class="inspect-submit {{saving ? 'is-disabled' : ''}}" bindtap="submitPrecheck">
@@ -438,7 +389,7 @@
   <view
     id="item-{{item.key}}"
     class="check-item result-{{item.result || 'none'}} {{item.locked ? 'check-item--locked' : ''}} {{item.liftBlocked ? 'is-lift-blocked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{item.aiReview ? 'check-item--ai-review' : ''}} {{item.aiFocus ? 'check-item--ai-focus' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
-    hidden="{{!item.visible}}"
+    hidden="{{!item.visible || item.aiSwitchHidden}}"
   >
     <view class="check-item__head">
       <view class="check-item__seq">{{item.seq}}</view>
@@ -449,23 +400,13 @@
           <text wx:if="{{item.quantified}}" class="check-badge check-badge--q">读数</text>
           <text wx:if="{{item.requiredNow}}" class="check-badge check-badge--required">必检</text>
           <text wx:else class="check-badge check-badge--optional">选检</text>
-          <text wx:if="{{item.aiHint}}" class="check-ai-note {{item.aiHintExpanded ? 'is-open' : ''}}" data-list="{{list}}" data-gi="{{gi}}" data-index="{{index}}" catchtap="toggleFixedHint">AI 说明</text>
           <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
           <text wx:if="{{item.oral}}" class="check-badge check-badge--ai">按口述记正常</text>
           <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
           <text wx:if="{{item.aiAssistant}}" class="check-badge check-badge--ai">AI 推荐</text>
           <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
-          <text wx:if="{{item.aiJudgmentId && item.aiReason}}" class="check-ai-why" data-list="{{list}}" data-gi="{{gi}}" data-index="{{index}}" catchtap="toggleAiReason">{{item.aiExpanded ? '收起理由' : '为什么查'}}</text>
           <text wx:if="{{item.aiJudgmentId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
           <text wx:if="{{item.aiAssistant && !readOnly}}" class="check-item__remove" data-item-key="{{item.key}}" catchtap="removeAssistantItem">删除</text>
-        </view>
-        <view wx:if="{{item.aiHint && item.aiHintExpanded}}" class="check-ai-reason">
-          <view>检测方法：{{item.aiHint}}</view>
-        </view>
-        <view wx:if="{{item.aiJudgmentId && item.aiExpanded && item.aiReason}}" class="check-ai-reason">
-          <view>为什么查：{{item.aiReason}}</view>
-          <view wx:if="{{item.aiBeyondFixed}}">固定项为什么不够：{{item.aiBeyondFixed}}</view>
-          <view wx:if="{{item.aiMethodLabel}}">怎么查：{{item.aiMethodLabel}}</view>
         </view>
 
         <view class="check-seg" role="group" aria-label="{{item.name}}检查结果">
@@ -478,6 +419,7 @@
             data-list="{{list}}"
             data-gi="{{gi}}"
             data-ii="{{index}}"
+            data-item-key="{{item.key}}"
             data-result="{{res.key}}"
             bindtap="setResult"
             hover-class="check-seg__opt--hover"
@@ -505,7 +447,7 @@
       <view class="check-evidence">
         <view class="check-evidence__title-row">
           <text class="check-evidence__title">异常证据</text>
-          <text class="check-evidence__required">四项齐全才能完成</text>
+          <text class="check-evidence__required">{{item.symptomOnly ? '两项齐全才能完成' : '三项齐全才能完成'}}</text>
         </view>
 
         <view class="check-field">
@@ -523,6 +465,7 @@
               data-list="{{list}}"
               data-gi="{{gi}}"
               data-ii="{{index}}"
+              data-item-key="{{item.key}}"
               data-handling="{{h.key}}"
               bindtap="setHandling"
               hover-class="handling-opt--hover"
@@ -539,7 +482,7 @@
         <view class="check-field">
           <view class="check-field__head">
             <text class="check-field__label">现场照片</text>
-            <text class="check-field__state {{item.photoReady ? 'is-ready' : 'is-required'}}">{{item.photoReady ? '✓ 已上传 ' + item.photoCount + ' 张' : '必填 · 至少 1 张'}}</text>
+            <text wx:if="{{item.photoReady}}" class="check-field__state is-ready">✓ 已上传 {{item.photoCount}} 张</text>
           </view>
           <view class="check-evidence__photos">
             <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo">
@@ -559,7 +502,7 @@
           <view class="item-ai__head">
             <view class="item-ai__button" data-item-key="{{item.key}}" data-force="{{item.aiApplied || item.aiState === 'error'}}" bindtap="recognizeItem" hover-class="item-ai__button--hover">
               <text class="item-ai__spark">AI</text>
-              <text>{{item.aiState === 'loading' ? '正在识别部位、现象与建议…' : (item.aiApplied ? '重新识别' : 'AI 识别并填写部位 / 现象与建议')}}</text>
+              <text>{{item.aiState === 'loading' ? '正在识别部位、现象与建议…' : (item.aiApplied ? '重新识别' : (item.symptomOnly ? 'AI 识别并填写症状与建议' : 'AI 识别并填写部位 / 现象与建议'))}}</text>
             </view>
           </view>
           <view wx:if="{{item.aiMessage}}" class="item-ai__message {{item.aiState === 'error' ? 'is-error' : ''}} {{item.aiState === 'review' ? 'is-review' : ''}}">
@@ -571,7 +514,7 @@
           </view>
         </view>
 
-        <view class="check-field">
+        <view wx:if="{{!item.symptomOnly}}" class="check-field">
           <view class="check-field__head">
             <text class="check-field__label">具体部位</text>
             <text class="check-field__state {{item.bodyReady ? 'is-ready' : 'is-required'}}">{{item.bodyReady ? '✓ 已填写' : '必填'}}</text>
@@ -581,10 +524,10 @@
 
         <view class="check-field">
           <view class="check-field__head">
-            <text class="check-field__label">现象说明</text>
-            <text class="check-field__state {{item.noteReady ? 'is-ready' : 'is-required'}}">{{item.noteReady ? '✓ 已填写' : '必填 · 情况 + 处理建议'}}</text>
+            <text class="check-field__label">{{item.symptomOnly ? '症状描述' : '现象说明'}}</text>
+            <text class="check-field__state {{item.noteReady ? 'is-ready' : 'is-required'}}">{{item.noteReady ? '✓ 已填写' : (item.symptomOnly ? '必填 · 症状 + 处理建议' : '必填 · 情况 + 处理建议')}}</text>
           </view>
-          <textarea class="input input--area check-evidence__textarea {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.notePlaceholder}}" />
+          <textarea class="input input--area check-evidence__textarea {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.notePlaceholder}}" />
         </view>
       </view>
     </block>
@@ -594,7 +537,7 @@
         <text class="check-field__label">不适用原因</text>
         <text class="check-field__state {{item.noteReady ? 'is-ready' : 'is-required'}}">{{item.noteReady ? '✓ 已填写' : '必填'}}</text>
       </view>
-      <input class="input {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemNoteInput" placeholder="如：无备胎 / 未举升暂无法检查" maxlength="500" />
+      <input class="input {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemNoteInput" placeholder="如：无备胎 / 未举升暂无法检查" maxlength="500" />
     </view>
     <view wx:if="{{item.result === 'na' && item.locked}}" class="check-evidence check-evidence--locked">
       <text class="check-evidence__locked-title">不适用</text>

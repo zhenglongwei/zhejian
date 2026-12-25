@@ -403,10 +403,9 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
     });
   }
   const missing = [];
+  const symptomOnly = !!(group && group.symptomOnly);
   if (result === 'abnormal') {
-    if (!boundPhotos.length) missing.push('现场照片');
-    else if (!boundPhotos.some((photo) => cleanText(photo.bodyPart, 120))) missing.push('照片的具体部位');
-    if (!bodyPart) missing.push('具体部位');
+    if (!symptomOnly && !bodyPart) missing.push('具体部位');
     if (!note) missing.push('现象说明');
   }
 
