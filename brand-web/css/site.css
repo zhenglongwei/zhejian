@@ -251,6 +251,10 @@ p.section-more { margin-bottom: 0; }
 .board-note { margin: 0; font-size: 13px; color: var(--tertiary); }
 .board-col.new .board-note { color: var(--brand-dark); font-weight: 600; }
 .thesis-quote { margin: 16px 0 18px; padding: 2px 0 2px 16px; border-left: 3px solid var(--brand); font-size: 20px; font-weight: 700; line-height: 1.5; }
+.seed-card { background: linear-gradient(180deg, #f7faff, #fff); border-color: #dbe6fb; }
+.seed-quote { margin: 8px 0 14px; font-size: 26px; line-height: 1.4; font-weight: 700; letter-spacing: 0.01em; }
+.seed-quote span { color: var(--brand); }
+.seed-teaser { margin: 18px 0 0; font-size: 15px; font-weight: 600; }
 .card.inner { padding: 16px 18px; background: var(--soft); border-color: transparent; }
 .flow { list-style: none; margin: 18px 0 14px; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
 .flow li { position: relative; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px 12px 14px; background: #fff; }
@@ -267,6 +271,7 @@ p.section-more { margin-bottom: 0; }
   .hero-board { grid-template-columns: 1fr; }
   .flow { grid-template-columns: 1fr; }
   .flow li:not(:last-child)::after { content: none; }
+  .seed-quote { font-size: 21px; }
 }
 @media (max-width: 600px) {
   section { padding: 40px 0; }
