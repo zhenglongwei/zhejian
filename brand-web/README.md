@@ -4,8 +4,8 @@
 
 页面：
 
-- `index.html`：公司介绍 + 汽修厂怎么被 AI 搜索搜到 + 辙见 + 常见问题
-- `ai-search.html`：汽修厂 AI 搜索指南（面向普通修理厂，GEO 主目标页）
+- `index.html`：公司介绍 + AI 搜索会变数据资产不会 + 辙见 + 常见问题
+- `ai-search.html`：AI 搜索与数据资产（面向普通修理厂，数据资产主张与辙见做法）
 - `zhejian.html`：辙见说明
 - `404.html`：兜底页
 

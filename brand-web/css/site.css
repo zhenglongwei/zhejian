@@ -237,7 +237,37 @@ p.section-more { margin-bottom: 0; }
 .steps h3 { margin: 0 0 4px; }
 .steps p { margin: 0; color: var(--sub); font-size: 15px; }
 
+/* ===== AI 搜索与数据资产页 ===== */
+.hero-board { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 760px; margin-top: 32px; }
+.board-col { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px 20px; background: #fff; }
+.board-col.old { background: var(--soft); }
+.board-col.new { background: linear-gradient(180deg, var(--brand-bg), #fff); border-color: #c9dbff; }
+.board-tag { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.08em; font-weight: 700; color: var(--tertiary); }
+.board-col.new .board-tag { color: var(--brand); }
+.board-col h3 { margin: 0 0 10px; font-size: 18px; }
+.board-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.board-list li { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--tertiary); }
+.board-col.new .board-list li { border-color: #c9dbff; color: var(--brand-dark); font-weight: 600; }
+.board-note { margin: 0; font-size: 13px; color: var(--tertiary); }
+.board-col.new .board-note { color: var(--brand-dark); font-weight: 600; }
+.thesis-quote { margin: 16px 0 18px; padding: 2px 0 2px 16px; border-left: 3px solid var(--brand); font-size: 20px; font-weight: 700; line-height: 1.5; }
+.card.inner { padding: 16px 18px; background: var(--soft); border-color: transparent; }
+.flow { list-style: none; margin: 18px 0 14px; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.flow li { position: relative; border: 1px solid var(--line); border-radius: var(--radius-md); padding: 16px 12px 14px; background: #fff; }
+.flow li:not(:last-child)::after { content: "→"; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); color: var(--tertiary); font-size: 14px; background: #fff; line-height: 1; }
+.flow-num { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--brand-bg); color: var(--brand); font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.flow h3 { font-size: 15px; margin: 0 0 4px; }
+.flow p { font-size: 13px; color: var(--sub); margin: 0; line-height: 1.65; }
+.cta-panel { margin: 16px 0 40px; padding: 30px 26px; border: 1px solid #dbe6fb; border-radius: var(--radius-lg); background: linear-gradient(180deg, var(--brand-bg), #fff); }
+.cta-center { justify-content: center; }
+.mp-center { justify-content: center; }
+
 /* ===== 窄屏 ===== */
+@media (max-width: 760px) {
+  .hero-board { grid-template-columns: 1fr; }
+  .flow { grid-template-columns: 1fr; }
+  .flow li:not(:last-child)::after { content: none; }
+}
 @media (max-width: 600px) {
   section { padding: 40px 0; }
   .hero { padding: 48px 0 40px; }
