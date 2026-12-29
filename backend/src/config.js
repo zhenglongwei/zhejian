@@ -223,10 +223,10 @@ const config = {
       apiKey: envStr('CASE_REVIEW_VISION_API_KEY') || envStr('INSP_VISION_API_KEY')
         || envStr('GEO_VISION_API_KEY') || envStr('OCR_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
       model: envStr('CASE_REVIEW_VISION_MODEL') || envStr('INSP_VISION_MODEL')
-        || envStr('GEO_VISION_MODEL') || envStr('OCR_VISION_MODEL', 'qwen-vl-plus'),
+        || envStr('GEO_VISION_MODEL') || envStr('OCR_VISION_MODEL', 'qwen3-vl-plus'),
       timeoutMs: envNumber('CASE_REVIEW_VISION_TIMEOUT_MS',
         envNumber('INSP_VISION_TIMEOUT_MS', envNumber('GEO_VISION_TIMEOUT_MS',
-          envNumber('OCR_VISION_TIMEOUT_MS', 45000))))
+          envNumber('OCR_VISION_TIMEOUT_MS', 90000))))
     },
     semantic: {
       enabled: envOptionalBool('CASE_REVIEW_SEMANTIC_ENABLED')
