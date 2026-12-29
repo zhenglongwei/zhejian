@@ -59,8 +59,11 @@
     </view>
     <view class="case-title">{{item.title}}</view>
     <view class="case-meta">
-      <text class="pill {{item.statusClass}}">{{item.statusText}}</text>
-      <text class="tiny">{{item.needsMaskCount ? item.needsMaskCount + ' 张图待打码' : (item.publicImageCount || 0) + ' 张公开图'}}</text>
+      <view class="case-status {{item.statusClass}}">
+        <view class="case-status__dot"></view>
+        <text>{{item.statusText}}</text>
+      </view>
+      <text class="case-meta__count">{{item.needsMaskCount ? item.needsMaskCount + ' 张图待打码' : (item.publicImageCount || 0) + ' 张公开图'}}</text>
     </view>
     <view wx:if="{{item.privacyBlockReasons && item.privacyBlockReasons.length && item.status !== 'published'}}" class="case-risk-line">
       {{item.privacyBlockReasons[0]}}
@@ -68,7 +71,7 @@
     <view class="between case-bottom">
       <view class="case-bottom__main">
         <text class="muted">{{item.priceText}}</text>
-        <text class="case-next">{{item.nextText}}</text>
+        <text class="case-next {{item.nextStrong ? 'case-next--strong' : ''}}">{{item.nextText}}</text>
       </view>
       <view class="case-card-action" catchtap="goCase" data-id="{{item.id}}">{{item.actionText}}</view>
     </view>

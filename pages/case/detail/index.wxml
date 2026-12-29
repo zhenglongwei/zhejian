@@ -35,7 +35,10 @@
   <block wx:if="{{item}}">
     <view class="case-head">
       <view class="case-head__top">
-        <text class="pill {{statusClass}}">{{statusText}}</text>
+        <view class="case-status {{statusClass}}">
+          <view class="case-status__dot"></view>
+          <text>{{statusText}}</text>
+        </view>
         <text wx:if="{{aiFallback}}" class="pill pill--warning">保底稿</text>
       </view>
       <input
@@ -69,6 +72,7 @@
     <view wx:if="{{generating}}" class="card case-progress">
       <view class="case-progress__title">正在生成案例</view>
       <view class="case-progress__step">{{aiStep || '整理工单事实'}}</view>
+      <view class="case-progress__bar"></view>
       <view class="case-progress__hint">按工单事实写标题、正文和常见问题，并自动筛图打码。完成后会自动刷新。</view>
     </view>
     <view wx:elif="{{aiError}}" class="card case-note case-note--warn">

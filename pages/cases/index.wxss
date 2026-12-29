@@ -96,7 +96,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 16px 0;
+  gap: 10px;
+  padding: 11px 16px 0;
+}
+
+.case-meta__count {
+  flex: none;
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .case-bottom {
@@ -173,6 +181,11 @@
   color: var(--color-text-secondary);
   font-size: 23rpx;
   line-height: 1.45;
+}
+
+.case-next--strong {
+  color: var(--color-primary);
+  font-weight: var(--weight-semibold);
 }
 
 .case-card-action {

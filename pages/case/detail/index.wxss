@@ -110,15 +110,79 @@
   margin: 0 var(--space-lg) var(--space-md);
 }
 
+.case-progress {
+  position: relative;
+  overflow: hidden;
+  padding: var(--space-lg);
+  border-color: var(--color-primary-border);
+  background: linear-gradient(135deg, var(--color-primary-soft), #FFFFFF 72%);
+  box-shadow: 0 6px 18px rgba(31, 78, 61, .08);
+}
+
+.case-progress::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 4px;
+  background: var(--color-primary);
+}
+
 .case-progress__title {
-  font-weight: var(--weight-semibold);
-  color: var(--color-text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-primary);
+  font-size: 17px;
+  font-weight: var(--weight-bold);
+}
+
+.case-progress__title::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-primary);
+  animation: case-status-pulse 1.3s ease-in-out infinite;
 }
 
 .case-progress__step {
-  margin-top: var(--space-xs);
+  display: inline-block;
+  margin-top: var(--space-sm);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--color-primary-light);
   color: var(--color-primary);
   font-size: var(--font-body-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.case-progress__bar {
+  position: relative;
+  height: 4px;
+  margin-top: var(--space-md);
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-primary-light);
+}
+
+.case-progress__bar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 38%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  animation: case-progress-move 1.4s ease-in-out infinite;
+}
+
+@keyframes case-progress-move {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(270%); }
 }
 
 .case-progress__hint,
@@ -127,6 +191,10 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-micro);
   line-height: 1.6;
+}
+
+.case-progress__hint {
+  color: var(--color-text-secondary);
 }
 
 .case-note--warn {

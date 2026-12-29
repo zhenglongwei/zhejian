@@ -96,6 +96,7 @@ Page({
             statusText: STATUS_TEXT[displayStatus] || (published ? '已公开' : '待编辑'),
             statusClass: STATUS_CLASS[displayStatus] || '',
             nextText,
+            nextStrong: ['generating', 'ready', 'failed'].indexOf(displayStatus) >= 0,
             actionText: published ? '查看 / 撤回' : '继续处理'
           });
         }),

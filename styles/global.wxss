@@ -208,6 +208,68 @@
   background: var(--color-success-light);
 }
 
+/* 案例状态徽标：比普通 pill 更大更明确，列表和详情共用 */
+.case-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.35;
+  letter-spacing: .02em;
+}
+
+.case-status__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.case-status.pill--primary {
+  color: #fff;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+}
+
+.case-status.pill--primary .case-status__dot {
+  background: #F8F5EB;
+  animation: case-status-pulse 1.3s ease-in-out infinite;
+}
+
+.case-status.pill--success {
+  color: #fff;
+  border-color: var(--color-success);
+  background: var(--color-success);
+}
+
+.case-status.pill--success .case-status__dot {
+  background: #E9F1EC;
+}
+
+.case-status.pill--warning {
+  color: var(--color-warning-deep);
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-light);
+}
+
+.case-status.pill--danger {
+  color: #fff;
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+}
+
+@keyframes case-status-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .35; transform: scale(.8); }
+}
+
 .amount {
   font-family: var(--font-serif);
   font-size: var(--font-price);
