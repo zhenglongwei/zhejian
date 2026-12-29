@@ -88,7 +88,6 @@
 
       <block wx:elif="{{completion.declared}}">
         <view class="cert-none-title">本单无需签发竣工出厂合格证</view>
-        <view class="cert-tip">常规保养或一般维修服务无需签发合格证；如您的车辆属于营运车或本次维修与安全相关，请在提车前向门店核对纸质证件。</view>
       </block>
 
       <view wx:else class="completion-empty">{{completion.status === 'historical_missing' ? '该历史工单早于本功能上线，未留存合格证记录；如需核对纸质证件，请联系门店。' : '门店尚未完成竣工检验与合格证记录，请勿把本页视为已完成出厂验收。'}}</view>
@@ -113,7 +112,6 @@
 
     <view class="completion-footer">
       <button class="owner-btn owner-btn--secondary" loading="{{refreshing}}" bindtap="onRefresh">刷新验收状态</button>
-      <view class="completion-footer__tip">专属链接仅用于查看本车完工记录，不等于微信实名身份核验。</view>
     </view>
   </block>
 </view>

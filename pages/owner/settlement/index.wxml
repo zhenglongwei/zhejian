@@ -130,7 +130,6 @@
 
     <view class="store-card">
       <view class="store-card__title">{{settlement.directCollection.title}}</view>
-      <view class="store-card__body">{{settlement.directCollection.body}}</view>
       <view wx:if="{{settlement.storeAddress}}" class="store-card__row">
         <text class="store-card__label">门店地址</text>
         <text class="store-card__value">{{settlement.storeAddress}}</text>
@@ -156,7 +155,6 @@
 
     <view class="settle-footer">
       <button class="owner-btn owner-btn--secondary" loading="{{refreshing}}" bindtap="onRefresh">刷新结算状态</button>
-      <view class="settle-footer__tip">本链接仅用于查看本车结算与付款告知，不等同于微信身份核验。</view>
     </view>
   </block>
 </view>
