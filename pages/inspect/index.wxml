@@ -6,7 +6,203 @@
 
 <view wx:else class="page inspect">
   <view wx:if="{{permissionReadOnly}}" class="tip inspect-permission-tip">当前角色仅可查看预检与照片依据。</view>
-  <view class="card intake-card {{intakeExpanded ? '' : 'is-collapsed'}}">
+  <!-- ==================== v2 三页流程（信息登记 / 环检 / AI 检测） ==================== -->
+  <block wx:if="{{isVehicleSchemaV2}}">
+    <view class="v2-steps">
+      <view class="v2-step {{v2Step === 1 ? 'is-on' : ''}} {{v2Step > 1 ? 'is-done' : ''}}" data-step="1" bindtap="goV2Step">
+        <text class="v2-step__num">1</text><text class="v2-step__label">信息登记</text>
+      </view>
+      <view class="v2-step-line"></view>
+      <view class="v2-step {{v2Step === 2 ? 'is-on' : ''}} {{v2Step > 2 ? 'is-done' : ''}}" data-step="2" bindtap="goV2Step">
+        <text class="v2-step__num">2</text><text class="v2-step__label">环检</text>
+      </view>
+      <view class="v2-step-line"></view>
+      <view class="v2-step {{v2Step === 3 ? 'is-on' : ''}}" data-step="3" bindtap="goV2Step">
+        <text class="v2-step__num">3</text><text class="v2-step__label">AI 检测</text>
+      </view>
+    </view>
+
+    <!-- 第 1 页：车牌 / 车架号 / 里程 / 油量电量均为「拍照识别 + 手工输入」双通道，症状描述放在车辆信息之后 -->
+    <block wx:if="{{v2Step === 1}}">
+    <view class="card intake-card v2-form-card">
+      <view class="card-title v2-form-title">车辆与诉求登记</view>
+
+      <view id="field-intake-plate" class="form-row {{fieldErrors.plate ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-plate' ? 'form-field--focus' : ''}}">
+        <text class="form-label">车牌<text class="form-required">必填</text></text>
+        <view class="v2-pf-row">
+          <view wx:if="{{plateSlot || (!intakeLocked && !readOnly)}}" class="v2-pf-slot {{plateSlot ? 'has-photo' : ''}}" data-slot="plate" bindtap="onFieldPhotoTap" aria-label="拍照识别车牌">
+            <block wx:if="{{plateSlot}}">
+              <image src="{{plateSlot.previewUrl || plateSlot.url}}" mode="aspectFill" />
+              <view wx:if="{{plateSlot.uploading || plateSlot.uploadError}}" class="v2-pf-slot__mask" data-index="{{plateSlot.photosIndex}}" catchtap="retryPhotoUpload">{{plateSlot.uploadError ? '点重试' : '上传中'}}</view>
+              <view wx:elif="{{plateRecognizing}}" class="v2-pf-slot__mask">识别中</view>
+            </block>
+            <block wx:elif="{{!intakeLocked && !readOnly}}">
+              <view class="v2-cam"></view>
+              <text class="v2-pf-slot__label">拍照</text>
+            </block>
+          </view>
+          <view class="v2-pf-input">
+            <input class="input {{fieldErrors.plate ? 'input--error' : ''}}" value="{{intake.plate}}" data-field="intake.plate" bindinput="onFieldInput" bindblur="onFieldBlur" placeholder="输入车牌" disabled="{{intakeLocked}}" />
+          </view>
+        </view>
+        <text wx:if="{{fieldErrors.plate}}" class="field-error-text">{{fieldErrors.plate}}</text>
+      </view>
+
+      <view id="field-intake-vin" class="form-row form-row--col {{fieldErrors.vin ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-vin' ? 'form-field--focus' : ''}}">
+        <text class="form-label">车架号 VIN<text class="form-label__optional">拍照自动识别车型与能源</text></text>
+        <view class="v2-pf-row">
+          <view wx:if="{{vinSlot || (!intakeLocked && !readOnly)}}" class="v2-pf-slot {{vinSlot ? 'has-photo' : ''}}" data-slot="vin" bindtap="onFieldPhotoTap" aria-label="拍照识别车架号">
+            <block wx:if="{{vinSlot}}">
+              <image src="{{vinSlot.previewUrl || vinSlot.url}}" mode="aspectFill" />
+              <view wx:if="{{vinSlot.uploading || vinSlot.uploadError}}" class="v2-pf-slot__mask" data-index="{{vinSlot.photosIndex}}" catchtap="retryPhotoUpload">{{vinSlot.uploadError ? '点重试' : '上传中'}}</view>
+              <view wx:elif="{{vinRecognizing}}" class="v2-pf-slot__mask">识别中</view>
+            </block>
+            <block wx:elif="{{!intakeLocked && !readOnly}}">
+              <view class="v2-cam"></view>
+              <text class="v2-pf-slot__label">拍照</text>
+            </block>
+          </view>
+          <view class="v2-pf-input">
+            <input class="input vin-input {{fieldErrors.vin ? 'input--error' : ''}}" value="{{intake.vin}}" data-field="intake.vin" bindinput="onFieldInput" bindblur="onVinBlur" maxlength="17" placeholder="输入 17 位车架号" disabled="{{intakeLocked}}" />
+          </view>
+        </view>
+        <text wx:if="{{fieldErrors.vin}}" class="field-error-text">{{fieldErrors.vin}}</text>
+      </view>
+
+      <view class="v2-three-grid">
+        <view class="form-row form-row--col">
+          <text class="form-label">品牌</text>
+          <input class="input v2-grid-input" value="{{intake.brand}}" data-field="intake.brand" bindinput="onFieldInput" placeholder="丰田" disabled="{{intakeLocked}}" />
+        </view>
+        <view class="form-row form-row--col">
+          <text class="form-label">车型</text>
+          <input class="input v2-grid-input" value="{{intake.model}}" data-field="intake.model" bindinput="onFieldInput" placeholder="凯美瑞" disabled="{{intakeLocked}}" />
+        </view>
+        <view class="form-row form-row--col">
+          <text class="form-label">年款</text>
+          <input class="input v2-grid-input" value="{{intake.modelYear}}" data-field="intake.modelYear" bindinput="onFieldInput" placeholder="2021款" disabled="{{intakeLocked}}" />
+        </view>
+      </view>
+
+      <!-- 车型配置：VIN 解析自动带出，可手工核对修改 -->
+      <view class="v2-config-grid">
+        <view class="form-row form-row--col">
+          <text class="form-label">发动机型号</text>
+          <input class="input v2-grid-input" value="{{intake.engineModel}}" data-field="intake.engineModel" bindinput="onFieldInput" placeholder="如：EA211" disabled="{{intakeLocked}}" />
+        </view>
+        <view class="form-row form-row--col">
+          <text class="form-label">排量</text>
+          <input class="input v2-grid-input" value="{{intake.displacement}}" data-field="intake.displacement" bindinput="onFieldInput" placeholder="如：1.5L" disabled="{{intakeLocked}}" />
+        </view>
+        <view class="form-row form-row--col">
+          <text class="form-label">变速箱</text>
+          <input class="input v2-grid-input" value="{{intake.gearbox}}" data-field="intake.gearbox" bindinput="onFieldInput" placeholder="如：7 挡双离合" disabled="{{intakeLocked}}" />
+        </view>
+        <view class="form-row form-row--col">
+          <text class="form-label">底盘代号</text>
+          <input class="input v2-grid-input" value="{{intake.chassisCode}}" data-field="intake.chassisCode" bindinput="onFieldInput" placeholder="如：MQB" disabled="{{intakeLocked}}" />
+        </view>
+      </view>
+
+      <!-- 里程与油量/电量：各按里程表/油量表留证，OCR 任一照同时读两项回填两框；同屏读出两项升级为仪表照抵两项 -->
+      <view id="field-v2-evidence" class="v2-meter-group">
+        <view class="form-row form-row--col">
+          <text class="form-label">里程<text class="form-label__optional">km</text></text>
+          <view class="v2-pf-row">
+            <view wx:if="{{mileageSlot || (!intakeLocked && !readOnly)}}" class="v2-pf-slot {{mileageSlot ? 'has-photo' : ''}}" data-slot="mileage" bindtap="onFieldPhotoTap" aria-label="拍里程表">
+              <block wx:if="{{mileageSlot}}">
+                <image src="{{mileageSlot.previewUrl || mileageSlot.url}}" mode="aspectFill" />
+                <view wx:if="{{mileageSlot.uploading || mileageSlot.uploadError}}" class="v2-pf-slot__mask" data-index="{{mileageSlot.photosIndex}}" catchtap="retryPhotoUpload">{{mileageSlot.uploadError ? '点重试' : '上传中'}}</view>
+                <view wx:elif="{{mileageSlot.recognizing}}" class="v2-pf-slot__mask">识别中</view>
+              </block>
+              <block wx:elif="{{!intakeLocked && !readOnly}}">
+                <view class="v2-cam"></view>
+                <text class="v2-pf-slot__label">拍照</text>
+              </block>
+            </view>
+            <view class="v2-pf-input">
+              <input class="input" value="{{intake.mileage}}" data-field="intake.mileage" bindinput="onFieldInput" placeholder="如：42300" disabled="{{intakeLocked}}" />
+            </view>
+          </view>
+        </view>
+        <view class="form-row form-row--col">
+          <text class="form-label">油量 / 电量</text>
+          <view class="v2-pf-row">
+            <view wx:if="{{fuelSlot || (!intakeLocked && !readOnly)}}" class="v2-pf-slot {{fuelSlot ? 'has-photo' : ''}}" data-slot="fuel" bindtap="onFieldPhotoTap" aria-label="拍油量表">
+              <block wx:if="{{fuelSlot}}">
+                <image src="{{fuelSlot.previewUrl || fuelSlot.url}}" mode="aspectFill" />
+                <view wx:if="{{fuelSlot.uploading || fuelSlot.uploadError}}" class="v2-pf-slot__mask" data-index="{{fuelSlot.photosIndex}}" catchtap="retryPhotoUpload">{{fuelSlot.uploadError ? '点重试' : '上传中'}}</view>
+                <view wx:elif="{{fuelSlot.recognizing}}" class="v2-pf-slot__mask">识别中</view>
+              </block>
+              <block wx:elif="{{!intakeLocked && !readOnly}}">
+                <view class="v2-cam"></view>
+                <text class="v2-pf-slot__label">拍照</text>
+              </block>
+            </view>
+            <view class="v2-pf-input">
+              <input class="input" value="{{fuelLevel}}" data-field="fuelLevel" bindinput="onFieldInput" placeholder="如：半箱油 / 电量 60%" disabled="{{recordsLocked || readOnly}}" />
+            </view>
+          </view>
+        </view>
+        <view class="v2-meter-hint"><text class="v2-meter-hint__tag">必拍</text><text wx:if="{{dashboardRecognizing}}">{{dashboardRecognizingText}}</text></view>
+      </view>
+
+      <view id="field-intake-demand" class="form-row form-row--col v2-last-field {{fieldErrors.demand ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-demand' ? 'form-field--focus' : ''}}">
+        <text class="form-label">车主诉求<text class="form-required">必填</text></text>
+        <textarea class="input input--area intake-demand {{fieldErrors.demand ? 'input--error' : ''}}" value="{{intake.demand}}" data-field="intake.demand" bindinput="onFieldInput" maxlength="300" placeholder="车主描述的原话（例行保养直接写「例行保养」）" disabled="{{intakeLocked}}" />
+        <text wx:if="{{fieldErrors.demand}}" class="field-error-text">{{fieldErrors.demand}}</text>
+      </view>
+    </view>
+    </block>
+
+    <!-- 第 2 页：环检留证（单组 3 项，不分环车/舱内两块）+ 随车物品 -->
+    <block wx:if="{{v2Step === 2}}">
+      <view class="card checklist-card v2-ring-card">
+        <view class="v2-card-head">
+          <view>
+            <view class="card-title">环检留证</view>
+            <text class="v2-card-sub">外观、玻璃、仪表灯状态确认；异常照片选拍</text>
+          </view>
+          <text wx:if="{{!readOnly && !recordsLocked}}" class="v2-quick-normal" bindtap="markRingAllNormal">一键正常</text>
+        </view>
+        <block wx:for="{{checklist}}" wx:for-item="group" wx:for-index="gi" wx:key="group">
+          <block wx:if="{{group.isRingGroup}}">
+            <view wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
+              <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />
+            </view>
+          </block>
+        </block>
+      </view>
+
+      <view id="field-intake-belongings" class="card v2-belongings-card">
+        <view class="v2-card-head">
+          <view class="card-title">随车物品</view>
+          <text class="v2-card-sub">点选常见物品或拍照留存，避免交车时纠纷</text>
+        </view>
+        <view class="belonging-tags">
+          <view wx:for="{{belongingOptions}}" wx:key="label" class="belonging-tag {{item.selected ? 'is-on' : ''}}" data-index="{{index}}" bindtap="toggleBelonging">{{item.selected ? '✓ ' : ''}}{{item.label}}</view>
+        </view>
+        <textarea class="input input--area belongings-input" value="{{belongings}}" bindinput="onBelongingsInput" placeholder="补充其他物品或贵重物品确认，如：后备箱有一箱工具" maxlength="500" disabled="{{recordsLocked || readOnly}}" />
+        <view wx:if="{{!intakeLocked && !readOnly}}" class="intake-evidence-actions">
+          <view class="intake-evidence-btn" data-kind="belongings" bindtap="addIntakeEvidencePhoto">＋ 拍随车物品</view>
+        </view>
+        <view class="intake-evidence-photos">
+          <block wx:for="{{photos}}" wx:for-item="photo" wx:key="id">
+            <view wx:if="{{photo.evidenceKind === 'belongings'}}" class="photo-item inspect-photo intake-evidence-photo">
+              <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-index="{{index}}" bindtap="previewPhoto" />
+              <view wx:if="{{photo.uploading || photo.uploadError}}" class="inspect-photo__status {{photo.uploadError ? 'inspect-photo__status--error' : ''}}" data-index="{{index}}" bindtap="retryPhotoUpload">{{photo.uploadError ? '失败，点重试' : '上传中…'}}</view>
+              <view wx:if="{{!photo.locked}}" class="inspect-photo__del" data-index="{{index}}" catchtap="removePhoto">×</view>
+              <view class="intake-evidence-photo__label">随车物品</view>
+            </view>
+          </block>
+        </view>
+      </view>
+    </block>
+  </block>
+
+  <!-- v1 保留原接车登记卡 -->
+  <block wx:if="{{!isVehicleSchemaV2}}">
+  <view wx:if="{{!isVehicleSchemaV2 || activeWorkspace === 'intake'}}" class="card intake-card {{intakeExpanded ? '' : 'is-collapsed'}}">
     <view class="intake-card__step">01</view>
     <view class="inspect-collapse-head" bindtap="toggleIntake">
       <view class="inspect-collapse-head__main">
@@ -27,7 +223,7 @@
         <view id="field-intake-plate" class="form-row {{fieldErrors.plate ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-plate' ? 'form-field--focus' : ''}}">
           <text class="form-label">车牌<text class="form-required">必填</text></text>
           <view class="vehicle-input-row">
-            <input class="input vehicle-input {{fieldErrors.plate ? 'input--error' : ''}}" value="{{intake.plate}}" data-field="intake.plate" bindinput="onFieldInput" placeholder="如：浙A·12345" disabled="{{intakeLocked}}" />
+            <input class="input vehicle-input {{fieldErrors.plate ? 'input--error' : ''}}" value="{{intake.plate}}" data-field="intake.plate" bindinput="onFieldInput" bindblur="onFieldBlur" placeholder="如：浙A·12345" disabled="{{intakeLocked}}" />
             <view wx:if="{{!intakeLocked}}" class="scan-action {{plateRecognizing ? 'is-busy' : ''}}" data-type="plate" bindtap="scanVehicleField">{{plateRecognizing ? '识别中' : '拍照识别'}}</view>
           </view>
           <text wx:if="{{fieldErrors.plate}}" class="field-error-text">{{fieldErrors.plate}}</text>
@@ -125,7 +321,7 @@
             <text class="form-label">联系电话</text>
             <input class="input" type="number" value="{{intake.ownerPhone}}" data-field="intake.ownerPhone" bindinput="onFieldInput" placeholder="选填" disabled="{{intakeLocked}}" />
           </view>
-          <view id="field-fuelLevel" class="form-row">
+          <view wx:if="{{!isVehicleSchemaV2}}" id="field-fuelLevel" class="form-row">
             <text class="form-label">油量 / 电量</text>
             <input class="input" value="{{fuelLevel}}" data-field="fuelLevel" bindinput="onFieldInput" placeholder="选填，如：半箱油 / 电量 60%" disabled="{{recordsLocked || readOnly}}" />
           </view>
@@ -142,12 +338,12 @@
             </view>
             <textarea class="input input--area belongings-input" value="{{belongings}}" bindinput="onBelongingsInput" placeholder="补充其他物品或贵重物品确认，如：后备箱有一箱工具" maxlength="500" disabled="{{recordsLocked || readOnly}}" />
             <view wx:if="{{!intakeLocked && !readOnly}}" class="intake-evidence-actions">
-              <view class="intake-evidence-btn" data-kind="dashboard" bindtap="addIntakeEvidencePhoto">＋ 拍里程 / 油量</view>
+              <view wx:if="{{!isVehicleSchemaV2}}" class="intake-evidence-btn" data-kind="dashboard" bindtap="addIntakeEvidencePhoto">＋ 拍里程 / 油量</view>
               <view class="intake-evidence-btn" data-kind="belongings" bindtap="addIntakeEvidencePhoto">＋ 拍随车物品</view>
             </view>
             <view class="intake-evidence-photos">
               <block wx:for="{{photos}}" wx:for-item="photo" wx:key="id">
-                <view wx:if="{{photo.evidenceKind === 'dashboard' || photo.evidenceKind === 'belongings'}}" class="photo-item inspect-photo intake-evidence-photo">
+                <view wx:if="{{(!isVehicleSchemaV2 && (photo.evidenceKind === 'dashboard' || photo.evidenceKind === 'belongings')) || (isVehicleSchemaV2 && photo.evidenceKind === 'belongings')}}" class="photo-item inspect-photo intake-evidence-photo">
                   <image src="{{photo.previewUrl || photo.url}}" mode="aspectFill" data-index="{{index}}" bindtap="previewPhoto" />
                   <view wx:if="{{photo.uploading || photo.uploadError}}" class="inspect-photo__status {{photo.uploadError ? 'inspect-photo__status--error' : ''}}" data-index="{{index}}" bindtap="retryPhotoUpload">{{photo.uploadError ? '失败，点重试' : '上传中…'}}</view>
                   <view wx:if="{{!photo.locked}}" class="inspect-photo__del" data-index="{{index}}" catchtap="removePhoto">×</view>
@@ -161,7 +357,9 @@
     </block>
   </view>
 
-  <view wx:if="{{unboundPhotos.length}}" class="card unbound-photos">
+  </block>
+
+  <view wx:if="{{unboundPhotos.length && (!isVehicleSchemaV2 || v2Step === 2)}}" class="card unbound-photos">
     <view class="unbound-photos__head">
       <view class="card-title">其他检查照片</view>
       <text class="tiny">{{unboundPhotos.length}} 张未绑定项目</text>
@@ -183,7 +381,7 @@
     </view>
   </view>
 
-  <view class="card checklist-card">
+  <view wx:if="{{!isVehicleSchemaV2}}" class="card checklist-card">
     <view class="checklist-card__step">02</view>
     <view class="checklist-head">
       <view class="checklist-head__title">
@@ -212,7 +410,7 @@
         </view>
       </view>
       <view class="check-progress__track">
-        <view class="check-progress__bar {{progress.percent === 100 ? 'is-complete' : ''}}" style="width: {{progress.percent}}%;"></view>
+        <view class="check-progress__bar {{progress.percent === 100 ? 'is-complete' : ''}}" style="{{progress.style}}"></view>
       </view>
       <view class="check-progress__hint {{progress.requiredLeft || progress.evidenceMissing || progress.naMissing ? 'has-issues' : ''}}">
         <view class="check-progress__dot"></view>
@@ -246,21 +444,22 @@
       <text class="check-filter-note__reset" data-filter="all" bindtap="onFilterChange">查看全部</text>
     </view>
 
+
     <block wx:for="{{checklist}}" wx:for-item="group" wx:for-index="gi" wx:key="group">
-      <view class="check-group group-{{group.group}} {{group.abnormalCount ? 'has-abnormal' : ''}} {{group.collapsed ? 'is-collapsed' : ''}}" hidden="{{group.hidden || (checkFilter !== 'all' && !group.visibleCount)}}">
+      <view class="check-group group-{{group.group}} {{group.abnormalCount ? 'has-abnormal' : ''}} {{group.collapsed ? 'is-collapsed' : ''}}" hidden="{{group.workspaceHidden || group.hidden || (checkFilter !== 'all' && !group.visibleCount)}}">
         <view class="check-group__head" data-gi="{{gi}}" data-group="{{group.group}}" bindtap="toggleGroup">
           <view class="check-group__code">{{group.code}}</view>
           <view class="check-group__main">
             <view class="check-group__title-row">
               <text class="check-group__name">{{group.groupName}}</text>
-              <text wx:if="{{group.group === 'road' && !(plan.roadTest && plan.roadTest.required)}}" class="check-badge check-badge--optional">选检</text>
+              <text wx:if="{{!isVehicleSchemaV2 && group.group === 'road' && !(plan.roadTest && plan.roadTest.required)}}" class="check-badge check-badge--optional">选检</text>
               <text wx:if="{{group.abnormalCount}}" class="check-group__abnormal">{{group.abnormalCount}} 异常</text>
             </view>
             <view class="check-group__meta">
               <text>{{checkFilter === 'all' ? group.doneCount + '/' + (group.activeTotal || group.items.length) + ' 已确认' : '当前显示 ' + group.visibleCount + ' 项'}}</text>
               <text wx:if="{{group.requiredLeft}}" class="check-group__required"> · 必检剩 {{group.requiredLeft}}</text>
             </view>
-            <view class="check-group__track"><view class="check-group__bar" style="width: {{group.percent}}%;"></view></view>
+            <view class="check-group__track"><view class="check-group__bar" style="{{group.style}}"></view></view>
           </view>
           <view class="check-group__right">
             <text class="check-group__percent">{{group.percent}}%</text>
@@ -287,7 +486,7 @@
       </view>
     </block>
 
-    <block wx:if="{{extrasMeta.total && (checkFilter === 'all' || extrasMeta.visibleCount)}}">
+    <block wx:if="{{extrasMeta.total && (checkFilter === 'all' || extrasMeta.visibleCount) && (!isVehicleSchemaV2 || activeWorkspace === 'vehicle')}}">
       <view class="check-group check-group--extra {{extrasMeta.abnormalCount ? 'has-abnormal' : ''}}">
         <view class="check-group__head">
           <view class="check-group__code">＋</view>
@@ -307,7 +506,7 @@
       </view>
     </block>
 
-    <block wx:if="{{plan.teardownItems.length}}">
+    <block wx:if="{{plan.teardownItems.length && (!isVehicleSchemaV2 || activeWorkspace === 'vehicle')}}">
       <view class="check-group check-group--extra">
         <view class="check-group__head">
           <view class="check-group__code">拆</view>
@@ -337,12 +536,10 @@
       </view>
     </block>
 
-    <view wx:if="{{!readOnly}}" class="inspect-add-item" bindtap="addItem">
+    <view wx:if="{{!readOnly && (!isVehicleSchemaV2 || activeWorkspace === 'vehicle')}}" class="inspect-add-item" bindtap="addItem">
       <text class="inspect-add-item__plus">＋</text>
-      <text>追加清单外的新发现</text>
+      <text>{{isVehicleSchemaV2 ? '手动补充车辆检查项' : '追加清单外的新发现'}}</text>
     </view>
-
-    <view class="check-fee-note">如需深度诊断、拆检或产生其他费用，应在实施前另行确认。</view>
 
     <view wx:if="{{checkFilter !== 'all' && !visibleCount}}" class="check-empty-filter">
       <view class="check-empty-filter__mark">✓</view>
@@ -351,15 +548,243 @@
       <view class="check-empty-filter__btn" data-filter="all" bindtap="onFilterChange">返回全部清单</view>
     </view>
   </view>
+  <!-- v2 第 3 页：AI 检测分析（结果出来后再渲染分析过程与清单） -->
+  <view wx:if="{{isVehicleSchemaV2 && v2Step === 3}}" class="v2-step3-wrap">
+    <!-- 前两页信息缩略回显，可随时改 -->
+    <view class="card v2-summary-card">
+      <view class="v2-summary-row">
+        <view class="v2-summary-main">
+          <view class="v2-summary-title">{{intake.brand || '品牌待补'}} {{intake.model}} {{intake.modelYear}}<text wx:if="{{fuelType && fuelType !== 'unknown'}}"> · {{fuelTypeLabel}}</text><text wx:if="{{mileageSummaryText}}"> · {{mileageSummaryText}}</text></view>
+          <view class="v2-summary-sub">诉求：{{intake.demand || '未填'}}</view>
+        </view>
+        <text class="v2-summary-edit" data-step="1" bindtap="goV2Step">改登记</text>
+      </view>
+      <view class="v2-summary-row">
+        <view class="v2-summary-main">
+          <view class="v2-summary-title">{{meterEvidenceText}}</view>
+        </view>
+        <text class="v2-summary-edit" data-step="1" bindtap="goV2Step">补拍照片</text>
+      </view>
+      <view class="v2-summary-row v2-summary-row--border">
+        <view class="v2-summary-main">
+          <view class="v2-summary-title">环检 {{checklist[0].doneCount || 0}}/3<text wx:if="{{checklist[0].abnormalCount}}" class="v2-summary-warn"> · 异常 {{checklist[0].abnormalCount}} 项</text></view>
+          <view class="v2-summary-sub">外观与轮毂、玻璃、仪表故障灯留证</view>
+        </view>
+        <text class="v2-summary-edit" data-step="2" bindtap="goV2Step">改环检</text>
+      </view>
+    </view>
+
+    <!-- 生成等待态：结果未出来前只显示进度，不渲染旧结果或半成品 -->
+    <view wx:if="{{vehicleGenerating}}" class="card v2-loading-card">
+      <view class="v2-loading-spinner"></view>
+      <view class="v2-loading-title">正在生成本车分析与检测建议</view>
+      <view class="v2-loading-back" bindtap="goStep1">先回信息登记核对资料</view>
+    </view>
+
+    <block wx:else>
+      <view wx:if="{{vehicleGenerateError}}" class="card v2-error-card">
+        <view class="v2-error-title">本次分析未完成</view>
+        <view class="v2-error-text">{{vehicleGenerateError}}</view>
+        <view wx:if="{{!readOnly && !intakeLocked && !recordsLocked && !precheckCompleted}}" class="v2-error-actions">
+          <view class="btn btn--block" bindtap="manualGenerateVehicleDetection">重试分析</view>
+        </view>
+      </view>
+
+      <!-- 分析过程与检测列表同屏展示 -->
+      <view wx:if="{{vehicleSession && (vehicleSession.analysis || vehicleSession.summary || vehicleCandidates.length || vehicleItemCount)}}" class="card v2-analysis-card">
+        <view class="v2-card-head">
+          <view class="v2-analysis-badges">
+            <text class="v2-mode-badge {{vehicleSession.mode === 'maintenance' ? 'is-maint' : ''}}">{{vehicleAnalysisModeText}}</text>
+            <text wx:if="{{vehicleSession.review}}" class="v2-review-badge {{vehicleSession.review.applied ? 'is-cross' : 'is-degraded'}}">{{vehicleSession.review.applied ? '异型号已复核' : '本地护栏过滤'}}</text>
+          </view>
+          <text wx:if="{{!readOnly && !intakeLocked && !recordsLocked && !precheckCompleted}}" class="v2-rerun-link" bindtap="manualGenerateVehicleDetection">重新分析</text>
+        </view>
+        <view wx:if="{{vehicleSession.analysis}}" class="v2-analysis-text">{{vehicleSession.analysis}}</view>
+        <view wx:elif="{{vehicleSession.summary}}" class="v2-analysis-text">{{vehicleSession.summary}}</view>
+        <view wx:if="{{vehicleSession.review && !vehicleSession.review.applied}}" class="v2-review-note">{{vehicleSession.review.label}}</view>
+      </view>
+
+      <!-- 待采用候选：不设“顺带选检”，只保留故障/隐患分析项 -->
+      <view wx:if="{{vehicleCandidates.length}}" class="card v2-cand-card">
+        <view class="v2-card-head">
+          <view>
+            <view class="card-title">本车检查建议（{{vehicleCandidates.length}} 项）</view>
+          </view>
+        </view>
+        <block wx:if="{{vehicleBaselineList.length}}">
+          <view class="v2-cand-sec">标准检查项 · {{vehicleBaselineList.length}} 项</view>
+          <view wx:for="{{vehicleBaselineList}}" wx:key="key" class="v2-cand-item {{item.selected !== false ? 'is-selected' : ''}} is-baseline">
+            <view class="v2-cand-item__top">
+              <view class="v2-cand-check {{item.selected !== false ? 'is-on' : ''}}" data-key="{{item.key}}" bindtap="toggleVehicleCandidateSelect">{{item.selected !== false ? '✓' : ''}}</view>
+              <text class="v2-cand-item__name">{{item.name}}</text>
+              <text class="v2-core-chip {{item.core ? 'is-core' : ''}}" data-key="{{item.key}}" catchtap="toggleVehicleCandidateCore">{{item.core ? '重点必查' : '常规项'}}</text>
+            </view>
+            <view class="v2-cand-item__tags">{{item.groupName}} · {{item.methodLabel}}</view>
+          </view>
+        </block>
+        <block wx:if="{{vehicleAiList.length}}">
+          <view wx:if="{{vehicleBaselineList.length}}" class="v2-cand-sec v2-cand-sec--sub">本车增补 · {{vehicleAiList.length}} 项</view>
+          <view wx:for="{{vehicleAiList}}" wx:key="key" class="v2-cand-item {{item.selected !== false ? 'is-selected' : ''}}">
+            <view class="v2-cand-item__top">
+              <view class="v2-cand-check {{item.selected !== false ? 'is-on' : ''}}" data-key="{{item.key}}" bindtap="toggleVehicleCandidateSelect">{{item.selected !== false ? '✓' : ''}}</view>
+              <text class="v2-cand-item__name">{{item.name}}</text>
+              <text class="v2-angle-tag angle-{{item.angle}}">{{item.angleLabel}}</text>
+              <text class="v2-core-chip {{item.core ? 'is-core' : ''}}" data-key="{{item.key}}" catchtap="toggleVehicleCandidateCore">{{item.core ? '重点必查' : '常规项'}}</text>
+            </view>
+            <view class="v2-cand-item__tags">{{item.groupName}} · {{item.methodLabel}}<text wx:if="{{item.confidence !== 'high'}}" class="v2-guess-tag">推测参考</text></view>
+            <view class="v2-cand-item__line">怎么查：{{item.guideText}}</view>
+            <view wx:if="{{item.purpose}}" class="v2-cand-item__line">排除风险：{{item.purpose}}</view>
+            <view class="v2-cand-item__why">本车依据：{{item.reason}}</view>
+          </view>
+        </block>
+        <view wx:if="{{!readOnly && !intakeLocked && !recordsLocked && !precheckCompleted}}" class="v2-cand-footer">
+          <view class="v2-cand-adopt {{vehicleAdopting ? 'is-disabled' : ''}}" bindtap="adoptVehicleSession">{{vehicleAdopting ? '正在采用…' : '采用清单（' + vehicleCandidateSelectedCount + ' 项）'}}</view>
+          <view class="v2-cand-reject" bindtap="rejectVehicleSession">不采用</view>
+        </view>
+      </view>
+
+      <!-- 非拆件深度诊断建议：免费/收费由门店决定 -->
+      <view wx:if="{{vehicleDeepList.length}}" class="card v2-deep-card">
+        <view class="v2-card-head">
+          <view>
+            <view class="card-title">深度诊断建议（不拆件）</view>
+          </view>
+        </view>
+        <view wx:for="{{vehicleDeepList}}" wx:key="key" class="v2-deep-item">
+          <view class="v2-deep-item__head">
+            <text class="v2-deep-item__name">{{item.name}}</text>
+            <text wx:if="{{item.estimatedTime}}" class="check-badge">{{item.estimatedTime}}</text>
+          </view>
+          <view class="v2-cand-item__line">怎么查：{{item.guideText}}</view>
+          <view class="v2-cand-item__line">目的：{{item.purpose}}</view>
+          <view wx:if="{{!readOnly && !intakeLocked && !recordsLocked && !precheckCompleted}}" class="v2-deep-actions">
+            <view class="v2-deep-btn v2-deep-btn--free" data-name="{{item.name}}" bindtap="addFreeDeepSuggestion">免费做 · 加入检查</view>
+            <view class="v2-deep-btn v2-deep-btn--fee" data-name="{{item.name}}" bindtap="chargeDeepSuggestion">收费做 · 去报价授权</view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 无结果空态兜底 -->
+      <view wx:if="{{!vehicleSession && !vehicleItemCount && !vehicleGenerateError}}" class="card v2-empty-card">
+        <view class="v2-empty-title">暂无本车分析结果</view>
+        <view class="v2-empty-sub">可手动点击生成，或直接手动添加检查项。</view>
+        <view class="btn btn--block" bindtap="manualGenerateVehicleDetection">立即生成本车分析</view>
+      </view>
+
+      <!-- 已采用/手动补充的车辆正式检查项 -->
+      <view wx:if="{{vehicleItemCount || extras.length}}" id="v2-vehicle-checklist" class="card checklist-card">
+        <view class="checklist-head">
+          <view class="checklist-head__title">
+            <view class="card-title">本次车辆检查清单</view>
+            <view class="checklist-head__meta"><text class="checklist-head__sub">{{vehicleProgressText}} · 举升项需先举升</text></view>
+          </view>
+          <view class="precheck-report-entry v2-report-link" bindtap="goPrecheckReport">报告</view>
+        </view>
+        <block wx:for="{{checklist}}" wx:for-item="group" wx:for-index="gi" wx:key="group">
+          <view wx:if="{{group.workspace === 'vehicle' && group.items.length}}" class="check-group group-{{group.group}} {{group.abnormalCount ? 'has-abnormal' : ''}}">
+            <view class="check-group__head" data-gi="{{gi}}" data-group="{{group.group}}" bindtap="toggleGroup">
+              <view class="check-group__code">{{group.code}}</view>
+              <view class="check-group__main">
+                <view class="check-group__title-row">
+                  <text class="check-group__name">{{group.groupName}}</text>
+                  <text wx:if="{{group.abnormalCount}}" class="check-group__abnormal">{{group.abnormalCount}} 异常</text>
+                </view>
+                <view class="check-group__meta"><text>{{group.doneCount}} 已确认</text><text wx:if="{{group.requiredLeft}}" class="check-group__required"> · 必检剩 {{group.requiredLeft}}</text></view>
+              </view>
+              <view class="check-group__right"><view class="inspect-chevron {{group.collapsed ? 'is-collapsed' : ''}}"></view></view>
+            </view>
+            <view wx:if="{{!group.collapsed}}" class="check-group__body">
+              <view wx:if="{{group.liftRequired}}" id="lift-row" class="lift-row {{liftDone ? 'is-on' : ''}} {{readOnly ? 'is-disabled' : ''}}" data-disabled="{{readOnly}}" catchtap="onLiftTap">
+                <view class="lift-symbol"><view class="lift-symbol__car"></view><view class="lift-symbol__arms"></view></view>
+                <view class="lift-row__main">
+                  <text class="lift-row__label">车辆已举升</text>
+                  <text class="lift-row__desc">{{liftDone ? '本组项目可记正常 / 异常' : '未举升，本组只能记未检查 / 不适用'}}</text>
+                </view>
+                <switch checked="{{liftDone}}" bindchange="onLiftChange" disabled="{{readOnly}}" color="#1F4E3D" class="lift-switch" />
+              </view>
+              <view wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
+                <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />
+              </view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:if="{{extras.length}}">
+          <view class="check-group check-group--extra {{extrasMeta.abnormalCount ? 'has-abnormal' : ''}}">
+            <view class="check-group__head">
+              <view class="check-group__code">＋</view>
+              <view class="check-group__main">
+                <view class="check-group__title-row"><text class="check-group__name">{{extrasMeta.title || '其他发现'}}</text></view>
+                <view class="check-group__meta"><text>{{extrasMeta.total}} 项</text></view>
+              </view>
+            </view>
+            <view class="check-group__body">
+              <view wx:for="{{extras}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
+                <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly, formErrorFocus}}" />
+              </view>
+            </view>
+          </view>
+        </block>
+
+        <view wx:if="{{plan.teardownItems.length}}" class="check-group check-group--extra">
+          <view class="check-group__head">
+            <view class="check-group__code">拆</view>
+            <view class="check-group__main">
+              <view class="check-group__title-row"><text class="check-group__name">拆检项</text></view>
+              <view class="check-group__meta"><text>车主授权之后才能拆、才能记录结果</text></view>
+            </view>
+          </view>
+          <view class="check-group__body">
+            <view wx:for="{{plan.teardownItems}}" wx:key="id" class="plan-item teardown-item">
+              <view class="plan-item__head">
+                <text class="plan-item__name">{{item.part}}</text>
+                <text class="check-badge {{item.recordable ? 'check-badge--required' : 'check-badge--lift'}}">{{item.recordable ? '车主已授权' : '需拆检 · 待车主授权'}}</text>
+              </view>
+              <view wx:if="{{!item.recordable}}" class="plan-item__reason plan-item__reason--warn">未获车主授权，不能拆检、不能记录结果。</view>
+              <view wx:if="{{!readOnly}}" class="plan-item__actions">
+                <text class="plan-btn plan-btn--primary" bindtap="goTeardown">{{item.recordable ? (item.result ? '查看拆检记录' : '去记录拆检结果') : '去发起车主授权'}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{!readOnly}}" class="inspect-add-item" bindtap="addItem">
+        <text class="inspect-add-item__plus">＋</text>
+        <text>手动补充车辆检查项</text>
+      </view>
+      <view wx:if="{{!vehicleItemCount}}" class="v2-report-entry-plain" bindtap="goPrecheckReport">预览车主检查报告</view>
+    </block>
+  </view>
+
   <view class="inspect-bottom-space"></view>
-  <view wx:if="{{!readOnly}}" class="inspect-action-bar">
+  <view wx:if="{{!readOnly && !isVehicleSchemaV2}}" class="inspect-action-bar">
     <view class="inspect-submit {{saving ? 'is-disabled' : ''}}" bindtap="submitPrecheck">
       <view class="inspect-submit__main">{{saving ? '保存中…' : (recordsLocked ? '保存补充发现' : '完成预检')}}</view>
-      <view wx:if="{{!saving && !recordsLocked}}" class="inspect-submit__sub">{{progress.requiredLeft || progress.evidenceMissing || progress.naMissing ? '还有待完善项，点击定位' : '完成后返回工单，再选择报价或拆检'}}</view>
+      <view wx:if="{{!saving && !recordsLocked && (progress.requiredLeft || progress.evidenceMissing || progress.naMissing)}}" class="inspect-submit__sub">还有待完善项，点击定位</view>
     </view>
     <view wx:if="{{!recordsLocked}}" class="inspect-draft-link {{saving ? 'is-disabled' : ''}}" bindtap="saveDraft">存草稿</view>
   </view>
-  <view wx:else class="inspect-readonly-tip">本单已结束，预检记录仅可查看。</view>
+  <view wx:elif="{{!readOnly && isVehicleSchemaV2}}" class="inspect-action-bar v2-action-bar">
+    <view class="v2-action-row">
+      <view wx:if="{{v2Step === 2}}" class="v2-prev-btn {{saving ? 'is-disabled' : ''}}" bindtap="goStep1">上一步</view>
+      <view wx:if="{{v2Step === 3}}" class="v2-prev-btn {{saving ? 'is-disabled' : ''}}" bindtap="goStep2">上一步</view>
+      <view wx:if="{{v2Step === 1}}" class="inspect-submit v2-next-submit {{saving ? 'is-disabled' : ''}}" bindtap="nextFromStep1">
+        <view class="inspect-submit__main">下一步：环检</view>
+        <view class="inspect-submit__sub">去确认外观、玻璃与仪表灯</view>
+      </view>
+      <view wx:elif="{{v2Step === 2}}" class="inspect-submit v2-next-submit {{saving ? 'is-disabled' : ''}}" bindtap="nextFromStep2">
+        <view class="inspect-submit__main">下一步：AI 检测</view>
+        <view class="inspect-submit__sub">信息齐了，生成本车针对性分析</view>
+      </view>
+      <view wx:else class="inspect-submit v2-next-submit {{saving ? 'is-disabled' : ''}}" bindtap="submitPrecheck">
+        <view class="inspect-submit__main">{{saving ? '保存中…' : (recordsLocked ? '保存补充发现' : '完成预检')}}</view>
+        <view wx:if="{{!saving && !recordsLocked && (progress.requiredLeft || progress.evidenceMissing || progress.naMissing)}}" class="inspect-submit__sub">还有待完善项，点击自动定位</view>
+      </view>
+    </view>
+    <view wx:if="{{!recordsLocked}}" class="inspect-draft-link {{saving ? 'is-disabled' : ''}}" bindtap="saveDraft">存草稿</view>
+  </view>
+  <view wx:else class="inspect-readonly-tip">本单已结束或仅可查看，预检记录仅可浏览。</view>
 </view>
 
 <view wx:if="{{markNormalSheet.visible}}" class="caption-sheet-mask" bindtap="closeMarkNormalSheet">
@@ -399,8 +824,11 @@
           <text class="check-item__title">{{item.name}}</text>
           <text wx:if="{{item.safety}}" class="check-badge check-badge--safety">安全</text>
           <text wx:if="{{item.quantified}}" class="check-badge check-badge--q">读数</text>
-          <text wx:if="{{item.requiredNow}}" class="check-badge check-badge--required">必检</text>
-          <text wx:else class="check-badge check-badge--optional">选检</text>
+          <text wx:if="{{!item.vehiclePlanItem && item.requiredNow}}" class="check-badge check-badge--required">必检</text>
+          <text wx:if="{{!item.vehiclePlanItem && !item.requiredNow}}" class="check-badge check-badge--optional">选检</text>
+          <text class="check-badge check-badge--base" wx:if="{{item.vehiclePlanItem && item.isBaseline}}">标准项</text>
+          <text wx:if="{{item.vehiclePlanItem}}" class="check-badge">{{item.methodLabel}}</text>
+          <text wx:if="{{item.vehiclePlanItem}}" class="v2-core-chip {{item.planRequired ? 'is-core' : ''}} {{item.locked ? 'is-locked' : ''}}" data-item-key="{{item.key}}" catchtap="toggleVehicleItemRequired">{{item.planRequired ? '重点必查' : '常规项'}}</text>
           <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · {{item.aiReview === 'both' ? '安全项需留证，请确认' : (item.aiReview === 'safety' ? '安全项，请确认' : '需留证，请确认')}}</text>
           <text wx:if="{{item.oral}}" class="check-badge check-badge--ai">按口述记正常</text>
           <text wx:if="{{item.aiJudgmentId}}" class="check-badge check-badge--ai">AI 推荐</text>
@@ -408,6 +836,11 @@
           <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
           <text wx:if="{{item.aiJudgmentId && !readOnly}}" class="check-item__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">删除</text>
           <text wx:if="{{item.aiAssistant && !readOnly}}" class="check-item__remove" data-item-key="{{item.key}}" catchtap="removeAssistantItem">删除</text>
+          <text wx:if="{{item.vehiclePlanItem && !item.locked && !item.result}}" class="check-item__remove" data-item-key="{{item.key}}" catchtap="removeVehiclePlanItem">移除</text>
+        </view>
+        <view wx:if="{{item.vehiclePlanItem && (item.vehicleGuide || item.vehicleReason)}}" class="vehicle-guide">
+          <text wx:if="{{item.vehicleGuide}}" class="vehicle-guide__line">怎么查：{{item.vehicleGuide}}</text>
+          <text wx:if="{{item.vehicleReason}}" class="vehicle-guide__why">{{item.isBaseline ? '依据' : '本车理由'}}：{{item.vehicleReason}}</text>
         </view>
 
         <view class="check-seg" role="group" aria-label="{{item.name}}检查结果">
@@ -482,7 +915,10 @@
 
         <view class="check-field">
           <view class="check-field__head">
-            <text class="check-field__label">现场照片</text>
+            <view>
+              <text class="check-field__label">现场照片</text>
+              <text wx:if="{{item.checklistKey === 'fault_light'}}" class="check-field__hint">· 通电后拍</text>
+            </view>
             <text wx:if="{{item.photoReady}}" class="check-field__state is-ready">✓ 已上传 {{item.photoCount}} 张</text>
           </view>
           <view class="check-evidence__photos">
@@ -558,6 +994,7 @@
 />
 
 <agent-chat
+  id="agent-chat"
   wx:if="{{order && !readOnly}}"
   order-id="{{orderId}}"
   scene="{{agentScene}}"

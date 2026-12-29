@@ -2,6 +2,8 @@ const { badRequest, conflict } = require('../lib/http-error');
 const { currentQuote } = require('./order-stage');
 const { parseFinalMileage, derivedOldParts } = require('./evidence');
 const { isInspectionQuoteName, inspectionQuoteLineError } = require('../../../constants/quote-draft');
+const { isValidQty: isValidQuoteQty, isValidPartModel } = require('../../../utils/quote-line');
+const { committedPhotos, isPendingPhoto } = require('./photo-pending');
 
 const INSPECTION_STATES = new Set(['', 'fix', 'watch', 'ok']);
 const INSPECT_STATES = new Set(['none', 'doing', 'done', 'normal', 'skipped']);
@@ -92,7 +94,7 @@ function assertQuoteLines(lines, photos, options = {}) {
     throw badRequest('至少填写一条有效报价');
   }
 
-  const photoMap = new Map((photos || []).map((photo) => [photo.id, photo]));
+  const photoMap = new Map(committedPhotos(photos).map((photo) => [photo.id, photo]));
   let inspectionFeeCount = 0;
 
   for (const [index, line] of lines.entries()) {
@@ -102,8 +104,14 @@ function assertQuoteLines(lines, photos, options = {}) {
     if (kind === 'repair' && isInspectionQuoteName(line.name)) {
       throw badRequest(inspectionQuoteLineError(line.name, { supplement: options.kind === 'supplement' }));
     }
-    if (!Number.isInteger(line.qty) || line.qty <= 0) throw badRequest('报价数量必须是正整数');
-    if (!Number.isInteger(line.price) || line.price <= 0) throw badRequest('报价金额必须大于 0');
+    if (!isValidQuoteQty(line.qty)) throw badRequest('报价数量必须大于 0，最多两位小数');
+    if (!Number.isInteger(line.price) || line.price < 0) throw badRequest('报价金额不能小于 0');
+    if (String(line.unit || '').trim().length > 10) throw badRequest('报价单位不能超过 10 个字');
+    // 0 元只放开普通维修/服务行（免费/赠送项）；深度诊断/拆检费仍须与约定金额一致、大于 0。
+    if (kind === 'inspection' && line.price <= 0) throw badRequest('检测费金额必须大于 0');
+    if (kind === 'inspection' && (Number(line.qty) !== 1 || String(line.unit || '').trim())) {
+      throw badRequest('检测费数量固定为 1，不带单位');
+    }
 
     if (kind === 'repair' && !['service', 'parts'].includes(line.supplyType)) {
       throw badRequest(`「${line.name.trim()}」请选择纯服务/工时或含配件/材料`);
@@ -111,6 +119,9 @@ function assertQuoteLines(lines, photos, options = {}) {
 
     if (kind === 'repair' && line.supplyType === 'parts') {
       if (!String(line.partSource || '').trim()) throw badRequest(`「${line.name.trim()}」请选择配件来源`);
+      if (!isValidPartModel(line.partModel)) {
+        throw badRequest(`「${line.name.trim()}」的配件型号看不出具体型号，请填写有效型号（如 0W-20、EF-25）或留空`);
+      }
     }
 
     if (kind === 'inspection') {
@@ -139,7 +150,11 @@ function assertQuoteLines(lines, photos, options = {}) {
   }
 }
 
-const { assertCompletionReady, completionCleaningConfirmed } = require('./evidence');
+const { assertCompletionReady } = require('./evidence');
+
+function pendingDeliveryPhotos(photos) {
+  return (Array.isArray(photos) ? photos : []).filter((photo) => isPendingPhoto(photo) && photo.stage === 'delivery');
+}
 
 function assertHandover(order, payload) {
   if (order.deliveredAt || order.report) throw conflict('本单已经交车');
@@ -152,16 +167,16 @@ function assertHandover(order, payload) {
     assertCompletionReady(order);
   }
   if (!settlement || settlement.status !== 'settled') throw conflict('收款结清后才能交车');
-  // 竣工已确认车容、工具与随车物品时，交车直接引用竣工结论，不再重复勾选。
-  const cleaningConfirmed = !diagnosisOnly && completionCleaningConfirmed(order);
-  if ((!payload.cleaned && !cleaningConfirmed) || !payload.settled) {
-    throw badRequest(diagnosisOnly ? '请先确认车辆已复原、费用已结清' : '请先确认车辆清洁和结算');
+  // 工具/随车物品归位核对属于交车交接动作，由交车勾选把关；车内外清洁为选填。
+  if (!payload.cleaned) {
+    throw badRequest(diagnosisOnly ? '请先确认车辆已复原、物品已核对' : '请先确认工具无遗留、随车物品已核对');
   }
   parseFinalMileage(payload.finalMileage, order.intakeMileage);
   if (!payload.ownerConfirmed) {
     throw badRequest(diagnosisOnly ? '请记录车主已现场核对复原与物品交接并确认提车' : '请记录车主已现场核对车况、旧件、未修项目并确认接车');
   }
-  if (!(payload.photos || []).some((photo) => !photo.id && photo.url && photo.evidenceKind === 'delivery')) {
+  const pendingIds = new Set(pendingDeliveryPhotos(order.photos).map((photo) => photo.id));
+  if (!(payload.photos || []).some((photo) => photo.url && photo.evidenceKind === 'delivery' && (!photo.id || pendingIds.has(photo.id)))) {
     throw badRequest('请至少上传一张本次最终车况或交接照片');
   }
   if (diagnosisOnly) {

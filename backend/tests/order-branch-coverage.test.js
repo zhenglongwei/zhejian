@@ -381,7 +381,7 @@ for (const source of ['store', 'customer', 'other']) {
     assert.equal(linePartInfo(line).partSource, source);
 
     const missing = workMissingEvidence(line, null, []);
-    assert.match(missing.join(','), /新件照/);
+    assert.match(missing.join(','), /完工 \/ 新件标识/);
     assert.match(missing.join(','), /旧件去向/);
     const work = {
       note: '已更换并完成制动测试',

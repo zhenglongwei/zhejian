@@ -80,6 +80,30 @@
         "type": "glob"
       },
       {
+        "value": "ppt-zhejian-film",
+        "type": "folder"
+      },
+      {
+        "value": "components/ai-assistant",
+        "type": "folder"
+      },
+      {
+        "value": "quote-edit-redesign.canvas.tsx",
+        "type": "file"
+      },
+      {
+        "value": ".qoder-input-images",
+        "type": "folder"
+      },
+      {
+        "value": ".workbuddy",
+        "type": "folder"
+      },
+      {
+        "value": ".pai",
+        "type": "folder"
+      },
+      {
         "value": "**/.tmp-*",
         "type": "glob"
       },

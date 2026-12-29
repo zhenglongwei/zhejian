@@ -6,6 +6,7 @@ const { HttpError, conflict } = require('../lib/http-error');
 const { normalizeRoles, roleLabels } = require('../domain/permissions');
 const { hashInviteCode } = require('./employee-service');
 const { recordAudit } = require('./audit-service');
+const { merchantProfileView } = require('./store-profile-service');
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const BIND_CODE_TTL_MS = 10 * 60 * 1000;
@@ -105,8 +106,8 @@ function storeView(employee) {
     services: Array.isArray(employee.store.services) ? employee.store.services : [],
     capabilities: Array.isArray(employee.store.capabilities) ? employee.store.capabilities : [],
     certificates: Array.isArray(employee.store.certificates) ? employee.store.certificates : [],
+    ...merchantProfileView(employee.store),
     publicProfile: employee.store.publicProfile !== false,
-    certificateNoteDefault: employee.store.certificateNoteDefault || '',
     certificationStatus: certification ? certification.status : 'none',
     // 认证通过后才有 creditCode（未通过时后端置空），老板可在门店资料查看自己的营业执照号。
     creditCode: certification && certification.creditCode ? certification.creditCode : '',

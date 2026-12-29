@@ -293,6 +293,8 @@ test('报价编辑页发出后直接生成新报价的车主链接，不再只�
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
   const page = quoteEditPageForSubmit();
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalLink = api.createOwnerLink;
   let linkRequest = null;
   api.saveQuote = () => Promise.resolve({
@@ -317,6 +319,7 @@ test('报价编辑页发出后直接生成新报价的车主链接，不再只�
     assert.equal(share.path, '/pages/owner/quote/index?token=new');
   } finally {
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     api.createOwnerLink = originalLink;
     delete global.wx;
     delete global.getApp;
@@ -642,6 +645,8 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
   const originalGet = api.getOrder;
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalLink = api.createOwnerLink;
   const custom = '拆装前检查卡扣，损坏需双方确认';
   const feeTerms = custom;
@@ -685,6 +690,7 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
   } finally {
     api.getOrder = originalGet;
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     api.createOwnerLink = originalLink;
     delete global.wx;
     delete global.getApp;
@@ -697,6 +703,8 @@ test('选择匹配的事前授权后，自定义条款完整显示并按原文�
   installWx();
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalLink = api.createOwnerLink;
   const custom = '卡扣老化损耗由车主承担';
   const feeTerms = custom;
@@ -725,6 +733,7 @@ test('选择匹配的事前授权后，自定义条款完整显示并按原文�
     assert.equal(inspectionLine.evidence.note, '检查漏电');
   } finally {
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     api.createOwnerLink = originalLink;
     delete global.wx;
     delete global.getApp;
@@ -784,6 +793,8 @@ test('报价已保存但分享链接失败时明确告知车主还没收到，�
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
   const page = quoteEditPageForSubmit();
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalLink = api.createOwnerLink;
   api.saveQuote = () => Promise.resolve({ mainQuote: { id: 'q_new', status: 'sent' }, quotes: [], precheckReports: [{ id: 'r1', scope: 'precheck', scopeLabel: '预检报告', publishedAt: 1700000000000 }] });
   api.createOwnerLink = () => Promise.reject(new Error('link unavailable'));
@@ -800,6 +811,7 @@ test('报价已保存但分享链接失败时明确告知车主还没收到，�
     assert.ok(calls.navigations.some((item) => item.navigateBack));
   } finally {
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     api.createOwnerLink = originalLink;
     delete global.wx;
     delete global.getApp;
@@ -1043,6 +1055,8 @@ test('报价项目自动匹配检查项照片：临时主图 ID 不阻断，已�
   try {
     page.onLoad({ id: 'o_photo_match' });
     await flush();
+    assert.deepEqual(page.data.lines, [], '进页不自动铺异常项，手动点带出检测发现');
+    page.useFindings();
     assert.equal(page.data.lines.length, 3);
     assert.equal(page.data.lines[0].photoId, 'p_body', '临时 photoId 无效时按 inspectionItemId 选第一张已确认照片');
     assert.equal(page.data.lines[1].photoId, 'p_brake');
@@ -1142,5 +1156,53 @@ test('I-1 工作台切换报告：携带所选 reportId 重新生成链接', asy
     delete global.wx;
     delete global.getApp;
     delete global.Page;
+  }
+});
+
+test('维修结算完成后进入下一步交车页，不回退到竣工检验页', async () => {
+  const api = require('../../services/api');
+  const originalSettle = api.settleOrder;
+  const originalGet = api.getOrder;
+  api.settleOrder = () => Promise.resolve({});
+  const order = {
+    id: 'o_repair_next',
+    qualityStatus: 'passed',
+    finalInspection: { declared: true },
+    amounts: { quoteTotal: 30000 },
+    quotes: [{ id: 'q1', kind: 'main', status: 'confirmed', lines: [] }],
+    diagnosticAuthorizations: []
+  };
+
+  try {
+    // 场景一：从竣工检验页进入结算，结算后 redirectTo 交车页
+    let calls = installWx();
+    global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
+    global.getCurrentPages = () => [{ route: 'pages/completion/index' }, { route: 'pages/settlement/index' }];
+    api.getOrder = () => Promise.resolve(order);
+    const page1 = loadPage('pages/settlement/index.js');
+    page1.draft = { apply() { return false; }, clear() {}, flush() {}, schedule() {} };
+    page1.onLoad({ id: order.id });
+    await flush();
+    page1.submit();
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.deepEqual(calls.navigations, [{ url: '/pages/handover/index?id=o_repair_next' }]);
+
+    // 场景二：从交车页点“去结算”进入，结算后返回原交车页
+    calls = installWx();
+    global.getCurrentPages = () => [{ route: 'pages/handover/index' }, { route: 'pages/settlement/index' }];
+    const page2 = loadPage('pages/settlement/index.js');
+    page2.draft = { apply() { return false; }, clear() {}, flush() {}, schedule() {} };
+    page2.onLoad({ id: order.id });
+    await flush();
+    page2.submit();
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    assert.deepEqual(calls.navigations, [{ navigateBack: true }]);
+  } finally {
+    api.settleOrder = originalSettle;
+    api.getOrder = originalGet;
+    delete global.wx;
+    delete global.getApp;
+    delete global.Page;
+    delete global.getCurrentPages;
   }
 });

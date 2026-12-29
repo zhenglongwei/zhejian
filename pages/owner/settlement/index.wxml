@@ -92,7 +92,7 @@
           <text class="bill-item__amount">{{item.amountText}}</text>
         </view>
         <view class="bill-item__meta">
-          <text>{{item.qty}} × {{item.kind === 'inspection' ? '授权费用' : '成交单价'}}</text>
+          <text>{{item.qty}}{{item.unit || ''}} × {{item.kind === 'inspection' ? '授权费用' : '成交单价'}}</text>
           <text wx:if="{{item.partSource}}"> · {{item.partSource}}</text>
           <text wx:if="{{item.partBrand}}"> · {{item.partBrand}}</text>
         </view>

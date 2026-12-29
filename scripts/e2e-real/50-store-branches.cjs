@@ -962,7 +962,7 @@ async function submitQuality(flow, orderId, options = {}) {
   return data(flow);
 }
 
-/* 竣工核验：勾选项目核验、清洁、未路试与合格证未签发说明。 */
+/* 竣工核验：勾选项目核验、未路试与合格证未签发说明。 */
 async function declareCompletion(flow, orderId) {
   let s = await reload(flow, 'pages/completion/index', orderId, (x) => x.order && !x.loading);
   if (s.declared) return s;
@@ -973,9 +973,6 @@ async function declareCompletion(flow, orderId) {
       await sleep(200);
     }
   }
-  s = await data(flow);
-  const cleaning = (s.checks || []).find((check) => check.key === 'cleaning');
-  if (cleaning && !cleaning.checked) await flow.tapSelector('#completion-cleaning', { timeout: 10000 });
   s = await data(flow);
   const roadReady = s.roadTestChecked && String(s.roadTestDistance || '').trim() && String(s.roadTestResult || '').trim();
   if (!roadReady) await flow.tapSelector('#completion-no-road-test', { timeout: 10000 });
@@ -1154,17 +1151,12 @@ const scenarios = {
       const forced = await flow.waitFor(async () => {
         const current = (await data(flow)).assistantApplied || {};
         const advance = current.advance || {};
-        if (advance.status === 'done' && (current.quoteText || advance.quoteUrl)) return current;
+        if (advance.status === 'done' && advance.quoteUrl) return current;
         return null;
-      }, { timeout: 120000, interval: 1500, label: '仍然报价放行并给出推荐报价单' }).catch(async (error) => {
+      }, { timeout: 45000, interval: 1500, label: '仍然报价放行并给出报价入口' }).catch(async (error) => {
         const net = await readNetwork(flow);
         throw new Error(`${error.message}；失败请求=${JSON.stringify(net)}`);
       });
-      const draftText = String(forced.quoteText || '');
-      if (/暂时取不到|手工填写/.test(draftText)) {
-        noteDefect('P2', '预发未配置 AI 报价草稿，仍然报价给不出推荐报价单', { quoteText: draftText });
-      }
-      await flow.assert(draftText.length > 0, '仍然报价后给出推荐报价单或明确提示', { quoteText: draftText });
       await flow.assert((forced.advance || {}).status === 'done', '仍然报价后推进状态为已完成',
         { advance: forced.advance });
       await flow.assert(/留痕/.test(String((forced.advance || {}).hint || '')), '放行提示写明已留痕',

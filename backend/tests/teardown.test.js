@@ -5,6 +5,17 @@ const teardown = require('../src/services/teardown-service');
 
 const AUTH = { storeId: 's1', employeeId: 'u_chen', actorName: '陈师傅', name: '陈师傅' };
 
+async function createAuthOk(db, payload = {}, auth = AUTH) {
+  try {
+    return await teardown.createAuthorization('o1', payload, auth, { client: db });
+  } catch (error) {
+    if (error && error.code === 'SOFT_BASIS_CONFIRM_REQUIRED' && error.data && error.data.token) {
+      return teardown.createAuthorization('o1', Object.assign({}, payload, { semanticToken: error.data.token }), auth, { client: db });
+    }
+    throw error;
+  }
+}
+
 function baseOrder(overrides = {}) {
   return Object.assign({
     id: 'o1', storeId: 's1', plateNumber: '浙A12345',
@@ -148,11 +159,29 @@ async function addItem(db, overrides = {}) {
   }, AUTH, { client: db });
 }
 
-test('拆检授权必须写明明确费用：上限授权与按实结算被拒绝，风险必填', () => {
+test('交车/取消后才锁定拆检；仅已有竣工声明（report）而未交车仍可补登记部位', async () => {
+  // 已生成竣工报告但尚未交车、未取消：仍属在修单，可补登记拆检部位
+  const activeDb = createDb(baseOrder({ report: { ownerConfirmed: true } }));
+  const activeView = await addItem(activeDb);
+  assert.equal(activeView.finished, false, '未交车未取消，竣工报告不锁定拆检');
+  assert.equal(activeView.canEditItems, true, '未交车阶段可补登记拆检部位');
+
+  // 已交车：锁定
+  const deliveredDb = createDb(baseOrder({ deliveredAt: new Date() }));
+  await assert.rejects(() => addItem(deliveredDb), /已交车/);
+
+  // 已取消：锁定
+  const cancelledDb = createDb(baseOrder({ cancelledAt: new Date() }));
+  await assert.rejects(() => addItem(cancelledDb), /已结束/);
+});
+
+test('拆检授权必须写明明确费用：上限授权与按实结算被拒绝，风险必填；0 元免费拆检可授权', () => {
   assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 20000, feeTerms: '费用上限 300 元，按实结算', risks: '可能损坏卡扣' }),
     (error) => error.code === 'TEARDOWN_OPEN_ENDED_FEE');
   assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 20000, feeTerms: '不修也要付', risks: '' }), /风险/);
-  assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 0, feeTerms: '不修也要付', risks: '风险' }), /费用/);
+  assert.doesNotThrow(() => teardownDomain.assertAuthorizationTerms({ amount: 0, feeTerms: '本次免费拆检不收费', risks: '可能损坏卡扣' }));
+  assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: -100, feeTerms: '不修也要付', risks: '风险' }), /费用/);
+  assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 0, feeTerms: '', risks: '风险' }), /约定|费用/);
   assert.doesNotThrow(() => teardownDomain.assertAuthorizationTerms({ amount: 20000, feeTerms: '不修也要付', risks: '可能损坏卡扣' }));
 });
 
@@ -229,7 +258,7 @@ test('预检未完成也能登记拆检项并发起授权；未获车主授权�
   assert.equal(view.items.length, 1);
   assert.equal(view.canAuthorize, true, '拆检项已并入同一份检测清单，预检未完成也能发起授权');
 
-  const pending = await teardown.createAuthorization('o1', {
+  const pending = await createAuthOk(db, {
     amount: 20000, feeTerms: '不修也要付', risks: '可能损坏卡扣'
   }, AUTH, { client: db });
   assert.equal(pending.authorizations[0].status, 'pending');
@@ -248,7 +277,7 @@ test('预检未完成也能登记拆检项并发起授权；未获车主授权�
 test('授权绑定清单并写明部位；车主确认之前不能记录任何拆检结果', async () => {
   const db = createDb(baseOrder());
   await addItem(db);
-  const pending = await teardown.createAuthorization('o1', {
+  const pending = await createAuthOk(db, {
     amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'pending'
   }, AUTH, { client: db });
   const authorization = pending.authorizations[0];
@@ -278,10 +307,29 @@ test('授权绑定清单并写明部位；车主确认之前不能记录任何�
   assert.equal(recorded.canPublish, true);
 });
 
+test('拆检现场照片未写说明时按部位和发现自动生成已确认说明，可用于后续增项报价', async () => {
+  const db = createDb(baseOrder());
+  await addItem(db);
+  await createAuthOk(db, {
+    amount: 10000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'staff_recorded'
+  }, AUTH, { client: db });
+  const itemId = db.state.order.teardownItems[0].id;
+  await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'abnormal', finding: '活塞发卡', photos: [{ url: 'storage://teardown-auto.jpg' }] }]
+  }, AUTH, { client: db });
+  const saved = db.state.order.photos.find((photo) => photo.url === 'storage://teardown-auto.jpg');
+  assert.ok(saved, '拆检照片已落库');
+  assert.equal(saved.stage, 'teardown');
+  assert.equal(saved.captionStatus, 'confirmed');
+  assert.equal(saved.captionSource, 'auto');
+  assert.match(saved.caption, /前刹车分泵/);
+  assert.match(saved.caption, /活塞发卡/);
+});
+
 test('拆检中扩大范围必须重新发起授权；异常发现必须写现象并留照片', async () => {
   const db = createDb(baseOrder());
   await addItem(db);
-  const view = await teardown.createAuthorization('o1', {
+  const view = await createAuthOk(db, {
     amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'staff_recorded'
   }, AUTH, { client: db });
   assert.equal(view.authorizations[0].status, 'confirmed');
@@ -296,7 +344,7 @@ test('拆检中扩大范围必须重新发起授权；异常发现必须写现�
   }, AUTH, { client: db }), (error) => error.code === 'TEARDOWN_NOT_AUTHORIZED');
 
   // 重新发起一次授权后才能拆。
-  const reauthorized = await teardown.createAuthorization('o1', {
+  const reauthorized = await createAuthOk(db, {
     amount: 10000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', itemIds: [newItem.id]
   }, AUTH, { client: db });
   assert.equal(reauthorized.authorizations.length, 2);
@@ -315,12 +363,12 @@ test('拆检中扩大范围必须重新发起授权；异常发现必须写现�
 test('拆检报告只覆盖已确认授权的部位；未记录结果不能发布', async () => {
   const db = createDb(baseOrder());
   await addItem(db);
-  await teardown.createAuthorization('o1', {
+  await createAuthOk(db, {
     amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'staff_recorded'
   }, AUTH, { client: db });
   // 待车主确认的部位不进入报告。
   await addItem(db, { part: '刹车盘', reason: '磨损', inspectTarget: '厚度', source: 'manual', sourceItemName: '' });
-  await teardown.createAuthorization('o1', {
+  await createAuthOk(db, {
     amount: 10000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣'
   }, AUTH, { client: db });
 
@@ -348,7 +396,7 @@ test('拆检报告只覆盖已确认授权的部位；未记录结果不能发�
 test('车主授权页能看到拆哪些部位、为什么必须拆、拆完看什么', async () => {
   const db = createDb(baseOrder());
   await addItem(db);
-  const view = await teardown.createAuthorization('o1', {
+  const view = await createAuthOk(db, {
     amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣'
   }, AUTH, { client: db });
   const authorizationId = view.authorizations[0].id;
@@ -357,6 +405,7 @@ test('车主授权页能看到拆哪些部位、为什么必须拆、拆完看�
     part: '前刹车分泵',
     reason: '预检发现刹车片磨损接近极限',
     inspectTarget: '分泵活塞是否卡滞、是否有渗漏',
+    nonTeardownSummary: '门店认为需拆检进一步确认',
     sourceLabel: '预检异常项',
     sourceItemName: '刹车片厚度'
   }]);
@@ -366,7 +415,7 @@ test('未拆检必须写明原因；正常项不留备注；报告里未拆检�
   const precheckReportService = require('../src/services/precheck-report-service');
   const db = createDb(baseOrder());
   await addItem(db);
-  await teardown.createAuthorization('o1', {
+  await createAuthOk(db, {
     amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'staff_recorded'
   }, AUTH, { client: db });
   const itemId = db.state.order.teardownItems[0].id;
@@ -431,25 +480,24 @@ function quoteBackedOrder(overrides = {}) {
   }, overrides));
 }
 
-test('报价确认视同拆检授权：新登记部位自动纳入，不再二次授权', async () => {
-  const db = createDb(quoteBackedOrder());
+test('报价已确认授权不自动吞并后续新登记部位；只有实际绑进授权的 parts 才算 quoteAuthorized', async () => {
+  const order = quoteBackedOrder({
+    teardownItems: [{
+      id: 'ti0', orderId: 'o1', part: '刹车油管接头', reason: '漏油', inspectTarget: '接头密封',
+      source: 'manual', sourceItemName: '', authorizationId: 'da_q', result: '', finding: '', photoId: '', sortOrder: 0
+    }]
+  });
+  const db = createDb(order);
   const view = await addItem(db);
-  assert.equal(view.quoteAuthorized, true);
-  assert.equal(view.items[0].authorizationId, 'da_q');
-  assert.equal(view.canRecord, true);
-  assert.equal(view.step, 2, '授权一步已完成，直接进入拆检');
-  assert.equal(view.steps[1].done, true);
-  assert.match(db.state.audits[0].text, /随报价确认的拆检授权自动授权/);
+  assert.equal(view.quoteAuthorized, true, '已有授权确已绑定部位时如实显示已绑定范围');
+  assert.equal(view.items.find((item) => item.part === '前刹车分泵').authorizationId, '', '新登记部位不自动并入历史已确认授权');
 
-  // 结果可直接记录，无需再发起授权。
-  const itemId = db.state.order.teardownItems[0].id;
-  const recorded = await teardown.saveResults('o1', {
-    items: [{ id: itemId, result: 'normal', finding: '拆开检查未见异常' }]
-  }, AUTH, { client: db });
-  assert.equal(recorded.items[0].result, 'normal');
+  await assert.rejects(() => teardown.saveResults('o1', {
+    items: [{ id: view.items.find((item) => item.part === '前刹车分泵').id, result: 'normal' }]
+  }, AUTH, { client: db }), (error) => error.code === 'TEARDOWN_NOT_AUTHORIZED');
 });
 
-test('报价确认视同授权时，登记在前的部位一键纳入；不新建第二份授权、不重填金额条款', async () => {
+test('登记在前的未绑定部位单独发起授权：不借用旧报价授权条款，需完整费用约定；软确认令牌只可用一次', async () => {
   const db = createDb(quoteBackedOrder({
     teardownItems: [{
       id: 'ti1', orderId: 'o1', part: '前刹车分泵', reason: '预检发现刹车片磨损接近极限',
@@ -458,12 +506,59 @@ test('报价确认视同授权时，登记在前的部位一键纳入；不新�
     }]
   }));
   const before = db.state.order.diagnosticAuthorizations.length;
-  const view = await teardown.createAuthorization('o1', { itemIds: ['ti1'] }, AUTH, { client: db });
-  assert.equal(db.state.order.diagnosticAuthorizations.length, before, '不新建第二份授权');
-  assert.equal(db.state.order.teardownItems[0].authorizationId, 'da_q');
-  assert.equal(view.quoteAuthorized, true);
-  assert.equal(view.canRecord, true);
-  assert.ok(db.state.audits.some((audit) => audit.action === 'teardown.items_bound_to_quote_authorization'));
+  await assert.rejects(() => teardown.createAuthorization('o1', { itemIds: ['ti1'] }, AUTH, { client: db }), /拆检费用|费用约定|风险/);
+
+  const payload = { itemIds: ['ti1'], amount: 0, feeTerms: '本次免费拆检不收费', risks: '拆装可能损伤卡钳螺丝' };
+  await assert.rejects(() => teardown.createAuthorization('o1', payload, AUTH, { client: db }),
+    (error) => error.code === 'SOFT_BASIS_CONFIRM_REQUIRED' && !!(error.data && error.data.token));
+
+  // 伪造普通 JSON 对象不具备内部 semanticGrant，仍会被拦。
+  await assert.rejects(() => teardown.createAuthorization('o1', Object.assign({}, payload, { semanticGrant: { ok: true } }), AUTH, { client: db }),
+    (error) => error.code === 'SOFT_BASIS_CONFIRM_REQUIRED');
+
+  // 第一次软确认签发 token：先调一次拿 token，确认通过后同一 basis 再发起不再重复弹。
+  let token = '';
+  try {
+    await teardown.createAuthorization('o1', payload, AUTH, { client: db });
+  } catch (error) {
+    token = error.data.token;
+  }
+  const first = await teardown.createAuthorization('o1', Object.assign({}, payload, { semanticToken: token }), AUTH, { client: db });
+  assert.equal(first.authorizations.length, before + 1);
+  assert.equal(db.state.order.teardownItems[0].authorizationId, first.authorizations[0].id);
+  assert.equal(db.state.order.teardownItems[0].authorizationId === 'da_q', false);
+  assert.equal(db.state.order.teardownItems[0].basisConfirmedHash.length, 64);
+
+  // 已绑到当前授权的部位不可再次发起；令牌重放也不能绕过参数核销。
+  await assert.rejects(() => teardown.createAuthorization('o1', Object.assign({}, payload, { semanticToken: token }), AUTH, { client: db }));
+});
+
+test('历史数据自愈：已确认拆检授权没有绑定部位时，按报价备注补建拆检项且幂等', async () => {
+  const legacy = quoteBackedOrder();
+  legacy.quotes[0].lines[0].evidenceNote = '发动机内有异响，必须拆开查看。';
+  legacy.diagnosticAuthorizations[0].scopeReason = '深度诊断/拆检费';
+  const db = createDb(legacy);
+  const view = await teardown.getTeardown('o1', AUTH, { client: db });
+  assert.equal(view.items.length, 1);
+  assert.equal(view.items[0].part, '发动机');
+  assert.equal(view.items[0].authorizationId, 'da_q');
+  assert.equal(view.items[0].sourceLabel, '报价单');
+  assert.equal(view.items[0].recordable, true);
+  assert.equal(view.agreedItems.length, 1);
+  assert.equal(view.authorizations[0].parts.length, 1);
+
+  const again = await teardown.getTeardown('o1', AUTH, { client: db });
+  assert.equal(again.items.length, 1, '重复打开拆检页不会重复补建部位');
+  assert.equal(db.state.order.teardownItems.length, 1);
+});
+
+test('没有绑定部位的授权如果关联报价未确认或未同意拆检费，不补建拆检项', async () => {
+  const sent = quoteBackedOrder();
+  sent.quotes[0].status = 'sent';
+  const dbSent = createDb(sent);
+  const viewSent = await teardown.getTeardown('o1', AUTH, { client: dbSent });
+  assert.equal(viewSent.agreedItems.length, 0);
+  assert.equal(dbSent.state.order.teardownItems.length, 0);
 });
 
 test('报价未确认或拆检费未同意时不视同授权，仍走原授权流程', async () => {

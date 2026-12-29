@@ -8,14 +8,60 @@ function text(value) {
 
 const CASE_FACT_BOUNDARY = '事实边界：检测发现只代表本单已记录的检查结果；未写明“正常”或“已排除”的部件，不能据此推断没有故障。施工后恢复不能单独证明唯一根因；若记录中没有明确的故障件鉴定或检测结论，不能把更换某个部件直接写成该部件已确认损坏。常见问题为通用说明，不是本单逐项检测结论。';
 
+// 新版案例正文按「节点」存储：每段首行是「小标题」，其余是正文。
+const CASE_BODY_TITLE_KEY = {
+  '故障现象': 'symptom',
+  '故障描述': 'symptom',
+  '问题概述': 'symptom',
+  '车主诉求': 'symptom',
+  '检测过程': 'inspect',
+  '检测发现': 'inspect',
+  '施工过程': 'repair',
+  '施工': 'repair',
+  '费用': 'quote',
+  '报价': 'quote',
+  '交车结果': 'delivery',
+  '质检与交车': 'delivery',
+  '验证与交车': 'delivery'
+};
+const CASE_BODY_NODE_ORDER = ['symptom', 'inspect', 'quote', 'repair', 'delivery'];
+
+function bodyBlocks(value) {
+  return String(value || '').split(/\n{2,}/).map((block, index) => {
+    const lines = block.split('\n');
+    const head = lines[0] && lines[0].trim().match(/^「(.+)」$/);
+    if (head) {
+      const title = head[1].trim();
+      return {
+        key: CASE_BODY_TITLE_KEY[title] || CASE_BODY_NODE_ORDER[index] || 'repair',
+        title,
+        text: lines.slice(1).join('\n').trim()
+      };
+    }
+    return {
+      key: CASE_BODY_NODE_ORDER[index] || 'repair',
+      title: '',
+      text: block.trim()
+    };
+  }).filter((block) => block.text);
+}
+
+function caseBodyBlocks(item) {
+  const section = (Array.isArray(item.sections) ? item.sections : [])
+    .find((entry) => text(entry && (entry.key || entry.sectionKey)) === 'body');
+  return bodyBlocks(text(section && section.body));
+}
+
 function normalizeCase(item) {
   if (!item) return null;
   const mileage = Number(item.mileageKm);
+  const blocks = caseBodyBlocks(item);
   return {
     ...item,
-    summary: text(item.summary) || text(item.symptom),
+    summary: text(item.summary) || text(item.symptom) || (blocks[0] && blocks[0].text.slice(0, 120)) || '',
     factBoundary: text(item.factBoundary) || CASE_FACT_BOUNDARY,
-    mileageText: Number.isFinite(mileage) && mileage > 0 ? `约 ${Math.round(mileage).toLocaleString('zh-CN')} km` : '',
+    mileageText: text(item.mileageText)
+      || (Number.isFinite(mileage) && mileage > 0 ? `约 ${Math.round(mileage).toLocaleString('zh-CN')} km` : ''),
     coverImage: item.coverImage || (Array.isArray(item.images) && item.images[0] ? item.images[0].publicUrl : ''),
     canonicalPath: `/cases/${encodeURIComponent(item.id)}`
   };
@@ -180,7 +226,63 @@ function relatedCases(item, cases, limit = 3) {
   return scored.slice(0, limit).map((entry) => entry.candidate);
 }
 
+function caseMarkdownV2(item) {
+  const blocks = caseBodyBlocks(item);
+  const store = item.store || {};
+  const images = (item.images || []).filter((image) => image && image.publicUrl);
+  const imagesByNode = {};
+  const orphanImages = [];
+  const blockKeys = new Set(blocks.map((block) => block.key));
+  images.forEach((image) => {
+    if (image.sectionKey && blockKeys.has(image.sectionKey)) {
+      imagesByNode[image.sectionKey] = imagesByNode[image.sectionKey] || [];
+      imagesByNode[image.sectionKey].push(image);
+    } else {
+      orphanImages.push(image);
+    }
+  });
+  const imageLines = (list) => list.flatMap((image) => [
+    `![${text(image.caption) || '案例图片'}](${image.publicUrl})`,
+    ''
+  ]);
+  const lines = [`# ${text(item.title)}`, ''];
+  const meta = [
+    [text(item.vehicle), text(item.modelYear)].filter(Boolean).join(' '),
+    text(item.mileageText)
+  ].filter(Boolean).join(' · ');
+  if (meta) lines.push(meta);
+  const storeLine = [text(store.name), text(store.city)].filter(Boolean).join(' · ');
+  if (storeLine) lines.push(storeLine);
+  lines.push('');
+  lines.push(...imageLines(orphanImages));
+  // 报价不写正文文字，复制文案里按工单顺序补一节金额明细。
+  const quote = (item.caseFacts && item.caseFacts.quote) || {};
+  const quoteItems = Array.isArray(quote.items) ? quote.items : [];
+  const quoteLines = [];
+  if (quoteItems.length && !blocks.some((block) => block.key === 'quote')) {
+    quoteLines.push('## 报价');
+    quoteItems.forEach((entry) => {
+      quoteLines.push(`- ${text(entry.name)} ${(Number(entry.amountCents) / 100).toFixed(2)} 元${entry.discounted ? '（减免）' : ''}`);
+    });
+    const paid = Number(quote.paidCents) || Number(quote.totalCents) || 0;
+    quoteLines.push(`- 实收 ${(paid / 100).toFixed(2)} 元`, '');
+  }
+  for (const block of blocks) {
+    if (block.key === 'repair' && quoteLines.length) lines.push(...quoteLines);
+    if (block.title) lines.push(`## ${block.title}`);
+    lines.push(block.text, '');
+    lines.push(...imageLines(imagesByNode[block.key] || []));
+  }
+  if (Array.isArray(item.faq) && item.faq.length) {
+    lines.push('## 常见问法');
+    for (const faq of item.faq) lines.push(`### ${faq.question}`, faq.answer, '');
+  }
+  lines.push(`原文路径：${item.canonicalPath || `/cases/${encodeURIComponent(item.id)}`}`, '');
+  return lines.join('\n');
+}
+
 function caseMarkdown(item) {
+  if (Number(item.templateVersion) >= 2) return caseMarkdownV2(item);
   const amounts = item.amountSummary || {};
   const totalCents = Number(amounts.totalCents);
   const totalText = Number.isFinite(totalCents) && totalCents > 0
@@ -199,6 +301,8 @@ function caseMarkdown(item) {
     `- 门店：${item.store && item.store.name || '未公开'}`,
     `- 城市：${item.store && item.store.city || '未公开'}`,
     `- 发布日期：${item.publishedAt || ''}`,
+    ...(item.serviceMonth ? [`- 施工时间：${item.serviceMonth}`] : []),
+    ...(item.durationText ? [`- 施工时长：${item.durationText}`] : []),
     ...(totalText ? [`- 本单确认费用：${totalText}；未单列配件、工时或优惠明细时，不能自行推断是否包含，以门店确认条款为准`] : []),
     ...((amounts.projects || []).map((project) => {
       const split = project.feeSplit;
@@ -232,8 +336,11 @@ function caseMarkdown(item) {
     }
   }
   if (item.faq && item.faq.length) {
-    lines.push('## 常见问题（通用说明，不是本单逐项检测结论）');
-    for (const faq of item.faq) lines.push(`### ${faq.question}`, faq.answer, '');
+    lines.push('## 常见问法');
+    for (const faq of item.faq) {
+      lines.push(`### ${faq.question}`, faq.answer, '');
+      if (faq.basis) lines.push(`依据：${faq.basis}`, '');
+    }
   }
   lines.push('## 适用边界', item.limitation || '本案例仅代表该车辆的本次维修记录，具体方案需以实车检测为准；公开金额只对应本单已确认项目，不是同类故障的统一报价。', '');
   return lines.join('\n');

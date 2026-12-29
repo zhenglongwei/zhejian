@@ -106,7 +106,7 @@ test('竣工完成但本单无需签发合格证时，视图仍标记已留档',
     audits: [],
     cases: [],
     qualityStatus: 'passed',
-    finalChecks: { torque: true, roadTest: true, cleaning: true },
+    finalChecks: { torque: true, roadTest: true },
     roadTestDistanceKm: null,
     roadTestResult: '路试正常',
     completionDeclaredAt: new Date('2026-12-24T06:00:00Z'),
@@ -168,7 +168,7 @@ test('OSS ECS 角色返回临时凭据，并在临近过期时重新获取', asy
   }
 });
 
-test('交车生成案例草稿，但绝不默认通过隐私机审', () => {
+test('交车生成案例草稿：进入 AI 生成队列，不默认通过隐私审查', () => {
   const data = createCaseData({
     id: 'o1',
     storeId: 's1',
@@ -197,18 +197,32 @@ test('交车生成案例草稿，但绝不默认通过隐私机审', () => {
   assert.equal(Object.hasOwn(data, 'completenessTips'), false, '提示不是数据库字段，不能随案例创建写入');
   assert.equal(data.amountSummary.projects.length, 2);
   assert.equal(data.privacyPassed, false);
-  assert.equal(data.summaryVersion, 6);
+  assert.equal(data.summaryVersion, 7);
   assert.equal(data.priceCents, 50000);
+  // 新模板：正文交给 AI 生成；质量分与「待机审」占位不再作为发布前提。
+  assert.equal(data.templateVersion, 2);
+  assert.equal(data.aiStatus, 'pending');
+  assert.equal(data.qualityScore, 0);
+  assert.deepEqual(data.privacyBlockReasons, []);
   assert.match(data.title, /前刹车片更换/);
   assert.doesNotMatch(data.title, /深度诊断/);
-  assert.match(data.sections.create.find((section) => section.sectionKey === 'quote').body, /博世/);
-  assert.match(data.sections.create.find((section) => section.sectionKey === 'repair').body, /已更换并完成路试/);
-  assert.equal(data.sections.create.length, 6);
-  assert.ok(data.sections.create.some((section) => section.sectionKey === 'faq'));
-  assert.match(data.privacyBlockReasons[0], /机审/);
+  // 交车时先落工单事实保底稿：车主诉求 + 检测 + 施工 + 交车 + FAQ，进入案例页不是空白。
+  assert.equal(data.sections.create.length, 1);
+  assert.equal(data.sections.create[0].sectionKey, 'body');
+  assert.match(data.sections.create[0].body, /^「车主诉求」/);
+  assert.match(data.sections.create[0].body, /「检测过程」/);
+  assert.match(data.sections.create[0].body, /「施工过程」/);
+  assert.doesNotMatch(data.sections.create[0].body, /「报价」/, '报价只走金额表，不写正文');
+  assert.match(data.sections.create[0].body, /已更换并完成路试/);
+  // 配件品牌保留在报价明细里，公开页金额表能看到。
+  assert.ok(data.caseFacts.quote.items.some((entry) => /博世/.test(entry.name)));
+  assert.equal(data.caseFacts.quote.totalCents, 50000);
+  assert.ok(Array.isArray(data.faq) && data.faq.length > 0, '交车即有 FAQ，不必等 AI 生成');
+  assert.equal(data.faq[data.faq.length - 1].question, '能不能开票？');
+  assert.equal(data.faq[data.faq.length - 1].fixed, true);
 });
 
-test('交车时车主问答随案例草稿生成「车主关心的问题」，排在常见问题之前', () => {
+test('案例草稿不再由车主问答自动生成「车主关心的问题」，常见问题回到第 5 位', () => {
   const data = createCaseData({
     id: 'o2',
     storeId: 's1',
@@ -238,14 +252,9 @@ test('交车时车主问答随案例草稿生成「车主关心的问题」，�
       }
     ]
   }, 'c2');
-  assert.equal(data.sections.create.length, 7);
-  const ownerqa = data.sections.create.find((section) => section.sectionKey === 'ownerqa');
-  assert.ok(ownerqa);
-  assert.equal(ownerqa.title, '车主关心的问题');
-  assert.equal(ownerqa.sortOrder, 5);
-  assert.equal(ownerqa.source, 'generated');
-  assert.equal(ownerqa.body, '问：施工合不合理？\n答：按确认报价更换前刹车片并完成路试，车主可核对。');
-  assert.doesNotMatch(ownerqa.body, /张先生|什么时候能取车|张三|浙A/);
-  const faq = data.sections.create.find((section) => section.sectionKey === 'faq');
-  assert.equal(faq.sortOrder, 6);
+  assert.equal(data.sections.create.some((section) => section.sectionKey === 'ownerqa'), false);
+  assert.equal(data.sections.create.length, 1);
+  assert.equal(data.sections.create[0].sectionKey, 'body');
+  // 旧案例也不再自动生成「车主关心的问题」段；FAQ 只回答开票等通用问题。
+  assert.ok(data.faq.some((entry) => entry.question === '能不能开票？'));
 });

@@ -12,11 +12,8 @@ const {
 const { badRequest } = require('../../lib/http-error');
 const { settlementAmounts, workflowOf } = require('../../domain/workflow');
 const { completionDeclared } = require('../../domain/evidence');
-const {
-  diagnosisFeeBasis,
-  confirmedQuoteInspection,
-  confirmedAuthorizations
-} = require('../../domain/diagnostic-authorization');
+const { diagnosisFeeBasis, confirmedQuoteInspection, confirmedAuthorizations } = require('../../domain/diagnostic-authorization');
+const { lineAmountCents } = require('../../../../utils/quote-line');
 
 const PAYMENT_METHODS = ['wechat', 'alipay', 'cash', 'card', 'other'];
 
@@ -36,7 +33,7 @@ function candidateList(order) {
       source: 'quote',
       quoteId: quoteFee.quote.id,
       quoteLineId: quoteFee.line.id,
-      amountYuan: Number(yuanText(quoteFee.line.qty * quoteFee.line.priceCents)),
+      amountYuan: Number(yuanText(lineAmountCents(quoteFee.line.qty, quoteFee.line.priceCents))),
       label: quoteFee.line.name || quoteFee.line.feeTerms || '已确认报价里的诊断/拆检费',
       feeTerms: quoteFee.line.feeTerms || ''
     });

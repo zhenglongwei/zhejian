@@ -58,6 +58,39 @@ function verifyConfirmation(token, options) {
   return payload;
 }
 
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function semanticArgsHash(args) {
+  return crypto.createHash('sha256').update(canonicalJson(args || {})).digest('hex');
+}
+
+// 手工页面二次确认用的短期签名凭证：只绑定规范化 DTO 的哈希，不信任前端原样 JSON 文本。
+function signManualSemanticToken({ orderId, storeId, scope, args, expiresAt }, options) {
+  return encode({
+    v: 1,
+    k: 'semantic_manual',
+    o: String(orderId || ''),
+    s: String(storeId || ''),
+    scope: String(scope || ''),
+    h: semanticArgsHash(args),
+    e: Number(expiresAt) || (Date.now() + TTL_MS)
+  }, options);
+}
+
+function verifyManualSemanticToken(token, { orderId, storeId, scope, args }, options) {
+  const payload = decode(token, Object.assign({}, options || {}, { orderId, storeId }));
+  if (!payload || payload.k !== 'semantic_manual') return null;
+  if (String(payload.scope || '') !== String(scope || '')) return null;
+  if (payload.h !== semanticArgsHash(args)) return null;
+  return payload;
+}
+
 // 草稿撤回令牌：绑定节点与保存后的修订号，只允许撤回对应那一步。
 function signUndo(data, options) {
   const payload = {
@@ -85,6 +118,9 @@ module.exports = {
   UNDO_TTL_MS,
   signConfirmation,
   verifyConfirmation,
+  signManualSemanticToken,
+  verifyManualSemanticToken,
+  semanticArgsHash,
   signUndo,
   verifyUndo
 };

@@ -293,6 +293,7 @@ test('车主悬浮对话：壳套用商家对话框形式，快捷问法与输�
   const fs = require('node:fs');
   const wxml = fs.readFileSync(path.join(ROOT, 'components/owner-qa-chat/index.wxml'), 'utf8');
   assert.match(wxml, /class="agent-fab"/);
+  assert.match(wxml, /fabBottom/);
   assert.match(wxml, /class="agent-panel"/);
   assert.match(wxml, /class="agent-bar"/);
   assert.match(wxml, /bindtap="tapQuick"/);
@@ -359,161 +360,41 @@ test('车主进度页：问答移入悬浮组件，节点内容默认只展开�
   }
 });
 
-function setupQuotePage(options = {}) {
+test('车主报价确认页：问答接入悬浮组件，页面不再内嵌问答或重复请求问答接口', async () => {
+  const fs = require('node:fs');
+  const json = JSON.parse(fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.json'), 'utf8'));
+  assert.equal(json.usingComponents['owner-qa-chat'], '/components/owner-qa-chat/index');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
+  assert.match(wxml, /<owner-qa-chat[\s\S]*?token="\{\{token\}\}"/);
+  assert.match(wxml, /fab-bottom=/);
+  assert.doesNotMatch(wxml, /quote-qa|qa-composer|qa-empty|qa-note|tapQuickQuestion/);
+  const js = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.js'), 'utf8');
+  assert.doesNotMatch(js, /loadQa|askQa|onQaInput|submitQa/);
+  const wxss = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxss'), 'utf8');
+  assert.doesNotMatch(wxss, /owner-qa\.wxss/);
+
   const api = require('../../services/api');
-  const originals = {
-    getOwnerQuote: api.getOwnerQuote,
-    getOwnerQa: api.getOwnerQa,
-    askOwnerQa: api.askOwnerQa
-  };
-  const calls = { asked: [], listed: 0 };
-  const quickQuestions = options.quickQuestions || [
-    '检测结果和报价对得上吗？',
-    '报价里有没有不合理项目？',
-    '这个拆检有必要吗？',
-    '拆检可能有什么后果？'
-  ];
-  api.getOwnerQuote = () => Promise.resolve({
-    orderId: 'o1',
-    plate: '浙A12345',
-    vehicle: '大众 朗逸',
-    storeName: '辙见测试门店',
-    quote: {
-      id: 'q1', kind: 'main', status: 'sent', version: 1, total: 30000,
-      lines: [
-        { id: 'l1', kind: 'repair', name: '更换前刹车片', qty: 1, price: 20000, amount: 20000, feeSplit: { partsFee: 12000, laborFee: 8000 } },
-        { id: 'l2', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, amount: 10000, feeTerms: '拆检不修抵扣拆检费' }
-      ]
-    },
-    precheckReport: null,
-    canDecide: true
-  });
-  api.getOwnerQa = () => {
-    calls.listed += 1;
-    if (options.quickError) return Promise.reject(new Error('问答加载失败'));
-    return Promise.resolve({
-      orderId: 'o1',
-      stage: 'quote',
-      workflowLabel: '报价待车主确认',
-      quickQuestions: options.noQuick ? undefined : quickQuestions,
-      items: options.history || []
-    });
-  };
-  api.askOwnerQa = (token, payload) => {
-    calls.asked.push({ token, payload });
-    if (options.askError) return Promise.reject(new Error('提问未成功，请稍后重试'));
-    return Promise.resolve({
-      id: 'qa1',
-      question: payload.question,
-      answer: '从本单记录看，拆检费与预检刹车片异常对应。',
-      status: 'answered',
-      statusLabel: 'AI 已答复',
-      handoff: false
-    });
-  };
-  const toasts = installWx();
-  allowPermissions();
-  const page = loadPage('pages/owner/quote/index.js');
-  return { page, calls, toasts, restore: () => Object.assign(api, originals) };
-}
-
-test('车主报价确认页：加载阶段快捷问法与历史，点快捷问法或手动输入都能提问并置顶答复', async () => {
-  const history = [{
-    id: 'q0',
-    question: '检测结果和报价对得上吗？',
-    answer: '前刹车片更换与刹车片异常对应。',
-    status: 'answered',
-    statusLabel: 'AI 已答复',
-    handoff: false
-  }];
-  const { page, calls, restore } = setupQuotePage({ history });
-  try {
-    page.onLoad({ token: 'tk_quote', quoteId: 'q1' });
-    await flush();
-    assert.equal(calls.listed, 1);
-    assert.equal(page.data.loading, false);
-    assert.equal(page.data.detail.quote.id, 'q1');
-    assert.equal(page.data.canDecide, true);
-    assert.deepEqual(page.data.qaQuick, [
-      '检测结果和报价对得上吗？',
-      '报价里有没有不合理项目？',
-      '这个拆检有必要吗？',
-      '拆检可能有什么后果？'
-    ]);
-    assert.equal(page.data.qaPlaceholder, '例如：检测结果和报价对得上吗？');
-    assert.equal(page.data.qaItems.length, 1);
-
-    await page.tapQuickQuestion({ currentTarget: { dataset: { question: '这个拆检有必要吗？' } } });
-    assert.equal(calls.asked.length, 1);
-    assert.equal(calls.asked[0].token, 'tk_quote');
-    assert.equal(calls.asked[0].payload.question, '这个拆检有必要吗？');
-    assert.equal(page.data.qaItems.length, 2);
-    assert.equal(page.data.qaItems[0].question, '这个拆检有必要吗？');
-    assert.equal(page.data.qaItems[0].statusLabel, 'AI 已答复');
-    assert.equal(page.data.qaQuestion, '');
-
-    await page.submitQa();
-    assert.equal(calls.asked.length, 1, '空输入不提交');
-    assert.equal(page.data.qaError, '请输入要问的问题');
-
-    page.onQaInput({ detail: { value: '拆检可能有什么后果？' } });
-    await page.submitQa();
-    assert.equal(calls.asked.length, 2);
-    assert.equal(calls.asked[1].payload.question, '拆检可能有什么后果？');
-    assert.equal(page.data.qaItems.length, 3);
-    assert.equal(page.data.qaItems[0].question, '拆检可能有什么后果？');
-    assert.equal(page.data.qaError, '');
-  } finally {
-    restore();
-    cleanup();
-  }
-});
-
-test('车主报价确认页：提问失败展示错误且不写入列表，快捷问法缺失时保留默认问法', async () => {
-  const { page, calls, restore } = setupQuotePage({ askError: true, noQuick: true });
-  try {
-    page.onLoad({ token: 'tk_quote', quoteId: 'q1' });
-    await flush();
-    assert.equal(calls.listed, 1);
-    assert.deepEqual(page.data.qaQuick, [
-      '检测结果和报价对得上吗？',
-      '报价里有没有不合理项目？',
-      '报价项目都有检测依据吗？',
-      '哪些项目可以暂缓或不做？'
-    ]);
-    page.onQaInput({ detail: { value: '报价里有没有不合理项目？' } });
-    await page.submitQa();
-    assert.equal(calls.asked.length, 1);
-    assert.equal(page.data.qaAsking, false);
-    assert.equal(page.data.qaItems.length, 0);
-    assert.equal(page.data.qaError, '提问未成功，请稍后重试');
-  } finally {
-    restore();
-    cleanup();
-  }
-});
-
-test('车主报价确认页：仅有旧版报价加载测试调用 load() 时不请求问答接口', async () => {
-  const api = require('../../services/api');
-  const originalGetQuote = api.getOwnerQuote;
-  const originalGetQa = api.getOwnerQa;
+  const originals = { getOwnerQuote: api.getOwnerQuote, getOwnerQa: api.getOwnerQa };
   let qaCalls = 0;
   api.getOwnerQuote = async () => ({
+    orderId: 'o1',
+    plate: '浙A12345',
     quote: { id: 'q1', kind: 'main', status: 'sent', version: 1, total: 10000, lines: [] },
     canDecide: true,
     precheckReport: null
   });
   api.getOwnerQa = async () => { qaCalls += 1; return { items: [] }; };
   installWx();
+  allowPermissions();
   try {
     const page = loadPage('pages/owner/quote/index.js');
-    page.setData({ token: 'tk_quote', quoteId: 'q1' });
-    page.load();
+    page.onLoad({ token: 'tk_quote', quoteId: 'q1' });
     await flush();
-    assert.equal(qaCalls, 0);
+    assert.equal(page.data.loading, false);
+    assert.equal(page.data.detail.quote.id, 'q1');
+    assert.equal(qaCalls, 0, '问答历史由悬浮组件在车主打开时按需加载');
   } finally {
-    api.getOwnerQuote = originalGetQuote;
-    api.getOwnerQa = originalGetQa;
+    Object.assign(api, originals);
     cleanup();
   }
 });

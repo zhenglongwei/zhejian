@@ -35,13 +35,13 @@
       <view wx:if="{{dir.actionText}}" class="pcr-diagnosis__line pcr-diagnosis__line--how">检查方式：{{dir.actionText}}</view>
     </view>
     <view wx:if="{{report.diagnosis.repairAdvice}}" class="pcr-diagnosis__repair">维修方向参考：{{report.diagnosis.repairAdvice}}</view>
-    <view class="pcr-diagnosis__notice">{{report.diagnosis.notice}}</view>
+    <view wx:if="{{showNotice}}" class="pcr-diagnosis__notice">{{report.diagnosis.notice}}</view>
   </view>
 
   <view class="pcr-card pcr-summary">
     <view class="pcr-section-head">
       <text class="pcr-section-title">本次检查概况</text>
-      <text class="pcr-section-aside">已确认 {{report.summary.checked}} / {{report.summary.total}} 项</text>
+      <text class="pcr-section-aside">已检查 {{report.summary.inspected}} / {{report.summary.total}} 项</text>
     </view>
     <view class="pcr-summary__levels">
       <view class="pcr-summary__level pcr-tone-danger">
@@ -95,7 +95,29 @@
       </view>
 
       <view wx:if="{{issue.photos.length}}" class="pcr-photos">
-        <view wx:for="{{issue.photos}}" wx:for-item="photo" wx:key="id" class="pcr-photo" data-url="{{photo.url}}" bindtap="previewPhoto">
+        <view wx:for="{{issue.photos}}" wx:for-item="photo" wx:key="id" class="pcr-photo {{photo.caption ? 'pcr-photo--caption' : ''}}" data-url="{{photo.url}}" bindtap="previewPhoto">
+          <image src="{{photo.url}}" mode="aspectFill" lazy-load="{{true}}" />
+          <text wx:if="{{photo.caption}}" class="pcr-photo__caption">{{photo.caption}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{report.normalItems && report.normalItems.length}}" class="pcr-card pcr-unchecked pcr-normal-list">
+    <view class="pcr-section-head">
+      <text class="pcr-section-title">正常与不适用明细</text>
+      <text class="pcr-section-aside">{{report.normalItems.length}} 项</text>
+    </view>
+    <view class="pcr-muted pcr-unchecked__hint">含「正常」与「不适用」；不适用项不计入上方已检查数。</view>
+    <view wx:for="{{report.normalItems}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+      <view class="pcr-unchecked__top">
+        <text class="pcr-unchecked__name">{{item.name}}</text>
+        <text class="pcr-unchecked__tag {{item.result === 'normal' ? 'pcr-unchecked__tag--normal' : ''}}">{{item.resultLabel || '正常'}}</text>
+      </view>
+      <text wx:if="{{item.groupName}}" class="pcr-unchecked__group">{{item.groupName}}</text>
+      <text wx:if="{{item.note}}" class="pcr-unchecked__reason">{{item.note}}</text>
+      <view wx:if="{{item.photos && item.photos.length}}" class="pcr-photos">
+        <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="pcr-photo {{photo.caption ? 'pcr-photo--caption' : ''}}" data-url="{{photo.url}}" bindtap="previewPhoto">
           <image src="{{photo.url}}" mode="aspectFill" lazy-load="{{true}}" />
           <text wx:if="{{photo.caption}}" class="pcr-photo__caption">{{photo.caption}}</text>
         </view>
@@ -130,7 +152,7 @@
         <text class="pcr-unchecked__name">{{item.part}}</text>
         <text class="pcr-unchecked__tag">{{item.statusLabel}}</text>
       </view>
-      <text class="pcr-unchecked__reason">未获授权，本次没有拆检。</text>
+      <text class="pcr-unchecked__reason">确认授权后才会拆检，目前尚未拆检。</text>
     </view>
   </view>
 
@@ -150,7 +172,7 @@
     </view>
   </view>
 
-  <view class="pcr-notice">
+  <view wx:if="{{showNotice}}" class="pcr-notice">
     <text class="pcr-notice__title">报告说明</text>
     <text class="pcr-notice__text">{{report.notice}}</text>
   </view>

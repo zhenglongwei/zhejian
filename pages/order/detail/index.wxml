@@ -32,8 +32,8 @@
     <view class="t2" wx:elif="{{order.workflowStatus === 'teardown_pending'}}">车主已同意报价中的深度诊断/拆检费，视同拆检授权。请先拆检并记录结果、发布拆检报告；需要二次报价时，补充报价会连同拆检报告一起发车主确认。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'repairing'}}">施工中发现的新问题，请单独发起增项，车主同意后再计入施工和结算。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'rework'}}">{{order.reworkReason || '竣工检验未通过，请返工后重新提交。'}}</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'quality_pending'}}">施工已完工。请按施工项目完成竣工检验、路试与车容确认，合格证按需登记。</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'completion_pending'}}">竣工检验已通过。请补录竣工声明和路试信息，再办理结算收款。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'quality_pending'}}">施工已完工。请按施工项目完成竣工检验与路试，合格证按需登记。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'completion_pending'}}">竣工检验已通过。请完善留档信息与路试记录，再办理结算收款。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'settlement_pending'}}">竣工检验已完成。已确认项目合计 {{formattedAmounts.quoteTotalText}}，请核对减免、实收和支付方式。</view>
     <view class="t2" wx:else>所有关键操作均保留时间和操作记录；需要帮助时可查看下方时间轴。</view>
     <view wx:if="{{workflowActions.length}}" class="workflow-actions">
@@ -78,7 +78,7 @@
   <view class="card demand-card" wx:if="{{order.demand}}">
     <view class="between">
       <view class="card-title">车主诉求</view>
-      <text wx:if="{{canEditIntake}}" class="tiny" bindtap="goInspect">在预检中修改</text>
+      <text wx:if="{{canEditIntake}}" class="card-action" bindtap="goInspect">在预检中修改</text>
     </view>
     <view class="od-demand">「{{order.demand}}」</view>
   </view>
@@ -89,32 +89,31 @@
       <text class="tiny">电话已脱敏</text>
     </view>
     <view class="od-owner">{{order.ownerName}}</view>
-    <view class="muted">{{order.ownerPhoneMasked}}</view>
+    <view class="muted">手机号 {{order.ownerPhoneMasked}}</view>
     <view wx:if="{{order.mileage}}" class="muted">进店里程 {{order.mileage}}</view>
     <view wx:if="{{order.vin}}" class="od-vin">
       <text class="label">车架号</text>
       <text class="od-vin__value">{{order.vin}}</text>
     </view>
     <view class="divider"></view>
-    <view class="between" bindtap="goVehicleArchive">
+    <view class="between info-row info-row--link" bindtap="goVehicleArchive">
       <text class="label">车辆档案</text>
-      <text class="muted">历次进店与 AI 对话 ›</text>
+      <text class="info-row__value">历次进店与 AI 对话 ›</text>
     </view>
-    <view class="divider"></view>
-    <view class="between">
+    <view class="info-row between">
       <text class="label">预计交车</text>
-      <text class="muted">{{order.expectedText}}</text>
+      <text class="info-row__value">{{order.expectedText}}</text>
     </view>
-    <view wx:if="{{order.deliveredText}}" class="between">
+    <view wx:if="{{order.deliveredText}}" class="info-row between">
       <text class="label">实际交车</text>
-      <text class="muted">{{order.deliveredText}}</text>
+      <text class="info-row__value">{{order.deliveredText}}</text>
     </view>
   </view>
 
-  <view class="card">
+  <view class="card precheck-card">
     <view class="between">
       <view class="card-title">预检</view>
-      <text wx:if="{{canAddPhotos}}" class="tiny" bindtap="goInspect">补录 / 写说明</text>
+      <text wx:if="{{canAddPhotos}}" class="card-action" bindtap="goInspect">补录 / 写说明</text>
       <text wx:else class="tiny">仅查看</text>
     </view>
 
@@ -146,8 +145,8 @@
         <image wx:if="{{item.previewUrl || item.url}}" src="{{item.previewUrl || item.url}}" mode="aspectFill" data-url="{{item.previewUrl || item.url}}" bindtap="previewNodePhoto" />
         <view wx:else class="photo-placeholder">{{item.caption}}</view>
       </view>
-      <view wx:if="{{!precheckPhotos.length}}" class="tiny">暂无预检照片；异常检查项仍需按清单补充现场证据。</view>
     </view>
+    <view wx:if="{{!precheckPhotos.length}}" class="photo-empty">暂无预检照片；异常检查项仍需按清单补充现场证据。</view>
     <view wx:if="{{order.precheckCompletedAt}}" class="precheck-report-entry" bindtap="goPrecheckReport">
       <view class="precheck-report-entry__main">
         <text class="precheck-report-entry__title">车主检查报告</text>
@@ -157,30 +156,30 @@
     </view>
   </view>
 
-  <view class="card" wx:if="{{order.precheckReports && order.precheckReports.length}}">
+  <view class="card report-card" wx:if="{{order.precheckReports && order.precheckReports.length}}">
     <view class="between">
       <view class="card-title">检查报告</view>
       <text class="tiny">已发布 {{order.precheckReports.length}} 版</text>
     </view>
-    <view class="tiny">车主可只读查看；发错可以随时再发一次，每次都会生成新的车主链接。</view>
+    <view class="od-body-note">车主可只读查看；发错可以随时再发一次，每次都会生成新的车主链接。</view>
     <view class="btn btn--secondary btn--block" data-scope="precheck" bindtap="openOwnerLink">发送检查报告给车主</view>
   </view>
 
-  <view class="card" wx:if="{{order.precheckCompletedAt}}">
+  <view class="card teardown-card" wx:if="{{order.precheckCompletedAt}}">
     <view class="between">
       <view class="card-title">拆检</view>
-      <text class="tiny" bindtap="goTeardown">进入拆检 ›</text>
+      <text class="card-action" bindtap="goTeardown">进入拆检 ›</text>
     </view>
-    <view wx:if="{{teardownSummary.total}}" class="tiny">
-      已登记 {{teardownSummary.total}} 个部位 · 已授权 {{teardownSummary.authorized}} · 已记录结果 {{teardownSummary.recorded}}<block wx:if="{{teardownSummary.reportVersion}}"> · 拆检报告已发布（第 {{teardownSummary.reportVersion}} 版）</block>
+    <view wx:if="{{teardownSummary.total}}" class="od-body-note">
+      已纳入报价/授权 {{teardownSummary.total}} 个部位 · 已授权 {{teardownSummary.authorized}} · 已记录结果 {{teardownSummary.recorded}}<block wx:if="{{teardownSummary.pending}}"> · 待确认 {{teardownSummary.pending}}</block><block wx:if="{{teardownSummary.reportVersion}}"> · 拆检报告已发布（第 {{teardownSummary.reportVersion}} 版）</block>
     </view>
-    <view wx:else class="tiny">还没有拆检部位；确定一定要拆时再发起授权</view>
+    <view wx:else class="od-body-note">{{order.mainQuote && order.mainQuote.status === 'confirmed' ? '当前已确认报价不含拆检，暂无生效的拆检授权' : '还没有生效的拆检授权；确定一定要拆时再发起授权'}}</view>
   </view>
 
   <view class="card" wx:if="{{workItems.length || repairPhotos.length}}">
     <view class="between">
       <view class="card-title">施工项目与证据</view>
-      <text wx:if="{{perm.repairWrite && order.startedAt && !order.deliveredAt && !order.cancelledAt}}" class="tiny" bindtap="goWorkEvidence">逐项维护</text>
+      <text wx:if="{{perm.repairWrite && order.startedAt && !order.deliveredAt && !order.cancelledAt}}" class="card-action" bindtap="goWorkEvidence">逐项维护</text>
     </view>
     <view wx:if="{{workItems.length}}" class="tiny work-summary">已完成 {{workSummary.completed}} / {{workSummary.total}} 项<block wx:if="{{workSummary.missingCount}}"> · {{workSummary.missingCount}} 项待补关键证据</block></view>
     <view wx:for="{{workItems}}" wx:key="quoteLineId" class="work-evidence-row">
@@ -236,7 +235,7 @@
       <view wx:elif="{{order.finalInspection.certificateIssued === false}}" class="tiny">未签发：{{order.finalInspection.certificateNote}}</view>
       <view wx:else class="tiny">本单无需签发合格证</view>
     </view>
-    <view wx:elif="{{order.qualityStatus === 'passed'}}" class="completion-summary completion-summary--missing">尚待补录竣工声明。</view>
+    <view wx:elif="{{order.qualityStatus === 'passed'}}" class="completion-summary completion-summary--missing">竣工检验待完善留档。</view>
   </view>
 
   <view class="card" wx:if="{{deliveryPhotos.length}}">
@@ -250,7 +249,7 @@
     </view>
   </view>
 
-  <view class="card">
+  <view class="card quote-card">
     <view class="between">
       <view class="card-title">报价</view>
       <text class="pill {{quoteStatusClass}}">{{quoteStatusText}}</text>
@@ -259,9 +258,9 @@
     <block wx:else>
     <view wx:if="{{order.mainQuote}}">
       <view wx:for="{{order.quoteLines}}" wx:key="id" class="quote-line">
-        <view class="between">
-          <text>{{item.name}} × {{item.qty}}<text wx:if="{{item.decisionText && item.decision !== 'agree'}}" class="quote-decision-pill"> · {{item.decisionText}}</text></text>
-          <text>{{item.amountText}}</text>
+        <view class="between quote-line__head">
+          <text class="quote-line__name">{{item.name}} × {{item.qty}}{{item.unit ? ' ' + item.unit : ''}}<text wx:if="{{item.decisionText && item.decision !== 'agree'}}" class="quote-decision-pill"> · {{item.decisionText}}</text></text>
+          <text class="quote-line__amount">{{item.amountText}}</text>
         </view>
         <view wx:if="{{item.decisionNote && item.decision !== 'agree'}}" class="tiny">车主原因：{{item.decisionNote}}</view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="tiny">约定：{{item.feeTerms}}</view>
@@ -272,14 +271,13 @@
         </block>
         <view wx:elif="{{item.evidence && item.evidence.note}}" class="tiny">依据：{{item.evidence.note}}</view>
       </view>
-      <view class="divider"></view>
-      <view class="between quote-total-row">
-        <text class="label">{{order.mainQuote.status === 'confirmed' ? '原报价合计' : '报价合计'}}</text>
-        <text class="amount {{order.mainQuote.status === 'confirmed' ? 'amount--sm' : ''}}">{{order.quoteTotalText}}</text>
+      <view class="between quote-total-row {{order.mainQuote.status === 'confirmed' ? 'quote-total-row--original' : ''}}">
+        <text class="quote-total-label">{{order.mainQuote.status === 'confirmed' ? '原报价合计' : '报价合计'}}</text>
+        <text class="amount quote-total-amount {{order.mainQuote.status === 'confirmed' ? 'amount--sm' : ''}}">{{order.quoteTotalText}}</text>
       </view>
       <view wx:if="{{order.mainQuote.status === 'confirmed'}}" class="between quote-agreed-row">
-        <text class="label">同意施工金额</text>
-        <text class="amount amount--sm">{{formattedAmounts.quoteTotalText}}</text>
+        <text class="quote-agreed-label">同意施工金额</text>
+        <text class="amount quote-agreed-amount">{{formattedAmounts.quoteTotalText}}</text>
       </view>
     </view>
     <view wx:else class="muted">还没有报价；普通预检免费。诊断/拆检费可随报价由车主确认，必须先拆检才能报价时再做事前告知。</view>
@@ -328,7 +326,7 @@
           <text wx:elif="{{!item.done}}" class="tiny">{{item.unlocked ? '需对应权限' : '待前序完成'}}</text>
         </view>
       </view>
-      <view wx:if="{{handoverReady && canHandover}}" class="btn btn--block" bindtap="goHandover">开始交车核验</view>
+      <view wx:if="{{handoverReady && canHandover}}" class="btn btn--block" bindtap="goHandover">办理交车</view>
       <view wx:elif="{{handoverReady}}" class="muted">前置条件已满足，由具备交车权限的员工办理。</view>
       <view wx:else class="tiny handover-card__hint">前置条件完成后再填写交接资料，避免重复填写。</view>
     </block>
@@ -343,7 +341,7 @@
   <view class="card">
     <view class="between">
       <view class="card-title">时间轴</view>
-      <text wx:if="{{timelineTotal > 3}}" class="tiny" bindtap="toggleTimeline">{{timelineExpanded ? '收起' : ('展开全部 ' + timelineTotal + ' 条')}}</text>
+      <text wx:if="{{timelineTotal > 3}}" class="card-action" bindtap="toggleTimeline">{{timelineExpanded ? '收起' : ('展开全部 ' + timelineTotal + ' 条')}}</text>
     </view>
     <view wx:for="{{timelineView}}" wx:key="at" class="timeline-item">
       <view class="timeline-item__dot"></view>
@@ -411,8 +409,10 @@
 </view>
 
 <agent-chat
+  id="order-agent-chat"
   wx:if="{{order && order.id && !loading}}"
   order-id="{{order.id}}"
+  fab-bottom="calc(24px + env(safe-area-inset-bottom))"
   scene="{{agentScene}}"
   bind:agentactions="onAgentActions"
 />

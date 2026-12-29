@@ -11,8 +11,9 @@ function cleanStation(value) {
 }
 
 function isFinishPhoto(photo) {
-  return !!photo && !!photo.url
-    && (photo.evidenceKind || 'finish') === 'finish'
+  if (!photo || !photo.url) return false;
+  const kind = photo.evidenceKind || 'finish';
+  return (kind === 'finish' || kind === 'work_result')
     && (photo.stage || 'repair') === 'repair'
     && photo.captionStatus !== 'rejected';
 }

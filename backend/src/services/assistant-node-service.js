@@ -11,12 +11,9 @@ const VAGUE_NOTE_RE = /(进一步检测|进一步检查|进一步确认|需要�
 const CONFIDENCE_LEVELS = ['high', 'medium', 'low'];
 // 一句话意图：新增草稿、改判已记录内容、撤回最近一次应用、删除某条记录、只询问。
 const INTENTS = ['record', 'correct', 'undo', 'delete', 'ask'];
-// 施工处理依据与页面、后端校验保持同一套枚举（constants/work-evidence 页面 ACTION_BASIS_OPTIONS）。
-const WORK_BASIS = ['confirmed_fault', 'replaced_recovered', 'owner_request', 'other'];
 const OLD_PARTS = ['take', 'keep', 'not_applicable'];
-const WORK_BASIS_LABELS = { confirmed_fault: '检测确认故障', replaced_recovered: '处理后恢复', owner_request: '车主要求更换/升级', other: '其他情况' };
 const OLD_PARTS_LABELS = { take: '车主带走', keep: '门店留存', not_applicable: '无旧件' };
-const WORK_PHOTO_KINDS = ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'];
+const WORK_PHOTO_KINDS = ['old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result'];
 
 function cleanText(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -95,7 +92,7 @@ function moneyText(value) {
 
 function intText(value) {
   const text = String(value == null ? '' : value).trim();
-  return /^\d{1,4}$/.test(text) && Number(text) > 0 ? text : '';
+  return /^\d{1,4}(\.\d{1,2})?$/.test(text) && Number(text) > 0 ? text : '';
 }
 
 // 收款方式：模型写中文也要归成页面用的英文枚举，认不出来就不落地。
@@ -115,17 +112,17 @@ const NODE_DEFS = {
   work: {
     label: '施工',
     role: '汽车维修门店的施工记录助手',
-    task: '根据施工照片和店员文字，为已确认的施工项目起草施工说明、处理依据、工位与旧件去向，并把照片按类别归到对应项目。',
+    task: '根据施工照片和店员文字，为已确认的施工项目起草施工说明、工位与旧件去向，并把照片按类别归到对应项目。报价单是施工依据，不额外起草处理依据。',
     itemsHeading: '施工项目（编号｜名称｜当前记录）',
     statusLabels: {},
-    itemRule: 'items 只写这次施工涉及的项目：name 照抄下方「施工项目」里的名称，不要改写、不要新建项目。note 写这一步实际做了什么（拆装、更换、清洁、调整），只写照片里看得见或店员明确说过的，200 字以内。actionBasis 只能从 confirmed_fault（检测确认故障）、replaced_recovered（处理后恢复，未鉴定故障件）、owner_request（车主要求更换 / 升级）、other（其他情况）中选一个，判断不了就留空字符串。actionBasisNote 写这样处理的依据（如「预检发现刹车片磨损到极限」），没有依据就留空。station 只在照片里能看到工位牌或店员明确说了才填（如「1号举升机」）。oldPartsStatus 只能从 take（车主带走）、keep（门店留存）、not_applicable（无旧件）中选，不确定留空；oldPartsNote 写旧件情况。',
+    itemRule: 'items 只写这次施工涉及的项目：name 照抄下方「施工项目」里的名称，不要改写、不要新建项目。note 写这一步按已确认报价实际做了什么（拆装、更换、清洁、调整），只写照片里看得见或店员明确说过的，200 字以内。station 只在照片里能看到工位牌或店员明确说了才填（如「1号举升机」）。oldPartsStatus 只能从 take（车主带走）、keep（门店留存）、not_applicable（无旧件）中选，不确定留空；oldPartsNote 写旧件情况。',
     fields: [],
-    photoRule: 'photos 把这次的照片归类到项目：name 写照片所属施工项目的名称，kind 只能从 before（施工前）、old_part（拆下的旧件）、new_part（新件）、assembly（装配过程）、torque（扭矩复紧）、finish（完工）中选，按照片实际内容判断；看不出类别、或对应不上任何施工项目的照片不要写进 photos。',
+    photoRule: 'photos 把这次的照片归类到项目：name 写照片所属施工项目的名称，kind 只能从 old_part（拆下的旧件）、new_part（新件，单独拍且不含完工状态时用）、assembly（装配或修复过程）、torque（仅涉及螺栓复紧的项目，如制动、转向、底盘、发动机、轮胎、保养）、finish（纯工时项目的完工)、work_result（含配件项目的完工与新件标识合照，一张同时拍清装好状态和配件本体或标签，优先用）中选，按照片实际内容判断；施工前画面不单独归类，检查原图沿用预检记录；看不出类别、或对应不上任何施工项目的照片不要写进 photos。',
     photoKinds: WORK_PHOTO_KINDS,
-    correctRule: '店员在改判或纠正已记录的施工内容（intent 为 correct）时：只把被点名要改的那一项写进 corrections，其余项目不要列；checklistKey 或 name 指明是哪一项，note、actionBasis、actionBasisNote、station、oldPartsStatus、oldPartsNote 只写改后的新值，没提到的字段留空字符串表示保持原值；reason 用一句话写为什么改。要改的内容不要写进 items 和 custom。',
-    correctExample: '{"kind":"item","checklistKey":"","name":"","note":"","actionBasis":"","actionBasisNote":"","station":"","oldPartsStatus":"","oldPartsNote":"","reason":"","confidence":"","sourceIndex":0}',
+    correctRule: '店员在改判或纠正已记录的施工内容（intent 为 correct）时：只把被点名要改的那一项写进 corrections，其余项目不要列；checklistKey 或 name 指明是哪一项，note、station、oldPartsStatus、oldPartsNote 只写改后的新值，没提到的字段留空字符串表示保持原值；reason 用一句话写为什么改。要改的内容不要写进 items 和 custom。',
+    correctExample: '{"kind":"item","checklistKey":"","name":"","note":"","station":"","oldPartsStatus":"","oldPartsNote":"","reason":"","confidence":"","sourceIndex":0}',
     removeExample: '{"kind":"item","checklistKey":"","name":"","reason":""}',
-    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","note":"","actionBasis":"","actionBasisNote":"","station":"","oldPartsStatus":"","oldPartsNote":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"name":"","kind":"finish"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"items":[{"name":"","note":"","station":"","oldPartsStatus":"","oldPartsNote":"","confidence":"","sourceIndex":1}],"photos":[{"sourceIndex":1,"name":"","kind":"finish"}],"custom":[{"name":"","note":"","confidence":"","sourceIndex":1}],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   quality: {
@@ -220,7 +217,7 @@ const NODE_DEFS = {
     itemsHeading: '竣工检验项目（编号｜名称｜当前结论）',
     statusLabels: { pass: '通过', fail: '未通过' },
     statuses: ['pass', 'fail'],
-    itemRule: 'items 对应下方「竣工检验项目」：checklistKey 照抄清单里的编号（如 torque、roadTest、cleaning 或项目编号），name 照抄中文名称；不要把编号写进 name，不要改写名称，也不要新建项目。status 只能是 pass 或 fail；note 写判断依据（照片里看到的防松标记、清洁情况等）。判断不了的项目不要给结论。',
+    itemRule: 'items 对应下方「竣工检验项目」：checklistKey 照抄清单里的编号（如 torque、roadTest 或项目编号），name 照抄中文名称；不要把编号写进 name，不要改写名称，也不要新建项目。status 只能是 pass 或 fail；note 写判断依据（照片里看到的防松标记、装配情况等）。判断不了的项目不要给结论。',
     fields: [
       { key: 'roadTestDistance', label: '路试里程', normalize: mileageDigits },
       { key: 'roadTestResult', label: '路试结论', normalize: (value) => cleanText(value, 200) },
@@ -240,27 +237,24 @@ const NODE_DEFS = {
 
   delivery: {
     label: '交车',
-    role: '汽车维修门店的交车报告助手',
-    task: '根据交车照片和店员文字，起草交车报告五段内容与交车时的里程、油量。',
-    itemsHeading: '交车报告各段（段名｜当前内容）',
+    role: '汽车维修门店的交车助手',
+    task: '根据交车照片和店员文字，协助核对交车时的仪表里程、油量、质保与后续说明和补充说明。已完成项目、竣工检验与路试、未处理项和费用明细由系统按本单事实自动汇总，不要起草这些段落。',
+    itemsHeading: '交车可填写字段（字段名｜当前内容）',
     statusLabels: {},
-    itemRule: 'items 留空数组，报告内容全部写在 fields 里。',
+    itemRule: 'items 留空数组，需要填的内容全部写在 fields 里。',
     fields: [
-      { key: 'completedItems', label: '已完成项目', normalize: (value) => cleanText(value, 2000) },
-      { key: 'reworkQuality', label: '返工与质量记录', normalize: (value) => cleanText(value, 2000) },
-      { key: 'unprocessed', label: '本次未处理', normalize: (value) => cleanText(value, 2000) },
       { key: 'warrantyNote', label: '质保与后续', normalize: (value) => cleanText(value, 500) },
-      { key: 'settlementNote', label: '费用与结算说明', normalize: (value) => cleanText(value, 2000) },
+      { key: 'note', label: '补充说明', normalize: (value) => cleanText(value, 2000) },
       { key: 'finalMileage', label: '交车里程', normalize: mileageDigits },
       { key: 'fuelLevel', label: '交车油量', normalize: (value) => cleanText(value, 30) }
     ],
-    fieldRule: 'completedItems 写本次实际完成的项目，只写有施工记录的；reworkQuality 写返工与质量记录，没有就留空；unprocessed 写本次未处理的项目和原因；warrantyNote 写已登记的质保期限与后续注意事项，没登记就留空；settlementNote 只写支付方式和店员说过的实收金额，金额不能估算、不能改写；finalMileage 是交车时仪表里程，只写数字；fuelLevel 是交车时油量（如「半箱油」）。照片和文字里没有的一律留空。',
+    fieldRule: 'warrantyNote 写已登记的质保期限、范围与后续注意事项，没登记就留空；note 写店员明确补充的其它交接说明，没有就留空；finalMileage 是交车时仪表里程（公里总数），只写数字；fuelLevel 是交车时油量或电量（如「半箱油」）。费用金额、已完成项目和检验结论由系统自动汇总，不要写进 fields。照片和文字里没有的一律留空。',
     photoRule: 'photos 里交车照片的 kind 统一填 delivery，一张照片只记一次。',
     photoKinds: ['delivery'],
-    correctRule: '店员在改判已起草的交车报告内容（intent 为 correct）时：只把被点名要改的那一处写进 corrections，key 用表单字段名（completedItems、reworkQuality、unprocessed、warrantyNote、settlementNote、finalMileage、fuelLevel），value 写改后的完整新内容，reason 写为什么改；没点名的段落不要动，也不要再写进 fields。',
+    correctRule: '店员在改判已填写的交车信息（intent 为 correct）时：只把被点名要改的那一处写进 corrections，key 用表单字段名（warrantyNote、note、finalMileage、fuelLevel），value 写改后的完整新内容，reason 写为什么改；没点名的字段不要动，也不要再写进 fields。',
     correctExample: '{"kind":"field","key":"","value":"","reason":"","confidence":"","sourceIndex":0}',
     removeExample: '{"kind":"field","key":"","reason":""}',
-    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"fields":{"completedItems":{"value":"","confidence":"","sourceIndex":0},"reworkQuality":{"value":"","confidence":"","sourceIndex":0},"unprocessed":{"value":"","confidence":"","sourceIndex":0},"warrantyNote":{"value":"","confidence":"","sourceIndex":0},"settlementNote":{"value":"","confidence":"","sourceIndex":0},"finalMileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[],"photos":[{"sourceIndex":1,"kind":"delivery"}],"custom":[],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
+    output: '{"applicable":true,"intent":"record","reply":"","details":[{"label":"","text":""}],"fields":{"warrantyNote":{"value":"","confidence":"","sourceIndex":0},"note":{"value":"","confidence":"","sourceIndex":0},"finalMileage":{"value":"","confidence":"","sourceIndex":0},"fuelLevel":{"value":"","confidence":"","sourceIndex":0}},"items":[],"photos":[{"sourceIndex":1,"kind":"delivery"}],"custom":[],"corrections":[],"removals":[],"nextSteps":[{"name":"","text":""}]}'
   },
 
   case: {
@@ -318,9 +312,6 @@ function workRecordText(item) {
   const parts = [];
   const note = cleanText(item.note, 500);
   if (note) parts.push(`说明：${note}`);
-  const basis = WORK_BASIS.includes(item.actionBasis) ? WORK_BASIS_LABELS[item.actionBasis] : '';
-  const basisNote = cleanText(item.actionBasisNote, 300);
-  if (basis || basisNote) parts.push(`处理依据：${[basis, basisNote].filter(Boolean).join('，')}`);
   const station = cleanText(item.station, 40);
   if (station) parts.push(`工位：${station}`);
   const oldParts = OLD_PARTS.includes(item.oldPartsStatus) ? OLD_PARTS_LABELS[item.oldPartsStatus] : '';
@@ -496,8 +487,6 @@ function buildDraft(parsed, context) {
   };
   const previousOf = (entry) => (node === 'work' ? {
     note: cleanText(entry.note, 500),
-    actionBasis: WORK_BASIS.includes(String(entry.actionBasis || '').trim()) ? String(entry.actionBasis).trim() : '',
-    actionBasisNote: cleanText(entry.actionBasisNote, 300),
     station: cleanText(entry.station, 40),
     oldPartsStatus: OLD_PARTS.includes(String(entry.oldPartsStatus || '').trim()) ? String(entry.oldPartsStatus).trim() : '',
     oldPartsNote: cleanText(entry.oldPartsNote, 300)
@@ -571,8 +560,6 @@ function buildDraft(parsed, context) {
         name: entry.name,
         status,
         note,
-        actionBasis: '',
-        actionBasisNote: '',
         station: '',
         oldPartsStatus: '',
         oldPartsNote: '',
@@ -590,7 +577,7 @@ function buildDraft(parsed, context) {
     const status = allowed.includes(String(raw.status || '').trim()) ? String(raw.status).trim() : '';
     // 有结论取值的节点（质检、竣工）没有合法结论就不产出；施工节点只按内容落地。
     if (allowed.length && !status) return;
-    if (!allowed.length && !(raw.note || raw.actionBasis || raw.station || raw.oldPartsStatus)) return;
+    if (!allowed.length && !(raw.note || raw.station || raw.oldPartsStatus)) return;
     const id = entry.checklistKey || `name:${normalizeName(entry.name)}`;
     if (seen.has(id)) return;
     seen.add(id);
@@ -606,9 +593,6 @@ function buildDraft(parsed, context) {
       name: entry.name,
       status,
       note,
-      // 施工节点的处理内容：只保留合法取值，避免页面写进不认识的枚举。
-      actionBasis: WORK_BASIS.includes(String(raw.actionBasis || '').trim()) ? String(raw.actionBasis).trim() : '',
-      actionBasisNote: cleanText(raw.actionBasisNote, 300),
       station: cleanText(raw.station, 40),
       oldPartsStatus: OLD_PARTS.includes(String(raw.oldPartsStatus || '').trim()) ? String(raw.oldPartsStatus).trim() : '',
       oldPartsNote: cleanText(raw.oldPartsNote, 300),
@@ -811,13 +795,11 @@ function buildDraft(parsed, context) {
       };
       const next = {
         note: cleanText(raw.note, 500) || prev.note,
-        actionBasis: pick(WORK_BASIS, raw.actionBasis, prev.actionBasis),
-        actionBasisNote: cleanText(raw.actionBasisNote, 300) || prev.actionBasisNote,
         station: cleanText(raw.station, 40) || prev.station,
         oldPartsStatus: pick(OLD_PARTS, raw.oldPartsStatus, prev.oldPartsStatus),
         oldPartsNote: cleanText(raw.oldPartsNote, 300) || prev.oldPartsNote
       };
-      const changed = ['note', 'actionBasis', 'actionBasisNote', 'station', 'oldPartsStatus', 'oldPartsNote']
+      const changed = ['note', 'station', 'oldPartsStatus', 'oldPartsNote']
         .some((key) => next[key] !== prev[key]);
       if (!changed) return;
       seenCorrections.add(id);

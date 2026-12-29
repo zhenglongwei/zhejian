@@ -3,6 +3,7 @@
   "navigationBarTitleText": "报价确认",
   "usingComponents": {
     "nav-bar": "/components/nav-bar/index",
-    "precheck-report": "/components/precheck-report/index"
+    "precheck-report": "/components/precheck-report/index",
+    "owner-qa-chat": "/components/owner-qa-chat/index"
   }
 }

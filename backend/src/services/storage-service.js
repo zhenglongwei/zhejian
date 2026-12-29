@@ -10,7 +10,7 @@ const SAFE_STORE = /^[a-zA-Z0-9_-]+$/;
 const SAFE_SEGMENT = /^[a-zA-Z0-9_-]{1,191}$/;
 const SAFE_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/;
 const PUBLIC_CASE_PREFIX = 'public-cases/';
-const UPLOAD_METHODS = new Set(['intake', 'inspection', 'teardown', 'evidence', 'repair', 'quality', 'delivery', 'general', 'certification']);
+const UPLOAD_METHODS = new Set(['intake', 'inspection', 'teardown', 'evidence', 'repair', 'quality', 'completion', 'delivery', 'general', 'certification', 'store']);
 const CRED_MAX_AGE_MS = 5 * 60 * 1000;
 const CRED_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
@@ -227,7 +227,26 @@ function validateConfiguration() {
   };
 }
 
-async function saveImage(storeId, buffer, originalName, method) {
+async function objectExists(key) {
+  if (configuredDriver() === 'oss') {
+    try {
+      await withOssFailover((client) => client.head(key));
+      return true;
+    } catch (error) {
+      if (error.code === 'NoSuchKey' || error.status === 404) return false;
+      throw new HttpError(502, '图片存储检查失败，请稍后重试', 'OSS_HEAD_FAILED');
+    }
+  }
+  try {
+    await fs.access(localPath(key));
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function saveImage(storeId, buffer, originalName, method = 'general', options = {}) {
   assertStoreId(storeId);
   if (!UPLOAD_METHODS.has(method)) throw new HttpError(400, '图片用途不正确', 'INVALID_UPLOAD_METHOD');
   if (!Buffer.isBuffer(buffer) || !buffer.length) {
@@ -242,19 +261,32 @@ async function saveImage(storeId, buffer, originalName, method) {
   }
 
   const extension = extensionFor(buffer);
-  const date = new Date();
-  const yyyy = date.getUTCFullYear();
-  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(date.getUTCDate()).padStart(2, '0');
   const prefix = config.storage.oss.prefix.replace(/^\/+|\/+$/g, '');
-  const key = [prefix, storeId, method, `${yyyy}/${mm}/${dd}`, `${crypto.randomUUID()}.${extension}`]
-    .filter(Boolean).join('/');
   const driver = configuredDriver();
+  const now = new Date();
+  const yyyy = String(now.getUTCFullYear()).padStart(4, '0');
+  const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(now.getUTCDate()).padStart(2, '0');
+  // 只有带工单号的节点业务照片做内容指纹复用（有 Photo 记录可做引用计数）；
+  // 对话框临时附图和证件照沿用独立 UUID 路径，避免清理未保存照片时误删聊天历史引用。
+  const dedupe = method !== 'certification' && options.dedupe === true;
+  const digest = crypto.createHash('sha256').update(buffer).digest('hex');
+  const key = dedupe
+    ? [prefix, storeId, 'photos', `${digest}.${extension}`].filter(Boolean).join('/')
+    : [prefix, storeId, method, `${yyyy}/${mm}/${dd}`, `${crypto.randomUUID()}.${extension}`].filter(Boolean).join('/');
 
-  if (driver === 'local') {
+  let deduped = false;
+  if (dedupe && await objectExists(key)) {
+    deduped = true;
+  } else if (driver === 'local') {
     const target = localPath(key);
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, buffer, { flag: 'wx', mode: 0o600 });
+    try {
+      await fs.writeFile(target, buffer, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if (!dedupe || error.code !== 'EEXIST') throw error;
+      deduped = true;
+    }
   } else {
     try {
       await withOssFailover((client) => client.put(key, buffer, {
@@ -277,8 +309,41 @@ async function saveImage(storeId, buffer, originalName, method) {
     contentType: contentTypeFor(key),
     size: buffer.length,
     originalName: String(originalName || '').slice(0, 120),
+    digest,
+    deduped,
     driver
   };
+}
+
+async function deleteUnreferencedImage(url, options = {}) {
+  if (!isManagedKey(url)) return false;
+  const key = keyFromUrl(url);
+  if (isCertificationKey(key)) return false;
+  const db = options.db || require('../lib/prisma');
+  const references = await db.photo.count({ where: { url: STORAGE_SCHEME + key } });
+  if (references > 0) return false;
+  return deleteImage(key);
+}
+
+async function deleteImage(key) {
+  const normalized = normalizeKey(key);
+  if (configuredDriver() === 'oss') {
+    try {
+      await withOssFailover((client) => client.delete(normalized));
+    } catch (error) {
+      if (error.code === 'NoSuchKey' || error.status === 404) return false;
+      console.error('[storage] OSS delete failed', error.code || 'UNKNOWN');
+      throw new HttpError(502, '图片删除失败，请稍后重试', 'OSS_DELETE_FAILED');
+    }
+    return true;
+  }
+  try {
+    await fs.unlink(localPath(normalized));
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
 }
 
 function assertSafeCaseSegment(value, label) {
@@ -594,6 +659,8 @@ module.exports = {
   },
   validateConfiguration,
   saveImage,
+  deleteImage,
+  deleteUnreferencedImage,
   PUBLIC_CASE_PREFIX,
   publicCasePrefix,
   normalizePublicCaseKey,

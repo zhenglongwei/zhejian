@@ -98,7 +98,7 @@ function completionOrder() {
 
 const UPLOADED_QUALITY_URL = 'storage://merchant-photos/s1/quality/uploaded.jpg';
 
-function setupCompletionPage(storeDefault, storageSeed, options = {}) {
+function setupCompletionPage(storageSeed, options = {}) {
   const api = require('../../services/api');
   const originals = {
     getOrder: api.getOrder,
@@ -110,7 +110,6 @@ function setupCompletionPage(storeDefault, storageSeed, options = {}) {
   const calls = { saved: [], inspected: [], uploads: [] };
   const order = options.order || completionOrder();
   api.getOrder = () => Promise.resolve(order);
-  api.getStore = () => Promise.resolve({ store: { id: 's1', certificateNoteDefault: storeDefault || '' } });
   api.saveCompletion = (orderId, payload) => {
     calls.saved.push(payload);
     return Promise.resolve(completionOrder());
@@ -136,54 +135,23 @@ function setupCompletionPage(storeDefault, storageSeed, options = {}) {
   };
 }
 
-test('竣工页：选择未签发时自动带出门店级默认说明，店员改写后不再标为默认', async () => {
-  const { page, restore } = setupCompletionPage('本店暂无二类以上维修资质，未签发竣工出厂合格证');
+test('竣工页：未签发时带出本机上次留档的说明，店员改写后不再标为默认', async () => {
+  const remembered = '本机上次填写的未签发说明';
+  const { page, restore } = setupCompletionPage({ 'zj:completion_cert_note': remembered });
   try {
     page.onLoad({ id: 'o1' });
     page.onShow();
     await flush();
-    assert.equal(page.data.certificateNoteDefault, '本店暂无二类以上维修资质，未签发竣工出厂合格证');
     assert.equal(page.data.certificateNote, '', '未选择未签发前不预填');
 
     page.selectCertificateMode({ currentTarget: { dataset: { value: 'no' } } });
-    assert.equal(page.data.certificateNote, '本店暂无二类以上维修资质，未签发竣工出厂合格证');
-    assert.equal(page.data.certificateNoteSource, 'store');
+    assert.equal(page.data.certificateNote, remembered);
 
     page.onInput({ currentTarget: { dataset: { field: 'certificateNote' } }, detail: { value: '本单按实际情况说明' } });
     assert.equal(page.data.certificateNote, '本单按实际情况说明');
-    assert.equal(page.data.certificateNoteSource, '', '店员改写后不再标为门店默认');
   } finally {
     restore();
     cleanup(page);
-  }
-});
-
-test('竣工页：门店没配默认值时退回本机上次留档的说明，门店默认值优先于本机留档', async () => {
-  const remembered = '本机上次填写的未签发说明';
-  const local = setupCompletionPage('', { 'zj:completion_cert_note': remembered });
-  try {
-    local.page.onLoad({ id: 'o1' });
-    local.page.onShow();
-    await flush();
-    local.page.selectCertificateMode({ currentTarget: { dataset: { value: 'no' } } });
-    assert.equal(local.page.data.certificateNote, remembered);
-    assert.equal(local.page.data.certificateNoteSource, 'local');
-  } finally {
-    local.restore();
-    cleanup(local.page);
-  }
-
-  const storeFirst = setupCompletionPage('门店默认说明', { 'zj:completion_cert_note': remembered });
-  try {
-    storeFirst.page.onLoad({ id: 'o1' });
-    storeFirst.page.onShow();
-    await flush();
-    storeFirst.page.selectCertificateMode({ currentTarget: { dataset: { value: 'no' } } });
-    assert.equal(storeFirst.page.data.certificateNote, '门店默认说明');
-    assert.equal(storeFirst.page.data.certificateNoteSource, 'store');
-  } finally {
-    storeFirst.restore();
-    cleanup(storeFirst.page);
   }
 });
 
@@ -211,7 +179,7 @@ function pendingProjectOrder(overrides = {}) {
 }
 
 test('竣工检验页：待检验按施工项目逐项点选，异常项不通过，补正后一次提交合并检验与声明', async () => {
-  const { page, calls, restore } = setupCompletionPage('', {}, { order: pendingProjectOrder() });
+  const { page, calls, restore } = setupCompletionPage({}, { order: pendingProjectOrder() });
   try {
     page.onLoad({ id: 'o1' });
     page.onShow();
@@ -232,7 +200,6 @@ test('竣工检验页：待检验按施工项目逐项点选，异常项不通�
     page.setProjectResult({ currentTarget: { dataset: { index: 0, value: 'passed' } } });
     page.setProjectResult({ currentTarget: { dataset: { index: 1, value: 'issue' } } });
     page.toggleNoRoadTest();
-    page.toggleCleaning();
     page.selectCertificateMode({ currentTarget: { dataset: { value: 'no' } } });
     page.onInput({ currentTarget: { dataset: { field: 'certificateNote' } }, detail: { value: '本店未签发纸质合格证' } });
     assert.equal(page.data.confirmedProjectCount, 1);
@@ -269,7 +236,6 @@ test('竣工检验页：待检验按施工项目逐项点选，异常项不通�
     assert.equal(payload.checks.projects.l1, true);
     assert.equal(payload.checks.projects.l2, true);
     assert.equal(payload.checks.roadTest, false);
-    assert.equal(payload.checks.cleaning, true);
     assert.equal(payload.roadTestDistanceKm, 0);
     assert.equal(payload.roadTestResult, '本次未安排道路试验');
     assert.equal(payload.inspector, '陈师傅');
@@ -296,7 +262,7 @@ test('竣工检验页：待检验按施工项目逐项点选，异常项不通�
 });
 
 test('竣工页：已勾选实际路试时里程可留空，合格证默认本单无需签发', async () => {
-  const { page, calls, restore } = setupCompletionPage('', {}, { order: pendingProjectOrder() });
+  const { page, calls, restore } = setupCompletionPage({}, { order: pendingProjectOrder() });
   try {
     page.onLoad({ id: 'o1' });
     page.onShow();
@@ -311,7 +277,6 @@ test('竣工页：已勾选实际路试时里程可留空，合格证默认本�
     assert.equal(page.data.roadTestDistance, '', '改勾已实际路试后清掉自动填的 0');
     assert.equal(page.data.roadTestResult, '', '改勾已实际路试后清掉自动带出的未路试原因');
     page.onInput({ currentTarget: { dataset: { field: 'roadTestResult' } }, detail: { value: '路试制动正常，无异响' } });
-    page.toggleCleaning();
     assert.deepEqual(page.assistantGaps(), []);
     page.submit();
     await flush();
@@ -328,15 +293,40 @@ test('竣工页：已勾选实际路试时里程可留空，合格证默认本�
   }
 });
 
+test('竣工页：已路试且有里程时，路试结论填「一切正常」可直接提交', async () => {
+  const { page, calls, restore } = setupCompletionPage({}, { order: pendingProjectOrder() });
+  try {
+    page.onLoad({ id: 'o1' });
+    page.onShow();
+    await flush();
+    page.setProjectResult({ currentTarget: { dataset: { index: 0, value: 'passed' } } });
+    page.setProjectResult({ currentTarget: { dataset: { index: 1, value: 'passed' } } });
+    page.toggleRoadTest();
+    page.onInput({ currentTarget: { dataset: { field: 'roadTestDistance' } }, detail: { value: '3' } });
+    page.onInput({ currentTarget: { dataset: { field: 'roadTestResult' } }, detail: { value: '一切正常' } });
+
+    assert.deepEqual(page.assistantGaps(), []);
+    page.submit();
+    await flush();
+
+    assert.equal(calls.inspected.length, 1);
+    assert.equal(calls.inspected[0].roadTestResult, '一切正常');
+    assert.equal(calls.inspected[0].roadTestDistanceKm, 3);
+    assert.equal(calls.inspected[0].checks.roadTest, true);
+  } finally {
+    restore();
+    cleanup(page);
+  }
+});
+
 test('竣工页：已勾选实际路试时里程填 0 不拦截，标准模式同样接受', async () => {
-  const { page, calls, restore } = setupCompletionPage('', {}, { order: completionOrder() });
+  const { page, calls, restore } = setupCompletionPage({}, { order: completionOrder() });
   try {
     page.onLoad({ id: 'o1' });
     page.onShow();
     await flush();
     page.toggleCheck({ currentTarget: { dataset: { index: 0 } } });
     page.toggleCheck({ currentTarget: { dataset: { index: 1 } } });
-    page.toggleCheck({ currentTarget: { dataset: { index: 2 } } });
     page.onInput({ currentTarget: { dataset: { field: 'roadTestDistance' } }, detail: { value: '0' } });
     page.onInput({ currentTarget: { dataset: { field: 'roadTestResult' } }, detail: { value: '路试制动正常，无异响' } });
     page.submit();
@@ -354,7 +344,7 @@ test('竣工页：已勾选实际路试时里程填 0 不拦截，标准模式�
 });
 
 test('竣工检验页：打回返工必须填写原因，调用合并接口后刷新状态', async () => {
-  const { page, calls, restore } = setupCompletionPage('', {}, { order: pendingProjectOrder() });
+  const { page, calls, restore } = setupCompletionPage({}, { order: pendingProjectOrder() });
   try {
     page.onLoad({ id: 'o1' });
     page.onShow();
@@ -381,7 +371,7 @@ test('竣工检验页：打回返工必须填写原因，调用合并接口后�
 });
 
 test('竣工检验页：未完工与返工中只读拦截，旧已通过工单只走补录声明', async () => {
-  const waiting = setupCompletionPage('', {}, { order: pendingProjectOrder({ repairCompletedAt: null }) });
+  const waiting = setupCompletionPage({}, { order: pendingProjectOrder({ repairCompletedAt: null }) });
   try {
     waiting.page.onLoad({ id: 'o1' });
     waiting.page.onShow();
@@ -399,7 +389,7 @@ test('竣工检验页：未完工与返工中只读拦截，旧已通过工单�
     cleanup(waiting.page);
   }
 
-  const rework = setupCompletionPage('', {}, {
+  const rework = setupCompletionPage({}, {
     order: pendingProjectOrder({ qualityStatus: 'rework', reworkReason: '刹车异响未解决', repairCompletedAt: null })
   });
   try {
@@ -418,7 +408,7 @@ test('竣工检验页：未完工与返工中只读拦截，旧已通过工单�
     cleanup(rework.page);
   }
 
-  const legacy = setupCompletionPage('', {}, { order: completionOrder() });
+  const legacy = setupCompletionPage({}, { order: completionOrder() });
   try {
     legacy.page.onLoad({ id: 'o1' });
     legacy.page.onShow();
@@ -428,13 +418,12 @@ test('竣工检验页：未完工与返工中只读拦截，旧已通过工单�
     assert.equal(legacy.page.data.readOnly, false);
     legacy.page.toggleCheck({ currentTarget: { dataset: { index: 0 } } });
     legacy.page.toggleNoRoadTest();
-    legacy.page.toggleCleaning();
     legacy.page.selectCertificateMode({ currentTarget: { dataset: { value: 'no' } } });
     legacy.page.onInput({ currentTarget: { dataset: { field: 'certificateNote' } }, detail: { value: '本店未签发纸质合格证' } });
     legacy.page.submit();
     assert.equal(legacy.calls.inspected.length, 0);
     assert.equal(legacy.calls.saved.length, 1);
-    assert.deepEqual(legacy.calls.saved[0].checks, { torque: true, roadTest: false, cleaning: true });
+    assert.deepEqual(legacy.calls.saved[0].checks, { torque: true, roadTest: false });
     assert.equal(legacy.calls.saved[0].certificateIssued, false);
     await flush();
     assert.equal(legacy.page.data.declared, true);
@@ -444,7 +433,7 @@ test('竣工检验页：未完工与返工中只读拦截，旧已通过工单�
   }
 });
 
-function handoverOrder(cleaningConfirmed) {
+function handoverOrder() {
   return {
     id: 'o1',
     updatedAt: Date.now(),
@@ -463,18 +452,18 @@ function handoverOrder(cleaningConfirmed) {
     inspectionItems: [],
     works: [],
     photos: [],
-    finalInspection: { declared: true, cleaningConfirmed, checks: { cleaning: cleaningConfirmed } }
+    finalInspection: { declared: true, checks: {} }
   };
 }
 
-function setupHandoverPage(cleaningConfirmed) {
+function setupHandoverPage() {
   const api = require('../../services/api');
   const originals = { getOrder: api.getOrder, handover: api.handover };
   const calls = { submitted: [] };
-  api.getOrder = () => Promise.resolve(handoverOrder(cleaningConfirmed));
+  api.getOrder = () => Promise.resolve(handoverOrder());
   api.handover = (orderId, payload) => {
     calls.submitted.push(payload);
-    return Promise.resolve(handoverOrder(cleaningConfirmed));
+    return Promise.resolve(handoverOrder());
   };
   installWx();
   allowPermissions();
@@ -482,43 +471,33 @@ function setupHandoverPage(cleaningConfirmed) {
   return { page, calls, restore: () => Object.assign(api, originals) };
 }
 
-test('交车页：竣工已确认车容与随车物品时直接引用，不再重复勾选', async () => {
-  const { page, restore } = setupHandoverPage(true);
+test('交车页：物品与工具核对默认未勾选，需现场勾选后才能提交', async () => {
+  const { page, restore } = setupHandoverPage();
   try {
     page.onLoad({ id: 'o1' });
     await flush();
-    assert.equal(page.data.cleaningFromCompletion, true);
-    assert.equal(page.data.cleaned, true);
-
-    page.toggleCleaned();
-    assert.equal(page.data.cleaned, true, '引用竣工结论时不能取消');
-
-    const errors = page.collectSubmitErrors();
-    assert.equal(errors.some((error) => error.key === 'cleaned'), false, '不再要求重复勾选');
-  } finally {
-    restore();
-    cleanup(page);
-  }
-});
-
-test('交车页：竣工没有确认结论时仍需现场勾选，本地草稿不能改回未确认', async () => {
-  const { page, restore } = setupHandoverPage(false);
-  try {
-    page.onLoad({ id: 'o1' });
-    await flush();
-    assert.equal(page.data.cleaningFromCompletion, false);
     assert.equal(page.data.cleaned, false);
     assert.equal(page.collectSubmitErrors().some((error) => error.key === 'cleaned'), true);
 
     page.toggleCleaned();
     assert.equal(page.data.cleaned, true);
     assert.equal(page.collectSubmitErrors().some((error) => error.key === 'cleaned'), false);
+  } finally {
+    restore();
+    cleanup(page);
+  }
+});
 
-    // 引用竣工结论的工单：草稿里存的未确认状态不能覆盖引用结果。
-    page.setData({ cleaningFromCompletion: true });
-    const applied = page.applyDraftData({ payload: { cleaned: false } });
-    assert.equal(page.data.cleaned, true);
-    assert.equal(applied, false, '没有需要恢复的其他内容');
+test('交车页：车内外清洁为选填，可勾选也可不勾', async () => {
+  const { page, restore } = setupHandoverPage();
+  try {
+    page.onLoad({ id: 'o1' });
+    await flush();
+    assert.equal(page.data.cleaningDone, false);
+    page.toggleCleaningDone();
+    assert.equal(page.data.cleaningDone, true);
+    page.toggleCleaningDone();
+    assert.equal(page.data.cleaningDone, false);
   } finally {
     restore();
     cleanup(page);

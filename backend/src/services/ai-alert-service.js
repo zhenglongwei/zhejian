@@ -1,12 +1,13 @@
 // 全流程 AI 主动预警：AI 全程盯着这一单主动提醒，不等店员自己想起来。
 // 每条预警都是一条 AI 判断：可见、可否决、可留痕；涉及价格或把握低的预警禁止批量确认。
-// 规则只基于本单事实与本店历史事实；AI 只在配置可用时用于判断「报价项目与检测发现是否对得上」，
+// 普通预警只基于本单事实与本店历史事实；AI 用于名称对应比对，以及在店员手动点「查市场价」时联网核对同档公开报价区间。
 // AI 不可用、超时或返回异常时退化为本地比对，预警照常给出，手工流程不受影响。
 const prisma = require('../lib/prisma');
 const config = require('../config');
 const aiJudgments = require('./ai-judgment-service');
 const storeKnowledge = require('./store-knowledge-service');
-const quoteDraft = require('./quote-draft-service');
+const { findingsOf: loadOrderFindings } = require('../domain/quote-findings');
+const marketPrices = require('./market-price-service');
 const { loadOrder } = require('./order-service');
 const { confirmedRepairLines, linePartInfo } = require('../domain/evidence');
 const { lineDecision } = require('../domain/owner-decisions');
@@ -38,14 +39,125 @@ const {
 const DETECTION_STAGES = ['inspect', 'teardown'];
 const PREVIOUS_ORDER_LIMIT = 10;
 const NAME_QUERY_LIMIT = 20;
+const MARKET_SCAN_MAX_ITEMS = 4;
+const PREFLIGHT_MARKET_MAX_ITEMS = 6;
 const WARRANTY_TERM_PATTERN = /\d+\s*(年|个月|月|万公里|公里|km)/i;
+// 例行保养以车主保养诉求和保养周期为依据，不按故障检测发现判断「无检测依据」。
+const MAINTENANCE_DEMAND_PATTERN = /小保养|大保养|常规保养|例行保养|基础保养|首保|保养|换.*机油|机油.*(更换|换)|换.*机滤|机滤|机油滤/;
+const ROUTINE_MAINTENANCE_NAME_PATTERN = /机油|机滤|空气滤|空调滤|空调格|空滤|火花塞|刹车油|制动液|防冻液|冷却液|雨刮|玻璃水|变速箱油|助力油|汽油滤|燃油滤/;
+const PREFLIGHT_CACHE_LIMIT = 200;
+const preflightScanCaches = new WeakMap();
 
 function client(options) {
   return (options && options.client) || prisma;
 }
 
+function preflightCacheOf(db) {
+  if (!db || (typeof db !== 'object' && typeof db !== 'function')) return null;
+  let cache = preflightScanCaches.get(db);
+  if (!cache) {
+    cache = new Map();
+    preflightScanCaches.set(db, cache);
+  }
+  return cache;
+}
+
+// 提交前检查只看「报价 + 检测/照片/施工等单据事实」是否变化；未变化直接复用上次结果，不重复调 AI。
+function preflightFingerprint(order, payload) {
+  const source = order || {};
+  const photos = (source.photos || [])
+    .filter((photo) => photo && !photo.pendingRef)
+    .map((photo) => ({
+      id: photo.id || '',
+      stage: photo.stage || '',
+      url: photo.url || '',
+      caption: photo.caption || '',
+      captionStatus: photo.captionStatus || '',
+      inspectionItemId: photo.inspectionItemId || '',
+      teardownItemId: photo.teardownItemId || '',
+      workId: photo.workId || '',
+      evidenceKind: photo.evidenceKind || ''
+    }))
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const quotes = (source.quotes || []).map((quote) => ({
+    id: quote.id || '',
+    kind: quote.kind || '',
+    status: quote.status || '',
+    lines: (quote.lines || []).map((line) => ({
+      id: line.id || '',
+      kind: line.kind || '',
+      name: line.name || '',
+      priceCents: Number(line.priceCents) || 0,
+      supplyType: line.supplyType || '',
+      partSource: line.partSource || '',
+      partBrand: line.partBrand || '',
+      partModel: line.partModel || '',
+      warranty: line.warranty || '',
+      decision: line.decision || '',
+      evidencePhotoId: line.evidencePhotoId || '',
+      evidenceNote: line.evidenceNote || '',
+      partInfo: line.partInfo || null
+    }))
+  }));
+  const works = (source.repairWorks || []).map((work) => ({
+    id: work.id || '',
+    quoteLineId: work.quoteLineId || '',
+    completedAt: work.completedAt ? new Date(work.completedAt).toISOString() : ''
+  }));
+  return aiJudgments.inputHashOf({
+    quote: payload && payload.quote ? pageLines(payload.quote) : null,
+    finalMileage: payload && payload.finalMileage !== undefined && payload.finalMileage !== null
+      ? String(payload.finalMileage).trim()
+      : '',
+    findings: findingsOf(source).map((item) => ({
+      source: item.source || '',
+      name: item.name || '',
+      bodyPart: item.bodyPart || '',
+      note: item.note || '',
+      photoId: item.photoId || ''
+    })),
+    lines: currentLines(source, payload),
+    photos,
+    quotes,
+    works,
+    facts: {
+      cancelledAt: source.cancelledAt ? new Date(source.cancelledAt).toISOString() : '',
+      deliveredAt: source.deliveredAt ? new Date(source.deliveredAt).toISOString() : '',
+      repairCompletedAt: source.repairCompletedAt ? new Date(source.repairCompletedAt).toISOString() : '',
+      intakeMileage: Number(source.intakeMileage) || 0,
+      reportMileage: source.report ? Number(source.report.finalMileage) || 0 : 0,
+      demand: String(source.demand || source.ownerRequest || '').trim(),
+      vehicleText: marketPrices.vehicleTextOf(source)
+    }
+  });
+}
+
+function recallPreflightScan(db, orderId, fingerprint) {
+  const cache = preflightCacheOf(db);
+  const saved = cache && cache.get(orderId);
+  if (!saved || saved.fingerprint !== fingerprint) return null;
+  return saved;
+}
+
+function rememberPreflightScan(db, orderId, snapshot) {
+  const cache = preflightCacheOf(db);
+  if (!cache) return;
+  if (cache.size >= PREFLIGHT_CACHE_LIMIT && !cache.has(orderId)) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(orderId, snapshot);
+}
+
 function cleanText(value, max) {
   return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function isRoutineMaintenanceLine(order, line) {
+  const name = cleanText(line && line.name, TARGET_MAX);
+  if (!name || !ROUTINE_MAINTENANCE_NAME_PATTERN.test(name)) return false;
+  const demand = cleanText((order && (order.demand || order.ownerRequest)) || '', 400);
+  return MAINTENANCE_DEMAND_PATTERN.test(demand);
 }
 
 function money(cents) {
@@ -125,7 +237,7 @@ function hasDetectionPhoto(line, photos) {
 
 function findingsOf(order) {
   const handlingById = new Map((order.inspectionItems || []).map((item) => [item.id, item.handling || '']));
-  return quoteDraft.findingsOf(order).map((item) => Object.assign({}, item, {
+  return loadOrderFindings(order).map((item) => Object.assign({}, item, {
     handling: item.source === 'precheck' ? (handlingById.get(item.id) || '') : ''
   }));
 }
@@ -142,7 +254,10 @@ function pageLines(quote) {
     supplyType: line && line.supplyType === 'parts' ? 'parts' : (line && line.supplyType === 'service' ? 'service' : ''),
     warranty: cleanText(line && line.warranty, 120),
     photoId: cleanText(line && line.photoId, 191),
-    note: cleanText(line && line.note, 500)
+    note: cleanText(line && line.note, 500),
+    partBrand: cleanText(line && line.partBrand, 80),
+    partModel: cleanText(line && line.partModel, 80),
+    partSource: cleanText(line && line.partSource, 40)
   })).filter((line) => line.name);
 }
 
@@ -161,7 +276,10 @@ function persistedLines(order) {
         supplyType: line.supplyType || '',
         warranty: cleanText(line.warranty, 120),
         photoId: line.evidencePhotoId || '',
-        note: cleanText(line.evidenceNote, 500)
+        note: cleanText(line.evidenceNote, 500),
+        partBrand: cleanText(line.partBrand, 80),
+        partModel: cleanText(line.partModel, 80),
+        partSource: cleanText(line.partSource, 40)
       })))
     .filter((line) => line.name);
 }
@@ -354,7 +472,7 @@ async function buildContext(order, payload, auth, options = {}) {
   const db = client(options);
   const findings = findingsOf(order);
   const lines = currentLines(order, payload);
-  const photos = order.photos || [];
+  const photos = (order.photos || []).filter((photo) => !photo.pendingRef);
   const names = [...new Set(lines.map((line) => line.name))].slice(0, NAME_QUERY_LIMIT);
   const stats = new Map();
   if (names.length) {
@@ -433,6 +551,7 @@ function detect(order, context) {
     }
 
     for (const line of lines) {
+      if (isRoutineMaintenanceLine(order, line)) continue;
       if (coverage.basedLines.has(line.name) || hasDetectionPhoto(line, photos)) continue;
       const confirmed = coverage.confirmedUnbasedLines.has(line.name);
       alerts.push({
@@ -521,8 +640,8 @@ function detect(order, context) {
     const work = works.find((item) => item.quoteLineId === line.id);
     const expected = !!(work && work.completedAt) || !!order.repairCompletedAt || !!order.deliveredAt;
     if (!expected) continue;
-    const hasNewPart = (order.photos || []).some((photo) => {
-      return !!work && photo.workId === work.id && photo.evidenceKind === 'new_part'
+    const hasNewPart = (order.photos || []).filter((photo) => !photo.pendingRef).some((photo) => {
+      return !!work && photo.workId === work.id && ['new_part', 'work_result'].includes(photo.evidenceKind)
         && !!photo.url && photo.captionStatus !== 'rejected';
     });
     if (hasNewPart) continue;
@@ -568,7 +687,8 @@ function toEntry(alert, model) {
       typeLabel: alertLabel(alert.type),
       title: cleanText(alert.title, TITLE_MAX),
       detail: cleanText(alert.detail, DETAIL_MAX),
-      targetName: cleanText(alert.targetKey, TARGET_MAX)
+      targetName: cleanText(alert.targetKey, TARGET_MAX),
+      ...(alert.market ? { market: alert.market } : {})
     },
     reason: cleanText(alert.reason, REASON_MAX),
     confidence: alert.confidence,
@@ -616,7 +736,8 @@ function alertView(entry, row) {
     decidedByName: (row && row.decidedByName) || '',
     decidedAt: isoDate(row && row.decidedAt),
     decisionNote: (row && row.decisionNote) || '',
-    createdAt: isoDate(row && row.createdAt)
+    createdAt: isoDate(row && row.createdAt),
+    ...(payload.market ? { market: payload.market } : {})
   };
 }
 
@@ -670,12 +791,13 @@ async function loadRows(db, orderId) {
   });
 }
 
-// 只读查看：按已保存的单据状态给出当前预警，不写任何判断。
+// 只读查看：按已保存的单据状态给出当前预警，不写任何判断；已查过的市场价缓存只比对不联网。
 async function getAlerts(orderId, auth, options = {}) {
   const db = client(options);
   const order = await loadOrder(orderId, auth.storeId, db);
   const context = await buildContext(order, null, auth, Object.assign({}, options, { useAi: false }));
-  const entries = detect(order, context).map((alert) => toEntry(alert, ''));
+  const entries = detect(order, context).map((alert) => toEntry(alert, ''))
+    .concat(cachedMarketEntries(order, null, context.model));
   return buildView(order, entries, await loadRows(db, orderId), { aiUsed: false });
 }
 
@@ -683,18 +805,192 @@ async function getAlerts(orderId, auth, options = {}) {
 async function scanAlerts(orderId, payload, auth, options = {}) {
   const db = client(options);
   const order = await loadOrder(orderId, auth.storeId, db);
+  // 仅提交报价前的预检（includeMarket=true）自动跑大模型纯知识快查（约 3 秒）；抽屉手动「查市场价」才走联网慢查。
+  if (payload && payload.includeMarket === true && !order.cancelledAt) {
+    const fingerprint = preflightFingerprint(order, payload);
+    const cached = recallPreflightScan(db, order.id, fingerprint);
+    if (cached) {
+      return buildView(order, cached.entries, await loadRows(db, order.id), {
+        marketMessage: cached.marketMessage,
+        aiUsed: cached.aiUsed,
+        skipped: 0,
+        reused: true
+      });
+    }
+    let marketMessage = '';
+    try {
+      const batch = await runQuickMarketBatch(db, order, payload, options);
+      marketMessage = batch.marketMessage;
+    } catch (error) {
+      marketMessage = 'AI 参考均价暂未完成，已给出其余预警结果，不影响正常报价';
+    }
+    return persistAndBuildView(db, order, payload, auth, options, { marketMessage }, (context, entries) => {
+      rememberPreflightScan(db, order.id, {
+        fingerprint,
+        entries,
+        aiUsed: context.aiUsed,
+        marketMessage
+      });
+    });
+  }
+  return persistAndBuildView(db, order, payload, auth, options);
+}
+
+async function persistAndBuildView(db, order, payload, auth, options, extra = {}, onBuilt) {
   const context = await buildContext(order, payload, auth, Object.assign({}, options, { useAi: true }));
-  const entries = detect(order, context).map((alert) => toEntry(alert, context.model));
+  const entries = detect(order, context).map((alert) => toEntry(alert, context.model))
+    .concat(cachedMarketEntries(order, payload, context.model));
   let skipped = 0;
   if (entries.length) {
     // 已被店员确认或否决的同一输入不再重试，只把新出现的预警写进去。
-    const saved = await aiJudgments.saveJudgments(orderId, entries, auth, options);
+    const saved = await aiJudgments.saveJudgments(order.id, entries, auth, options);
     skipped = saved.skipped.length;
   }
-  return buildView(order, entries, await loadRows(db, orderId), {
+  if (typeof onBuilt === 'function') onBuilt(context, entries);
+  return buildView(order, entries, await loadRows(db, order.id), Object.assign({}, extra, {
     aiUsed: context.aiUsed,
     skipped
-  });
+  }));
+}
+
+function uniquePricedLines(order, payload) {
+  const seen = new Set();
+  const result = [];
+  for (const line of currentLines(order, payload)) {
+    if (line.priceCents <= 0) continue;
+    const key = `${line.name}|${line.partBrand || ''}|${line.partModel || ''}|${line.note || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(line);
+  }
+  return result;
+}
+
+function marketAlertOf(line, analysis) {
+  const priceText = marketPrices.priceTextOf(line.priceCents);
+  const rangeText = marketPrices.rangeTextOf(analysis.lowCents, analysis.highCents);
+  const typicalCents = marketPrices.baseTypicalCents(analysis);
+  const typicalText = marketPrices.priceTextOf(typicalCents);
+  const overUpper = line.priceCents > analysis.highCents;
+  const abovePct = typicalCents > 0 ? Math.max(0, Math.round(((line.priceCents - typicalCents) / typicalCents) * 100)) : 0;
+  const providerLabel = analysis.providerLabel || '大模型';
+  const supportLabel = analysis.supportLabel || '理由偏弱';
+  const supportSummary = analysis.supportSummary || '';
+  return {
+    type: 'price_above_market',
+    targetKey: line.name,
+    title: `「${line.name}」报价偏高`,
+    detail: `均价约 ${typicalText}，常见区间 ${rangeText}`,
+    reason: `AI 行业行情估算（${providerLabel}参考均价）：均价约 ${typicalText}、区间 ${rangeText}，本单 ${priceText} ${overUpper ? '已高于区间上限' : `比常见均价高出约 ${abovePct}%`}。${supportLabel}：${supportSummary}。`,
+    confidence: analysis.confidence || 'medium',
+    input: {
+      line: line.name,
+      partBrand: line.partBrand || '',
+      partModel: line.partModel || '',
+      priceCents: line.priceCents,
+      lowCents: analysis.lowCents,
+      highCents: analysis.highCents,
+      typicalCents
+    },
+    market: {
+      mode: analysis.mode || 'model',
+      provider: analysis.provider || '',
+      providerLabel,
+      priceCents: line.priceCents,
+      priceText,
+      rangeText,
+      typicalText,
+      abovePct,
+      tierLabel: analysis.tierLabel || '',
+      supportLevel: analysis.supportLevel || 'weak',
+      supportLabel,
+      supportSummary,
+      highEndChannel: analysis.highEndChannel || '',
+      highEndPriceText: analysis.highEndPriceText || '',
+      stale: !!analysis.stale,
+      checkedAt: analysis.checkedAt || ''
+    }
+  };
+}
+
+// 普通扫描只读缓存：已经用模型估算过的市场价在本单改价后立刻按新价与区间上限重新比对，不重复调模型。
+function cachedMarketEntries(order, payload, model) {
+  if (order.cancelledAt) return [];
+  const vehicleText = marketPrices.vehicleTextOf(order);
+  const entries = [];
+  for (const line of uniquePricedLines(order, payload)) {
+    const analysis = marketPrices.getCached(marketPrices.specCacheKey(order.storeId, line, vehicleText), { allowStale: true });
+    if (!analysis) continue;
+    const typicalCents = marketPrices.baseTypicalCents(analysis);
+    const aboveTypical25 = line.priceCents >= Math.round(typicalCents * 1.25);
+    if (line.priceCents <= analysis.highCents && !aboveTypical25) continue;
+    entries.push(toEntry(marketAlertOf(line, analysis), analysis.model || model || ''));
+  }
+  return entries;
+}
+
+async function storeCityOf(db, order) {
+  if (order.store && order.store.city) return cleanText(order.store.city, 40);
+  if (db.store && typeof db.store.findUnique === 'function') {
+    const row = await db.store.findUnique({ where: { id: order.storeId }, select: { city: true } }).catch(() => null);
+    if (row && row.city) return cleanText(row.city, 40);
+  }
+  return '';
+}
+
+// 纯模型批量估价：提交预检与抽屉手动「查市场价」都走同一条豆包→千问→混元纯模型链，绝不联网搜索。
+async function runModelMarketBatch(db, order, payload, options, maxItems) {
+  const candidates = uniquePricedLines(order, payload);
+  const vehicleText = marketPrices.vehicleTextOf(order);
+  const uncached = candidates
+    .filter((line) => !marketPrices.getCached(marketPrices.specCacheKey(order.storeId, line, vehicleText)))
+    .sort((a, b) => b.priceCents - a.priceCents);
+  const batch = uncached.slice(0, maxItems);
+  const city = options.city !== undefined ? cleanText(options.city, 40) : await storeCityOf(db, order);
+
+  const results = await Promise.all(batch.map((line) => marketPrices.ensureModelAnalysis(
+    { storeId: order.storeId, city, line, vehicleText },
+    {
+      marketAiConfig: options.marketAiConfig || config.alertAi,
+      marketProviders: options.marketProviders,
+      fetchImpl: options.fetchImpl,
+      timeoutMs: options.marketTimeoutMs
+    }
+  )));
+  const succeeded = results.filter((item) => item.ok).length;
+  const failed = batch.length - succeeded;
+  const remainingUncached = Math.max(0, uncached.length - batch.length);
+
+  let marketMessage = '';
+  if (!candidates.length) {
+    marketMessage = '还没有填好单价';
+  } else if (!batch.length) {
+    marketMessage = '已复用近期参考均价';
+  } else if (succeeded > 0 && failed === 0) {
+    marketMessage = remainingUncached
+      ? `已核对 ${succeeded} 项，另有 ${remainingUncached} 项未核对`
+      : 'AI 参考均价已核对（模型估算）';
+  } else if (succeeded > 0) {
+    marketMessage = `已核对 ${succeeded} 项，${failed} 项暂无参考`;
+  } else {
+    marketMessage = '本次未生成价格参考，不影响报价';
+  }
+  return { marketMessage, batchCount: batch.length, succeeded, failed, remainingUncached };
+}
+
+async function runQuickMarketBatch(db, order, payload, options) {
+  return runModelMarketBatch(db, order, payload, options, PREFLIGHT_MARKET_MAX_ITEMS);
+}
+
+// 抽屉手动「查市场价」：同样纯模型回复（豆包→千问→混元），单次最多新估算报价最高的 4 项，复用 7 天新鲜缓存。
+async function scanMarketPriceAlerts(orderId, payload, auth, options = {}) {
+  const db = client(options);
+  const order = await loadOrder(orderId, auth.storeId, db);
+  if (order.cancelledAt) {
+    return Object.assign(await getAlerts(orderId, auth, options), { marketMessage: '工单已取消，无需查市场价' });
+  }
+  const batch = await runModelMarketBatch(db, order, payload, options, MARKET_SCAN_MAX_ITEMS);
+  return persistAndBuildView(db, order, payload, auth, options, { marketMessage: batch.marketMessage });
 }
 
 module.exports = {
@@ -710,5 +1006,6 @@ module.exports = {
   toEntry,
   buildView,
   getAlerts,
-  scanAlerts
+  scanAlerts,
+  scanMarketPriceAlerts
 };

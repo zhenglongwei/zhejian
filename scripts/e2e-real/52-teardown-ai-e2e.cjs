@@ -1547,7 +1547,7 @@ async function aiCompletion(flow, context) {
   const projects = (s.projectChecks || []).map((project) => project.name);
   let res = await agentSend(flow, {
     label: 'AI 竣工自检留档',
-    text: `请完成竣工核验并留档：${projects.map((name) => `项目「${name}」`).join('、')}核验合格（所有项目都勾选 true）；车容清洁已完成（cleaning 为 true）；扭矩检查已做（torque 为 true）；本次未做路试：路试里程 roadTestDistanceKm 填 0，路试项 checks.roadTest 不要勾选（false），路试结论写「${NO_ROAD_TEST_NOTE}」；未签发纸质合格证：certificateIssued 为 false，证书说明 certificateNote 写「${CERT_NOTE}」。请保存竣工自检。`
+    text: `请完成竣工核验并留档：${projects.map((name) => `项目「${name}」`).join('、')}核验合格（所有项目都勾选 true）；扭矩检查已做（torque 为 true）；本次未做路试：路试里程 roadTestDistanceKm 填 0，路试项 checks.roadTest 不要勾选（false），路试结论写「${NO_ROAD_TEST_NOTE}」；未签发纸质合格证：certificateIssued 为 false，证书说明 certificateNote 写「${CERT_NOTE}」。请保存竣工自检。`
   });
   flow.log('ai-completion-reply', { reply: res.reply, actions: res.actions, confirmations: res.confirmations });
   let confirm = await confirmTool(flow, 'save_completion', '确认保存竣工自检', { waitMs: 5000 });
@@ -1556,7 +1556,7 @@ async function aiCompletion(flow, context) {
     if (!check.declared) {
       res = await agentSend(flow, {
         label: 'AI 竣工自检补充',
-        text: `请保存竣工自检：checks 中 torque=true、cleaning=true、checks.roadTest=false、projects 每个施工项目都设为 true；roadTestDistanceKm=0；roadTestResult「${NO_ROAD_TEST_NOTE}」；certificateIssued=false；certificateNote「${CERT_NOTE}」。`
+        text: `请保存竣工自检：checks 中 torque=true、checks.roadTest=false、projects 每个施工项目都设为 true；roadTestDistanceKm=0；roadTestResult「${NO_ROAD_TEST_NOTE}」；certificateIssued=false；certificateNote「${CERT_NOTE}」。`
       });
       confirm = await confirmTool(flow, 'save_completion', '确认保存竣工自检（补充）', { waitMs: 6000 });
     }
@@ -1566,7 +1566,7 @@ async function aiCompletion(flow, context) {
       tool: 'save_completion',
       label: 'AI 竣工自检纠正',
       confirmLabel: '确认保存竣工自检（纠正）',
-      text: `系统显示竣工自检尚未留档。请真正调用 save_completion 工具保存：checks 中 torque=true、cleaning=true、checks.roadTest=false、projects 每个施工项目都设为 true；roadTestDistanceKm=0；roadTestResult「${NO_ROAD_TEST_NOTE}」；certificateIssued=false；certificateNote「${CERT_NOTE}」。生成确认卡，不要只回复文字。`
+      text: `系统显示竣工自检尚未留档。请真正调用 save_completion 工具保存：checks 中 torque=true、checks.roadTest=false、projects 每个施工项目都设为 true；roadTestDistanceKm=0；roadTestResult「${NO_ROAD_TEST_NOTE}」；certificateIssued=false；certificateNote「${CERT_NOTE}」。生成确认卡，不要只回复文字。`
     });
     res = retry.res;
     confirm = retry.confirm;
@@ -1675,7 +1675,7 @@ async function aiHandover(flow, context) {
   let res = await agentSend(flow, {
     label: 'AI 交车归档',
     image: DELIVERY_IMAGE,
-    text: `请办理交车：车主已现场核对车辆并确认接车（ownerConfirmed 为 true）；未处理项已向车主确认（pendingConfirmed 为 true）；质保条款已向车主说明并确认（warrantyConfirmed 为 true），质保说明写「本次维修项目按门店质保条款执行，具体以交车单与门店质保说明为准」；最终里程${FINAL_MILEAGE}公里，油量${FUEL_LEVEL}；车容清洁已确认（cleaned 为 true）；已结算（settled 为 true）；本单无配件更换，旧件去向按不涉及旧件（not_applicable）；附件是交车照片，请作为 delivery 交车照使用。`
+    text: `请办理交车：车主已现场核对车辆并确认接车（ownerConfirmed 为 true）；未处理项已向车主确认（pendingConfirmed 为 true）；质保条款已向车主说明并确认（warrantyConfirmed 为 true），质保说明写「本次维修项目按门店质保条款执行，具体以交车单与门店质保说明为准」；最终里程${FINAL_MILEAGE}公里，油量${FUEL_LEVEL}；车内外物品已核对（cleaned 为 true）；已结算（settled 为 true）；本单无配件更换，旧件去向按不涉及旧件（not_applicable）；附件是交车照片，请作为 delivery 交车照使用。`
   });
   flow.log('ai-handover-reply', { reply: res.reply, actions: res.actions, confirmations: res.confirmations });
   let confirm = await confirmTool(flow, 'handover_order', '确认交车归档', { waitMs: 6000 });

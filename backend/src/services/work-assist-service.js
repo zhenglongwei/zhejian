@@ -94,7 +94,7 @@ function pageState(payload) {
       oldPartsStatus: OLD_PART_STATUSES.includes(item.oldPartsStatus) ? item.oldPartsStatus : '',
       station: cleanStation(item.station),
       photos: (Array.isArray(item.photos) ? item.photos : [])
-        .filter((photo) => photo && photo.url && PHOTO_KINDS.includes(photo.evidenceKind))
+        .filter((photo) => photo && photo.url && (PHOTO_KINDS.includes(photo.evidenceKind) || photo.evidenceKind === 'work_result'))
         .map((photo) => ({ url: String(photo.url), evidenceKind: photo.evidenceKind }))
     });
   });
@@ -128,8 +128,13 @@ function buildCandidates(order, page) {
     const state = page.get(line.id) || { note: '', oldPartsStatus: '', photos: [] };
     const saved = savedWorkPhotos(order, work);
     const pending = state.photos;
-    const has = (kind) => saved.some((photo) => (photo.evidenceKind || 'finish') === kind)
-      || pending.some((photo) => photo.evidenceKind === kind);
+    const has = (kind) => saved.some((photo) => {
+      const actual = photo.evidenceKind || 'finish';
+      return actual === kind || (actual === 'work_result' && (kind === 'finish' || kind === 'new_part'));
+    }) || pending.some((photo) => {
+      const actual = photo.evidenceKind || 'finish';
+      return actual === kind || (actual === 'work_result' && (kind === 'finish' || kind === 'new_part'));
+    });
     const oldPartsStatus = state.oldPartsStatus || (work && work.oldPartsStatus) || '';
     const settled = oldPartSettled(order, work, oldPartsStatus);
     // 留证门槛放宽：纯工时项目可免完工照；同工位连续施工的项目可沿用上一项的完工照。
@@ -151,7 +156,7 @@ function buildCandidates(order, page) {
       lineName: cleanText(line.name, TITLE_MAX),
       supplyType,
       work,
-      kinds: allowedPhotoKinds(supplyType),
+      kinds: allowedPhotoKinds(supplyType, line),
       missing,
       oldPartsStatus,
       hasFinish: finishSatisfied,
@@ -572,7 +577,7 @@ function buildAttributionPrompt(candidates, photos = []) {
     '你是维修门店内部施工留证归属助手。先看每张照片画面，用一句中文写清画面内容，再判断它是否属于本单已列出的施工项目。',
     '匹配已有项目时，只能使用下方列出的 quoteLineId 与用途，不得编造项目或改写项目名称，matched 填 true。',
     '画面内容不属于本单列出的任何项目时（可能是识别错误，也可能是超出本单施工范围的项目），matched 填 false，quoteLineId 与 evidenceKind 留空，并在 suggestedName 里用简短中文给出它对应的施工项目名称。',
-    '用途含义：finish 完工效果；new_part 新件或配件身份；old_part 旧件；assembly 装配或修复过程；torque 扭矩或标记；before 施工前状态。',
+    '用途含义：finish 完工效果；new_part 新件或配件身份；old_part 旧件；assembly 装配或修复过程；torque 螺栓复紧后的扭矩或标记（仅可用用途列出的项目）。施工前画面不单独归类，检查原图沿用预检记录。',
     '只评价可见画面，不判断维修质量、故障原因或安全性能，不猜测看不清的品牌、型号与数值；看不清或无法确认时把 confidence 填 low。',
     '必须覆盖输入中的每一张照片。每张图片前都标了 photoId，按顺序对应如下；photoId 必须原样返回，不要自行编号：',
     roster || '- 本批没有照片',

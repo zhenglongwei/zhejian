@@ -1,4 +1,5 @@
 const DECISIONS = Object.freeze(['agree', 'defer', 'reject']);
+const { lineAmountCents } = require('../../../utils/quote-line');
 
 // 历史已确认报价没有逐项决定，保留原先“确认即全部施工”的业务含义。
 function lineDecision(line, quote) {
@@ -10,7 +11,7 @@ function lineDecision(line, quote) {
 }
 
 function lineAmount(line) {
-  return Math.max(0, Number(line.qty) || 0) * Math.max(0, Number(line.priceCents) || 0);
+  return lineAmountCents(line && line.qty, line && line.priceCents);
 }
 
 function agreedLines(quote) {

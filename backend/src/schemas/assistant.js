@@ -48,8 +48,6 @@ const assistantRecognizeSchema = z.object({
       // 预检举升组项目：需举升后才能记正常或异常。
       liftRequired: z.boolean().optional().default(false),
       // 施工项目的当前子字段：店员改判时模型要对照原值。
-      actionBasis: z.string().trim().max(20).optional().default(''),
-      actionBasisNote: z.string().trim().max(300).optional().default(''),
       station: z.string().trim().max(40).optional().default(''),
       oldPartsStatus: z.string().trim().max(20).optional().default(''),
       oldPartsNote: z.string().trim().max(300).optional().default(''),
@@ -161,8 +159,6 @@ const assistantUndoSchema = z.object({
     // 口述代记的正常项：撤回后恢复原样，按口述的标记一并还原。
     oral: z.boolean().optional().default(false),
     // 施工项目改判/清空前的内容。
-    actionBasis: z.string().trim().max(20).optional().default(''),
-    actionBasisNote: z.string().trim().max(300).optional().default(''),
     station: z.string().trim().max(40).optional().default(''),
     oldPartsStatus: z.string().trim().max(20).optional().default(''),
     oldPartsNote: z.string().trim().max(300).optional().default('')

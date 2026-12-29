@@ -33,7 +33,7 @@ async function bottomButton(flow, text) {
   await flow.mp.pageScrollTo(10000);
   await sleep(1000);
   const page = await flow.page();
-  const buttons = await page.$$('.case-actions .btn');
+  const buttons = await page.$$('.case-next__primary, .case-actions .btn');
   for (const button of buttons) {
     if (String(await button.text() || '').trim() === text) {
       await button.tap();

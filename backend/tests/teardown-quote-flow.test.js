@@ -97,13 +97,24 @@ function mockPersistence(t, order) {
   return prisma;
 }
 
-test('车主逐项同意报价中的拆检费：自动生成等额已确认拆检授权并绑定已登记部位', async (t) => {
+test('车主逐项同意报价中的拆检费：自动生成等额已确认拆检授权并只绑定快照列明部位', async (t) => {
   const order = baseOrder({
     quotes: [{
       id: 'q1', kind: 'main', status: 'sent', version: 1, issuedAt: new Date(), diagnosticAuthorizationId: '',
-      lines: [inspectionLine(), repairLine('r1', '更换前刹车片')]
+      lines: [inspectionLine({
+        itemIds: ['ti1'],
+        proposedScopeSnapshot: {
+          items: [{ itemId: 'ti1', part: '前刹车分泵', partKey: 'brake_caliper', side: '', inspectTarget: '分泵活塞是否卡滞' }],
+          amountCents: 20000,
+          feeTerms: '拆检费 200 元，维修时抵扣',
+          risks: '可能损坏卡钳螺丝'
+        }
+      }), repairLine('r1', '更换前刹车片')]
     }],
-    teardownItems: [{ id: 'ti1', orderId: 'o1', part: '前刹车分泵', authorizationId: '', result: '' }]
+    teardownItems: [
+      { id: 'ti1', orderId: 'o1', part: '前刹车分泵', inspectTarget: '分泵活塞是否卡滞', authorizationId: '', result: '' },
+      { id: 'ti2', orderId: 'o1', part: '前刹车盘', inspectTarget: '盘面厚度', authorizationId: '', result: '' }
+    ]
   });
   const quote = order.quotes[0];
   const audits = [];
@@ -160,11 +171,13 @@ test('车主逐项同意报价中的拆检费：自动生成等额已确认拆�
   assert.equal(quote.diagnosticAuthorizationId, created.id);
   assert.equal(quote.status, 'confirmed');
   assert.equal(order.teardownItems[0].authorizationId, created.id);
+  assert.equal(order.teardownItems[1].authorizationId, '', '未列入快照的其他部位不自动并入旧授权');
+  assert.equal(created.risks, '可能损坏卡钳螺丝');
   const authAudit = audits.find((audit) => audit.action === 'teardown.authorization_from_quote');
   assert.ok(authAudit, '留下车主同意拆检费视同授权的审计');
   assert.equal(authAudit.channel, 'owner_link');
   assert.match(authAudit.text, /视同拆检授权/);
-  assert.match(authAudit.text, /自动纳入授权/);
+  assert.match(authAudit.text, /授权范围仅限报价展示部位：前刹车分泵/);
 });
 
 test('车主只同意维修项、拒绝拆检费时不生成拆检授权', async (t) => {
@@ -245,6 +258,72 @@ test('已授权拆检没记全结果或没发布报告前，补充报价不许�
   await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /照片|依据|不存在/);
 });
 
+test('车主同意拆检费但报价没勾选部位：按报价备注生成拆检项并写入授权范围', async (t) => {
+  const order = baseOrder({
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'sent', version: 1, issuedAt: new Date(), diagnosticAuthorizationId: '',
+      lines: [inspectionLine({
+        evidenceNote: '发动机内有异响，必须拆开查看。',
+        feeTerms: '检测费可抵扣后续维修费'
+      }), repairLine('r1', '更换机油')]
+    }]
+  });
+  const quote = order.quotes[0];
+  const audits = [];
+  mockPersistence(t, order);
+  const tx = {
+    $queryRaw: async () => [],
+    repairOrder: prisma.repairOrder,
+    quoteLine: {
+      async update({ where, data }) {
+        const line = quote.lines.find((item) => item.id === where.id);
+        Object.assign(line, data);
+        return line;
+      }
+    },
+    diagnosticAuthorization: {
+      async create({ data }) {
+        order.diagnosticAuthorizations.unshift(data);
+        return data;
+      }
+    },
+    teardownItem: {
+      async aggregate() { return { _max: { sortOrder: null } }; },
+      async updateMany() { return { count: 0 }; },
+      async create({ data }) {
+        order.teardownItems.push(data);
+        return data;
+      }
+    },
+    repairQuote: {
+      async update({ where, data }) {
+        Object.assign(quote, data);
+        return quote;
+      }
+    },
+    auditTrail: { async create({ data }) { audits.push(data); return data; } }
+  };
+  prisma.$transaction = async (callback) => callback(tx);
+
+  await quotes.confirmQuoteById('o1', 'q1', { storeId: 's1', name: '车主' }, {
+    channel: 'owner_link',
+    decisions: [{ lineId: 'l_da', decision: 'agree' }, { lineId: 'r1', decision: 'agree' }]
+  });
+
+  const created = order.diagnosticAuthorizations[0];
+  assert.equal(created.scopeReason, '发动机内有异响，必须拆开查看。', '授权范围要保留报价备注，不能退化成项目名');
+  assert.equal(order.teardownItems.length, 1);
+  const item = order.teardownItems[0];
+  assert.equal(item.part, '发动机');
+  assert.equal(item.reason, '发动机内有异响，必须拆开查看。');
+  assert.equal(item.source, 'quote');
+  assert.equal(item.sourceItemName, '深度诊断/拆检费');
+  assert.equal(item.authorizationId, created.id);
+  assert.equal(item.orderId, 'o1');
+  const audit = audits.find((entry) => entry.action === 'teardown.authorization_from_quote');
+  assert.match(audit.text, /按报价说明生成拆检项：发动机/);
+});
+
 test('车主进度：施工项只列维修项目，拆检节点优先，结算明细随进度同步', () => {
   const order = baseOrder({
     quotes: [
@@ -317,7 +396,7 @@ test('车主进度每个节点带具体内容：报价明细、竣工检验与�
       safety: { result: 'passed', note: '' },
       leak: { result: 'na', note: '' }
     },
-    finalChecks: { mode: 'projects', projects: [{ name: '更换前刹车片', checked: true }], roadTest: true, cleaning: true },
+    finalChecks: { mode: 'projects', projects: [{ name: '更换前刹车片', checked: true }], roadTest: true },
     roadTestResult: '制动正常，无异响',
     roadTestDistanceKm: 6,
     report: {
@@ -335,9 +414,10 @@ test('车主进度每个节点带具体内容：报价明细、竣工检验与�
   assert.ok(facts.quality, '竣工检验节点带检验内容');
   assert.equal(facts.quality.projectResults[0].resultLabel, '检验正常');
   assert.equal(facts.quality.checks.find((check) => check.key === 'leak').resultLabel, '不适用');
-  // 项目制单不再显示固定的「扭矩复紧」行，最终检验只剩路试与清洁两项。
-  assert.equal(facts.quality.finalChecks.items.length, 2);
+  // 项目制单竣工核验只剩路试一项（扭矩复紧、车容/物品核对均已移出竣工节点）。
+  assert.equal(facts.quality.finalChecks.items.length, 1);
   assert.equal(facts.quality.finalChecks.items.some((item) => item.key === 'torque'), false);
+  assert.equal(facts.quality.finalChecks.items[0].key, 'roadTest');
   assert.equal(facts.quality.roadTestDistanceKm, 6);
   assert.ok(facts.quality.declaredAt);
   assert.ok(facts.delivery, '交车节点带交车摘要');

@@ -80,17 +80,17 @@ function projectCheckRule(name) {
   return PROJECT_CHECK_RULES.find((rule) => rule.test.test(value)) || DEFAULT_PROJECT_CHECK;
 }
 
-function workNeedsActionBasis(line) {
-  const name = String(line && line.name || '');
-  const supplyType = line && (line.supplyType || (line.partInfo && line.partInfo.supplyType));
-  return supplyType === 'parts' || /更换|替换|重装|翻新|修复/.test(name);
-}
-
 // 留证门槛：含配件的项目必须留完工照；纯工时项目可免，但涉及安全部位的项目仍需完工照。
 function workRequiresFinishPhoto(line) {
   const supplyType = line && (line.supplyType || (line.partInfo && line.partInfo.supplyType));
   if (supplyType === 'parts') return true;
   return (projectCheckRule(line && line.name).qualityDimensions || []).includes('safety');
+}
+
+// 扭矩/标记照只对需要复紧螺栓的机修类项目有意义，漆面修复、外观件和一般工时项目不展示。
+function workNeedsTorquePhoto(line) {
+  const key = projectCheckRule(line && line.name).key;
+  return ['brake', 'steering', 'suspension', 'drivetrain', 'oil', 'tire'].includes(key);
 }
 
 function buildProjectCheckDefinitions(lines) {
@@ -131,8 +131,8 @@ module.exports = {
   PROJECT_CHECK_RULES,
   DEFAULT_PROJECT_CHECK,
   projectCheckRule,
-  workNeedsActionBasis,
   workRequiresFinishPhoto,
+  workNeedsTorquePhoto,
   buildProjectCheckDefinitions,
   qualityDimensionsForProjects
 };

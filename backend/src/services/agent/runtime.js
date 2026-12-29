@@ -5,11 +5,65 @@ const { findTool, validateArguments } = require('./registry');
 
 const DEFAULT_MAX_STEPS = 8;
 const MAX_COMPANION_RETRIES = 2;
-const MAX_TOOL_RESULT_CHARS = 6000;
+const MAX_SUGGESTION_GUIDE_RETRIES = 2;
+// 回复里出现这些字样时，界面必须真的有对应确认卡；否则就是模型在引导店员点不存在的按钮。
+const MISSING_CONFIRM_BUTTON_RE = /采用并加入清单|点击[^。\n]{0,20}(?:建议卡|确认卡)/;
+const MAX_TOOL_RESULT_CHARS = 24000;
 const WRITE_CLAIM_VERBS = '写入|记录|记为|保存|设置|发出|发起|登记|绑定|更新|添加|删除|修改|提交|发布|完成|开启|打开|生成|派工|开工|完工|结算|收款|交车|归档|质检|通过';
 const UNBACKED_WRITE_CLAIM = new RegExp(
   `(?:已将|已把|已成功|已[为对在给][^。，,\n]{0,30}?(?:${WRITE_CLAIM_VERBS})|已经[把将为对给][^。，,\n]{0,30}?(?:${WRITE_CLAIM_VERBS})|已(?:${WRITE_CLAIM_VERBS})|已经(?:${WRITE_CLAIM_VERBS}))`
 );
+
+// 高特异性“出确认卡却谎称已执行”声明：对应工具只生成了确认卡（未真正执行）时，不许说成已落库/已加入清单。
+const STAGE_CLAIM_GUARDS = [
+  { tool: 'complete_precheck', label: '完成预检', re: /(已完成预检|已把预检做完|已经完成预检)/ },
+  { tool: 'issue_quote', label: '生成报价单', re: /(已生成报价单|已保存报价单|已创建报价单|报价单已生成)/ },
+  { tool: 'settle_order', label: '结算收款', re: /(已完成结算|结算已完成|已结清车款)/ },
+  { tool: 'handover_order', label: '交车归档', re: /(已完成交车|已交车给车主)/ },
+  { tool: 'add_precheck_suggestions', label: '建议项加入清单', re: /(已加进清单|已加入预检清单|已经加进清单)/ }
+];
+
+// 返回未兑现的写入声明说明；无问题返回 ''。确认卡只代表待店员确认，不算业务已执行。
+function unbackedClaimLabel(content, events, confirmations) {
+  const text = String(content || '').trim();
+  if (!text) return '';
+  const allEvents = Array.isArray(events) ? events : [];
+  const executedNames = new Set(allEvents
+    .filter((event) => event && event.ok && !event.readOnly)
+    .map((event) => event.name));
+  const confirmationTools = new Set((confirmations || []).map((item) => item && item.tool));
+  const hasExecutedWrite = executedNames.size > 0;
+  for (const rule of STAGE_CLAIM_GUARDS) {
+    if (!executedNames.has(rule.tool) && confirmationTools.has(rule.tool) && rule.re.test(text)) return rule.label;
+  }
+  // 状态陈述（如“预检已完成”）与有真实依据的卡片生成声明豁免：都不算模型刚执行了落库写入。
+  let residual = text.replace(/预检已完成|预检已经做完了?/g, '');
+  if (allEvents.some((event) => event && event.ok && event.name === 'diagnose_precheck')) {
+    residual = residual.replace(/已(?:经)?生成[^。！？\n]{0,6}(?:诊断分析|诊断卡)|(?:诊断分析|诊断卡)已(?:经)?生成/g, '');
+  }
+  if (confirmations && confirmations.length) {
+    residual = residual.replace(/已(?:经)?生成[^。！？\n]{0,6}(?:确认卡|建议卡)|(?:确认卡|建议卡)已(?:经)?生成/g, '');
+  }
+  if (hasExecutedWrite) return '';
+  if (confirmations && confirmations.length) {
+    // 只有待确认卡、没有任何已执行写入时，声称业务已写入而没说明是确认卡，属于把待确认说成已完成。
+    return UNBACKED_WRITE_CLAIM.test(residual) ? '待确认事项被说成已完成' : '';
+  }
+  return UNBACKED_WRITE_CLAIM.test(residual) ? '任何工单改动' : '';
+}
+
+function fallbackForUnbackedClaim(events, confirmations) {
+  if (confirmations && confirmations.length) {
+    return '确认卡已经生成，等你点击确认后才会正式执行，目前还没有完成落库。';
+  }
+  const doneReceipts = (events || [])
+    .filter((event) => event && event.ok && !event.readOnly && event.receipt)
+    .map((event) => event.receipt);
+  if (doneReceipts.length) {
+    return `实际已完成的操作是：${doneReceipts.slice(0, 3).join('；')}。其余刚才提到的改动还没有执行。`;
+  }
+  return '刚才那次回复只是文字说明，实际没有执行写入，工单记录没有改动。需要记哪一项，可以直接再说一次。';
+}
 
 function normalizeCall(call, step, index, usedIds) {
   const raw = call && typeof call === 'object' ? call : {};
@@ -69,6 +123,36 @@ function assistantToolMessage(content, calls) {
   };
 }
 
+// 超长回执不能直接把 data 全丢掉（模型会误以为查不到信息），保留顶层字段、渐进压缩数组与长文本。
+function shrinkLongestArraysAndStrings(value, budget) {
+  const trimmedArrays = new Set();
+  let text = JSON.stringify(value);
+  for (let round = 0; round < 40 && text.length > budget; round += 1) {
+    let changed = false;
+    const visit = (node) => {
+      if (!node || typeof node !== 'object') return;
+      Object.keys(node).forEach((key) => {
+        if (key === 'receipt' || key === 'truncated' || key === 'truncationNote') return;
+        const child = node[key];
+        if (Array.isArray(child) && child.length > 3 && !trimmedArrays.has(child)) {
+          node[key] = child.slice(0, Math.ceil(child.length / 2));
+          trimmedArrays.add(node[key]);
+          changed = true;
+        } else if (typeof child === 'string' && child.length > 600) {
+          node[key] = `${child.slice(0, Math.ceil(child.length / 2))}…`;
+          changed = true;
+        } else if (child && typeof child === 'object') {
+          visit(child);
+        }
+      });
+    };
+    visit(value.data || value);
+    if (!changed) break;
+    text = JSON.stringify(value);
+  }
+  return value;
+}
+
 function stringifyResult(result) {
   let text;
   try {
@@ -78,12 +162,16 @@ function stringifyResult(result) {
   }
   if (typeof text !== 'string') return JSON.stringify({ ok: false, error: '操作结果为空' });
   if (text.length <= MAX_TOOL_RESULT_CHARS) return text;
-  return JSON.stringify({
-    ok: !!(result && result.ok),
-    receipt: result && result.receipt ? result.receipt : '',
-    error: result && result.error ? result.error : '',
-    truncated: true
-  });
+  let fitted;
+  try {
+    fitted = JSON.parse(text);
+  } catch (error) {
+    fitted = { ok: !!(result && result.ok) };
+  }
+  shrinkLongestArraysAndStrings(fitted, MAX_TOOL_RESULT_CHARS - 160);
+  fitted.truncated = true;
+  fitted.truncationNote = '回执过长，部分长列表或长文本已缩减保留前半部分（其余字段仍在）；如需省略项可用更精确的工具或参数查询。';
+  return JSON.stringify(fitted);
 }
 
 // 确认卡声明了配套工具时（如加查建议必须先有诊断分析），本轮还没有配套工具的成功输出就返回它的名字。
@@ -128,6 +216,8 @@ function eventOf(step, tool, args, result) {
 async function runToolLoop(options = {}) {
   const messages = Array.isArray(options.messages) ? options.messages.slice() : [];
   const tools = Array.isArray(options.tools) ? options.tools : [];
+  // advertisedTools 只控制每轮发给模型的工具目录（注意力减负）；执行与权限仍按完整 tools 注册表判定。
+  const advertisedTools = Array.isArray(options.advertisedTools) ? options.advertisedTools : tools;
   const callModel = options.callModel;
   const ctx = options.ctx || {};
   const maxSteps = Math.max(1, Math.min(Number(options.maxSteps) || DEFAULT_MAX_STEPS, 20));
@@ -141,29 +231,54 @@ async function runToolLoop(options = {}) {
   let lastToolStepContent = '';
   let stepCount = 0;
   let claimGuardRetried = false;
+  // 虚假确认按钮引导最多纠正两次：优先让模型补调 add_precheck_suggestions，仍不调则交由上层兜底。
+  let suggestionGuideRetries = 0;
   // 配套输出最多催两次：出建议卡后催一次，末轮只回回执再催一次，仍缺就按现状返回。
   let companionRetries = 0;
   let extraSteps = 0;
 
   for (let step = 0; step < maxSteps + extraSteps; step += 1) {
     stepCount = step + 1;
-    const response = await callModel({ messages, tools }) || {};
+    const response = await callModel({ messages, tools: advertisedTools }) || {};
     const content = typeof response.content === 'string' ? response.content : '';
     const rawCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
     lastContent = content;
     if (rawCalls.length && content.trim()) lastToolStepContent = content;
 
     if (!rawCalls.length) {
-      const hasBackedAction = confirmations.length > 0
-        || events.some((event) => event.ok && !event.readOnly);
-      if (!claimGuardRetried && !hasBackedAction && UNBACKED_WRITE_CLAIM.test(content)) {
-        claimGuardRetried = true;
+      const hasSuggestionConfirmation = confirmations.length > 0;
+      if (!hasSuggestionConfirmation && suggestionGuideRetries < MAX_SUGGESTION_GUIDE_RETRIES && MISSING_CONFIRM_BUTTON_RE.test(content)) {
+        suggestionGuideRetries += 1;
+        extraSteps += 1;
         messages.push({ role: 'assistant', content });
         messages.push({
           role: 'user',
-          content: '你刚才的回复没有任何工具调用，但文字里声称已经完成改动。请实际调用对应工具完成后再简短回复，不要只回复文字；如果不需要改动，请如实说明没有改动。'
+          content: '你刚才的回复让店员点击「采用并加入清单」或建议卡，但你没有调用 add_precheck_suggestions，对话框里根本没有这张确认卡和按钮！请立即二选一：1）确实建议补充不拆件检查项：现在调用 add_precheck_suggestions 工具（检查项数量与格式以工具参数要求为准，method 只能是 visual/lift/road）生成真实确认卡；2）不打算生成确认卡：重写回复正文，删掉所有「采用并加入清单」「点击建议卡」等字眼，只保留诊断分析和排查建议。'
         });
         continue;
+      }
+      const claimIssue = unbackedClaimLabel(content, events, confirmations);
+      if (claimIssue && !claimGuardRetried) {
+        claimGuardRetried = true;
+        // 补上重试预算，避免在最后一个 step 触发 continue 后直接跳出循环、把原假声明当结果返回。
+        extraSteps += 1;
+        messages.push({ role: 'assistant', content });
+        messages.push({
+          role: 'user',
+          content: claimIssue === '任何工单改动'
+            ? '你刚才的回复没有任何工具调用，但文字里声称已经完成改动。请实际调用对应工具完成后再简短回复，不要只回复文字；如果不需要改动，请如实说明没有改动。'
+            : `你刚才的回复声称了尚未真正执行完成的事项（${claimIssue}），但系统没有对应的工具执行成功回执（待确认卡不算已执行）。请现在调用对应工具办理（需确认的会生成确认卡），或如实改写为待确认/未执行说明，不要编造已完成。`
+        });
+        continue;
+      }
+      if (claimIssue) {
+        return {
+          reply: fallbackForUnbackedClaim(events, confirmations),
+          events,
+          confirmations,
+          steps: stepCount,
+          stopped: 'final'
+        };
       }
       // 末轮只回了回执、配套输出仍缺：同样要求补齐。
       const missingCompanion = missingCompanionTool(tools, confirmations, events);
@@ -209,10 +324,12 @@ async function runToolLoop(options = {}) {
           result = { ok: false, error: validationError };
         } else if (denied) {
           result = { ok: false, error: denied };
-        } else if (tool.requiresConfirmation) {
+        } else if (tool.requiresConfirmation || await evaluateConfirmWhen(tool, parsed.value, ctx)) {
           const created = typeof ctx.createConfirmation === 'function'
             ? await ctx.createConfirmation(tool, parsed.value, ctx)
             : null;
+          const signedArgs = created && typeof created === 'object' && created.args && typeof created.args === 'object'
+            ? created.args : parsed.value;
           const token = created && typeof created === 'object' ? created.token : (created || '');
           const preview = created && typeof created === 'object' && created.preview
             ? created.preview
@@ -223,7 +340,7 @@ async function runToolLoop(options = {}) {
             title: tool.title,
             node: tool.node,
             preview,
-            args: parsed.value
+            args: signedArgs
           };
           if (created && typeof created === 'object' && created.expiresAt) confirmation.expiresAt = created.expiresAt;
           confirmations.push(confirmation);
@@ -246,7 +363,7 @@ async function runToolLoop(options = {}) {
       }
 
       const event = eventOf(step, tool, { name: call.name, args: eventArgs }, result);
-      if (tool && tool.requiresConfirmation && result && result.needsConfirmation) {
+      if (tool && result && result.needsConfirmation) {
         const confirmation = confirmations[confirmations.length - 1];
         if (confirmation) confirmation.eventIndex = events.length;
       }
@@ -272,7 +389,9 @@ async function runToolLoop(options = {}) {
 
     if (step + 1 >= maxSteps + extraSteps) {
       return {
-        reply: lastContent.trim() ? lastContent : lastToolStepContent,
+        reply: unbackedClaimLabel(lastContent, events, confirmations)
+          ? fallbackForUnbackedClaim(events, confirmations)
+          : (lastContent.trim() ? lastContent : lastToolStepContent),
         events,
         confirmations,
         steps: stepCount,
@@ -282,7 +401,9 @@ async function runToolLoop(options = {}) {
   }
 
   return {
-    reply: lastContent.trim() ? lastContent : lastToolStepContent,
+    reply: unbackedClaimLabel(lastContent, events, confirmations)
+      ? fallbackForUnbackedClaim(events, confirmations)
+      : (lastContent.trim() ? lastContent : lastToolStepContent),
     events,
     confirmations,
     steps: stepCount,
@@ -310,9 +431,20 @@ function publicActions(events) {
   });
 }
 
+async function evaluateConfirmWhen(tool, args, ctx) {
+  if (typeof tool.confirmWhen !== 'function') return false;
+  try {
+    return !!(await tool.confirmWhen(args, ctx));
+  } catch (error) {
+    return true;
+  }
+}
+
 module.exports = {
   runToolLoop,
   publicActions,
+  unbackedClaimLabel,
+  MISSING_CONFIRM_BUTTON_RE,
   parseArguments,
   stringifyResult,
   DEFAULT_MAX_STEPS

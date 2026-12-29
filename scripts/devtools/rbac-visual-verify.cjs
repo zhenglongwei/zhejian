@@ -69,8 +69,8 @@ async function openAsStaff(miniProgram, url) {
       return { canHandover: p.data.canHandover, toast };
     });
     assert.equal(handover.canHandover, true);
-    assert.match(handover.toast, /清洁|结算/);
-    // 权限校验通过后进入原有业务校验；保持清洁/结算未勾选，不会发起诉求。
+    assert.match(handover.toast, /物品|结清|结算/);
+    // 权限校验通过后进入原有业务校验；保持物品核对/结算未勾选，不会发起诉求。
     console.log('PASS  员工交车权限保留（未提交）', handover);
 
     await openAsStaff(miniProgram, '/pages/employees/index');

@@ -1,15 +1,31 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-21T08:43:42.683Z",
+  "generatedAt": "2026-12-27T05:30:00.158Z",
   "auditType": "static-miniprogram-pages-only",
   "status": "passed",
   "exitCode": 0,
   "scope": {
     "appJson": "app.json",
     "pageCount": 31,
-    "mainPackagePageCount": 31,
-    "subpackagePageCount": 0,
-    "subpackages": [],
+    "mainPackagePageCount": 21,
+    "subpackagePageCount": 10,
+    "subpackages": [
+      {
+        "root": "pages/owner",
+        "pages": [
+          "pages/owner/intake/index",
+          "pages/owner/precheck/index",
+          "pages/owner/diagnosis/index",
+          "pages/owner/teardown/index",
+          "pages/owner/package/index",
+          "pages/owner/quote/index",
+          "pages/owner/progress/index",
+          "pages/owner/completion/index",
+          "pages/owner/settlement/index",
+          "pages/owner/report/index"
+        ]
+      }
+    ],
     "tabBar": {
       "custom": true,
       "color": "#5A5F58",
@@ -21,7 +37,7 @@
         "pages/mine/index"
       ]
     },
-    "wxssFilesScanned": 43,
+    "wxssFilesScanned": 45,
     "referenceDesignWidthRpx": 750,
     "referenceViewportPx": 375,
     "pxConversion": "375px 参考视口下 1px = 2rpx；仅将明确低于 20rpx 的直接数值计为失败，变量先解析 token。",
@@ -33,16 +49,16 @@
     "missingFileCount": 0,
     "missingComponentReferenceCount": 0,
     "configurationErrorCount": 0,
-    "eventBindingCount": 702,
-    "staticEventBindingCount": 702,
+    "eventBindingCount": 626,
+    "staticEventBindingCount": 626,
     "highConfidenceMissingEventCount": 0,
     "unresolvedDynamicEventPageCount": 0,
-    "fontSizeDeclarationCount": 986,
+    "fontSizeDeclarationCount": 1132,
     "lowFontSizeCount": 0,
     "unresolvedFontTokenCount": 0,
-    "layoutReviewSignalCount": 7,
+    "layoutReviewSignalCount": 2,
     "pagesOutsideExplicitMainReportSet": 11,
-    "pagesWithoutDirectRouteReferenceInAutomationScripts": 9
+    "pagesWithoutDirectRouteReferenceInAutomationScripts": 6
   },
   "missingFiles": [],
   "missingComponentReferences": [],
@@ -56,10 +72,10 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 3,
+      "line": 10,
       "element": "view",
       "classes": "page handover-page",
-      "estimatedChildrenWidthPx": 1020,
+      "estimatedChildrenWidthPx": 662,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     },
@@ -68,70 +84,10 @@
       "confidence": "review-only",
       "page": "pages/handover/index",
       "file": "pages/handover/index.wxml",
-      "line": 64,
-      "element": "view",
-      "classes": "handover-group",
-      "estimatedChildrenWidthPx": 668,
-      "narrowViewportUpperBoundPx": 292,
-      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
-    },
-    {
-      "kind": "nonwrapping-fixed-content",
-      "confidence": "review-only",
-      "page": "pages/handover/index",
-      "file": "pages/handover/index.wxml",
-      "line": 69,
-      "element": "view",
-      "classes": "handover-group__body",
-      "estimatedChildrenWidthPx": 633,
-      "narrowViewportUpperBoundPx": 292,
-      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
-    },
-    {
-      "kind": "nonwrapping-fixed-content",
-      "confidence": "review-only",
-      "page": "pages/handover/index",
-      "file": "pages/handover/index.wxml",
-      "line": 70,
+      "line": 39,
       "element": "view",
       "classes": "card",
-      "estimatedChildrenWidthPx": 393,
-      "narrowViewportUpperBoundPx": 292,
-      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
-    },
-    {
-      "kind": "nonwrapping-fixed-content",
-      "confidence": "review-only",
-      "page": "pages/handover/index",
-      "file": "pages/handover/index.wxml",
-      "line": 166,
-      "element": "view",
-      "classes": "handover-group",
-      "estimatedChildrenWidthPx": 510,
-      "narrowViewportUpperBoundPx": 292,
-      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
-    },
-    {
-      "kind": "nonwrapping-fixed-content",
-      "confidence": "review-only",
-      "page": "pages/handover/index",
-      "file": "pages/handover/index.wxml",
-      "line": 174,
-      "element": "view",
-      "classes": "handover-group__body",
-      "estimatedChildrenWidthPx": 461,
-      "narrowViewportUpperBoundPx": 292,
-      "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
-    },
-    {
-      "kind": "nonwrapping-fixed-content",
-      "confidence": "review-only",
-      "page": "pages/handover/index",
-      "file": "pages/handover/index.wxml",
-      "line": 188,
-      "element": "view",
-      "classes": "card handover-report",
-      "estimatedChildrenWidthPx": 314,
+      "estimatedChildrenWidthPx": 419,
       "narrowViewportUpperBoundPx": 292,
       "reason": "不换行弹性行内的固定/最小宽度及边距估算超过 320px 屏去掉页面左右 padding 后的宽度；可能挤压、裁切或溢出，需结合实际数据与真机确认。"
     }
@@ -153,12 +109,9 @@
     ],
     "withoutDirectRouteReferenceInAutomationScripts": [
       "pages/vehicle/index",
-      "pages/teardown/index",
       "pages/owner/intake/index",
       "pages/owner/precheck/index",
       "pages/owner/diagnosis/index",
-      "pages/owner/teardown/index",
-      "pages/owner/package/index",
       "pages/owner/completion/index",
       "pages/owner/settlement/index"
     ],
@@ -185,8 +138,8 @@
         "wxss": true
       },
       "usingComponents": [],
-      "eventBindings": 12,
-      "staticEventBindings": 12,
+      "eventBindings": 13,
+      "staticEventBindings": 13,
       "resolvedPageMethods": 18,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
@@ -201,6 +154,8 @@
         "scripts/e2e-real/47-precheck-ai.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/e2e-real/debug-nav-elements.cjs",
         "scripts/e2e-real/debug-nav-measure.cjs",
         "scripts/e2e-real/driver.cjs",
@@ -218,9 +173,9 @@
         "wxss": true
       },
       "usingComponents": [],
-      "eventBindings": 2,
-      "staticEventBindings": 2,
-      "resolvedPageMethods": 5,
+      "eventBindings": 3,
+      "staticEventBindings": 3,
+      "resolvedPageMethods": 8,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -240,14 +195,14 @@
       },
       "usingComponents": [
         {
-          "name": "ai-assistant",
-          "request": "/components/ai-assistant/index",
-          "resolved": "components/ai-assistant/index"
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 86,
-      "staticEventBindings": 86,
-      "resolvedPageMethods": 104,
+      "eventBindings": 55,
+      "staticEventBindings": 55,
+      "resolvedPageMethods": 96,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -268,6 +223,8 @@
         "scripts/e2e-real/43-case-and-owner-qa.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/devtools/quote-owner-entry-verify.cjs",
         "scripts/devtools/rbac-verify.cjs"
       ],
@@ -462,14 +419,14 @@
           "resolved": "components/photo-add/index"
         },
         {
-          "name": "ai-assistant",
-          "request": "/components/ai-assistant/index",
-          "resolved": "components/ai-assistant/index"
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 85,
-      "staticEventBindings": 85,
-      "resolvedPageMethods": 142,
+      "eventBindings": 74,
+      "staticEventBindings": 74,
+      "resolvedPageMethods": 175,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -485,6 +442,8 @@
         "scripts/e2e-real/47-precheck-ai.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/e2e-real/debug-media-userpath-upload.cjs",
         "scripts/e2e-real/debug-mock-media-upload.cjs",
         "scripts/e2e-real/debug-reopen-inspect.cjs",
@@ -523,7 +482,8 @@
         "scripts/e2e-real/24-parts-rework-flow.cjs",
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
-        "scripts/e2e-real/50-store-branches.cjs"
+        "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs"
       ],
       "namedInMainReportFlowSet": true
     },
@@ -545,14 +505,22 @@
           "name": "form-error-panel",
           "request": "/components/form-error-panel/index",
           "resolved": "components/form-error-panel/index"
+        },
+        {
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 46,
-      "staticEventBindings": 46,
-      "resolvedPageMethods": 40,
+      "eventBindings": 53,
+      "staticEventBindings": 53,
+      "resolvedPageMethods": 67,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
-      "directRouteReferenceScripts": [],
+      "directRouteReferenceScripts": [
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs"
+      ],
       "namedInMainReportFlowSet": false
     },
     {
@@ -563,10 +531,16 @@
         "wxml": true,
         "wxss": true
       },
-      "usingComponents": [],
-      "eventBindings": 78,
-      "staticEventBindings": 78,
-      "resolvedPageMethods": 69,
+      "usingComponents": [
+        {
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
+        }
+      ],
+      "eventBindings": 58,
+      "staticEventBindings": 58,
+      "resolvedPageMethods": 91,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -579,6 +553,8 @@
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/devtools/rbac-verify.cjs",
         "scripts/devtools/rbac-visual-verify.cjs"
       ],
@@ -597,11 +573,16 @@
           "name": "nav-bar",
           "request": "/components/nav-bar/index",
           "resolved": "components/nav-bar/index"
+        },
+        {
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 14,
-      "staticEventBindings": 14,
-      "resolvedPageMethods": 13,
+      "eventBindings": 25,
+      "staticEventBindings": 25,
+      "resolvedPageMethods": 44,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -611,6 +592,8 @@
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/devtools/rbac-visual-verify.cjs"
       ],
       "namedInMainReportFlowSet": true
@@ -625,14 +608,14 @@
       },
       "usingComponents": [
         {
-          "name": "ai-assistant",
-          "request": "/components/ai-assistant/index",
-          "resolved": "components/ai-assistant/index"
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 66,
-      "staticEventBindings": 66,
-      "resolvedPageMethods": 103,
+      "eventBindings": 40,
+      "staticEventBindings": 40,
+      "resolvedPageMethods": 88,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -646,7 +629,9 @@
         "scripts/e2e-real/28-task6-ui-smoke.cjs",
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
-        "scripts/e2e-real/50-store-branches.cjs"
+        "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs"
       ],
       "namedInMainReportFlowSet": true
     },
@@ -665,21 +650,23 @@
           "resolved": "components/nav-bar/index"
         },
         {
-          "name": "ai-assistant",
-          "request": "/components/ai-assistant/index",
-          "resolved": "components/ai-assistant/index"
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 26,
-      "staticEventBindings": 26,
-      "resolvedPageMethods": 37,
+      "eventBindings": 39,
+      "staticEventBindings": 39,
+      "resolvedPageMethods": 69,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
         "scripts/e2e-real/17-completion.cjs",
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
-        "scripts/e2e-real/50-store-branches.cjs"
+        "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs"
       ],
       "namedInMainReportFlowSet": true
     },
@@ -713,14 +700,14 @@
       },
       "usingComponents": [
         {
-          "name": "ai-assistant",
-          "request": "/components/ai-assistant/index",
-          "resolved": "components/ai-assistant/index"
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 46,
-      "staticEventBindings": 46,
-      "resolvedPageMethods": 82,
+      "eventBindings": 30,
+      "staticEventBindings": 30,
+      "resolvedPageMethods": 75,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -730,6 +717,8 @@
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/devtools/rbac-visual-verify.cjs"
       ],
       "namedInMainReportFlowSet": true
@@ -766,14 +755,14 @@
       },
       "usingComponents": [
         {
-          "name": "ai-assistant",
-          "request": "/components/ai-assistant/index",
-          "resolved": "components/ai-assistant/index"
+          "name": "agent-chat",
+          "request": "/components/agent-chat/index",
+          "resolved": "components/agent-chat/index"
         }
       ],
-      "eventBindings": 46,
-      "staticEventBindings": 46,
-      "resolvedPageMethods": 80,
+      "eventBindings": 42,
+      "staticEventBindings": 42,
+      "resolvedPageMethods": 88,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [
@@ -920,7 +909,10 @@
       "resolvedPageMethods": 8,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
-      "directRouteReferenceScripts": [],
+      "directRouteReferenceScripts": [
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs"
+      ],
       "namedInMainReportFlowSet": false
     },
     {
@@ -948,7 +940,10 @@
       "resolvedPageMethods": 12,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
-      "directRouteReferenceScripts": [],
+      "directRouteReferenceScripts": [
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs"
+      ],
       "namedInMainReportFlowSet": false
     },
     {
@@ -969,6 +964,11 @@
           "name": "precheck-report",
           "request": "/components/precheck-report/index",
           "resolved": "components/precheck-report/index"
+        },
+        {
+          "name": "owner-qa-chat",
+          "request": "/components/owner-qa-chat/index",
+          "resolved": "components/owner-qa-chat/index"
         }
       ],
       "eventBindings": 21,
@@ -983,6 +983,8 @@
         "scripts/e2e-real/42-full-journey.cjs",
         "scripts/e2e-real/48-full-acceptance.cjs",
         "scripts/e2e-real/50-store-branches.cjs",
+        "scripts/e2e-real/51-teardown-manual-e2e.cjs",
+        "scripts/e2e-real/52-teardown-ai-e2e.cjs",
         "scripts/e2e-real/save-quote-context.cjs",
         "scripts/devtools/quote-owner-entry-verify.cjs"
       ],
@@ -1001,11 +1003,16 @@
           "name": "nav-bar",
           "request": "/components/nav-bar/index",
           "resolved": "components/nav-bar/index"
+        },
+        {
+          "name": "owner-qa-chat",
+          "request": "/components/owner-qa-chat/index",
+          "resolved": "components/owner-qa-chat/index"
         }
       ],
-      "eventBindings": 15,
-      "staticEventBindings": 15,
-      "resolvedPageMethods": 20,
+      "eventBindings": 14,
+      "staticEventBindings": 14,
+      "resolvedPageMethods": 17,
       "eventAnalysisComplete": true,
       "eventAnalysisNote": null,
       "directRouteReferenceScripts": [

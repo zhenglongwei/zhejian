@@ -1,7 +1,4 @@
 {
   "navigationStyle": "custom",
-  "navigationBarTitleText": "案例",
-  "usingComponents": {
-    "agent-chat": "/components/agent-chat/index"
-  }
+  "navigationBarTitleText": "案例"
 }

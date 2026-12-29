@@ -115,7 +115,7 @@
                     <text class="quote-line__name">{{line.name}}</text>
                     <text class="quote-line__amount">{{line.amountText}}</text>
                   </view>
-                  <view class="quote-line__meta">{{line.qty}} × {{line.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{line.partBrand}}"> · {{line.partBrand}}</text><text wx:if="{{line.partModel}}"> · {{line.partModel}}</text></view>
+                  <view class="quote-line__meta">{{line.qty}}{{line.unit || ''}} × {{line.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{line.partBrand}}"> · {{line.partBrand}}</text><text wx:if="{{line.partModel}}"> · {{line.partModel}}</text></view>
                   <view wx:if="{{line.feeSplitText}}" class="quote-line__meta">{{line.feeSplitText}}</view>
                   <view wx:if="{{line.kind === 'inspection' && line.feeTerms}}" class="quote-line__meta">费用约定：{{line.feeTerms}}</view>
                   <view wx:if="{{line.warranty}}" class="quote-line__meta">质保：{{line.warranty}}</view>
@@ -204,7 +204,7 @@
               </block>
               <view wx:if="{{quality.roadTestResult}}" class="quote-line__meta">路试结论：{{quality.roadTestResult}}{{quality.roadTestDistanceKm ? '（' + quality.roadTestDistanceKm + ' km）' : ''}}</view>
               <view wx:if="{{quality.note}}" class="quote-line__meta">检验说明：{{quality.note}}</view>
-              <view wx:if="{{quality.declaredAtText}}" class="quote-line__meta">竣工声明：{{quality.declaredAtText}}<text wx:if="{{quality.inspector}}"> · {{quality.inspector}}</text></view>
+              <view wx:if="{{quality.declaredAtText}}" class="quote-line__meta">竣工检验留档：{{quality.declaredAtText}}<text wx:if="{{quality.inspector}}"> · {{quality.inspector}}</text></view>
             </view>
 
             <view wx:elif="{{item.key === 'settled' && settlement}}">
@@ -222,7 +222,7 @@
                   <view class="bill-item__name">{{bill.name}}<text wx:if="{{bill.fromSupplement}}" class="work-item__addon">增项</text></view>
                   <text class="bill-item__amount">{{bill.amountText}}</text>
                 </view>
-                <view class="bill-item__meta">{{bill.qty}} × {{bill.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{bill.partSource}}"> · {{bill.partSource}}</text><text wx:if="{{bill.partBrand}}"> · {{bill.partBrand}}</text></view>
+                <view class="bill-item__meta">{{bill.qty}}{{bill.unit || ''}} × {{bill.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{bill.partSource}}"> · {{bill.partSource}}</text><text wx:if="{{bill.partBrand}}"> · {{bill.partBrand}}</text></view>
                 <view wx:if="{{bill.feeSplitText}}" class="bill-item__meta">{{bill.feeSplitText}}</view>
                 <view wx:if="{{bill.kind === 'inspection' && bill.feeTerms}}" class="bill-item__meta">费用约定：{{bill.feeTerms}}</view>
                 <view wx:if="{{bill.warranty}}" class="bill-item__meta">质保：{{bill.warranty}}</view>

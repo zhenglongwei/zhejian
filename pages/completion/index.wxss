@@ -49,8 +49,75 @@
   min-width: 0;
 }
 
+.completion-project-card {
+  margin-top: 16rpx;
+  padding: 20rpx;
+  border: 1rpx solid #E4DED2;
+  border-radius: 12rpx;
+  background: #FFFEFB;
+}
+
+.completion-project-card.form-field--error {
+  border-color: #C85A4C;
+  background: #FFFBFA;
+}
+
+.completion-project-card.form-field--focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 4rpx rgba(31, 78, 61, .12);
+}
+
+.completion-project-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.project-result-tag {
+  flex: 0 0 auto;
+  padding: 4rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.project-result-tag.is-pending {
+  background: #FDF1E8;
+  color: #B54E2B;
+}
+
+.project-result-tag.is-passed {
+  background: #E7F1EC;
+  color: var(--color-primary);
+}
+
+.project-result-tag.is-warning {
+  background: #FDF1E8;
+  color: #8E3520;
+}
+
+.completion-subsection {
+  margin-top: 24rpx;
+  padding: 20rpx 20rpx 4rpx;
+  border: 1rpx solid #E7E1D6;
+  border-radius: 12rpx;
+  background: #FAF8F3;
+}
+
+.completion-subsection__title {
+  color: var(--color-text-primary);
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
+.completion-subsection .completion-check {
+  border-top-color: #E6E0D5;
+}
+
 .completion-project__result {
-  margin-top: 8rpx;
+  margin-top: 12rpx;
   color: var(--color-text-secondary);
   font-size: 26rpx;
   line-height: 1.6;
@@ -58,13 +125,40 @@
 
 .completion-result-options {
   display: flex;
-  gap: 14rpx;
-  margin-top: 14rpx;
+  gap: 12rpx;
+  margin-top: 16rpx;
 }
 
 .completion-result-options .choice {
+  display: flex;
   flex: 1;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 64rpx;
+  padding: 12rpx 8rpx;
+  border: 2rpx solid #D5CEC1;
+  border-radius: 8rpx;
+  background: #FFFFFF;
+  color: var(--color-text-secondary);
+  font-size: 26rpx;
+  font-weight: 500;
+  line-height: 1.3;
   text-align: center;
+  box-sizing: border-box;
+}
+
+.completion-result-options .choice--active {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #FFFEFB;
+  font-weight: 600;
+}
+
+.completion-result-options .choice--active.is-warning {
+  border-color: #A64B2A;
+  background: #A64B2A;
+  color: #FFFEFB;
 }
 
 .completion-project__note {

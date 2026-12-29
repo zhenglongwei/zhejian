@@ -591,7 +591,7 @@ test('未开放的节点仍提示手工填写，不发起调用', async () => {
   assert.equal(calls.fetch, 0);
 });
 
-test('施工节点：照片按六类归到项目，起草说明与处理依据，清单外发现不丢', async () => {
+test('施工节点：照片按类别归到项目，起草说明与工位旧件，忽略处理依据且不丢清单外发现', async () => {
   const { options, calls } = buildOptions(JSON.stringify({
     reply: '刹车片与旧件照片',
     details: [{ label: '右前轮', text: '刹车片已拆下，旧件明显磨薄' }],
@@ -618,7 +618,7 @@ test('施工节点：照片按六类归到项目，起草说明与处理依据�
     node: 'work',
     context: {
       items: [
-        { name: '更换前刹车片', checklistKey: 'ql1', note: '施工说明：；处理依据：' },
+        { name: '更换前刹车片', checklistKey: 'ql1', note: '已拆下前刹车片检查' },
         { name: '更换机油机滤', checklistKey: 'ql2' }
       ]
     }
@@ -628,7 +628,8 @@ test('施工节点：照片按六类归到项目，起草说明与处理依据�
   assert.equal(result.nodeLabel, '施工');
   assert.equal(result.items.length, 1);
   assert.equal(result.items[0].key, 'ql1');
-  assert.equal(result.items[0].actionBasis, 'replaced_recovered');
+  assert.equal('actionBasis' in result.items[0], false);
+  assert.equal('actionBasisNote' in result.items[0], false);
   assert.equal(result.items[0].station, '1号举升机');
   assert.equal(result.items[0].oldPartsStatus, 'take');
   // 非法照片类别不采信，合法的按项目挂上。
@@ -722,7 +723,6 @@ test('竣工节点：模型把编号写进 name 时仍能对回核验项，不�
       items: [
         { name: '扭矩复紧', checklistKey: 'torque' },
         { name: '路试', checklistKey: 'roadTest' },
-        { name: '车内清洁', checklistKey: 'cleaning' },
         { name: '更换前刹车片', checklistKey: 'ql1' }
       ]
     }
@@ -732,24 +732,27 @@ test('竣工节点：模型把编号写进 name 时仍能对回核验项，不�
   assert.deepEqual(result.custom, []);
 });
 
-test('交车节点：只起草报告各段与里程油量，不估算金额', async () => {
+test('交车节点：只协助填写质保、补充说明与里程油量，事实段和费用段不交给AI起草', async () => {
   const { options, calls } = buildOptions(JSON.stringify({
     fields: {
       warrantyNote: { value: '刹车片质保 6 个月或 1 万公里', confidence: 'high', sourceIndex: 0 },
-      settlementNote: { value: '微信支付已结清', confidence: 'high', sourceIndex: 0 },
+      note: { value: '右后轮毂划痕车主已查看', confidence: 'high', sourceIndex: 0 },
+      completedItems: { value: 'AI试图改已完成项目', confidence: 'high', sourceIndex: 0 },
+      settlementNote: { value: '实收 0.01 元', confidence: 'high', sourceIndex: 0 },
       finalMileage: { value: '42,380', confidence: 'high', sourceIndex: 1 }
     },
     photos: [{ sourceIndex: 1, kind: 'delivery' }]
   }));
   const result = await assistant.recognize(AUTH, payload({
     node: 'delivery',
-    context: { items: [{ name: '质保与后续', checklistKey: 'warranty', text: '' }] }
+    context: { items: [], fields: [{ key: 'warrantyNote', value: '' }] }
   }), options);
-  assert.deepEqual(result.fields.map((field) => field.key), ['warrantyNote', 'settlementNote', 'finalMileage']);
+  assert.deepEqual(result.fields.map((field) => field.key), ['warrantyNote', 'note', 'finalMileage']);
   assert.equal(result.fields[2].value, '42380');
   assert.equal(result.photos.length, 1);
   const prompt = calls.bodies[0].messages[0].content[0].text;
-  assert.match(prompt, /金额不能估算/);
+  assert.match(prompt, /由系统自动汇总/);
+  assert.match(prompt, /不要写进 fields/);
 });
 
 test('案例节点：起草标题与各段内容，照片不接进案例图片', async () => {
@@ -1592,23 +1595,22 @@ test('施工节点改判与删除：只动被点名项目，未提到的字段�
   assert.equal(fix.checklistKey, 'ql1');
   assert.equal(fix.note, '已更换前轮刹车片并复紧');
   assert.equal(fix.station, '2号举升机');
-  // 没点名的字段沿用原值。
-  assert.equal(fix.actionBasis, 'confirmed_fault');
-  assert.equal(fix.actionBasisNote, '拆检确认刹车片磨损到极限');
+  // 没点名的字段沿用原值；处理依据不再参与改判。
+  assert.equal('actionBasis' in fix, false);
   assert.equal(fix.oldPartsStatus, 'take');
   assert.equal(fix.oldPartsNote, '旧件交车主');
   assert.equal(fix.previous.note, '旧说明');
   assert.equal(fix.previous.station, '1号举升机');
-  assert.equal(fix.previous.actionBasis, 'confirmed_fault');
+  assert.equal('actionBasis' in fix.previous, false);
   assert.equal(result.removals.length, 1);
   assert.equal(result.removals[0].checklistKey, 'ql2');
   assert.equal(result.removals[0].previous.note, '换了机油机滤');
-  assert.equal(result.removals[0].previous.actionBasis, 'owner_request');
+  assert.equal('actionBasis' in result.removals[0].previous, false);
   // 改判与删除不再产出新的草稿条目或照片。
   assert.deepEqual(result.items, []);
   assert.deepEqual(result.photos, []);
   const prompt = calls.bodies[0].messages[0].content[0].text;
-  assert.match(prompt, /confirmed_fault/);
+  assert.doesNotMatch(prompt, /confirmed_fault|actionBasis/);
   assert.match(prompt, /改判/);
 });
 
@@ -1856,7 +1858,8 @@ test('撤回快照与独立撤回留痕：新键逐字存回，改判/删除只�
   assert.equal(applied.undo.fields[0].flag, 'confirmed');
   assert.equal(applied.undo.fields[1].value.length, 2000);
   assert.equal(applied.undo.items[0].result, 'pass');
-  assert.equal(applied.undo.items[0].actionBasis, 'confirmed_fault');
+  assert.equal('actionBasis' in applied.undo.items[0], false);
+  assert.equal('actionBasisNote' in applied.undo.items[0], false);
   assert.equal(applied.undo.items[0].station, '1号举升机');
   assert.equal(applied.undo.items[0].oldPartsNote, '旧件交车主');
   assert.equal(applied.undo.photoUrls.length, 1);
@@ -2327,19 +2330,21 @@ test('报价节点：检测/检查类项目不能列入报价行，也不能改�
     lines: [
       { name: '灯光检查', amountText: '50', note: '检查大灯亮度', supplyType: 'service' },
       { name: '更换前刹车片', amountText: '680', qty: '1', supplyType: 'parts', note: '磨损到极限' },
-      { name: '左前大灯检查与近光灯泡更换', amountText: '180', qty: '1', supplyType: 'parts', note: '灯罩老化' }
+      { name: '左前大灯检查与近光灯泡更换', amountText: '180', qty: '1', supplyType: 'parts', note: '灯罩老化' },
+      { name: '左前大灯近光灯泡更换', amountText: '180', qty: '1', supplyType: 'parts', note: '灯罩老化' }
     ],
     questions: []
   }));
   const result = await assistant.recognize(AUTH, payload({
     node: 'quote',
     images: [],
-    text: '灯光检查50，更换前刹车片680，左前大灯检查并换灯泡180',
+    text: '灯光检查50，更换前刹车片680，左前大灯检查并换灯泡180，左前大灯换近光灯泡180',
     context: { items: [] }
   }), options);
 
-  assert.deepEqual(result.lines.map((line) => line.name), ['更换前刹车片', '左前大灯检查与近光灯泡更换']);
+  assert.deepEqual(result.lines.map((line) => line.name), ['更换前刹车片', '左前大灯近光灯泡更换']);
   assert.ok(result.nextSteps.some((step) => step.name === '灯光检查' && /深度诊断\/拆检费/.test(step.text)));
+  assert.ok(result.nextSteps.some((step) => step.name === '左前大灯检查与近光灯泡更换' && /深度诊断\/拆检费/.test(step.text)));
 
   const { options: correctionOptions } = buildOptions(JSON.stringify({
     intent: 'correct',

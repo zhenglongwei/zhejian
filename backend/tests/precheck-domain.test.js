@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
+const { PRECHECK_CHECKLIST, uncheckedItemsFor } = require('../../constants/precheck-checklist');
 const {
   assertPrecheckComplete,
   resultHandlingToLegacy,
@@ -90,6 +90,60 @@ test('assertPrecheckComplete: 完整模式必检项更多（备胎在完整模�
   const quickOnly = requiredItems('full');
   assert.ok(quickOnly.find((item) => item.checklistKey === 'tire_spare'), '完整模式应包含备胎项');
   assertPrecheckComplete({}, { precheckMode: 'full', liftDone: true, items: quickOnly, photos: [] });
+});
+
+test('assertPrecheckComplete: 新增完整必检项必须确认，新增选检项与快速模式新增项留空不拦', () => {
+  const newRequiredKeys = ['glass_damage', 'wheel_bolt', 'window_lock', 'ac_cooling', 'cabin_filter', 'coolant_hose', 'brake_handbrake'];
+  const newConditionalKeys = ['sunroof', 'horn', 'air_filter', 'alternator_charge'];
+  const fullItems = requiredItems('full');
+  newRequiredKeys.forEach((key) => assert.ok(fullItems.some((item) => item.checklistKey === key), key));
+  newConditionalKeys.forEach((key) => assert.ok(!fullItems.some((item) => item.checklistKey === key), key));
+
+  const fullPayload = { precheckMode: 'full', liftDone: true, items: fullItems, photos: [] };
+  assertPrecheckComplete({}, fullPayload);
+  newRequiredKeys.forEach((key) => {
+    assert.throws(() => assertPrecheckComplete({}, {
+      ...fullPayload,
+      items: fullItems.filter((item) => item.checklistKey !== key)
+    }), /必检|未检查|未确认/);
+  });
+  // 新增选检项即使显式带空白结果落库，完成预检也不拦截
+  assertPrecheckComplete({}, {
+    ...fullPayload,
+    items: fullItems.concat(newConditionalKeys.map((key) => ({ checklistKey: key, name: key, result: '' })))
+  });
+
+  // 快速模式不受新增必检影响；即使带上新增选检的空白行也通过
+  assertPrecheckComplete({}, basePayload({
+    items: basePayload().items.concat([{ checklistKey: 'window_lock', name: '车窗升降与中控锁', result: '' }])
+  }));
+});
+
+test('新增功能类异常无照片可完成，但部位、处理结论和说明仍必填', () => {
+  const base = basePayload();
+  const good = { key: 'k_window', checklistKey: 'window_lock', name: '车窗升降与中控锁', result: 'abnormal', handling: 'suggest', bodyPart: '左后车窗', note: '升降到一半卡住，无照片' };
+  assertPrecheckComplete({}, { ...base, items: base.items.concat([good]) });
+  for (const missing of ['handling', 'bodyPart', 'note']) {
+    assert.throws(() => assertPrecheckComplete({}, {
+      ...base,
+      items: base.items.concat([{ ...good, [missing]: '' }])
+    }));
+  }
+});
+
+test('未检查缺口：新增完整选检项空白不进缺口，显式记为未检查则如实列出', () => {
+  const liftDoneFull = PRECHECK_CHECKLIST
+    .filter((group) => group.group !== 'lift')
+    .flatMap((group) => group.items)
+    .filter((entry) => entry.full === 'required')
+    .map((entry) => ({ name: entry.name, result: 'normal' }))
+    .concat([{ name: '喇叭', result: '' }]);
+  const names = uncheckedItemsFor({ precheckMode: 'full', liftDone: true, inspectionItems: liftDoneFull }).map((entry) => entry.name);
+  assert.equal(names.includes('喇叭'), false);
+  assert.equal(names.includes('车窗升降与中控锁'), false, '已正常确认的必检项不进缺口');
+
+  liftDoneFull.find((entry) => entry.name === '喇叭').result = 'unchecked';
+  assert.ok(uncheckedItemsFor({ precheckMode: 'full', liftDone: true, inspectionItems: liftDoneFull }).some((entry) => entry.name === '喇叭'));
 });
 
 test('assertPrecheckComplete: 路试条件项未检查不拦截', () => {

@@ -6,16 +6,16 @@ const validation = require('../../../utils/form-validation');
 const DECISION_LABELS = { agree: '同意', defer: '暂缓', reject: '不做' };
 const SOURCE_LABELS = { store: '门店提供', customer: '车主自带', other: '其他来源' };
 
+function normalizeUncheckedProgress(source) {
+  if (!source || !source.total) return null;
+  const percent = Math.max(0, Math.min(100, Number(source.percent) || 0));
+  return Object.assign({}, source, { percent, style: `width: ${percent}%` });
+}
+
 Page({
   data: {
     token: '',
     quoteId: '',
-    qaItems: [],
-    qaQuestion: '',
-    qaAsking: false,
-    qaError: '',
-    qaPlaceholder: '例如：检测结果和报价对得上吗？',
-    qaQuick: ['检测结果和报价对得上吗？', '报价里有没有不合理项目？', '报价项目都有检测依据吗？', '哪些项目可以暂缓或不做？'],
     loading: true,
     error: '',
     detail: null,
@@ -54,7 +54,6 @@ Page({
   onLoad(options = {}) {
     this.setData({ token: options.token || '', quoteId: options.quoteId || '' });
     this.load();
-    this.loadQa();
   },
 
   onBack() {
@@ -64,54 +63,6 @@ Page({
 
   onRetry() {
     this.load();
-    this.loadQa();
-  },
-
-  // 车主问答：报价确认前可结合本单检测、报价与拆检记录追问，中立 AI 直接回答、不转交门店；每一问每一答都会留存。
-  loadQa() {
-    if (!this.data.token) return Promise.resolve();
-    return api.getOwnerQa(this.data.token).then((result) => {
-      const quick = result && Array.isArray(result.quickQuestions)
-        ? result.quickQuestions.filter(Boolean)
-        : [];
-      const patch = { qaItems: (result && result.items) || [], qaError: '' };
-      if (quick.length) {
-        patch.qaQuick = quick;
-        patch.qaPlaceholder = `例如：${quick[0]}`;
-      }
-      this.setData(patch);
-    }).catch(() => {});
-  },
-
-  onQaInput(event) {
-    this.setData({ qaQuestion: event.detail.value });
-  },
-
-  tapQuickQuestion(event) {
-    return this.askQa(event.currentTarget.dataset.question);
-  },
-
-  submitQa() {
-    return this.askQa();
-  },
-
-  askQa(question) {
-    const text = String(question || this.data.qaQuestion || '').trim();
-    if (!text) {
-      this.setData({ qaError: '请输入要问的问题' });
-      return Promise.resolve();
-    }
-    if (this.data.qaAsking) return Promise.resolve();
-    this.setData({ qaAsking: true, qaError: '' });
-    return api.askOwnerQa(this.data.token, { question: text }).then((item) => {
-      this.setData({
-        qaAsking: false,
-        qaQuestion: '',
-        qaItems: [item].concat(this.data.qaItems)
-      });
-    }).catch((error) => {
-      this.setData({ qaAsking: false, qaError: (error && error.message) || '提问未成功，请稍后重试' });
-    });
   },
 
   load() {
@@ -122,21 +73,26 @@ Page({
     this.setData({ loading: true, error: '' });
     api.getOwnerQuote(this.data.token, this.data.quoteId).then((detail) => {
       const quote = detail.quote || {};
-      const lines = (quote.lines || []).map((line) => ({
-        ...line,
-        amountText: formatMoney(line.amount),
-        feeSplitText: line.feeSplit
-          ? [
-            `配件 ${formatMoney(line.feeSplit.partsFee)}`,
-            `工时 ${formatMoney(line.feeSplit.laborFee)}`,
-            line.feeSplit.otherFee ? `其他 ${formatMoney(line.feeSplit.otherFee)}` : ''
-          ].filter(Boolean).join(' · ')
-          : '打包价，未拆分配件与工时',
-        decision: line.decision || (quote.status === 'confirmed' ? 'agree' : ''),
-        decisionLabel: DECISION_LABELS[line.decision] || '',
-        partSourceLine: [SOURCE_LABELS[line.partSource] || '', String(line.partBrand || '').trim()].filter(Boolean).join(' · '),
-        decidedAtText: line.decidedAt ? formatDate(new Date(line.decidedAt).getTime(), true) : ''
-      }));
+      const lines = (quote.lines || []).map((line) => {
+        const scope = line.proposedScopeSnapshot || null;
+        return {
+          ...line,
+          amountText: Number(line.price) === 0 ? '免费' : formatMoney(line.amount),
+          feeSplitText: line.feeSplit
+            ? [
+              `配件 ${formatMoney(line.feeSplit.partsFee)}`,
+              `工时 ${formatMoney(line.feeSplit.laborFee)}`,
+              line.feeSplit.otherFee ? `其他 ${formatMoney(line.feeSplit.otherFee)}` : ''
+            ].filter(Boolean).join(' · ')
+            : '',
+          scopeItems: line.kind === 'inspection' && scope && Array.isArray(scope.items) ? scope.items : [],
+          scopeRisks: line.kind === 'inspection' && scope ? String(scope.risks || '').trim() : '',
+          decision: line.decision || (quote.status === 'confirmed' ? 'agree' : ''),
+          decisionLabel: DECISION_LABELS[line.decision] || '',
+          partSourceLine: [SOURCE_LABELS[line.partSource] || '', String(line.partBrand || '').trim()].filter(Boolean).join(' · '),
+          decidedAtText: line.decidedAt ? formatDate(new Date(line.decidedAt).getTime(), true) : ''
+        };
+      });
       this.setData({
         detail,
         precheckReport: decorateReport(detail.precheckReport),
@@ -162,9 +118,7 @@ Page({
                 : ''
             }
           : null,
-        uncheckedProgress: detail.uncheckedProgress && detail.uncheckedProgress.total
-          ? detail.uncheckedProgress
-          : null,
+        uncheckedProgress: normalizeUncheckedProgress(detail.uncheckedProgress),
         lines,
         hasInspection: lines.some((line) => line.kind === 'inspection'),
         canDecide: !!detail.canDecide,
@@ -315,9 +269,19 @@ Page({
         key: 'repairDecision', label: '报价项目', message, target: 'owner-quote-actions'
       }], { title: '请确认本次报价意向', toast: false });
     }
+    const inspectionScopeNames = inspectionAccepted && !inspection.preauthorized
+      ? (inspection.scopeItems || []).map((part) => part.part).filter(Boolean).join('、')
+      : '';
+    const authTip = inspectionAccepted
+      ? (inspection.preauthorized
+          ? '本次拆检费沿用您已确认的拆检授权。'
+          : (inspectionScopeNames
+              ? `同意拆检费即授权拆检以下部位：${inspectionScopeNames}；未列出的部位不在本次授权内。`
+              : '同意拆检费即按费用约定对应范围授权拆检。'))
+      : '';
     wx.showModal({
       title: '确认这份报价？',
-      content: `本次同意金额 ${this.data.agreedText}。确认后本版报价锁定，未同意项目不进入施工和结算。${inspectionAccepted ? '诊断/拆检费按页面所列费用约定执行。' : ''}`,
+      content: `本次同意金额 ${this.data.agreedText}。确认后本版报价锁定，未同意项目不进入施工和结算。${authTip}`,
       confirmText: '确认报价',
       success: (res) => {
         if (!res.confirm) return;
@@ -336,7 +300,6 @@ Page({
         }).then(() => {
           wx.showToast({ title: '报价已确认', icon: 'success' });
           this.load();
-          this.loadQa();
         }).catch((error) => {
           wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 });
         }).finally(() => this.setData({ submitting: false }));
@@ -366,7 +329,6 @@ Page({
         }).then(() => {
           wx.showToast({ title: '已反馈门店', icon: 'success' });
           this.load();
-          this.loadQa();
         }).catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none' }))
           .finally(() => this.setData({ submitting: false }));
       }

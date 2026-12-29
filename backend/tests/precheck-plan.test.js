@@ -11,7 +11,7 @@ const {
 const { buildPlanView, latestPlanRows } = require('../src/domain/precheck-plan');
 const { assertPrecheckComplete } = require('../src/domain/precheck');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
-const { PLAN_KIND_CHECK, PLAN_KIND_ROAD, PLAN_KIND_HINT, MAX_SYMPOM_CHECKS } = require('../../constants/precheck-plan');
+const { PLAN_KIND_CHECK, PLAN_KIND_ROAD, PLAN_KIND_HINT, MAX_SYMPOM_CHECKS, fixedItemByPart } = require('../../constants/precheck-plan');
 
 const STORE = 's_001';
 const AUTH = { storeId: STORE, employeeId: 'u_001', actorName: '陈师傅' };
@@ -250,6 +250,36 @@ test('解析检测项：同部位固定项改为提示；缺目的或缺「固�
     }))
   }));
   assert.equal(overflow.checks.length, MAX_SYMPOM_CHECKS);
+});
+
+test('新增固定项的部位词归位：不误吞玻璃水、空调滤芯或启动机机械紧固检查', () => {
+  const hit = (text) => {
+    const entry = fixedItemByPart(text, { method: 'visual' });
+    return entry ? entry.key : null;
+  };
+  assert.equal(hit('前挡风玻璃裂纹测量'), 'glass_damage');
+  assert.equal(hit('玻璃水不足补充'), 'wiper', '玻璃水不能被玻璃裂痕吞掉');
+  assert.equal(hit('空调滤芯脏堵检查'), 'cabin_filter');
+  assert.equal(hit('空调不凉测出风温度'), 'ac_cooling');
+  assert.equal(hit('左后车窗升降卡滞'), 'window_lock');
+  assert.equal(hit('喇叭不响排查'), 'horn');
+  assert.equal(hit('天窗密封条渗水'), 'sunroof');
+  assert.equal(hit('轮毂螺栓松动复紧'), 'wheel_bolt');
+  assert.equal(hit('空气格脏堵检查'), 'air_filter');
+  assert.equal(hit('充电电压只有12V'), 'alternator_charge');
+  assert.equal(hit('水箱接头渗漏'), 'coolant_hose');
+  assert.equal(hit('手刹行程过长'), 'brake_handbrake');
+  assert.equal(hit('启动机紧固'), null, '启动机机械固定检查不属于发电机充电状态，仍作为独立新增项');
+
+  const parsed = parsePlan(JSON.stringify({
+    checks: [
+      { name: '空调滤芯更换前脏污确认', part: '空调滤芯', purpose: '确认积尘程度', beyondFixed: '以为要另开', method: 'visual', confidence: 'medium' },
+      { name: '左前轮毂螺母紧固复核', part: '轮毂螺母', purpose: '确认螺栓紧固', beyondFixed: '以为要另开', method: 'visual', confidence: 'medium' }
+    ],
+    roadTest: { required: false, reason: '诉求与行驶无关' }
+  }));
+  assert.deepEqual(parsed.checks, []);
+  assert.deepEqual(parsed.hints.map((hint) => hint.fixedItemKey).sort(), ['cabin_filter', 'wheel_bolt']);
 });
 
 test('固定项同部位的建议写成提示：刹车、路试不再另开项目，同一部位只保留一条提示', () => {

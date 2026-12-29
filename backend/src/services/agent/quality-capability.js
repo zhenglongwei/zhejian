@@ -8,6 +8,7 @@ const {
   normalizeEvidencePhotos
 } = require('./stage-helpers');
 const { badRequest } = require('../../lib/http-error');
+const pendingContext = require('./pending-photo-context');
 const {
   QUALITY_CHECK_LABELS,
   completionCheckDefinitions,
@@ -48,7 +49,8 @@ async function readQualityState(orderId, auth, services) {
     checkLabels: QUALITY_CHECK_LABELS,
     confirmedLines: confirmedRepairLines(order).map(({ line }) => ({ quoteLineId: line.id, name: line.name })),
     saved: checks || null,
-    requiresNewPhoto: false
+    requiresNewPhoto: false,
+    ...pendingContext.listForNode(order, 'quality')
   };
 }
 

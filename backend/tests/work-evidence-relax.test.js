@@ -73,7 +73,7 @@ test('纯工时项目可免完工照；涉及安全部位的纯工时项目仍�
   const done = work({ id: 'w2', quoteLineId: 'l2', name: '清洗空调风道' });
   assert.deepEqual(workMissingEvidence(labor, done, []), [], '纯工时项目没有完工照也能完工');
   assert.deepEqual(workMissingEvidence(safety, work({ id: 'w3', quoteLineId: 'l3', name: '四轮定位' }), []), ['完工照']);
-  assert.deepEqual(workMissingEvidence(line(), work(), []), ['完工照', '新件照']);
+  assert.deepEqual(workMissingEvidence(line(), work(), []), ['完工 / 新件标识']);
 });
 
 test('同工位连续施工：只能沿用同一工位最近完工那一项的完工照', () => {
@@ -96,6 +96,13 @@ test('同工位连续施工：只能沿用同一工位最近完工那一项的�
   assert.throws(() => normalizeSharedFinishPhotoId('p_finish2', source, pendingWork, '2号举升机'), /同一工位/);
   assert.throws(() => normalizeSharedFinishPhotoId('p_finish2', source, pendingWork, ''), /请先填写本项工位/);
   assert.throws(() => normalizeSharedFinishPhotoId('p_missing', source, pendingWork, '1号举升机'), /已保存的完工照/);
+
+  // 含配件项目的「完工 / 新件标识」合照同样可作为同工位共用完工照。
+  const combined = order({
+    repairWorks: source.repairWorks,
+    photos: [workPhoto('w1', 'finish', 'p_finish1'), workPhoto('w2', 'work_result', 'p_result2')]
+  });
+  assert.equal(normalizeSharedFinishPhotoId('p_result2', combined, pendingWork, '1号举升机'), 'p_result2');
 
   const own = order({ repairWorks: [pendingWork], photos: [workPhoto('w3', 'finish', 'p_own')] });
   assert.throws(() => normalizeSharedFinishPhotoId('p_own', own, pendingWork, '1号举升机'), /不需要共用/);
@@ -208,8 +215,8 @@ test('施工页：纯工时项目不再要求完工照，安全部位与配件�
 
   const parts = page.makeItem({ quotes: [], works: [], photos: [] }, line(), true);
   assert.equal(parts.requiresFinish, true);
-  assert.ok(parts.missing.includes('完工照'));
-  assert.equal(parts.groups.find((group) => group.kind === 'new_part').required, true);
+  assert.ok(parts.missing.includes('完工 / 新件标识'));
+  assert.equal(parts.groups.find((group) => group.kind === 'work_result').required, true);
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/work-evidence/index.wxml'), 'utf8');
   assert.match(wxml, /bindtap="useSharedFinish"/);
@@ -263,7 +270,7 @@ test('施工页：填工位后出现可共用完工照，沿用只引用原图�
     assert.equal(request.station, '1号举升机');
     assert.equal(request.complete, false);
     const refreshed = page.data.items[0];
-    const finishGroup = refreshed.groups.find((group) => group.kind === 'finish');
+    const finishGroup = refreshed.groups.find((group) => group.kind === 'work_result');
     assert.equal(finishGroup.photos.length, 1);
     assert.equal(finishGroup.photos[0].shared, true);
     assert.equal(refreshed.missing.includes('完工照'), false);

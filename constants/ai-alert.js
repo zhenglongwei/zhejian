@@ -1,7 +1,7 @@
 // AI 主动预警口径：门店端与后端共用。
 // AI 全程盯着这一单主动提醒；每条预警都是一条 AI 判断：可见、可否决、可留痕。
 // 涉及价格或把握程度低的预警禁止批量确认，必须店员逐项过目。
-// AI 不定价、不下安全结论：价格异常只用本店历史均价事实比对，是否处理由店员与车主决定。
+// AI 不直接改价或定价、不下安全结论：价格低于本店均价只作本店事实比对；手动查市场价时结合联网公开报价区间给出偏高参考与解释话术。
 
 const ALERT_KIND_PREFIX = 'alert_';
 
@@ -12,7 +12,8 @@ const ALERT_TYPES = [
   'history_conflict',
   'price_outlier',
   'policy_missing',
-  'mileage_anomaly'
+  'mileage_anomaly',
+  'price_above_market'
 ];
 
 const ALERT_LABELS = {
@@ -22,7 +23,8 @@ const ALERT_LABELS = {
   history_conflict: '历史冲突',
   price_outlier: '价格异常',
   policy_missing: '政策缺失',
-  mileage_anomaly: '里程异常'
+  mileage_anomaly: '里程异常',
+  price_above_market: '价格偏高参考'
 };
 
 // 预警归属环节：报价与施工相关挂在报价环节，交车里程挂在交车环节。
@@ -33,12 +35,14 @@ const ALERT_STAGES = {
   history_conflict: 'quote',
   price_outlier: 'quote',
   policy_missing: 'quote',
-  mileage_anomaly: 'handover'
+  mileage_anomaly: 'handover',
+  price_above_market: 'quote'
 };
 
-// 只有价格异常涉及价格；其余预警不下安全结论，也不涉及金额判断。
+// 涉及金额判断的预警必须逐项确认；其余预警不下安全结论，也不涉及金额判断。
 const ALERT_RISKS = {
-  price_outlier: 'price'
+  price_outlier: 'price',
+  price_above_market: 'price'
 };
 
 // 报价低于本店同项目历史均价的这个比例才提醒；样本太少不提醒，避免拿一两次低价当标准。

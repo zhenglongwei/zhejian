@@ -316,8 +316,6 @@ function normalizeContextItems(context) {
       safety: !!(raw && raw.safety),
       liftRequired: !!(raw && raw.liftRequired),
       // 施工项目的当前子字段：改判时模型要对照原值。
-      actionBasis: cleanText(raw && raw.actionBasis, 20),
-      actionBasisNote: cleanText(raw && raw.actionBasisNote, 300),
       station: cleanText(raw && raw.station, 40),
       oldPartsStatus: cleanText(raw && raw.oldPartsStatus, 20),
       oldPartsNote: cleanText(raw && raw.oldPartsNote, 300),
@@ -1283,8 +1281,6 @@ async function trace(auth, payload, options = {}) {
             note: snapshotText(entry && entry.note, 500),
             oral: !!(entry && entry.oral),
             // 施工项目改判/清空前的内容。
-            actionBasis: cleanText(entry && entry.actionBasis, 20),
-            actionBasisNote: snapshotText(entry && entry.actionBasisNote, 300),
             station: cleanText(entry && entry.station, 40),
             oldPartsStatus: cleanText(entry && entry.oldPartsStatus, 20),
             oldPartsNote: snapshotText(entry && entry.oldPartsNote, 300)

@@ -99,7 +99,6 @@ async function cleanup() {
   }
   if (vehicleId) await prisma.vehicle.deleteMany({ where: { id: vehicleId } });
   await prisma.employee.deleteMany({ where: { id: 'u_owner_http' } });
-  await prisma.store.updateMany({ where: { id: 's_001' }, data: { certificateNoteDefault: '' } });
   await prisma.employee.deleteMany({ where: { id: 'u_other' } });
   await prisma.store.deleteMany({ where: { id: 's_other' } });
 }
@@ -648,7 +647,7 @@ async function cleanup() {
   const completionForSettlement = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '结算前路试复核正常，无异响和跑偏',
       inspector: '陈师傅',
@@ -768,7 +767,7 @@ async function cleanup() {
   const completionOmittingProject = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { projects: { [mainRepairLineId]: true }, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true }, roadTest: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '漏选增项项目，以质检结果为准',
       inspector: '陈师傅',
@@ -784,7 +783,7 @@ async function cleanup() {
   const invalidCompletion = await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { torque: true, roadTest: true, cleaning: true },
+      checks: { torque: true, roadTest: true },
       roadTestDistanceKm: 0,
       roadTestResult: '',
       certificateIssued: false,
@@ -796,7 +795,7 @@ async function cleanup() {
   const completionSaved = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '返工后路试无异响、不跑偏，制动正常',
       inspector: '陈师傅',
@@ -825,7 +824,7 @@ async function cleanup() {
   const completionIssued = expectSuccess(await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '返工后路试无异响、不跑偏，制动正常',
       inspector: '陈师傅',
@@ -845,7 +844,7 @@ async function cleanup() {
   const changeCertificateNo = await request(`/merchant/orders/${orderId}/completion`, {
     method: 'POST',
     body: {
-      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true, cleaning: true },
+      checks: { projects: { [mainRepairLineId]: true, [supplementLineId]: true }, roadTest: true },
       roadTestDistanceKm: 3.5,
       roadTestResult: '返工后路试无异响、不跑偏，制动正常',
       inspector: '陈师傅',
@@ -1004,16 +1003,12 @@ async function cleanup() {
   assert.equal(quickQuote.precheckCompleted, true);
   console.log('15. quick precheck, authorized diagnostic fee and quote without photos: ok');
 
-  const aiNotConfigured = await request(`/merchant/orders/${quickCreated.id}/quote/draft`, {
+  const aiDraftRemoved = await request(`/merchant/orders/${quickCreated.id}/quote/draft`, {
     method: 'POST',
     body: {}
   });
-  if (aiNotConfigured.status === 503) {
-    assert.match(aiNotConfigured.body.message, /手工填写/);
-  } else {
-    expectSuccess(aiNotConfigured);
-  }
-  console.log('16. AI quote draft endpoint fails safe or returns a draft: ok');
+  assert.equal(aiDraftRemoved.status, 404, '报价页不再提供自动 AI 报价草稿接口');
+  console.log('16. AI quote draft endpoint removed (404): ok');
 
   const alertsRead = expectSuccess(await request(`/merchant/orders/${quickCreated.id}/alerts`));
   assert.equal(alertsRead.aiUsed, false);
@@ -1551,8 +1546,7 @@ async function cleanup() {
       ],
       checks: {
         projects: { [qLine1]: true, [qLine2]: true, [qLine3]: true },
-        roadTest: false,
-        cleaning: true
+        roadTest: false
       },
       roadTestDistanceKm: 0,
       roadTestResult: '本次未安排道路试验，原地检查正常',
@@ -1571,7 +1565,7 @@ async function cleanup() {
   assert.equal(qualityPhoto.workId, qualityWork.id, '检验照片挂在所属施工项目上');
   console.log('23. 合并竣工检验：按施工项提交检验结果并一次留档，缺项不能提交: ok');
 
-  // 24. 竣工与交车简化：未路试开关、合格证未签发门店默认说明、交车引用竣工车容结论。
+  // 24. 竣工与交车简化：未路试开关、合格证未签发门店默认说明；物品核对在交车完成。
   const simplifyCreated = expectSuccess(await request('/merchant/orders', { method: 'POST', body: {} }));
   auxiliaryOrderIds.push(simplifyCreated.id);
   expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/intake`, {
@@ -1627,35 +1621,21 @@ async function cleanup() {
     update: { roles: 'owner', status: 'active' },
     create: { id: 'u_owner_http', storeId: 's_001', name: '集成测试老板', roles: 'owner' }
   });
-  const simplifyOwnerHeaders = headersFor('s_001', 'u_owner_http');
-  const storeDefault = '本店暂无二类以上维修资质，未签发竣工出厂合格证';
-  const staffStoreWrite = await request('/merchant/store', {
-    method: 'PATCH', body: { certificateNoteDefault: storeDefault }
-  });
-  assert.equal(staffStoreWrite.status, 403, '员工不能改门店级默认说明');
-  const storeUpdated = expectSuccess(await request('/merchant/store', {
-    method: 'PATCH', headers: simplifyOwnerHeaders, body: { certificateNoteDefault: storeDefault }
-  }));
-  assert.equal(storeUpdated.store.certificateNoteDefault, storeDefault);
-  const storeRead = expectSuccess(await request('/merchant/store'));
-  assert.equal(storeRead.store.certificateNoteDefault, storeDefault);
-
   // 未路试：里程 0 + 原因即可留档，不再强制手填里程。
   const simplifyCompletion = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/completion`, {
     method: 'POST',
     body: {
-      checks: { projects: { [simplifyLine]: true }, roadTest: false, cleaning: true },
+      checks: { projects: { [simplifyLine]: true }, roadTest: false },
       roadTestDistanceKm: 0,
       roadTestResult: '本次未安排道路试验',
       certificateIssued: false,
-      certificateNote: storeDefault
+      certificateNote: '本店暂无二类以上维修资质，未签发竣工出厂合格证'
     }
   }));
   assert.equal(simplifyCompletion.finalInspection.declared, true);
   assert.equal(simplifyCompletion.finalInspection.roadTestDistanceKm, 0);
   assert.equal(simplifyCompletion.finalInspection.checks.roadTest, false);
-  assert.equal(simplifyCompletion.finalInspection.cleaningConfirmed, true);
-  assert.equal(simplifyCompletion.finalInspection.certificateNote, storeDefault);
+  assert.equal(simplifyCompletion.finalInspection.certificateNote, '本店暂无二类以上维修资质，未签发竣工出厂合格证');
 
   // 结算前不能起草交车报告；起草只读事实、不写库。
   const draftBeforeSettlement = await request(`/merchant/orders/${simplifyCreated.id}/delivery-report/draft`, {
@@ -1684,34 +1664,38 @@ async function cleanup() {
   assert.equal(await prisma.deliveryReport.findFirst({ where: { orderId: simplifyCreated.id } }), null, '起草不写库');
   console.log('25. 交车报告全文默认起草：一次返回五段草稿且不写库: ok');
 
-  // 交车不再重复勾选车容与随车物品：直接引用竣工检验结论。
+  // 物品核对与清洁在交车环节完成，不要求传 settled 勾选；事实报告段由服务端按本单事实拼装（客户端传的同名字段被忽略）。
   const simplifyHandover = expectSuccess(await request(`/merchant/orders/${simplifyCreated.id}/handover`, {
     method: 'POST',
     body: {
       oldParts: 'keep',
-      cleaned: false,
-      settled: true,
+      cleaned: true,
       finalMileage: '52000 km',
       pendingConfirmed: true,
       warrantyConfirmed: true,
       ownerConfirmed: true,
       warrantyNote: '前刹车片质保 1 年 / 2 万公里',
-      completedItems: draftByKey.get('completed'),
-      reworkQuality: draftByKey.get('quality'),
-      unprocessed: draftByKey.get('unprocessed'),
-      settlementNote: draftByKey.get('settlement'),
+      completedItems: '客户端试图篡改的已完成项目段',
+      reworkQuality: '客户端试图篡改的质量段',
+      unprocessed: '客户端试图篡改的未处理段',
+      settlementNote: '应收 0.01 元，实收 0.01 元（错误金额，应被忽略）',
       sectionsConfirmed: true,
       photos: [{ url: 'test-image://简化交车车况.jpg', evidenceKind: 'delivery' }]
     }
   }));
-  assert.equal(simplifyHandover.report.cleaned, true, '车容与随车物品引用竣工检验结论');
-  assert.equal(simplifyHandover.report.completedItems, draftByKey.get('completed'));
-  assert.equal(simplifyHandover.report.settlementNote, draftByKey.get('settlement'));
+  assert.equal(simplifyHandover.report.cleaned, true, '物品与工具已在交车环节核对');
+  assert.equal(simplifyHandover.report.settled, true, 'settled 由服务端按结算状态写入，不依赖客户端勾选');
+  assert.equal(simplifyHandover.report.completedItems, draftByKey.get('completed'), '已完成段按服务端事实拼装，忽略客户端篡改文本');
+  assert.equal(simplifyHandover.report.reworkQuality, draftByKey.get('quality'), '检验与路试段按服务端事实拼装');
+  assert.equal(simplifyHandover.report.unprocessed, draftByKey.get('unprocessed'), '未处理段按服务端事实拼装');
+  assert.match(simplifyHandover.report.settlementNote, /380/, '费用段按结算事实拼装，不受客户端错误金额影响');
+  assert.doesNotMatch(simplifyHandover.report.settlementNote, /0\.01/, '不把客户端传的错误费用文本写入报告');
+  assert.equal(simplifyHandover.report.warrantyNote, '前刹车片质保 1 年 / 2 万公里', '质保说明仍保留门店实际告知文字');
   const simplifyAudit = await prisma.auditTrail.findFirst({
     where: { orderId: simplifyCreated.id, action: 'delivery.completed' }
   });
-  assert.match(simplifyAudit.text, /引用竣工检验结论/);
-  console.log('24. 竣工与交车简化：未路试开关、合格证门店默认说明、交车引用竣工结论: ok');
+  assert.doesNotMatch(simplifyAudit.text, /引用竣工检验结论/);
+  console.log('24. 竣工与交车简化：未路试开关、合格证门店默认说明、物品核对在交车完成: ok');
 
   // 26. 案例自动打码与段落折叠：未改动段落保持自动生成、标记核对留痕、车牌自动识别只给候选区域。
   const caseId = simplifyHandover.caseDraftId;

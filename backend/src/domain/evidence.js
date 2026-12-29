@@ -1,9 +1,10 @@
 const { badRequest, conflict } = require('../lib/http-error');
 const { lineDecision } = require('./owner-decisions');
-const { buildProjectCheckDefinitions, qualityDimensionsForProjects, workNeedsActionBasis, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
+const { buildProjectCheckDefinitions, qualityDimensionsForProjects, workRequiresFinishPhoto } = require('../../../constants/completion-checks');
 const { cleanStation, isFinishPhoto, sharedWorks, effectiveFinishPhoto, shareableFinishPhoto } = require('../../../constants/work-evidence');
+const { committedPhotos } = require('./photo-pending');
 
-const WORK_PHOTO_KINDS = ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'];
+const WORK_PHOTO_KINDS = ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result'];
 const QUALITY_CHECK_LABELS = {
   function: '功能与路试验证',
   safety: '安全部位复紧',
@@ -11,8 +12,7 @@ const QUALITY_CHECK_LABELS = {
 };
 const FINAL_CHECK_LABELS = {
   torque: '扭矩复紧并做标记',
-  roadTest: '路试并记录真实结论',
-  cleaning: '车内清洁、工具无遗留'
+  roadTest: '路试并记录真实结论'
 };
 
 function confirmedRepairLines(order) {
@@ -41,7 +41,7 @@ function linePartInfo(line) {
 function normalizeOldPartPhotoIds(photoIds, orderPhotos) {
   const ids = [...new Set((photoIds || []).map((id) => String(id || '')).filter(Boolean))];
   for (const photoId of ids) {
-    const photo = (orderPhotos || []).find((item) => item.id === photoId);
+    const photo = committedPhotos(orderPhotos).find((item) => item.id === photoId);
     if (!photo || !['intake', 'inspect'].includes(photo.stage)) {
       throw badRequest('只能选用本单已有的检查照片作为旧件依据');
     }
@@ -53,10 +53,11 @@ function normalizeOldPartPhotoIds(photoIds, orderPhotos) {
 }
 
 function photosForWork(order, workId) {
-  const own = (order.photos || []).filter((photo) => photo.workId === workId);
+  const formal = committedPhotos(order.photos);
+  const own = formal.filter((photo) => photo.workId === workId);
   const work = (order.repairWorks || []).find((item) => item.id === workId);
   const referencedIds = new Set(Array.isArray(work && work.oldPartPhotoIds) ? work.oldPartPhotoIds : []);
-  const referenced = (order.photos || []).filter((photo) => referencedIds.has(photo.id));
+  const referenced = formal.filter((photo) => referencedIds.has(photo.id));
   const seen = new Set();
   return own.concat(referenced).filter((photo) => {
     if (!photo.id || seen.has(photo.id)) return false;
@@ -65,45 +66,11 @@ function photosForWork(order, workId) {
   });
 }
 
-const ACTION_BASIS_LABELS = {
-  confirmed_fault: '检测确认故障',
-  replaced_recovered: '处理后恢复，未单独鉴定故障件',
-  owner_request: '车主要求更换 / 升级',
-  other: '其他处理依据'
-};
-
 const PROJECT_VERIFY_LABELS = {
   passed: '检验正常',
   issue: '存在异常，已返工或待处理',
   not_checked: '未执行 / 无法判断'
 };
-
-function normalizeItemName(value) {
-  return String(value || '').replace(/[\s·、，,。/\\-]/g, '');
-}
-
-function relatedWorkItemName(a, b) {
-  if (!a || !b) return false;
-  if (a === b) return true;
-  const shorter = a.length <= b.length ? a : b;
-  return shorter.length >= 4 && (a.includes(shorter) || b.includes(shorter));
-}
-
-// 只补全有明确预检异常且本次必须处理的项目，不根据名称推测其他原因。
-function suggestWorkActionBasis(order, line) {
-  const items = Array.isArray(order.inspectionItems) ? order.inspectionItems : [];
-  const targetName = normalizeItemName(line.name);
-  const quotePhotoId = line.evidence && line.evidence.photoId;
-  const photoItemIds = new Set((order.photos || [])
-    .filter((photo) => photo.id === quotePhotoId && photo.inspectionItemId)
-    .map((photo) => photo.inspectionItemId));
-  const matched = items.filter((item) => {
-    return photoItemIds.has(item.id)
-      || relatedWorkItemName(targetName, normalizeItemName(item.name));
-  });
-  return matched.some((item) => item.result === 'abnormal' && item.handling === 'now')
-    ? 'confirmed_fault' : '';
-}
 
 function findNotePlaceholder(value) {
   const text = String(value || '');
@@ -124,22 +91,22 @@ function workMissingEvidence(line, work, photos, options = {}) {
   const hasPhoto = (kind) => photos.some((photo) => {
     return photo.evidenceKind === kind && photo.url && photo.captionStatus !== 'rejected';
   });
+  const hasWorkResult = hasPhoto('work_result');
+  const hasFinish = hasPhoto('finish') || hasWorkResult;
+  const hasNewPart = hasPhoto('new_part') || hasWorkResult;
 
   if (!work || !String(work.note || '').trim()) missing.push('施工说明');
   else if (findNotePlaceholder(work.note)) missing.push('施工说明中的待补内容');
   if (!work || !work.completedAt) missing.push('逐项完工确认');
   // 留证门槛放宽：纯工时项目可免完工照；同工位连续施工的项目可共用一张完工照。
-  if (workRequiresFinishPhoto(line) && !hasPhoto('finish') && !options.sharedFinishPhoto) missing.push('完工照');
-  // 新确认完工的更换项目必须说明处理依据；历史已完工记录不在整单提交时追溯。
-  if (options.requireActionBasis && workNeedsActionBasis(line)
-    && !['confirmed_fault', 'replaced_recovered', 'owner_request', 'other'].includes(work.actionBasis)) {
-    missing.push('本次处理依据');
-  }
-  if (work && work.actionBasis === 'other' && !String(work.actionBasisNote || '').trim()) {
-    missing.push('其他处理依据说明');
-  }
+  // 含配件项目用一张“完工 / 新件标识”照同时证明装好状态和配件身份，也兼容历史完工照+新件照。
   if (part.supplyType === 'parts') {
-    if (!hasPhoto('new_part')) missing.push('新件照');
+    const finishSatisfied = hasFinish || !!options.sharedFinishPhoto;
+    if (!finishSatisfied && !hasNewPart) missing.push('完工 / 新件标识');
+    else {
+      if (!finishSatisfied) missing.push('完工照');
+      if (!hasNewPart) missing.push('新件标识');
+    }
     if (!work || !['take', 'keep', 'not_applicable'].includes(work.oldPartsStatus)) {
       missing.push('旧件去向');
     }
@@ -155,6 +122,8 @@ function workMissingEvidence(line, work, photos, options = {}) {
       || work.oldPartsStatus === 'not_applicable'
     );
     if (!oldHandled) missing.push('旧件依据或选择无旧件');
+  } else if (workRequiresFinishPhoto(line) && !hasFinish && !options.sharedFinishPhoto) {
+    missing.push('完工照');
   }
   return missing;
 }
@@ -162,7 +131,7 @@ function workMissingEvidence(line, work, photos, options = {}) {
 // 已保存的共用完工照：只校验照片仍有效且仍是同工位；是否"连续"在选择那一刻判定。
 function storedSharedFinishPhoto(order, work) {
   if (!work || !work.sharedFinishPhotoId) return null;
-  return effectiveFinishPhoto(order.photos || [], sharedWorks(order.repairWorks), {
+  return effectiveFinishPhoto(committedPhotos(order.photos), sharedWorks(order.repairWorks), {
     id: work.id,
     station: work.station || '',
     sharedFinishPhotoId: work.sharedFinishPhotoId
@@ -172,7 +141,7 @@ function storedSharedFinishPhoto(order, work) {
 // 店员主动选择共用完工照：必须是同一工位上最近完工那一项所用的完工照。
 function normalizeSharedFinishPhotoId(photoId, order, work, station) {
   const id = String(photoId || '');
-  const photo = (order.photos || []).find((item) => item.id === id);
+  const photo = committedPhotos(order.photos).find((item) => item.id === id);
   if (!photo || !isFinishPhoto(photo)) throw badRequest('只能选用本单已保存的完工照');
   if (work && photo.workId === work.id) throw badRequest('本项自己的完工照直接上传即可，不需要共用');
   const source = (order.repairWorks || []).find((item) => item.id === photo.workId);
@@ -182,7 +151,7 @@ function normalizeSharedFinishPhotoId(photoId, order, work, station) {
     throw badRequest(`只能沿用同一工位的完工照；「${source.name}」在${cleanStation(source.station) || '未填写工位'}`);
   }
   if (!source.completedAt) throw badRequest('只能沿用已完工项目的完工照');
-  const shareable = shareableFinishPhoto(order.photos || [], sharedWorks(order.repairWorks), {
+  const shareable = shareableFinishPhoto(committedPhotos(order.photos), sharedWorks(order.repairWorks), {
     workId: work ? work.id : '',
     station
   });
@@ -323,16 +292,14 @@ function completionCheckDefinitions(order) {
       projects,
       // 路试不是所有项目的强制动作；制动、转向、底盘等项目会提示按需路试。
       // 里程和结论仍保留，未路试填 0 并说明原因。
-      roadTestRequired: false,
-      cleaningRequired: true
+      roadTestRequired: false
     };
   }
   // 兼容没有结构化报价/施工项目的历史工单，不能让旧单无法完成竣工留档。
   return {
     mode: 'standard',
     projects: [],
-    roadTestRequired: false,
-    cleaningRequired: true
+    roadTestRequired: false
   };
 }
 
@@ -357,8 +324,7 @@ function normalizeFinalChecks(checks, order) {
           note: quality ? quality.note || '' : ''
         };
       }),
-      roadTest: !!(checks && checks.roadTest === true),
-      cleaning: !!(checks && checks.cleaning === true)
+      roadTest: !!(checks && checks.roadTest === true)
     };
   }
   const result = {};
@@ -377,7 +343,6 @@ function assertCompletionPayload(payload, order) {
         throw badRequest(`请逐项确认「${project.name}」的竣工检验`);
       }
     }
-    if (!checks.cleaning) throw badRequest('请确认车辆清洁、工具和随车物品无遗留');
   } else {
     for (const [key, label] of Object.entries(FINAL_CHECK_LABELS)) {
       // 路试允许“未进行”：里程 0 + 未路试原因即为如实记录，不能强制勾选。
@@ -420,12 +385,6 @@ function completionDeclared(order) {
   return !!order.completionDeclaredAt;
 }
 
-// 竣工已确认「车容、工具与随车物品」时，交车页直接引用该结论，不再重复勾选。
-function completionCleaningConfirmed(order) {
-  if (!order || !completionDeclared(order)) return false;
-  return !!(order.finalChecks && order.finalChecks.cleaning === true);
-}
-
 function assertCompletionReady(order) {
   if (!completionDeclared(order)) {
     throw conflict('请先完成竣工检验并留档，再办理交车');
@@ -462,8 +421,6 @@ module.exports = {
   WORK_PHOTO_KINDS,
   QUALITY_CHECK_LABELS,
   FINAL_CHECK_LABELS,
-  workNeedsActionBasis,
-  ACTION_BASIS_LABELS,
   PROJECT_VERIFY_LABELS,
   normalizeProjectVerifications,
   assertProjectVerifications,
@@ -471,12 +428,10 @@ module.exports = {
   completionCheckDefinitions,
   assertCompletionPayload,
   completionDeclared,
-  completionCleaningConfirmed,
   assertCompletionReady,
   confirmedRepairLines,
   linePartInfo,
   normalizeOldPartPhotoIds,
-  suggestWorkActionBasis,
   photosForWork,
   workMissingEvidence,
   storedSharedFinishPhoto,

@@ -18,9 +18,9 @@ const evidenceDir = process.env.TEST_EVIDENCE_DIR || path.join(os.tmpdir(), 'zhe
     await flow.mp.pageScrollTo(10000);
     await sleep(1200);
     const page = await flow.page();
-    const buttons = await page.$$('.case-actions .btn');
+    const buttons = await page.$$('.case-next__primary, .case-actions .btn');
     for (const button of buttons) {
-      if (String(await button.text() || '').trim() === '预览当前公开稿') {
+      if (String(await button.text() || '').trim() === '预览公开稿') {
         await button.tap();
         break;
       }

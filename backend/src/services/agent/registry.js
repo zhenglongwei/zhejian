@@ -18,6 +18,9 @@ function defineTool(def) {
     parameters,
     readOnly: !!def.readOnly,
     requiresConfirmation: !!def.requiresConfirmation,
+    confirmWhen: typeof def.confirmWhen === 'function' ? def.confirmWhen : null,
+    prepareArgs: typeof def.prepareArgs === 'function' ? def.prepareArgs : null,
+    confirmPreview: typeof def.confirmPreview === 'function' ? def.confirmPreview : null,
     // 配套工具：本次对话里必须先有它的成功输出，本工具的确认卡才允许单独成立（如加查建议必须先有诊断分析）。
     companionTool: String(def.companionTool || '').trim(),
     permission: String(def.permission || '').trim(),
@@ -112,6 +115,28 @@ function findTool(tools, name) {
   return (tools || []).find((tool) => tool.name === name) || null;
 }
 
+// 跨节点基础桥接：车主诉求/接车资料在任何页面都可能补一句；另保留少量已文档化的跨节点写入链路。
+const CROSS_NODE_WRITE_BRIDGES = ['update_intake'];
+const NODE_EXTRA_WRITE_BRIDGES = {
+  quote: ['update_teardown_items'],
+  work: ['add_quote_lines', 'update_quote_line']
+};
+
+// 只决定“发给模型看的默认工具目录”（提效/注意力减负），不代表权限：
+// 权限与安全仍由 RBAC、工具权限字段与后端状态机校验决定，内核执行仍认完整注册表。
+function selectToolsForNode(tools, node) {
+  const current = String(node || '').trim();
+  const extraWrites = NODE_EXTRA_WRITE_BRIDGES[current] || [];
+  return (tools || []).filter((tool) => {
+    if (!tool) return false;
+    if (!current || tool.node === current || tool.node === 'any') return true;
+    if (CROSS_NODE_WRITE_BRIDGES.includes(tool.name)) return true;
+    if (extraWrites.includes(tool.name)) return true;
+    // 跨节点只读桥接保留；预检诊断卡只在预检节点透出，避免在其他页面误生成诊断卡。
+    return !!tool.readOnly && tool.name !== 'diagnose_precheck';
+  });
+}
+
 function toProviderTools(tools) {
   return (tools || []).map((tool) => ({
     type: 'function',
@@ -138,6 +163,7 @@ module.exports = {
   defineTool,
   validateArguments,
   findTool,
+  selectToolsForNode,
   toProviderTools,
   toolCatalog
 };

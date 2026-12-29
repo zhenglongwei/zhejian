@@ -112,13 +112,10 @@ test('AI 识图填入含待补充占位的内容时聚焦说明，占位不能�
       detail: { value: '已完成刹车片更换并路试，制动正常，无待补充事项' }
     });
     assert.equal(page.data.fieldErrors.work_0_note, '');
-    assert.equal(page.data.items[0].actionBasis, 'owner_request', '无预检异常时带出默认处理依据');
-    assert.equal(page.data.items[0].actionBasisDefault, true);
-    assert.equal(page.validateWorkItem(0, true), true, '默认处理依据可直接完工，店员可修改');
+    assert.equal('actionBasis' in page.data.items[0], false, '施工项不再生成处理依据字段');
+    assert.equal(page.validateWorkItem(0, true), true, '填好施工说明即可完工，无需处理依据');
     page.setData({ 'items[0].actionBasis': '' });
-    assert.equal(page.validateWorkItem(0, true), false, '清空处理依据后仍需选择');
-    page.setActionBasis({ currentTarget: { dataset: { index: 0, value: 'replaced_recovered' } } });
-    assert.equal(page.validateWorkItem(0, true), true);
+    assert.equal(page.validateWorkItem(0, true), true, '即使残留空处理依据也不拦截完工');
   } finally {
     api.workAi = originalWorkAi;
     cleanup(page);
@@ -145,46 +142,28 @@ test('施工说明占位规则不误伤否定描述，正常说明仍可保存',
   }
 });
 
-test('交车定位错误时展开所在分组和报告段，再滚动到隐藏目标', async () => {
+test('交车定位错误时直接滚动到常驻可见字段，模板已移除折叠分组与段导航', async () => {
   const calls = installWx();
   allowPermissions();
   const page = loadPage('pages/handover/index.js');
   try {
     const order = { id: 'o1', quotes: [], works: [], photos: [], inspectionItems: [], supplements: [] };
-    const sections = page.buildReportSections(order, null, false);
     page.setData({
-      order, orderId: 'o1', reportSections: sections, activeGroup: 'vehicle',
-      activeReportSection: '', delivered: false, formUnlocked: true,
-      navOffset: 68, sectionNavOffset: 112
+      order, orderId: 'o1', delivered: false, formUnlocked: true, navOffset: 68
     });
     page.locateFormError({
-      currentTarget: {
-        dataset: {
-          error: {
-            key: 'section_warranty',
-            target: 'handover-section-warranty',
-            message: '请确认质保段'
-          }
-        }
+      detail: {
+        key: 'ownerConfirmed',
+        target: 'handover-owner-confirm',
+        message: '请确认车主已现场核对'
       }
     });
-    assert.equal(page.data.activeGroup, 'report');
-    assert.equal(page.data.activeReportSection, 'warranty');
     await new Promise((resolve) => setTimeout(resolve, 180));
-    assert.ok(calls.scrolls.some((options) => options.scrollTop >= 0));
+    assert.ok(calls.scrolls.length > 0 || calls.queries.some((selector) => selector.includes('handover-owner-confirm')));
 
-    page.locateFormError({
-      currentTarget: {
-        dataset: { error: { key: 'ownerConfirmed', target: 'handover-owner-confirm' } }
-      }
-    });
-    assert.equal(page.data.activeGroup, 'fees');
-
-    page.jumpToReportSection({ currentTarget: { dataset: { key: 'completed' } } });
-    assert.equal(page.data.activeGroup, 'report');
-    assert.equal(page.data.activeReportSection, 'completed');
-    assert.match(fs.readFileSync(path.join(ROOT, 'pages/handover/index.wxml'), 'utf8'), /handover-group-nav/);
-    assert.match(fs.readFileSync(path.join(ROOT, 'pages/handover/index.wxml'), 'utf8'), /handover-section-nav/);
+    const wxml = fs.readFileSync(path.join(ROOT, 'pages/handover/index.wxml'), 'utf8');
+    assert.doesNotMatch(wxml, /handover-group-nav|handover-section-nav|reportSections|showSubmitConfirm/);
+    assert.match(wxml, /handover-owner-confirm/);
   } finally {
     cleanup(page);
   }
@@ -268,13 +247,42 @@ test('工单详情当前进度只留主按钮，其余收进更多；时间轴�
     assert.equal(page.data.qualityStagePhotos.length, 1);
     assert.equal(page.data.deliveryPhotos.length, 1);
     assert.equal(page.data.precheckPhotos.length, 1);
+  } finally {
+    cleanup(page);
+  }
+});
 
-    const wxml = fs.readFileSync(path.join(ROOT, 'pages/order/detail/index.wxml'), 'utf8');
-    assert.match(wxml, /bindtap="toggleMoreActions"/);
-    assert.match(wxml, /bindtap="toggleTimeline"/);
-    assert.doesNotMatch(wxml, /WORK ORDER/);
-    assert.doesNotMatch(wxml, /next-step__inspect/);
-    assert.doesNotMatch(wxml, /nodePhotoGroups/);
+test('竣工核验未出结论（quality_pending）允许新增增项；核验通过后冻结增项入口', () => {
+  installWx();
+  allowPermissions();
+  const page = loadPage('pages/order/detail/index.js');
+  const base = {
+    id: 'o1', precheckCompletedAt: 1,
+    mainQuote: { id: 'q1', kind: 'main', status: 'confirmed', total: 18000, lines: [] },
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'confirmed',
+      lines: [{ id: 'l1', kind: 'repair', name: '更换刹车片', supplyType: 'parts', decision: 'agree' }]
+    }],
+    works: [], photos: [], inspectionItems: [], supplements: [],
+    diagnosticAuthorizations: [], amounts: {}, timeline: []
+  };
+  try {
+    // 已送检但结论未出：quality_pending 仍放出增项入口
+    page.applyOrder({ ...base, workflowStatus: 'quality_pending', qualityStatus: 'pending' });
+    assert.ok(
+      page.data.workflowActions.some((action) => action.key === 'supplement'),
+      '竣工核验未通过时详情页应保留新增增项入口'
+    );
+
+    // 核验通过后的各节点：增项入口冻结
+    ['completion_pending', 'settlement_pending', 'paid'].forEach((status) => {
+      page.applyOrder({ ...base, workflowStatus: status, qualityStatus: 'passed' });
+      assert.equal(
+        page.data.workflowActions.some((action) => action.key === 'supplement'),
+        false,
+        `${status} 核验通过后不应再出现新增增项入口`
+      );
+    });
   } finally {
     cleanup(page);
   }
@@ -284,12 +292,18 @@ test('工作台优先处理卡只留一个主按钮并写下一步动作；空�
   installWx();
   allowPermissions();
   const api = require('../../services/api');
-  const original = { listTodo: api.listTodo, listOrders: api.listOrders, listAppointments: api.listAppointments };
-  api.listTodo = () => Promise.resolve([{
-    id: 'o_1', plate: '浙A·JY03', brand: '大众', model: '朗逸', mileage: '42000 km',
-    workflowStatus: 'quality_pending', precheckCompletedAt: 1
-  }]);
-  api.listOrders = () => Promise.resolve([]);
+  const original = { listTodo: api.listTodo, getOverview: api.getOverview, listAppointments: api.listAppointments };
+  api.listTodo = () => Promise.resolve({
+    items: [{
+      id: 'o_1', plate: '浙A·JY03', brand: '大众', model: '朗逸', mileage: '42000 km',
+      workflowStatus: 'quality_pending', precheckCompletedAt: 1
+    }],
+    truncated: false
+  });
+  api.getOverview = () => Promise.resolve({
+    activeCount: 1, doneToday: 2, truncated: false,
+    counts: { confirm: 0, quote: 0, repair: 1, settlement: 0 }
+  });
   api.listAppointments = () => Promise.resolve({ appointments: [] });
   try {
     const page = loadPage('pages/workbench/index.js');

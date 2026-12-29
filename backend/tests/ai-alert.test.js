@@ -404,3 +404,34 @@ test('工单已结束时不再给预警；名称比对与门店质保政策口�
   assert.equal(history.rejected.has('更换前刹车片'), false);
   assert.equal(history.warranties.get('更换前刹车片'), '6个月 / 1万公里');
 });
+
+test('检查全正常且车主是保养诉求：自动带出的保养项目不算缺乏检测依据', async () => {
+  const normalInspection = [
+    { id: 'i1', name: '机油与机滤', result: 'normal', handling: '', bodyPart: '', note: '', photoId: '' },
+    { id: 'i2', name: '轮胎花纹', result: 'normal', handling: '', bodyPart: '', note: '', photoId: '' }
+  ];
+  const order = baseOrder({
+    ownerRequest: '例行保养',
+    inspectionItems: normalInspection,
+    diagnosticAuthorizations: [],
+    teardownItems: [],
+    photos: []
+  });
+  const maintenanceOnly = await aiAlerts.scanAlerts('o1', {
+    quote: { kind: 'main', lines: [
+      { name: '更换机油', price: 380, supplyType: 'parts' },
+      { name: '更换机油滤清器', price: 45, supplyType: 'parts' },
+      { name: '更换空气滤芯', price: 80, supplyType: 'parts' }
+    ] }
+  }, AUTH, { client: createDb(order), aiConfig: AI_OFF });
+  assert.equal(maintenanceOnly.alerts.some((item) => item.type === 'no_basis'), false, '保养项目依据是车主保养诉求，不应报缺乏检测依据');
+
+  const mixed = await aiAlerts.scanAlerts('o1', {
+    quote: { kind: 'main', lines: [
+      { name: '更换机油', price: 380, supplyType: 'parts' },
+      { name: '更换前刹车片', price: 800, supplyType: 'parts' }
+    ] }
+  }, AUTH, { client: createDb(order), aiConfig: AI_OFF });
+  const noBasis = mixed.alerts.filter((item) => item.type === 'no_basis').map((item) => item.targetName);
+  assert.deepEqual(noBasis, ['更换前刹车片'], '保养诉求下的非保养维修项目仍需要检测依据');
+});

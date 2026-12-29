@@ -9,7 +9,7 @@ const { processCaseImage, normalizeMaskRegions } = require('./case-image-process
 const { detectPlateRegions } = require('./plate-detector');
 
 const FORBIDDEN_STAGES = new Set(['intake', 'delivery', 'completion']);
-const FORBIDDEN_EVIDENCE = /certificate|invoice|document|id_card|license|bill|dashboard|belongings/i;
+const FORBIDDEN_EVIDENCE = /certificate|invoice|document|id_card|license|bill|dashboard|belongings|plate|vin/i;
 const CASE_ID = /^[a-zA-Z0-9_-]{1,191}$/;
 
 function serviceError(status, code, message, data) {
@@ -49,7 +49,7 @@ function assertExpectedVersion(item, expectedVersion) {
 }
 
 function isSourcePhotoAllowed(photo) {
-  if (!photo || !['inspect', 'repair', 'quality'].includes(String(photo.stage || ''))) return false;
+  if (!photo || photo.pendingRef || !['inspect', 'repair', 'quality'].includes(String(photo.stage || ''))) return false;
   if (FORBIDDEN_STAGES.has(String(photo.stage || ''))) return false;
   return !FORBIDDEN_EVIDENCE.test(String(photo.evidenceKind || ''));
 }
@@ -154,6 +154,8 @@ function imageResult(item, image, options = {}) {
     caption: image.caption || '',
     sectionKey: image.sectionKey || 'repair',
     maskRegions: image.maskRegions || [],
+    // 含需要人工打码的敏感信息（人脸/手机屏/单据/绿牌），发布前必须处理。
+    needsMask: !!image.needsMask,
     reviewStatus: image.reviewStatus || 'unreviewed',
     contentVersion: image.contentVersion || item.contentVersion || 1,
     hasPublicCopy: !!image.publicKey,
@@ -427,6 +429,8 @@ function createCaseImageService(db, options = {}) {
         sourcePhotoId: photo.id,
         excluded: targetExcluded,
         sortOrder,
+        // 保存打码（哪怕没有框选）即表示店员已确认这张图可以公开。
+        ...(mode === 'regions' ? { needsMask: false } : {}),
         ...(saved ? {
           publicKey: saved.key,
           publicUrl,

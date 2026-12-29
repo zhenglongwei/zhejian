@@ -1,38 +1,38 @@
 const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
+const { vehicleFieldsOf, nonEmptyFields, sameAgentFields, joinLines } = require('../../utils/agent-scene');
 const tempFiles = require('../../utils/temp-files');
-const workPendingQuote = require('../../utils/work-pending-quote');
 const { refreshPermissions, ensurePermission, can, rolesOf, PERMISSIONS } = require('../../constants/permissions');
 const { createPhotoUploadQueue } = require('../../utils/photo-upload-queue');
 const validation = require('../../utils/form-validation');
-const { workNeedsActionBasis, workRequiresFinishPhoto } = require('../../constants/completion-checks');
-const { allowedPhotoKinds, photoKindLabel } = require('../../constants/work-assist');
+const { workRequiresFinishPhoto, workNeedsTorquePhoto } = require('../../constants/completion-checks');
 const { cleanStation, effectiveFinishPhoto, shareableFinishPhoto } = require('../../constants/work-evidence');
 const { createApplier, emptyUndo, rememberUndoItem, rememberUndoPhoto, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../utils/assistant-draft');
 
-const ACTION_BASIS_OPTIONS = [
-  { value: 'confirmed_fault', label: '检测确认故障', hint: '沿用检查 / 拆检依据' },
-  { value: 'replaced_recovered', label: '处理后恢复，未鉴定故障件', hint: '只记录恢复结果' },
-  { value: 'owner_request', label: '车主要求更换 / 升级', hint: '预防性更换或车主要求' },
-  { value: 'other', label: '其他情况', hint: '补充实际原因' }
-];
-const ACTION_BASIS_LABELS = Object.fromEntries(ACTION_BASIS_OPTIONS.map((option) => [option.value, option.label]));
-
-// 没有预检异常依据时按项目类型给出默认处理依据，店员可在卡片上修改
-function defaultActionBasis(line) {
-  if (!workNeedsActionBasis(line)) return '';
-  if (/修复|翻新|重装/.test(String(line && line.name || ''))) return 'replaced_recovered';
-  return 'owner_request';
-}
 
 const GROUPS = [
   { kind: 'finish', label: '完工照', actionText: '拍完工照', required: true, primary: true },
   { kind: 'new_part', label: '新件 / 配件标识', actionText: '拍新件', required: true, primary: true, partsOnly: true },
   { kind: 'old_part', label: '旧件照', actionText: '拍旧件', required: true, primary: true, partsOnly: true, alternative: 'orNote' },
   { kind: 'assembly', label: '装配 / 修复过程', actionText: '拍过程', optional: true },
-  { kind: 'torque', label: '扭矩 / 标记（如适用）', actionText: '拍扭矩/标记', optional: true },
-  { kind: 'before', label: '施工前状态', actionText: '拍施工前', optional: true, hiddenUpload: true }
+  { kind: 'torque', label: '扭矩复紧 / 标记', actionText: '拍扭矩/标记', optional: true, torqueOnly: true }
 ];
+
+// 含配件项目把完工照和新件标识合成一个入口：一张照片同时证明装好状态和配件身份。
+const WORK_RESULT_KIND = 'work_result';
+const FINISH_KINDS = ['finish', WORK_RESULT_KIND];
+const NEW_PART_KINDS = ['new_part', WORK_RESULT_KIND];
+
+function groupAcceptsKind(groupKind, actualKind) {
+  const kind = actualKind || 'finish';
+  if (groupKind === WORK_RESULT_KIND) return FINISH_KINDS.includes(kind) || NEW_PART_KINDS.includes(kind);
+  if (groupKind === 'assembly') return kind === 'assembly' || kind === 'before';
+  return kind === groupKind;
+}
+
+function itemPhotoKind(photo, group) {
+  return (photo && photo.evidenceKind) || (group && group.kind) || 'finish';
+}
 
 const OLD_PART_LABELS = { take: '车主带走', keep: '门店留存', not_applicable: '无旧件' };
 
@@ -42,12 +42,6 @@ function sourceLabel(value) {
 
 function normalizedItemName(value) {
   return String(value || '').replace(/[\s·、，,。/\\-]/g, '');
-}
-
-// 新项目进入已确认报价后，施工页不再保留同名的待报价提醒。
-function reconcilePendingItems(pending, items) {
-  const confirmedNames = new Set((items || []).map((item) => normalizedItemName(item.name)).filter(Boolean));
-  return (pending || []).filter((entry) => !confirmedNames.has(normalizedItemName(entry.name)));
 }
 
 function isDiagnosisLine(line) {
@@ -80,25 +74,6 @@ function relatedItemName(a, b) {
   if (a === b) return true;
   const shorter = a.length <= b.length ? a : b;
   return shorter.length >= 4 && (a.includes(shorter) || b.includes(shorter));
-}
-
-// 只自动带出有明确预检异常和本次处理结论的项目。
-// 名称匹配或报价照片关联只是定位依据，不能把“处理后恢复”推定为“已确诊故障”。
-function suggestedActionBasis(order, line) {
-  const items = Array.isArray(order.inspectionItems) ? order.inspectionItems : [];
-  if (!items.length) return { value: '', item: null };
-  const targetName = normalizedItemName(line.name);
-  const quotePhotoId = line.evidence && line.evidence.photoId;
-  const photoItemIds = new Set((order.photos || [])
-    .filter((photo) => photo.id === quotePhotoId && photo.inspectionItemId)
-    .map((photo) => photo.inspectionItemId));
-  const candidates = items.filter((item) => {
-    return photoItemIds.has(item.id) || relatedItemName(targetName, normalizedItemName(item.name));
-  });
-  const confirmed = candidates.find((item) => {
-    return item.result === 'abnormal' && item.handling === 'now';
-  });
-  return confirmed ? { value: 'confirmed_fault', item: confirmed } : { value: '', item: null };
 }
 
 // 深度诊断/拆检没有独立照片库：可能挂在检查项、后续补检或报价依据上。
@@ -165,12 +140,15 @@ Page({
     orderId: '',
     order: null,
     items: [],
-    newItems: [],
     canWrite: false,
     locked: false,
     oldPartsBulkStatus: '',
     oldPartsBulkText: '',
     oldPartsBulkApplying: false,
+    workStation: '',
+    showWorkStation: false,
+    completedCount: 0,
+    workProgressStyle: 'width: 0%;',
     showNextStep: false,
     nextStepLabel: '下一步：提交竣工检验',
     completing: false,
@@ -186,18 +164,6 @@ Page({
       canAssist: false,
       canDecide: false
     },
-    attribution: {
-      uploading: false,
-      attributing: false,
-      visionUsed: false,
-      message: '',
-      tray: [],
-      pickerClientId: '',
-      pickerLineId: '',
-      pickerKind: '',
-      pickerLines: [],
-      pickerKinds: []
-    },
     assistantContext: { items: [] },
     assistantApplied: null,
     agentScene: { node: 'work', focusItem: '', focusField: '', summary: '', ready: false }
@@ -205,12 +171,7 @@ Page({
 
   onShow() {
     const perm = refreshPermissions(this);
-    const pending = this.data.orderId ? workPendingQuote.list(this.data.orderId) : [];
-    const newItems = reconcilePendingItems(pending, this.data.items || []);
-    if (this.data.orderId && newItems.length !== pending.length) {
-      workPendingQuote.saveAll(this.data.orderId, newItems);
-    }
-    this.setData({ canWrite: perm.repairWrite, newItems });
+    this.setData({ canWrite: perm.repairWrite });
     if (this._reloadOnShow && this.data.orderId) {
       this._reloadOnShow = false;
       this.loadOrder();
@@ -248,6 +209,11 @@ Page({
   },
 
   onBack() {
+    const chat = this.selectComponent('#agent-chat') || this.selectComponent('#order-agent-chat');
+    if (chat && chat.data.open) {
+      chat.close();
+      return;
+    }
     wx.navigateBack();
   },
 
@@ -264,18 +230,27 @@ Page({
         .reduce((result, quote) => result.concat((quote.lines || [])
           .filter((line) => (line.kind || 'repair') === 'repair')
           .filter((line) => (line.decision || 'agree') === 'agree')), []);
-      const items = lines.map((line) => this.makeItem(order, line, perm.repairWrite && !locked));
-      const orderKey = order.id || this.data.orderId;
-      const pending = workPendingQuote.list(orderKey);
-      const newItems = reconcilePendingItems(pending, items);
-      if (newItems.length !== pending.length) workPendingQuote.saveAll(orderKey, newItems);
-      this.setData({ order, items, newItems, locked, loading: false }, () => {
+      const rawItems = lines.map((line) => this.makeItem(order, line, perm.repairWrite && !locked));
+      const stationValues = [...new Set(rawItems.map((item) => cleanStation(item.station)).filter(Boolean))];
+      const workStation = stationValues[0] || '';
+      const items = rawItems.map((item) => {
+        const station = cleanStation(item.station) || (item.editable ? workStation : '');
+        return Object.assign({}, item, {
+          station,
+          stationOverride: !!station && !!workStation && station !== workStation
+        });
+      });
+      this.setData({ order, items, workStation, locked, loading: false }, () => {
         this.refreshOldPartsBulk();
         if (options.skipDraft && this.draft) this.draft.clear();
         const draft = options.skipDraft ? null : (this.draft && this.draft.read());
         if (draft && !locked && !order.deliveredAt && !order.cancelledAt && this.applyDraftItems(draft)) {
           wx.showToast({ title: '已恢复上次未保存的施工记录', icon: 'none', duration: 2000 });
         }
+        this.syncWorkStationFromItems();
+        (this.data.items || []).forEach((item, index) => {
+          if (item.editable) this.refreshShareState(index);
+        });
         this.refreshNextStep();
         this.syncAgentScene();
         this.refreshAssist();
@@ -295,11 +270,19 @@ Page({
       order.qualityStatus === 'rework' ? '竣工检验打回返工中' : (order.qualityStatus === 'passed' ? '竣工检验已通过' : '待竣工检验'),
       order.repairCompletedAt ? '已提交竣工检验' : ''
     ].filter(Boolean).join('；');
+    const itemsDetail = joinLines(items.map((it, index) => `${index + 1}. ${it.name || ''}${it.partText ? `（${it.partText}）` : ''}：${it.completedAt ? '已完工' : '未完工'}${it.station ? `，工位 ${it.station}` : ''}${it.note ? `，施工说明：${it.note}` : ''}${it.oldPartsStatus ? `，旧件状态：${it.oldPartsStatus}` : ''}${it.oldPartsNote ? `，旧件备注：${it.oldPartsNote}` : ''}`));
     return {
       node: 'work',
       focusItem: '',
       focusField: '',
       summary,
+      fields: Object.assign(vehicleFieldsOf(order), nonEmptyFields({
+        '负责人（派工）': order.assignedToName,
+        '质检状态': order.qualityStatus,
+        '返工原因': order.reworkReason
+      }), {
+        '施工项目当前页面明细（全部，含未保存说明）': itemsDetail || '页面暂无施工项目'
+      }),
       ready: !!this.data.orderId && !!order.id && !this.data.loading
     };
   },
@@ -308,7 +291,8 @@ Page({
     if (!this.data.orderId) return;
     const scene = this.buildAgentScene();
     const last = this.data.agentScene || {};
-    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    if (last.summary === scene.summary && last.ready === scene.ready
+      && sameAgentFields(last.fields, scene.fields)) return;
     this.setData({ agentScene: scene });
   },
 
@@ -336,7 +320,12 @@ Page({
       if (!completedAt) return false;
       return !reworkSince || completedAt >= reworkSince;
     });
+    const completed = items.filter((item) => item.completedAt).length;
+    const progress = items.length ? Math.round((completed / items.length) * 100) : 0;
     this.setData({
+      completedCount: completed,
+      workProgressStyle: `width: ${progress}%;`,
+      showWorkStation: items.some((item) => item.requiresFinish),
       showNextStep: allCompleted && !this.data.locked && this.data.canWrite
         && !['pending', 'passed'].includes(order.qualityStatus),
       nextStepLabel: reworkSince ? '下一步：返工后提交竣工检验' : '下一步：提交竣工检验'
@@ -394,38 +383,73 @@ Page({
     const sharedFinish = work.id && work.sharedFinishPhotoId
       ? effectiveFinishPhoto(order.photos || [], order.works || [], work)
       : null;
-    const stationOptions = [...new Set((order.works || []).map((item) => cleanStation(item.station)).filter(Boolean))];
-    const hasOwnFinish = photos.some((photo) => photo.evidenceKind === 'finish');
+    const hasOwnFinish = photos.some((photo) => FINISH_KINDS.includes(photo.evidenceKind));
+    const hasOwnNewPart = photos.some((photo) => NEW_PART_KINDS.includes(photo.evidenceKind));
     const shareCandidate = requiresFinish && !hasOwnFinish && !sharedFinish
       ? shareableFinishPhoto(order.photos || [], order.works || [], { workId: work.id || '', station })
       : null;
-    const groups = GROUPS.filter((group) => !group.partsOnly || supplyType === 'parts').map((group) => {
-      const groupPhotos = photos.filter((photo) => (photo.evidenceKind || 'finish') === group.kind);
-      const savedPhotos = groupPhotos.map((photo) => Object.assign({}, photo, {
-        clientId: photo.id,
-        isNew: false,
-        saved: true,
-        uploading: false
-      }));
-      if (group.kind === 'old_part') savedPhotos.push(...oldPartReferences);
-      if (group.kind === 'finish' && sharedFinish) {
-        savedPhotos.push(Object.assign({}, sharedFinish, {
-          clientId: sharedFinish.id,
+    // 扭矩照只在涉及螺栓复紧的项目出现；已保存的历史扭矩照仍保留展示。
+    const showTorque = workNeedsTorquePhoto(line)
+      || photos.some((photo) => photo.evidenceKind === 'torque');
+    const isParts = supplyType === 'parts';
+    const groups = GROUPS
+      .filter((group) => (!group.partsOnly || isParts) && (!group.torqueOnly || showTorque))
+      // 含配件项目只保留一个「完工 / 新件标识」入口，不再单列新件入口。
+      .filter((group) => !(isParts && group.kind === 'new_part'))
+      .map((baseGroup) => {
+        const combined = isParts && baseGroup.kind === 'finish';
+        const kind = combined ? WORK_RESULT_KIND : baseGroup.kind;
+        // 施工前状态不再单列：历史施工前照片并入过程组，检查原图仍在上方只读区。
+        const groupPhotos = photos.filter((photo) => groupAcceptsKind(kind, photo.evidenceKind || (combined ? 'finish' : baseGroup.kind)));
+        const savedPhotos = groupPhotos.map((photo) => Object.assign({}, photo, {
+          clientId: photo.id,
           isNew: false,
           saved: true,
-          shared: true,
-          uploading: false,
-          uploadError: false
+          uploading: false
         }));
-      }
-      return Object.assign({}, group, {
-        required: group.kind === 'finish' ? requiresFinish : (supplyType === 'parts' ? !!group.required : false),
-        photos: savedPhotos,
-        visiblePhotos: savedPhotos.slice(0, 3),
-        hiddenPhotoCount: Math.max(0, savedPhotos.length - 3),
-        expanded: false
+        if (editable) {
+          (order.pendingPhotos || [])
+            .filter((photo) => (photo.stage || 'repair') === 'repair' && photo.pendingRef === line.id)
+            .filter((photo) => groupAcceptsKind(kind, photo.evidenceKind || (combined ? 'finish' : baseGroup.kind)))
+            .forEach((photo) => {
+              if (savedPhotos.some((entry) => entry.url === photo.url)) return;
+              savedPhotos.push({
+                id: photo.id,
+                photoId: photo.id,
+                clientId: 'srv_pending_' + photo.id,
+                url: photo.url,
+                previewUrl: photo.previewUrl || photo.url,
+                caption: photo.caption === '待配文' ? '' : (photo.caption || ''),
+                evidenceKind: photo.evidenceKind || (combined ? 'finish' : kind),
+                isNew: true,
+                saved: false,
+                uploading: false,
+                uploadError: false
+              });
+            });
+        }
+        if (baseGroup.kind === 'old_part') savedPhotos.push(...oldPartReferences);
+        if (baseGroup.kind === 'finish' && sharedFinish) {
+          savedPhotos.push(Object.assign({}, sharedFinish, {
+            clientId: sharedFinish.id,
+            isNew: false,
+            saved: true,
+            shared: true,
+            uploading: false,
+            uploadError: false
+          }));
+        }
+        return Object.assign({}, baseGroup, {
+          kind,
+          label: combined ? '完工 / 新件标识' : baseGroup.label,
+          actionText: combined ? '拍装好后的新件和标识' : baseGroup.actionText,
+          required: baseGroup.kind === 'finish' ? requiresFinish : (isParts ? !!baseGroup.required : false),
+          photos: savedPhotos,
+          visiblePhotos: savedPhotos.slice(0, 3),
+          hiddenPhotoCount: Math.max(0, savedPhotos.length - 3),
+          expanded: false
+        });
       });
-    });
     const beforePhotos = buildBeforeEvidence(order, line);
     const oldPartCandidates = beforePhotos
       .filter((photo) => photo.stage !== 'repair')
@@ -441,29 +465,35 @@ Page({
     if (!note) missing.push('施工说明');
     else if (findNotePlaceholder(work.note)) missing.push('施工说明中的待补内容');
     if (!work.completedAt) missing.push('逐项完工确认');
-    if (requiresFinish && !hasOwnFinish && !sharedFinish) missing.push('完工照');
-    if (supplyType === 'parts') {
-      if (!photos.some((photo) => photo.evidenceKind === 'new_part')) missing.push('新件照');
+    const finishSatisfied = hasOwnFinish || !!sharedFinish;
+    if (isParts) {
+      if (!finishSatisfied && !hasOwnNewPart) missing.push('完工 / 新件标识');
+      else {
+        if (!finishSatisfied) missing.push('完工照');
+        if (!hasOwnNewPart) missing.push('新件标识');
+      }
+      const oldPartReference = oldPartReferences.length > 0;
       if (!['take', 'keep', 'not_applicable'].includes(work.oldPartsStatus)) missing.push('旧件去向');
-      if (!photos.some((photo) => photo.evidenceKind === 'old_part') && !oldPartReferences.length
+      if (!photos.some((photo) => photo.evidenceKind === 'old_part') && !oldPartReference
         && work.oldPartsStatus !== 'not_applicable') {
         missing.push('旧件依据或选择无旧件');
       }
+    } else if (requiresFinish && !finishSatisfied) {
+      missing.push('完工照');
     }
     const partText = supplyType === 'parts'
       ? ['含配件', sourceLabel(line.partSource || (line.partInfo && line.partInfo.partSource)), line.partBrand, line.partModel, line.warranty ? '质保：' + line.warranty : '']
         .filter(Boolean).join(' · ')
       : '';
+    const partMeta = supplyType === 'parts' ? {
+      detail: [
+        sourceLabel(line.partSource || (line.partInfo && line.partInfo.partSource)),
+        String(line.partBrand || '').trim(),
+        String(line.partModel || '').trim()
+      ].filter(Boolean).join(' · '),
+      warranty: line.warranty ? '质保 ' + String(line.warranty).trim() : ''
+    } : null;
     const reworking = order.qualityStatus === 'rework' && !order.repairCompletedAt;
-    const canSuggestBasis = editable && (!work.completedAt || reworking);
-    const suggestedBasis = canSuggestBasis ? suggestedActionBasis(order, line) : { value: '', item: null };
-    const defaultBasis = canSuggestBasis && !work.actionBasis && !suggestedBasis.value
-      ? defaultActionBasis(line)
-      : '';
-    const actionBasis = work.actionBasis || suggestedBasis.value || defaultBasis;
-    const actionBasisSourceName = suggestedBasis.item
-      ? (suggestedBasis.item.bodyPart || suggestedBasis.item.name || '')
-      : '';
     return {
       quoteLineId: line.id,
       workId: work.id || '',
@@ -472,7 +502,7 @@ Page({
       supplyType,
       requiresFinish,
       station,
-      stationOptions,
+      stationOverride: false,
       shareCandidate: shareCandidate ? {
         photoId: shareCandidate.photo.id,
         url: shareCandidate.photo.previewUrl || shareCandidate.photo.url,
@@ -481,22 +511,8 @@ Page({
       } : null,
       reworking,
       partText,
+      partMeta,
       note: work.note || '',
-      moreToolsExpanded: false,
-      needsActionBasis: workNeedsActionBasis(line),
-      actionBasis,
-      actionBasisLabel: ACTION_BASIS_LABELS[actionBasis] || '',
-      actionBasisNote: work.actionBasisNote || '',
-      actionBasisOptions: ACTION_BASIS_OPTIONS,
-      actionBasisExpanded: false,
-      actionBasisAuto: !work.actionBasis && !!actionBasis,
-      actionBasisDefault: !!defaultBasis,
-      actionBasisSourceName,
-      actionBasisAutoText: work.actionBasis
-        ? ''
-        : (suggestedBasis.value
-          ? `已按预检异常“${actionBasisSourceName}”带出，可修改`
-          : (defaultBasis ? '未发现预检异常依据，默认带出，可修改' : '')),
       oldPartsStatus: work.oldPartsStatus || '',
       oldPartsNote: work.oldPartsNote || '',
       completedAt: work.completedAt || null,
@@ -525,6 +541,15 @@ Page({
     };
   },
 
+  makeItemKeepingUi(order, line, editable, prev) {
+    const item = this.makeItem(order, line, editable);
+    if (prev && prev.stationOverride
+      && cleanStation(item.station) !== cleanStation(this.data.workStation)) {
+      item.stationOverride = true;
+    }
+    return item;
+  },
+
   // 序列化需要缓存的施工项内容：仅用户填写的说明/旧件信息 + 已上传但未保存的照片 url
   serializeDraftItems() {
     const result = [];
@@ -532,7 +557,9 @@ Page({
       const unsavedPhotos = (item.groups || []).reduce((acc, group) => acc.concat(
         (group.photos || [])
           .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
-          .map((photo) => ({ kind: group.kind, url: photo.url, previewUrl: photo.previewUrl, clientId: photo.clientId }))
+          .map((photo) => ({
+            kind: group.kind, url: photo.url, previewUrl: photo.previewUrl, clientId: photo.clientId, photoId: photo.photoId || ''
+          }))
       ), []);
       // 没上传完的照片：保留本地临时路径，下次进来重新排队上传。
       const pendingPhotos = (item.groups || []).reduce((acc, group) => acc.concat(
@@ -545,8 +572,6 @@ Page({
       const hasContent = unsavedPhotos.length
         || pendingPhotos.length
         || String(item.note || '').trim()
-        || String(item.actionBasis || '')
-        || String(item.actionBasisNote || '').trim()
         || String(item.oldPartsNote || '').trim()
         || (item.oldPartPhotoIds || []).length
         || String(item.station || '').trim()
@@ -555,11 +580,6 @@ Page({
         result.push({
           quoteLineId: item.quoteLineId,
           note: item.note || '',
-          actionBasis: item.actionBasis || '',
-          actionBasisNote: item.actionBasisNote || '',
-          actionBasisAuto: !!item.actionBasisAuto,
-          actionBasisDefault: !!item.actionBasisDefault,
-          actionBasisAutoText: item.actionBasisAutoText || '',
           oldPartPhotoIds: item.oldPartPhotoIds || [],
           oldPartsStatus: item.oldPartsStatus || '',
           oldPartsNote: item.oldPartsNote || '',
@@ -574,6 +594,7 @@ Page({
 
   // 按 quoteLineId 把本地未保存内容合并回服务端生成的 items（不覆盖已保存项）
   applyDraftItems(draft) {
+    const order = this.data.order || {};
     const list = (draft && draft.payload && draft.payload.items) || [];
     if (!list.length) return false;
     const byId = new Map(list.map((entry) => [entry.quoteLineId, entry]));
@@ -584,15 +605,6 @@ Page({
       if (!saved) return item;
       const patch = {};
       if (saved.note !== undefined && saved.note !== item.note) { patch.note = saved.note; changed = true; }
-      if (saved.actionBasis !== undefined && saved.actionBasis !== item.actionBasis) {
-        patch.actionBasis = saved.actionBasis;
-        patch.actionBasisLabel = ACTION_BASIS_LABELS[saved.actionBasis] || '';
-        changed = true;
-      }
-      if (saved.actionBasisNote !== undefined && saved.actionBasisNote !== item.actionBasisNote) { patch.actionBasisNote = saved.actionBasisNote; changed = true; }
-      if (saved.actionBasisAuto !== undefined) patch.actionBasisAuto = !!saved.actionBasisAuto;
-      if (saved.actionBasisDefault !== undefined) patch.actionBasisDefault = !!saved.actionBasisDefault;
-      if (saved.actionBasisAutoText !== undefined) patch.actionBasisAutoText = saved.actionBasisAutoText || '';
       if (saved.oldPartPhotoIds !== undefined
         && JSON.stringify(saved.oldPartPhotoIds) !== JSON.stringify(item.oldPartPhotoIds || [])) {
         const ids = Array.isArray(saved.oldPartPhotoIds) ? saved.oldPartPhotoIds : [];
@@ -616,16 +628,17 @@ Page({
       const draftPhotos = saved.photos || [];
       if (draftPhotos.length) {
         const groups = (patch.groups || item.groups || []).map((group) => {
-          const toAdd = draftPhotos.filter((ph) => ph.kind === group.kind)
+          const toAdd = draftPhotos.filter((ph) => groupAcceptsKind(group.kind, ph.kind))
             .filter((ph) => !group.photos.some((p) => p.url === ph.url || (ph.clientId && p.clientId === ph.clientId)));
           if (!toAdd.length) return group;
           changed = true;
           return withGroupPhotos(group, group.photos.concat(toAdd.map((ph) => ({
             clientId: ph.clientId || ('draft_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6)),
+            photoId: ph.photoId || '',
             url: ph.url,
             previewUrl: ph.previewUrl || ph.url,
             localPath: '',
-            evidenceKind: group.kind,
+            evidenceKind: ph.kind || group.kind,
             isNew: true,
             saved: false,
             uploading: false,
@@ -639,7 +652,7 @@ Page({
       if (draftPending.length) {
         const baseGroups = patch.groups || item.groups || [];
         const groups = baseGroups.map((group) => {
-          const candidates = draftPending.filter((ph) => ph.kind === group.kind && ph.localPath)
+          const candidates = draftPending.filter((ph) => groupAcceptsKind(group.kind, ph.kind) && ph.localPath)
             .filter((ph) => !group.photos.some((p) => (ph.clientId && p.clientId === ph.clientId)
               || (ph.localPath && p.localPath === ph.localPath)));
           const toAdd = candidates.filter((ph) => tempFiles.exists(ph.localPath));
@@ -651,7 +664,7 @@ Page({
             url: '',
             previewUrl: ph.previewUrl || ph.localPath,
             localPath: ph.localPath,
-            evidenceKind: group.kind,
+            evidenceKind: ph.kind || group.kind,
             isNew: true,
             saved: false,
             uploading: true,
@@ -733,13 +746,6 @@ Page({
     }
   },
 
-  toggleMoreTools(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    const item = this.data.items[index];
-    if (!item) return;
-    this.setData({ [`items[${index}].moreToolsExpanded`]: !item.moreToolsExpanded });
-  },
-
   workFieldKey(index, field) {
     return `work_${index}_${field}`;
   },
@@ -760,18 +766,6 @@ Page({
   validateWorkItem(index, complete) {
     if (!complete) return true;
     const item = this.data.items[index];
-    if (item.needsActionBasis && !item.actionBasis) {
-      this.setData({ [`items[${index}].actionBasisExpanded`]: true });
-      wx.showToast({ title: '请选择处理依据', icon: 'none' });
-      validation.locate(this, { target: `action-basis-${index}` });
-      return false;
-    }
-    if (item.actionBasis === 'other' && !String(item.actionBasisNote || '').trim()) {
-      this.setData({ [`items[${index}].actionBasisExpanded`]: true });
-      wx.showToast({ title: '请补充其他处理依据', icon: 'none' });
-      validation.locate(this, { target: `action-basis-${index}` });
-      return false;
-    }
     if (!String(item.note || '').trim()) {
       const noteKey = this.workFieldKey(index, 'note');
       validation.showErrors(this, [{
@@ -893,8 +887,6 @@ Page({
     api.saveWorkEvidence(this.data.orderId, {
       quoteLineId: item.quoteLineId,
       note: item.note,
-      actionBasis: item.actionBasis,
-      actionBasisNote: item.actionBasisNote,
       oldPartsStatus: item.oldPartsStatus,
       oldPartsNote: item.oldPartsNote,
       oldPartPhotoIds,
@@ -902,8 +894,7 @@ Page({
       complete: false,
       photos: this.collectPhotos(item)
     }).then((order) => {
-      const refreshed = this.makeItem(order, this.findLine(order, item.quoteLineId), true);
-      refreshed.moreToolsExpanded = item.moreToolsExpanded;
+      const refreshed = this.makeItemKeepingUi(order, this.findLine(order, item.quoteLineId), true, item);
       this.setData({
         order,
         [`items[${index}]`]: refreshed
@@ -915,12 +906,67 @@ Page({
     });
   },
 
+  // 整单只填一次施工工位；只有确实换工位的项目才在本项里单独改。
+  syncWorkStationFromItems() {
+    const items = this.data.items || [];
+    const stationValues = [...new Set(items
+      .filter((item) => item.editable)
+      .map((item) => cleanStation(item.station))
+      .filter(Boolean))];
+    let workStation = cleanStation(this.data.workStation);
+    if (!workStation && stationValues.length) workStation = stationValues[0];
+    const nextItems = items.map((item) => {
+      const station = cleanStation(item.station) || (item.editable ? workStation : '');
+      return Object.assign({}, item, {
+        station,
+        stationOverride: !!station && !!workStation && station !== workStation
+      });
+    });
+    const changed = nextItems.some((item, index) => item.station !== items[index].station
+      || item.stationOverride !== items[index].stationOverride);
+    if (changed || workStation !== this.data.workStation) {
+      this.setData({ items: nextItems, workStation });
+    }
+  },
+
+  onWorkStationInput(event) {
+    if (!this.data.canWrite || this.data.locked) return;
+    const value = cleanStation(event.detail.value);
+    const items = (this.data.items || []).map((item) => {
+      if (!item.editable) return item;
+      return Object.assign({}, item, { station: value, stationOverride: false });
+    });
+    this.setData({ workStation: value, items }, () => {
+      items.forEach((item, index) => {
+        if (item.editable) this.refreshShareState(index);
+      });
+      if (this.draft) this.draft.schedule();
+    });
+  },
+
+  openStationOverride(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving) return;
+    this.updateItem(index, { stationOverride: true });
+  },
+
+  clearStationOverride(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    const item = this.data.items[index];
+    if (!item || !item.editable || item.saving) return;
+    this.updateItem(index, {
+      station: cleanStation(this.data.workStation),
+      stationOverride: false
+    }, () => this.refreshShareState(index));
+  },
+
   // 工位与同工位共用完工照：共用只引用原图，不复制照片。
   onStationInput(event) {
     const index = Number(event.currentTarget.dataset.index);
     const item = this.data.items[index];
     if (!item || !item.editable || item.saving) return;
-    this.updateItem(index, { station: cleanStation(event.detail.value) }, () => this.refreshShareState(index));
+    this.updateItem(index, { station: cleanStation(event.detail.value), stationOverride: true }, () => this.refreshShareState(index));
   },
 
   pickStation(event) {
@@ -934,8 +980,9 @@ Page({
     const item = this.data.items[index];
     if (!item) return;
     const order = this.data.order || {};
-    const finishGroup = this.findGroup(item, 'finish') || { photos: [] };
-    const hasFinish = finishGroup.photos.some((photo) => photo.url && !photo.uploadError);
+    const hasFinish = (item.groups || []).some((group) => (group.photos || []).some((photo) => {
+      return photo.url && !photo.uploadError && FINISH_KINDS.includes(itemPhotoKind(photo, group));
+    }));
     const candidate = item.requiresFinish && !hasFinish
       ? shareableFinishPhoto(order.photos || [], order.works || [], { workId: item.workId || '', station: item.station })
       : null;
@@ -977,8 +1024,6 @@ Page({
     api.saveWorkEvidence(this.data.orderId, Object.assign({
       quoteLineId: item.quoteLineId,
       note: item.note,
-      actionBasis: item.actionBasis,
-      actionBasisNote: item.actionBasisNote,
       oldPartsStatus: item.oldPartsStatus,
       oldPartsNote: item.oldPartsNote,
       oldPartPhotoIds: item.oldPartPhotoIds || [],
@@ -986,8 +1031,7 @@ Page({
       complete: false,
       photos: this.collectPhotos(item)
     }, patch)).then((order) => {
-      const refreshed = this.makeItem(order, this.findLine(order, item.quoteLineId), true);
-      refreshed.moreToolsExpanded = item.moreToolsExpanded;
+      const refreshed = this.makeItemKeepingUi(order, this.findLine(order, item.quoteLineId), true, item);
       this.setData({ order, [`items[${index}]`]: refreshed }, () => {
         if (this.draft) this.draft.flush();
         this.refreshOldPartsBulk();
@@ -1002,23 +1046,28 @@ Page({
 
   computeLocalAudit(item) {
     const missing = [];
-    const photos = (item.groups || []).reduce((result, group) => result.concat(group.photos
+    const photos = (item.groups || []).reduce((result, group) => result.concat((group.photos || [])
       .filter((photo) => photo.url && !photo.uploadError)
-      .map((photo) => ({ ...photo, evidenceKind: group.kind }))), []);
+      .map((photo) => ({ ...photo, evidenceKind: itemPhotoKind(photo, group) }))), []);
     const note = String(item.note || '').trim();
     if (!note) missing.push('施工说明');
     else if (findNotePlaceholder(item.note)) missing.push('施工说明中的待补内容');
-    if (item.needsActionBasis && !item.actionBasis) missing.push('本次处理依据');
-    if (item.actionBasis === 'other' && !String(item.actionBasisNote || '').trim()) missing.push('其他处理依据说明');
-    if (item.requiresFinish !== false && !photos.some((photo) => photo.evidenceKind === 'finish')) missing.push('完工照');
+    const hasFinish = photos.some((photo) => FINISH_KINDS.includes(photo.evidenceKind));
+    const hasNewPart = photos.some((photo) => NEW_PART_KINDS.includes(photo.evidenceKind));
     if (item.supplyType === 'parts') {
-      if (!photos.some((photo) => photo.evidenceKind === 'new_part')) missing.push('新件照');
+      if (!hasFinish && !hasNewPart) missing.push('完工 / 新件标识');
+      else {
+        if (!hasFinish) missing.push('完工照');
+        if (!hasNewPart) missing.push('新件标识');
+      }
       if (!['take', 'keep', 'not_applicable'].includes(item.oldPartsStatus)) missing.push('旧件去向');
       const hasOldPartReference = (item.oldPartPhotoIds || []).length > 0;
       if (!photos.some((photo) => photo.evidenceKind === 'old_part')
         && !hasOldPartReference && item.oldPartsStatus !== 'not_applicable') {
         missing.push('旧件依据或选择无旧件');
       }
+    } else if (item.requiresFinish !== false && !hasFinish) {
+      missing.push('完工照');
     }
     return { missing };
   },
@@ -1044,13 +1093,13 @@ Page({
             id: photo.id || photo.clientId || ref,
             saved: true,
             url: photo.url,
-            evidenceKind: group.kind
+            evidenceKind: itemPhotoKind(photo, group)
           });
         } else {
           photos.push({
             clientId: photo.clientId || '',
             url: photo.url,
-            evidenceKind: group.kind
+            evidenceKind: itemPhotoKind(photo, group)
           });
         }
       });
@@ -1063,8 +1112,6 @@ Page({
       action,
       quoteLineId: item.quoteLineId,
       note: item.note || '',
-      actionBasis: item.actionBasis || '',
-      actionBasisNote: item.actionBasisNote || '',
       oldPartsStatus: item.oldPartsStatus || '',
       oldPartsNote: item.oldPartsNote || '',
       photos: this.collectOwnWorkAiPhotos(item).photos
@@ -1240,34 +1287,6 @@ Page({
     });
   },
 
-  toggleActionBasis(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    const item = this.data.items[index];
-    if (!item || (!item.editable && !item.actionBasis)) return;
-    this.setData({ [`items[${index}].actionBasisExpanded`]: !item.actionBasisExpanded });
-  },
-
-  setActionBasis(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    const value = event.currentTarget.dataset.value;
-    const item = this.data.items[index];
-    if (!item || !item.editable || item.saving) return;
-    if (!ACTION_BASIS_OPTIONS.some((option) => option.value === value)) return;
-    this.updateItem(index, {
-      actionBasis: value,
-      actionBasisLabel: ACTION_BASIS_LABELS[value],
-      actionBasisAuto: false,
-      actionBasisDefault: false,
-      actionBasisAutoText: '',
-      actionBasisExpanded: false
-    });
-  },
-
-  onActionBasisNoteInput(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    this.updateItem(index, { actionBasisNote: event.detail.value });
-  },
-
   refreshOldPartsBulk() {
     const targets = (this.data.items || []).filter((item) => item.supplyType === 'parts' && item.editable);
     if (targets.length < 2) {
@@ -1297,8 +1316,6 @@ Page({
     Promise.all(targets.map(({ item, index }) => api.saveWorkEvidence(this.data.orderId, {
       quoteLineId: item.quoteLineId,
       note: item.note,
-      actionBasis: item.actionBasis,
-      actionBasisNote: item.actionBasisNote,
       oldPartsStatus: status,
       oldPartsNote: item.oldPartsNote,
       oldPartPhotoIds: item.oldPartPhotoIds || [],
@@ -1309,7 +1326,7 @@ Page({
       const items = this.data.items.slice();
       results.forEach(({ index, order }) => {
         const current = items[index];
-        items[index] = this.makeItem(order || latestOrder, this.findLine(order || latestOrder, current.quoteLineId), true);
+        items[index] = this.makeItemKeepingUi(order || latestOrder, this.findLine(order || latestOrder, current.quoteLineId), true, current);
       });
       this.setData({ order: latestOrder, items, oldPartsBulkApplying: false });
       this.refreshOldPartsBulk();
@@ -1402,7 +1419,8 @@ Page({
 
   enqueueUpload(itemIndex, kind, photo) {
     if (!this._photoQueue) return;
-    this._photoQueue.enqueue(photo.clientId, { itemIndex, kind, photo });
+    const item = this.data.items[itemIndex] || {};
+    this._photoQueue.enqueue(photo.clientId, { itemIndex, quoteLineId: item.quoteLineId || '', kind, photo });
   },
 
   updatePhotoById(itemIndex, kind, photoId, patch) {
@@ -1418,16 +1436,25 @@ Page({
   },
 
   runUpload(job) {
-    const { itemIndex, kind, photo } = job;
-    return api.uploadImage(photo.localPath, 'repair').then((uploaded) => {
-      this.updatePhotoById(itemIndex, kind, photo.clientId, {
+    const { itemIndex, quoteLineId, kind, photo } = job;
+    const liveIndex = this.data.items.findIndex((entry) => entry.quoteLineId === (quoteLineId || this.data.items[itemIndex]?.quoteLineId));
+    const targetIndex = liveIndex >= 0 ? liveIndex : itemIndex;
+    const refLineId = quoteLineId || this.data.items[targetIndex]?.quoteLineId || '';
+    return api.uploadImage(photo.localPath, 'repair', {
+      orderId: this.data.orderId,
+      stage: 'repair',
+      pendingRef: refLineId,
+      evidenceKind: kind
+    }).then((uploaded) => {
+      this.updatePhotoById(targetIndex, kind, photo.clientId, {
         url: uploaded.url,
         previewUrl: uploaded.previewUrl || uploaded.url,
+        photoId: uploaded.id || '',
         uploading: false,
         uploadError: false
       });
     }).catch((error) => {
-      const stillExists = this.updatePhotoById(itemIndex, kind, photo.clientId, {
+      const stillExists = this.updatePhotoById(targetIndex, kind, photo.clientId, {
         uploading: false,
         uploadError: true
       });
@@ -1458,8 +1485,18 @@ Page({
     const photo = group.photos.find((entry) => entry.clientId === photoId);
     if (!photo || photo.saved) return;
     if (this._photoQueue) this._photoQueue.cancel(photoId);
-    const photos = group.photos.filter((entry) => entry.clientId !== photoId);
-    this.setGroupPhotos(itemIndex, kind, photos);
+    const removeLocal = () => {
+      const currentPhotos = this.data.items[itemIndex]?.groups?.[groupIndex]?.photos || [];
+      const nextPhotos = currentPhotos.filter((entry) => entry.clientId !== photoId);
+      this.setGroupPhotos(itemIndex, kind, nextPhotos);
+    };
+    if (photo.photoId) {
+      api.deletePendingPhoto(this.data.orderId, photo.photoId)
+        .then(removeLocal)
+        .catch((error) => wx.showToast({ title: error.message || '删除照片失败，请重试', icon: 'none' }));
+      return;
+    }
+    removeLocal();
   },
 
   previewPhoto(event) {
@@ -1479,11 +1516,11 @@ Page({
     return item.groups.reduce((result, group) => result.concat(group.photos
       // 已保存图片由服务端按施工项保留，不随每次说明修改重复提交。
       .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
-      .map((photo) => ({
+      .map((photo) => Object.assign({
         url: photo.url,
-        evidenceKind: group.kind,
+        evidenceKind: itemPhotoKind(photo, group),
         caption: ''
-      }))), []);
+      }, photo.photoId ? { id: photo.photoId } : {}))), []);
   },
 
   saveItem(event) {
@@ -1506,8 +1543,6 @@ Page({
     api.saveWorkEvidence(this.data.orderId, {
       quoteLineId: item.quoteLineId,
       note: item.note,
-      actionBasis: item.actionBasis,
-      actionBasisNote: item.actionBasisNote,
       oldPartsStatus: item.oldPartsStatus,
       oldPartsNote: item.oldPartsNote,
       oldPartPhotoIds: item.oldPartPhotoIds || [],
@@ -1515,9 +1550,7 @@ Page({
       complete,
       photos: this.collectPhotos(item)
     }).then((order) => {
-      const refreshed = this.makeItem(order, this.findLine(order, item.quoteLineId), true);
-      refreshed.moreToolsExpanded = item.moreToolsExpanded;
-      refreshed.actionBasisExpanded = item.actionBasisExpanded;
+      const refreshed = this.makeItemKeepingUi(order, this.findLine(order, item.quoteLineId), true, item);
       const items = this.data.items.slice();
       items[index] = refreshed;
       this.setData({ order, items }, () => {
@@ -1563,8 +1596,6 @@ Page({
         checklistKey: item.quoteLineId,
         // 占位提示词不算记录：没写实质内容的项按空记录给模型。
         note: findNotePlaceholder(item.note) ? '' : String(item.note || ''),
-        actionBasis: item.actionBasis || '',
-        actionBasisNote: item.actionBasisNote || '',
         station: item.station || '',
         oldPartsStatus: item.oldPartsStatus || '',
         oldPartsNote: item.oldPartsNote || ''
@@ -1657,7 +1688,7 @@ Page({
     }).catch(() => {});
   },
 
-  // 采用新内容：写回对应施工项目的说明、处理依据、工位或旧件去向；写不回去时返回原因。
+  // 采用新内容：写回对应施工项目的说明、工位或旧件去向；写不回去时返回原因。
   applyAssistantConflict(conflict, messageId) {
     const index = this.data.items.findIndex((item) => (conflict.checklistKey && item.quoteLineId === conflict.checklistKey)
       || (conflict.name && item.name === conflict.name));
@@ -1671,17 +1702,11 @@ Page({
     const patch = {};
     // 采用前先记原值：这条回复仍可撤回。
     rememberUndoItem(this.assistantUndoOf(messageId || ''), this.workUndoItem(item));
-    if (field === 'actionBasis') {
-      patch[`items[${index}].actionBasis`] = value;
-      patch[`items[${index}].actionBasisLabel`] = ACTION_BASIS_LABELS[value] || '';
-      patch[`items[${index}].actionBasisAuto`] = false;
-      patch[`items[${index}].actionBasisDefault`] = false;
-      patch[`items[${index}].actionBasisAutoText`] = '';
-    } else if (field === 'station') {
+    if (field === 'station') {
       patch[`items[${index}].station`] = cleanStation(value);
     } else if (field === 'oldPartsStatus') {
       patch[`items[${index}].oldPartsStatus`] = value;
-    } else if (field === 'note' || field === 'actionBasisNote' || field === 'oldPartsNote') {
+    } else if (field === 'note' || field === 'oldPartsNote') {
       patch[`items[${index}].${field}`] = value;
     } else {
       return '这条内容已失效';
@@ -1715,7 +1740,7 @@ Page({
     items.forEach((item) => {
       const completedAt = Number(item.completedAt || 0);
       if (!completedAt || (reworkSince && completedAt < reworkSince)) unfinished.push(item.name);
-      // 逐项完工的必填项与页面留证审核同一口径：说明、处理依据、完工照、旧件去向。
+      // 逐项完工的必填项与页面留证审核同一口径：说明、完工照、旧件去向。
       const missing = this.computeLocalAudit(item).missing;
       if (missing.length) {
         const key = missing.join('、');
@@ -1865,8 +1890,6 @@ Page({
   workRecordOf(item) {
     return {
       note: findNotePlaceholder(item.note) ? '' : String(item.note || ''),
-      actionBasis: item.actionBasis || '',
-      actionBasisNote: item.actionBasisNote || '',
       station: item.station || '',
       oldPartsStatus: item.oldPartsStatus || '',
       oldPartsNote: item.oldPartsNote || ''
@@ -1879,8 +1902,6 @@ Page({
       checklistKey: item.quoteLineId || '',
       name: item.name,
       note: String(item.note || ''),
-      actionBasis: item.actionBasis || '',
-      actionBasisNote: item.actionBasisNote || '',
       station: item.station || '',
       oldPartsStatus: item.oldPartsStatus || '',
       oldPartsNote: item.oldPartsNote || ''
@@ -1890,8 +1911,6 @@ Page({
   workRecordText(entry) {
     const parts = [];
     if (entry.note) parts.push(`说明「${entry.note}」`);
-    if (entry.actionBasis) parts.push(`处理依据「${ACTION_BASIS_LABELS[entry.actionBasis] || entry.actionBasis}」`);
-    if (entry.actionBasisNote) parts.push(`依据说明「${entry.actionBasisNote}」`);
     if (entry.station) parts.push(`工位「${entry.station}」`);
     if (entry.oldPartsStatus) parts.push(`旧件去向「${OLD_PART_LABELS[entry.oldPartsStatus] || entry.oldPartsStatus}」`);
     if (entry.oldPartsNote) parts.push(`旧件说明「${entry.oldPartsNote}」`);
@@ -1924,15 +1943,8 @@ Page({
         names.push(`${item.name}（${item.locked ? '已锁定' : '已完工'}，未撤回）`);
         return;
       }
-      const actionBasis = ACTION_BASIS_LABELS[entry.actionBasis] ? entry.actionBasis : '';
       nextItems[index] = Object.assign({}, item, {
         note: entry.note || '',
-        actionBasis,
-        actionBasisLabel: actionBasis ? ACTION_BASIS_LABELS[actionBasis] : '',
-        actionBasisAuto: false,
-        actionBasisDefault: false,
-        actionBasisAutoText: '',
-        actionBasisNote: entry.actionBasisNote || '',
         station: entry.station || '',
         oldPartsStatus: OLD_PART_LABELS[entry.oldPartsStatus] ? entry.oldPartsStatus : '',
         oldPartsNote: entry.oldPartsNote || ''
@@ -2003,7 +2015,7 @@ Page({
     const stagedPhotos = {};
     const touched = new Set();
     const receipts = [];
-    const WORK_KEYS = ['note', 'actionBasis', 'actionBasisNote', 'station', 'oldPartsStatus', 'oldPartsNote'];
+    const WORK_KEYS = ['note', 'station', 'oldPartsStatus', 'oldPartsNote'];
     const at = (index, field) => `items[${index}].${field}`;
     const indexOf = (draft) => {
       // 草稿条目用 key，冲突记录用 checklistKey，两种来源都要认。
@@ -2018,13 +2030,7 @@ Page({
     const writeField = (index, field, value) => {
       const item = this.data.items[index];
       if (item) rememberUndoItem(undo, this.workUndoItem(item));
-      if (field === 'actionBasis') {
-        patch[at(index, 'actionBasis')] = value;
-        patch[at(index, 'actionBasisLabel')] = ACTION_BASIS_LABELS[value] || '';
-        patch[at(index, 'actionBasisAuto')] = false;
-        patch[at(index, 'actionBasisDefault')] = false;
-        patch[at(index, 'actionBasisAutoText')] = '';
-      } else if (field === 'station') {
+      if (field === 'station') {
         patch[at(index, 'station')] = cleanStation(value);
       } else {
         patch[at(index, field)] = value;
@@ -2059,33 +2065,6 @@ Page({
           current: currentNote,
           originIndex: draft.sourceIndex,
           write: (value) => writeField(index, 'note', value)
-        });
-      }
-      // 处理依据：页面自动带出的不算店员确认过，按空白处理。
-      if (draft.actionBasis) {
-        applier.field({
-          label: `${item.name}处理依据`,
-          key: 'actionBasis',
-          name: item.name,
-          checklistKey: item.quoteLineId,
-          value: ACTION_BASIS_LABELS[draft.actionBasis] || '',
-          current: item.actionBasisAuto ? '' : (item.actionBasisLabel || ''),
-          originIndex: draft.sourceIndex,
-          // 待选写回的是枚举值，不是展示文案。
-          conflictValue: draft.actionBasis,
-          write: () => writeField(index, 'actionBasis', draft.actionBasis)
-        });
-      }
-      if (draft.actionBasisNote) {
-        applier.field({
-          label: `${item.name}处理依据说明`,
-          key: 'actionBasisNote',
-          name: item.name,
-          checklistKey: item.quoteLineId,
-          value: draft.actionBasisNote,
-          current: item.actionBasisNote,
-          originIndex: draft.sourceIndex,
-          write: (value) => writeField(index, 'actionBasisNote', value)
         });
       }
       if (draft.station) {
@@ -2145,7 +2124,6 @@ Page({
       const next = {};
       WORK_KEYS.forEach((key) => {
         let value = fix[key] == null ? '' : String(fix[key]);
-        if (key === 'actionBasis' && value && !ACTION_BASIS_LABELS[value]) value = '';
         if (key === 'oldPartsStatus' && value && !OLD_PART_LABELS[value]) value = '';
         if (key === 'station') value = cleanStation(value);
         // 改判里没提到的字段留空表示保持原值。
@@ -2189,13 +2167,16 @@ Page({
       const index = indexOf(entry);
       if (index < 0) return;
       const item = this.data.items[index];
-      const groupIndex = (item.groups || []).findIndex((group) => group.kind === entry.kind);
+      let kind = entry.kind === 'before' ? 'assembly' : entry.kind;
+      if (item.supplyType === 'parts' && (kind === 'finish' || kind === 'new_part')) kind = WORK_RESULT_KIND;
+      if (kind === 'torque' && !(item.groups || []).some((group) => group.kind === 'torque')) kind = 'assembly';
+      const groupIndex = (item.groups || []).findIndex((group) => group.kind === kind);
       if (groupIndex < 0) return;
       if (item.locked || !item.editable) {
         applier.addSkipped(`${item.name}（${item.locked ? '已锁定' : '已完工'}，照片未挂上）`);
         return;
       }
-      const stageKey = `${index}|${entry.kind}`;
+      const stageKey = `${index}|${kind}`;
       if (!stagedPhotos[stageKey]) {
         stagedPhotos[stageKey] = { index, groupIndex, photos: (item.groups[groupIndex].photos || []).slice() };
       }
@@ -2206,7 +2187,7 @@ Page({
         url: photo.url,
         previewUrl: photo.previewUrl || photo.url,
         localPath: '',
-        evidenceKind: entry.kind,
+        evidenceKind: kind,
         isNew: true,
         saved: false,
         uploading: false,
@@ -2214,7 +2195,7 @@ Page({
       });
       rememberUndoPhoto(undo, photo.url);
       touched.add(index);
-      applier.addEvidence(`${item.name}${(GROUPS.find((group) => group.kind === entry.kind) || {}).label || ''}`);
+      applier.addEvidence(`${item.name}${((item.groups || []).find((group) => group.kind === kind) || {}).label || ''}`);
     });
     Object.keys(stagedPhotos).forEach((stageKey) => {
       const bucket = stagedPhotos[stageKey];
@@ -2265,21 +2246,6 @@ Page({
     return can(rolesOf(user), PERMISSIONS.AI_JUDGMENT_WRITE);
   },
 
-  // 页面正在编辑、尚未保存的照片与旧件去向也参与缺口判断，避免刚拍完就催。
-  assistItemsPayload() {
-    return (this.data.items || []).map((item) => ({
-      quoteLineId: item.quoteLineId,
-      note: item.note || '',
-      oldPartsStatus: item.oldPartsStatus || '',
-      station: item.station || '',
-      photos: (item.groups || []).reduce((result, group) => result.concat(
-        (group.photos || [])
-          .filter((photo) => !photo.saved && photo.url && !photo.uploadError)
-          .map((photo) => ({ url: photo.url, evidenceKind: group.kind }))
-      ), [])
-    }));
-  },
-
   nextAssistToken() {
     this._assistToken = (this._assistToken || 0) + 1;
     return this._assistToken;
@@ -2304,436 +2270,6 @@ Page({
   applyAssistView(view) {
     if (this._unloaded || !view) return;
     this.setData({ 'assist.canAssist': !!view.canAssist });
-  },
-
-  findTray(clientId) {
-    return (this.data.attribution.tray || []).find((photo) => photo.clientId === clientId) || null;
-  },
-
-  patchTray(clientId, patch) {
-    if (this._unloaded) return false;
-    const tray = this.data.attribution.tray || [];
-    const index = tray.findIndex((photo) => photo.clientId === clientId);
-    if (index < 0) return false;
-    const next = tray.slice();
-    next[index] = Object.assign({}, next[index], patch);
-    this.setData({ 'attribution.tray': next });
-    return true;
-  },
-
-  chooseAttributionPhotos() {
-    if (!ensurePermission(this, PERMISSIONS.REPAIR_WRITE)) return;
-    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
-    if (this.data.attribution.uploading || this.data.attribution.attributing) return;
-    wx.chooseMedia({
-      count: 6,
-      mediaType: ['image'],
-      sourceType: ['camera', 'album'],
-      sizeType: ['compressed'],
-      success: (res) => {
-        const files = res.tempFiles || [];
-        if (!files.length) return;
-        const batchId = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        const queued = files.map((file, fileIndex) => ({
-          clientId: `attr_${batchId}_${fileIndex}`,
-          url: '',
-          previewUrl: file.tempFilePath,
-          localPath: file.tempFilePath,
-          uploading: true,
-          uploadError: false,
-          requested: false,
-          proposal: null,
-          description: '',
-          outOfScope: false,
-          suggestedName: '',
-          judgmentId: '',
-          status: '',
-          statusLabel: '',
-          reason: '',
-          confidenceLabel: '',
-          decidedByName: '',
-          unassignedReason: ''
-        }));
-        this.setData({
-          'attribution.tray': (this.data.attribution.tray || []).concat(queued),
-          'attribution.uploading': true,
-          'attribution.message': ''
-        });
-        Promise.all(queued.map((photo) => this.uploadTrayPhoto(photo.clientId))).then(() => {
-          if (this._unloaded) return;
-          this.setData({ 'attribution.uploading': false });
-          this.requestAttribution();
-        });
-      }
-    });
-  },
-
-  uploadTrayPhoto(clientId) {
-    const photo = this.findTray(clientId);
-    if (!photo || !photo.localPath) return Promise.resolve();
-    return api.uploadImage(photo.localPath, 'repair').then((uploaded) => {
-      this.patchTray(clientId, {
-        url: uploaded.url,
-        previewUrl: uploaded.previewUrl || uploaded.url,
-        uploading: false,
-        uploadError: false
-      });
-    }).catch((error) => {
-      this.patchTray(clientId, { uploading: false, uploadError: true });
-      wx.showToast({ title: (error && error.message) || '图片上传失败', icon: 'none' });
-    });
-  },
-
-  retryTrayUpload(event) {
-    const clientId = event.currentTarget.dataset.clientId;
-    const photo = this.findTray(clientId);
-    if (!photo || !photo.localPath || photo.uploading) return;
-    if (!this.patchTray(clientId, { uploading: true, uploadError: false })) return;
-    this.uploadTrayPhoto(clientId).then(() => {
-      if (this._unloaded) return;
-      this.requestAttribution();
-    });
-  },
-
-  removeTrayPhoto(event) {
-    const clientId = event.currentTarget.dataset.clientId;
-    const photo = this.findTray(clientId);
-    if (!photo || photo.uploading) return;
-    // 已有待确认判断的照片不能悄悄移除：要么确认、要么否决。
-    if (photo.judgmentId && photo.status === 'pending') return;
-    this.dropTrayPhoto(clientId);
-  },
-
-  dropTrayPhoto(clientId) {
-    const tray = (this.data.attribution.tray || []).filter((photo) => photo.clientId !== clientId);
-    const patch = { 'attribution.tray': tray };
-    if (!tray.length) patch['attribution.message'] = '';
-    this.setData(patch);
-    if (this.data.attribution.pickerClientId === clientId) this.closeOverridePicker();
-  },
-
-  // 照片自动归属：上传后由 AI 判断画面内容，匹配已有项目的照片直接归入对应分组，范围外留下提示新建项目。
-  requestAttribution() {
-    const pending = (this.data.attribution.tray || []).filter((photo) => {
-      return photo.url && !photo.uploading && !photo.uploadError && !photo.requested;
-    });
-    if (!pending.length || this.data.attribution.attributing) return Promise.resolve();
-    this.nextAssistToken();
-    this.setData({ 'attribution.attributing': true, 'attribution.message': '' });
-    return api.attributeWorkPhotos(this.data.orderId, {
-      photos: pending.map((photo) => ({ clientId: photo.clientId, url: photo.url })),
-      items: this.assistItemsPayload()
-    }).then((view) => {
-      if (this._unloaded) return null;
-      const byClient = new Map(((view && view.attributions) || []).map((item) => [item.clientId, item]));
-      const tray = [];
-      const direct = [];
-      (this.data.attribution.tray || []).forEach((photo) => {
-        const result = byClient.get(photo.clientId);
-        if (!result) {
-          tray.push(photo);
-          return;
-        }
-        const merged = Object.assign({}, photo, {
-          requested: true,
-          proposal: result.proposal,
-          description: result.description || '',
-          outOfScope: !!result.outOfScope,
-          suggestedName: result.suggestedName || '',
-          unassignedReason: result.unassignedReason || '',
-          judgmentId: result.judgmentId || '',
-          status: result.status || '',
-          statusLabel: result.statusLabel || '',
-          reason: result.reason || '',
-          confidenceLabel: result.confidenceLabel || '',
-          decidedByName: result.decidedByName || ''
-        });
-        if (this.canDirectPlace(merged)) direct.push(merged);
-        else tray.push(merged);
-      });
-      this.setData({
-        'attribution.tray': tray,
-        'attribution.attributing': false,
-        'attribution.visionUsed': !!(view && view.visionUsed)
-      });
-      this.applyAssistView(view);
-      if (!direct.length) return null;
-      direct.forEach((photo) => {
-        this.placePhotoInItem(photo.proposal.quoteLineId, photo.proposal.evidenceKind, photo);
-      });
-      const decisions = direct
-        .filter((photo) => photo.judgmentId && photo.status === 'pending')
-        .map((photo) => api.decideWorkAssist(this.data.orderId, photo.judgmentId, { action: 'accept', note: '' }).catch(() => null));
-      if (!decisions.length) {
-        this.announceDirectAttribution(direct.length);
-        return null;
-      }
-      return Promise.all(decisions).then(() => {
-        if (this._unloaded) return;
-        this.announceDirectAttribution(direct.length);
-        this.refreshAssist();
-      });
-    }).catch((error) => {
-      if (this._unloaded) return;
-      const fallbackReason = 'AI 暂时无法识别图片内容：可加入已有项目，或新建项目后按需增项报价';
-      const errorText = String((error && error.message) || '').trim();
-      const tray = (this.data.attribution.tray || []).map((photo) => {
-        if (photo.requested || !photo.url || photo.uploading || photo.uploadError) return photo;
-        return Object.assign({}, photo, {
-          requested: true,
-          proposal: null,
-          description: '',
-          outOfScope: false,
-          suggestedName: '',
-          unassignedReason: fallbackReason
-        });
-      });
-      this.setData({
-        'attribution.tray': tray,
-        'attribution.attributing': false,
-        'attribution.message': errorText
-          ? (errorText.includes('新建项目') ? errorText : `${errorText}，可加入已有项目或新建项目后按需增项报价`)
-          : 'AI 归属暂不可用，可加入已有项目或新建项目后按需增项报价'
-      });
-    });
-  },
-
-  canDirectPlace(photo) {
-    if (!photo || !photo.proposal || !photo.judgmentId) return false;
-    if (!['pending', 'accepted'].includes(photo.status)) return false;
-    return this.canPlacePhoto(photo.proposal.quoteLineId, photo.proposal.evidenceKind) >= 0;
-  },
-
-  announceDirectAttribution(count) {
-    if (!count) return;
-    wx.showToast({
-      title: count > 1 ? `已按识别归入 ${count} 张照片，记得保存` : '已按识别归入项目，记得保存',
-      icon: 'none'
-    });
-  },
-
-  canPlacePhoto(quoteLineId, kind) {
-    const index = (this.data.items || []).findIndex((item) => item.quoteLineId === quoteLineId);
-    if (index < 0) return -1;
-    const item = this.data.items[index];
-    if (!item.editable || item.saving) return -1;
-    return item.groups.findIndex((group) => group.kind === kind) < 0 ? -1 : index;
-  },
-
-  placePhotoInItem(quoteLineId, kind, photo) {
-    const index = this.canPlacePhoto(quoteLineId, kind);
-    if (index < 0) return false;
-    const group = this.data.items[index].groups.find((entry) => entry.kind === kind);
-    this.setGroupPhotos(index, kind, group.photos.concat([{
-      clientId: photo.clientId,
-      url: photo.url,
-      previewUrl: photo.previewUrl || photo.url,
-      localPath: '',
-      evidenceKind: kind,
-      isNew: true,
-      saved: false,
-      uploading: false,
-      uploadError: false
-    }]));
-    return true;
-  },
-
-  decideAttribution(event) {
-    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
-    const clientId = event.currentTarget.dataset.clientId;
-    const action = event.currentTarget.dataset.action;
-    const photo = this.findTray(clientId);
-    if (!photo || !photo.judgmentId || photo.status !== 'pending') return;
-    if (!['accept', 'reject'].includes(action)) return;
-    if (action === 'accept') {
-      if (!photo.proposal) return;
-      if (this.canPlacePhoto(photo.proposal.quoteLineId, photo.proposal.evidenceKind) < 0) {
-        wx.showToast({ title: '该项目已完工或不支持这种用途', icon: 'none' });
-        return;
-      }
-    }
-    api.decideWorkAssist(this.data.orderId, photo.judgmentId, { action, note: '' }).then(() => {
-      if (this._unloaded) return;
-      if (action === 'accept') {
-        this.placePhotoInItem(photo.proposal.quoteLineId, photo.proposal.evidenceKind, photo);
-        this.dropTrayPhoto(clientId);
-        wx.showToast({ title: '已归入施工记录，记得保存', icon: 'none' });
-      } else {
-        this.patchTray(clientId, { status: 'rejected', statusLabel: '已否决' });
-      }
-      this.refreshAssist();
-    }).catch((error) => {
-      if (this._unloaded) return;
-      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
-    });
-  },
-
-  openOverridePicker(event) {
-    const clientId = event.currentTarget.dataset.clientId;
-    const photo = this.findTray(clientId);
-    if (!photo || photo.uploading || photo.uploadError) return;
-    const lines = (this.data.items || [])
-      .filter((item) => item.editable && !item.saving)
-      .map((item) => ({ quoteLineId: item.quoteLineId, name: item.name, supplyType: item.supplyType }));
-    if (!lines.length) {
-      wx.showToast({ title: '没有可施工的项目', icon: 'none' });
-      return;
-    }
-    this.setData({
-      'attribution.pickerClientId': clientId,
-      'attribution.pickerLines': lines,
-      'attribution.pickerLineId': '',
-      'attribution.pickerKind': '',
-      'attribution.pickerKinds': []
-    });
-  },
-
-  pickOverrideLine(event) {
-    const quoteLineId = event.currentTarget.dataset.lineId;
-    const item = (this.data.items || []).find((entry) => entry.quoteLineId === quoteLineId);
-    if (!item) return;
-    this.setData({
-      'attribution.pickerLineId': quoteLineId,
-      'attribution.pickerKind': '',
-      'attribution.pickerKinds': allowedPhotoKinds(item.supplyType).map((kind) => ({ kind, label: photoKindLabel(kind) }))
-    });
-  },
-
-  pickOverrideKind(event) {
-    this.setData({ 'attribution.pickerKind': event.currentTarget.dataset.kind });
-  },
-
-  closeOverridePicker() {
-    this.setData({
-      'attribution.pickerClientId': '',
-      'attribution.pickerLineId': '',
-      'attribution.pickerKind': '',
-      'attribution.pickerLines': [],
-      'attribution.pickerKinds': []
-    });
-  },
-
-  confirmOverride() {
-    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
-    const picker = this.data.attribution;
-    const photo = this.findTray(picker.pickerClientId);
-    if (!photo) {
-      this.closeOverridePicker();
-      return;
-    }
-    if (!picker.pickerLineId || !picker.pickerKind) {
-      wx.showToast({ title: '请选择项目和照片用途', icon: 'none' });
-      return;
-    }
-    if (this.canPlacePhoto(picker.pickerLineId, picker.pickerKind) < 0) {
-      wx.showToast({ title: '该项目已完工或不支持这种用途', icon: 'none' });
-      return;
-    }
-    const place = () => {
-      this.placePhotoInItem(picker.pickerLineId, picker.pickerKind, photo);
-      this.dropTrayPhoto(photo.clientId);
-      this.closeOverridePicker();
-      wx.showToast({ title: '已按你的选择归入，记得保存', icon: 'none' });
-      this.refreshAssist();
-    };
-    // AI 没有给出归属的照片由店员直接指定，不产生判断记录。
-    if (!photo.judgmentId || photo.status !== 'pending') {
-      place();
-      return;
-    }
-    api.decideWorkAssist(this.data.orderId, photo.judgmentId, {
-      action: 'override',
-      quoteLineId: picker.pickerLineId,
-      evidenceKind: picker.pickerKind,
-      note: ''
-    }).then(() => {
-      if (this._unloaded) return;
-      place();
-    }).catch((error) => {
-      if (this._unloaded) return;
-      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
-    });
-  },
-
-  previewTrayPhoto(event) {
-    const photo = this.findTray(event.currentTarget.dataset.clientId);
-    if (!photo) return;
-    const url = photo.previewUrl || photo.url;
-    if (!url) return;
-    wx.previewImage({ current: url, urls: [url] });
-  },
-
-  createNewItemFromTray(event) {
-    if (!ensurePermission(this, PERMISSIONS.REPAIR_WRITE)) return;
-    if (this.data.locked) return;
-    const clientId = event.currentTarget.dataset.clientId;
-    const photo = this.findTray(clientId);
-    if (!photo || !photo.url || photo.uploading || photo.uploadError) {
-      wx.showToast({ title: '照片还没上传完成，请稍候', icon: 'none' });
-      return;
-    }
-    if ((this.data.newItems || []).length >= workPendingQuote.MAX_ITEMS) {
-      wx.showToast({ title: '待报价的新项目太多了，请先处理已有项目', icon: 'none' });
-      return;
-    }
-    const item = workPendingQuote.fromTray(photo);
-    if (!item) return;
-    const newItems = workPendingQuote.add(this.data.orderId, item);
-    this.setData({ newItems });
-    this.dropTrayPhoto(clientId);
-    wx.showToast({ title: '已新建为待报价项目', icon: 'none' });
-    if (photo.judgmentId && photo.status === 'pending') {
-      api.decideWorkAssist(this.data.orderId, photo.judgmentId, { action: 'reject', note: '按新项目处理' }).then(() => {
-        if (!this._unloaded) this.refreshAssist();
-      }).catch(() => {});
-    } else {
-      this.refreshAssist();
-    }
-  },
-
-  onNewItemNameInput(event) {
-    const key = event.currentTarget.dataset.key;
-    const value = (event.detail && event.detail.value) || '';
-    if (!key || !this.data.orderId) return;
-    const newItems = workPendingQuote.update(this.data.orderId, key, { name: value });
-    this.setData({ newItems });
-  },
-
-  removeNewItem(event) {
-    const key = event.currentTarget.dataset.key;
-    if (!key || !this.data.orderId) return;
-    const newItems = workPendingQuote.remove(this.data.orderId, key);
-    this.setData({ newItems });
-  },
-
-  goSupplementQuote(event) {
-    if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
-    const key = event.currentTarget.dataset.key;
-    const entry = (this.data.newItems || []).find((item) => item.key === key)
-      || workPendingQuote.find(this.data.orderId, key);
-    if (!entry) {
-      wx.showToast({ title: '新项目不存在或已处理', icon: 'none' });
-      return;
-    }
-    if (!String(entry.name || '').trim()) {
-      wx.showToast({ title: '请先填写新项目名称', icon: 'none' });
-      return;
-    }
-    workPendingQuote.update(this.data.orderId, key, { name: entry.name });
-    this._reloadOnShow = true;
-    wx.navigateTo({
-      url: '/pages/quote/edit/index?id=' + encodeURIComponent(this.data.orderId)
-        + '&kind=supplement&workKey=' + encodeURIComponent(key)
-    });
-  },
-
-  previewNewItemPhoto(event) {
-    const key = event.currentTarget.dataset.key;
-    const entry = (this.data.newItems || []).find((item) => item.key === key);
-    if (!entry || !entry.photo) return;
-    const url = entry.photo.previewUrl || entry.photo.url;
-    if (!url) return;
-    wx.previewImage({ current: url, urls: [url] });
   },
 
   findLine(order, quoteLineId) {

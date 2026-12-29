@@ -2,7 +2,7 @@ const STAGES = [
   { key: 'inspect', label: '预检' },
   { key: 'quote', label: '报价' },
   { key: 'repair', label: '施工' },
-  { key: 'done', label: '质检' },
+  { key: 'done', label: '竣工检验' },
   { key: 'delivery', label: '交车' }
 ];
 

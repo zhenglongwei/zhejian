@@ -1,7 +1,9 @@
 const api = require('../../../services/api');
 const agentExecutor = require('../../../utils/agent-executor');
+const { vehicleFieldsOf, sameAgentFields } = require('../../../utils/agent-scene');
 const { STAGES, STAGE_LABELS } = require('../../../constants/enums');
 const { formatMoney, formatDate, maskPhone } = require('../../../utils/format');
+const { lineAmountCents } = require('../../../utils/quote-line');
 const { handlingLabel } = require('../../../constants/precheck-report');
 const { buildReportPicker } = require('../../../utils/quote-report');
 const { refreshPermissions, ensurePermission, can, roleLabel, PERMISSIONS } = require('../../../constants/permissions');
@@ -156,6 +158,11 @@ Page({
   },
 
   onBack() {
+    const chat = this.selectComponent('#agent-chat') || this.selectComponent('#order-agent-chat');
+    if (chat && chat.data.open) {
+      chat.close();
+      return;
+    }
     wx.navigateBack();
   },
 
@@ -225,8 +232,9 @@ Page({
         const intakeAt = Number(order.intakeAt || 0);
         if (!intakeAt || intakeAt < startedAt - 2000) return false;
         if (order.plate && order.plate !== '浙A·待登记') return false;
-        if (order.mainQuote || (order.quotes || []).length) return false;
-        if ((order.photos || []).length) return false;
+        // 列表接口返回的是摘要：照片/报价可能只给计数，两种形态都要认。
+        if (order.mainQuote || Number(order.quoteCount || (order.quotes || []).length || 0)) return false;
+        if (Number(order.photoCount || (order.photos || []).length || 0)) return false;
         if (order.precheckCompletedAt || order.precheckCompleted) return false;
         return true;
       }) || null;
@@ -235,7 +243,6 @@ Page({
 
   onShow() {
     refreshPermissions(this);
-    if (this.data.order) this.applyOrder(this.data.order);
     if (this.orderId && this.orderId !== 'new') this.refresh();
   },
 
@@ -319,7 +326,8 @@ Page({
             ? '车主自带'
             : (line.partSource === 'store' ? '门店提供' : (line.partSource === 'other' ? '其他来源' : ''));
           return Object.assign({}, line, {
-            amountText: formatMoney(line.qty * line.price),
+            unit: line.unit || '',
+            amountText: lineAmountCents(line.qty, line.price) === 0 ? '免费' : formatMoney(lineAmountCents(line.qty, line.price)),
             decisionText: order.mainQuote.status === 'confirmed' ? (decisionLabels[line.decision] || '已同意') : '',
             partDetailText: [sourceText, String(line.partBrand || '').trim(), String(line.partModel || '').trim()].filter(Boolean).join(' · ')
           });
@@ -467,7 +475,7 @@ Page({
       if (order.qualityStatus === 'rework') {
         parts.push(`竣工检验打回返工${order.reworkReason ? '：' + order.reworkReason : ''}`);
       } else if (order.qualityStatus === 'passed') {
-        parts.push(order.completionDeclaredAt ? '竣工检验已通过并留档' : '竣工检验已通过，待补录竣工声明');
+        parts.push(order.completionDeclaredAt ? '竣工检验已通过并留档' : '竣工检验已通过，待完善留档信息');
       } else {
         parts.push('竣工检验待完成');
       }
@@ -482,11 +490,21 @@ Page({
     } else if (node === 'delivery') {
       parts.push(order.deliveredAt ? '已交车' : '待交车');
     }
+    const fields = Object.assign(vehicleFieldsOf(order), {
+      '当前工单节点': node,
+      '车主姓名': order.ownerName || '未填',
+      '车主电话': order.ownerPhone || '未填',
+      '车主诉求': order.demand || order.ownerRequest || '未填',
+      '随车物品': order.belongings || '未填',
+      '故障出现条件': order.symptomCondition || '未填',
+      '负责人（派工）': order.assignedToName || '未派工'
+    });
     return {
       node,
       focusItem: '',
       focusField: '',
       summary: parts.filter(Boolean).join('；'),
+      fields,
       ready: !!(this.orderId && order.id && !this.data.loading)
     };
   },
@@ -495,7 +513,8 @@ Page({
     if (!this.orderId || this.orderId === 'new') return;
     const scene = this.buildAgentScene();
     const last = this.data.agentScene || {};
-    if (last.node === scene.node && last.summary === scene.summary && last.ready === scene.ready) return;
+    if (last.node === scene.node && last.summary === scene.summary && last.ready === scene.ready
+      && sameAgentFields(last.fields, scene.fields)) return;
     this.setData({ agentScene: scene });
   },
 
@@ -510,14 +529,24 @@ Page({
     return this.refresh({ silent: true });
   },
 
-  // 拆检是独立环节：入口只看已登记部位、授权与结果，细节在拆检页维护。
+  // 拆检是独立环节：计数由后端按最新已确认报价范围与有效授权统一算好，前端不拿本地部位缓存凑数。
   buildTeardownSummary(order) {
     const teardown = (order && order.teardown) || {};
+    if (teardown.summary) {
+      return {
+        total: Number(teardown.summary.total) || 0,
+        authorized: Number(teardown.summary.authorized) || 0,
+        pending: Number(teardown.summary.pending) || 0,
+        recorded: Number(teardown.summary.recorded) || 0,
+        reportVersion: Number(teardown.summary.reportVersion) || 0
+      };
+    }
     const items = teardown.items || [];
     const reports = teardown.reports || [];
     return {
       total: items.length,
-      authorized: items.filter((item) => !!item.authorizationId).length,
+      authorized: items.filter((item) => item.authorizationStatus === 'confirmed').length,
+      pending: 0,
       recorded: items.filter((item) => !!item.result).length,
       reportVersion: reports.length ? Number(reports[0].version) || 0 : 0
     };
@@ -563,11 +592,16 @@ Page({
       if (!work || !String(work.note || '').trim()) missing.push('施工说明');
       // 留证门槛与施工页一致：纯工时项目可免完工照；同工位共用的完工照算已留证。
       const sharedFinish = work ? effectiveFinishPhoto(photos, order.works || [], work) : null;
-      if (workRequiresFinishPhoto(line)
-        && !workPhotos.some((photo) => photo.evidenceKind === 'finish')
-        && !sharedFinish) missing.push('完工照');
+      const hasWorkResult = workPhotos.some((photo) => photo.evidenceKind === 'work_result');
+      const hasFinish = workPhotos.some((photo) => photo.evidenceKind === 'finish') || hasWorkResult;
+      const hasNewPart = workPhotos.some((photo) => photo.evidenceKind === 'new_part') || hasWorkResult;
+      const finishSatisfied = hasFinish || !!sharedFinish;
       if (supplyType === 'parts') {
-        if (!workPhotos.some((photo) => photo.evidenceKind === 'new_part')) missing.push('新件照');
+        if (!finishSatisfied && !hasNewPart) missing.push('完工 / 新件标识');
+        else {
+          if (!finishSatisfied) missing.push('完工照');
+          if (!hasNewPart) missing.push('新件标识');
+        }
         if (!work || !['take', 'keep', 'not_applicable'].includes(work.oldPartsStatus)) missing.push('旧件去向');
         const hasReferencedOldPart = !!(work && (work.oldPartPhotoIds || []).some((id) => photos.some((photo) => {
           return photo.id === id && ['intake', 'inspect'].includes(photo.stage)
@@ -576,6 +610,8 @@ Page({
         if (!workPhotos.some((photo) => photo.evidenceKind === 'old_part')
           && !hasReferencedOldPart
           && !(work && work.oldPartsStatus === 'not_applicable')) missing.push('旧件依据');
+      } else if (workRequiresFinishPhoto(line) && !finishSatisfied) {
+        missing.push('完工照');
       }
       return {
         quoteLineId: line.id,
@@ -723,7 +759,10 @@ Page({
       ];
     }
     if (status === 'quality_pending') {
-      return [{ key: 'quality', label: '竣工检验', style: 'primary' }];
+      return [
+        { key: 'quality', label: '竣工检验', style: 'primary' },
+        { key: 'supplement', label: '新增增项', style: 'ghost' }
+      ];
     }
     if (status === 'completion_pending') {
       return [
@@ -780,7 +819,7 @@ Page({
     if (key === 'assign') return this.openAssignment();
     if (key === 'start') return this.runWorkflowAction('startRepair', '已开工');
     if (key === 'workEvidence') return this.goWorkEvidence();
-    if (key === 'complete') return this.runWorkflowAction('completeRepair', '已提交竣工检验');
+    if (key === 'complete') return this.runWorkflowAction('completeRepair', '已完工送检');
     if (key === 'quality') return wx.navigateTo({ url: '/pages/completion/index?id=' + this.orderId });
     if (key === 'completion') return wx.navigateTo({ url: '/pages/completion/index?id=' + this.orderId });
     if (key === 'settlement') return wx.navigateTo({ url: '/pages/settlement/index?id=' + this.orderId });

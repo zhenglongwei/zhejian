@@ -9,17 +9,44 @@ const { createStageTools } = require('./stage-tools');
 const { PERMISSIONS } = require('../../domain/permissions');
 const { workflowOf } = require('../../domain/workflow');
 const { agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
+const { committedPhotos } = require('../../domain/photo-pending');
+const pendingContext = require('./pending-photo-context');
+const basisRules = require('../../domain/teardown-basis');
+const { loadOrderFor } = require('./stage-helpers');
 
 // 诊断分析的排查步骤类型：补问车主 / 原地目视听诊 / 上仪器检测（不拆件）/ 路试 / 拆检（需车主授权）。
-const DIAGNOSIS_STEP_TYPES = ['ask_owner', 'visual', 'instrument', 'road_test', 'teardown'];
+const DIAGNOSIS_STEP_TYPES = ['ask_owner', 'visual', 'lift', 'instrument', 'road_test', 'teardown'];
 
 function cleanDiagnosisText(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 // 诊断分析统一成一份结构：症状归纳 + 可能原因（依据/怎么确认/怎么排除）+ 排查方案 + 还缺什么信息。
-function normalizeDiagnosis(args) {
+function normalizeDiagnosis(args, options = {}) {
   const source = args || {};
+  const inspectionItems = options.inspectionItems || [];
+  let hasTeardown = false;
+  let anyNeedsCheck = false;
+  const steps = (Array.isArray(source.steps) ? source.steps : []).slice(0, 6).map((step) => {
+    const type = DIAGNOSIS_STEP_TYPES.includes(step && step.type) ? step.type : 'visual';
+    const base = { type, text: cleanDiagnosisText(step && step.text, 200) };
+    if (type !== 'teardown') return base;
+    hasTeardown = true;
+    let validStructure = false;
+    try {
+      basisRules.validateBasisHard(step && step.nonTeardownBasis, inspectionItems);
+      validStructure = true;
+    } catch (error) {
+      validStructure = false;
+    }
+    const checked = validStructure
+      && basisRules.verifiedDoneChecks(step.nonTeardownBasis, inspectionItems).length > 0;
+    if (!checked) anyNeedsCheck = true;
+    return Object.assign(base, {
+      basisState: checked ? 'non_teardown_checked' : 'needs_staff_check',
+      basisLabel: checked ? '非拆检评估已关联检查记录' : '非拆检依据待店员核实，不能直接发起授权'
+    });
+  });
   return {
     symptomSummary: cleanDiagnosisText(source.symptomSummary, 200),
     causes: (Array.isArray(source.causes) ? source.causes : []).slice(0, 3).map((cause) => ({
@@ -28,10 +55,8 @@ function normalizeDiagnosis(args) {
       confirm: cleanDiagnosisText(cause && cause.confirm, 200),
       ruleOut: cleanDiagnosisText(cause && cause.ruleOut, 200)
     })),
-    steps: (Array.isArray(source.steps) ? source.steps : []).slice(0, 6).map((step) => ({
-      type: DIAGNOSIS_STEP_TYPES.includes(step && step.type) ? step.type : 'visual',
-      text: cleanDiagnosisText(step && step.text, 200)
-    })),
+    steps,
+    basisState: !hasTeardown ? '' : (anyNeedsCheck ? 'needs_staff_check' : 'non_teardown_checked'),
     missingInfo: cleanDiagnosisText(source.missingInfo, 200)
   };
 }
@@ -47,6 +72,10 @@ function orderSummary(order) {
     brand: order.vehicle ? order.vehicle.brand || '' : '',
     model: order.vehicle ? order.vehicle.model || '' : '',
     modelYear: order.vehicle ? order.vehicle.modelYear || '' : '',
+    engineModel: order.vehicle ? order.vehicle.engineModel || '' : '',
+    chassisCode: order.vehicle ? order.vehicle.chassisCode || '' : '',
+    displacement: order.vehicle ? order.vehicle.displacement || '' : '',
+    gearbox: order.vehicle ? order.vehicle.gearbox || '' : '',
     vin: order.vehicle ? order.vehicle.vin || '' : '',
     mileage: order.intakeMileage || 0,
     demand: order.ownerRequest || '',
@@ -70,9 +99,11 @@ function orderSummary(order) {
     cancelled: !!order.cancelledAt,
     counts: {
       inspectionRecorded: (order.inspectionItems || []).filter((item) => !!item.result).length,
-      photos: (order.photos || []).length,
+      photos: committedPhotos(order.photos).length,
       quotes: quotes.length
-    }
+    },
+    // 未保存照片单独列出并标明不算正式证据；photos 计数只算已保存正式照片。
+    ...pendingContext.allForOrder(order, 30)
   };
 }
 
@@ -157,7 +188,7 @@ function createWorkflowTools(options = {}) {
       node: 'precheck',
       readOnly: true,
       permission: PERMISSIONS.ORDER_READ,
-      description: '【预检诊断分析（结构化输出，系统自动展示为「AI 诊断分析」卡）】店员问「可能什么毛病/故障原因」「怎么查」「还要查什么/帮我诊断一下」「要不要路试或拆检」时必须调用：把症状归纳、可能原因方向和排查方案结构化交给系统。必须先读 read_order 和 read_precheck_state，基于本单车主诉求、故障工况、已记异常和未检查项分析，不下定论、不报价、不替车主决定。诊断卡由系统展示，回复正文只写一两句引导，不要重复整篇分析，也不要只回「已生成建议卡」这类回执。',
+      description: '【预检诊断分析（结构化输出，系统自动展示为「AI 诊断分析」卡）】店员问「可能什么毛病/故障原因」「怎么查」「还要查什么/帮我诊断一下」「要不要路试或拆检」时必须调用：把症状归纳、可能原因方向和排查方案结构化交给系统。必须先读 read_order 和 read_precheck_state，基于本单车主诉求、故障工况、已记异常和未检查项分析，不下定论、不报价、不替车主决定。注意：本工具只生成诊断分析卡，诊断卡本身不带「采用并加入清单」按钮！若你希望店员能一键把检查项加入清单，必须在之后紧接着调用 add_precheck_suggestions 生成确认卡；未调用 add_precheck_suggestions 时，正文绝不允许出现「采用并加入清单」或「点击建议卡」。诊断卡由系统展示，回复正文只写一两句引导，不要重复整篇分析。',
       parameters: {
         type: 'object',
         properties: {
@@ -187,8 +218,32 @@ function createWorkflowTools(options = {}) {
             items: {
               type: 'object',
               properties: {
-                type: { type: 'string', enum: DIAGNOSIS_STEP_TYPES, description: 'ask_owner 补问车主，visual 原地目视/听诊，instrument 上仪器检测（不拆件、不用授权），road_test 路试观察，teardown 拆检（需车主授权）' },
-                text: { type: 'string', minLength: 2, maxLength: 200, description: '具体怎么做、观察什么' }
+                type: { type: 'string', enum: DIAGNOSIS_STEP_TYPES, description: 'ask_owner 补问车主，visual 原地目视/听诊，lift 举升检查底盘/机脚/悬挂（不拆件、不用授权），instrument 上仪器检测（不拆件、不用授权），road_test 路试观察，teardown 拆检（需车主授权）' },
+                text: { type: 'string', minLength: 2, maxLength: 200, description: '具体怎么做、观察什么' },
+                nonTeardownBasis: {
+                  type: 'object',
+                  description: 'type=teardown 时必填：非拆检选项排除依据（具体未明疑点 doubt + 已做检查 inspectionItemId 引用或未做原因 reasonCode）',
+                  properties: {
+                    doubt: { type: 'string', maxLength: 300 },
+                    checks: {
+                      type: 'array',
+                      maxItems: 12,
+                      items: {
+                        type: 'object',
+                        properties: {
+                          status: { type: 'string', enum: ['done', 'not_done'] },
+                          inspectionItemId: { type: 'string', maxLength: 191 },
+                          reasonCode: { type: 'string', enum: ['cannot_observe_target', 'no_equipment', 'cost_or_risk_disproportionate', 'inconclusive_by_method', 'technician_decision'] },
+                          note: { type: 'string', maxLength: 200 }
+                        },
+                        required: ['status'],
+                        additionalProperties: false
+                      }
+                    }
+                  },
+                  required: ['doubt'],
+                  additionalProperties: false
+                }
               },
               required: ['type', 'text'],
               additionalProperties: false
@@ -199,11 +254,14 @@ function createWorkflowTools(options = {}) {
         required: ['symptomSummary', 'causes', 'steps'],
         additionalProperties: false
       },
-      execute: async (args) => ({
-        ok: true,
-        receipt: '',
-        data: { diagnosis: normalizeDiagnosis(args) }
-      })
+      execute: async (args, ctx) => {
+        const order = ctx && ctx.orderId ? await loadOrderFor(ctx.orderId, ctx.auth, ctx.services) : { inspectionItems: [] };
+        return {
+          ok: true,
+          receipt: '',
+          data: { diagnosis: normalizeDiagnosis(args, { inspectionItems: order.inspectionItems || [] }) }
+        };
+      }
     }),
     defineTool({
       name: 'add_precheck_suggestions',
@@ -221,7 +279,7 @@ function createWorkflowTools(options = {}) {
         });
         return ['建议补充以下检查项：', ...lines, '点「采用并加入清单」后才会加入预检清单，不自动填写检查结果。'].join('\n');
       },
-      description: '【预检对话框加查建议卡（需店员确认采用才生效）】必须在 diagnose_precheck 之后调用：只有诊断后确实要补具体的不拆件检查项时才用。系统会在对话回复下方生成一张建议卡（列出项目名称、部位、验证哪个怀疑点、怎么查），由店员决定点「采用并加入清单」还是「不用」。未确认前绝不写入清单，确认后才纯落库把不拆件待检项加进清单且不预填结果。调用后绝不能对店员说「已加进清单」，要说「点下面采用并加入清单才会加进去」。只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（在诊断卡的排查方案里说明即可；拆检必须走拆检授权流程，不作为普通加查项写入）。非预检节点不要调用。',
+      description: '【预检对话框加查建议卡（需店员确认采用才生效）】必须在 diagnose_precheck 之后调用：只有诊断后确实要补具体的不拆件检查项时才用。只要你的回复正文提到「采用并加入清单」按钮或建议卡，就必须调用本工具——只有调用本工具，对话框里才会真实出现带「采用并加入清单」「不用」按钮的建议卡。系统会在对话回复下方生成这张建议卡（列出项目名称、部位、验证哪个怀疑点、怎么查），由店员决定点「采用并加入清单」还是「不用」。未确认前绝不写入清单，确认后才纯落库把不拆件待检项加进清单且不预填结果。调用后绝不能对店员说「已加进清单」，要说「点下面采用并加入清单才会加进去」。只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（在诊断卡的排查方案里说明即可；拆检必须走拆检授权流程，不作为普通加查项写入）。非预检节点不要调用。',
       parameters: {
         type: 'object',
         properties: {
@@ -287,7 +345,8 @@ function createWorkflowTools(options = {}) {
             items: {
               type: 'object',
               properties: {
-                url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...），照抄附带照片' },
+                id: { type: 'string', maxLength: 80, description: '未保存照片编号：从只读工具 pendingPhotos 或本轮附图标注的 id 照抄，用于就地转正绑定；本轮对话框新图不填' },
+                url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...），照抄附带照片或未保存照片清单的 url' },
                 caption: { type: 'string', maxLength: 200, description: '照片说明：画面里实际看到的现象' },
                 bodyPart: { type: 'string', maxLength: 120, description: '照片对应的部位（路试症状照片可留空）' }
               },

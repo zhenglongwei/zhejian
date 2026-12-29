@@ -251,6 +251,7 @@ test('云市场查询使用 APPCODE，返回约定字段且不暴露密钥', asy
     chassisCode: '',
     displacement: '',
     gearbox: '',
+    fuelType: '',
     source: 'aliyun'
   });
   assert.equal(JSON.stringify(result).includes('test-appcode'), false);

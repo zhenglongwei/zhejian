@@ -46,13 +46,28 @@ test('已完成段只把有完工记录的项目列为完成，未完工项目�
   assert.match(draft, /待人工核对：前刹车片更换/);
 });
 
-test('未处理段保留拒绝增项和遗留观察，不丢弃原因', () => {
+test('未处理段保留未检查、未完工、拒绝增项和遗留观察，不丢弃原因也不重复', () => {
   const facts = unprocessedFacts(makeOrder());
   assert.equal(facts.length, 2);
   assert.ok(facts.some((item) => item.name === '空调滤芯' && item.reason === '本次不处理'));
   assert.ok(facts.some((item) => item.name === '轮胎' && item.status === '暂时不用管'));
+
+  const richer = makeOrder({
+    inspectionItems: [
+      { id: 'i1', name: '备胎气压', result: 'not_checked', note: '' },
+      { id: 'i2', name: '刹车油含水率', result: 'abnormal', handling: 'observe', note: '略高于阈值' }
+    ],
+    repairWorks: [{ quoteLineId: 'l1', name: '前刹车片更换', completedAt: null }],
+    supplements: [{ kind: 'supplement', status: 'rejected', reason: '车主觉得贵', lines: [{ name: '空调滤芯' }] }]
+  });
+  const richerFacts = unprocessedFacts(richer);
+  assert.ok(richerFacts.some((item) => item.name === '备胎气压' && item.status === '本次未检查'));
+  assert.ok(richerFacts.some((item) => item.name === '前刹车片更换' && item.status === '已确认但本次未施工'));
+  assert.ok(richerFacts.some((item) => item.name === '刹车油含水率' && item.status === '暂时不用管'));
+  assert.equal(new Set(richerFacts.map((item) => `${item.name}::${item.status}`)).size, richerFacts.length, '同一项同名状态不重复');
+
   const empty = localDraft(makeOrder({ inspectionItems: [], supplements: [] }), 'unprocessed');
-  assert.match(empty, /无已确认的暂缓或拒绝项目/);
+  assert.match(empty, /本次无未检查、未施工或暂缓项目/);
 });
 
 test('报告提示词不包含车牌、手机号、车架号和车主姓名', () => {

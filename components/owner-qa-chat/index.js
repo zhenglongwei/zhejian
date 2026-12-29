@@ -28,7 +28,8 @@ function staffTag(item) {
 
 Component({
   properties: {
-    token: { type: String, value: '' }
+    token: { type: String, value: '' },
+    fabBottom: { type: String, value: '' }
   },
 
   data: {

@@ -4,14 +4,13 @@ const {
   toCaseView,
   caseGeneratedContent,
   CASE_SUMMARY_VERSION,
-  CASE_QUALITY_THRESHOLD,
   CASE_SECTION_KEYS
 } = require('../domain/view');
 const { recordAudit } = require('./audit-service');
-const { assertBatchUsable } = require('./case-review');
 
 const caseOrderInclude = {
   vehicle: true,
+  store: { select: { name: true, city: true, address: true, phone: true, openingHours: true } },
   inspectionItems: { orderBy: { sortOrder: 'asc' } },
   quotes: {
     orderBy: { createdAt: 'asc' },
@@ -66,6 +65,8 @@ function actorName(auth) {
 
 // 只有事实汇总段在旧草稿刷新时覆盖；施工、交车和 FAQ 的人工修改必须保留，缺失段才补建。
 const SUMMARY_SECTION_KEYS = new Set(['intake', 'finding', 'quote']);
+// 固定问题：每条案例都必须能回答能不能开票。
+const INVOICE_FAQ = '能不能开票？';
 
 function generatedSections(item, generated) {
   const existing = item.sections || [];
@@ -119,7 +120,17 @@ function withLegacySummary(item) {
 function withLiveCompleteness(item) {
   if (!item || !item.order || item.status === 'published') return item;
   // 提示只在店员读取草稿时实时计算，不写入案例正文，也不触发内容版本变化。
-  return { ...item, completenessTips: caseGeneratedContent(item.order).completenessTips };
+  const tips = [...caseGeneratedContent(item.order).completenessTips];
+  let sections = item.sections || [];
+  if (item.status === 'draft') {
+    // 未发布草稿：隐藏历史自动生成的 ownerqa（AI 问答自动汇总段），保留 source==='manual' 的段落并提示人工复核。
+    const hasManualOwnerQa = sections.some((section) => section.sectionKey === 'ownerqa'
+      && (section.source || 'generated') === 'manual');
+    sections = sections.filter((section) => !(section.sectionKey === 'ownerqa'
+      && (section.source || 'generated') !== 'manual'));
+    if (hasManualOwnerQa) tips.push('案例含人工保留的「车主关心的问题」段落，公开前请复核其中不含 AI 误判表述');
+  }
+  return { ...item, sections, completenessTips: tips };
 }
 
 function assertSummaryPersisted(item) {
@@ -177,7 +188,13 @@ function createCaseService(db) {
   async function getCase(id, storeId) {
     const item = await db.publicCase.findFirst({ where: { id, storeId }, include: caseDetailInclude });
     if (!item) throw notFound('案例不存在');
-    return toCaseView(withLiveCompleteness(withLegacySummary(item)));
+    const viewItem = withLiveCompleteness(withLegacySummary(item));
+    // 已撤回/已下线等曾发布状态也不自动删库，但读取草稿视图时同样屏蔽非人工 ownerqa，防止再次发布带出旧 AI 问答。
+    return toCaseView(item.status === 'published' ? viewItem : {
+      ...viewItem,
+      sections: (viewItem.sections || []).filter((section) => !(section.sectionKey === 'ownerqa'
+        && (section.source || 'generated') !== 'manual'))
+    });
   }
 
   function normalizeSections(item, input) {
@@ -218,7 +235,7 @@ function createCaseService(db) {
   function normalizeImages(item, input) {
     if (input === undefined) return null;
     if (!Array.isArray(input) || input.length > 100) throw badRequest('公开图片列表不正确');
-    const photos = item.order && item.order.photos || [];
+    const photos = (item.order && item.order.photos || []).filter((photo) => !photo.pendingRef);
     const existing = item.images || [];
     const seen = new Set();
     const forbiddenStages = new Set(['intake', 'delivery', 'completion']);
@@ -235,7 +252,7 @@ function createCaseService(db) {
       if (!photo) throw serviceError(400, 'CASE_IMAGE_ORDER_MISMATCH', '只能选择本工单的真实照片');
       const evidenceKind = String(photo.evidenceKind || '');
       if (!['inspect', 'repair', 'quality'].includes(photo.stage) || forbiddenStages.has(photo.stage)
-        || /certificate|invoice|document|id_card|license|bill|dashboard|belongings/i.test(evidenceKind)) {
+        || /certificate|invoice|document|id_card|license|bill|dashboard|belongings|plate|vin/i.test(evidenceKind)) {
         throw serviceError(400, 'CASE_IMAGE_STAGE_FORBIDDEN', '接车、交车、证件或单据照片不能进入公开稿');
       }
       const old = existing.find((image) => image.sourcePhotoId === sourcePhotoId);
@@ -248,8 +265,11 @@ function createCaseService(db) {
       if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 999) {
         throw badRequest('公开图片排序不正确');
       }
-      const allowedSection = ['finding', 'repair', 'delivery'].includes(entry.sectionKey)
-        ? entry.sectionKey : (photo.stage === 'inspect' ? 'finding' : photo.stage === 'quality' ? 'delivery' : 'repair');
+      // 新版图片归属正文节点（symptom/inspect/quote/repair/delivery）；旧案例的 intake/finding/quote 原样保留。
+      const nodeKeys = ['symptom', 'inspect', 'repair', 'delivery', 'intake', 'finding', 'quote'];
+      const allowedSection = nodeKeys.includes(entry.sectionKey)
+        ? entry.sectionKey
+        : (photo.stage === 'inspect' ? 'inspect' : photo.stage === 'quality' ? 'delivery' : 'repair');
       const caption = entry.caption === undefined
         ? String(old && old.caption || photo.caption || '').trim()
         : String(entry.caption || '').trim();
@@ -261,6 +281,40 @@ function createCaseService(db) {
     });
   }
 
+  function normalizeFaqInput(item, input) {
+    if (input === undefined) return null;
+    if (!Array.isArray(input) || input.length > 20) throw badRequest('案例常见问题不正确');
+    const existing = Array.isArray(item.faq) ? item.faq : [];
+    const seen = new Set();
+    const list = input.map((entry) => {
+      const question = String(entry && entry.question || '').trim();
+      const answer = String(entry && entry.answer || '').trim();
+      if (!question) throw badRequest('常见问题不能为空');
+      if (question.length > 120) throw badRequest('常见问题不能超过 120 字');
+      if (!answer) throw badRequest('常见问题的回答不能为空');
+      if (answer.length > 1200) throw badRequest('常见问题的回答不能超过 1200 字');
+      if (seen.has(question)) throw badRequest('常见问题重复');
+      seen.add(question);
+      const old = existing.find((candidate) => candidate && candidate.question === question);
+      return { question, answer, fixed: !!(old && old.fixed) };
+    });
+    // 固定问题（开票）不可删除：被删掉时按原答案补回；没有就按通用口径补一条。
+    existing.filter((entry) => entry && entry.fixed).forEach((entry) => {
+      if (!seen.has(entry.question)) {
+        list.push({ question: entry.question, answer: entry.answer, fixed: true });
+        seen.add(entry.question);
+      }
+    });
+    if (!seen.has(INVOICE_FAQ)) {
+      list.push({
+        question: INVOICE_FAQ,
+        answer: '可以开票。支持开具发票；能开普票还是专票、税率和需要提供什么开票信息，请提前跟门店确认。',
+        fixed: true
+      });
+    }
+    return list.slice(0, 12);
+  }
+
   async function edit(id, auth, payload) {
     const expectedVersion = versionOf(payload);
     let edited = false;
@@ -270,6 +324,11 @@ function createCaseService(db) {
       assertVersion(locked, expectedVersion);
       if (locked.status === 'published') {
         throw serviceError(409, 'CASE_PUBLISHED_READ_ONLY', '已发布案例为只读；请先撤回再修改');
+      }
+      const isV2 = (locked.templateVersion || 1) >= 2;
+      // 新版案例正文由系统生成，店员只能改标题、FAQ 和图片。
+      if (isV2 && payload.sections !== undefined) {
+        throw serviceError(400, 'CASE_BODY_READ_ONLY', '案例正文由系统生成，不能直接修改；如需更新请重新生成');
       }
       const legacy = needsLegacySummary(locked);
       const item = legacy ? withLegacySummary(locked) : locked;
@@ -289,8 +348,22 @@ function createCaseService(db) {
       if (solution !== undefined && solution.length > 10000) throw badRequest('处理方案过长');
       const sections = normalizeSections(item, payload.sections);
       const images = normalizeImages(item, payload.images);
+      const faq = normalizeFaqInput(item, payload.faq);
+      // 施工时间（只到月）与耗时：门店不填就按工单时间戳算，填了以门店为准；传空串恢复系统值。
+      const serviceMonth = payload.serviceMonth === undefined ? undefined : String(payload.serviceMonth).trim();
+      if (serviceMonth) {
+        const monthMatch = /^(\d{4}) 年 (1[0-2]|[1-9]) 月$/.exec(serviceMonth);
+        if (!monthMatch) throw badRequest('施工时间应为「YYYY 年 M 月」');
+        const now = new Date();
+        const monthIndex = Number(monthMatch[1]) * 12 + Number(monthMatch[2]);
+        if (Number(monthMatch[1]) < 2000 || monthIndex > now.getFullYear() * 12 + now.getMonth() + 1) {
+          throw badRequest('施工时间不能晚于当前月份');
+        }
+      }
+      const durationText = payload.durationText === undefined ? undefined : String(payload.durationText).trim();
+      if (durationText !== undefined && durationText.length > 20) throw badRequest('耗时不能超过 20 字');
       const hasEditPayload = ['title', 'summary', 'questionSlug', 'questionTitle', 'serviceName',
-        'symptom', 'solution', 'sections', 'images'].some((key) => payload[key] !== undefined);
+        'symptom', 'solution', 'sections', 'images', 'faq', 'serviceMonth', 'durationText'].some((key) => payload[key] !== undefined);
       const directChanged = [
         ['title', title],
         ['summary', summary],
@@ -298,8 +371,17 @@ function createCaseService(db) {
         ['questionTitle', questionTitle],
         ['serviceName', serviceName],
         ['symptom', symptom],
-        ['solution', solution]
-      ].some(([key, value]) => value !== undefined && value !== (item[key] || ''));
+        ['solution', solution],
+        ['serviceMonthOverride', serviceMonth],
+        ['durationOverride', durationText]
+      ].some(([key, value]) => value !== undefined && (value || '') !== (item[key] || ''));
+      const faqChanged = !!faq && JSON.stringify(faq) !== JSON.stringify(
+        (Array.isArray(item.faq) ? item.faq : []).map((entry) => ({
+          question: entry && entry.question,
+          answer: entry && entry.answer,
+          fixed: !!(entry && entry.fixed)
+        }))
+      );
       const sectionsChanged = !!(sections && sections.some((section) => section.changed));
       const imagesChanged = !!(images && images.some((image) => image.changed));
       const suggestedFaqKeys = legacy
@@ -307,7 +389,8 @@ function createCaseService(db) {
           && !(locked.sections || []).some((old) => old.sectionKey === 'faq')).map(() => 'faq')
         : [];
       const hasSuggestedFaq = suggestedFaqKeys.length > 0;
-      if (!hasEditPayload || (!legacy && !directChanged && !sectionsChanged && !imagesChanged && !hasSuggestedFaq)) return;
+      if (!hasEditPayload || (!legacy && !directChanged && !sectionsChanged && !imagesChanged
+        && !faqChanged && !hasSuggestedFaq)) return;
 
       edited = true;
       currentVersion = (item.contentVersion || 1) + 1;
@@ -330,6 +413,9 @@ function createCaseService(db) {
         lastEditedByName: actorName(auth)
       };
       if (title !== undefined) data.title = title;
+      if (faqChanged) data.faq = faq;
+      if (serviceMonth !== undefined) data.serviceMonthOverride = serviceMonth || null;
+      if (durationText !== undefined) data.durationOverride = durationText || null;
       if (summary !== undefined) data.summary = summary;
       if (questionSlug !== undefined) data.questionSlug = questionSlug;
       if (questionTitle !== undefined) data.questionTitle = questionTitle;
@@ -415,6 +501,11 @@ function createCaseService(db) {
           });
         }
       }
+      if (locked.status === 'draft' && tx.caseSection.deleteMany) {
+        await tx.caseSection.deleteMany({
+          where: { caseId: id, sectionKey: 'ownerqa', source: { not: 'manual' } }
+        });
+      }
       await tx.caseImage.updateMany({
         where: { caseId: id },
         data: { reviewStatus: 'stale' }
@@ -451,6 +542,97 @@ function createCaseService(db) {
       });
     });
     if (!edited) return getCase(id, auth.storeId);
+    return getCase(id, auth.storeId);
+  }
+
+  // 重新生成汇总：按当前工单事实重写自动文案。
+  // 段落只覆盖 source !== 'manual' 的（人工改过的段落一律不动）；
+  // 顶部字段（标题、结论、服务项目、检测发现、处理方式、问题归类）无法判断是否手改过，只有 fields=true 时才覆盖。
+  async function regenerateSummary(id, auth, payload) {
+    const expectedVersion = versionOf(payload);
+    const withFields = !!(payload && payload.fields === true);
+    await db.$transaction(async (tx) => {
+      const locked = await lockCase(tx, id, auth.storeId);
+      assertVersion(locked, expectedVersion);
+      if (locked.status === 'published') {
+        throw serviceError(409, 'CASE_PUBLISHED_READ_ONLY', '已发布案例为只读；请先撤回再修改');
+      }
+      if (!locked.order) throw badRequest('案例缺少工单，无法重新生成');
+      const generated = caseGeneratedContent(locked.order);
+      const currentVersion = (locked.contentVersion || 1) + 1;
+      const data = {
+        contentVersion: currentVersion,
+        contentEdited: true,
+        status: ['withdrawn', 'offline'].includes(locked.status) ? 'draft' : locked.status,
+        reviewStatus: 'stale',
+        latestReviewBatchId: null,
+        reviewedAt: null,
+        privacyPassed: false,
+        privacyBlockReasons: ['案例内容已重新生成，需对最新版本重新完成全部检测'],
+        publishConfirmedAt: null,
+        publishConfirmedById: null,
+        publishConfirmedByName: null,
+        confirmedContentVersion: null,
+        lastEditedAt: new Date(),
+        lastEditedById: auth.employeeId || null,
+        lastEditedByName: actorName(auth),
+        summaryVersion: CASE_SUMMARY_VERSION,
+        // 金额与车辆信息是工单事实，不是文案：每次都按工单刷新。
+        vehicle: generated.vehicle,
+        mileageKm: generated.mileageKm,
+        priceCents: generated.priceCents,
+        mainQuoteCents: generated.mainQuoteCents,
+        supplementCents: generated.supplementCents,
+        agreedItemCount: generated.agreedItemCount,
+        amountSummary: generated.amountSummary,
+        priceNote: generated.priceNote
+      };
+      if (withFields) {
+        data.title = generated.title;
+        data.summary = generated.summary;
+        data.serviceName = generated.serviceName;
+        data.symptom = generated.symptom;
+        data.solution = generated.solution;
+        data.questionSlug = generated.questionSlug;
+        data.questionTitle = generated.questionTitle;
+      }
+      await tx.publicCase.update({ where: { id }, data });
+      await tx.caseSection.updateMany({ where: { caseId: id }, data: { contentVersion: currentVersion } });
+      const replaced = [];
+      for (const section of generated.sections) {
+        const old = (locked.sections || []).find((entry) => entry.sectionKey === section.sectionKey);
+        if (old && (old.source || 'generated') === 'manual') continue;
+        await tx.caseSection.upsert({
+          where: { caseId_sectionKey: { caseId: id, sectionKey: section.sectionKey } },
+          update: {
+            title: section.title,
+            body: section.body,
+            sortOrder: section.sortOrder,
+            contentVersion: currentVersion,
+            source: 'generated',
+            reviewedAt: null,
+            reviewedByName: null
+          },
+          create: {
+            caseId: id,
+            sectionKey: section.sectionKey,
+            title: section.title,
+            body: section.body,
+            sortOrder: section.sortOrder,
+            contentVersion: currentVersion,
+            source: 'generated'
+          }
+        });
+        replaced.push(section.title);
+      }
+      await tx.caseImage.updateMany({ where: { caseId: id }, data: { reviewStatus: 'stale' } });
+      await recordAudit(tx, {
+        auth,
+        orderId: locked.orderId,
+        action: 'case.regenerated',
+        text: `案例汇总已重新生成为 v${currentVersion}；自动段落已替换（${replaced.join('、') || '无'}）${withFields ? '，标题与结论等字段一并重写' : ''}，人工改过的段落保留；旧检测结果与公开确认已失效`
+      });
+    });
     return getCase(id, auth.storeId);
   }
 
@@ -550,41 +732,32 @@ function createCaseService(db) {
         });
       }
     }
-    if ((item.qualityScore || 0) < CASE_QUALITY_THRESHOLD) {
-      throw serviceError(409, 'CASE_QUALITY_NOT_PASSED', '案例质量分未达到公开门槛', {
-        qualityScore: item.qualityScore || 0,
-        qualityThreshold: CASE_QUALITY_THRESHOLD
-      });
-    }
     assertSummaryPersisted(item);
 
-    // 不读取 privacyPassed 作为放行依据：历史 true 草稿没有当前版本批次，仍然不可发布。
-    const latestBatch = await tx.caseReviewBatch.findFirst({
-      where: { caseId: item.id },
-      orderBy: { createdAt: 'desc' }
-    });
-    const reviewUsability = assertBatchUsable(latestBatch, {
-      contentVersion: item.contentVersion || 1,
-      latestReviewBatchId: item.latestReviewBatchId,
-      images: item.images || []
-    });
-    if (!reviewUsability.usable) {
-      throw serviceError(409, 'CASE_REVIEW_REQUIRED', reviewUsability.reason || '尚未完成当前内容版本的全部检测，不能公开', {
-        reasons: reviewReasons(latestBatch),
-        currentVersion: item.contentVersion || 1,
-        latestBatchId: latestBatch && latestBatch.id || '',
-        latestBatchStatus: latestBatch && latestBatch.status || 'missing',
-        latestBatchVersion: latestBatch && latestBatch.contentVersion || null
-      });
+    // 新版案例：正文由系统生成，生成中或没有正文时不能发布。
+    if ((item.templateVersion || 1) >= 2) {
+      if (item.aiStatus === 'pending' || item.aiStatus === 'running') {
+        throw serviceError(409, 'CASE_AI_IN_PROGRESS', '案例正文还在生成，稍后再发布', {
+          aiStatus: item.aiStatus,
+          aiStep: item.aiStep || ''
+        });
+      }
+      const bodySection = (item.sections || []).find((section) => section.sectionKey === 'body');
+      if (!String(bodySection && bodySection.body || '').trim()) {
+        throw serviceError(409, 'CASE_BODY_NOT_READY', '案例正文还没生成，请重新生成后再发布');
+      }
     }
 
-    const orderPhotos = item.order && item.order.photos || [];
+    // 发布只拦「真会出问题」的事：公开副本没生成、正文没就绪、内容版本没确认。
+    // 打码只做提醒不做硬拦：车牌能自动打，人脸/单据这类没法自动框，由店员确认风险后自行决定。
     const selectedImages = (item.images || []).filter((image) => !image.excluded);
+
+    const orderPhotos = (item.order && item.order.photos || []).filter((photo) => !photo.pendingRef);
     const invalidImage = selectedImages.find((image) => {
       const photo = orderPhotos.find((candidate) => candidate.id === image.sourcePhotoId);
       const evidenceKind = String(photo && photo.evidenceKind || '');
       const sourceAllowed = photo && ['inspect', 'repair', 'quality'].includes(photo.stage)
-        && !/certificate|invoice|document|id_card|license|bill|dashboard|belongings/i.test(evidenceKind);
+        && !/certificate|invoice|document|id_card|license|bill|dashboard|belongings|plate|vin/i.test(evidenceKind);
       const key = String(image.publicKey || '').replace(/^storage:\/\//, '');
       return !sourceAllowed || !key.startsWith('public-cases/') || key.includes('..');
     });
@@ -658,7 +831,7 @@ function createCaseService(db) {
         auth,
         orderId: item.orderId,
         action: 'case.published',
-        text: `案例 v${currentVersion} 已通过当前版本全部检测并确认公开`
+        text: `案例 v${currentVersion} 已确认公开`
       });
     });
     return getCase(id, auth.storeId);
@@ -698,7 +871,64 @@ function createCaseService(db) {
     return getCase(id, auth.storeId);
   }
 
-  return { listCases, getCase, edit, markSectionReviewed, confirmPublication, publish, withdraw };
+  // 「复制文案和图片」：未发布的案例公开图不可见，用商家预览签名地址取图。
+  async function copyPack(id, auth) {
+    const item = await db.publicCase.findFirst({
+      where: { id, storeId: auth.storeId },
+      include: caseDetailInclude
+    });
+    if (!item) throw notFound('案例不存在');
+    const view = toCaseView(item);
+    const publicCases = require('./public-case-service');
+    const images = (item.images || [])
+      .filter((image) => !image.excluded && image.publicKey)
+      .slice()
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+      .map((image) => ({
+        imageId: image.id,
+        caption: image.caption || '',
+        url: publicCases.merchantPreviewImageUrl(item, image)
+      }));
+    const meta = [
+      [view.vehicle, view.modelYear].filter(Boolean).join(' '),
+      view.mileageText,
+      view.serviceMonth ? `${view.serviceMonth}施工` : '',
+      view.durationText ? `耗时${view.durationText}` : ''
+    ].filter(Boolean).join(' · ');
+    const store = [view.storeProfile.name, view.storeProfile.city].filter(Boolean).join(' · ');
+    const lines = [view.title, meta, store, ''];
+    (view.bodyNodes || []).forEach((node) => {
+      if (node.key === 'quote') {
+        // 报价在页面上只有表格，复制文案时换成等价的文字明细。
+        const quote = (view.caseFacts && view.caseFacts.quote) || {};
+        const y = (cents) => `${((Number(cents) || 0) / 100).toFixed(2)} 元`;
+        lines.push('【报价】');
+        (quote.items || []).forEach((entry) => {
+          lines.push(`${entry.name} ${y(entry.amountCents)}${entry.discounted ? '（减免）' : ''}`);
+        });
+        lines.push(`实收 ${y(Number(quote.paidCents) || Number(quote.totalCents))}`);
+        lines.push('');
+        return;
+      }
+      lines.push(node.title ? `【${node.title}】` : '', node.text, '');
+    });
+    if ((view.faq || []).length) {
+      lines.push('常见问题');
+      view.faq.forEach((entry) => {
+        lines.push(`问：${entry.question}`, `答：${entry.answer}`, '');
+      });
+    }
+    return {
+      caseId: view.id,
+      title: view.title,
+      text: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
+      faq: view.faq,
+      images,
+      contentVersion: view.contentVersion
+    };
+  }
+
+  return { listCases, getCase, edit, regenerateSummary, markSectionReviewed, confirmPublication, publish, withdraw, copyPack };
 }
 
 const defaultService = createCaseService(prisma);

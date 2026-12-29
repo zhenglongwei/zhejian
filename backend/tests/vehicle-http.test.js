@@ -122,6 +122,25 @@ test('OCR 缺少图片或类型非法时返回 400', async () => {
   assert.match((await invalidType.json()).message, /类型/);
 });
 
+test('POST /vehicle/ocr 透传 fields 限定仪表只识别缺失字段', async (t) => {
+  const original = vehicleOcr.recognizeVehicleImage;
+  t.after(() => { vehicleOcr.recognizeVehicleImage = original; });
+  let received = null;
+  vehicleOcr.recognizeVehicleImage = async (type, buffer, options) => {
+    received = { type, options };
+    return { type, fuelLevel: '半箱油' };
+  };
+
+  const form = new FormData();
+  form.append('type', 'fuel_level');
+  form.append('fields', 'fuelLevel');
+  form.append('image', new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' }), 'ocr.png');
+  const response = await fetch(`${baseUrl}/vehicle/ocr`, { method: 'POST', body: form });
+  assert.equal(response.status, 200);
+  assert.equal(received.type, 'fuel_level');
+  assert.deepEqual(received.options.fields, ['fuelLevel']);
+});
+
 test('POST /vehicle/vin-decode 校验并规范化 VIN，返回解析结果', async (t) => {
   const original = vinDecode.decodeVin;
   t.after(() => { vinDecode.decodeVin = original; });

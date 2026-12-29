@@ -10,20 +10,23 @@ const {
   inspectionItemChangeAllowed,
   hasIssuedQuote
 } = require('../domain/rules');
-const { toOrderView } = require('../domain/view');
+const { toOrderView, toOrderSummaryView } = require('../domain/view');
 const { normalizePlate } = require('../domain/plate');
+const { findBrandConflict } = require('../../../constants/vehicle-brands');
 const {
   assertPrecheckComplete,
   resultHandlingToLegacy,
   legacyToResultHandling
 } = require('../domain/precheck');
 const { recordAudit } = require('./audit-service');
+const { isPendingPhoto, committedPhotos } = require('../domain/photo-pending');
 const precheckPlan = require('./precheck-plan-service');
 const { adviceHashOf, isItemLockedByQuoteReport } = require('../domain/precheck-advice');
+const { VEHICLE_PRECHECK_SCHEMA_VERSION, VEHICLE_PLAN_SOURCE, normalizeFuelType } = require('../../../constants/vehicle-precheck');
 
 const orderInclude = {
   vehicle: true,
-  store: { select: { name: true, address: true, phone: true } },
+  store: { select: { name: true, address: true, phone: true, city: true, openingHours: true } },
   inspectionItems: { orderBy: { sortOrder: 'asc' } },
   intakeConfirmations: { orderBy: { revision: 'desc' } },
   photos: { orderBy: { sortOrder: 'asc' } },
@@ -49,6 +52,93 @@ const orderDetailInclude = {
   ownerQuestions: { orderBy: { askedAt: 'asc' }, take: 100 }
 };
 
+// 列表摘要只取状态、金额与配对所需列：不加载照片、报价行明细、操作记录与拆检全过程。
+// 报价行只取逐项决策与金额，用于按 agreedQuoteTotal 计算车主已同意的合计（与详情同一口径）。
+const orderSummarySelect = {
+  id: true,
+  storeId: true,
+  vehicleId: true,
+  plateNumber: true,
+  ownerName: true,
+  intakeMileage: true,
+  precheckCompletedAt: true,
+  expectedDeliveryAt: true,
+  deliveredAt: true,
+  cancelledAt: true,
+  cancelReason: true,
+  endType: true,
+  createdAt: true,
+  assignedToId: true,
+  startedAt: true,
+  repairCompletedAt: true,
+  qualityStatus: true,
+  reworkReason: true,
+  completionDeclaredAt: true,
+  vehicle: { select: { brand: true, model: true } },
+  assignedTo: { select: { name: true } },
+  report: { select: { id: true } },
+  settlement: {
+    select: {
+      kind: true,
+      status: true,
+      dueCents: true,
+      paidCents: true,
+      quoteTotalCents: true,
+      inspectionDiscountCents: true,
+      otherDiscountCents: true
+    }
+  },
+  quotes: {
+    select: {
+      id: true,
+      kind: true,
+      status: true,
+      version: true,
+      totalCents: true,
+      precheckReportId: true,
+      issuedAt: true,
+      confirmedAt: true,
+      rejectedAt: true,
+      createdAt: true,
+      lines: { select: { decision: true, qty: true, priceCents: true } }
+    }
+  },
+  precheckReports: { select: { id: true, version: true, scope: true, publishedAt: true } },
+  diagnosticAuthorizations: { select: { status: true, kind: true } },
+  teardownItems: { select: { id: true, result: true, authorizationId: true } },
+  teardownReports: { select: { id: true } },
+  _count: { select: { photos: true } }
+};
+
+const LIST_ORDER_BY = [{ createdAt: 'desc' }, { id: 'desc' }];
+// 活跃集（未交车未取消）在门店里天然有界，但仍设上限，避免异常数据把首屏撑爆。
+const ACTIVE_LIST_CAP = 200;
+const LIST_PAGE_SIZE = 20;
+const LIST_MAX_PAGE = 50;
+const ACTIVE_FILTERS = ['quote', 'confirm', 'progress'];
+
+function listPageOptions(options) {
+  const rawLimit = Number(options && options.limit);
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0
+    ? Math.min(LIST_MAX_PAGE, Math.floor(rawLimit))
+    : LIST_PAGE_SIZE;
+  const cursor = options && options.cursor ? String(options.cursor) : '';
+  return { limit, cursor };
+}
+
+function summaryRows(rows) {
+  return rows.map((row) => toOrderSummaryView(Object.assign({}, row, {
+    photoCount: row._count && typeof row._count.photos === 'number' ? row._count.photos : undefined
+  })));
+}
+
+// 门店按北京时间计日：服务器时区不确定时，「今日已交车」不能跟着服务器本地时间漂。
+function startOfTodayCst() {
+  const offset = 8 * 3600 * 1000;
+  const cst = new Date(Date.now() + offset);
+  return new Date(Date.UTC(cst.getUTCFullYear(), cst.getUTCMonth(), cst.getUTCDate()) - offset);
+}
+
 async function loadOrder(id, storeId, client, forUpdate = false) {
   const db = client || prisma;
   if (forUpdate) {
@@ -62,22 +152,78 @@ async function loadOrder(id, storeId, client, forUpdate = false) {
   return order;
 }
 
-async function listOrders(storeId, filter) {
-  const orders = await prisma.repairOrder.findMany({
-    where: { storeId },
-    include: orderInclude,
-    orderBy: { createdAt: 'desc' }
+async function listOrders(storeId, filter, options) {
+  const { limit, cursor } = listPageOptions(options);
+  if (ACTIVE_FILTERS.includes(filter)) {
+    // 待报价/待确认/进行中都落在「未交车未取消」的活跃单里，口径依赖报价状态与派生阶段，
+    // 因此保持 matchesFilter + deriveStage 原样过滤；活跃单天然有界，不做游标分页。
+    const rows = await prisma.repairOrder.findMany({
+      where: { storeId, deliveredAt: null, cancelledAt: null },
+      select: orderSummarySelect,
+      orderBy: LIST_ORDER_BY,
+      take: ACTIVE_LIST_CAP
+    });
+    return {
+      items: summaryRows(rows.filter((row) => matchesFilter(row, filter))),
+      nextCursor: '',
+      truncated: rows.length >= ACTIVE_LIST_CAP
+    };
+  }
+  // 全部与已交车可以纯列条件下推，按 createdAt 游标分页。
+  const where = filter === 'done'
+    ? { storeId, OR: [{ deliveredAt: { not: null } }, { cancelledAt: { not: null } }] }
+    : { storeId };
+  const rows = await prisma.repairOrder.findMany({
+    where,
+    select: orderSummarySelect,
+    orderBy: LIST_ORDER_BY,
+    take: limit + 1,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {})
   });
-  return orders.filter((order) => matchesFilter(order, filter)).map(toOrderView);
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  return {
+    items: summaryRows(page),
+    nextCursor: hasMore ? page[page.length - 1].id : '',
+    truncated: false
+  };
 }
 
 async function listTodo(storeId) {
-  const orders = await prisma.repairOrder.findMany({
+  const rows = await prisma.repairOrder.findMany({
     where: { storeId, deliveredAt: null, cancelledAt: null },
-    include: orderInclude,
-    orderBy: { createdAt: 'desc' }
+    select: orderSummarySelect,
+    orderBy: LIST_ORDER_BY,
+    take: ACTIVE_LIST_CAP
   });
-  return orders.map(toOrderView);
+  return { items: summaryRows(rows), truncated: rows.length >= ACTIVE_LIST_CAP };
+}
+
+// 工作台首屏需要的口径数字：活跃单各阶段数量 + 今日已交车数量。
+async function overview(storeId) {
+  const rows = await prisma.repairOrder.findMany({
+    where: { storeId, deliveredAt: null, cancelledAt: null },
+    select: orderSummarySelect,
+    orderBy: LIST_ORDER_BY,
+    take: ACTIVE_LIST_CAP
+  });
+  const items = summaryRows(rows);
+  const statuses = items.map((item) => item.workflowStatus);
+  const countIn = (list) => statuses.filter((status) => list.includes(status)).length;
+  const doneToday = await prisma.repairOrder.count({
+    where: { storeId, deliveredAt: { gte: startOfTodayCst() } }
+  });
+  return {
+    activeCount: items.length,
+    doneToday,
+    truncated: rows.length >= ACTIVE_LIST_CAP,
+    counts: {
+      confirm: countIn(['quote_pending', 'supplement_pending']),
+      quote: countIn(['quote_ready']),
+      repair: countIn(['repairing', 'rework', 'quality_pending']),
+      settlement: countIn(['completion_pending', 'settlement_pending', 'paid'])
+    }
+  };
 }
 
 async function createOrder(auth, transactionClient) {
@@ -98,6 +244,7 @@ async function createOrder(auth, transactionClient) {
         vehicleId: vehicle.id,
         plateNumber: '浙A·待登记',
         ownerRequest: '',
+        precheckSchemaVersion: VEHICLE_PRECHECK_SCHEMA_VERSION,
         createdById: auth.employeeId
       }
     });
@@ -137,6 +284,10 @@ function vehicleProfileData(payload) {
   if (payload.chassisCode !== undefined) data.chassisCode = payload.chassisCode;
   if (payload.displacement !== undefined) data.displacement = payload.displacement;
   if (payload.gearbox !== undefined) data.gearbox = payload.gearbox;
+  if (payload.fuelType !== undefined && String(payload.fuelType || '').trim() !== '') {
+    const normalizedFuel = normalizeFuelType(payload.fuelType);
+    if (normalizedFuel !== 'unknown') data.fuelType = normalizedFuel;
+  }
   if (payload.vin !== undefined) data.vin = payload.vin;
   return data;
 }
@@ -167,23 +318,31 @@ async function updateIntake(orderId, payload, auth) {
       assertPrecheckComplete(order, {
         complete: true,
         precheckMode: order.precheckMode || 'quick',
+        precheckSchemaVersion: order.precheckSchemaVersion,
+        fuelLevel: payload.fuelLevel !== undefined ? payload.fuelLevel : order.fuelLevel,
         liftDone: !!order.liftDone,
         items: (payload.items || order.inspectionItems).map((item) => ({
           id: item.id,
           name: item.name,
+          checklistKey: item.checklistKey || '',
           result: item.result || '',
           handling: item.handling || '',
-          note: item.note || ''
+          bodyPart: item.bodyPart || '',
+          note: item.note || '',
+          planSource: item.planSource || '',
+          planRequired: !!item.planRequired,
+          planMethod: item.planMethod || ''
         })),
-        photos: order.photos.map((photo) => ({
+        photos: committedPhotos(order.photos).map((photo) => ({
           id: photo.id,
           url: photo.url,
           caption: photo.caption || '',
           stage: photo.stage,
           inspectionItemId: photo.inspectionItemId || '',
-          bodyPart: photo.bodyPart || ''
+          bodyPart: photo.bodyPart || '',
+          evidenceKind: photo.evidenceKind || ''
         }))
-      }, { roadTestRequired: await precheckPlan.roadTestRequired(tx, orderId) });
+      }, { roadTestRequired: Number(order.precheckSchemaVersion) === 2 ? false : await precheckPlan.roadTestRequired(tx, orderId) });
     }
 
     const isDraft = payload.draft === true;
@@ -191,8 +350,9 @@ async function updateIntake(orderId, payload, auth) {
       if (!payload.plate) throw badRequest('请填写车牌');
       if (!String(payload.demand || '').trim()) throw badRequest('请登记车主诉求');
     }
+    const isV2 = Number(order.precheckSchemaVersion) === 2;
     const mileage = payload.mileage === undefined || String(payload.mileage).trim() === ''
-      ? (isDraft ? order.intakeMileage : parseMileage(payload.mileage))
+      ? ((isDraft || isV2) ? (order.intakeMileage || 0) : parseMileage(payload.mileage))
       : parseMileage(payload.mileage);
     const compactPlate = String(payload.plate || '').replace(/[·.\s]/g, '');
     const candidatePlates = [payload.plate, compactPlate].filter(Boolean);
@@ -206,6 +366,13 @@ async function updateIntake(orderId, payload, auth) {
     const previousVehicleId = order.vehicleId;
 
     const profileData = filledProfileData(payload);
+    // 品牌与车型不能自相矛盾（如品牌「大众」、车型「宝马3系」），否则会一路带进标题、FAQ 和公开案例。
+    const nextBrand = profileData.brand !== undefined ? profileData.brand : (order.vehicle && order.vehicle.brand);
+    const nextModel = profileData.model !== undefined ? profileData.model : (order.vehicle && order.vehicle.model);
+    const brandConflict = findBrandConflict(nextBrand, nextModel);
+    if (brandConflict) {
+      throw badRequest(`品牌填的是「${String(nextBrand).trim()}」，车型写的却是「${brandConflict}」，请核对品牌和车型后再保存`);
+    }
 
     if (vehicle && vehicle.id !== previousVehicleId) {
       vehicle = await tx.vehicle.update({
@@ -354,6 +521,21 @@ function normalizeItems(payload, photos, existingItems, locked) {
           ? String(item.bodyPart || existing.bodyPart || '').trim().slice(0, 120)
           : (existing.bodyPart || ''))
         : String(item.bodyPart !== undefined ? item.bodyPart : (existing?.bodyPart || '')).trim().slice(0, 120),
+      planSource: lockedExisting
+        ? (existing.planSource || '')
+        : String(item.planSource !== undefined ? item.planSource : (existing?.planSource || '')).slice(0, 30),
+      planRequired: lockedExisting
+        ? !!existing.planRequired
+        : (item.planRequired !== undefined ? !!item.planRequired : !!(existing && existing.planRequired)),
+      planMethod: lockedExisting
+        ? (existing.planMethod || '')
+        : String(item.planMethod !== undefined ? item.planMethod : (existing?.planMethod || '')).slice(0, 20),
+      planGuide: lockedExisting
+        ? (existing.planGuide || null)
+        : (item.planGuide !== undefined ? (item.planGuide || null) : (existing?.planGuide || null)),
+      planReason: lockedExisting
+        ? (existing.planReason || null)
+        : (item.planReason !== undefined ? (item.planReason || null) : (existing?.planReason || null)),
       sortOrder: existing ? existing.sortOrder : null
     };
   });
@@ -386,6 +568,7 @@ async function savePhotos(tx, order, inputPhotos, locked, options) {
   const itemKeyToId = (options && options.itemKeyToId) || new Map();
   const remap = new Map();
   const scopedExistingPhotos = order.photos.filter((photo) => {
+    if (isPendingPhoto(photo)) return false;
     const stage = photo.stage || 'intake';
     if (onlyStage) return stage === onlyStage;
     if (exceptStage) return stage !== exceptStage;
@@ -421,8 +604,20 @@ async function savePhotos(tx, order, inputPhotos, locked, options) {
   let appendedPhotos = 0;
   for (let index = 0; index < inputPhotos.length; index += 1) {
     const photo = inputPhotos[index];
-    const existingPhoto = photo.id
-      ? order.photos.find((entry) => entry.id === photo.id)
+    // 上传即登记的未保存行：带 id 直接认；没带 id 时同 URL 的未保存行唯一才认，认到就就地转正。
+    const pendingCandidates = photo.id
+      ? []
+      : order.photos.filter((entry) => {
+        if (!isPendingPhoto(entry) || entry.url !== (photo.url || '')) return false;
+        const entryStage = entry.stage || 'intake';
+        if (onlyStage) return entryStage === onlyStage;
+        if (exceptStage) return entryStage !== exceptStage;
+        if (Array.isArray(stages)) return stages.includes(entryStage);
+        return true;
+      });
+    const targetId = photo.id || (pendingCandidates.length === 1 ? pendingCandidates[0].id : '');
+    const existingPhoto = targetId
+      ? order.photos.find((entry) => entry.id === targetId)
       : null;
     const existingStage = existingPhoto ? (existingPhoto.stage || 'intake') : null;
     if (existingPhoto && onlyStage && existingStage !== onlyStage) continue;
@@ -430,7 +625,10 @@ async function savePhotos(tx, order, inputPhotos, locked, options) {
     if (existingPhoto && Array.isArray(stages) && !stages.includes(existingStage)) continue;
 
     const caption = (photo.caption || '').trim();
-    const itemKey = String(photo.itemKey || '');
+    const pendingItemKey = existingPhoto && isPendingPhoto(existingPhoto)
+      && !String(existingPhoto.pendingRef || '').startsWith('node:')
+      ? String(existingPhoto.pendingRef || '') : '';
+    const itemKey = String(photo.itemKey || pendingItemKey || '');
     const resolvedItemId = itemKey ? (itemKeyToId.get(itemKey) || null) : undefined;
     const inheritedCaptionSource = existingPhoto ? (existingPhoto.captionSource || '') : '';
     const captionChanged = !!existingPhoto
@@ -446,20 +644,22 @@ async function savePhotos(tx, order, inputPhotos, locked, options) {
       captionSource: locked && existingPhoto && existingPhoto.captionStatus === 'confirmed'
         ? inheritedCaptionSource
         : (requestedCaptionSource || (resolvedItemId && caption ? 'auto' : (caption ? 'manual' : ''))),
-      stage: photo.stage || 'inspect',
+      stage: (existingPhoto && isPendingPhoto(existingPhoto) ? (photo.stage || existingStage) : photo.stage) || 'inspect',
       sortOrder: locked
         ? (existingPhoto ? existingPhoto.sortOrder : maxPhotoSort + (++appendedPhotos))
         : index,
       ...(photo.bodyPart !== undefined ? { bodyPart: (photo.bodyPart || '').trim() } : {}),
       ...(photo.evidenceKind !== undefined ? { evidenceKind: photo.evidenceKind || '' } : {}),
-      ...(resolvedItemId !== undefined ? { inspectionItemId: resolvedItemId } : {})
+      ...(resolvedItemId !== undefined ? { inspectionItemId: resolvedItemId } : {}),
+      // 未保存行在保存时转正：归属写进正式列，意向清空。
+      ...(existingPhoto && isPendingPhoto(existingPhoto) ? { pendingRef: null } : {})
     };
-    let saved = photo.id
-      ? await tx.photo.findFirst({ where: { id: photo.id, orderId: order.id } })
+    let saved = targetId
+      ? await tx.photo.findFirst({ where: { id: targetId, orderId: order.id } })
       : null;
 
-    if (photo.id && !saved) {
-      const sameIdOtherOrder = await tx.photo.findUnique({ where: { id: photo.id } });
+    if (targetId && !saved) {
+      const sameIdOtherOrder = await tx.photo.findUnique({ where: { id: targetId } });
       if (sameIdOtherOrder) throw badRequest('照片不存在或不属于本维修单');
     }
 
@@ -467,7 +667,7 @@ async function savePhotos(tx, order, inputPhotos, locked, options) {
       saved = await tx.photo.update({ where: { id: saved.id }, data });
     } else {
       saved = await tx.photo.create({
-        data: { id: photo.id || `p_${crypto.randomUUID()}`, orderId: order.id, ...data }
+        data: { id: targetId || `p_${crypto.randomUUID()}`, orderId: order.id, ...data }
       });
     }
     keepIds.push(saved.id);
@@ -480,6 +680,8 @@ async function savePhotos(tx, order, inputPhotos, locked, options) {
     await tx.photo.deleteMany({
       where: {
         orderId: order.id,
+        // 未保存照片不参与本次保存的增删：店员没点保存的图不能被别人的保存顺手清掉。
+        pendingRef: null,
         ...(onlyStage ? { stage: onlyStage } : {}),
         ...(exceptStage ? { stage: { not: exceptStage } } : {}),
         ...(Array.isArray(stages) ? { stage: { in: stages } } : {}),
@@ -532,6 +734,11 @@ async function saveItems(tx, order, payload, photos, locked) {
       photoId: item.photoId,
       note: item.note,
       bodyPart: item.bodyPart || '',
+      planSource: item.planSource || '',
+      planRequired: !!item.planRequired,
+      planMethod: item.planMethod || '',
+      planGuide: item.planGuide || null,
+      planReason: item.planReason || null,
       sortOrder: locked
         ? (item.sortOrder !== null ? item.sortOrder : maxItemSort + (++appendedItems))
         : index
@@ -596,22 +803,29 @@ async function updateInspection(orderId, payload, auth) {
       assertInspectionStateTransition(order, payload.inspectState);
     }
 
-    const photosForItems = Array.isArray(payload.photos) ? payload.photos : order.photos;
+    const photosForItems = Array.isArray(payload.photos) ? payload.photos : committedPhotos(order.photos);
     // 旧客户端只传 complete=true 时，也必须基于已存检查项重新校验，不能把空数组当成“无需检查”。
     if (payload.complete) {
       const existingItems = order.inspectionItems.map((item) => ({
         id: item.id,
         key: item.checklistKey || '',
         name: item.name,
+        checklistKey: item.checklistKey || '',
         result: item.result || '',
         handling: item.handling || '',
-        note: item.note || ''
+        bodyPart: item.bodyPart || '',
+        note: item.note || '',
+        planSource: item.planSource || '',
+        planRequired: !!item.planRequired,
+        planMethod: item.planMethod || ''
       }));
       assertPrecheckComplete(order, {
         ...payload,
+        precheckSchemaVersion: order.precheckSchemaVersion,
+        fuelLevel: payload.fuelLevel !== undefined ? payload.fuelLevel : order.fuelLevel,
         items: payload.items || existingItems,
         photos: photosForItems
-      }, { roadTestRequired: await precheckPlan.roadTestRequired(tx, orderId) });
+      }, { roadTestRequired: Number(order.precheckSchemaVersion) === 2 ? false : await precheckPlan.roadTestRequired(tx, orderId) });
     }
 
     const items = (await saveItems(tx, order, payload, photosForItems, quoteIssued)) || [];
@@ -642,6 +856,8 @@ async function updateInspection(orderId, payload, auth) {
     await tx.photo.updateMany({
       where: {
         orderId: order.id,
+        // 只清正式照片的悬空绑定；未保存意向照片（pendingRef 有值）不参与本次保存的清理。
+        pendingRef: null,
         inspectionItemId: { not: null, ...(keptItemIds.size ? { notIn: [...keptItemIds] } : {}) }
       },
       data: { inspectionItemId: null }
@@ -664,6 +880,7 @@ async function updateInspection(orderId, payload, auth) {
         await tx.photo.deleteMany({
           where: {
             orderId: order.id,
+            pendingRef: null,
             stage: 'inspect',
             inspectionItemId: { in: nonAbnormalIds },
             ...(referencedPhotoIds.length ? { id: { notIn: referencedPhotoIds } } : {}),
@@ -720,6 +937,7 @@ module.exports = {
   loadOrder,
   listOrders,
   listTodo,
+  overview,
   createOrder,
   getOrder,
   updateIntake,

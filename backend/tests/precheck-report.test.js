@@ -64,7 +64,7 @@ test('报告快照直接用现象说明，不再单独输出建议和理由', ()
   assert.equal('adviceNeedsReview' in issue, false);
 });
 
-test('报告只列实际未检查的项目：不列已检查清单，不适用不再算未检查', () => {
+test('报告列明异常、正常已检与未检查明细：不适用标不适用且不算未检查', () => {
   const items = [
     item(),
     item({ id: 'i2', name: '电瓶状态', checklistKey: 'battery', handling: 'suggest', ownerAdviceHash: '' }),
@@ -83,10 +83,12 @@ test('报告只列实际未检查的项目：不列已检查清单，不适用�
   assert.equal(snapshot.summary.observe, 1);
   assert.equal(snapshot.summary.total, 6);
   assert.equal(snapshot.summary.checked, 5);
+  assert.equal(snapshot.summary.inspected, 4, '已检查只算正常 1 + 异常 3，不把不适用算入');
+  assert.equal(snapshot.summary.notApplicable, 1);
   assert.equal(snapshot.summary.unchecked, 1);
   assert.equal(snapshot.groups.length, 3);
-  assert.equal(snapshot.normal, undefined, '不列已检查项目清单');
-  assert.equal(snapshot.summary.normal, undefined);
+  assert.deepEqual(snapshot.normalItems.map((entry) => [entry.name, entry.resultLabel]), [['远近光', '正常'], ['传动轴护套', '不适用']]);
+  assert.equal(snapshot.summary.normal, 1);
   assert.deepEqual(snapshot.unchecked.map((entry) => entry.name), ['变速箱渗油']);
   assert.match(snapshot.notice, /不替代必要的拆检/);
   assert.equal(snapshot.store.phone, '0571-12345678');
@@ -106,7 +108,7 @@ test('已确认未检与未选都算未检查；没有拆检项时不输出拆�
   assert.equal(snapshot.teardown, null);
 });
 
-test('拆检部分单独成段：只记录已授权并实际拆检的部位，未授权部位如实列出', () => {
+test('拆检部分单独成段：只记录已授权部位及进入有效报价范围的待确认部位，孤儿候选不展示', () => {
   const base = order([item()]);
   base.teardownItems = [
     {
@@ -127,19 +129,61 @@ test('拆检部分单独成段：只记录已授权并实际拆检的部位，�
     { id: 'da_2', kind: 'disassembly', status: 'pending', amountCents: 10000, feeTerms: '不修也要付', risks: '可能损坏卡扣', confirmedAt: null, confirmChannel: 'pending' }
   ];
   const snapshot = buildSnapshot(base);
-  assert.equal(snapshot.teardown.summary.total, 3);
+  assert.equal(snapshot.teardown.summary.total, 2, '未绑定授权且不在有效报价范围的孤儿部位不展示');
   assert.equal(snapshot.teardown.summary.abnormal, 1);
-  assert.equal(snapshot.teardown.summary.pending, 2);
+  assert.equal(snapshot.teardown.summary.pending, 1);
   assert.deepEqual(snapshot.teardown.findings.map((entry) => entry.part), ['前刹车分泵']);
   assert.equal(snapshot.teardown.findings[0].finding, '活塞卡滞');
   assert.equal(snapshot.teardown.authorizations.length, 1, '待确认的授权不进报告');
-  assert.deepEqual(snapshot.teardown.pending.map((entry) => entry.part), ['刹车盘', '转向拉杆']);
-  assert.equal(snapshot.teardown.pending[0].statusLabel, '待车主确认');
-  assert.equal(snapshot.teardown.pending[1].statusLabel, '未发起授权');
-  assert.match(snapshot.teardown.notice, /实际拆检后看到的情况/);
+  assert.deepEqual(snapshot.teardown.pending.map((entry) => entry.part), ['刹车盘']);
+  assert.equal(snapshot.teardown.pending[0].statusLabel, '待确认授权');
+  assert.doesNotMatch(snapshot.teardown.pending[0].statusLabel, /未发起授权/);
+  assert.match(snapshot.teardown.notice, /实际拆检/);
+
+  // 报价中明确列明的未授权部位仍在车主报告展示，但标签面向车主而非“未发起授权”
+  base.quotes = [{
+    id: 'q1', kind: 'main', status: 'sent',
+    lines: [{ id: 'ql1', kind: 'inspection', decision: 'pending', proposedScopeSnapshot: { items: [{ itemId: 't3', part: '转向拉杆' }] } }]
+  }];
+  const withQuote = buildSnapshot(base);
+  assert.deepEqual(withQuote.teardown.pending.map((entry) => entry.part), ['刹车盘', '转向拉杆']);
+  assert.equal(withQuote.teardown.pending[1].statusLabel, '报价中含拆检，待确认');
 });
 
-test('历史快照对外不再输出已检查清单与不适用条目', async () => {
+test('报价已去掉拆检且无授权时，历史已发布报告不再出现拆检卡，并补齐正常已检明细', async () => {
+  const base = order([
+    item({ id: 'n1', name: '左前灯光', result: 'normal', handling: '', note: '' }),
+    item({ id: 'n2', name: '冷却液液位', result: 'normal', handling: '', note: '液位正常' }),
+    item()
+  ]);
+  const legacySnapshot = buildSnapshot(base, { id: 'pr_old', version: 1 });
+  delete legacySnapshot.normalItems;
+  legacySnapshot.teardown = {
+    summary: { total: 3, abnormal: 0, normal: 0, unchecked: 0, pending: 3 },
+    pending: [{ id: 't1', part: '左前制动器', statusLabel: '未发起授权' }],
+    findings: [], unchecked: [], authorizations: []
+  };
+  base.teardownItems = [
+    { id: 't1', part: '左前制动器', authorizationId: '', result: '', reason: '异响' },
+    { id: 't2', part: '左前刹车分泵', authorizationId: '', result: '', reason: '异响' }
+  ];
+  base.diagnosticAuthorizations = [];
+  base.quotes = [
+    { id: 'q1', kind: 'main', status: 'void', lines: [{ id: 'l_old', kind: 'inspection', decision: 'pending', priceCents: 10000 }] },
+    { id: 'q2', kind: 'main', status: 'sent', lines: [{ id: 'l_new', kind: 'repair', name: '更换左前刹车片', decision: 'pending', priceCents: 80000 }] }
+  ];
+  base.precheckReports = [{
+    id: 'pr_old', version: 1, scope: 'precheck', publishedAt: new Date(), snapshot: legacySnapshot
+  }];
+  const report = await reportService.getReportForOwner(base, 'pr_old');
+  assert.equal(report.teardown, null, '报价去掉拆检后孤儿部位不再产生拆检卡');
+  assert.deepEqual(report.normalItems.map((entry) => entry.name), ['左前灯光', '冷却液液位']);
+  assert.equal(report.normalItems[1].resultLabel, '正常');
+  assert.equal(report.normalItems[1].note, '液位正常');
+  assert.equal(report.summary.normal, 2);
+});
+
+test('历史快照对外输出正常已检明细、不把不适用混入未检查', async () => {
   const legacy = {
     schemaVersion: 1,
     summary: { total: 3, checked: 2, abnormal: 0, now: 0, suggest: 0, observe: 0, normal: 1, unchecked: 2 },
@@ -156,9 +200,19 @@ test('历史快照对外不再输出已检查清单与不适用条目', async ()
     precheckReports: [{ id: 'pr1', version: 1, scope: 'precheck', publishedAt: new Date(), snapshot: legacy }]
   }, 'pr1');
   assert.equal(result.normal, undefined);
-  assert.equal(result.summary.normal, undefined);
+  assert.deepEqual(result.normalItems.map((entry) => entry.name), ['远近光']);
+  assert.equal(result.normalItems[0].resultLabel, '正常');
+  assert.equal(result.summary.normal, 1);
+  assert.equal(result.summary.inspected, 1, '历史快照未存 inspected 时按正常+异常补齐');
+  assert.equal(result.summary.notApplicable, 0);
   assert.deepEqual(result.unchecked.map((entry) => entry.name), ['变速箱渗油']);
   assert.equal(result.summary.unchecked, 1);
+
+  const reportWxml = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '../../components/precheck-report/index.wxml'), 'utf8'
+  );
+  assert.match(reportWxml, /已检查 \{\{report\.summary\.inspected\}\}/);
+  assert.match(reportWxml, /正常与不适用明细/);
 });
 
 test('只有进入已报价报告版本的原异常项被锁定，新发现仍可补理由', () => {

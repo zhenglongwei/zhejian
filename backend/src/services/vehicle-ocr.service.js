@@ -198,8 +198,119 @@ async function recognizeWithVision(buffer, options = {}) {
   }
 }
 
+// 解析仪表照识别出的里程数字（支持 68000、"68,500"、"6.8万公里"），识别不到返回 null，绝不猜测。
+function normalizeRecognizedMileage(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value > 0 && value <= 2000000 ? Math.round(value) : null;
+  }
+  const text = String(value).trim();
+  let num;
+  if (text.includes('万')) {
+    const m = Number((text.match(/[\d.]+/) || [])[0]);
+    num = Number.isFinite(m) ? m * 10000 : NaN;
+  } else {
+    const digits = text.replace(/[^0-9]/g, '');
+    num = digits ? Number(digits) : NaN;
+  }
+  return Number.isFinite(num) && num > 0 && num <= 2000000 ? Math.round(num) : null;
+}
+
+function cleanRecognizedFuelLevel(value) {
+  let text = String(value === undefined || value === null ? '' : value).replace(/\s+/g, '').trim();
+  text = text.replace(/^(剩余)?(油量|电量|燃油量|油位)[:：]?/, '').slice(0, 20);
+  return text;
+}
+
+const DASHBOARD_FIELDS = ['mileage', 'fuelLevel'];
+
+function normalizeDashboardFields(fields) {
+  if (fields === undefined || fields === null) return DASHBOARD_FIELDS.slice();
+  if (!Array.isArray(fields) || !fields.length) {
+    throw new HttpError(400, '识别字段不正确', 'INVALID_OCR_FIELDS');
+  }
+  const picked = DASHBOARD_FIELDS.filter((key) => fields.includes(key));
+  if (!picked.length) throw new HttpError(400, '识别字段不正确', 'INVALID_OCR_FIELDS');
+  return picked;
+}
+
+// 用视觉模型读仪表照中的总里程（ODO，排除小计里程与续航里程）和油量/电量表读数。
+// fields 可限定只识别缺的那一项（里程已读出时，后拍的照片只读油量）。
+async function recognizeDashboardWithVision(buffer, type, options = {}) {
+  const vision = options.config || config.vehicleVision;
+  const fetchImpl = options.fetchImpl || fetch;
+  const fields = normalizeDashboardFields(options.fields);
+  if (!vision.enabled || !vision.apiKey) return { mileage: null, fuelLevel: '' };
+  const wantsMileage = fields.includes('mileage');
+  const wantsFuel = fields.includes('fuelLevel');
+  const kindHint = type === 'odometer'
+    ? '这张照片聚焦仪表里程表区域。'
+    : (type === 'fuel_level' ? '这张照片聚焦燃油表或电量表区域。' : '这张照片是汽车仪表盘照片，需同时观察总里程表与油量/电量表。');
+  const lines = [
+    kindHint,
+    '请仔细放大辨认屏幕或机械指针刻度，只提取真实看到的读数，看不清就留空、绝不猜测。'
+  ];
+  let seq = 1;
+  if (wantsMileage) {
+    lines.push(`${seq++}）mileage：仪表上的累计总里程 ODO（单位 km 的整数）。严禁把 TRIP A/B 小计里程、剩余续航里程、瞬时油耗当成总里程；分不清哪个是累计总里程时 mileage 返回 null。`);
+  }
+  if (wantsFuel) {
+    lines.push(`${seq++}）fuelLevel：燃油表剩余油量短描述（如「满箱」「3/4箱」「半箱油」「1/4箱」，机械指针指向刻度按最接近刻度描述），纯电车或混动显示电量百分比则写百分比（如「65%」）。油表与电量同时存在时优先写车主关心的当前燃料/能量读数；确实看不清返回空字符串。`);
+  }
+  const shape = [];
+  if (wantsMileage) shape.push('"mileage":68000或null');
+  if (wantsFuel) shape.push('"fuelLevel":"半箱油"');
+  lines.push(`返回 JSON：{${shape.join(',')}}，只输出 JSON。`);
+  const instruction = lines.join('');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(Number(vision.timeoutMs) || 30000, 30000));
+  try {
+    const response = await fetchImpl(`${vision.baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${vision.apiKey}`
+      },
+      body: JSON.stringify({
+        model: vision.model,
+        temperature: 0,
+        response_format: { type: 'json_object' },
+        messages: [{
+          role: 'user',
+          content: [
+            { type: 'text', text: instruction },
+            {
+              type: 'image_url',
+              image_url: { url: `data:image/jpeg;base64,${buffer.toString('base64')}` }
+            }
+          ]
+        }]
+      }),
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      console.warn('[vehicle-ocr] dashboard vision HTTP', response.status);
+      return { mileage: null, fuelLevel: '' };
+    }
+    const body = await response.json();
+    const content = body.choices && body.choices[0] && body.choices[0].message && body.choices[0].message.content;
+    const parsed = extractVisionJson(content);
+    if (!parsed || typeof parsed !== 'object') return { mileage: null, fuelLevel: '' };
+    return {
+      mileage: wantsMileage ? normalizeRecognizedMileage(parsed.mileage) : null,
+      fuelLevel: wantsFuel ? cleanRecognizedFuelLevel(parsed.fuelLevel) : ''
+    };
+  } catch (error) {
+    console.warn('[vehicle-ocr] dashboard vision failed', error.name === 'AbortError' ? 'TIMEOUT' : 'UNAVAILABLE');
+    return { mileage: null, fuelLevel: '' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function recognizeVehicleImage(type, buffer, options = {}) {
-  if (!['plate', 'vin'].includes(type)) {
+  const dashboardTypes = ['dashboard', 'odometer', 'fuel_level'];
+  if (!['plate', 'vin'].concat(dashboardTypes).includes(type)) {
     throw new HttpError(400, '识别类型不正确', 'INVALID_OCR_TYPE');
   }
   if (!hasSupportedImageSignature(buffer)) {
@@ -208,6 +319,22 @@ async function recognizeVehicleImage(type, buffer, options = {}) {
   const visionConfig = options.visionConfig || config.vehicleVision;
   if (!visionConfig.enabled || !visionConfig.apiKey) {
     throw new HttpError(503, 'OCR 服务尚未配置，请手工填写', 'OCR_NOT_CONFIGURED');
+  }
+
+  if (dashboardTypes.includes(type)) {
+    const fields = normalizeDashboardFields(options.fields);
+    const dash = await recognizeDashboardWithVision(buffer, type, {
+      config: visionConfig,
+      fetchImpl: options.visionFetch,
+      fields
+    });
+    const result = { type, provider: 'dashscope-vision' };
+    if (fields.includes('mileage') && dash.mileage) result.mileage = dash.mileage;
+    if (fields.includes('fuelLevel') && dash.fuelLevel) result.fuelLevel = dash.fuelLevel;
+    if (result.mileage === undefined && result.fuelLevel === undefined) {
+      throw new HttpError(422, '仪表读数暂未识别清楚，照片已保留，可核对里程数字', 'OCR_NOT_RECOGNIZED');
+    }
+    return result;
   }
 
   const { plate, vin, ownerName } = await recognizeWithVision(buffer, {
@@ -226,6 +353,9 @@ async function recognizeVehicleImage(type, buffer, options = {}) {
 
 module.exports = {
   recognizeVehicleImage,
+  recognizeDashboardWithVision,
+  normalizeDashboardFields,
+  normalizeRecognizedMileage,
   hasSupportedImageSignature,
   normalizePlate,
   normalizeVin,

@@ -119,7 +119,9 @@ test('结算事实带总额与抵扣明细：检测费按约定免收后实收�
   const prompt = buildPrompt('交车时要核对什么？', facts);
   assert.match(prompt, /已被抵扣或免收的检测费就是最终没有收取/);
   assert.match(prompt, /不得判为多收、重复收费或要求退还/);
-  assert.match(prompt, /以 due\/paid 为实收口径/);
+  assert.match(prompt, /以结算应收与实收金额为口径/);
+  const rulesOnly = prompt.split('本单事实：')[0];
+  assert.doesNotMatch(rulesOnly, /feeTerms|due\/paid|quoteTotal|inspectionDiscount/);
 });
 
 test('提示词写死中立底线与收费/施工实质判断，不转交门店，只发送本单事实和车主问题', () => {
@@ -276,10 +278,9 @@ test('快捷问法随流程阶段切换：报价确认问检测匹配与拆检�
     ])
   }));
   assert.deepEqual(quoteWithTeardown, QUICK_QUESTIONS.quoteWithTeardown);
-  assert.ok(quoteWithTeardown.includes('这个拆检有必要吗？'));
-  assert.ok(quoteWithTeardown.includes('拆检可能有什么后果？'));
-  assert.ok(quoteWithTeardown.includes('检测结果和报价对得上吗？'));
-  assert.ok(quoteWithTeardown.includes('报价里有没有不合理项目？'));
+  assert.ok(quoteWithTeardown.includes('这个拆检有必要、能不拆检查清吗？'));
+  assert.ok(quoteWithTeardown.includes('拆检范围和费用约定清楚吗？'));
+  assert.equal(new Set(quoteWithTeardown).size, 4);
   quoteWithTeardown.forEach((question) => assert.doesNotMatch(question, /值不值|能不能不做|只修不换/));
 
   const quotePlain = quickQuestionsFor(makeOrder({
@@ -305,7 +306,7 @@ test('快捷问法随流程阶段切换：报价确认问检测匹配与拆检�
   }));
   assert.deepEqual(supplementWithTeardown, QUICK_QUESTIONS.supplementWithTeardown);
   assert.ok(supplementWithTeardown.includes('这个增项有必要吗？'));
-  assert.ok(supplementWithTeardown.includes('这个拆检有必要吗？'));
+  assert.ok(supplementWithTeardown.includes('增项里涉及拆检的话，不拆能查清吗？'));
 
   const supplementPlain = quickQuestionsFor(makeOrder({
     ...prechecked,
@@ -350,7 +351,7 @@ test('本单事实补齐报价逐项依据、拆检授权、施工与竣工记�
       leak: { result: 'na', note: '本单不涉及油液' },
       projectResults: [{ name: '前刹车片更换', result: 'passed', note: '厚度正常' }]
     },
-    finalChecks: { projects: [{ name: '前刹车片更换', checked: true }], torque: true, roadTest: true, cleaning: true },
+    finalChecks: { projects: [{ name: '前刹车片更换', checked: true }], torque: true, roadTest: true },
     report: {
       completedItems: '更换前刹车片', reworkQuality: '无返工', unprocessed: '无',
       warrantyNote: '配件质保 12 个月', note: '旧件随车', oldParts: '车主带走', finalMileage: 52010, fuelLevel: 'half'
@@ -407,7 +408,7 @@ test('本单事实补齐报价逐项依据、拆检授权、施工与竣工记�
   assert.deepEqual(quote.lines[0].feeSplit, { partsFee: '350.00', laborFee: '150.00', otherFee: '0.00' });
   assert.equal(quote.lines[1].name, '深度诊断/拆检费');
   assert.equal(quote.lines[1].kind, 'inspection');
-  assert.equal(quote.lines[1].feeTerms, '拆检不修抵扣 200 元');
+  assert.equal(quote.lines[1].feeTermsText, '拆检不修抵扣 200 元');
   assert.equal(quote.lines[2].decision, 'defer');
   assert.equal(quote.lines[2].decisionNote, '下次保养再做');
 
@@ -419,12 +420,13 @@ test('本单事实补齐报价逐项依据、拆检授权、施工与竣工记�
   assert.equal(facts.diagnosticAuthorizations.length, 1);
   assert.equal(facts.diagnosticAuthorizations[0].kindLabel, '拆检');
   assert.equal(facts.diagnosticAuthorizations[0].amount, '200.00');
-  assert.equal(facts.diagnosticAuthorizations[0].feeTerms, '拆检不修抵扣 200 元');
+  assert.equal(facts.diagnosticAuthorizations[0].feeTermsText, '拆检不修抵扣 200 元');
   assert.deepEqual(facts.diagnosticAuthorizations[0].parts, ['前刹车盘']);
   assert.equal(facts.teardownItems.length, 1);
   assert.equal(facts.teardownItems[0].authorizationStatusLabel, '车主已确认');
   assert.equal(facts.teardownItems[0].inspectTarget, '磨损深度与变形');
-  assert.equal(facts.works[0].actionBasisLabel, '检测确认故障');
+  assert.equal('actionBasisLabel' in facts.works[0], false, '车主端施工判断不再依赖处理依据');
+  assert.equal(facts.works[0].note, '更换前片并复紧');
   assert.equal(facts.works[0].oldPartsLabel, '车主带走');
   assert.equal(facts.works[0].completed, true);
   assert.equal(facts.quality.statusLabel, '竣工检验通过');
@@ -466,7 +468,8 @@ test('提示词按阶段给出实质分析口径：报价对照检测与拆检�
   assert.match(deliveryPrompt, /交车\/交付阶段/);
   assert.match(deliveryPrompt, /实际施工记录/);
   assert.match(deliveryPrompt, /竣工检验、路试和交车记录/);
-  assert.match(deliveryPrompt, /施工依据与验证是否合理/);
+  assert.match(deliveryPrompt, /施工范围与验证是否合理/);
+  assert.match(deliveryPrompt, /报价单是施工的唯一依据/);
   assert.match(deliveryPrompt, /施工合理性也必须正面回答/);
   assert.match(deliveryPrompt, /质保约定/);
   assert.doesNotMatch(deliveryPrompt, /正在确认报价单/);

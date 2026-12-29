@@ -78,15 +78,21 @@ main { min-height: 65vh; padding: 42px 0 72px; }
 .case-figure { margin: 22px 0; }
 .case-figure img { display: block; width: 100%; max-height: 720px; object-fit: contain; background: #eeeae1; border: 1px solid var(--line-soft); border-radius: 4px; }
 .case-figure figcaption { margin-top: 8px; color: var(--muted); font-size: 14px; }
+/* 新版案例：图片跟在所属正文节点下面。 */
+.case-figures { display: grid; gap: 14px; margin: 14px 0 6px; }
+.case-figures .case-figure { margin: 0; }
+@media (min-width: 720px) { .case-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cost-table { width: 100%; border-collapse: collapse; margin: 14px 0; }
 .cost-table th, .cost-table td { padding: 10px 8px; border-bottom: 1px solid var(--line-soft); text-align: left; }
 .cost-table td:not(:first-child), .cost-table th:not(:first-child) { text-align: right; white-space: nowrap; }
 .cost-total { font-weight: 700; color: var(--primary); }
+.quote-sub { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .price-note { color: var(--muted); font-size: 14px; }
 .faq-item { padding: 18px 0; border-bottom: 1px solid var(--line-soft); }
 .faq-item:last-child { border-bottom: 0; }
 .faq-item h3 { margin-bottom: 8px; font-size: 17px; }
 .faq-item p { color: #414941; margin: 0; }
+.faq-item .faq-basis { margin-top: 6px; color: var(--muted); font-size: 13px; }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 20px; }
 .section-heading h2 { margin: 0; }
 .case-grid, .question-grid, .store-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
@@ -277,6 +283,21 @@ code { padding: 2px 5px; border: 1px solid var(--line-soft); border-radius: 3px;
 .map-link { margin-top: 13px; }
 .store-disclaimer { margin-top: 20px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--muted); font-size: 13px; }
 .store-heading .verification-note { display: inline-block; padding: 4px 8px; border: 1px solid var(--line); border-radius: 3px; background: var(--primary-soft); font-size: 12px; }
+.store-photo-group + .store-photo-group { margin-top: 24px; }
+.store-photo-group h3 { margin: 0 0 10px; font-size: 16px; }
+.store-photo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.store-photo-grid figure { min-width: 0; margin: 0; }
+.store-photo-grid a { display: block; overflow: hidden; aspect-ratio: 4 / 3; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--paper); }
+.store-photo-grid img { width: 100%; height: 100%; object-fit: cover; transition: transform .2s ease; }
+.store-photo-grid a:hover img { transform: scale(1.02); }
+.store-technicians { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0; list-style: none; }
+.store-technicians li { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 14px; border: 1px solid var(--line-soft); border-radius: 6px; }
+.store-technicians img, .technician-initial { display: flex; flex: 0 0 auto; width: 56px; height: 56px; align-items: center; justify-content: center; border-radius: 50%; background: var(--primary-soft); color: var(--primary); object-fit: cover; font-size: 22px; font-weight: 600; }
+.store-technicians strong { display: block; font-size: 16px; }
+.store-technicians p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+.store-qualification-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.store-qualification-images a { display: flex; min-height: 180px; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--paper); }
+.store-qualification-images img { width: 100%; max-height: 360px; object-fit: contain; }
 .report-form { margin-top: 20px; }
 .report-form input, .report-form select, .report-form textarea { min-width: 0; }
 .report-form .button { align-self: start; }
@@ -305,6 +326,8 @@ code { padding: 2px 5px; border: 1px solid var(--line-soft); border-radius: 3px;
   .case-card-foot .text-link { padding-top: 2px; }
   .question-card-foot { align-items: flex-start; flex-direction: column; gap: 7px; }
   .named-list { grid-template-columns: minmax(0, 1fr); }
+  .store-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .store-technicians, .store-qualification-images { grid-template-columns: minmax(0, 1fr); }
   .report-box .button-row { width: 100%; }
   .report-box .button-row .button { flex: 1; }
   .amount-cell, .cost-table td:not(:first-child), .cost-table th:not(:first-child) { width: 104px; }
@@ -317,3 +340,20 @@ code { padding: 2px 5px; border: 1px solid var(--line-soft); border-radius: 3px;
   .cost-table th, .cost-table td { padding: 9px 7px; }
   .case-cover { margin: -16px -16px 14px; }
 }
+
+/* 检测清单折叠：只展示异常项，全部项目点开再看。 */
+.case-inspect-all { margin: 12px 0 6px; padding: 10px 14px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--surface-soft, #f6f7f4); }
+.case-inspect-all summary { cursor: pointer; color: var(--primary); font-size: 14px; }
+.case-inspect-all ul { margin: 10px 0 0; padding: 0; list-style: none; }
+.case-inspect-all li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px dashed var(--line-soft); font-size: 14px; color: var(--muted); }
+.case-inspect-all li:first-child { border-top: 0; }
+.case-quote { margin-top: 12px; }
+
+/* 施工项逐项排列，每项下面挂这一项自己的照片。 */
+.case-works { margin: 8px 0 4px; padding-left: 20px; }
+.case-works > li { padding: 10px 0; border-top: 1px dashed var(--line-soft); }
+.case-works > li:first-child { border-top: 0; }
+.case-work-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.case-work-head span { color: var(--muted); font-size: 14px; }
+.case-inspect-row { display: flex; justify-content: space-between; gap: 12px; }
+.case-inspect-all li .case-figures { margin: 8px 0 0; }

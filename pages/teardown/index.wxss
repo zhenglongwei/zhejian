@@ -2,6 +2,11 @@
   padding-bottom: calc(40px + env(safe-area-inset-bottom));
 }
 
+.basis-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.basis-chip { padding: 6px 10px; border-radius: 16px; border: 1px solid var(--color-border); font-size: 12px; color: var(--color-text-secondary); background: var(--color-paper); }
+.basis-chip.is-on { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-primary-light); }
+.free-auth-link { margin-left: 12px; font-size: 12px; color: var(--color-primary); text-decoration: underline; }
+
 .teardown-state {
   margin-top: 50px;
   padding: 28px 20px;
@@ -26,64 +31,117 @@
   line-height: 1.7;
 }
 
-/* ---------- 步骤条 ---------- */
-.teardown-steps {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* ---------- 页面头部：已授权内容 ---------- */
+.auth-hero {
+  position: relative;
   margin-bottom: 14px;
-  padding: 12px 14px;
+  padding: 16px 16px 14px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--color-paper);
+  box-shadow: var(--shadow-card);
 }
 
-.teardown-step {
+.auth-hero.has-auth {
+  border-color: var(--color-primary-border);
+  background: linear-gradient(160deg, var(--color-primary-soft) 0%, var(--color-paper) 58%);
+}
+
+.auth-hero__head {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.auth-hero__heading {
+  min-width: 0;
+}
+
+.auth-hero__eyebrow {
+  color: var(--color-text-tertiary);
+  font-size: 11.5px;
+  letter-spacing: 1px;
+}
+
+.auth-hero__title {
+  margin-top: 2px;
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.auth-hero__progress {
+  margin-top: 6px;
+  color: var(--color-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.auth-hero__list {
+  margin-top: 12px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: 10px;
+  background: var(--color-bg-card);
+  overflow: hidden;
+}
+
+.auth-hero__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.auth-hero__item:last-child {
+  border-bottom: none;
+}
+
+.auth-hero__item-main {
   flex: 1;
   min-width: 0;
-  align-items: center;
-  gap: 6px;
-  color: var(--color-text-tertiary);
-  font-size: 12px;
 }
 
-.teardown-step__mark {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--color-border);
-  border-radius: 50%;
-  background: var(--color-bg-muted);
-  font-size: 11px;
-  line-height: 19px;
-  text-align: center;
-}
-
-.teardown-step__label {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.teardown-step.is-current {
+.auth-hero__part {
   color: var(--color-text-primary);
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.4;
 }
 
-.teardown-step.is-current .teardown-step__mark {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #fff;
+.auth-hero__reason {
+  margin-top: 3px;
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
-.teardown-step.is-done {
-  color: var(--color-success);
+.auth-hero__meta {
+  margin-top: 4px;
+  color: var(--color-text-tertiary);
+  font-size: 11.5px;
 }
 
-.teardown-step.is-done .teardown-step__mark {
-  border-color: var(--color-success-border);
-  background: var(--color-success-light);
+.auth-hero__empty {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.auth-hero__actions {
+  margin-top: 12px;
 }
 
 /* ---------- 提示块 ---------- */
@@ -124,33 +182,71 @@
   color: var(--color-text-disabled);
 }
 
-.teardown-hint {
-  margin: 6px 0 10px;
-  line-height: 1.6;
+/* ---------- 页签 ---------- */
+.teardown-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg-muted);
 }
 
-/* ---------- 草稿与清单 ---------- */
-.teardown-judgment,
+.teardown-tab {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 9px 4px;
+  border-radius: 7px;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.teardown-tab.is-active {
+  background: var(--color-bg-card);
+  color: var(--color-primary);
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(48, 42, 32, .08);
+}
+
+.teardown-tab__badge {
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--color-warning-light);
+  color: var(--color-warning);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.teardown-tab.is-active .teardown-tab__badge {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+/* ---------- 列表项 ---------- */
 .teardown-item,
 .teardown-record {
   padding: 12px 0;
   border-bottom: 1px solid var(--color-divider);
 }
 
-.teardown-judgment:last-child,
 .teardown-item:last-child,
 .teardown-record:last-child {
   border-bottom: none;
 }
 
-.teardown-judgment__part,
 .teardown-item__part {
   color: var(--color-text-primary);
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 
-.teardown-judgment__line,
 .teardown-item__line {
   margin-top: 5px;
   color: var(--color-text-secondary);
@@ -158,9 +254,9 @@
   line-height: 1.65;
 }
 
-.teardown-judgment__line .label,
 .teardown-item__line .label {
   margin-right: 6px;
+  color: var(--color-text-tertiary);
 }
 
 .teardown-form {
@@ -217,6 +313,14 @@
   font-weight: 600;
 }
 
+.teardown-check__ops {
+  display: flex;
+  flex: 0 0 auto;
+  align-self: center;
+  gap: 12px;
+  padding-left: 4px;
+}
+
 .teardown-picker {
   display: flex;
   align-items: center;
@@ -224,6 +328,17 @@
 }
 
 /* ---------- 结果录入 ---------- */
+.teardown-record {
+  padding-top: 4px;
+}
+
+.teardown-record__reason {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
 .teardown-result-options {
   display: flex;
   gap: 8px;
@@ -232,12 +347,12 @@
 
 .teardown-result {
   flex: 1;
-  padding: 8px 4px;
+  padding: 9px 4px;
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--color-bg-card);
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   text-align: center;
 }
 
@@ -276,6 +391,43 @@
   font-size: 12px;
   line-height: 20px;
   text-align: center;
+}
+
+/* ---------- 报告汇总 ---------- */
+.teardown-report-summary {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+
+.teardown-report-summary__cell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px;
+  border-radius: 8px;
+  background: var(--color-bg-muted);
+}
+
+.teardown-report-summary__num {
+  color: var(--color-text-primary);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.teardown-report-summary__cell.is-warn .teardown-report-summary__num {
+  color: var(--color-warning);
+}
+
+.teardown-report-summary__cell.is-ok .teardown-report-summary__num {
+  color: var(--color-success);
+}
+
+.teardown-back {
+  margin-top: 8px;
 }
 
 /* ---------- 分享面板 ---------- */

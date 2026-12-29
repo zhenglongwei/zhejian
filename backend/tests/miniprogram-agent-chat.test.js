@@ -933,3 +933,94 @@ test('没有诊断输出时不渲染诊断卡，旧的对话记录照常显示',
   comp.finishMessage('m_plain', { aiUsed: true, reply: '已记录。', actions: [], confirmations: [] }, 'precheck');
   assert.equal(comp.data.messages[0].agent, null, '既无动作也无诊断时不渲染结果区');
 });
+
+function attachFloatingComp(options = {}) {
+  const comp = setupComponent(Object.assign({
+    wx: Object.assign({
+      getWindowInfo: () => ({ windowWidth: 375, windowHeight: 667, safeAreaInsets: { bottom: 0 } })
+    }, options.wx || {}),
+    orderId: options.orderId || 'o_fab'
+  }, { orderId: options.orderId || 'o_fab' }));
+  comp.data.fabBottom = options.fabBottom || '';
+  comp.openCount = 0;
+  comp.open = function openStub() { comp.openCount += 1; comp.setData({ open: true }); };
+  return comp;
+}
+
+test('AI 悬浮球可拖动并吸附左右边缘、记住位置，拖动后不触发打开且拦截页面滚动', () => {
+  const store = {};
+  const wxml = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.wxml'), 'utf8');
+  assert.match(wxml, /catchtouchmove="onFabTouchMove"/);
+  assert.match(wxml, /bindtouchstart="onFabTouchStart"/);
+  assert.match(wxml, /bindtouchend="onFabTouchEnd"/);
+  assert.match(wxml, /bindtap="onFabTap"/);
+  assert.match(wxml, /fabStyle/);
+
+  const comp = attachFloatingComp({
+    wx: {
+      getStorageSync: (key) => store[key],
+      setStorageSync: (key, value) => { store[key] = value; }
+    }
+  });
+  assert.equal(comp.data.fabStyle, '', '未拖动前保持 CSS 右下默认位置');
+
+  // 默认起点：left=307, top=491（375-16-52，667-124-52），拖到左侧中部。
+  comp.onFabTouchStart({ touches: [{ clientX: 333, clientY: 517 }] });
+  comp.onFabTouchMove({ touches: [{ clientX: 60, clientY: 320 }] });
+  assert.equal(comp.data.fabDragging, true);
+  assert.match(comp.data.fabStyle, /left: 34px; top: 294px;/);
+  comp.onFabTouchEnd();
+
+  assert.equal(comp.data.fabDragging, false);
+  assert.match(comp.data.fabStyle, /left: 12px; top: 294px;/, '左半边松手吸附左边缘 12px');
+  assert.ok(store.agent_fab_dock_v1 && store.agent_fab_dock_v1.side === 'left', '位置已写入本地缓存');
+
+  comp.onFabTap();
+  assert.equal(comp.openCount, 0, '拖动结束后的 tap 不打开对话窗');
+  assert.equal(comp.data.open, false);
+
+  // 新页面实例恢复记忆位置在左边缘。
+  const nextPageComp = attachFloatingComp({
+    orderId: 'o_fab_next',
+    wx: {
+      getStorageSync: (key) => store[key],
+      setStorageSync: (key, value) => { store[key] = value; }
+    }
+  });
+  nextPageComp.restoreFabPosition();
+  assert.match(nextPageComp.data.fabStyle, /left: 12px; top: 294px;/);
+});
+
+test('AI 悬浮球拖到右侧吸附右边缘并做上下边界保护，微小幅度的手抖仍视为点按', () => {
+  const store = {};
+  const comp = attachFloatingComp({
+    fabBottom: 'calc(24px + env(safe-area-inset-bottom))',
+    wx: {
+      getStorageSync: (key) => store[key],
+      setStorageSync: (key, value) => { store[key] = value; }
+    }
+  });
+  // fabBottom 24px -> 默认 left=307, top=667-24-52=591；向下猛拖被限制在安全区内。
+  comp.onFabTouchStart({ touches: [{ clientX: 330, clientY: 610 }] });
+  comp.onFabTouchMove({ touches: [{ clientX: 330, clientY: 1200 }] });
+  comp.onFabTouchEnd();
+  comp.onFabTap(); // 真机 touchend 后微信会紧跟派发一次 tap，应被拦截掉
+  assert.equal(comp.openCount, 0, '第一次拖动后的 tap 被拦截');
+  assert.match(comp.data.fabStyle, /left: 311px; top: 595px;/, '吸附右边缘 12px，底部不贴死安全区');
+
+  // 向上猛拖被限制在顶部安全线 64px 以下。
+  comp.onFabTouchStart({ touches: [{ clientX: 330, clientY: 560 }] });
+  comp.onFabTouchMove({ touches: [{ clientX: 100, clientY: -500 }] });
+  comp.onFabTouchEnd();
+  comp.onFabTap();
+  assert.equal(comp.openCount, 0, '第二次拖动后的 tap 同样被拦截');
+  assert.match(comp.data.fabStyle, /top: 64px;/, '顶部不越过导航栏安全线');
+  assert.match(comp.data.fabStyle, /left: 12px;/);
+
+  // 3px 以内手抖不当作拖动，点按正常打开。
+  comp.onFabTouchStart({ touches: [{ clientX: 40, clientY: 80 }] });
+  comp.onFabTouchMove({ touches: [{ clientX: 42, clientY: 81 }] });
+  comp.onFabTouchEnd();
+  comp.onFabTap();
+  assert.equal(comp.openCount, 1, '未构成拖动的点按正常打开 AI 助手');
+});

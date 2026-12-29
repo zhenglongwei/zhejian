@@ -9,6 +9,7 @@ const {
   inspectionItemChangeAllowed
 } = require('../src/domain/rules');
 const { normalizeItems } = require('../src/services/order-service');
+const { parse, quoteSchema } = require('../src/schemas/order');
 
 const photos = [{ id: 'p1', caption: '前刹车片磨损接近下限', captionStatus: 'confirmed' }];
 
@@ -41,11 +42,45 @@ test('报价接受分单位的正整数和已确认照片依据', () => {
   assert.doesNotThrow(() => assertQuoteLines([line()], photos));
 });
 
-test('普通报价允许不关联照片和说明，但仍拒绝零价与跨单照片', () => {
+test('普通报价允许不关联照片和说明，允许 0 元免费行但拒绝负价与跨单照片', () => {
   assert.doesNotThrow(() => assertQuoteLines([line({ evidence: null })], []));
   assert.doesNotThrow(() => assertQuoteLines([line({ evidence: { photoId: '', note: '' } })], []));
-  assert.throws(() => assertQuoteLines([line({ price: 0 })], photos), /金额/);
+  // 0 元免费/赠送项允许（如首保免费、赠送洗车）；负价仍拒绝。
+  assert.doesNotThrow(() => assertQuoteLines([line({ price: 0 })], photos));
+  assert.throws(() => assertQuoteLines([line({ price: -1 })], photos), /金额/);
   assert.throws(() => assertQuoteLines([line()], []), /不属于本维修单/);
+});
+
+test('报价数量允许最多两位小数并带选填单位，检测费数量固定为 1 且不带单位', () => {
+  assert.doesNotThrow(() => assertQuoteLines([line({ name: '更换机油', qty: 4.5, unit: '升' })], photos));
+  assert.doesNotThrow(() => assertQuoteLines([line({ unit: '' })], photos));
+  assert.throws(() => assertQuoteLines([line({ qty: 1.234 })], photos), /最多两位小数/);
+  assert.throws(() => assertQuoteLines([line({ qty: 0 })], photos), /数量必须大于 0/);
+  assert.throws(() => assertQuoteLines([line({ unit: '一二三四五六七八九十一' })], photos), /单位不能超过 10 个字/);
+  const inspection = { kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 20000, feeTerms: '检测费可抵扣后续维修费' };
+  assert.throws(() => assertQuoteLines([{ ...inspection, price: 0 }], []), /检测费金额必须大于 0/);
+  assert.throws(() => assertQuoteLines([{ ...inspection, qty: 2 }], []), /检测费数量固定为 1/);
+  assert.throws(() => assertQuoteLines([{ ...inspection, unit: '次' }], []), /不带单位/);
+});
+
+test('报价请求体接受小数数量、选填单位与 0 元免费行，负价与超长单位仍被拒绝', () => {
+  const parsed = parse(quoteSchema, {
+    kind: 'main',
+    lines: [
+      { kind: 'repair', name: '更换机油', qty: 4.5, unit: '升', price: 12000, supplyType: 'service' },
+      { kind: 'repair', name: '赠送洗车', qty: 1, price: 0, supplyType: 'service' }
+    ]
+  });
+  assert.equal(parsed.lines[0].qty, 4.5);
+  assert.equal(parsed.lines[0].unit, '升');
+  assert.equal(parsed.lines[1].price, 0);
+  assert.equal(parsed.lines[1].unit, '');
+  assert.throws(() => parse(quoteSchema, {
+    lines: [{ name: '更换刹车片', qty: 1, price: -1, supplyType: 'service' }]
+  }));
+  assert.throws(() => parse(quoteSchema, {
+    lines: [{ name: '更换机油', qty: 1, unit: '一二三四五六七八九十一', price: 100, supplyType: 'service' }]
+  }));
 });
 
 test('深度诊断/拆检费是唯一固定首行，约定只需非空且不超过 80 字', () => {
@@ -69,25 +104,31 @@ test('深度诊断/拆检费是唯一固定首行，约定只需非空且不超�
   assert.throws(() => assertQuoteLines([{ ...inspection, feeTerms: '检'.repeat(81) }], []), /80 个字/);
 });
 
-test('检测/检查类项目不能作为正式报价项目，带明确维修动作的复合项目照常通过', () => {
-  assert.throws(
-    () => assertQuoteLines([line({ name: '灯光检查', evidence: null })], []),
-    /属于检测\/检查项目.*深度诊断\/拆检费/
-  );
-  assert.throws(
-    () => assertQuoteLines([line({ name: '拆检正时罩盖', evidence: null })], []),
-    /属于检测\/检查项目/
-  );
-  assert.throws(
-    () => assertQuoteLines([line({ name: '检查是否需要更换刹车片', evidence: null })], []),
-    /属于检测\/检查项目/
-  );
+test('检查类与未确诊条件项目不能作为单独报价行，纯维修动作项目照常通过', () => {
+  for (const name of [
+    '灯光检查',
+    '拆检正时罩盖',
+    '检查是否需要更换刹车片',
+    '检查并视情况更换刹车盘',
+    '视情况更换刹车盘',
+    '按需更换刹车片',
+    '检查刹车盘并按需更换',
+    '左前大灯检查与近光灯泡更换',
+    '检查刹车盘并更换'
+  ]) {
+    assert.throws(
+      () => assertQuoteLines([line({ name, evidence: null })], []),
+      /不能作为正式报价项目.*深度诊断\/拆检费/,
+      `应拦截：${name}`
+    );
+  }
   assert.throws(
     () => assertQuoteLines([line({ name: '灯光检查', evidence: null })], [], { kind: 'supplement' }),
     /增项报价不能新增「深度诊断\/拆检费」/
   );
   assert.doesNotThrow(() => assertQuoteLines([
-    line({ name: '左前大灯检查与近光灯泡更换', evidence: null }),
+    line({ name: '更换前刹车盘', evidence: null }),
+    line({ name: '左前大灯近光灯泡更换', evidence: null }),
     line({ name: '四轮定位（含道路测试）', evidence: null }),
     line({ name: '左前刹车分泵拆装检修', evidence: null })
   ], []));
@@ -150,7 +191,7 @@ test('改判为非异常的检查项不再保留原异常照片引用', () => {
   assert.equal(abnormal[0].photoId, 'p_bias');
 });
 
-test('交车要求当前报价已确认且清洁、结算均已确认', () => {
+test('交车要求当前报价已确认、竣工检验与清洁确认，结算由服务端按状态核验', () => {
   const order = {
     deliveredAt: null,
     cancelledAt: null,
@@ -164,7 +205,11 @@ test('交车要求当前报价已确认且清洁、结算均已确认', () => {
     quotes: [{ kind: 'main', status: 'confirmed', createdAt: new Date(), lines: [] }]
   };
   assert.doesNotThrow(() => assertHandover(order, handoverPayload()));
-  assert.throws(() => assertHandover(order, handoverPayload({ cleaned: false })), /清洁和结算/);
+  assert.throws(() => assertHandover(order, handoverPayload({ cleaned: false })), /工具无遗留|随车物品/);
+  // 交车页不再提供“维修结算已完成”勾选：payload 不传或传 false 都不影响由服务端核验 settlement.status。
+  const withoutSettledCheck = handoverPayload({ settled: false });
+  delete withoutSettledCheck.settled;
+  assert.doesNotThrow(() => assertHandover(order, withoutSettledCheck));
   assert.throws(
     () => assertHandover({ ...order, quotes: [{ kind: 'main', status: 'sent', createdAt: new Date() }] }, handoverPayload()),
     /确认主报价/

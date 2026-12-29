@@ -30,6 +30,86 @@ function envUnitNumber(name, fallback) {
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value : fallback;
 }
 
+const vehicleDetectionReviewDefaults = (() => {
+  const explicitModel = envStr('VEHICLE_DETECTION_REVIEW_MODEL');
+  const explicitBase = envStr('VEHICLE_DETECTION_REVIEW_BASE_URL');
+  const explicitKey = envStr('VEHICLE_DETECTION_REVIEW_API_KEY');
+  const primaryBase = (envStr('VEHICLE_DETECTION_AI_BASE_URL') || envStr('PRECHECK_AI_BASE_URL') || envStr('WORK_AI_BASE_URL')
+    || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, '');
+  const primaryKey = envStr('VEHICLE_DETECTION_AI_API_KEY') || envStr('PRECHECK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY');
+  if (explicitBase || explicitKey) {
+    return {
+      enabledDefault: Boolean(explicitKey || primaryKey),
+      baseUrl: (explicitBase || primaryBase).replace(/\/$/, ''),
+      apiKey: explicitKey || primaryKey,
+      model: explicitModel
+    };
+  }
+  if (explicitModel) {
+    return { enabledDefault: true, baseUrl: primaryBase, apiKey: primaryKey, model: explicitModel };
+  }
+  const arkKey = envStr('ARK_API_KEY');
+  if (arkKey) {
+    return {
+      enabledDefault: true,
+      baseUrl: envStr('ARK_BASE_URL', 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/$/, ''),
+      apiKey: arkKey,
+      model: envStr('ARK_MODEL', 'doubao-seed-1-6-flash-250828')
+    };
+  }
+  const hunyuanKey = envStr('HUNYUAN_API_KEY') || envStr('TENCENT_HUNYUAN_API_KEY');
+  if (hunyuanKey) {
+    return {
+      enabledDefault: true,
+      baseUrl: envStr('HUNYUAN_BASE_URL', 'https://api.hunyuan.cloud.tencent.com/v1').replace(/\/$/, ''),
+      apiKey: hunyuanKey,
+      model: envStr('HUNYUAN_MODEL', 'hunyuan-turbo')
+    };
+  }
+  // 没有可区分的复核模型时保持 model 为空，由服务显式标 skipped，不拿主模型跑两遍。
+  return { enabledDefault: false, baseUrl: primaryBase, apiKey: primaryKey, model: '' };
+})();
+
+// 车辆检测 AI 容灾兜底：生成段三级（主→同平台备模型→跨平台 DashScope），复核段跨平台备模型后再降级本地护栏。
+const vehicleDetectionFallbackDefaults = (() => {
+  const primaryBase = (envStr('VEHICLE_DETECTION_AI_BASE_URL') || envStr('PRECHECK_AI_BASE_URL') || envStr('WORK_AI_BASE_URL')
+    || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, '');
+  const primaryKey = envStr('VEHICLE_DETECTION_AI_API_KEY') || envStr('PRECHECK_AI_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY');
+  const dashBase = (envStr('PRECHECK_AI_BASE_URL') || envStr('WORK_AI_BASE_URL')
+    || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, '');
+  const dashKey = envStr('PRECHECK_AI_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY');
+  return {
+    gen: [
+      // 备1：同主通道换模型，应对单模型故障（默认方舟 economy flash）
+      {
+        enabled: envBool('VEHICLE_DETECTION_FALLBACK_ENABLED', true),
+        baseUrl: primaryBase, apiKey: primaryKey,
+        model: envStr('VEHICLE_DETECTION_FALLBACK_MODEL', 'deepseek-v4-1-flash-economy-261214'),
+        timeoutMs: envNumber('VEHICLE_DETECTION_FALLBACK_TIMEOUT_MS', 25000),
+        maxTokens: envNumber('VEHICLE_DETECTION_FALLBACK_MAX_TOKENS', 3600)
+      },
+      // 备2：跨平台 DashScope，应对方舟整体故障（默认 qwen-plus，原主模型质量稳）
+      {
+        enabled: envBool('VEHICLE_DETECTION_FALLBACK2_ENABLED', Boolean(dashKey)),
+        baseUrl: dashBase, apiKey: dashKey,
+        model: envStr('VEHICLE_DETECTION_FALLBACK2_MODEL', 'qwen-plus'),
+        timeoutMs: envNumber('VEHICLE_DETECTION_FALLBACK2_TIMEOUT_MS', 70000),
+        maxTokens: envNumber('VEHICLE_DETECTION_FALLBACK2_MAX_TOKENS', 3600)
+      }
+    ],
+    review: [
+      // 复核备：跨平台 DashScope qwen-max（须与生成模型不同才复核），再失败由服务降级本地护栏
+      {
+        enabled: envBool('VEHICLE_DETECTION_REVIEW_FALLBACK_ENABLED', Boolean(dashKey)),
+        baseUrl: dashBase, apiKey: dashKey,
+        model: envStr('VEHICLE_DETECTION_REVIEW_FALLBACK_MODEL', 'qwen-max'),
+        timeoutMs: envNumber('VEHICLE_DETECTION_REVIEW_FALLBACK_TIMEOUT_MS', 30000),
+        maxTokens: envNumber('VEHICLE_DETECTION_REVIEW_FALLBACK_MAX_TOKENS', 1800)
+      }
+    ]
+  };
+})();
+
 const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   port: Number(process.env.PORT || 3000),
@@ -182,6 +262,28 @@ const config = {
     model: envStr('PRECHECK_AI_MODEL') || envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('PRECHECK_AI_TIMEOUT_MS', 30000)
   },
+  vehicleDetectionAi: {
+    // 车辆检测实时主生成：只收车辆事实文字，不收车主隐私原图。
+    enabled: envBool('VEHICLE_DETECTION_AI_ENABLED', Boolean(envStr('VEHICLE_DETECTION_AI_API_KEY') || envStr('PRECHECK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'))),
+    baseUrl: (envStr('VEHICLE_DETECTION_AI_BASE_URL') || envStr('PRECHECK_AI_BASE_URL') || envStr('WORK_AI_BASE_URL')
+      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
+    apiKey: envStr('VEHICLE_DETECTION_AI_API_KEY') || envStr('PRECHECK_AI_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    model: envStr('VEHICLE_DETECTION_AI_MODEL') || envStr('PRECHECK_AI_MODEL', 'qwen-plus'),
+    timeoutMs: envNumber('VEHICLE_DETECTION_AI_TIMEOUT_MS', 90000),
+    maxTokens: envNumber('VEHICLE_DETECTION_AI_MAX_TOKENS', 3600)
+  },
+  vehicleDetectionReviewAi: {
+    // 交叉复核模型：优先显式配置，其次用已配 ARK 或混元不同模型；无不同模型时 model 为空并显式降级。
+    enabled: envBool('VEHICLE_DETECTION_REVIEW_AI_ENABLED', vehicleDetectionReviewDefaults.enabledDefault),
+    baseUrl: vehicleDetectionReviewDefaults.baseUrl,
+    apiKey: vehicleDetectionReviewDefaults.apiKey,
+    model: vehicleDetectionReviewDefaults.model,
+    timeoutMs: envNumber('VEHICLE_DETECTION_REVIEW_TIMEOUT_MS', 45000),
+    maxTokens: envNumber('VEHICLE_DETECTION_REVIEW_MAX_TOKENS', 1200)
+  },
+  // 容灾兜底通道（按序尝试，任一成功即用）；env 可逐级开关/换模型/调超时。
+  vehicleDetectionFallbacks: vehicleDetectionFallbackDefaults.gen,
+  vehicleDetectionReviewFallbacks: vehicleDetectionFallbackDefaults.review,
   workVision: {
     // 施工原图含车主与维修现场信息，禁止默认复用外部通用视觉通道。
     // 只有显式配置内部专用视觉服务后才发送图片；未配置时仅返回本地必缺项。
@@ -215,6 +317,22 @@ const config = {
     apiKey: envStr('ALERT_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
     model: envStr('ALERT_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('ALERT_AI_TIMEOUT_MS', 12000)
+  },
+  doubaoMarketAi: {
+    // 市场价参考默认通道：火山方舟豆包（纯模型回复，不联网）；模型不可用时回落通义千问、腾讯混元。
+    enabled: envBool('ARK_MARKET_AI_ENABLED', Boolean(envStr('ARK_API_KEY'))),
+    baseUrl: envStr('ARK_BASE_URL', 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/$/, ''),
+    apiKey: envStr('ARK_API_KEY'),
+    model: envStr('ARK_MARKET_MODEL') || envStr('ARK_MODEL', 'doubao-seed-1-6-flash-250828'),
+    timeoutMs: envNumber('ARK_MARKET_TIMEOUT_MS', 10000)
+  },
+  hunyuanMarketAi: {
+    // 兜底通道：腾讯混元（纯模型 OpenAI 兼容接口），配了 HUNYUAN_API_KEY 即自动生效。
+    enabled: envBool('HUNYUAN_MARKET_AI_ENABLED', Boolean(envStr('HUNYUAN_API_KEY') || envStr('TENCENT_HUNYUAN_API_KEY'))),
+    baseUrl: envStr('HUNYUAN_BASE_URL', 'https://api.hunyuan.cloud.tencent.com/v1').replace(/\/$/, ''),
+    apiKey: envStr('HUNYUAN_API_KEY') || envStr('TENCENT_HUNYUAN_API_KEY'),
+    model: envStr('HUNYUAN_MARKET_MODEL') || envStr('HUNYUAN_MODEL', 'hunyuan-turbo'),
+    timeoutMs: envNumber('HUNYUAN_MARKET_TIMEOUT_MS', 12000)
   },
   aliyunVin: {
     appCode: envStr('ALIYUN_VIN_APPCODE'),

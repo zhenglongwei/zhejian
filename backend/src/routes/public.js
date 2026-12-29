@@ -53,6 +53,22 @@ function createPublicRouter(service = publicCases, engagementService = engagemen
     sendData(res, await service.getShelf());
   }));
 
+  // 门店照片只在当前门店公开档案可见时提供，不返回裸存储地址。
+  router.get('/store-images/:imageId', asyncHandler(async (req, res) => {
+    const image = await service.getPublicStoreImage(req.params.imageId, req.query.storeId);
+    if (!Buffer.isBuffer(image.buffer)) {
+      throw new HttpError(502, '门店图片暂时无法读取', 'PUBLIC_STORE_IMAGE_UNAVAILABLE');
+    }
+    res.set({
+      'Content-Type': image.contentType || 'image/jpeg',
+      'Cache-Control': 'no-store, max-age=0',
+      'CDN-Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Cross-Origin-Resource-Policy': 'cross-origin'
+    });
+    return res.send(image.buffer);
+  }));
+
   // 不使用公开副本的裸存储地址；每次请求都重新校验案例版本、状态和门店认证。
   router.get('/case-images/:imageId', asyncHandler(async (req, res) => {
     const image = await service.getPublicImage(req.params.imageId);

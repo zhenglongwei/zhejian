@@ -1,6 +1,5 @@
 const { syncTabBar } = require('../../utils/tabbar');
 const auth = require('../../services/auth');
-const api = require('../../services/api');
 const { refreshPermissions } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
 
@@ -29,9 +28,6 @@ Page({
     certificationStatus: 'none',
     storeCount: 0,
     currentRoles: [],
-    editingStore: false,
-    savingStore: false,
-    storeForm: { name: '', address: '', contactName: '', phone: '', city: '', openingHours: '', intro: '', servicesText: '', capabilitiesText: '', certificatesText: '', certificateNoteDefault: '' },
     fieldErrors: {},
     formErrors: [],
     formErrorVisible: false,
@@ -67,41 +63,14 @@ Page({
       environmentBlocked: !!app.globalData.environmentBlocked,
       loginError: app.globalData.authError || ''
     });
-    if (!this.data.editingStore) this.fillStoreForm(app.globalData.store || {});
   },
 
-  fillStoreForm(store) {
-    this.setData({
-      storeForm: {
-        name: store.name || '',
-        address: store.address || '',
-        contactName: store.contactName || '',
-        phone: store.phone || '',
-        city: store.city || '',
-        openingHours: store.openingHours || '',
-        intro: store.intro || '',
-        servicesText: (store.services || []).join('、'),
-        capabilitiesText: (store.capabilities || []).join('、'),
-        certificatesText: (store.certificates || []).join('、'),
-        certificateNoteDefault: store.certificateNoteDefault || ''
-      }
-    });
-  },
-
-  splitPublicList(value) {
-    return [...new Set(String(value || '').split(/[、,，\n]/).map((item) => item.trim()).filter(Boolean))].slice(0, 30);
-  },
-
-  startEditStore() {
-    if (!this.data.canManageStore || this.data.isMock) return;
-    this.fillStoreForm(this.data.store);
-    this.setData({ editingStore: true });
-  },
-
-  cancelEditStore() {
-    this.setData({ editingStore: false });
-    this.fillStoreForm(this.data.store);
-    validation.closeErrors(this);
+  goStoreProfile() {
+    if (!this.data.canManageStore) {
+      wx.showToast({ title: '仅老板可维护门店信息', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: '/pages/store-profile/index' });
   },
 
   closeFormErrors() {
@@ -111,60 +80,6 @@ Page({
   locateFormError(event) {
     const error = event.detail || event.currentTarget.dataset.error;
     validation.locate(this, error);
-  },
-
-  onStoreInput(event) {
-    const field = event.currentTarget.dataset.field;
-    this.setData({ [`storeForm.${field}`]: event.detail.value });
-    const errorKey = { name: 'storeName', address: 'storeAddress', contactName: 'storeContact' }[field];
-    if (errorKey) validation.clearFieldError(this, errorKey);
-  },
-
-  async saveStore() {
-    if (!this.data.canManageStore || this.data.savingStore) return;
-    const form = this.data.storeForm;
-    const result = validation.collectErrors([
-      { key: 'storeName', label: '门店名称', target: 'store-name', validate: () => !!String(form.name || '').trim() },
-      { key: 'storeAddress', label: '门店地址', target: 'store-address', validate: () => !!String(form.address || '').trim() },
-      { key: 'storeContact', label: '联系人', target: 'store-contact', validate: () => !!String(form.contactName || '').trim() }
-    ], this.data);
-    if (!result.valid) {
-      return validation.showErrors(this, result.errors, { title: '门店资料待完善' });
-    }
-    const scope = {
-      storeId: getApp().globalData.store.id,
-      employeeId: getApp().globalData.user.id
-    };
-    this.setData({ savingStore: true });
-    try {
-      const result = await api.updateStore({
-        name: form.name.trim(),
-        address: form.address.trim(),
-        contactName: form.contactName.trim(),
-        phone: String(form.phone || '').trim(),
-        city: String(form.city || '').trim(),
-        openingHours: String(form.openingHours || '').trim(),
-        intro: String(form.intro || '').trim(),
-        services: this.splitPublicList(form.servicesText),
-        capabilities: this.splitPublicList(form.capabilitiesText),
-        certificates: this.splitPublicList(form.certificatesText),
-        certificateNoteDefault: String(form.certificateNoteDefault || '').trim()
-      });
-      const app = getApp();
-      if (app.globalData.store.id !== scope.storeId || app.globalData.user.id !== scope.employeeId) return;
-      const updated = Object.assign({}, app.globalData.store, result.store);
-      app.setStore(updated);
-      app.globalData.stores = (app.globalData.stores || []).map((item) => item.store.id === updated.id
-        ? Object.assign({}, item, { store: Object.assign({}, item.store, result.store) })
-        : item);
-      this.setData({ store: updated, editingStore: false });
-      this.fillStoreForm(updated);
-      wx.showToast({ title: '门店资料已保存', icon: 'success' });
-    } catch (error) {
-      wx.showModal({ title: '保存失败', content: error.message || '请稍后重试', showCancel: false });
-    } finally {
-      this.setData({ savingStore: false });
-    }
   },
 
   onEmployeeInput(event) {

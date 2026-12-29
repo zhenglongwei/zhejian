@@ -1,4 +1,4 @@
-<view wx:if="{{!open}}" class="agent-fab" bindtap="open" hover-class="agent-fab--hover">
+<view wx:if="{{!open}}" class="agent-fab" style="{{fabBottom ? 'bottom: ' + fabBottom : ''}}" bindtap="open" hover-class="agent-fab--hover">
   <view class="agent-fab__pulse"></view>
   <text class="agent-fab__label">AI</text>
 </view>
@@ -6,13 +6,14 @@
 <view wx:if="{{open}}" class="agent-mask" bindtap="close"></view>
 
 <view wx:if="{{open}}" class="agent-panel">
+  <view class="agent-grip"><view class="agent-grip__bar"></view></view>
   <view class="agent-head">
     <view class="agent-head__avatar">AI</view>
     <view class="agent-head__meta">
       <view class="agent-head__title">问问 AI</view>
       <view class="agent-head__sub">中立回答 · 只依据本单记录</view>
     </view>
-    <view class="agent-head__close" bindtap="close">×</view>
+    <view class="agent-head__close" bindtap="close" hover-class="agent-head__close--hover" aria-label="关闭 AI 问答"><view class="agent-head__close-icon"></view></view>
   </view>
 
   <scroll-view scroll-y scroll-with-animation scroll-into-view="{{scrollIntoView}}" class="agent-chat">

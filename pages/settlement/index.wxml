@@ -9,7 +9,7 @@
 
   <view wx:if="{{settlementBlocked}}" class="card owner-payment-alert">
     <view class="owner-payment-alert__title">先完成竣工检验，再结算收款</view>
-    <view class="tiny">请按已确认施工项目逐项检验，并登记路试和车容；合格证按需登记。</view>
+    <view class="tiny">请按已确认施工项目逐项检验，并登记路试；合格证按需登记。</view>
     <view class="btn btn--secondary btn--block settlement-goto-completion" bindtap="goCompletion">去完成竣工检验</view>
   </view>
 
@@ -118,6 +118,7 @@
 </view>
 
 <agent-chat
+  id="agent-chat"
   wx:if="{{order}}"
   order-id="{{orderId}}"
   scene="{{agentScene}}"

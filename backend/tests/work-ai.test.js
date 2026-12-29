@@ -76,7 +76,7 @@ test('硬性缺项包含施工说明，不包含“逐项完工确认”，并�
   const missing = localEvidenceAudit(target.line, target.work, {
     note: '', oldPartsStatus: '', oldPartsNote: '', photos: []
   }, []);
-  assert.deepEqual(missing.missing.sort(), ['施工说明', '新件照', '旧件依据或选择无旧件', '旧件去向', '完工照'].sort(), '空白说明仍是硬性缺项');
+  assert.deepEqual(missing.missing.sort(), ['施工说明', '完工 / 新件标识', '旧件依据或选择无旧件', '旧件去向'].sort(), '空白说明仍是硬性缺项');
   assert.equal(missing.completionPending, true);
   assert.ok(!missing.missing.includes('逐项完工确认'));
 });
@@ -119,7 +119,7 @@ test('无照片时只返回硬性缺项，不调用视觉模型', async () => {
     fetchImpl: async () => { requests += 1; }
   });
   assert.equal(requests, 0);
-  assert.ok(result.missing.includes('完工照'));
+  assert.ok(result.missing.includes('完工 / 新件标识'));
   assert.equal(result.photoChecks.length, 0);
   assert.match(result.visionMessage, /尚未上传/);
 });

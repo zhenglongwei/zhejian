@@ -28,7 +28,7 @@ async function tapBottomAction(flow, text) {
   await flow.mp.pageScrollTo(10000);
   await sleep(1200);
   const page = await flow.page();
-  const buttons = await page.$$('.case-actions .btn');
+  const buttons = await page.$$('.case-next__primary, .case-actions .btn');
   for (const button of buttons) {
     const label = String(await button.text() || '').trim();
     if (label === text) {

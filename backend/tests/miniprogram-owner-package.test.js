@@ -257,7 +257,7 @@ test('车主端存在深度诊断/拆检费时提示本次只是预报价，没�
   const originalGet = api.getOwnerQuote;
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
   const wxss = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxss'), 'utf8');
-  assert.match(wxml, /wx:if="\{\{hasInspection\}\}" class="owner-prequote">本次报价只是预报价，需等最终拆检后才能确定正式报价。/);
+  assert.match(wxml, /wx:if="\{\{hasInspection\}\}" class="owner-prequote">同意拆检费仅授权该行明确列出的部位；未列出的部位不在本次授权内，可先向门店确认拆检部位。/);
   assert.match(wxss, /\.owner-prequote\b/);
 
   api.getOwnerQuote = async () => ({
@@ -296,4 +296,19 @@ test('车主端存在深度诊断/拆检费时提示本次只是预报价，没�
     delete global.wx;
     delete global.Page;
   }
+});
+
+test('报价确认页内嵌检查报告隐藏通用报告说明，照片说明改为左图右文宽栏展示', () => {
+  const quoteWxml = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
+  assert.match(quoteWxml, /show-notice="\{\{false\}\}"/);
+  assert.doesNotMatch(quoteWxml, /以下为您当时的逐项选择/);
+
+  const reportJs = fs.readFileSync(path.join(ROOT, 'components/precheck-report/index.js'), 'utf8');
+  assert.match(reportJs, /showNotice:\s*\{\s*type:\s*Boolean,\s*value:\s*true/);
+  const reportWxml = fs.readFileSync(path.join(ROOT, 'components/precheck-report/index.wxml'), 'utf8');
+  assert.match(reportWxml, /wx:if="\{\{showNotice\}\}" class="pcr-notice"/);
+  assert.match(reportWxml, /pcr-photo--caption/);
+  const reportWxss = fs.readFileSync(path.join(ROOT, 'components/precheck-report/index.wxss'), 'utf8');
+  assert.match(reportWxss, /\.pcr-photo--caption\s*\{[\s\S]*?display:\s*flex/);
+  assert.match(reportWxss, /\.pcr-fact__label\s*\{[\s\S]*?white-space:\s*nowrap/);
 });

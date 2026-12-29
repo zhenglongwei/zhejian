@@ -20,9 +20,20 @@ model Store {
   services       Json?
   capabilities   Json?
   certificates   Json?
+  profilePhotos  Json?
+  businessHours  Json?
+  equipmentTags  Json?
+  technicians    Json?
+  qualification  Json?
+  latitude       Float?
+  longitude      Float?
+  showLicense    Boolean  @default(false)
+  showQualification Boolean @default(false)
   publicProfile  Boolean  @default(true)
   // 竣工出厂合格证「未签发」说明的门店级默认值：竣工页选择未签发时自动带出，店员可改。
   certificateNoteDefault String @default("") @db.VarChar(200)
+  // 门店开票口径（票种/税率/开票所需信息）：写进案例固定 FAQ 的「能不能开票」，供车主和 AI 直接引用。
+  invoiceNote    String   @default("") @db.VarChar(160)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -131,6 +142,7 @@ model Vehicle {
   chassisCode  String   @default("") @db.VarChar(80)
   displacement String   @default("") @db.VarChar(40)
   gearbox      String   @default("") @db.VarChar(80)
+  fuelType     String   @default("") @db.VarChar(30)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -186,6 +198,7 @@ model RepairOrder {
 
   precheckCompletedAt  DateTime?
   precheckMode         String    @default("quick") @db.VarChar(20)
+  precheckSchemaVersion Int      @default(1)
   quotePath            String    @default("") @db.VarChar(30)
   symptomCondition     String    @default("") @db.VarChar(300)
   liftDone             Boolean   @default(false)
@@ -279,8 +292,12 @@ model TeardownItem {
   // 归属的拆检授权；未发起授权时为空，店员可编辑。
   authorizationId String   @default("") @db.VarChar(191)
   part            String   @db.VarChar(60)
+  partKey         String   @default("") @db.VarChar(60)
+  side            String   @default("") @db.VarChar(20)
   reason          String   @db.VarChar(300)
   inspectTarget   String   @db.VarChar(300)
+  nonTeardownBasis Json?
+  basisConfirmedHash String @default("") @db.Char(64)
   // precheck=预检异常项；vehicle=车型常见故障；manual=店员补充
   source          String   @default("precheck") @db.VarChar(20)
   sourceItemName  String   @default("") @db.VarChar(100)
@@ -371,6 +388,11 @@ model InspectionItem {
   disposition            String    @default("")
   // 预检清单：checklistKey 对应清单项 key（自由发现项为空）；result 四态；handling 处理结论
   checklistKey           String    @default("") @db.VarChar(80)
+  planSource             String    @default("") @db.VarChar(30)
+  planRequired           Boolean   @default(false)
+  planMethod             String    @default("") @db.VarChar(20)
+  planGuide              String?   @db.Text
+  planReason             String?   @db.Text
   result                 String    @default("") @db.VarChar(20)
   handling               String    @default("") @db.VarChar(20)
   bodyPart               String    @default("") @db.VarChar(120)
@@ -415,6 +437,9 @@ model Photo {
   bodyPart              String   @default("") @db.VarChar(120)
   workId                String?  @db.VarChar(191)
   evidenceKind          String   @default("") @db.VarChar(30)
+  // 未保存意向：有值＝店员已上传但还没点保存。保存时写进正式归属并清空。
+  // 值是上传那一刻页面已知的归属线索：预检=itemKey、拆检=拆检项 id、施工/竣工=quoteLineId，无归属栏的节点写 node:<stage>。
+  pendingRef            String?  @db.VarChar(191)
   createdAt             DateTime @default(now())
 
   order         RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -422,6 +447,7 @@ model Photo {
   evidenceLines QuoteLine[]
 
   @@index([orderId, stage])
+  @@index([orderId, pendingRef])
   @@index([workId, evidenceKind])
   @@index([captionStatus])
   @@index([publicEligible])
@@ -481,7 +507,8 @@ model RepairWork {
   orderId        String
   quoteLineId    String    @unique
   name           String
-  qty            Int       @default(1)
+  // 数量允许小数（如机油 4.5 升）。
+  qty            Float     @default(1)
   partInfo       Json?
   note           String?   @db.Text
   // confirmed_fault / replaced_recovered / owner_request / other；历史记录为空，不推断原因。
@@ -570,7 +597,10 @@ model QuoteLine {
   evidencePhotoId       String?
   kind                  String    @default("repair")
   name                  String
-  qty                   Int
+  // 数量允许两位小数（如机油 4.5 升）；金额 0 表示免费/赠送项。
+  qty                   Float
+  // 选填单位（升/桶/条/面/套/次等），只做展示。
+  unit                  String    @default("") @db.VarChar(20)
   priceCents            Int
   evidenceNote          String?   @db.Text
   // 车主逐项授权：agree / defer / reject；历史已确认报价为空时按全部 agree 兼容。
@@ -580,6 +610,8 @@ model QuoteLine {
   decidedBy             String    @default("") @db.VarChar(80)
   feeTerms              String?   @db.VarChar(120)
   authorizationSnapshot Json?
+  proposedScopeSnapshot Json?
+  includedInspectionParts Json?
   supplyType            String    @default("service") @db.VarChar(20)
   partBrand             String    @default("") @db.VarChar(80)
   partModel             String    @default("") @db.VarChar(120)
@@ -606,6 +638,7 @@ model DeliveryReport {
   orderId           String    @unique
   oldParts          String
   cleaned           Boolean   @default(false)
+  cleaningDone      Boolean   @default(false)
   settled           Boolean   @default(false)
   note              String    @db.Text
   finalMileage      Int       @default(0)
@@ -675,6 +708,23 @@ model PublicCase {
   withdrawnById           String?   @db.VarChar(191)
   withdrawnByName         String?   @db.VarChar(80)
   withdrawnContentVersion Int?
+  // 案例正文由 AI 生成：pending/running/ready/failed；空串表示旧流程案例，不参与生成。
+  aiStatus                String    @default("") @db.VarChar(20)
+  aiStep                  String    @default("") @db.VarChar(40)
+  aiError                 String?   @db.Text
+  aiStartedAt             DateTime?
+  aiGeneratedAt           DateTime?
+  // 模型不可用时用工单事实保底生成，正文可读但需要提示重试。
+  aiFallback              Boolean   @default(false)
+  // 1 = 旧版案例（档案事实/费用表/多段正文），2 = 新版（标题+图片+正文+FAQ）。
+  templateVersion         Int       @default(1)
+  // 结构化 FAQ：[{ question, answer, fixed }]，fixed 为固定问题（如「能不能开票？」），问题不可删。
+  faq                     Json?
+  // 案例结构化事实：检测清单（全部/异常）与报价明细，正文文本只写结论，明细靠这份数据渲染。
+  caseFacts               Json?
+  // 门店对施工月份/耗时的修正（为空时按工单时间戳算出的 caseFacts.serviceMonth / duration）。
+  serviceMonthOverride    String?   @db.VarChar(40)
+  durationOverride        String?   @db.VarChar(40)
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
@@ -729,7 +779,12 @@ model CaseImage {
   sortOrder           Int      @default(0)
   caption             String   @default("") @db.VarChar(2000)
   sectionKey          String   @default("") @db.VarChar(40)
+  // 图片跟着具体项目走：refType=inspection/work，refKey=检查项 id 或施工项 id。
+  refType             String   @default("") @db.VarChar(20)
+  refKey              String   @default("") @db.VarChar(191)
   maskRegions         Json?
+  // 图片含暂时无法自动打码的敏感信息（绿牌/人脸/手机屏/单据），店员必须打码或删除后才能发布。
+  needsMask           Boolean  @default(false)
   reviewStatus        String   @default("unreviewed") @db.VarChar(20)
   latestReviewBatchId String?  @db.VarChar(191)
   contentVersion      Int      @default(1)
@@ -740,6 +795,8 @@ model CaseImage {
 
   @@unique([caseId, sourcePhotoId])
   @@index([caseId, excluded, sortOrder])
+  @@index([caseId, needsMask])
+  @@index([caseId, refType, refKey])
   @@index([sourcePhotoId])
 }
 
@@ -902,6 +959,7 @@ model AgentDraft {
   storeId       String   @db.VarChar(191)
   node          String   @db.VarChar(20)
   payload       Json?
+  revision      Int      @default(1)
   updatedById   String   @default("") @db.VarChar(80)
   updatedByName String   @default("") @db.VarChar(80)
   createdAt     DateTime @default(now())
@@ -911,4 +969,14 @@ model AgentDraft {
 
   @@unique([orderId, node])
   @@index([storeId, node])
+}
+
+// 已核销的确认令牌摘要：防止同一确认卡在有效期内被重复点击执行。
+model ConsumedConfirmation {
+  id        String   @id @db.VarChar(64)
+  orderId   String   @db.VarChar(191)
+  kind      String   @default("") @db.VarChar(40)
+  createdAt DateTime @default(now())
+
+  @@index([orderId, createdAt])
 }

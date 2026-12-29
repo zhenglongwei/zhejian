@@ -103,95 +103,25 @@
     </view>
   </view>
 
-  <view class="card mine-store">
-    <view class="between mine-store__head">
-      <view class="card-title">门店资料</view>
-      <text wx:if="{{canManageStore && !editingStore && !isMock}}" class="mine-store__edit" bindtap="startEditStore">编辑</text>
+  <view wx:if="{{canManageStore}}" class="card mine-employees" bindtap="goStoreProfile">
+    <view class="between">
+      <view>
+        <view class="card-title">门店信息</view>
+        <view class="muted">实景、位置、营业时间、设备、技师与资质 · 完整度 {{store.profileCompletion.percent || 0}}%</view>
+      </view>
+      <text class="mine-about__arrow">›</text>
     </view>
+  </view>
 
-    <block wx:if="{{!editingStore}}">
-      <view class="list-item">
-        <view class="list-item-name">{{store.name}}</view>
-        <view class="list-item-desc">{{store.address}}</view>
-      </view>
-      <view class="list-item">
-        <view class="list-item-name">{{store.contactName || '未填写联系人'}}</view>
-        <view class="list-item-desc">门店联系人</view>
-      </view>
-      <view class="list-item">
-        <view class="list-item-name">{{store.phone || '未填写公开电话'}}</view>
-        <view class="list-item-desc">公开联系电话</view>
-      </view>
-      <view class="list-item" wx:if="{{store.city || store.openingHours}}">
-        <view class="list-item-name">{{store.city || '城市未填写'}}</view>
-        <view class="list-item-desc">{{store.openingHours || '营业时间未填写'}}</view>
-      </view>
-      <view class="list-item" wx:if="{{store.services.length}}">
-        <view class="list-item-name">{{store.services.join('、')}}</view>
-        <view class="list-item-desc">公开擅长服务</view>
-      </view>
-      <view class="list-item" wx:if="{{store.licenseName}}">
-        <view class="list-item-name">{{store.licenseName}}</view>
-        <view class="list-item-desc">营业执照主体</view>
-      </view>
-      <view class="list-item" wx:if="{{store.creditCode}}">
-        <view class="list-item-name">{{store.creditCode}}</view>
-        <view class="list-item-desc">统一社会信用代码</view>
-      </view>
-      <view class="list-item" wx:if="{{store.certificateNoteDefault}}">
-        <view class="list-item-name">{{store.certificateNoteDefault}}</view>
-        <view class="list-item-desc">合格证未签发默认说明（竣工页自动带出）</view>
-      </view>
-    </block>
-
-    <view wx:else class="mine-store__form">
-      <view id="store-name" class="field {{fieldErrors.storeName ? 'form-field--error' : ''}} {{formErrorFocus === 'store-name' ? 'form-field--focus' : ''}}">
-        <text class="form-label">门店名称<text class="form-required">必填</text></text>
-        <input class="input {{fieldErrors.storeName ? 'input--error' : ''}}" value="{{storeForm.name}}" data-field="name" bindinput="onStoreInput" maxlength="80" />
-        <text wx:if="{{fieldErrors.storeName}}" class="field-error-text">{{fieldErrors.storeName}}</text>
-      </view>
-      <view id="store-address" class="field {{fieldErrors.storeAddress ? 'form-field--error' : ''}} {{formErrorFocus === 'store-address' ? 'form-field--focus' : ''}}">
-        <text class="form-label">门店地址<text class="form-required">必填</text></text>
-        <input class="input {{fieldErrors.storeAddress ? 'input--error' : ''}}" value="{{storeForm.address}}" data-field="address" bindinput="onStoreInput" maxlength="200" />
-        <text wx:if="{{fieldErrors.storeAddress}}" class="field-error-text">{{fieldErrors.storeAddress}}</text>
-      </view>
-      <view id="store-contact" class="field {{fieldErrors.storeContact ? 'form-field--error' : ''}} {{formErrorFocus === 'store-contact' ? 'form-field--focus' : ''}}">
-        <text class="form-label">联系人<text class="form-required">必填</text></text>
-        <input class="input {{fieldErrors.storeContact ? 'input--error' : ''}}" value="{{storeForm.contactName}}" data-field="contactName" bindinput="onStoreInput" maxlength="40" />
-        <text wx:if="{{fieldErrors.storeContact}}" class="field-error-text">{{fieldErrors.storeContact}}</text>
-      </view>
-      <view class="field">
-        <text class="form-label">公开联系电话 <text class="form-label__optional">选填</text></text>
-        <input class="input" type="number" value="{{storeForm.phone}}" data-field="phone" bindinput="onStoreInput" maxlength="30" />
-      </view>
-      <view class="field">
-        <text class="form-label">所在城市</text>
-        <input class="input" value="{{storeForm.city}}" data-field="city" bindinput="onStoreInput" maxlength="40" placeholder="例如：杭州市" />
-      </view>
-      <view class="field">
-        <text class="form-label">营业时间</text>
-        <input class="input" value="{{storeForm.openingHours}}" data-field="openingHours" bindinput="onStoreInput" maxlength="120" placeholder="例如：08:30–18:30，周一至周日" />
-      </view>
-      <view class="field">
-        <text class="form-label">门店简介</text>
-        <textarea class="input" auto-height value="{{storeForm.intro}}" data-field="intro" bindinput="onStoreInput" maxlength="2000" placeholder="如实介绍门店位置、设备或服务范围" />
-      </view>
-      <view class="field">
-        <text class="form-label">擅长服务</text>
-        <input class="input" value="{{storeForm.servicesText}}" data-field="servicesText" bindinput="onStoreInput" placeholder="用顿号分隔，例如：制动系统、常规保养" />
-      </view>
-      <view class="field">
-        <text class="form-label">擅长品牌 / 车型</text>
-        <input class="input" value="{{storeForm.capabilitiesText}}" data-field="capabilitiesText" bindinput="onStoreInput" placeholder="用顿号分隔，例如：宝马、丰田、大众" />
-      </view>
-      <view class="field">
-        <text class="form-label">合格证未签发默认说明 <text class="form-label__optional">竣工页自动带出</text></text>
-        <textarea class="input" auto-height value="{{storeForm.certificateNoteDefault}}" data-field="certificateNoteDefault" bindinput="onStoreInput" maxlength="200" placeholder="如：本店暂无二类以上维修资质，未签发竣工出厂合格证" />
-      </view>
-      <view class="mine-store__actions">
-        <button class="btn btn--secondary btn--sm" disabled="{{savingStore}}" bindtap="cancelEditStore">取消</button>
-        <button class="btn btn--primary btn--sm" loading="{{savingStore}}" disabled="{{savingStore}}" bindtap="saveStore">保存</button>
-      </view>
+  <view wx:else class="card mine-store">
+    <view class="card-title">门店信息</view>
+    <view class="list-item">
+      <view class="list-item-name">{{store.name}}</view>
+      <view class="list-item-desc">{{store.address}}</view>
+    </view>
+    <view class="list-item">
+      <view class="list-item-name">{{store.contactName || '未填写联系人'}}</view>
+      <view class="list-item-desc">{{store.phone || '未填写公开电话'}}</view>
     </view>
   </view>
 

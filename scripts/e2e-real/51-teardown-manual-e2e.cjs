@@ -919,9 +919,6 @@ async function qualityAndCompletion(flow, context) {
       if (!project.checked) await flow.tapSelector(`#completion-project-${project.quoteLineId}`);
     }
     s = await data(flow);
-    const cleaning = (s.checks || []).find((check) => check.key === 'cleaning');
-    if (!cleaning || !cleaning.checked) await flow.tapSelector('#completion-cleaning');
-    s = await data(flow);
     const roadReady = s.roadTestChecked && String(s.roadTestDistance || '').trim()
       && String(s.roadTestResult || '').trim();
     if (!roadReady) await flow.tapSelector('#completion-no-road-test');
@@ -1017,10 +1014,7 @@ async function settleAndHandover(flow, context) {
   }
   await flow.inputSelector('input[data-field="finalMileage"]', '32696');
   await flow.inputSelector('input[data-field="fuelLevel"]', '半箱油');
-  if (s.cleaningFromCompletion) {
-    if (!s.cleaned) throw new Error('引用竣工结论时车容确认未自动带入');
-    flow.log('cleaning-referenced-from-completion', {});
-  } else if (!s.cleaned) {
+  if (!s.cleaned) {
     await flow.tapSelector('#handover-cleaned');
   }
   s = await data(flow);

@@ -15,13 +15,22 @@ Component({
     compact: {
       type: Boolean,
       value: false
+    },
+    showNotice: {
+      type: Boolean,
+      value: true
     }
   },
 
   methods: {
     previewPhoto(event) {
       const current = event.currentTarget.dataset.url;
-      const urls = (this.data.report && this.data.report.photoUrls) || [];
+      const report = this.data.report || {};
+      const collected = [];
+      const pushPhotos = (photos) => (photos || []).forEach((photo) => { if (photo && photo.url) collected.push(photo.url); });
+      (report.groups || []).forEach((group) => (group.items || []).forEach((item) => pushPhotos(item.photos)));
+      (report.normalItems || []).forEach((item) => pushPhotos(item.photos));
+      const urls = collected.length ? collected : (report.photoUrls || []);
       if (!current) return;
       wx.previewImage({ current, urls: urls.length ? urls : [current] });
     },

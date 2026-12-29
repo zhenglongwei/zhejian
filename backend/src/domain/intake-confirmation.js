@@ -1,4 +1,6 @@
 const crypto = require('crypto');
+const { committedPhotos } = require('./photo-pending');
+const { missingIntakeEvidencePhotos } = require('../../../constants/vehicle-precheck');
 
 const SNAPSHOT_VERSION = 1;
 
@@ -21,7 +23,7 @@ function intakeCore(order) {
 }
 
 function intakePhotos(order) {
-  return (order.photos || [])
+  return committedPhotos(order.photos)
     .filter((photo) => photo.stage === 'intake')
     .slice()
     .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || new Date(a.createdAt) - new Date(b.createdAt))
@@ -82,8 +84,12 @@ function intakeReadiness(order) {
   const core = intakeCore(order);
   const missing = [];
   if (!core.plateNumber || core.plateNumber.includes('待登记') || core.plateNumber.startsWith('PENDING_')) missing.push('车牌');
-  if (!core.intakeMileage) missing.push('进店里程');
+  if (Number(order.precheckSchemaVersion) !== 2 && !core.intakeMileage) missing.push('进店里程');
   if (!core.ownerRequest.trim()) missing.push('车主诉求');
+  if (Number(order.precheckSchemaVersion) === 2) {
+    missingIntakeEvidencePhotos(committedPhotos(order.photos))
+      .forEach((entry) => missing.push(entry.label));
+  }
   return { ready: missing.length === 0, missing };
 }
 

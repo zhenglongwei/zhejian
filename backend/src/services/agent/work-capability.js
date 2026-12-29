@@ -11,6 +11,8 @@ const {
   normalizeEvidencePhotos
 } = require('./stage-helpers');
 const { badRequest, conflict } = require('../../lib/http-error');
+const { committedPhotos } = require('../../domain/photo-pending');
+const pendingContext = require('./pending-photo-context');
 const {
   WORK_PHOTO_KINDS,
   confirmedRepairLines,
@@ -54,13 +56,12 @@ function lineView(order, entry) {
   const line = entry.line;
   const work = (order.repairWorks || []).find((item) => item.quoteLineId === line.id) || null;
   const photos = work
-    ? (order.photos || []).filter((photo) => photo.workId === work.id)
+    ? committedPhotos(order.photos).filter((photo) => photo.workId === work.id)
     : [];
   // 旧件依据可以是本项照片，也可以引用预检/接车时登记并带入的旧件照片。
   const evidencePhotos = work ? photosForWork(order, work.id) : [];
   const shared = work ? storedSharedFinishPhoto(order, work) : null;
   const missing = workMissingEvidence(line, work || {}, evidencePhotos, {
-    requireActionBasis: true,
     sharedFinishPhoto: shared
   });
   return {
@@ -71,8 +72,6 @@ function lineView(order, entry) {
     work: work ? {
       id: work.id,
       note: work.note || '',
-      actionBasis: work.actionBasis || '',
-      actionBasisNote: work.actionBasisNote || '',
       oldPartsStatus: work.oldPartsStatus || '',
       oldPartsNote: work.oldPartsNote || '',
       oldPartPhotoIds: work.oldPartPhotoIds || [],
@@ -112,7 +111,8 @@ async function readWorkState(orderId, auth, services) {
       const item = lineView(order, entry);
       return { name: item.name, missing: item.missing };
     }).filter((item) => item.missing.length),
-    canCompleteRepair: !!order.startedAt && !order.repairCompletedAt && lines.length > 0
+    canCompleteRepair: !!order.startedAt && !order.repairCompletedAt && lines.length > 0,
+    ...pendingContext.listForNode(order, 'work')
   };
 }
 
@@ -172,8 +172,6 @@ function buildWorkPayload(args, order, storeId) {
   const input = args || {};
   const payload = {};
   if (input.note !== undefined) payload.note = cleanText(input.note, 1000);
-  if (input.actionBasis !== undefined) payload.actionBasis = cleanText(input.actionBasis, 40);
-  if (input.actionBasisNote !== undefined) payload.actionBasisNote = cleanText(input.actionBasisNote, 300);
   if (input.oldPartsStatus !== undefined) payload.oldPartsStatus = cleanText(input.oldPartsStatus, 30);
   if (input.oldPartsNote !== undefined) payload.oldPartsNote = cleanText(input.oldPartsNote, 300);
   if (input.station !== undefined) payload.station = cleanText(input.station, 40);

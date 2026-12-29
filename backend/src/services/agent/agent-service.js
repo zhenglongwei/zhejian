@@ -8,13 +8,16 @@ const { badRequest, notFound } = require('../../lib/http-error');
 const precheckCapability = require('./precheck-capability');
 const { createWorkflowTools, orderSummary } = require('./workflow-tools');
 const { buildSystemPrompt, NODE_LABELS } = require('./prompt');
-const { runToolLoop, publicActions } = require('./runtime');
+const { runToolLoop, publicActions, MISSING_CONFIRM_BUTTON_RE } = require('./runtime');
 const { createModelCaller } = require('./model');
-const { findTool, validateArguments } = require('./registry');
+const { findTool, validateArguments, selectToolsForNode } = require('./registry');
 const { can } = require('../../domain/permissions');
 const { signConfirmation, verifyConfirmation, verifyUndo, TTL_MS: CONFIRM_TTL_MS } = require('./confirmation');
+const { consumeConfirmation } = require('../confirmation-ledger-service');
+const { createSemanticGrant } = require('../semantic-grant');
 const draftStore = require('./draft-store');
 const quoteCapability = require('./quote-capability');
+const pendingPhotoContext = require('./pending-photo-context');
 
 const NOTICE_UNAVAILABLE = 'AI 暂不可用，请手工填写';
 const HISTORY_TURNS = 8;
@@ -52,6 +55,81 @@ function keepText(value, max) {
   return String(value == null ? '' : value).trim().slice(0, max || 2000);
 }
 
+// 页面当前各项字段（含未保存的表单/草稿值）：整份传给模型参考，但不让它冒充已落库数据。
+const PAGE_FIELDS_BUDGET = 16000;
+
+function pageFieldValueText(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  try {
+    return JSON.stringify(value);
+  } catch (error) {
+    return String(value);
+  }
+}
+
+function normalizePageFields(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  const omitted = [];
+  let used = 2;
+  Object.keys(raw).forEach((rawKey) => {
+    const key = cleanText(rawKey, 40);
+    if (!key || key in out) return;
+    const text = pageFieldValueText(raw[key]).slice(0, 8000);
+    if (!text) return;
+    const room = PAGE_FIELDS_BUDGET - used - key.length - 4;
+    if (room < 30) {
+      omitted.push(key);
+      return;
+    }
+    const fitted = text.length > room ? `${text.slice(0, room)}…` : text;
+    out[key] = fitted;
+    used += key.length + fitted.length + 4;
+  });
+  if (omitted.length) out['未完整放入的页面字段'] = omitted.join('、');
+  return out;
+}
+
+const REPLY_FIELD_LABELS = {
+  itemIds: '关联部位',
+  feeTerms: '费用约定',
+  nonTeardownBasis: '非拆检评估依据',
+  inspectTarget: '检查目标',
+  proposedScopeSnapshot: '拆检范围说明',
+  preauthorized: '已随报价授权',
+  quoteLineId: '报价项目编号',
+  lineId: '报价项目编号',
+  amountYuan: '金额（元）',
+  priceYuan: '金额（元）'
+};
+
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// 小程序聊天气泡只渲染纯文本：去掉模型残留的 Markdown 符号、英文工具标识与内部字段名。
+function sanitizeAssistantReply(value, tools) {
+  let text = String(value == null ? '' : value).replace(/\r\n?/g, '\n').replace(/```[\w]*\n?/g, '');
+  text = text.replace(/^[ \t]*\*[ \t]+/gm, '- ').replace(/\*\*/g, '').replace(/`/g, '');
+  text = text.replace(/^[ \t]*#{1,6}[ \t]*/gm, '');
+  // “调用 `remove_quote_line` 删除”这类表达直接还原成动作本身
+  text = text.replace(/调用\s*[a-zA-Z_][a-zA-Z0-9_]{3,}\s*(?=(删除|修改|添加|设置|生成|查看|读取|执行|把|将))/g, '');
+  const toolNames = (Array.isArray(tools) ? tools : []).map((tool) => tool && tool.name).filter(Boolean).sort((a, b) => b.length - a.length);
+  if (toolNames.length) {
+    const toolMap = Object.fromEntries((tools || []).filter((tool) => tool && tool.name).map((tool) => [tool.name, tool.title || tool.name]));
+    text = text.replace(new RegExp(`\\b(${toolNames.map(escapeRegExp).join('|')})\\b`, 'g'), (token) => toolMap[token] || token);
+  }
+  text = text.replace(/\b(itemIds|feeTerms|nonTeardownBasis|inspectTarget|proposedScopeSnapshot|preauthorized|quoteLineId|lineId|amountYuan|priceYuan)\b/g,
+    (token) => REPLY_FIELD_LABELS[token] || token);
+  return keepText(text.replace(/\n{3,}/g, '\n\n'), 2000);
+}
+
+function cleanHistoryAssistantText(value) {
+  return String(value || '').replace(/\*\*/g, '').replace(/`/g, '').replace(/\s+/g, ' ').trim();
+}
+
 function toolDenied(auth, tool) {
   if (!tool || !tool.permission) return '';
   return can(auth && auth.roles, tool.permission) ? '' : `当前账号没有「${tool.title}」的操作权限`;
@@ -65,6 +143,51 @@ function diagnosisOf(events) {
     if (diagnosis && typeof diagnosis === 'object') found = diagnosis;
   });
   return found;
+}
+
+// 模型漏调 add_precheck_suggestions 时的兜底：从诊断卡可能原因提炼不拆件检查项，生成真正的待确认卡。
+// 只生成「待店员确认」卡片，绝不直接落库；拆检（teardown）和补问车主不转成普通加查项。
+function fallbackSuggestionChecks(diagnosis) {
+  const causes = (diagnosis && Array.isArray(diagnosis.causes) ? diagnosis.causes : []).slice(0, 3);
+  const steps = (diagnosis && Array.isArray(diagnosis.steps) ? diagnosis.steps : [])
+    .filter((step) => step && !['teardown', 'ask_owner'].includes(step.type) && step.text);
+  const stripSuffix = (raw) => {
+    const base = String(raw || '').replace(/[（(][^)）]*[)）]/g, '').split('或')[0].trim();
+    let s = base;
+    for (let i = 0; i < 3; i += 1) {
+      const next = s.replace(/(老化|损坏|失效|故障|脱落|松动|松旷|磨损|漏油|渗油|异常|卡滞|破损|间隙过大|干涉|接触|异响|问题)$/g, '').trim();
+      if (!next || next === s) break;
+      s = next;
+    }
+    return (s.length >= 2 ? s : base).slice(0, 20);
+  };
+  const checks = [];
+  const seen = new Set();
+  for (const cause of causes) {
+    const part = stripSuffix(cause && cause.title);
+    if (!part || seen.has(part)) continue;
+    seen.add(part);
+    const matchedStep = steps.find((step) => step.text.includes(part.slice(0, Math.min(4, part.length))));
+    const haystack = `${(matchedStep && stepText(matchedStep)) || ''} ${cause.confirm || ''}`;
+    const method = haystack.includes('举升') || (matchedStep && matchedStep.type === 'lift')
+      ? 'lift'
+      : ((matchedStep && matchedStep.type === 'road_test') ? 'road' : 'visual');
+    const name = /(检查|测试|定位)$/.test(part) ? part : `${part}检查`;
+    const purpose = String(cause.confirm || `排查：${cause.title}`).replace(/\s+/g, ' ').trim().slice(0, 120);
+    checks.push({ name: name.slice(0, 40), part: part.slice(0, 40), purpose: purpose || `排查：${cause.title}`.slice(0, 120), method });
+  }
+  return checks;
+}
+
+function stepText(step) {
+  return step ? String(step.text || '') : '';
+}
+
+function cleanFalseButtonGuide(text) {
+  const sentences = String(text || '').split(/(?<=[。！？\n])/).map((s) => s.trim()).filter(Boolean);
+  const kept = sentences.filter((s) => !MISSING_CONFIRM_BUTTON_RE.test(s) && !/采用并加入清单/.test(s));
+  const base = kept.join('');
+  return `${base || '以上是根据当前信息给出的诊断分析与排查建议。'}如果需要把其中的检查项目加入预检清单，请直接回复「生成加查确认卡」，我会列出确认卡给你勾选确认。`;
 }
 
 function newMessageId() {
@@ -168,15 +291,17 @@ async function runAgent(auth, payload, options = {}) {
     }
   }
   if (images.length && !loadedImages.length) return unavailableResult(node);
+  const pendingVision = await pendingPhotoContext.loadVisionPhotos(order, node, reader);
 
   const pageInput = payload.page || {};
+  const pageFields = pageInput.fields && typeof pageInput.fields === 'object' ? pageInput.fields : {};
   const page = {
     node,
     focusItem: cleanText(pageInput.focusItem, 100),
     focusField: cleanText(pageInput.focusField, 40),
-    summary: keepText(pageInput.summary, 2000)
+    summary: keepText(pageInput.summary, 8000),
+    fields: normalizePageFields(pageFields)
   };
-  const pageFields = pageInput.fields && typeof pageInput.fields === 'object' ? pageInput.fields : {};
   const visibleDemand = cleanText(pageFields.demand, 500);
   let contextOrder = order;
   if (visibleDemand && String(order.ownerRequest || '').trim() !== visibleDemand) {
@@ -202,11 +327,18 @@ async function runAgent(auth, payload, options = {}) {
       page,
       summary: orderSummary(contextOrder),
       precheck: precheckState,
-      photos: images.map((image, index) => ({ index: index + 1, url: image.url }))
+      inspectionRefs: (Array.isArray(contextOrder.inspectionItems) ? contextOrder.inspectionItems : [])
+        .filter((item) => item && item.id && ['normal', 'abnormal'].includes(String(item.result || '')))
+        .sort((a, b) => (a.result === 'abnormal' ? 0 : 1) - (b.result === 'abnormal' ? 0 : 1))
+        .slice(0, 20)
+        .map((item) => ({ id: item.id, name: item.name || '', result: item.result })),
+      photos: images.map((image, index) => ({ index: index + 1, url: image.url })),
+      pendingVision: { total: pendingVision.total, loadedCount: pendingVision.loaded.length }
     })
   }];
   historyRows.forEach((row) => {
-    const content = cleanText(row.text, 200) || (Array.isArray(row.photos) && row.photos.length ? '（发送了照片）' : '');
+    const rawText = row.role === 'ai' ? cleanHistoryAssistantText(row.text) : row.text;
+    const content = cleanText(rawText, 200) || (Array.isArray(row.photos) && row.photos.length ? '（发送了照片）' : '');
     if (!content) return;
     const speaker = row.node && row.node !== node ? `【${NODE_LABELS[row.node] || row.node}】` : '';
     messages.push({ role: row.role === 'ai' ? 'assistant' : 'user', content: `${speaker}${content}` });
@@ -225,6 +357,8 @@ async function runAgent(auth, payload, options = {}) {
   } else {
     messages.push({ role: 'user', content: text });
   }
+  // 工具回执只有 JSON 文本，模型看不到 URL 背后的像素；这里把当前节点最近未保存压缩图真正塞进用户消息。
+  messages[messages.length - 1] = pendingPhotoContext.appendToUserMessage(messages[messages.length - 1], pendingVision);
 
   const userMessageId = payload.userMessageId || newMessageId();
   const replyMessageId = payload.replyMessageId || newMessageId();
@@ -245,11 +379,37 @@ async function runAgent(auth, payload, options = {}) {
     ? createModelCaller({ config: options.config, fetchImpl: options.fetchImpl, maxTokens: options.maxTokens })
     : options.callModel;
 
+  const createConfirmation = async (tool, args, ctxArg) => {
+    const runtimeCtx = { orderId, auth, services, db, confirmSecret: options.confirmSecret };
+    const finalArgs = typeof tool.prepareArgs === 'function' ? await tool.prepareArgs(args, runtimeCtx) : args;
+    const expiresAt = Date.now() + CONFIRM_TTL_MS;
+    let preview = tool.preview ? tool.preview(finalArgs) : tool.title;
+    if (typeof tool.confirmPreview === 'function') {
+      preview = await tool.confirmPreview(finalArgs, runtimeCtx);
+    }
+    return {
+      token: signConfirmation({
+        orderId,
+        storeId: auth.storeId,
+        tool: tool.name,
+        args: finalArgs,
+        messageId: replyMessageId,
+        expiresAt
+      }, { secret: options.confirmSecret }),
+      tool: tool.name,
+      node: tool.node,
+      expiresAt,
+      preview,
+      args: finalArgs
+    };
+  };
+
   let outcome;
   try {
     outcome = await runToolLoop({
       messages,
       tools,
+      advertisedTools: selectToolsForNode(tools, node),
       callModel,
       maxSteps: options.maxSteps || 8,
       ctx: {
@@ -258,24 +418,9 @@ async function runAgent(auth, payload, options = {}) {
         services,
         node,
         page,
+        confirmSecret: options.confirmSecret,
         authorizeTool: (tool) => toolDenied(auth, tool),
-        createConfirmation: (tool, args) => {
-          const expiresAt = Date.now() + CONFIRM_TTL_MS;
-          return {
-            token: signConfirmation({
-              orderId,
-              storeId: auth.storeId,
-              tool: tool.name,
-              args,
-              messageId: replyMessageId,
-              expiresAt
-            }, { secret: options.confirmSecret }),
-            tool: tool.name,
-            node: tool.node,
-            expiresAt,
-            preview: tool.preview ? tool.preview(args) : tool.title
-          };
-        }
+        createConfirmation
       }
     });
   } catch (error) {
@@ -287,10 +432,26 @@ async function runAgent(auth, payload, options = {}) {
 
   const actions = publicActions(outcome.events);
   const diagnosis = diagnosisOf(outcome.events);
-  let reply = keepText(outcome.reply, 2000);
+  let reply = sanitizeAssistantReply(outcome.reply, tools);
   if (!reply) {
     const receipts = actions.filter((action) => action.ok && action.receipt).map((action) => action.receipt);
     reply = receipts.length ? receipts.slice(0, 4).join('；') : REPLY_FALLBACK;
+  }
+  // 终极兜底：正文引导了「采用并加入清单」但界面没有确认卡时，自动补一张待确认卡（不直接落库）；无诊断可提炼时改写掉假按钮指引。
+  if (node === 'precheck' && MISSING_CONFIRM_BUTTON_RE.test(reply)) {
+    const hasSuggestionCard = outcome.confirmations.some((item) => item && item.tool === 'add_precheck_suggestions');
+    if (!hasSuggestionCard) {
+      const suggestionTool = findTool(tools, 'add_precheck_suggestions');
+      const checks = fallbackSuggestionChecks(diagnosis);
+      if (suggestionTool && checks.length && !toolDenied(auth, suggestionTool)) {
+        const args = { checks };
+        const created = await createConfirmation(suggestionTool, args);
+        outcome.confirmations.push(Object.assign({ title: suggestionTool.title, args: created.args || args }, created));
+        reply = '结合上面的诊断分析，建议补充以下检查项。点下方「采用并加入清单」后才会加入预检清单，不用就点「不用」。';
+      } else {
+        reply = cleanFalseButtonGuide(reply);
+      }
+    }
   }
   const changed = outcome.events.some((event) => event.ok && !event.readOnly);
   await saveMessage(db, {
@@ -344,20 +505,24 @@ async function confirmAgentTool(auth, payload, options = {}) {
   if (!verified) throw badRequest('确认已过期或无效，请重新发起');
   const tools = createWorkflowTools({ orderId: verified.o, auth, services, messageId: verified.m, confirmSecret: options.confirmSecret });
   const tool = findTool(tools, verified.t);
-  if (!tool || !tool.requiresConfirmation) throw badRequest('这个操作不需要确认或已失效');
+  if (!tool || (!tool.requiresConfirmation && !tool.confirmWhen)) throw badRequest('这个操作不需要确认或已失效');
   const denied = toolDenied(auth, tool);
   if (denied) {
     return { ok: false, tool: tool.name, receipt: '', error: denied, cues: [], data: {} };
   }
   const validationError = validateArguments(tool, verified.a || {});
   if (validationError) throw badRequest(validationError);
+  await consumeConfirmation(db, payload.token, 'agent_tool', verified.o);
+  const semanticGrant = createSemanticGrant({ orderId: verified.o, storeId: auth.storeId });
   let result;
   try {
     result = await tool.execute(verified.a || {}, {
       orderId: verified.o,
       auth,
       services,
-      source: 'confirm'
+      source: 'confirm',
+      semanticGrant,
+      confirmToken: payload.token
     });
   } catch (error) {
     result = { ok: false, error: (error && error.message) || '操作失败' };
@@ -473,5 +638,6 @@ module.exports = {
   confirmAgentTool,
   undoAgentAction,
   getAgentDraft,
+  sanitizeAssistantReply,
   NOTICE_UNAVAILABLE
 };

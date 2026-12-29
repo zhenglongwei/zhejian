@@ -46,7 +46,7 @@ function qualityPhotosOf(state) {
       await flow.useTestImage(IMAGE);
       await flow.tapSelector('.quality-add-photo', { timeout: 10000 });
       await flow.waitFor(async () => qualityPhotosOf((await flow.state()).pageData).some(p => p.url && !p.uploading && !p.uploadError), { timeout: 60000, label: '质检照上传' });
-      await flow.inputSelector('.quality-input', '灯光与灯罩修复已复验，施工照片齐全，清洁与随车物品已核对');
+      await flow.inputSelector('.quality-input', '灯光与灯罩修复已复验，施工照片齐全');
       await flow.screenshot('105-quality-filled');
       await flow.tapSelector('.quality-sheet .btn--block');
       await flow.waitFor(async () => {

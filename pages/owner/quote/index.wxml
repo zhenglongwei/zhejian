@@ -31,20 +31,14 @@
     </view>
     <view wx:elif="{{detail.quote.status === 'confirmed'}}" class="owner-banner owner-banner--ok">
       <text class="owner-banner__title">报价已确认{{confirmedText ? ' · ' + confirmedText : ''}}</text>
-      <text class="owner-banner__text">以下为您当时的逐项选择，未同意项目不会进入施工和结算。</text>
     </view>
-    <view wx:if="{{hasInspection}}" class="owner-prequote">本次报价只是预报价，需等最终拆检后才能确定正式报价。</view>
+    <view wx:if="{{hasInspection}}" class="owner-prequote">同意拆检费仅授权该行明确列出的部位；未列出的部位不在本次授权内，可先向门店确认拆检部位。</view>
 
     <view class="owner-card owner-card--decision">
-      <view class="owner-card__head">
-        <view class="owner-card__head-main">
-          <text class="owner-card__kicker">{{canDecide ? '01 / 请逐项确认' : '01 / 报价明细'}}</text>
-          <text class="owner-card__title">报价明细</text>
-        </view>
+      <view class="owner-card__head owner-card__head--inline">
+        <text class="owner-card__title">报价明细</text>
         <text class="owner-card__aside">共 {{lines.length}} 项</text>
       </view>
-      <view wx:if="{{canDecide}}" class="form-legend quote-decision-legend"><text class="form-required">每项必选</text><text>不同意可改选“暂缓”或“不做”</text></view>
-
       <view wx:for="{{lines}}" wx:key="id" id="owner-quote-line-{{index}}" class="quote-line {{fieldErrors['line_' + index] ? 'form-field--error' : ''}} {{formErrorFocus === 'owner-quote-line-' + index ? 'form-field--focus' : ''}}">
         <view class="quote-line__top">
           <view class="quote-line__name-wrap">
@@ -53,22 +47,25 @@
           </view>
           <text class="quote-line__amount">{{item.amountText}}</text>
         </view>
-        <view wx:if="{{item.qty > 1}}" class="quote-line__meta">数量 × {{item.qty}}</view>
+        <view wx:if="{{item.qty > 1 || item.unit}}" class="quote-line__meta">数量 × {{item.qty}}{{item.unit ? ' ' + item.unit : ''}}</view>
 
-        <view wx:if="{{item.kind === 'inspection' && item.preauthorized}}" class="quote-fee-terms">
-          <text class="quote-fee-terms__label">事前授权</text>
-          <text class="quote-fee-terms__text">该费用已由匹配的事前告知确认，本次报价不重复取得同意。</text>
-        </view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="quote-fee-terms">
           <text class="quote-fee-terms__label">费用约定</text>
           <text class="quote-fee-terms__text">{{item.feeTerms}}</text>
+        </view>
+        <view wx:if="{{item.kind === 'inspection' && item.scopeItems.length}}" class="quote-scope">
+          <view wx:for="{{item.scopeItems}}" wx:for-item="partItem" wx:key="part" class="quote-scope__row">
+            <text class="quote-scope__part">{{partItem.part}}</text>
+            <text class="quote-scope__target">看：{{partItem.inspectTarget}}</text>
+          </view>
+          <text wx:if="{{item.scopeRisks}}" class="quote-scope__risk">可预见风险：{{item.scopeRisks}}</text>
         </view>
         <view wx:if="{{item.kind !== 'inspection' && item.supplyType === 'parts' && (item.partSourceLine || item.partModel)}}" class="quote-part">
           <text wx:if="{{item.partSourceLine}}">{{item.partSourceLine}}</text>
           <text wx:if="{{item.partModel}}">{{item.partModel}}</text>
         </view>
         <view wx:if="{{item.kind !== 'inspection'}}" class="quote-part">
-          <text>{{item.feeSplitText}}</text>
+          <text wx:if="{{item.feeSplitText}}">{{item.feeSplitText}}</text>
           <text wx:if="{{item.feeSplit.note || item.feeSplitNote}}">费用说明：{{item.feeSplit.note || item.feeSplitNote}}</text>
           <text wx:if="{{item.warranty}}">项目质保：{{item.warranty}}</text>
         </view>
@@ -93,7 +90,6 @@
         <view class="quote-total-box__label">本次同意金额</view>
         <view class="quote-total-box__value">{{agreedText}}</view>
       </view>
-      <view class="quote-total-note">最终费用以门店结算单为准；诊断费抵扣、减免按已确认约定另行计算。</view>
     </view>
 
     <view class="owner-evidence-head">
@@ -119,9 +115,8 @@
           <text class="quote-report-preview__level pcr-tone-{{issue.groupTone}}">{{issue.handlingLabel || issue.groupTitle}}</text>
         </view>
         <view wx:if="{{!precheckReport.issues.length}}" class="tiny">本次已检查项目未记录异常。</view>
-        <view class="tiny">本报价依据：{{precheckReport.scopeLabel || '检查报告'}}<text wx:if="{{precheckReport.unchecked.length}}"> · 本次未检查 {{precheckReport.unchecked.length}} 项</text></view>
       </view>
-      <precheck-report wx:if="{{reportExpanded}}" report="{{precheckReport}}" show-vehicle="{{false}}" show-call="{{true}}" compact="{{true}}" />
+      <precheck-report wx:if="{{reportExpanded}}" report="{{precheckReport}}" show-vehicle="{{false}}" show-call="{{true}}" show-notice="{{false}}" compact="{{true}}" />
     </view>
     <view wx:else class="owner-card quote-report-empty">
       <text class="owner-card__title">车辆检查报告</text>
@@ -154,8 +149,8 @@
             <text class="quote-line__name">{{finding.part}}</text>
             <text class="quote-teardown__result {{finding.result === 'abnormal' ? 'pcr-tone-danger' : 'pcr-tone-neutral'}}">{{finding.resultLabel}}</text>
           </view>
-          <view class="quote-line__evidence">为什么拆：{{finding.reason}}</view>
-          <view class="quote-line__evidence">拆完看什么：{{finding.inspectTarget}}</view>
+          <view class="quote-line__evidence">拆检原因：{{finding.reason}}</view>
+          <view class="quote-line__evidence">检查目标：{{finding.inspectTarget}}</view>
           <view wx:if="{{finding.finding}}" class="quote-line__evidence">拆检现象：{{finding.finding}}</view>
           <view wx:if="{{finding.photos.length}}" class="quote-teardown__photos">
             <image wx:for="{{finding.photos}}" wx:for-item="photo" wx:key="id" src="{{photo.url}}" mode="aspectFill" data-url="{{photo.url}}" bindtap="previewTeardownPhoto" />
@@ -173,9 +168,6 @@
       <view class="quote-report-head" bindtap="toggleUnchecked">
         <view>
           <text class="owner-card__title">{{uncheckedProgress && uncheckedProgress.pending === 0 ? '本次未检查项已全部补检' : '本次未检查 ' + uncheckedItems.length + ' 项'}}</text>
-          <view class="quote-report-stats">
-            <text class="pcr-tone-neutral">这些项目这次没有检查，报价不包含相关维修</text>
-          </view>
         </view>
         <text class="quote-report-head__toggle">{{uncheckedExpanded ? '收起' : '展开查看 ›'}}</text>
       </view>
@@ -198,7 +190,7 @@
         <text wx:if="{{uncheckedFollowUp.note}}" class="tiny">门店说明：{{uncheckedFollowUp.note}}</text>
         <view wx:if="{{uncheckedProgress}}" class="quote-unchecked__progress">
           <text class="tiny">{{uncheckedProgress.done}}/{{uncheckedProgress.total}} 项已补检<block wx:if="{{uncheckedProgress.pending}}">，还有 {{uncheckedProgress.pending}} 项待补检</block></text>
-          <view class="quote-unchecked__bar"><view class="quote-unchecked__bar-fill" style="width: {{uncheckedProgress.percent}}%"></view></view>
+          <view class="quote-unchecked__bar"><view class="quote-unchecked__bar-fill" style="{{uncheckedProgress.style}}"></view></view>
           <view wx:for="{{uncheckedProgress.items}}" wx:for-item="entry" wx:key="name" class="quote-unchecked__item">
             <view class="between">
               <text class="quote-unchecked__name">{{entry.name}}</text>
@@ -215,55 +207,20 @@
       </view>
     </view>
 
-    <!-- 报价确认前可结合本单检测、报价与拆检记录追问 -->
-    <view class="owner-card quote-qa">
-      <view class="owner-card__head">
-        <view class="owner-card__head-main">
-          <text class="owner-card__kicker">03 / 结合本单</text>
-          <text class="owner-card__title">问问 AI</text>
-        </view>
-        <text class="owner-card__aside">对检测、报价或拆检有疑问</text>
-      </view>
-      <view wx:if="{{qaQuick.length}}" class="qa-quick">
-        <view wx:for="{{qaQuick}}" wx:key="*this" class="qa-chip" data-question="{{item}}" bindtap="tapQuickQuestion">{{item}}</view>
-      </view>
-      <view class="qa-composer">
-        <textarea
-          class="qa-input"
-          value="{{qaQuestion}}"
-          placeholder="{{qaPlaceholder}}"
-          maxlength="300"
-          auto-height
-          show-confirm-bar="{{false}}"
-          confirm-type="send"
-          bindinput="onQaInput"
-          bindconfirm="submitQa"
-        ></textarea>
-        <view class="qa-composer__foot">
-          <view class="qa-send {{qaAsking ? 'is-disabled' : ''}}" bindtap="submitQa" aria-label="{{qaAsking ? '提问中' : '提问'}}">
-            <view wx:if="{{qaAsking}}" class="qa-send__spinner"></view>
-            <view wx:else class="qa-send__arrow"></view>
-          </view>
-        </view>
-      </view>
-      <view wx:if="{{qaError}}" class="field-error-text">{{qaError}}</view>
-      <view wx:for="{{qaItems}}" wx:key="id" class="qa-item">
-        <view class="qa-item__question">{{item.question}}</view>
-        <view class="qa-item__answer">{{item.answer}}</view>
-        <view class="qa-item__status qa-item__status--{{item.status}}">{{item.statusLabel}}<text wx:if="{{item.answeredByName}}"> · {{item.answeredByName}}</text></view>
-      </view>
-      <view wx:if="{{!qaItems.length}}" class="qa-empty">可以问检测与报价是否对得上、项目是否合理、拆检是否必要；对话会留存为本次服务的记录。</view>
-      <view class="qa-note">AI 会根据本单检测、报价与拆检记录中立回答，包括收费是否合理；不会替您做决定。</view>
-    </view>
-
     <view id="owner-quote-actions" wx:if="{{detail.quote.status === 'sent' && canDecide}}" class="owner-actions {{fieldErrors.repairDecision ? 'form-field--error' : ''}}">
       <view wx:if="{{hasInspection}}" class="quote-commit">未同意的项目不收费、不进入施工和结算；同意的诊断/拆检费按页面所列约定执行。</view>
-      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">确认报价 · {{agreedText}}</button>
-      <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="reject">不接受本次报价</button>
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit"><text class="owner-btn__label">确认报价 · {{agreedText}}</text></button>
+      <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="reject"><text class="owner-btn__label">不接受本次报价</text></button>
     </view>
     <view wx:else class="owner-footer-note">如有疑问，请联系门店。</view>
   </block>
 </view>
+
+<owner-qa-chat
+  wx:if="{{detail && token}}"
+  token="{{token}}"
+  fab-bottom="{{canDecide ? (hasInspection ? 'calc(172px + env(safe-area-inset-bottom))' : 'calc(124px + env(safe-area-inset-bottom))') : 'calc(24px + env(safe-area-inset-bottom))'}}"
+></owner-qa-chat>
 
 <view wx:if="{{reasonIndex >= 0}}" class="owner-sheet-mask" bindtap="closeReason">
   <view class="owner-sheet" catchtap="noop">
@@ -271,8 +228,8 @@
     <textarea class="owner-sheet__input" value="{{reasonDraft}}" bindinput="onReasonInput" maxlength="200" focus="{{reasonIndex >= 0}}" placeholder="如：本次先观察，下次保养再处理" />
     <view class="owner-sheet__count">{{reasonDraft.length}}/200</view>
     <view class="owner-sheet__actions">
-      <button class="owner-btn owner-btn--secondary" bindtap="closeReason">取消</button>
-      <button class="owner-btn owner-btn--primary" bindtap="saveReason">保存原因</button>
+      <button class="owner-btn owner-btn--secondary" bindtap="closeReason"><text class="owner-btn__label">取消</text></button>
+      <button class="owner-btn owner-btn--primary" bindtap="saveReason"><text class="owner-btn__label">保存原因</text></button>
     </view>
   </view>
 </view>

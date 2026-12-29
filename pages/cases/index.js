@@ -20,13 +20,27 @@ function absoluteMediaUrl(url) {
 }
 
 const STATUS_TEXT = {
+  // 新版案例状态
+  generating: '生成中',
+  needs_edit: '待编辑',
+  ready: '可发布',
+  failed: '生成失败',
+  // 旧版案例状态（历史数据继续可读）
   draft: '草稿',
   needs_review: '待检测',
   reviewing: '检测中',
   review_failed: '待处理',
-  ready: '可预览',
   published: '已公开',
   withdrawn: '已撤回'
+};
+const STATUS_CLASS = {
+  generating: 'pill--primary',
+  needs_edit: 'pill--warning',
+  ready: 'pill--success',
+  failed: 'pill--danger',
+  review_failed: 'pill--danger',
+  reviewing: 'pill--primary',
+  published: 'pill--success'
 };
 
 Page({
@@ -68,20 +82,19 @@ Page({
           const displayStatus = item.displayStatus || item.status;
           const published = item.status === 'published';
           const withdrawn = item.status === 'withdrawn' || item.status === 'offline' || displayStatus === 'withdrawn';
-          let nextText = published ? '只读 · 可撤回' : withdrawn ? '可修改后重新检测发布' : '继续编辑、检测与预览';
+          let nextText = published ? '只读 · 可撤回' : withdrawn ? '可修改后重新发布'
+            : displayStatus === 'generating' ? '生成完会自动刷新'
+              : displayStatus === 'ready' ? '确认后发布到案例库'
+                : displayStatus === 'failed' ? '去重新生成'
+                  : '检查标题、常见问题和图片';
           if (!perm.casePublish) nextText = published ? '公开只读' : '内部查看';
           else if (item.summarySaveRequired) nextText = '先保存并更新汇总';
-          else if (displayStatus === 'review_failed') nextText = '查看风险并处理';
-          else if (displayStatus === 'ready') nextText = '预览并确认公开';
           return Object.assign({}, item, {
             cover: absoluteMediaUrl(item.cover),
             priceText: formatMoney(item.price != null ? item.price : item.priceCents),
             publishedText: item.publishedAt ? formatDate(item.publishedAt) : '未公开',
-            scoreText: item.qualityScore == null ? '未评分' : item.qualityScore + ' 分',
-            statusText: STATUS_TEXT[displayStatus] || (published ? '已公开' : '草稿'),
-            statusClass: published || displayStatus === 'ready' ? 'pill--success'
-              : displayStatus === 'review_failed' ? 'pill--danger'
-                : displayStatus === 'reviewing' ? 'pill--primary' : 'pill--warning',
+            statusText: STATUS_TEXT[displayStatus] || (published ? '已公开' : '待编辑'),
+            statusClass: STATUS_CLASS[displayStatus] || '',
             nextText,
             actionText: published ? '查看 / 撤回' : '继续处理'
           });

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound, HttpError } = require('../lib/http-error');
+const { lineAmountCents } = require('../../../utils/quote-line');
 const { toOrderView, uncheckedAckView } = require('../domain/view');
 const {
   uncheckedItemsOfQuote,
@@ -31,7 +32,14 @@ const {
   intakeReadiness,
   compareConfirmedIntake
 } = require('../domain/intake-confirmation');
-const { loadOrder } = require('./order-service');
+const { loadOrder: loadRawOrder } = require('./order-service');
+const { committedPhotos } = require('../domain/photo-pending');
+
+// 车主端所有入口（含确认单、快照与报告）只认正式照片，未保存照片绝不进入车主视图。
+async function loadOwnerOrder(...args) {
+  const order = await loadRawOrder(...args);
+  return Object.assign({}, order, { photos: committedPhotos(order.photos) });
+}
 const quotes = require('./quote-service');
 const { recordAudit } = require('./audit-service');
 const ownerAccess = require('./owner-access-service');
@@ -119,7 +127,15 @@ function intakeFacts(order) {
         evidenceKind: photo.evidenceKind || '',
         label: photo.evidenceKind === 'dashboard'
           ? '里程 / 油量'
-          : (photo.evidenceKind === 'belongings' ? '随车物品' : (photo.bodyPart || '车况照片')),
+          : (photo.evidenceKind === 'odometer'
+            ? '里程表'
+            : (photo.evidenceKind === 'fuel_level'
+              ? '油量 / 电量'
+              : (photo.evidenceKind === 'plate'
+                ? '车牌'
+                : (photo.evidenceKind === 'vin'
+                  ? '车架号'
+                  : (photo.evidenceKind === 'belongings' ? '随车物品' : (photo.bodyPart || '车况照片')))))),
         addedAfterConfirmation: !!(latest && !(latest.snapshot.photos || []).some((item) => item.id === photo.id))
       })),
     authorizations: (order.diagnosticAuthorizations || []).map((item) => ({
@@ -140,7 +156,7 @@ function intakeFacts(order) {
 async function getIntake(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'intake');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   return intakeFacts(order);
 }
@@ -153,7 +169,7 @@ async function confirmIntake(token, body) {
   const expectedHash = String(body.expectedHash || '');
   if (!/^[a-f0-9]{64}$/i.test(expectedHash)) throw badRequest('接车资料已更新，请刷新后重试');
   await prisma.$transaction(async (tx) => {
-    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    const order = await loadOwnerOrder(payload.orderId, payload.storeId, tx, true);
     ownerAccess.assertOwnerOrder(payload, order);
     const facts = intakeFacts(order);
     if (facts.readOnly || ['delivered', 'ended'].includes(deriveStage(order))) {
@@ -236,7 +252,7 @@ async function getDiagnosis(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'diagnosis');
   const authorizationId = diagnosisAuthorizationId(payload);
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   return diagnosisFacts(order, authorizationId);
 }
@@ -290,7 +306,7 @@ async function getPackage(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'package');
   const authorizationId = diagnosisAuthorizationId(payload);
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   return packageFacts(order, authorizationId, payload.reportId || '');
 }
@@ -314,7 +330,7 @@ async function confirmOwnerAuthorization(token, scope, body) {
   }
 
   await prisma.$transaction(async (tx) => {
-    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    const order = await loadOwnerOrder(payload.orderId, payload.storeId, tx, true);
     ownerAccess.assertOwnerOrder(payload, order);
     const authorization = isPackage
       ? findDisassemblyAuthorization(order, authorizationId)
@@ -380,8 +396,9 @@ function publicLine(line, quote, order) {
     kind: line.kind || 'repair',
     name: line.kind === 'inspection' ? '深度诊断/拆检费' : line.name,
     qty: line.qty,
+    unit: line.unit || '',
     price: line.priceCents,
-    amount: line.qty * line.priceCents,
+    amount: lineAmountCents(line.qty, line.priceCents),
     feeTerms: line.feeTerms || '',
     supplyType: line.supplyType || 'service',
     partSource: line.partSource || '',
@@ -411,7 +428,7 @@ function publicLine(line, quote, order) {
 async function getQuote(token, quoteId) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'quote');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   const selectedQuoteId = quoteId || payload.quoteId || '';
   if (payload.quoteId && quoteId && quoteId !== payload.quoteId) {
@@ -457,7 +474,7 @@ async function getQuote(token, quoteId) {
 async function getPrecheckReport(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'precheck');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   const report = await precheckReports.getReportForOwner(order);
   return {
@@ -474,7 +491,7 @@ async function getPrecheckReport(token) {
 async function getTeardownReport(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'teardown');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   const report = teardown.getReportForOwner(order);
   return {
@@ -491,7 +508,7 @@ async function getTeardownReport(token) {
 async function decideQuote(token, quoteId, body) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'quote');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   const targetQuoteId = quoteId || payload.quoteId || '';
   if (payload.quoteId && targetQuoteId !== payload.quoteId) throw new HttpError(403, '该链接只能确认对应的报价单', 'OWNER_QUOTE_SCOPE_FORBIDDEN');
@@ -535,7 +552,7 @@ async function ackUnchecked(token, quoteId, body = {}) {
   if (!status) throw badRequest('请选择「已知悉」或「请门店补检」');
   const note = String(body.note || '').trim().slice(0, 200);
   await prisma.$transaction(async (tx) => {
-    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    const order = await loadOwnerOrder(payload.orderId, payload.storeId, tx, true);
     ownerAccess.assertOwnerOrder(payload, order);
     if (order.deliveredAt || order.cancelledAt) throw conflict('工单已结束，不能再反馈');
     const quote = order.quotes.find((item) => item.id === targetQuoteId);
@@ -573,7 +590,8 @@ async function ackUnchecked(token, quoteId, body = {}) {
 const WORK_PHOTO_LABELS = {
   before: '施工前', old_part: '旧件记录', new_part: '新件记录',
   assembly: '装配记录', torque: '扭矩标记', finish: '完工照片',
-  quality: '检验照片'
+  work_result: '完工 / 新件标识',
+  quality: '检验照片', odometer: '里程表', fuel_level: '油量/电量', dashboard: '里程/油量'
 };
 
 function publicPhoto(photo, storeId) {
@@ -628,6 +646,7 @@ function progressFacts(order) {
       workId: work ? work.id : '',
       name: line.name,
       qty: line.qty,
+      unit: line.unit || '',
       fromSupplement: quote.kind === 'supplement',
       status,
       statusLabel: completed ? '已完成' : (working ? '施工中' : '待开工'),
@@ -715,8 +734,8 @@ function progressFacts(order) {
     finalChecks: finalChecks ? (() => {
       const projects = (Array.isArray(finalChecks.projects) ? finalChecks.projects : [])
         .map((project) => ({ name: project.name || '', checked: !!project.checked }));
-      // 项目制工单的扭矩复紧已并入项目逐项检验，固定三行只属于历史标准单，与完工详情页同口径。
-      const itemKeys = finalChecks.mode === 'projects' ? ['roadTest', 'cleaning'] : Object.keys(FINAL_CHECK_LABELS);
+      // 项目制工单的扭矩复紧已并入项目逐项检验，固定项只属于历史标准单，与完工详情页同口径。
+      const itemKeys = finalChecks.mode === 'projects' ? ['roadTest'] : Object.keys(FINAL_CHECK_LABELS);
       return {
         projects,
         items: itemKeys.map((key) => ({ key, label: FINAL_CHECK_LABELS[key], checked: !!finalChecks[key] }))
@@ -739,7 +758,7 @@ function progressFacts(order) {
   const teardownAuthorized = teardownDomain.authorizedItems(order.teardownItems || [], teardownAuthorizations);
   const teardownMissing = teardownDomain.missingResultItems(order.teardownItems || [], teardownAuthorizations);
   const teardownReportLatest = (order.teardownReports || [])[0] || null;
-  const teardownActive = teardownAuthorized.length > 0 || (order.teardownItems || []).length > 0
+  const teardownActive = teardownDomain.teardownScopeSummary(order).authorized > 0
     || teardownAuthorizations.some((item) => item.kind === 'disassembly' && item.status === 'confirmed');
   const teardownDone = !!teardownReportLatest && !teardownMissing.length && teardownAuthorized.length > 0;
 
@@ -798,7 +817,7 @@ function progressFacts(order) {
 async function getProgress(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'progress');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   return progressFacts(order);
 }
@@ -806,7 +825,7 @@ async function getProgress(token) {
 async function decideProgressSupplement(token, quoteId, body) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'progress');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   if (order.deliveredAt || order.report || order.cancelledAt) throw conflict('工单已结束，不能再修改增项决定');
   const quote = order.quotes.find((item) => item.id === quoteId && item.kind === 'supplement');
@@ -856,12 +875,6 @@ function completionFacts(order) {
         label: '实际路试',
         passed: declared && !!(order.finalChecks && order.finalChecks.roadTest),
         value: declared && order.finalChecks && order.finalChecks.roadTest ? '已路试' : '未路试 / 未记录'
-      },
-      {
-        key: 'cleaning',
-        label: '车容、工具与随车物品',
-        passed: declared && !!(order.finalChecks && order.finalChecks.cleaning),
-        value: declared && order.finalChecks && order.finalChecks.cleaning ? '已确认' : '未记录'
       }
     ])
     : Object.entries(FINAL_CHECK_LABELS).map(([key, label]) => ({
@@ -936,7 +949,7 @@ function completionFacts(order) {
 async function getCompletion(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'completion');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   return completionFacts(order);
 }
@@ -967,8 +980,9 @@ function settlementFacts(order) {
       name: line.kind === 'inspection' ? '深度诊断/拆检费' : line.name,
       kind: line.kind || 'repair',
       qty: line.qty,
+      unit: line.unit || '',
       price: line.priceCents,
-      amount: line.qty * line.priceCents,
+      amount: lineAmountCents(line.qty, line.priceCents),
       fromSupplement: quote.kind === 'supplement',
       partSource: line.supplyType === 'parts' ? (PART_SOURCE_LABELS[line.partSource] || line.partSource || '') : '',
       partBrand: line.partBrand || '',
@@ -1024,12 +1038,12 @@ function settlementFacts(order) {
   const supplementTotal = amounts.diagnosisOnly ? 0 : amounts.supplementTotal;
   const mainItemsTotal = agreedEntries
     .filter(({ quote, line }) => quote.kind !== 'supplement' && line.kind !== 'inspection')
-    .reduce((sum, { line }) => sum + line.qty * line.priceCents, 0);
+    .reduce((sum, { line }) => sum + lineAmountCents(line.qty, line.priceCents), 0);
   const inspectionFeeTotal = amounts.diagnosisOnly
     ? amounts.quoteTotal
     : agreedEntries
       .filter(({ line }) => line.kind === 'inspection')
-      .reduce((sum, { line }) => sum + line.qty * line.priceCents, 0);
+      .reduce((sum, { line }) => sum + lineAmountCents(line.qty, line.priceCents), 0);
   const feeGroups = [
     {
       key: 'main',
@@ -1117,7 +1131,9 @@ function settlementFacts(order) {
     .flatMap((quote) => (quote.lines || []).map((line) => ({
       id: line.id,
       name: line.name,
-      amount: line.qty * line.priceCents,
+      qty: line.qty,
+      unit: line.unit || '',
+      amount: lineAmountCents(line.qty, line.priceCents),
       fromSupplement: quote.kind === 'supplement'
     })));
   const paymentMethod = settlement ? settlement.paymentMethod || '' : '';
@@ -1171,7 +1187,7 @@ function settlementFacts(order) {
 async function getSettlement(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'settlement');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   return settlementFacts(order);
 }
@@ -1182,7 +1198,7 @@ async function notifyOwnerPayment(token, body) {
   const note = String(body.note || '').trim();
   if (note.length > 200) throw badRequest('付款备注不能超过 200 个字');
   await prisma.$transaction(async (tx) => {
-    const order = await loadOrder(payload.orderId, payload.storeId, tx, true);
+    const order = await loadOwnerOrder(payload.orderId, payload.storeId, tx, true);
     ownerAccess.assertOwnerOrder(payload, order);
     const settlement = order.settlement;
     if (!settlement) throw conflict('结算单尚未生成，请联系门店核对');
@@ -1270,6 +1286,7 @@ function reportFacts(order) {
     recordedByName: report.recordedByName || '',
     oldParts: report.oldParts || '',
     cleaned: !!report.cleaned,
+    cleaningDone: !!report.cleaningDone,
     finalMileage: report.finalMileage || order.intakeMileage || 0,
     intakeMileage: order.intakeMileage || 0,
     fuelLevel: report.fuelLevel || '',
@@ -1277,8 +1294,8 @@ function reportFacts(order) {
     note: report.note || '',
     sections: [
       { key: 'completed', title: '已完成与验证', body: report.completedItems || '', missing: !report.completedItems },
-      { key: 'quality', title: '返工与质量记录', body: report.reworkQuality || '', missing: !report.reworkQuality },
-      { key: 'unprocessed', title: '本次未处理建议', body: report.unprocessed || '', missing: !report.unprocessed },
+      { key: 'quality', title: '竣工检验与质量记录', body: report.reworkQuality || '', missing: !report.reworkQuality },
+      { key: 'unprocessed', title: '本次未处理与未检查项', body: report.unprocessed || '', missing: !report.unprocessed },
       { key: 'warranty', title: '质保与后续建议', body: report.warrantyNote || '', missing: !report.warrantyNote },
       { key: 'settlement', title: '费用与结算说明', body: report.settlementNote || '', missing: !report.settlementNote }
     ],
@@ -1318,7 +1335,7 @@ function reportFacts(order) {
 async function getReport(token) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'report');
-  const order = await loadOrder(payload.orderId, payload.storeId);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId);
   ownerAccess.assertOwnerOrder(payload, order);
   if (!order.report) {
     return {
@@ -1345,7 +1362,7 @@ async function getReport(token) {
 async function confirmOwnerReport(token, body = {}) {
   const payload = ownerAccess.verifyOwnerToken(token);
   requireScope(payload, 'report');
-  const order = await loadOrder(payload.orderId, payload.storeId, undefined, false);
+  const order = await loadOwnerOrder(payload.orderId, payload.storeId, undefined, false);
   ownerAccess.assertOwnerOrder(payload, order);
   if (!order.report) throw conflict('交车报告尚未生成');
   if (order.report.ownerSignedAt) return getReport(token);

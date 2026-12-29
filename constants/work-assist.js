@@ -3,6 +3,7 @@
 // 草稿不等于事实：照片匹配已有项目后直接归入待保存分组，范围外照片与说明初稿由店员确认后进入施工记录，写入仍由保存动作完成。
 
 const WORK_ASSIST_STAGE = 'work';
+const { workNeedsTorquePhoto } = require('./completion-checks');
 
 const NOTE_KIND = 'work_note';
 const PHOTO_KIND = 'work_photo_attribution';
@@ -85,10 +86,15 @@ function photoKindLabel(kind) {
   return PHOTO_KIND_LABELS[kind] || kind;
 }
 
-function allowedPhotoKinds(supplyType) {
-  return supplyType === 'parts'
+function allowedPhotoKinds(supplyType, line) {
+  const kinds = supplyType === 'parts'
     ? PHOTO_KINDS.slice()
     : PHOTO_KINDS.filter((kind) => !PARTS_ONLY_KINDS.includes(kind));
+  return kinds.filter((kind) => {
+    if (kind === 'before') return false;
+    if (kind === 'torque' && line && !workNeedsTorquePhoto(line)) return false;
+    return true;
+  });
 }
 
 function requiredPhotoKinds(supplyType) {

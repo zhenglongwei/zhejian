@@ -49,7 +49,7 @@ function setup(page) {
   const item = page.makeItem({ quotes: [], works: [], photos: [], qualityStatus: 'repairing' }, line, true);
   item.groups = item.groups.map((group) => ({
     ...group,
-    photos: group.kind === 'finish' ? [{
+    photos: group.kind === 'work_result' ? [{
       clientId: 'new1', id: '', url: 'storage://merchant-photos/s_001/repair/new.jpg',
       saved: false, uploading: false, uploadError: false
     }] : group.photos
@@ -210,8 +210,8 @@ test('AI 识图只提交本项目自己的照片，并拦截上传中、失败�
   const page = loadPage();
   try {
     const item = setup(page);
-    const finish = item.groups.find((group) => group.kind === 'finish');
-    finish.photos = [
+    const work_result = item.groups.find((group) => group.kind === 'work_result');
+    work_result.photos = [
       {
         clientId: 'saved1', id: 'p_saved', url: 'storage://merchant-photos/s_001/repair/saved.jpg',
         saved: true, uploading: false, uploadError: false
@@ -241,7 +241,7 @@ test('AI 识图只提交本项目自己的照片，并拦截上传中、失败�
     await flush();
     assert.equal(requests, 1);
     assert.equal(lastPhotos.length, 2);
-    assert.deepEqual(lastPhotos.map((photo) => photo.evidenceKind).sort(), ['finish', 'finish']);
+    assert.deepEqual(lastPhotos.map((photo) => photo.evidenceKind).sort(), ['work_result', 'work_result']);
 
     const empty = setup(page);
     empty.groups = empty.groups.map((group) => ({ ...group, photos: [] }));
@@ -250,14 +250,14 @@ test('AI 识图只提交本项目自己的照片，并拦截上传中、失败�
     assert.match(page._toasts[page._toasts.length - 1], /请先上传施工照片/);
 
     const uploading = page.data.items[0];
-    uploading.groups.find((group) => group.kind === 'finish').photos = [
+    uploading.groups.find((group) => group.kind === 'work_result').photos = [
       { clientId: 'u1', id: '', url: '', saved: false, uploading: true, uploadError: false }
     ];
     page.setData({ items: [uploading] });
     page.recognizeWorkNote({ currentTarget: { dataset: { index: 0 } } });
     assert.match(page._toasts[page._toasts.length - 1], /正在上传/);
 
-    uploading.groups.find((group) => group.kind === 'finish').photos = [
+    uploading.groups.find((group) => group.kind === 'work_result').photos = [
       {
         clientId: 'f1', id: '', url: 'storage://merchant-photos/s_001/repair/fail.jpg',
         saved: false, uploading: false, uploadError: true
@@ -315,7 +315,7 @@ test('两项同时识图各自更新自己的项目，旧请求返回不覆盖�
     second.note = '第二项原说明';
     second.groups = second.groups.map((group) => ({
       ...group,
-      photos: group.kind === 'finish' ? [{
+      photos: group.kind === 'work_result' ? [{
         clientId: 'new2', id: '', url: 'storage://merchant-photos/s_001/repair/new2.jpg',
         saved: false, uploading: false, uploadError: false
       }] : group.photos

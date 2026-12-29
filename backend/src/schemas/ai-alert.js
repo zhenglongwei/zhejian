@@ -11,13 +11,18 @@ const alertScanSchema = z.object({
       supplyType: z.enum(['service', 'parts', '']).optional().default(''),
       warranty: z.string().trim().max(120).optional().default(''),
       photoId: z.string().trim().max(191).optional().default(''),
-      note: z.string().trim().max(500).optional().default('')
+      note: z.string().trim().max(500).optional().default(''),
+      partBrand: z.string().trim().max(80).optional().default(''),
+      partModel: z.string().trim().max(80).optional().default(''),
+      partSource: z.string().trim().max(40).optional().default('')
     })).max(50).optional().default([])
   }).optional(),
   finalMileage: z.union([
     z.number().int().nonnegative(),
     z.string().trim().max(12)
-  ]).optional()
+  ]).optional(),
+  // 提交报价前的预检：联网核查未缓存的市场价（普通扫描默认 false，绝不自动联网）。
+  includeMarket: z.boolean().optional().default(false)
 });
 
 module.exports = { alertScanSchema };

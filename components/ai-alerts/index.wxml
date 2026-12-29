@@ -1,53 +1,90 @@
-<view class="ai-alerts" wx:if="{{alerts.length || history.length || message || loading}}">
-  <view class="ai-alerts__head">
-    <text class="ai-alerts__title">{{title}}</text>
-    <text class="ai-alerts__note">AI 主动盯着这一单；确认或否决都留痕，涉及价格或把握程度低的必须逐项过目</text>
-  </view>
-
-  <view wx:if="{{loading}}" class="tiny">正在检查，请稍候…</view>
-  <view wx:if="{{message}}" class="tiny ai-alerts__message">{{message}}</view>
-  <view wx:if="{{!loading && !message && !alerts.length}}" class="tiny ai-alerts__empty">当前没有需要提醒的问题</view>
-
-  <view wx:for="{{alerts}}" wx:key="judgmentId" class="ai-alerts__item">
-    <view class="ai-alerts__name">{{item.title}}</view>
-    <view class="ai-alerts__tags">
-      <text class="ai-alerts__tag ai-alerts__tag--type">{{item.typeLabel}}</text>
-      <text class="ai-alerts__tag">{{item.confidenceLabel}}</text>
-      <text wx:if="{{item.riskLabel}}" class="ai-alerts__tag ai-alerts__tag--risk">{{item.riskLabel}}</text>
-      <text wx:if="{{item.requiresIndividualReview}}" class="ai-alerts__tag ai-alerts__tag--risk">需逐项确认</text>
-      <text class="ai-alerts__tag">{{item.statusLabel}}</text>
-    </view>
-    <view wx:if="{{item.detail}}" class="tiny">{{item.detail}}</view>
-    <view class="tiny ai-alerts__reason">依据：{{item.reason}}</view>
-
-    <view wx:if="{{item.status === 'pending' && item.judgmentId && !readOnly}}" class="ai-alerts__actions">
-      <input
-        class="input ai-alerts__note"
-        value="{{item.noteDraft}}"
-        data-index="{{index}}"
-        bindinput="onNoteInput"
-        maxlength="300"
-        placeholder="说明（选填）"
-      />
-      <view class="ai-alerts__btns">
-        <view class="ai-alerts__btn" data-judgment-id="{{item.judgmentId}}" data-action="accept" bindtap="decide">确认</view>
-        <view class="ai-alerts__btn ai-alerts__btn--ghost" data-judgment-id="{{item.judgmentId}}" data-action="reject" bindtap="decide">否决</view>
+<view wx:if="{{open}}" class="ai-alerts-layer">
+  <view class="ai-alerts-mask" bindtap="closePanel" catchtouchmove="noop"></view>
+  <view class="ai-alerts-sheet" role="dialog" aria-label="{{title}}">
+    <view class="ai-alerts-grip"></view>
+    <view class="ai-alerts-head">
+      <view class="ai-alerts-title-wrap">
+        <text class="ai-alerts-title">{{title}}</text>
+        <text wx:if="{{counts.pending > 0}}" class="ai-alerts-pending">待处理 {{counts.pending}}</text>
       </view>
+      <view class="ai-alerts-close" bindtap="closePanel" aria-label="关闭预警面板">×</view>
     </view>
-    <view wx:elif="{{item.status !== 'pending'}}" class="tiny ai-alerts__decided">
-      {{item.statusLabel}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}{{item.decisionNote ? '：' + item.decisionNote : ''}}
-    </view>
-  </view>
 
-  <view wx:if="{{!readOnly && counts.batchable > 1}}" class="ai-alerts__batch" bindtap="decideBatch">批量确认 {{counts.batchable}} 条可批量预警</view>
-  <view wx:if="{{!readOnly}}" class="ai-alerts__redo" bindtap="requestRescan">重新检查</view>
+    <scroll-view class="ai-alerts-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+      <view wx:if="{{marketMessage}}" class="ai-alerts-market-msg">{{marketMessage}}</view>
+      <view wx:if="{{marketLoading}}" class="ai-alerts-tip">正在用 AI 大模型估算同档参考均价，通常几秒完成…</view>
+      <view wx:if="{{loading}}" class="ai-alerts-tip">正在检查，请稍候…</view>
+      <view wx:if="{{message}}" class="ai-alerts-message">{{message}}</view>
+      <view wx:if="{{!loading && !message && !alerts.length}}" class="ai-alerts-empty">当前没有需要提醒的问题</view>
 
-  <view wx:if="{{history.length}}" class="ai-alerts__history-toggle" bindtap="toggleHistory">
-    {{showHistory ? '收起已处理记录' : '已处理记录 ' + history.length + ' 条'}}
-  </view>
-  <view wx:if="{{showHistory}}" class="ai-alerts__history">
-    <view wx:for="{{history}}" wx:key="judgmentId" class="tiny ai-alerts__history-item">
-      {{item.typeLabel}} · {{item.title}}（{{item.statusLabel}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}{{item.decisionNote ? '：' + item.decisionNote : ''}}）
+      <view wx:for="{{alerts}}" wx:key="judgmentId" class="ai-alerts-item">
+        <view class="ai-alerts-name">{{item.title}}</view>
+        <view class="ai-alerts-tags">
+          <text class="ai-alerts-tag ai-alerts-tag--type">{{item.typeLabel}}</text>
+          <block wx:if="{{!item.market}}">
+            <text class="ai-alerts-tag">{{item.confidenceLabel}}</text>
+            <text wx:if="{{item.riskLabel}}" class="ai-alerts-tag ai-alerts-tag--risk">{{item.riskLabel}}</text>
+            <text wx:if="{{item.requiresIndividualReview}}" class="ai-alerts-tag ai-alerts-tag--risk">需逐项确认</text>
+            <text class="ai-alerts-tag">{{item.statusLabel}}</text>
+          </block>
+        </view>
+
+        <block wx:if="{{item.market}}">
+          <view class="ai-alerts-market-box">
+            <view class="ai-alerts-price-row">
+              <view class="ai-alerts-price-cell">
+                <text class="ai-alerts-price-label">本单报价</text>
+                <text class="ai-alerts-price-value ai-alerts-price-value--now">{{item.market.priceText}}</text>
+              </view>
+              <view class="ai-alerts-price-cell">
+                <text class="ai-alerts-price-label">同档常见区间</text>
+                <text class="ai-alerts-price-value">{{item.market.rangeText}}</text>
+              </view>
+            </view>
+            <view class="ai-alerts-market-fact">均价约 {{item.market.typicalText}}<text wx:if="{{item.market.abovePct > 0}}"> · 高出约 {{item.market.abovePct}}%</text><text wx:if="{{item.market.tierLabel}}"> · {{item.market.tierLabel}}</text></view>
+
+            <view class="ai-alerts-support-box">
+              <view class="ai-alerts-support-head">
+                <text class="ai-alerts-support-badge ai-alerts-support-badge--{{item.market.supportLevel}}">{{item.market.supportLabel}}</text>
+                <text wx:if="{{item.market.stale}}" class="ai-alerts-support-stale">较早估算</text>
+              </view>
+              <view class="ai-alerts-support-summary">{{item.market.supportSummary}}</view>
+              <view wx:if="{{item.market.highEndPriceText}}" class="ai-alerts-high-end">高端参考：{{item.market.highEndChannel}} {{item.market.highEndPriceText}}</view>
+            </view>
+          </view>
+        </block>
+
+        <block wx:else>
+          <view wx:if="{{item.detail}}" class="ai-alerts-detail">{{item.detail}}</view>
+          <view class="ai-alerts-reason">依据：{{item.reason}}</view>
+        </block>
+
+        <view wx:if="{{item.status !== 'pending'}}" class="ai-alerts-decided">
+          {{item.statusLabel}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}{{item.decisionNote ? '：' + item.decisionNote : ''}}
+        </view>
+      </view>
+
+      <view wx:if="{{!readOnly && counts.batchable > 1}}" class="ai-alerts-batch-bar" bindtap="decideBatch">批量确认 {{counts.batchable}} 条可批量预警</view>
+
+      <view wx:if="{{history.length}}" class="ai-alerts-history-toggle" bindtap="toggleHistory">
+        {{showHistory ? '收起已处理记录' : '已处理记录 ' + history.length + ' 条'}}
+      </view>
+      <view wx:if="{{showHistory}}" class="ai-alerts-history">
+        <view wx:for="{{history}}" wx:key="judgmentId" class="ai-alerts-history-item">
+          {{item.typeLabel}} · {{item.title}}（{{item.statusLabel}}{{item.decidedByName ? ' · ' + item.decidedByName : ''}}{{item.decisionNote ? '：' + item.decisionNote : ''}}）
+        </view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{!readOnly}}" class="ai-alerts-footer">
+      <block wx:if="{{reviewMode}}">
+        <view class="ai-alerts-foot-btn ai-alerts-foot-btn--ghost" bindtap="closePanel">返回修改</view>
+        <view class="ai-alerts-foot-btn" bindtap="onReviewProceed">{{proceedText}}</view>
+      </block>
+      <block wx:else>
+        <view wx:if="{{marketCheck}}" class="ai-alerts-foot-btn ai-alerts-foot-btn--market" bindtap="onMarketScanTap">{{marketLoading ? '正在查价…' : '查市场价'}}</view>
+        <view class="ai-alerts-foot-btn ai-alerts-foot-btn--ghost" bindtap="requestRescan">重新检查</view>
+      </block>
     </view>
   </view>
 </view>

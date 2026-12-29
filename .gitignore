@@ -45,3 +45,12 @@ docs/09_SEO_GEO_AI内容基础设施/assets/
 # Qoder Canvas 视觉样板（本地预览，不入库）
 *.canvas.tsx
 *.canvas.data.json
+
+# 本地临时工具目录 / 宣传物料（不同步 GitHub）
+.pai/
+.qoder-input-images/
+.tmp-deploy-*/
+.workbuddy/
+backend/.tmp-*
+ppt-zhejian-film/
+*.miora

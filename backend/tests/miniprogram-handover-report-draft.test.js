@@ -31,32 +31,21 @@ function loadPage(relativePath) {
   return page;
 }
 
-function installWx(storageSeed = {}) {
-  const store = Object.assign({}, storageSeed);
+function installWx(initialStorage) {
+  const storage = Object.assign({}, initialStorage || {});
+  const toasts = [];
   global.wx = {
-    showToast() {},
+    getWindowInfo: () => ({ statusBarHeight: 20 }),
+    getSystemInfoSync: () => ({ statusBarHeight: 20 }),
+    getStorageSync: (key) => (Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : ''),
+    setStorageSync: (key, value) => { storage[key] = value; },
+    removeStorageSync: (key) => { delete storage[key]; },
+    showToast(options) { toasts.push(options.title); },
     showModal() {},
-    showLoading() {},
-    hideLoading() {},
-    navigateBack() {},
     navigateTo() {},
-    getWindowInfo() { return { statusBarHeight: 20 }; },
-    getStorageSync(key) { return Object.prototype.hasOwnProperty.call(store, key) ? store[key] : ''; },
-    setStorageSync(key, value) { store[key] = value; },
-    removeStorageSync(key) { delete store[key]; },
-    createSelectorQuery() {
-      const query = {
-        in() { return query; },
-        select() { return query; },
-        selectAll() { return query; },
-        boundingClientRect() { return query; },
-        scrollOffset() { return query; },
-        exec(callback) { callback([{ top: 0 }, { scrollTop: 0 }]); }
-      };
-      return query;
-    }
+    navigateBack() {}
   };
-  return store;
+  return { storage, toasts };
 }
 
 function allowPermissions() {
@@ -65,228 +54,170 @@ function allowPermissions() {
   });
 }
 
-function cleanup(page) {
-  if (page && page.draft && page.draft.flush) page.draft.flush();
-  delete global.Page;
-  delete global.wx;
-  delete global.getApp;
-}
-
-function flush() {
-  return new Promise((resolve) => setTimeout(resolve, 30));
-}
-
-function handoverOrder() {
-  return {
+function makeOrder(overrides) {
+  return Object.assign({
     id: 'o1',
     updatedAt: Date.now(),
     plate: '浙A12345',
     model: '朗逸',
-    mileage: '52000 km',
+    mileage: '42300 km',
     qualityStatus: 'passed',
+    completionDeclaredAt: Date.now(),
     settlement: { kind: 'repair', status: 'settled' },
-    quotes: [{
-      id: 'q1',
-      kind: 'main',
-      status: 'confirmed',
-      lines: [{ id: 'l1', kind: 'repair', name: '更换前刹车片', supplyType: 'parts', decision: 'agree', warranty: '1 年 / 2 万公里' }]
-    }],
+    quotes: [{ id: 'q1', status: 'confirmed', lines: [{ id: 'l1', kind: 'repair', name: '换机油', supplyType: 'service', decision: 'agree', warranty: '3 个月 / 5000 公里' }] }],
+    works: [{ id: 'w1', quoteLineId: 'l1', completedAt: Date.now(), oldPartsStatus: 'not_applicable' }],
+    photos: [],
     supplements: [],
     inspectionItems: [],
-    works: [],
-    photos: [],
-    finalInspection: { declared: true, cleaningConfirmed: true, checks: { cleaning: true } }
-  };
+    finalInspection: { declared: true }
+  }, overrides || {});
 }
 
-function draftResult() {
-  const section = (key, title, text) => ({ section: key, title, text, reason: '由本单已记录事实整理，未调用 AI', local: true });
-  return {
-    aiUsed: false,
-    notice: '全文已起草，请逐段核对后确认；未确认的段落不会写入交车记录',
-    sections: [
-      section('completed', '已完成项目', '已完成：更换前刹车片。'),
-      section('quality', '返工与质量记录', '本单质检合格，无返工记录。'),
-      section('unprocessed', '本次未处理', '无已确认的暂缓或拒绝项目。'),
-      section('warranty', '质保与后续', '前刹车片质保 1 年 / 2 万公里。'),
-      section('settlement', '费用与结算说明', '应收 380.00 元，实收 380.00 元，微信支付。')
-    ]
-  };
-}
-
-function setupPage(options = {}) {
+async function setupPage(order, options) {
   const api = require('../../services/api');
   const originals = {
     getOrder: api.getOrder,
-    handover: api.handover,
-    draftDeliveryReport: api.draftDeliveryReport
+    draftDeliveryReport: api.draftDeliveryReport,
+    suggestDeliveryReport: api.suggestDeliveryReport
   };
-  const calls = { drafted: 0, submitted: [] };
-  api.getOrder = () => Promise.resolve(options.order || handoverOrder());
-  api.draftDeliveryReport = () => {
-    calls.drafted += 1;
-    if (options.draftError) return Promise.reject(new Error('起草失败'));
-    return Promise.resolve(options.draftResult || draftResult());
-  };
-  api.handover = (orderId, payload) => {
-    calls.submitted.push(payload);
-    return Promise.resolve(handoverOrder());
-  };
-  const store = installWx(options.storageSeed || {});
+  const aiDraftCalls = { full: 0, section: 0 };
+  api.getOrder = () => Promise.resolve(order);
+  api.draftDeliveryReport = () => { aiDraftCalls.full += 1; return Promise.resolve({ sections: [] }); };
+  api.suggestDeliveryReport = () => { aiDraftCalls.section += 1; return Promise.resolve({ text: '' }); };
+  const wxState = installWx(options && options.storage);
   allowPermissions();
   const page = loadPage('pages/handover/index.js');
-  return { page, calls, store, restore: () => Object.assign(api, originals) };
-}
-
-function sectionByKey(page, key) {
-  return page.data.reportSections.find((section) => section.key === key);
-}
-
-function sectionErrors(page) {
-  return page.collectSubmitErrors().filter((error) => String(error.key).startsWith('section_'));
-}
-
-test('交车页：打开即起草全文，段落标为自动起草且必须逐段核对确认', async () => {
-  const { page, calls, restore } = setupPage();
-  try {
-    page.onLoad({ id: 'o1' });
-    await flush();
-    assert.equal(calls.drafted, 1, '全文只起草一次');
-    assert.equal(page.data.reportDrafting, false);
-    assert.equal(page.data.reportDraftNotice, '全文已起草，请逐段核对后确认；未确认的段落不会写入交车记录');
-
-    // 质保段落由页面按报价质保信息预填，其余段落由全文起草带出；全部都要店员逐段核对。
-    page.data.reportSections.filter((section) => section.key !== 'warranty').forEach((section) => {
-      assert.ok(String(section.value).trim(), `${section.key} 已起草`);
-      assert.equal(section.autoDrafted, true);
-      assert.equal(section.confirmed, false);
-      assert.equal(section.message, '已按本单事实起草初稿，请核对后确认本段');
-    });
-    const warranty = sectionByKey(page, 'warranty');
-    assert.ok(String(warranty.value).trim(), '质保段落已预填');
-    assert.equal(warranty.autoDrafted, false);
-    assert.equal(warranty.confirmed, false);
-    assert.equal(page.data.warrantyNote, warranty.value);
-
-    const before = sectionErrors(page).map((error) => error.key).sort();
-    assert.deepEqual(before, [
-      'section_completed', 'section_quality', 'section_settlement', 'section_unprocessed', 'section_warranty'
-    ]);
-
-    const index = page.data.reportSections.findIndex((section) => section.key === 'completed');
-    page.confirmReportSection({ currentTarget: { dataset: { index } } });
-    assert.equal(sectionByKey(page, 'completed').confirmed, true);
-    assert.equal(sectionErrors(page).some((error) => error.key === 'section_completed'), false);
-    assert.equal(sectionErrors(page).length, 4);
-  } finally {
-    restore();
-    cleanup(page);
-  }
-});
-
-test('交车页：已有内容不覆盖，本地草稿保留且不标为自动起草', async () => {
-  const draft = {
-    version: 2,
-    savedAt: Date.now(),
-    serverUpdatedAt: Date.now() + 5000,
-    payload: {
-      sections: [{
-        key: 'completed',
-        value: '店员自己写的已完成项目说明',
-        confirmed: true,
-        usedAi: false,
-        autoDrafted: false,
-        autoReason: ''
-      }]
+  page.onLoad({ id: order.id });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  return {
+    page,
+    wxState,
+    aiDraftCalls,
+    restore() {
+      Object.assign(api, originals);
+      if (page.onUnload) page.onUnload();
     }
   };
-  const { page, calls, restore } = setupPage({
-    storageSeed: { 'zj:order_draft_handover_o1': draft }
+}
+
+test('进入交车页不再自动调用报告起草接口，也不产生待逐段确认的段落状态', async () => {
+  const { page, aiDraftCalls, restore } = await setupPage(makeOrder());
+  try {
+    assert.equal(aiDraftCalls.full, 0, '不再自动调用全文起草接口');
+    assert.equal(aiDraftCalls.section, 0, '不再自动调用单段起草接口');
+    assert.equal('reportSections' in page.data, false);
+    assert.match(page.data.warrantyNote, /3 个月 \/ 5000 公里/, '质保文字按报价直接带出，无需 AI 起草');
+    assert.equal(page.data.finalMileage, '', '里程不自动起草也不预填进店里程');
+  } finally {
+    restore();
+  }
+});
+
+test('旧草稿兼容：只恢复文字字段与照片；事实段与旧件不被草稿篡改', async () => {
+  const page = loadPage('pages/handover/index.js');
+  const wxState = installWx();
+  allowPermissions();
+  page.data = Object.assign(page.data, {
+    orderId: 'o1',
+    delivered: false,
+    cleaned: true,
+    oldParts: 'take',
+    warrantyNote: '',
+    order: makeOrder()
   });
-  try {
-    page.onLoad({ id: 'o1' });
-    await flush();
-    assert.equal(calls.drafted, 1);
-    assert.equal(sectionByKey(page, 'completed').value, '店员自己写的已完成项目说明');
-    assert.equal(sectionByKey(page, 'completed').autoDrafted, false);
-    assert.equal(sectionByKey(page, 'completed').confirmed, true);
-    assert.equal(sectionByKey(page, 'quality').autoDrafted, true);
-    assert.equal(sectionErrors(page).some((error) => error.key === 'section_completed'), false);
-  } finally {
-    restore();
-    cleanup(page);
-  }
-});
 
-test('交车页：起草失败不阻塞交车，段落保持原样可手工填写', async () => {
-  const { page, calls, restore } = setupPage({ draftError: true });
-  try {
-    page.onLoad({ id: 'o1' });
-    await flush();
-    assert.equal(calls.drafted, 1);
-    assert.equal(page.data.reportDrafting, false);
-    assert.equal(page.data.reportSections.some((section) => section.autoDrafted), false);
-    assert.equal(
-      page.data.reportSections.filter((section) => section.key !== 'warranty').every((section) => !String(section.value || '').trim()),
-      true,
-      '除页面预填的质保段外，其余段落保持留空'
-    );
-    // 必填的质保段落仍然拦提交；其余段落留空由系统整理。
-    assert.deepEqual(sectionErrors(page).map((error) => error.key), ['section_warranty']);
-  } finally {
-    restore();
-    cleanup(page);
-  }
-});
-
-test('交车页：起草内容改动后需重新核对，未重新确认不能提交', async () => {
-  const { page, restore } = setupPage();
-  try {
-    page.onLoad({ id: 'o1' });
-    await flush();
-    const index = page.data.reportSections.findIndex((section) => section.key === 'quality');
-    page.confirmReportSection({ currentTarget: { dataset: { index } } });
-    assert.equal(sectionByKey(page, 'quality').confirmed, true);
-
-    page.onReportSectionInput({ currentTarget: { dataset: { index } }, detail: { value: '本单返工 1 次，已复检合格。' } });
-    const section = sectionByKey(page, 'quality');
-    assert.equal(section.confirmed, false);
-    assert.equal(section.autoDrafted, true);
-    assert.equal(section.message, '内容已修改，请重新核对后确认本段');
-    assert.equal(sectionErrors(page).some((error) => error.key === 'section_quality'), true);
-  } finally {
-    restore();
-    cleanup(page);
-  }
-});
-
-test('交车页：已交车工单不再起草，报告段落保持归档内容', async () => {
-  const deliveredOrder = Object.assign(handoverOrder(), {
-    deliveredAt: new Date().toISOString(),
-    report: {
-      completedItems: '已归档：更换前刹车片。',
-      reworkQuality: '',
-      unprocessed: '',
-      warrantyNote: '已归档质保',
-      settlementNote: '',
-      cleaned: true,
-      settled: true,
+  const applied = page.applyDraftData({
+    payload: {
       oldParts: 'keep',
-      finalMileage: 52000,
-      ownerConfirmed: true,
-      aiSectionsUsed: []
+      cleaned: false,
+      settled: false,
+      warrantyNote: '机油格质保三个月',
+      finalMileage: '42320',
+      note: '旧件已当面交付',
+      sections: [{ key: 'completed', value: '旧草稿手写的已完成项目', confirmed: true }],
+      photos: [{ url: 'https://img/1.jpg', evidenceKind: 'delivery', clientId: 'p1' }]
     }
   });
-  const { page, calls, restore } = setupPage({ order: deliveredOrder });
+  assert.equal(applied, true);
+  assert.equal(page.data.oldParts, 'take');
+  assert.equal(page.data.cleaned, false);
+  assert.equal(page.data.warrantyNote, '机油格质保三个月');
+  assert.equal(page.data.finalMileage, '42320');
+  assert.equal(page.data.note, '旧件已当面交付');
+  assert.equal(page.data.photos.length, 1);
+  assert.equal('reportSections' in page.data, false);
+
+  // 再次用相同内容恢复：没有变化时返回 false，不空刷。
+  const second = page.applyDraftData({
+    payload: {
+      warrantyNote: '机油格质保三个月',
+      finalMileage: '42320',
+      note: '旧件已当面交付',
+      photos: [{ url: 'https://img/1.jpg', evidenceKind: 'delivery', clientId: 'p1' }]
+    }
+  });
+  assert.equal(second, false);
+  assert.ok(wxState.storage, 'wx 环境已就绪');
+});
+
+test('旧草稿只有 sections 数组时仍能找回质保文字，但不带入段落确认状态', async () => {
+  const page = loadPage('pages/handover/index.js');
+  installWx();
+  allowPermissions();
+  page.data.warrantyNote = '';
+  page.applyDraftData({
+    payload: {
+      sections: [
+        { key: 'completed', value: '已换机油', confirmed: true },
+        { key: 'warranty', value: '机油机滤质保 5000 公里', confirmed: true }
+      ]
+    }
+  });
+  assert.equal(page.data.warrantyNote, '机油机滤质保 5000 公里');
+  assert.equal(page.data.warrantyConfirmed, false, '草稿里的已确认标记也不代勾告知确认');
+});
+
+test('本地草稿跨重进完整恢复里程、质保、补充说明与照片并给出提示', async () => {
+  const storage = require('../../utils/storage');
+  // 先用干净的 storage 状态读取：storage.set 内部走 wx.setStorageSync，需先装好 wx mock。
+  installWx();
+  const payload = {
+    warrantyNote: '保养后质保 3 个月',
+    finalMileage: '42318',
+    fuelLevel: '7/8 箱',
+    note: '轮胎气已补',
+    cleaned: true,
+    pendingConfirmed: true,
+    warrantyConfirmed: true,
+    ownerConfirmed: true,
+    photos: [{ url: 'https://img/d1.jpg', evidenceKind: 'delivery', clientId: 'c1', saved: false, uploadError: false }]
+  };
+  const draftRecord = {
+    version: 2,
+    savedAt: Date.now(),
+    serverUpdatedAt: null,
+    payload
+  };
+  // 从 storage 模块反推 wx 实际写入的键，保证前缀一致。
+  const captured = {};
+  const probeWx = { getStorageSync: () => '', setStorageSync: (key, value) => { captured[key] = value; }, removeStorageSync() {} };
+  const prevWx = global.wx;
+  global.wx = probeWx;
+  storage.set('order_draft_handover_o1', draftRecord);
+  global.wx = prevWx;
+  const realKey = Object.keys(captured)[0];
+  const initialStorage = {};
+  initialStorage[realKey] = draftRecord;
+
+  const { page, wxState, restore } = await setupPage(makeOrder(), { storage: initialStorage });
   try {
-    page.onLoad({ id: 'o1' });
-    await flush();
-    assert.equal(calls.drafted, 0);
-    assert.equal(sectionByKey(page, 'completed').value, '已归档：更换前刹车片。');
-    assert.equal(sectionByKey(page, 'completed').confirmed, true);
-    assert.equal(sectionByKey(page, 'completed').autoDrafted, false);
+    assert.equal(page.data.warrantyNote, payload.warrantyNote);
+    assert.equal(page.data.finalMileage, payload.finalMileage);
+    assert.equal(page.data.fuelLevel, payload.fuelLevel);
+    assert.equal(page.data.note, payload.note);
+    assert.equal(page.data.photos.length, 1);
+    assert.ok(wxState.toasts.includes('已恢复上次未提交的交车信息'));
   } finally {
     restore();
-    cleanup(page);
   }
 });

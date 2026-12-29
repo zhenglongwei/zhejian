@@ -246,5 +246,35 @@ test('案例站展示车主关心的问题章节，位于常见问法之前且�
   const markdown = await (await fetch(`${origin}/cases/case-1.md`)).text();
   assert.ok(markdown.includes('## 车主关心的问题'));
   assert.ok(markdown.includes('问：施工合不合理？\n答：已按确认报价更换前刹车片并完成路试。'));
-  assert.ok(markdown.indexOf('## 车主关心的问题') < markdown.indexOf('## 常见问题（通用说明'));
+  assert.ok(markdown.indexOf('## 车主关心的问题') < markdown.indexOf('## 常见问法'));
+});
+
+test('门店公开页展示实景、设备、技师、资质和地图坐标，不暴露存储键', async (t) => {
+  const base = makeCase();
+  const service = fakeService([makeCase({
+    store: {
+      ...base.store,
+      profilePhotos: {
+        storefront: [{ id: 'sp_front', url: '/api/v1/public/store-images/sp_front?storeId=store-1' }],
+        workshop: [{ id: 'sp_workshop', url: '/api/v1/public/store-images/sp_workshop?storeId=store-1' }]
+      },
+      equipmentTags: ['四轮定位仪', '新能源电池检测'],
+      technicians: [{ id: 'st_chen', name: '陈师傅', years: 12, avatarUrl: '/api/v1/public/store-images/st_chen?storeId=store-1' }],
+      qualification: {
+        type: '二类汽车维修', number: 'WX001', photoUrl: '/api/v1/public/store-images/sq_repair?storeId=store-1',
+        newEnergy: true, newEnergyNumber: 'NE001', newEnergyValidTo: '2028-12-31'
+      },
+      businessLicense: { name: base.store.name, creditCode: '91330000TEST' },
+      latitude: 30.123,
+      longitude: 120.123
+    }
+  })]);
+  const origin = await start(t, service);
+  const html = await (await fetch(`${origin}/stores/store-1`)).text();
+  for (const expected of ['门店实景', '门头照片', '四轮定位仪', '陈师傅', '12 年维修经验',
+    '二类汽车维修', '新能源维修能力', '91330000TEST', 'position=120.123,30.123', 'GeoCoordinates']) {
+    assert.ok(html.includes(expected), `门店页应包含 ${expected}`);
+  }
+  assert.match(html, /data-image-zoom/);
+  assert.doesNotMatch(html, /storage:\/\//);
 });

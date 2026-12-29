@@ -1,11 +1,9 @@
-@import "../../../styles/owner-qa.wxss";
-
 page {
   background: #F6F4EE;
 }
 
 .owner-quote {
-  padding: 0 28rpx 280rpx;
+  padding: 0 28rpx calc(320rpx + env(safe-area-inset-bottom));
 }
 
 .owner-state {
@@ -87,9 +85,9 @@ page {
 }
 
 .owner-hero__total-value {
-  margin-top: 4rpx;
+  margin-top: 6rpx;
   font-family: var(--font-serif);
-  font-size: 48rpx;
+  font-size: 58rpx;
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -121,6 +119,13 @@ page {
   background: rgba(255, 255, 255, .08);
 }
 
+.owner-status--sent {
+  border-color: #F3C86B;
+  background: #F3C86B;
+  color: #2D220C;
+  font-weight: 700;
+}
+
 .owner-status--confirmed {
   color: #DFF3E6;
   background: rgba(80, 170, 120, .24);
@@ -145,6 +150,7 @@ page {
 }
 
 .owner-banner--ok {
+  padding: 20rpx 26rpx;
   border: 1rpx solid var(--color-success-border);
   background: var(--color-success-light);
   color: var(--color-success);
@@ -209,18 +215,12 @@ page {
   border-bottom: 1rpx solid var(--color-border-soft);
 }
 
-.owner-card__head-main {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
+.owner-card__head--inline {
+  align-items: center;
 }
 
-.owner-card__kicker {
-  margin-bottom: 6rpx;
-  color: var(--color-primary);
-  font-size: 22rpx;
-  font-weight: 600;
-  letter-spacing: 2rpx;
+.owner-card__head--inline .owner-card__aside {
+  padding-top: 0;
 }
 
 .owner-card__title {
@@ -238,22 +238,6 @@ page {
   color: var(--color-text-secondary);
   font-size: 24rpx;
   text-align: right;
-}
-
-.quote-decision-legend {
-  align-items: center;
-  margin-top: 18rpx;
-  padding: 12rpx 16rpx;
-  border-radius: 10rpx;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: 24rpx;
-  line-height: 1.5;
-}
-
-.quote-decision-legend .form-required {
-  color: var(--color-danger);
-  font-weight: 600;
 }
 
 /* 报价行：项目名、金额、决定按钮是第一视觉层 */
@@ -298,10 +282,10 @@ page {
 .quote-line__amount {
   flex: none;
   font-family: var(--font-serif);
-  font-size: 38rpx;
+  font-size: 40rpx;
   font-weight: 700;
   line-height: 1.3;
-  color: var(--color-text-primary);
+  color: var(--color-primary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -325,6 +309,7 @@ page {
 
 .quote-fee-terms {
   border: 1rpx solid var(--color-warning-border);
+  border-left: 6rpx solid var(--color-warning);
   background: #FBF4E6;
   color: #5E4E35;
 }
@@ -337,33 +322,37 @@ page {
 }
 
 .quote-fee-terms__text {
-  color: #4B3D28;
-  font-size: 26rpx;
+  color: #3D3120;
+  font-size: 27rpx;
   font-weight: 500;
 }
 
 .quote-part {
-  background: #F5F3ED;
-  color: #525850;
+  gap: 4rpx;
+  margin-top: 10rpx;
+  padding: 0;
+  background: transparent;
+  color: #5A6159;
+  font-size: 24rpx;
 }
 
 .quote-part text:first-child {
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .quote-line__evidence {
   margin-top: 14rpx;
   padding-left: 16rpx;
-  border-left: 3rpx solid #D8D2C4;
-  color: var(--color-text-secondary);
-  font-size: 25rpx;
+  border-left: 4rpx solid #B8C9BE;
+  color: #333C35;
+  font-size: 26rpx;
   line-height: 1.65;
 }
 
 .decision-row {
   display: flex;
-  gap: 14rpx;
-  margin-top: 22rpx;
+  gap: 16rpx;
+  margin-top: 24rpx;
 }
 
 .decision-btn {
@@ -371,12 +360,12 @@ page {
   flex: 1;
   align-items: center;
   justify-content: center;
-  height: 80rpx;
-  border: 2rpx solid #D9D4C8;
+  height: 88rpx;
+  border: 2rpx solid #D2CCC0;
   border-radius: 12rpx;
-  background: #FFFEFB;
-  color: #3F453E;
-  font-size: 28rpx;
+  background: #FAF8F3;
+  color: #262D27;
+  font-size: 29rpx;
   font-weight: 500;
   box-sizing: border-box;
 }
@@ -393,13 +382,13 @@ page {
 }
 
 .decision-btn--defer.is-active {
-  border-color: var(--color-warning);
-  background: var(--color-warning-light);
-  color: var(--color-warning-deep);
+  border-color: #C58B24;
+  background: #F6E3B4;
+  color: #6B460C;
 }
 
 .decision-btn--reject.is-active {
-  border-color: var(--color-danger);
+  border-color: #C96047;
   background: var(--color-danger-light);
   color: var(--color-danger-deep);
 }
@@ -445,32 +434,25 @@ page {
   align-items: center;
   justify-content: space-between;
   gap: 20rpx;
-  margin-top: 28rpx;
-  padding: 26rpx 24rpx;
+  margin-top: 32rpx;
+  padding: 28rpx 26rpx;
   border-radius: 14rpx;
   background: var(--color-primary);
 }
 
 .quote-total-box__label {
-  color: rgba(255, 254, 251, .82);
-  font-size: 26rpx;
+  color: rgba(255, 254, 251, .86);
+  font-size: 27rpx;
   font-weight: 500;
 }
 
 .quote-total-box__value {
   font-family: var(--font-serif);
-  font-size: 48rpx;
+  font-size: 54rpx;
   font-weight: 700;
   line-height: 1.15;
   color: #FFFEFB;
   font-variant-numeric: tabular-nums;
-}
-
-.quote-total-note {
-  margin-top: 14rpx;
-  color: var(--color-text-secondary);
-  font-size: 23rpx;
-  line-height: 1.65;
 }
 
 /* 报价依据 */
@@ -516,10 +498,14 @@ page {
 
 .quote-report-head__toggle {
   flex: none;
-  padding-top: 4rpx;
+  padding: 10rpx 18rpx;
+  border: 1rpx solid var(--color-primary-border);
+  border-radius: 999rpx;
+  background: var(--color-primary-soft);
   color: var(--color-primary);
-  font-size: 25rpx;
+  font-size: 24rpx;
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .quote-report-stats {
@@ -609,8 +595,15 @@ page {
 }
 
 .quote-teardown__item {
-  padding: 18rpx 0;
-  border-bottom: 1rpx solid var(--color-divider);
+  margin-top: 16rpx;
+  padding: 20rpx;
+  border: 1rpx solid #EAE4D8;
+  border-radius: 12rpx;
+  background: #FAF8F3;
+}
+
+.quote-teardown__item:first-child {
+  margin-top: 0;
 }
 
 .quote-teardown__item:last-child {
@@ -677,10 +670,19 @@ page {
   width: 100%;
   height: 92rpx;
   margin: 0;
+  padding: 0 24rpx;
   border-radius: 12rpx;
   font-size: 32rpx;
   font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
   box-sizing: border-box;
+}
+
+.owner-btn__label {
+  display: inline-block;
+  white-space: nowrap;
+  line-height: 1.25;
 }
 
 .owner-btn::after {
@@ -1042,3 +1044,14 @@ page {
   color: var(--color-primary);
   font-weight: 600;
 }
+
+.quote-scope {
+  margin-top: 16rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: rgba(43, 91, 76, 0.05);
+}
+.quote-scope__row { display: flex; flex-direction: column; margin-bottom: 8rpx; }
+.quote-scope__part { font-size: 27rpx; font-weight: 600; color: var(--color-text-primary); }
+.quote-scope__target { font-size: 24rpx; color: var(--color-text-secondary); }
+.quote-scope__risk { display: block; font-size: 24rpx; color: var(--color-text-secondary); margin-top: 6rpx; }

@@ -14,6 +14,7 @@ const {
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const { appendNodePhotos } = require('./evidence-service');
+const { committedPhotos, isPendingPhoto } = require('../domain/photo-pending');
 const {
   diagnosisFeeBasis,
   confirmedQuoteInspection,
@@ -137,7 +138,7 @@ async function completeRepair(orderId, auth) {
       const reworkSince = order.qualityCheckedAt ? new Date(order.qualityCheckedAt).getTime() : 0;
       const hasReworkRecord = (order.repairWorks || []).some((work) => {
         return work.completedAt && new Date(work.completedAt).getTime() >= reworkSince;
-      }) || (order.photos || []).some((photo) => {
+      }) || committedPhotos(order.photos).some((photo) => {
         return photo.stage === 'repair' && new Date(photo.createdAt).getTime() >= reworkSince;
       });
       if (!hasReworkRecord) throw conflict('请先在“返工记录 / 补照片”中保存返工处理，再重新提交竣工检验');
@@ -233,6 +234,25 @@ async function qualityCheck(orderId, payload, auth) {
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }
 
+async function resolveCertificatePhotoId(tx, order, certificatePhoto, fallbackId) {
+  if (!certificatePhoto) return fallbackId || null;
+  if (certificatePhoto.id) {
+    const existing = (order.photos || []).find((photo) => photo.id === certificatePhoto.id);
+    if (!existing) throw badRequest('合格证照片不属于本次竣工记录');
+    if (!isPendingPhoto(existing)) {
+      if (existing.stage !== 'completion' || existing.evidenceKind !== 'certificate') {
+        throw badRequest('合格证照片不属于本次竣工记录');
+      }
+      return existing.id;
+    }
+  }
+  const saved = await appendNodePhotos(tx, order, [{
+    ...certificatePhoto,
+    caption: certificatePhoto.caption || '竣工出厂合格证留档'
+  }], { stage: 'completion', evidenceKind: 'certificate' });
+  return saved[0] ? saved[0].id : (fallbackId || null);
+}
+
 async function applyCompletionDeclaration(tx, order, payload, auth) {
   assertCompletionPayload(payload, order);
   if (order.deliveredAt || order.report) {
@@ -249,18 +269,7 @@ async function applyCompletionDeclaration(tx, order, payload, auth) {
   }
   let certificatePhotoId = order.certificatePhotoId || null;
   if (payload.certificatePhoto && certificateIssued === true) {
-    if (payload.certificatePhoto.id) {
-      const existing = order.photos.find((photo) => photo.id === payload.certificatePhoto.id);
-      if (!existing || existing.stage !== 'completion' || existing.evidenceKind !== 'certificate') {
-        throw badRequest('合格证照片不属于本次竣工记录');
-      }
-      certificatePhotoId = existing.id;
-    } else {
-      const created = await appendNodePhotos(tx, order, [payload.certificatePhoto], {
-        stage: 'completion', evidenceKind: 'certificate'
-      });
-      if (created[0]) certificatePhotoId = created[0].id;
-    }
+    certificatePhotoId = await resolveCertificatePhotoId(tx, order, payload.certificatePhoto, certificatePhotoId);
   }
   if (certificateIssued !== true) certificatePhotoId = null;
   await tx.repairOrder.update({
@@ -285,7 +294,7 @@ async function applyCompletionDeclaration(tx, order, payload, auth) {
       auth,
       orderId: order.id,
       action: 'completion.declared',
-      text: `竣工检验完成：扭矩复紧、${roadTestText}、车内清洁；${certificateText}`
+      text: `竣工检验完成：扭矩复紧、${roadTestText}；${certificateText}`
     });
   } else if (certificateJustIssued) {
     await recordAudit(tx, {
@@ -386,18 +395,7 @@ async function submitCompletionInspection(orderId, payload, auth) {
 
     let certificatePhotoId = order.certificatePhotoId || null;
     if (payload.certificatePhoto && certificateIssued === true) {
-      if (payload.certificatePhoto.id) {
-        const existing = order.photos.find((photo) => photo.id === payload.certificatePhoto.id);
-        if (!existing || existing.stage !== 'completion' || existing.evidenceKind !== 'certificate') {
-          throw badRequest('合格证照片不属于本次竣工记录');
-        }
-        certificatePhotoId = existing.id;
-      } else {
-        const created = await appendNodePhotos(tx, order, [payload.certificatePhoto], {
-          stage: 'completion', evidenceKind: 'certificate'
-        });
-        if (created[0]) certificatePhotoId = created[0].id;
-      }
+      certificatePhotoId = await resolveCertificatePhotoId(tx, order, payload.certificatePhoto, certificatePhotoId);
     }
     if (certificateIssued !== true) certificatePhotoId = null;
 
@@ -432,7 +430,7 @@ async function submitCompletionInspection(orderId, payload, auth) {
       auth,
       orderId,
       action: 'completion.inspected',
-      text: `竣工检验通过：${checkText}、${roadTestText}、车内清洁；${certificateText}${photoText}`
+      text: `竣工检验通过：${checkText}、${roadTestText}；${certificateText}${photoText}`
     });
   });
   return toOrderView(await loadOrder(orderId, auth.storeId));
@@ -454,21 +452,6 @@ async function settle(orderId, payload, auth) {
       // 待收款单补录或确认收款同样要先完成竣工检验，避免绕过前置条件。
       assertCompletionReady(order);
     }
-    if (diagnosisOnly) {
-      if (order.startedAt || order.repairCompletedAt || order.qualityStatus === 'passed') {
-        throw conflict('车辆已开始施工，不能改走“仅诊断/拆检费”结束；请按实际施工与车主确认结算');
-      }
-      const mainQuotes = order.quotes.filter((quote) => quote.kind !== 'supplement');
-      const hasConfirmedMain = mainQuotes.some((quote) => quote.status === 'confirmed');
-      const hasDecision = mainQuotes.some((quote) => ['sent', 'rejected'].includes(quote.status));
-      if (hasConfirmedMain && !payload.note) {
-        throw badRequest('车主已确认过维修方案；改走仅诊断/拆检费结束时，请填写放弃维修与车辆复原说明');
-      }
-      if (!hasConfirmedMain && !hasDecision && !payload.note) {
-        throw badRequest('请填写车主放弃维修及车辆复原说明');
-      }
-    }
-
     let diagnosisBasis = null;
     if (diagnosisOnly) {
       diagnosisBasis = diagnosisFeeBasis(
@@ -478,6 +461,22 @@ async function settle(orderId, payload, auth) {
         payload.diagnosisQuoteLineId
       );
       if (diagnosisBasis.error) throw badRequest(diagnosisBasis.error);
+      if (order.startedAt || order.repairCompletedAt || order.qualityStatus === 'passed') {
+        throw conflict('车辆已开始施工，不能改走“仅诊断/拆检费”结束；请按实际施工与车主确认结算');
+      }
+      const freeBasis = diagnosisBasis.amountCents === 0;
+      if (freeBasis && !payload.note) {
+        payload.note = '本次免费拆检已完成并交付结果，不收取拆检费用';
+      }
+      const mainQuotes = order.quotes.filter((quote) => quote.kind !== 'supplement');
+      const hasConfirmedMain = mainQuotes.some((quote) => quote.status === 'confirmed');
+      const hasDecision = mainQuotes.some((quote) => ['sent', 'rejected'].includes(quote.status));
+      if (!freeBasis && hasConfirmedMain && !payload.note) {
+        throw badRequest('车主已确认过维修方案；改走仅诊断/拆检费结束时，请填写放弃维修与车辆复原说明');
+      }
+      if (!freeBasis && !hasConfirmedMain && !hasDecision && !payload.note) {
+        throw badRequest('请填写车主放弃维修及车辆复原说明');
+      }
     }
 
     const quoteTotal = diagnosisOnly ? diagnosisBasis.amountCents : amounts.quoteTotal;
@@ -495,6 +494,10 @@ async function settle(orderId, payload, auth) {
       throw badRequest('未足额收款时不能确认结清；请核对金额或填写实际收款情况');
     }
 
+    if (due > 0 && !payload.paymentMethod) {
+      throw badRequest('请选择收款方式');
+    }
+
     const data = {
       kind: diagnosisOnly ? 'diagnosis_only' : 'repair',
       diagnosticAuthorizationId: diagnosisOnly && diagnosisBasis.source === 'authorization'
@@ -508,7 +511,7 @@ async function settle(orderId, payload, auth) {
       discountReason: payload.discountReason,
       dueCents: due,
       paidCents: payload.paid,
-      paymentMethod: payload.paymentMethod,
+      paymentMethod: payload.paymentMethod || 'other',
       differenceReason: payload.differenceReason,
       note: payload.note,
       status: payload.confirmSettled ? 'settled' : 'pending',

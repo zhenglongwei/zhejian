@@ -209,37 +209,16 @@ test('报价对话加项：说过的金额直接落地，没说金额的留空�
   assert.match(outcome.summary.itemsText, /工时：更换前刹车片 120\.00 元/);
 });
 
-test('报价对话与页面上方的推荐草稿合并：同名项目带同一份依据、提示与证据照片', async () => {
-  const page = quotePage({
-    draftJudgments: [{
-      judgmentId: 'j1',
-      name: '更换空调滤芯',
-      status: 'pending',
-      basis: '滤芯脏堵',
-      partAdvice: '原厂型号',
-      laborAdvice: '0.5 工时',
-      priceHintText: '本店历史 3 次：80–120，均价 100',
-      photoId: 'p1'
-    }]
-  });
+test('报价对话加项不再合并上方 AI 推荐草稿，只按页面规则关联检测照片且不预填价格', async () => {
+  const page = quotePage();
   const outcome = await page.applyAssistantDraft({
     intent: 'record',
     lines: [{ key: 'name:滤芯', name: '更换空调滤芯', qty: '1', amountText: '', supplyType: 'parts' }]
   }, [], 'm_1_b');
   const line = page.data.lines.find((entry) => entry.name === '更换空调滤芯');
-  assert.equal(line.photoId, 'p1');
-  assert.deepEqual(line.draftHint, {
-    partAdvice: '原厂型号',
-    laborAdvice: '0.5 工时',
-    priceHintText: '本店历史 3 次：80–120，均价 100',
-    basis: '滤芯脏堵'
-  });
-  assert.match(outcome.summary.reviewText, /草稿里有这一项的本店历史价可参考/);
-
-  // 已否决的草稿不再当参考。
-  page.data.draftJudgments = [{ judgmentId: 'j1', name: '更换空调滤芯', status: 'rejected' }];
-  await page.applyAssistantDraft({ intent: 'record', lines: [{ name: '更换皮带', amountText: '' }] }, [], 'm_1_c');
-  assert.equal(page.data.lines[2].draftHint, undefined);
+  assert.equal(line.draftHint, undefined);
+  assert.equal(line.ai, undefined);
+  assert.match(outcome.summary.reviewText, /更换空调滤芯：您没说过金额，已留空由门店填写/);
 });
 
 test('报价对话改价改名：按点名的那一行直接写回，改动前后原值进回执', async () => {

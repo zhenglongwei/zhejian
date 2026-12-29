@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const { formatMoney, formatDate } = require('../../utils/format');
+const { lineAmountCents } = require('../../utils/quote-line');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 
 Page({
@@ -58,7 +59,8 @@ Page({
     const sourceLabels = { store: '门店提供', customer: '车主自带', other: '其他来源' };
     const lines = (quote.lines || []).map((line) => Object.assign({}, line, {
       displayName: line.kind === 'inspection' ? '深度诊断/拆检费' : line.name,
-      amountText: formatMoney(line.qty * line.price),
+      unit: line.unit || '',
+      amountText: lineAmountCents(line.qty, line.price) === 0 ? '免费' : formatMoney(lineAmountCents(line.qty, line.price)),
       feeSplitText: line.feeSplit
         ? `配件 ${formatMoney(line.feeSplit.partsFee)} · 工时 ${formatMoney(line.feeSplit.laborFee)} · 其他 ${formatMoney(line.feeSplit.otherFee)}`
         : '',

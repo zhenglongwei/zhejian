@@ -36,6 +36,8 @@ test('报价提交必须明确项目是否含配件，并携带配件身份', as
   let savedPayload = null;
   const originalSave = api.saveQuote;
   const originalOwnerLink = api.createOwnerLink;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalSetTimeout = global.setTimeout;
   global.setTimeout = (fn) => { fn(); return 0; };
   api.saveQuote = (orderId, lines) => {
@@ -74,10 +76,12 @@ test('报价提交必须明确项目是否含配件，并携带配件身份', as
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(savedPayload[0].supplyType, 'parts');
     assert.equal(savedPayload[0].partBrand, '博世');
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(savedPayload[0].partModel, 'UI-001');
   } finally {
     api.saveQuote = originalSave;
     api.createOwnerLink = originalOwnerLink;
+    api.scanOrderAlerts = originalScan;
     global.setTimeout = originalSetTimeout;
     delete global.Page;
     delete global.wx;
@@ -98,7 +102,8 @@ test('施工页按配件项目计算旧件去向、新件和完工缺项', () =>
   ];
   const empty = page.makeItem(order, line, true);
   assert.equal(empty.missing.includes('施工说明'), true);
-  assert.ok(empty.missing.includes('新件照'));
+  assert.equal(empty.missing.includes('完工 / 新件标识'), true);
+  assert.equal(empty.missing.includes('新件照'), false);
   assert.ok(empty.missing.includes('旧件去向'));
   assert.equal(empty.groups.reduce((count, group) => count + group.photos.length, 0), 0,
     '未建施工记录时不得把预检空归属照片带入项目');
@@ -210,7 +215,7 @@ test('施工页连续两批选图不会互相覆盖，乱序上传响应只更�
   const page = setupWorkPage(api, (filePath) => new Promise((resolve, reject) => pending.push({ filePath, resolve, reject })));
   let chooseCallback;
   global.wx.chooseMedia = (options) => { chooseCallback = options.success; };
-  const event = { currentTarget: { dataset: { index: 0, kind: 'finish' } } };
+  const event = { currentTarget: { dataset: { index: 0, kind: 'work_result' } } };
 
   try {
     page.choosePhoto(event);
@@ -218,7 +223,7 @@ test('施工页连续两批选图不会互相覆盖，乱序上传响应只更�
     page.choosePhoto(event);
     chooseCallback({ tempFiles: [{ tempFilePath: 'b1.jpg' }] });
     await flushPromises();
-    let photos = page.data.items[0].groups.find((group) => group.kind === 'finish').photos;
+    let photos = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos;
     assert.equal(photos.length, 3);
     assert.deepEqual(photos.map((photo) => photo.localPath), ['a1.jpg', 'a2.jpg', 'b1.jpg']);
     assert.equal(pending.length, 3, '队列应同时上传前三张');
@@ -226,7 +231,7 @@ test('施工页连续两批选图不会互相覆盖，乱序上传响应只更�
     const b = pending.find((job) => job.filePath === 'b1.jpg');
     b.resolve({ url: 'https://img.test/b1.jpg' });
     await flushPromises();
-    photos = page.data.items[0].groups.find((group) => group.kind === 'finish').photos;
+    photos = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos;
     assert.equal(photos.length, 3);
     assert.equal(photos.find((photo) => photo.localPath === 'b1.jpg').url, 'https://img.test/b1.jpg');
     assert.equal(photos.filter((photo) => photo.url).length, 1);
@@ -234,7 +239,7 @@ test('施工页连续两批选图不会互相覆盖，乱序上传响应只更�
     pending.find((job) => job.filePath === 'a2.jpg').resolve({ url: 'https://img.test/a2.jpg' });
     pending.find((job) => job.filePath === 'a1.jpg').resolve({ url: 'https://img.test/a1.jpg' });
     await flushPromises();
-    photos = page.data.items[0].groups.find((group) => group.kind === 'finish').photos;
+    photos = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos;
     assert.equal(photos.filter((photo) => photo.url).length, 3);
     assert.ok(photos.every((photo) => !photo.uploading));
   } finally {
@@ -260,19 +265,19 @@ test('施工页失败可重试，删除排队图片后不会被迟到响应加�
   });
   let chooseCallback;
   global.wx.chooseMedia = (options) => { chooseCallback = options.success; };
-  const event = { currentTarget: { dataset: { index: 0, kind: 'finish' } } };
+  const event = { currentTarget: { dataset: { index: 0, kind: 'work_result' } } };
   try {
     page.choosePhoto(event);
     chooseCallback({ tempFiles: [{ tempFilePath: 'bad.jpg' }] });
     await flushPromises();
     firstReject(new Error('network'));
     await flushPromises();
-    let photo = page.data.items[0].groups.find((group) => group.kind === 'finish').photos[0];
+    let photo = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos[0];
     assert.equal(photo.uploadError, true);
 
-    page.retryUpload({ currentTarget: { dataset: { itemIndex: 0, kind: 'finish', photoId: photo.clientId } } });
+    page.retryUpload({ currentTarget: { dataset: { itemIndex: 0, kind: 'work_result', photoId: photo.clientId } } });
     await flushPromises();
-    photo = page.data.items[0].groups.find((group) => group.kind === 'finish').photos[0];
+    photo = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos[0];
     assert.equal(photo.uploadError, false);
     assert.equal(photo.url, 'https://img.test/bad.jpg');
     assert.equal(attempts, 2);
@@ -280,12 +285,12 @@ test('施工页失败可重试，删除排队图片后不会被迟到响应加�
     page.choosePhoto(event);
     chooseCallback({ tempFiles: [{ tempFilePath: 'queued.jpg' }] });
     // 正在进行的任务结束后，排队任务才启动；先删除应取消排队。
-    const queued = page.data.items[0].groups.find((group) => group.kind === 'finish').photos
+    const queued = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos
       .find((entry) => entry.localPath === 'queued.jpg');
-    page.removePhoto({ currentTarget: { dataset: { itemIndex: 0, kind: 'finish', photoId: queued.clientId } } });
+    page.removePhoto({ currentTarget: { dataset: { itemIndex: 0, kind: 'work_result', photoId: queued.clientId } } });
     await flushPromises();
     await flushPromises();
-    const paths = page.data.items[0].groups.find((group) => group.kind === 'finish').photos.map((entry) => entry.localPath);
+    const paths = page.data.items[0].groups.find((group) => group.kind === 'work_result').photos.map((entry) => entry.localPath);
     assert.ok(!paths.includes('queued.jpg'));
   } finally {
     page.onUnload();
@@ -322,8 +327,10 @@ test('交车页连续选择车况和里程照片不会互相覆盖，提交保�
   const api = require('../../services/api');
   const originalUpload = api.uploadImage;
   const originalHandover = api.handover;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
-  global.wx = { showToast() {} };
+  global.wx = { showToast() {}, showLoading() {}, hideLoading() {}, showModal() {} };
   const page = loadPage('pages/handover/index.js');
   page._photoQueue = createPhotoUploadQueue((job) => page.runUpload(job), 3);
   page.setData({
@@ -364,12 +371,15 @@ test('交车页连续选择车况和里程照片不会互相覆盖，提交保�
 
     page.submit();
     page.submit();
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(handoverCalls, 1);
     assert.deepEqual(handoverPayload.photos.map((photo) => photo.evidenceKind), ['delivery', 'delivery', 'dashboard']);
   } finally {
     page.onUnload();
     api.uploadImage = originalUpload;
     api.handover = originalHandover;
+    api.scanOrderAlerts = originalScan;
     delete global.Page;
     delete global.wx;
     delete global.getApp;

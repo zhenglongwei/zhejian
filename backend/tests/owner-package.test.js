@@ -145,6 +145,7 @@ test('合并包一次呈现预检报告、拆检方案与拆检报价', async ()
     part: '前刹车分泵',
     reason: '预检发现刹车片磨损接近极限',
     inspectTarget: '分泵活塞是否卡滞、是否有渗漏',
+    nonTeardownSummary: '门店认为需拆检进一步确认',
     sourceLabel: '预检异常项',
     sourceItemName: '刹车片厚度'
   }]);

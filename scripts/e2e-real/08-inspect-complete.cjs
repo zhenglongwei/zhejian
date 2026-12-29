@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { RealFlow, sleep, EVIDENCE_DIR } = require('./driver.cjs');
+const { precheckChecklistStats } = require('../../constants/precheck-checklist');
 
 const ORDER_ID = process.env.TEST_ORDER_ID || 'o_6fe9098a-8e5d-4e81-b30d-69bdcb057394';
 const EVIDENCE_IMAGE = 'C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/表面破损.jpeg';
@@ -59,8 +60,9 @@ async function state(flow) { return (await flow.state()).pageData; }
       return cur.checklist && cur.checklist.length && cur.intake;
     }, { timeout: 30000, label: '预检清单加载' });
     s = await state(flow);
-    await flow.assert(s.checklist.reduce((n, g) => n + g.items.length, 0) === 29, '清单共 29 项');
-    await flow.assert(s.progress.requiredTotal === 13, '快速模式必检 13 项', s.progress);
+    const quickStats = precheckChecklistStats('quick');
+    await flow.assert(s.checklist.reduce((n, g) => n + g.items.length, 0) === quickStats.total, `清单共 ${quickStats.total} 项`);
+    await flow.assert(s.progress.requiredTotal === quickStats.required, `快速模式必检 ${quickStats.required} 项`, s.progress);
     await flow.screenshot('50-inspect-overview');
 
     // 模式切换已验证过时，不重复切换；首次执行仍完整走一遍。

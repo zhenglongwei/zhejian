@@ -16,7 +16,7 @@
     <view class="card-title">报价明细</view>
     <view wx:for="{{lines}}" wx:key="id" class="confirm-line-wrap">
       <view class="between confirm-line">
-        <text>{{item.displayName}} × {{item.qty}}</text>
+        <text>{{item.displayName}} × {{item.qty}}{{item.unit ? ' ' + item.unit : ''}}</text>
         <text>{{item.amountText}}</text>
       </view>
       <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="confirm-fee-terms">
@@ -27,7 +27,7 @@
         <text wx:if="{{item.supplyType === 'parts'}}">配件来源：{{item.partSourceText}}</text>
         <text wx:if="{{item.supplyType === 'parts' && item.partBrand}}">品牌：{{item.partBrand}}</text>
         <text wx:if="{{item.supplyType === 'parts' && item.partModel}}">型号 / 规格：{{item.partModel}}</text>
-        <text>{{item.feeSplitText || '打包价，未拆分配件与工时'}}</text>
+        <text wx:if="{{item.feeSplitText}}">{{item.feeSplitText}}</text>
         <text wx:if="{{item.feeSplit.note || item.feeSplitNote}}">费用说明：{{item.feeSplit.note || item.feeSplitNote}}</text>
         <text wx:if="{{item.warranty}}">项目质保：{{item.warranty}}</text>
       </view>

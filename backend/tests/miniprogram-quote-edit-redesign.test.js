@@ -135,16 +135,15 @@ function withDraftApi(handlers = {}) {
     decideQuoteDraftItem: api.decideQuoteDraftItem,
     saveQuote: api.saveQuote
   };
-  const calls = { decides: [], saves: [] };
-  api.getOrder = () => Promise.resolve(handlers.order || order());
-  api.getQuoteDraft = () => Promise.resolve(draftView({ generated: false, judgments: [] }));
-  api.generateQuoteDraft = () => Promise.resolve(handlers.draft || draftView());
-  api.decideQuoteDraftItem = (orderId, judgmentId, payload) => {
-    calls.decides.push({ judgmentId, payload });
-    return handlers.decide
-      ? handlers.decide(judgmentId, payload)
-      : Promise.resolve({ judgment: null, draft: draftView() });
+  const calls = { forbiddenAiDraft: 0, saves: [] };
+  const forbidden = () => {
+    calls.forbiddenAiDraft += 1;
+    return Promise.resolve(draftView());
   };
+  api.getOrder = () => Promise.resolve(handlers.order || order());
+  api.getQuoteDraft = forbidden;
+  api.generateQuoteDraft = forbidden;
+  api.decideQuoteDraftItem = forbidden;
   api.saveQuote = (orderId, lines) => {
     calls.saves.push({ orderId, lines });
     return Promise.resolve(order());
@@ -153,78 +152,47 @@ function withDraftApi(handlers = {}) {
     calls,
     restore() {
       Object.assign(api, original);
+      if (!original.getQuoteDraft) delete api.getQuoteDraft;
+      if (!original.generateQuoteDraft) delete api.generateQuoteDraft;
+      if (!original.decideQuoteDraftItem) delete api.decideQuoteDraftItem;
     }
   };
 }
 
-test('AI 推荐直接显示为报价行：默认只露核心字段，点 AI 推荐才展开推荐理由', async () => {
+test('报价页不再自动 AI 补报价行：进页为干净手工清单，手工加项与填价直接可用', async () => {
   installWx();
   installApp();
-  const api = withDraftApi({
-    draft: draftView({
-      judgments: [
-        judgment(),
-        judgment({
-          judgmentId: 'aj2',
-          name: '四轮定位',
-          partAdvice: '仅前轮定位',
-          laborAdvice: '',
-          basis: '方向盘跑偏',
-          photoId: '',
-          priceHint: null
-        })
-      ]
-    })
-  });
+  const api = withDraftApi();
   const page = loadPage('pages/quote/edit/index.js');
   try {
     page.onLoad({ id: 'o_redesign' });
     await settle();
 
-    assert.deepEqual(page.data.lines.map((line) => line.name), ['更换前刹车片', '四轮定位'], 'AI 推荐直接进入报价单');
-    assert.equal(page.data.draftJudgments.length, 2);
-    assert.equal(page.data.draftPendingCount, 2);
-    const first = page.data.lines[0];
-    const second = page.data.lines[1];
-    assert.equal(first.ai.status, 'pending');
-    assert.equal(first.ai.open, false, '推荐理由默认收起');
-    assert.equal(first.ai.partAdvice, '品牌件，规格以门店常用件为准');
-    assert.equal(first.ai.laborAdvice, '拆卸更换并调整');
-    assert.equal(first.ai.basis, '预检发现磨损接近极限');
-    assert.match(first.ai.priceHintText, /本店历史 2 次/);
-    assert.equal(first.price, 0, 'AI 不预填金额');
-    assert.equal(first.priceText, '');
-    assert.equal(first.photoId, 'p1');
-    assert.equal(second.price, 0);
-    assert.equal(second.priceText, '');
-    assert.equal(second.ai.priceHintText, '', '没有历史价就不显示这一行理由');
+    assert.equal(api.calls.forbiddenAiDraft, 0, '进页不请求任何 AI 报价草稿接口');
+    assert.deepEqual(page.data.lines, [], '新主报价不自动铺 AI 推荐行');
+    assert.equal(page.data.missingFindingsCount, 1, '本地直接提示可手工带入的检测发现');
 
-    page.toggleAiReason({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.lines[0].ai.open, true, '点 AI 推荐才展开');
-    assert.equal(page.data.lines[1].ai.open, false, '只展开点中的那条');
-    page.toggleAiReason({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.lines[0].ai.open, false);
-    page.toggleAiReason({ currentTarget: { dataset: { index: 9 } } });
-    assert.equal(page.data.lines[0].ai.open, false, '无效下标不改变状态');
+    page.addLine();
+    page.onLineInput({ currentTarget: { dataset: { index: 0, field: 'name' } }, detail: { value: '更换前刹车片' } });
+    page.onLineInput({ currentTarget: { dataset: { index: 0, field: 'price' } }, detail: { value: '460' } });
+    page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'service' } } });
 
-    page.onLineInput({
-      currentTarget: { dataset: { index: 0, field: 'price' } },
-      detail: { value: '460' }
-    });
+    assert.equal(page.data.lines[0].name, '更换前刹车片');
     assert.equal(page.data.lines[0].price, 46000);
     assert.equal(page.data.lines[0].priceText, '460');
-    assert.equal(page.data.lines[0].amountText, '¥460');
-    assert.equal(page.data.lines[0].ai.status, 'pending', '发出前才逐项记录确认或改判');
-    assert.equal(api.calls.decides.length, 0, '填金额不调用 AI 判定');
-    assert.equal(typeof page.decideDraft, 'undefined');
-    assert.equal(typeof page.toggleDraftDetail, 'undefined');
+    assert.equal(page.data.lines[0].ai, undefined, '报价行不再携带 AI 推荐元数据');
+    assert.equal(page.data.lines[0].draftHint, undefined);
+    assert.equal(typeof page.loadDraft, 'undefined');
+    assert.equal(typeof page.requestDraft, 'undefined');
+    assert.equal(typeof page.toggleAiReason, 'undefined');
+    assert.equal(typeof page.submitAiDecisions, 'undefined');
   } finally {
     api.restore();
     cleanup();
   }
 });
 
-test('报价行明细默认收起；切成含配件自动展开，切换回来不丢已填信息', () => {
+test('报价行明细默认收起；含配件只在行上露出配件来源、不再整块展开明细，切换回来不丢已填信息', () => {
   installWx();
   installApp();
   const page = loadPage('pages/quote/edit/index.js');
@@ -235,17 +203,18 @@ test('报价行明细默认收起；切成含配件自动展开，切换回来�
 
     page.toggleLineDetail({ currentTarget: { dataset: { index: 0 } } });
     assert.equal(page.data.lines[0].detailOpen, true);
+    page.toggleLineDetail({ currentTarget: { dataset: { index: 9 } } });
+    assert.equal(page.data.lines[0].detailOpen, true, '无效下标不改变状态');
     page.toggleLineDetail({ currentTarget: { dataset: { index: 0 } } });
     assert.equal(page.data.lines[0].detailOpen, false);
-
-    page.toggleLineDetail({ currentTarget: { dataset: { index: 9 } } });
-    assert.equal(page.data.lines[0].detailOpen, false, '无效下标不改变状态');
 
     page.onLineInput({ currentTarget: { dataset: { index: 0, field: 'partBrand' } }, detail: { value: '博世' } });
     page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'parts' } } });
     assert.equal(page.data.lines[0].supplyType, 'parts');
-    assert.equal(page.data.lines[0].detailOpen, true, '必须填配件时自动展开明细');
+    assert.equal(page.data.lines[0].detailOpen, false, '含配件来源直接露在行上，不再整块展开明细');
 
+    page.toggleLineDetail({ currentTarget: { dataset: { index: 0 } } });
+    assert.equal(page.data.lines[0].detailOpen, true);
     page.toggleLineDetail({ currentTarget: { dataset: { index: 0 } } });
     page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'service' } } });
     assert.equal(page.data.lines[0].detailOpen, false, '切回纯工时不会再次自动展开');
@@ -256,7 +225,7 @@ test('报价行明细默认收起；切成含配件自动展开，切换回来�
   }
 });
 
-test('校验失败自动展开出错行的明细与费用组成，并把错误面板与字段提示同步写入', async () => {
+test('校验失败写入错误面板与字段提示；核心字段出错时不强行展开明细', async () => {
   installWx();
   installApp();
   const api = withDraftApi();
@@ -277,24 +246,16 @@ test('校验失败自动展开出错行的明细与费用组成，并把错误�
       partSource: '',
       partBrand: '',
       partModel: '',
-      detailOpen: false,
-      feeSplitEnabled: true,
-      feeSplitExpanded: false,
-      splitMatched: false,
-      partsFeeText: '100.00',
-      laborFeeText: '0.00',
-      otherFeeText: '0.00'
+      detailOpen: false
     });
     page.setData({ lines: [line] });
 
     assert.equal(page.submit(), false);
     assert.equal(page.data.formErrorVisible, true, '错误面板同步出现');
-    assert.equal(page.data.lines[0].detailOpen, true, '明细里有必填未填时自动展开');
-    assert.equal(page.data.lines[0].feeSplitExpanded, true, '费用组成有差额时展开到字段');
+    assert.equal(page.data.lines[0].detailOpen, false, '缺配件来源在行上直接露出来源，不展开明细');
     assert.ok(page.data.fieldErrors[`line_${line.key}_partSource`]);
     assert.equal(page.data.fieldErrors[`line_${line.key}_partBrand`], undefined, '配件品牌选填，不拦截');
     assert.equal(page.data.fieldErrors[`line_${line.key}_partModel`], undefined, '型号规格选填，不拦截');
-    assert.ok(page.data.fieldErrors[`line_${line.key}_feeSplitTotal`]);
     assert.equal(api.calls.saves.length, 0, '校验没过不发起提交');
 
     const serviceLine = Object.assign({}, page.data.lines[0], {
@@ -304,23 +265,35 @@ test('校验失败自动展开出错行的明细与费用组成，并把错误�
       priceText: '180',
       supplyType: 'service',
       partSource: 'store',
-      detailOpen: false,
-      feeSplitEnabled: false,
-      feeSplitExpanded: false,
-      splitMatched: false
+      detailOpen: false
     });
     page.setData({ lines: [serviceLine], formErrorVisible: false });
     page.onLineInput({ currentTarget: { dataset: { index: 0, field: 'qty' } }, detail: { value: '' } });
     assert.equal(page.submit(), false);
     assert.equal(page.data.lines[0].detailOpen, false, '核心字段出错不强行展开明细');
-    assert.equal(page.data.fieldErrors[`line_${serviceLine.key}_qty`], '项目数量需大于 0');
+    assert.equal(page.data.fieldErrors[`line_${serviceLine.key}_qty`], '项目数量需大于 0，最多两位小数');
+
+    const partsOnlySourceLine = Object.assign({}, page.data.lines[0], {
+      key: line.key + '_src',
+      name: '更换前刹车片',
+      qty: 1,
+      price: 18000,
+      priceText: '180',
+      supplyType: 'parts',
+      partSource: '',
+      detailOpen: false
+    });
+    page.setData({ lines: [partsOnlySourceLine], formErrorVisible: false, fieldErrors: {} });
+    assert.equal(page.submit(), false);
+    assert.equal(page.data.lines[0].detailOpen, false, '缺配件来源时不再展开明细，来源直接露在行上');
+    assert.ok(page.data.fieldErrors[`line_${partsOnlySourceLine.key}_partSource`]);
   } finally {
     api.restore();
     cleanup();
   }
 });
 
-test('增项缺照片时自动展开对应行的明细；面板定位也会展开出错字段所在明细', async () => {
+test('增项缺照片时自动展开对应行的明细；面板定位不再展开已删除的明细字段', async () => {
   installWx();
   installApp();
   const api = withDraftApi();
@@ -359,7 +332,15 @@ test('增项缺照片时自动展开对应行的明细；面板定位也会展�
         target: `quote-line-${line.key}-partSource`
       }
     });
-    assert.equal(page.data.lines[0].detailOpen, true, '错误面板点条目也能展开明细');
+    assert.equal(page.data.lines[0].detailOpen, false, '配件来源在行上直接显示，定位错误时不展开明细');
+
+    page.locateFormError({
+      detail: {
+        key: `line_${line.key}_feeSplit`,
+        target: `quote-line-${line.key}-feeSplit`
+      }
+    });
+    assert.equal(page.data.lines[0].detailOpen, false, '费用组成已从报价行移除，不存在可定位字段');
     await new Promise((resolve) => setTimeout(resolve, 120));
   } finally {
     api.restore();
@@ -388,7 +369,7 @@ test('配件品牌、型号规格与质保均为选填；新行不再预填“�
   assert.doesNotMatch(wxml, /按门店质保政策执行/);
 });
 
-test('报价页按操作顺序排版：报价项目含 AI 推荐，附加费用在内，底部固定合计与发送', () => {
+test('报价页按操作顺序排版：报价项目手工维护（无内嵌 AI 推荐），附加费用在内，底部固定合计与发送', () => {
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
   const wxss = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxss'), 'utf8');
 
@@ -397,27 +378,21 @@ test('报价页按操作顺序排版：报价项目含 AI 推荐，附加费用�
   const additionalAt = wxml.indexOf('class="quote-additional"');
   const detectionAt = wxml.indexOf('class="card detection-fee"');
   const submitAt = wxml.indexOf('class="quote-submit-bar"');
-  assert.ok(alertsAt > 0 && alertsAt < linesAt, '预警在报价项目之前');
+  assert.ok(alertsAt > linesAt, '预警面板默认收起，不占报价项目上方空间');
+  assert.match(wxml, /slot="right" class="ai-alert-entry[^"]*"[^>]*bindtap="openAiAlerts"/);
   assert.ok(linesAt < additionalAt && detectionAt > additionalAt, '附加费用排在报价项目之后');
   assert.ok(detectionAt < submitAt, '底部固定栏在最后');
 
-  assert.match(wxml, /AI 推荐/);
-  assert.match(wxml, /bindtap="toggleAiReason"/);
-  assert.match(wxml, /class="line__ai-tag[^"]*"[^>]*bindtap="toggleAiReason"/);
-  assert.match(wxml, /wx:if="\{\{item\.ai && item\.ai\.open\}\}"/);
-  assert.match(wxml, /class="line__ai-reason"/);
-  assert.match(wxml, /class="line__ai-row"/);
-  assert.match(wxml, /line__ai-label">来自</);
-  assert.match(wxml, /line__ai-label">依据</);
-  assert.match(wxml, /line__ai-label">配件</);
-  assert.match(wxml, /line__ai-label">工时</);
-  assert.match(wxml, /line__ai-label">历史价</);
   assert.match(wxml, /纯工时/);
   assert.match(wxml, /含配件/);
   assert.match(wxml, /bindtap="toggleLineDetail"/);
   assert.match(wxml, /wx:if="\{\{item\.detailOpen\}\}"/);
   assert.match(wxml, /明细 ▾/);
-  assert.match(wxml, /wx:if="\{\{item\.qty > 1\}\}"/);
+  assert.match(wxml, /wx:if="\{\{item\.qty !== 1\}\}"/);
+  const partSourceAt = wxml.indexOf('id="quote-line-{{item.key}}-partSource"');
+  const detailAt = wxml.indexOf('wx:if="{{item.detailOpen}}"');
+  assert.ok(partSourceAt > 0 && partSourceAt < detailAt, '含配件来源直接露在行上，不藏在明细里');
+  assert.match(wxss, /\.line__price-box\b/, '金额输入自成一组，作为行内主数字');
   assert.match(wxml, /附加费用/);
   assert.match(wxml, /bindinput="onDetectionNoteInput"/);
   assert.match(wxml, /bindtap="openDetectionCustom"/);
@@ -441,13 +416,13 @@ test('报价页按操作顺序排版：报价项目含 AI 推荐，附加费用�
   assert.match(evidenceBlock, /增项现场照片/);
 
   assert.doesNotMatch(wxml, /新建事前告知|先让车主确认拆检范围与费用|auth-form/, '不再在报价页单独发起拆检事前告知');
-  assert.doesNotMatch(wxml, /AI 建议/, 'AI 推荐不再单独成块');
+  assert.doesNotMatch(wxml, /AI 建议/);
   assert.doesNotMatch(wxml, /采纳加入报价单/);
   assert.doesNotMatch(wxml, /onDraftPriceInput/);
   assert.doesNotMatch(wxml, /toggleDraftDetail/);
   assert.doesNotMatch(wxml, /sugg-card|sugg-override/);
-  assert.doesNotMatch(wxml, /draftJudgments/, '页面不再渲染独立的 AI 建议列表');
-  assert.doesNotMatch(wxml, /line__draft-hint|line__ai-note/, '推荐理由只在点 AI 推荐后出现在固定位置');
+  assert.doesNotMatch(wxml, /draftJudgments/);
+  assert.doesNotMatch(wxml, /AI 推荐|toggleAiReason|line__ai-|重新起草|regenerateDraft/);
   assert.doesNotMatch(wxml, /warranty-presets|selectWarranty/, '质保预设整排已从明细里删掉');
   assert.doesNotMatch(wxml, /自动匹配/);
   assert.doesNotMatch(wxml, /型号 \/ 规格 \/ 零件号/);
@@ -466,9 +441,7 @@ test('报价页按操作顺序排版：报价项目含 AI 推荐，附加费用�
   assert.doesNotMatch(wxml, /quote-submit-note/);
   assert.doesNotMatch(wxml, /line__parts/);
 
-  assert.match(wxss, /\.line__ai-tag\b/);
-  assert.match(wxss, /\.line__ai-reason\b/);
-  assert.match(wxss, /\.line__ai-row\b/);
+  assert.doesNotMatch(wxss, /\.line__ai-|\.quote-notice/);
   assert.match(wxss, /\.line__core\b/);
   assert.match(wxss, /\.line__detail\b/);
   assert.match(wxss, /\.quote-bar-total\b/);
@@ -525,7 +498,7 @@ test('报价行名称校验：检测/检查类不能作为正式项目，增项�
     assert.equal(page.submit(), false);
     assert.equal(
       page.data.fieldErrors[`line_${base.key}_name`],
-      '「灯光检查」属于检测/检查项目，不能作为正式报价项目；如需收费请合并在「深度诊断/拆检费」中'
+      '「灯光检查」属于检测/检查项目，不能作为正式报价项目；如需收费请合并在「深度诊断/拆检费」中（已确诊项目请写纯维修动作名称，未确诊检查或“视情况更换”请写入拆检费范围说明）'
     );
     assert.equal(page.data.formErrorVisible, true);
     assert.equal(api.calls.saves.length, 0, '校验没过不发起提交');

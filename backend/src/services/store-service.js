@@ -6,6 +6,7 @@ const { badRequest, conflict, HttpError, notFound } = require('../lib/http-error
 const { PERMISSIONS, assertPermission } = require('../domain/permissions');
 const { recordAudit } = require('./audit-service');
 const { sessionView, employeesByOpenId, employeeInclude, storeView } = require('./wechat-auth-service');
+const { normalizeProfileData } = require('./store-profile-service');
 
 function verifyBindTicket(ticket) {
   try {
@@ -157,10 +158,8 @@ async function updateStore(payload, auth) {
       data[key] = [...new Set((payload[key] || []).map((value) => String(value).trim()).filter(Boolean))];
     }
   }
+  Object.assign(data, normalizeProfileData(payload, auth.storeId));
   if (payload.publicProfile !== undefined) data.publicProfile = payload.publicProfile === true;
-  if (payload.certificateNoteDefault !== undefined) {
-    data.certificateNoteDefault = String(payload.certificateNoteDefault).trim();
-  }
   const store = await prisma.$transaction(async (tx) => {
     const result = await tx.store.updateMany({ where: { id: auth.storeId, status: 'active' }, data });
     if (result.count !== 1) throw notFound('门店不存在或已停用');

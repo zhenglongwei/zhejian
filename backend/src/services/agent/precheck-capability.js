@@ -5,15 +5,33 @@ const orderService = require('../order-service');
 const precheckPlan = require('../precheck-plan-service');
 const { badRequest } = require('../../lib/http-error');
 const { PRECHECK_CHECKLIST, uncheckedItemsFor } = require('../../../../constants/precheck-checklist');
+const { ringChecklistItems, VEHICLE_PLAN_SOURCE } = require('../../../../constants/vehicle-precheck');
 const { handlingLabel } = require('../../../../constants/precheck-report');
 const { precheckGaps } = require('../../domain/precheck');
+const { committedPhotos, isPendingPhoto } = require('../../domain/photo-pending');
 const { signUndo, UNDO_TTL_MS } = require('./confirmation');
+const { fixedItemByPart } = require('../../../../constants/precheck-plan');
 const { validatePhotoUrl } = require('./stage-helpers');
+const pendingContext = require('./pending-photo-context');
 
 const RESULTS = ['normal', 'abnormal', 'unchecked', 'na'];
 const HANDLINGS = ['now', 'suggest', 'observe'];
 const RESULT_LABELS = { normal: '正常', abnormal: '异常', unchecked: '未检查', na: '不适用' };
 const UNDO_TOKEN_LIMIT = 3600;
+// 新增选检项不都在对话“必检未完成”名单里，口语叫法兜底归到固定项，避免重复写成自定义项。
+const NEW_ITEM_ALIAS_FALLBACK = new Set([
+  'glass_damage', 'wheel_bolt', 'sunroof', 'window_lock', 'horn',
+  'ac_cooling', 'cabin_filter', 'air_filter', 'alternator_charge', 'coolant_hose', 'brake_handbrake'
+]);
+
+function checklistNameOf(key) {
+  if (!key) return '';
+  for (const group of PRECHECK_CHECKLIST) {
+    const hit = group.items.find((entry) => entry.key === key);
+    if (hit) return hit.name;
+  }
+  return '';
+}
 
 function cleanText(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max || 500);
@@ -63,6 +81,15 @@ function resolveChecklistEntry(query) {
     }
   }
   if (matches.length === 1) return { entry: matches[0].entry, group: matches[0].group, ambiguous: [] };
+  if (!matches.length) {
+    const aliased = fixedItemByPart(raw, { method: 'visual' });
+    if (aliased && NEW_ITEM_ALIAS_FALLBACK.has(aliased.key)) {
+      for (const group of PRECHECK_CHECKLIST) {
+        const entry = group.items.find((item) => item.key === aliased.key);
+        if (entry) return { entry, group, ambiguous: [] };
+      }
+    }
+  }
   return {
     entry: null,
     group: null,
@@ -95,7 +122,12 @@ function itemPayloads(order) {
     disposition: item.disposition || '',
     photoId: item.photoId || null,
     note: item.note || '',
-    bodyPart: item.bodyPart || ''
+    bodyPart: item.bodyPart || '',
+    planSource: item.planSource || '',
+    planRequired: !!item.planRequired,
+    planMethod: item.planMethod || '',
+    planGuide: item.planGuide || null,
+    planReason: item.planReason || null
   }));
 }
 
@@ -103,7 +135,7 @@ function inspectPhotoPayloads(order, photos) {
   const keyByItemId = new Map((order.inspectionItems || []).map((item) => [item.id, item.checklistKey || item.id || '']));
   const source = Array.isArray(photos) ? photos : (order.photos || []);
   return source
-    .filter((photo) => (photo.stage || 'intake') === 'inspect')
+    .filter((photo) => !isPendingPhoto(photo) && (photo.stage || 'intake') === 'inspect')
     .map((photo) => {
       const key = photo.inspectionItemId
         ? (keyByItemId.get(photo.inspectionItemId) || '')
@@ -121,6 +153,53 @@ function inspectPhotoPayloads(order, photos) {
     });
 }
 
+// v2 助手盘点口径与页面一致：环检固定 3 项（单一「环检留证」组）+ 已采用的本车检测项（planRequired 区分必/选）。
+function buildV2SummaryGroups(items, fixedNames, requiredLeft) {
+  const byGroup = new Map();
+  const ensureGroup = (key, groupName, liftRequired) => {
+    if (!byGroup.has(key)) byGroup.set(key, { group: key, groupName, liftRequired, items: [] });
+    return byGroup.get(key);
+  };
+  ringChecklistItems().forEach((entry) => {
+    fixedNames.add(entry.name);
+    const saved = items.find((it) => (it.checklistKey && it.checklistKey === entry.key) || it.name === entry.name);
+    const result = saved ? saved.result || '' : '';
+    if (!result) requiredLeft.push(entry.name);
+    ensureGroup('ring_evidence', '环检留证', false).items.push({
+      key: entry.key,
+      name: entry.name,
+      level: 'required',
+      safety: !!entry.safety,
+      result,
+      handling: saved ? saved.handling || '' : '',
+      bodyPart: saved ? saved.bodyPart || '' : '',
+      note: saved ? saved.note || '' : '',
+      liftBlocked: false
+    });
+  });
+  const planItems = items.filter((item) => item.planSource === VEHICLE_PLAN_SOURCE);
+  planItems.forEach((item) => {
+    fixedNames.add(String(item.name || '').trim());
+    const required = !!item.planRequired;
+    const result = item.result || '';
+    if (required && !result) requiredLeft.push(item.name);
+    ensureGroup(item.groupName || '车辆检测', item.groupName || '车辆检测', item.planMethod === 'lift').items.push({
+      key: item.checklistKey || item.id || '',
+      name: item.name,
+      level: required ? 'required' : 'optional',
+      safety: false,
+      method: item.planMethod || 'visual',
+      guide: item.planGuide || '',
+      result,
+      handling: item.handling || '',
+      bodyPart: item.bodyPart || '',
+      note: item.note || '',
+      liftBlocked: false
+    });
+  });
+  return Array.from(byGroup.values());
+}
+
 function buildPrecheckState(order, options = {}) {
   const roadTestRequired = !!options.roadTestRequired;
   const items = order.inspectionItems || [];
@@ -130,7 +209,10 @@ function buildPrecheckState(order, options = {}) {
   const savedByKey = new Map(items.filter((item) => item.checklistKey).map((item) => [item.checklistKey, item]));
   const fixedNames = new Set();
   const requiredLeft = [];
-  const groups = PRECHECK_CHECKLIST.map((group) => {
+  const isV2 = Number(order.precheckSchemaVersion) === 2;
+  const groups = isV2
+    ? buildV2SummaryGroups(items, fixedNames, requiredLeft)
+    : PRECHECK_CHECKLIST.map((group) => {
     const liftGroup = group.group === 'lift';
     const roadGroup = group.group === 'road';
     return {
@@ -175,12 +257,15 @@ function buildPrecheckState(order, options = {}) {
   const unchecked = uncheckedItemsFor({
     inspectionItems: items,
     precheckMode: mode,
+    precheckSchemaVersion: order.precheckSchemaVersion,
     liftDone
   });
   return {
     plate: order.plateNumber || '',
     demand: order.ownerRequest || '',
+    fuelLevel: order.fuelLevel || '',
     mileage: order.intakeMileage || 0,
+    precheckSchemaVersion: Number(order.precheckSchemaVersion) || 1,
     precheckMode: mode,
     liftDone,
     roadTestRequired,
@@ -192,7 +277,8 @@ function buildPrecheckState(order, options = {}) {
     gaps,
     unchecked,
     canComplete: !order.precheckCompletedAt && !gaps.some((gap) => gap.blocking),
-    recordedCount: items.filter((item) => !!item.result).length
+    recordedCount: items.filter((item) => !!item.result).length,
+    ...pendingContext.listForNode(order, 'precheck')
   };
 }
 
@@ -310,6 +396,7 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
     const photoBodyPart = cleanText(entryPhoto.bodyPart, 120) || bodyPart;
     const fallbackCaption = cleanText(`${photoBodyPart || itemName}${note ? `：${note}` : ' 现场照片'}`, 200);
     return {
+      ...(entryPhoto.id ? { id: cleanText(entryPhoto.id, 80) } : {}),
       url,
       caption: cleanText(entryPhoto.caption, 200) || fallbackCaption,
       bodyPart: photoBodyPart
@@ -317,14 +404,37 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
   });
   let photoPayload = null;
   const newPhotos = [];
+  const selectedPhotoIds = [];
   if (normalizedPhotos.length) {
     photoPayload = inspectPhotoPayloads(order);
     normalizedPhotos.forEach((entryPhoto) => {
-      const same = photoPayload.find((photo) => photo.url === entryPhoto.url);
+      const same = (entryPhoto.id && photoPayload.find((photo) => photo.id === entryPhoto.id))
+        || photoPayload.find((photo) => photo.url === entryPhoto.url);
       if (same) {
         if (entryPhoto.caption) same.caption = entryPhoto.caption;
         if (entryPhoto.bodyPart) same.bodyPart = entryPhoto.bodyPart;
-        if (same.id) same.itemKey = bindingKey;
+        same.itemKey = bindingKey;
+        if (same.id) selectedPhotoIds.push(same.id);
+        return;
+      }
+      // 只把本次明确选中的未保存照片放进提交载荷，其他项未保存照片留在 pendingRef 不动。
+      const pendingCandidates = (order.photos || []).filter((photo) => isPendingPhoto(photo)
+        && (photo.stage || 'inspect') === 'inspect'
+        && (entryPhoto.id ? photo.id === entryPhoto.id : photo.url === entryPhoto.url));
+      const pendingRow = entryPhoto.id
+        ? pendingCandidates[0]
+        : (pendingCandidates.length === 1 ? pendingCandidates[0] : null);
+      if (pendingRow) {
+        photoPayload.push({
+          id: pendingRow.id,
+          url: pendingRow.url,
+          caption: entryPhoto.caption || pendingRow.caption || '',
+          captionSource: 'manual',
+          stage: 'inspect',
+          bodyPart: entryPhoto.bodyPart,
+          itemKey: bindingKey
+        });
+        selectedPhotoIds.push(pendingRow.id);
         return;
       }
       const created = {
@@ -338,10 +448,11 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
       };
       photoPayload.push(created);
       newPhotos.push(created);
+      selectedPhotoIds.push(created.id);
     });
   }
   const photoIdForItem = normalizedPhotos.length
-    ? ((photoPayload || []).find((photo) => photo.itemKey === bindingKey && photo.id) || {}).id || null
+    ? (selectedPhotoIds[0] || null)
     : null;
   const target = payloads.find((item) => (existing && item.id && item.id === existing.id) || item.name === itemName);
   const previousSnapshot = existing ? {
@@ -393,7 +504,7 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
     });
   }
   if (!boundPhotos) {
-    const sourcePhotos = photoPayload || (order.photos || []);
+    const sourcePhotos = photoPayload || committedPhotos(order.photos);
     boundPhotos = sourcePhotos.filter((photo) => {
       if (!photo || !String(photo.url || '').trim()) return false;
       const itemId = existing ? existing.id : '';
@@ -403,7 +514,7 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
     });
   }
   const missing = [];
-  const symptomOnly = !!(group && group.symptomOnly);
+  const symptomOnly = !!(group && group.symptomOnly) || (!group && existing && existing.planMethod === 'road');
   if (result === 'abnormal') {
     if (!symptomOnly && !bodyPart) missing.push('具体部位');
     if (!note) missing.push('现象说明');
@@ -468,7 +579,7 @@ async function recordPrecheckItem(orderId, input, auth, services, options) {
         handling,
         bodyPart,
         note,
-        photos: normalizedPhotos.map((photo) => ({ url: photo.url, caption: photo.caption, bodyPart: photo.bodyPart }))
+        photos: normalizedPhotos.map((photo) => ({ ...(photo.id ? { id: photo.id } : {}), url: photo.url, caption: photo.caption, bodyPart: photo.bodyPart }))
       },
       autoLifted,
       missing,
@@ -491,10 +602,14 @@ async function markPrecheckNormal(orderId, input, auth, services, options) {
   if (!['non_safety', 'all'].includes(scope)) throw badRequest('scope 只能是 non_safety 或 all');
   const resolved = servicesOf(services);
   const order = await loadOrderRaw(orderId, auth, services);
-  const roadTestRequired = await roadTestRequiredOf(services, orderId);
+  const isV2 = Number(order.precheckSchemaVersion) === 2;
+  const roadTestRequired = isV2 ? false : await roadTestRequiredOf(services, orderId);
   const beforeLift = !!order.liftDone;
   const targets = [];
-  PRECHECK_CHECKLIST.forEach((group) => {
+  const batchSource = isV2
+    ? [{ group: 'ring', groupName: '环检留证', liftRequired: false, items: ringChecklistItems() }]
+    : PRECHECK_CHECKLIST;
+  batchSource.forEach((group) => {
     if (group.group === 'road' && !roadTestRequired) return;
     group.items.forEach((entry) => {
       if (scope === 'non_safety') {
@@ -564,12 +679,13 @@ async function markPrecheckNormal(orderId, input, auth, services, options) {
         note: ''
       });
     }
-    changes.push({
-      id: existingRaw ? existingRaw.id || '' : '',
+    // 新建项撤回时直接删除，无需携带一整份全空 previous 快照，避免批量 40 项时签名令牌超长。
+    changes.push(existingRaw ? {
+      id: existingRaw.id || '',
       name: entry.name,
       checklistKey: entry.key,
-      created: !existingRaw,
-      previous: existingRaw ? {
+      created: false,
+      previous: {
         result: existingRaw.result || '',
         handling: existingRaw.handling || '',
         state: existingRaw.state || '',
@@ -577,7 +693,11 @@ async function markPrecheckNormal(orderId, input, auth, services, options) {
         bodyPart: existingRaw.bodyPart || '',
         note: existingRaw.note || '',
         photoId: existingRaw.photoId || null
-      } : null
+      }
+    } : {
+      // 新建项撤回时删除；只带固定项 key 的短标记，避免 40 项批量操作超出签名令牌长度上限。
+      k: entry.key,
+      c: 1
     });
   });
 
@@ -873,22 +993,25 @@ async function undoPrecheck(orderId, snapshot, auth, services) {
     const payloads = itemPayloads(order);
     const toRemove = new Set();
     changes.forEach((change) => {
+      const changeKey = change.checklistKey || change.k || '';
+      const created = change.created === true || change.c === 1;
+      const changeName = change.name || checklistNameOf(changeKey) || changeKey;
       const target = findUndoTarget(payloads, {
         itemId: change.id,
-        checklistKey: change.checklistKey,
-        itemName: change.name
+        checklistKey: changeKey,
+        itemName: change.name || ''
       });
       if (!target) {
-        if (change.created) return;
-        throw badRequest(`「${change.name}」后来又被改过，不能撤回`);
+        if (created) return;
+        throw badRequest(`「${changeName}」后来又被改过，不能撤回`);
       }
       if (!sameValue(target.result, 'normal')
         || !sameValue(target.handling, '')
         || !sameValue(target.bodyPart, '')
         || !sameValue(target.note, '')) {
-        throw badRequest(`「${change.name}」后来又被改过，不能撤回`);
+        throw badRequest(`「${changeName}」后来又被改过，不能撤回`);
       }
-      if (change.created) {
+      if (created) {
         toRemove.add(target.name);
         return;
       }
@@ -907,7 +1030,7 @@ async function undoPrecheck(orderId, snapshot, auth, services) {
     const payload = { items: nextPayloads };
     if (!!order.liftDone !== !!undo.liftBefore) payload.liftDone = !!undo.liftBefore;
     await resolved.orderService.updateInspection(orderId, payload, auth);
-    const names = changes.map((change) => change.name);
+    const names = changes.map((change) => change.name || checklistNameOf(change.k || change.checklistKey) || change.k);
     const cues = [{ type: 'refresh', stage: 'precheck' }];
     if (!!order.liftDone !== !!undo.liftBefore) {
       cues.unshift({ type: 'toggle', stage: 'precheck', field: 'liftDone', value: !!undo.liftBefore });

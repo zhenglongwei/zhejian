@@ -270,10 +270,18 @@ test('公开投影仅含白名单字段，图片只生成受控 URL，敏感值�
   const item = makeCase();
   const view = buildPublicCaseView(item, { publicBaseUrl: 'https://api.example.com' });
 
-  assert.deepEqual(Object.keys(view).sort(), [
-    'amountSummary', 'faq', 'id', 'images', 'priceNote', 'publishedAt',
-    'sections', 'solution', 'store', 'symptom', 'title', 'vehicle'
-  ].sort());
+  // 公开投影只允许白名单字段；新增字段必须先在这里登记。
+  const allowed = new Set([
+    'id', 'title', 'vehicle', 'symptom', 'solution', 'priceNote', 'amountSummary',
+    'sections', 'faq', 'publishedAt', 'store', 'images',
+    'serviceMonth', 'durationText', 'templateVersion'
+  ]);
+  Object.keys(view).forEach((key) => {
+    assert.ok(allowed.has(key), `公开 JSON 不应出现字段：${key}`);
+  });
+  ['id', 'title', 'amountSummary', 'sections', 'faq', 'store', 'images']
+    .forEach((key) => assert.ok(Object.hasOwn(view, key), `公开 JSON 缺少字段：${key}`));
+  assert.equal(view.templateVersion, 1);
   assert.equal(view.faq.length, 0);
   assert.deepEqual(view.store, { id: 's1', name: '杭州临平认证汽修有限公司', city: '' });
   assert.equal(view.publishedAt, '2026-12-12');
@@ -303,9 +311,15 @@ test('公开投影仅含白名单字段，图片只生成受控 URL，敏感值�
   assert.equal(view.amountSummary.excluded, undefined);
 
   assert.deepEqual(view.images.map((image) => image.id), ['ci2', 'ci1']);
+  // 公开图只给受控地址；caption/sectionKey/refType/refKey 用于把图片嵌到正文节点和具体项目下面。
   assert.deepEqual(view.images[0], {
     id: 'ci2',
-    publicUrl: 'https://api.example.com/api/v1/public/case-images/ci2'
+    publicUrl: 'https://api.example.com/api/v1/public/case-images/ci2',
+    caption: '',
+    sectionKey: '',
+    refType: '',
+    refKey: '',
+    sortOrder: 1
   });
   assert.equal(JSON.stringify(view).includes('storage://'), false);
   assert.equal(JSON.stringify(view).includes('masked-1.jpg'), false);
@@ -320,7 +334,7 @@ test('公开投影仅含白名单字段，图片只生成受控 URL，敏感值�
   });
 });
 
-test('完整公开内容返回事实边界，FAQ 单条与正文均标明通用说明', () => {
+test('完整公开内容返回事实边界，FAQ 原样公开并标注适用边界', () => {
   const item = makeCase();
   item.questionSlug = 'headlight-dimness';
   item.sections.push({
@@ -331,12 +345,13 @@ test('完整公开内容返回事实边界，FAQ 单条与正文均标明通用�
   assert.match(view.factBoundary, /未写明“正常”或“已排除”/);
   assert.equal(view.faq.length, 2);
   for (const faq of view.faq) {
-    assert.match(faq.answer, /^【通用说明】/);
     assert.equal(faq.scope, 'general_guidance');
+    assert.match(faq.caseSpecificFacts, /本单/);
+    assert.doesNotMatch(faq.answer, /^【通用说明】/);
   }
   const faqSection = view.sections.find((section) => section.key === 'faq');
-  assert.equal((faqSection.body.match(/答：【通用说明】/g) || []).length, 2);
-  assert.doesNotMatch(faqSection.body, /答：【通用说明】【通用说明】/);
+  assert.equal((faqSection.body.match(/答：/g) || []).length, 2);
+  assert.doesNotMatch(faqSection.body, /【通用说明】/);
 });
 
 test('车主关心的问题按原意公开，不加 FAQ 通用说明，也不混入 FAQ 列表', () => {
@@ -360,7 +375,8 @@ test('车主关心的问题按原意公开，不加 FAQ 通用说明，也不混
   assert.match(ownerqa.body, /问：施工合不合理？\n答：已按确认报价更换并完成路试。/);
   assert.doesNotMatch(ownerqa.body, /【通用说明】/);
   const faq = view.sections.find((section) => section.key === 'faq');
-  assert.match(faq.body, /答：【通用说明】看实际厚度。/);
+  assert.match(faq.body, /答：看实际厚度。/);
+  assert.doesNotMatch(faq.body, /【通用说明】/);
   assert.equal(view.faq.length, 1);
   assert.equal(view.faq[0].question, '刹车片多久换一次？');
 });

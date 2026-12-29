@@ -10,7 +10,7 @@ const CASE_ID = 'c_1fb4b2d5-97d5-4d54-b1da-6741ac962cf0';
     await flow.mp.pageScrollTo(10000);
     await sleep(1500);
     const page = await flow.page();
-    const buttons = await page.$$('.case-actions .btn');
+    const buttons = await page.$$('.case-next__primary, .case-actions .btn');
     for (const button of buttons) {
       console.log('BUTTON', JSON.stringify({ text: await button.text(), offset: await button.offset() }));
     }

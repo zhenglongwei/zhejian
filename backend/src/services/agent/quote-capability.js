@@ -12,7 +12,9 @@ const { signUndo, UNDO_TTL_MS } = require('./confirmation');
 const { badRequest, conflict } = require('../../lib/http-error');
 const { lineDecision, agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
 const { quoteInspectionAuthorization } = require('../../domain/diagnostic-authorization');
+const basisRules = require('../../domain/teardown-basis');
 const { isInspectionQuoteName, inspectionQuoteLineError } = require('../../../../constants/quote-draft');
+const { lineQty, isValidQty, lineAmountCents } = require('../../../../utils/quote-line');
 
 const KINDS = ['main', 'supplement'];
 const MAX_LINES = 100;
@@ -88,6 +90,8 @@ function normalizeStoredLine(line) {
       qty: 1,
       price: Math.max(0, Math.round(Number(line.price) || 0)),
       feeTerms: cleanText(line.feeTerms, 80),
+      itemIds: Array.isArray(line.itemIds) ? line.itemIds.map((id) => cleanText(id, 191)).filter(Boolean).slice(0, 8) : [],
+      risks: cleanText(line.risks, 500),
       supplyType: 'service',
       partSource: '',
       partBrand: '',
@@ -103,7 +107,7 @@ function normalizeStoredLine(line) {
       }
     };
   }
-  const qty = Math.max(1, Math.round(Number(line.qty) || 1));
+  const qty = lineQty(line.qty) || 1;
   const price = Math.max(0, Math.round(Number(line.price) || 0));
   const hasSplit = [line.partsFee, line.laborFee, line.otherFee].some((value) => value !== null && value !== undefined);
   const storedEvidence = line.evidence && typeof line.evidence === 'object' ? line.evidence : {};
@@ -117,6 +121,7 @@ function normalizeStoredLine(line) {
     kind: 'repair',
     name,
     qty,
+    unit: cleanText(line.unit, 10),
     price,
     feeTerms: '',
     supplyType: line.supplyType === 'parts' ? 'parts' : 'service',
@@ -128,6 +133,8 @@ function normalizeStoredLine(line) {
     laborFee: hasSplit ? Math.max(0, Math.round(Number(line.laborFee) || 0)) : null,
     otherFee: hasSplit ? Math.max(0, Math.round(Number(line.otherFee) || 0)) : null,
     feeSplitNote: cleanText(line.feeSplitNote, 120),
+    includedInspectionParts: Array.isArray(line.includedInspectionParts)
+      ? line.includedInspectionParts.map((item) => cleanText(item, 60)).filter(Boolean).slice(0, 8) : undefined,
     evidence: {
       photoId,
       note: cleanText(storedEvidence.note, 500),
@@ -201,8 +208,9 @@ function lineView(line, index) {
     kind: line.kind || 'repair',
     name: line.name,
     qty: line.qty,
+    unit: line.unit || '',
     priceYuan: Number(yuan(line.price)),
-    subtotalYuan: Number(yuan(line.price * line.qty)),
+    subtotalYuan: Number(yuan(lineAmountCents(line.qty, line.price))),
     feeTerms: line.feeTerms || '',
     supplyType: line.supplyType,
     partSource: line.partSource,
@@ -214,6 +222,8 @@ function lineView(line, index) {
     otherFeeYuan: line.otherFee === null ? null : Number(yuan(line.otherFee)),
     feeSplitNote: line.feeSplitNote,
     note: line.evidence.note,
+    itemIds: Array.isArray(line.itemIds) ? line.itemIds : [],
+    risks: line.risks || '',
     photoId: line.evidence.photoId,
     photoUrl: line.evidence.photoUrl || '',
     photoCaption: line.evidence.photoCaption || ''
@@ -221,7 +231,7 @@ function lineView(line, index) {
 }
 
 function totalCentsOf(lines) {
-  return (lines || []).reduce((sum, line) => sum + line.qty * line.price, 0);
+  return (lines || []).reduce((sum, line) => sum + lineAmountCents(line.qty, line.price), 0);
 }
 
 function quoteBrief(quote, order) {
@@ -243,10 +253,17 @@ function quoteBrief(quote, order) {
       kind: line.kind || 'repair',
       name: line.name,
       qty: line.qty,
+      unit: line.unit || '',
       priceYuan: Number(yuan(line.priceCents)),
       feeTerms: line.feeTerms || '',
       decision: lineDecision(line, quote),
       decisionNote: line.decisionNote || '',
+      feeTermsText: line.feeTerms || '',
+      note: line.evidenceNote || (line.evidence && line.evidence.note) || '',
+      scopeParts: line.proposedScopeSnapshot && Array.isArray(line.proposedScopeSnapshot.items)
+        ? line.proposedScopeSnapshot.items.map((item) => ({ part: item.part || '', inspectTarget: item.inspectTarget || '' }))
+        : [],
+      scopeRisks: (line.proposedScopeSnapshot && line.proposedScopeSnapshot.risks) || '',
       preauthorized: preauthorized && line.kind === 'inspection'
     }))
   };
@@ -321,11 +338,108 @@ function draftView(data, kind, activeKind) {
       priceYuan: Number(yuan(inspectionLine.price)),
       feeTerms: inspectionLine.feeTerms || '',
       note: inspectionLine.evidence.note || '',
+      itemIds: Array.isArray(inspectionLine.itemIds) ? inspectionLine.itemIds : [],
+      risks: inspectionLine.risks || '',
       authorizationId: part.diagnosticAuthorizationId || ''
     } : null,
     count: part.lines.length,
     totalYuan: Number(yuan(total)),
     lines: part.lines.map(lineView)
+  };
+}
+
+const QUOTE_STATUS_LABELS = {
+  draft: '报价草稿（未正式发出）',
+  sent: '已发给车主，待车主确认',
+  confirmed: '车主已确认整单',
+  paid: '已结算',
+  void: '已作废旧版本',
+  rejected: '车主已拒绝'
+};
+
+function resolveFormalScope(line, orderItems) {
+  const snapshot = line.scopeParts && line.scopeParts.length ? line.scopeParts : null;
+  if (snapshot) {
+    return {
+      label: '报价行范围快照（车主确认页实际展示的列明部位）',
+      items: snapshot.map((item) => ({ part: item.part, inspectTarget: item.inspectTarget })),
+      text: ''
+    };
+  }
+  const note = line.note || '';
+  const matched = (orderItems || []).filter((item) => item && item.part && note.includes(item.part));
+  return {
+    label: note ? '报价行范围说明文字（旧报价未存快照，按行内检查范围文本识别，不是按候选部位池猜测）' : '该报价行未写明具体拆检范围文字，也未存范围快照',
+    items: matched,
+    text: note
+  };
+}
+
+function buildQuoteReview(order, mainQuote, activeKind, draftsView, teardownScopeItems) {
+  const allItems = order.teardownItems || [];
+  const repairLinesOf = (lines) => (lines || []).filter((line) => line.kind !== 'inspection' && line.decision !== 'reject');
+
+  let formalInspectionFee = { present: false, note: '最新主报价里目前没有深度诊断/拆检费行' };
+  if (mainQuote) {
+    const feeLine = (mainQuote.lines || []).find((line) => line.kind === 'inspection');
+    if (feeLine) {
+      const resolved = resolveFormalScope(feeLine, allItems);
+      const repairLines = repairLinesOf(mainQuote.lines);
+      formalInspectionFee = {
+        present: true,
+        quoteId: mainQuote.id,
+        quoteStatus: mainQuote.status,
+        quoteStatusLabel: QUOTE_STATUS_LABELS[mainQuote.status] || mainQuote.status,
+        priceYuan: feeLine.priceYuan,
+        feeTerms: feeLine.feeTerms || '',
+        feeTermsNature: basisRules.classifyFeeTermsNature(feeLine.feeTerms),
+        decision: feeLine.decision,
+        scopeSourceLabel: resolved.label,
+        scopeSourceText: resolved.text,
+        linkedScopeParts: resolved.items.map((item) => ({ part: item.part, inspectTarget: item.inspectTarget || '' })),
+        sameQuoteRepairLines: repairLines.map((line) => ({ name: line.name, priceYuan: line.priceYuan, decision: line.decision })),
+        scopeReview: basisRules.analyzeTeardownScopeOverlap({
+          scopeItems: resolved.items,
+          scopeText: resolved.text,
+          feeTerms: feeLine.feeTerms,
+          repairLines
+        })
+      };
+    }
+  }
+
+  const draftFee = draftsView.main && draftsView.main.inspectionFee ? draftsView.main.inspectionFee : null;
+  let draftInspectionFee = { present: false, note: '对话草稿里没有拆检费行' };
+  if (draftFee) {
+    const ids = Array.isArray(draftFee.itemIds) ? draftFee.itemIds : [];
+    const linkedItems = allItems.filter((item) => ids.includes(item.id));
+    draftsView.main.inspectionFee.linkedCount = linkedItems.length;
+    draftsView.main.inspectionFee.linkedScopeText = linkedItems.length
+      ? `对话草稿明确关联了 ${linkedItems.length} 个部位：${linkedItems.map((item) => item.part).join('、')}`
+      : '对话草稿未关联任何部位（关联编号列表为空），不要把下方未绑定候选部位池说成草稿已关联';
+    draftInspectionFee = {
+      present: true,
+      note: '仅为 AI 对话内草稿数据，不等于车主已看到的正式报价单；分析已发出的报价单问题以 mainQuote 和 formalInspectionFee 为准',
+      priceYuan: draftFee.priceYuan,
+      feeTerms: draftFee.feeTerms || '',
+      feeTermsNature: basisRules.classifyFeeTermsNature(draftFee.feeTerms),
+      linkedCount: linkedItems.length,
+      linkedScopeText: draftsView.main.inspectionFee.linkedScopeText,
+      scopeReview: basisRules.analyzeTeardownScopeOverlap({
+        scopeItems: linkedItems,
+        scopeText: draftFee.note || '',
+        feeTerms: draftFee.feeTerms,
+        repairLines: repairLinesOf(draftsView.main.lines)
+      })
+    };
+  }
+
+  return {
+    basisRule: '评估“报价单/已发报价”问题以 mainQuote（最新主报价行金额、真实 feeTerms、行范围说明或快照）和 formalInspectionFee 为准；drafts 只是对话草稿，草稿与已发报价不一致不等于报价单出错，也不建议门店“补齐金额让草稿与发出的一致”。teardownScopeItems 只是工单里未绑定授权的候选部位池，不等于报价行或草稿已关联这些部位；关联部位只看 linkedScopeParts 或草稿 linkedCount/linkedScopeText。',
+    formalInspectionFee,
+    draftInspectionFee,
+    candidatePoolOverlapNotes: basisRules.analyzeItemPoolOverlap(teardownScopeItems),
+    actionRuleNote: '对话里的增删改报价行工具只改 drafts 对话草稿，不会直接改掉已发给车主的 mainQuote；若建议修改已发出的报价单，应让店员在报价页调整后重新生成发出（同类型重发会作废旧报价），不要把对话草稿删除说成直接删掉车主看到的行。'
   };
 }
 
@@ -352,11 +466,27 @@ async function readQuoteState(orderId, auth, services) {
       kind: authorization.kind || '',
       amountYuan: Number(yuan(authorization.amountCents)),
       feeTerms: authorization.feeTerms || '',
-      scopeReason: authorization.scopeReason || '',
+          scopeReason: authorization.scopeReason || '',
       risks: authorization.risks || '',
       status: authorization.status,
       confirmedAt: authorization.confirmedAt || null
     }));
+  const teardownScopeItems = (order.teardownItems || [])
+    .filter((item) => !item.authorizationId)
+    .map((item) => ({
+      id: item.id,
+      part: item.part,
+      inspectTarget: item.inspectTarget || '',
+      reason: item.reason || '',
+      basisChecked: !!(item.nonTeardownBasis && Array.isArray(item.nonTeardownBasis.checks)
+        && item.nonTeardownBasis.checks.some((check) => check && check.status === 'done'))
+    }));
+  const mainQuote = quoteBrief(main, order);
+  const drafts = {
+    main: draftView(stored.data, 'main', activeKind),
+    supplement: draftView(stored.data, 'supplement', activeKind)
+  };
+  const quoteReview = buildQuoteReview(order, mainQuote, activeKind, drafts, teardownScopeItems);
   return {
     orderId,
     plate: order.plateNumber || '',
@@ -364,18 +494,18 @@ async function readQuoteState(orderId, auth, services) {
     precheckReportPublished: (order.precheckReports || []).length > 0,
     defaultKind: activeKind,
     mainLocked,
-    mainQuote: quoteBrief(main, order),
+    mainQuote,
     supplements: supplements.slice(-4).map((quote) => quoteBrief(quote, order)),
     abnormalItems: abnormal,
+    teardownScopeItems,
+    teardownScopeNote: '这是工单中尚未绑定授权的候选部位池，不是报价行已关联部位清单；报价行实际关联范围看 quoteReview.formalInspectionFee 或 mainQuote 行内 scopeParts/note。',
     confirmedAuthorizations,
-    drafts: {
-      main: draftView(stored.data, 'main', activeKind),
-      supplement: draftView(stored.data, 'supplement', activeKind)
-    },
+    drafts,
+    quoteReview,
     draftRevision: stored.revision,
     hint: activeKind === 'supplement'
-      ? '主报价已确认：新增项目走补充报价（kind=supplement），生成前必须有增项原因并至少一项关联已确认照片（工单已有照片传 photoId，本轮对话新上传的照片传 photoUrl + photoCaption）；补充报价不能新增深度诊断/拆检费。生成报价单后还没发给车主，需店员在页面分享；车主逐项决定看 mainQuote.lines[].decision、decisionSummary，已同意金额看 agreedTotalYuan，不能只看 status=confirmed 就当全部同意。'
-      : '主报价未确认：编辑主报价草稿；主报价为检测报价单，需要深度诊断/拆检费时用 set_detection_fee 填写理由/范围/方法、金额与约定（已有车主已确认的拆检授权时可传 authorizationId 关联），排在第一行；生成报价单需店员确认，生成后还没发给车主，需店员在页面分享。未关联已确认授权的拆检费车主可选择同意、暂缓或不做；读取车主确认结果以 mainQuote.lines[].decision、decisionSummary、agreedTotalYuan 为准，不能只看 status=confirmed 就当作每项都同意。'
+      ? '主报价已确认：新增项目走补充报价（kind=supplement），生成前必须有增项原因并至少一项关联已确认照片（工单已有照片传 photoId，本轮对话新上传的照片传 photoUrl + photoCaption）；补充报价不能新增深度诊断/拆检费，增项新待查项建议走拆检授权。生成报价单后还没发给车主，需店员在页面分享；车主逐项决定看 mainQuote.lines[].decision、decisionSummary，已同意金额看 agreedTotalYuan，不能只看 status=confirmed 就当全部同意。判断拆检费是否合理先看 quoteReview.formalInspectionFee 里的行内范围与 scopeReview 重叠证据。'
+      : '分析报价单问题先看 mainQuote 与 quoteReview.formalInspectionFee（正式报价行真实金额、条款与范围说明）；drafts 只是对话草稿，teardownScopeItems 只是未绑定候选池。预检已确诊维修项用 add_quote_lines 写纯动作名称；预检做不完的检查只用 set_detection_fee 并传真实 itemIds（见 teardownScopeItems），不单独加检查行或“视情况更换”行。金额与约定只认店员明确给出的内容；未关联已确认授权的拆检费车主可选择同意、暂缓或不做。生成报价单需店员确认，生成后还没发给车主，需店员在页面分享；读取车主确认结果以 mainQuote.lines[].decision、decisionSummary、agreedTotalYuan 为准，不能只看 status=confirmed 就当作每项都同意。'
   };
 }
 
@@ -386,7 +516,8 @@ async function commitDraft(resolved, orderId, auth, data, label, options) {
     node: 'quote',
     data,
     label,
-    auth
+    auth,
+    expectedRevision: options && options.expectedRevision
   });
   const token = signUndo({
     orderId,
@@ -433,8 +564,10 @@ function cleanLineFields(input, base, options = {}) {
     id: src.id || `dl_${crypto.randomUUID()}`,
     kind: 'repair',
     name: args.name !== undefined ? cleanText(args.name, 120) : src.name,
-    qty: args.qty !== undefined ? Math.round(Number(args.qty)) : (src.qty || 1),
-    price: args.priceYuan !== undefined ? priceCentsOf(args.priceYuan, '价格') : (src.price || 0),
+    qty: args.qty !== undefined ? lineQty(args.qty) : (src.qty || 1),
+    unit: args.unit !== undefined ? cleanText(args.unit, 10) : (src.unit || ''),
+    // 免费/赠送项允许 0 元；检测费仍在别处要求大于 0。
+    price: args.priceYuan !== undefined ? centsOf(args.priceYuan, '价格') : (src.price || 0),
     feeTerms: '',
     supplyType: args.supplyType !== undefined ? args.supplyType : (src.supplyType || 'service'),
     partSource: args.partSource !== undefined ? args.partSource : (src.partSource || ''),
@@ -457,8 +590,8 @@ function cleanLineFields(input, base, options = {}) {
   if (isInspectionQuoteName(next.name)) {
     throw badRequest(inspectionQuoteLineError(next.name, { supplement: options.supplement }));
   }
-  if (!Number.isFinite(next.qty) || next.qty <= 0 || !Number.isInteger(next.qty)) {
-    throw badRequest(`「${next.name}」的数量必须是正整数`);
+  if (!isValidQty(next.qty)) {
+    throw badRequest(`「${next.name}」的数量必须大于 0，最多两位小数`);
   }
   if (!['service', 'parts'].includes(next.supplyType)) {
     throw badRequest(`「${next.name}」的供应方式只能是 service（服务）或 parts（配件）`);
@@ -466,13 +599,13 @@ function cleanLineFields(input, base, options = {}) {
   if (!['', 'store', 'customer', 'other'].includes(next.partSource)) {
     throw badRequest(`「${next.name}」的配件来源只能是 store/customer/other 或留空`);
   }
-  if (!next.price || next.price <= 0) throw badRequest(`「${next.name}」需要大于 0 的价格`);
+  if (!Number.isInteger(next.price) || next.price < 0) throw badRequest(`「${next.name}」的价格不能小于 0`);
   const hasSplit = [next.partsFee, next.laborFee, next.otherFee].some((value) => value !== null && value !== undefined);
   if (hasSplit) {
     const parts = next.partsFee ?? 0;
     const labor = next.laborFee ?? 0;
     const other = next.otherFee ?? 0;
-    const lineTotal = next.qty * next.price;
+    const lineTotal = lineAmountCents(next.qty, next.price);
     if (parts + labor + other !== lineTotal) {
       throw badRequest(`「${next.name}」的配件、工时和其他费用合计必须等于项目金额 ${yuan(lineTotal)} 元；如不想拆分请传 clearFeeSplit`);
     }
@@ -549,10 +682,16 @@ async function setDetectionFee(orderId, input, auth, services, options) {
   if (kind !== 'main') {
     throw badRequest('增项报价不能新增深度诊断/拆检费；该费用只能列入主报价');
   }
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, kind);
+  const prior = part.lines.find((line) => line.kind === 'inspection') || null;
   const authorizationId = cleanText(args.authorizationId, 80);
   let price;
   let feeTerms;
   let note;
+  let risks = cleanText(args.risks, 500) || cleanText(prior && prior.risks, 500);
+  let itemIds = [];
+  const teardownItems = order.teardownItems || [];
   if (authorizationId) {
     const authorization = (order.diagnosticAuthorizations || []).find((item) => item.id === authorizationId);
     if (!authorization) {
@@ -563,27 +702,50 @@ async function setDetectionFee(orderId, input, auth, services, options) {
     }
     price = Math.round(Number(authorization.amountCents) || 0);
     if (!price || price <= 0) {
-      throw badRequest('拆检授权金额不正确，无法生成深度诊断/拆检费');
+      throw badRequest(price === 0 ? '0 元免费拆检无需计入报价收费行，直接发起免费拆检授权让车主确认即可' : '拆检授权金额不正确，无法生成深度诊断/拆检费');
     }
     feeTerms = cleanText(authorization.feeTerms, 80);
     if (!feeTerms) {
       throw badRequest('拆检授权缺少费用约定，无法生成深度诊断/拆检费');
     }
-    note = cleanText(args.note, 500) || cleanText(authorization.scopeReason, 500);
+    if (!risks) risks = cleanText(authorization.risks, 500);
+    note = cleanText(authorization.scopeReason, 300) || '按已确认的拆检授权范围执行';
+    const bound = teardownItems.filter((item) => item.authorizationId === authorization.id);
+    itemIds = Array.isArray(args.itemIds) && args.itemIds.length
+      ? args.itemIds.map((id) => String(id || '').trim())
+      : bound.map((item) => item.id);
   } else {
-    price = priceCentsOf(args.priceYuan, '深度诊断/拆检费金额');
-    feeTerms = cleanText(args.feeTerms, 80);
-    if (!feeTerms) {
-      throw badRequest('请填写深度诊断/拆检费的收取约定（feeTerms，不超过 80 字）');
+    // 允许先把待查范围写进拆检费草稿；金额与收取约定只认店员明确给出的内容，未给则保留原值或留空待店员在页面补齐。
+    price = args.priceYuan !== undefined && args.priceYuan !== '' && args.priceYuan !== null
+      ? priceCentsOf(args.priceYuan, '深度诊断/拆检费金额')
+      : (prior ? prior.price : 0);
+    feeTerms = args.feeTerms !== undefined
+      ? cleanText(args.feeTerms, 80)
+      : (prior ? prior.feeTerms || '' : '');
+    itemIds = Array.isArray(args.itemIds)
+      ? [...new Set(args.itemIds.map((id) => String(id || '').trim()).filter(Boolean))]
+      : (prior && Array.isArray(prior.itemIds) ? prior.itemIds.slice() : []);
+    if (!itemIds.length) {
+      throw badRequest('设置深度诊断/拆检费需指定真实拆检部位 itemIds（先调 read_quote_state 看 teardownScopeItems；没有部位时先登记含 nonTeardownBasis 的拆检部位）', 'QUOTE_SCOPE_ITEMS_REQUIRED');
     }
-    note = cleanText(args.note, 500);
-    if (!note) {
-      throw badRequest('请填写深度诊断/拆检的理由、范围与方法（note）');
-    }
+    if (itemIds.length > 8) throw badRequest('单笔拆检费最多关联 8 个拆检部位');
+    const seenIds = new Set();
+    const scopeItems = itemIds.map((id) => {
+      if (seenIds.has(id)) throw badRequest('拆检部位 itemIds 不能重复');
+      seenIds.add(id);
+      const found = teardownItems.find((item) => item.id === id);
+      if (!found) throw badRequest(`拆检部位 ${id} 不存在，请从 teardownScopeItems 中选择真实 id`);
+      if (found.authorizationId) throw badRequest(`「${found.part}」已有单独授权，请直接关联授权而非重复计入报价`);
+      return found;
+    });
+    const previewSnapshot = basisRules.buildScopeSnapshot(scopeItems, {
+      amountCents: price,
+      feeTerms,
+      risks: risks || undefined,
+      inspectionItems: order.inspectionItems || []
+    });
+    note = basisRules.scopeEvidenceNote(previewSnapshot);
   }
-  const stored = await readDraftData(resolved, orderId, auth);
-  const part = draftPart(stored.data, kind);
-  const prior = part.lines.find((line) => line.kind === 'inspection') || null;
   const inspectionLine = {
     id: (prior && prior.id) || 'dl_inspection_fee',
     kind: 'inspection',
@@ -591,6 +753,8 @@ async function setDetectionFee(orderId, input, auth, services, options) {
     qty: 1,
     price,
     feeTerms,
+    itemIds,
+    risks,
     supplyType: 'service',
     partSource: '',
     partBrand: '',
@@ -610,11 +774,18 @@ async function setDetectionFee(orderId, input, auth, services, options) {
   const total = totalCentsOf(part.lines);
   const label = '设置深度诊断/拆检费';
   const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  const missingFeeParts = [
+    price > 0 ? '' : '金额',
+    feeTerms ? '' : '收取约定'
+  ].filter(Boolean);
+  const receipt = authorizationId
+    ? `已将深度诊断/拆检费加入报价草稿：${yuan(price)} 元（按车主已确认的拆检授权关联：${feeTerms}）；草稿合计 ${yuan(total)} 元`
+    : missingFeeParts.length
+      ? `已将 ${itemIds.length} 个部位的拆检范围写入「深度诊断/拆检费」：${note}。${missingFeeParts.join('和')}未填（未擅自定价），请在报价页补齐${missingFeeParts.join('和')}后再发给车主`
+      : `已将深度诊断/拆检费（${itemIds.length} 个部位）加入报价草稿：${yuan(price)} 元（约定：${feeTerms}）；草稿合计 ${yuan(total)} 元`;
   return {
     ok: true,
-    receipt: authorizationId
-      ? `已将深度诊断/拆检费加入报价草稿：${yuan(price)} 元（按车主已确认的拆检授权关联：${feeTerms}）；草稿合计 ${yuan(total)} 元`
-      : `已将深度诊断/拆检费加入报价草稿：${yuan(price)} 元（约定：${feeTerms}）；草稿合计 ${yuan(total)} 元`,
+    receipt,
     data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
     cues: [
       { type: 'fill', stage: 'quote', fields: ['detectionFee'], kind },
@@ -714,6 +885,8 @@ function toServiceLine(line) {
       qty: 1,
       price: line.price,
       feeTerms: line.feeTerms,
+      itemIds: Array.isArray(line.itemIds) ? line.itemIds : [],
+      risks: line.risks || '',
       supplyType: 'service',
       partSource: '',
       partBrand: '',
@@ -733,8 +906,10 @@ function toServiceLine(line) {
     kind: 'repair',
     name: line.name,
     qty: line.qty,
+    unit: line.unit || '',
     price: line.price,
     feeTerms: '',
+    includedInspectionParts: Array.isArray(line.includedInspectionParts) ? line.includedInspectionParts : undefined,
     supplyType: line.supplyType,
     partSource: line.partSource,
     partBrand: line.partBrand,
@@ -748,7 +923,7 @@ function toServiceLine(line) {
   };
 }
 
-async function issueQuote(orderId, input, auth, services) {
+async function issueQuote(orderId, input, auth, services, options = {}) {
   const args = input || {};
   const resolved = servicesOf(services);
   const order = await loadOrderOrThrow(orderId, auth, resolved);
@@ -765,6 +940,12 @@ async function issueQuote(orderId, input, auth, services) {
   const inspectionLine = part.lines.find((line) => line.kind === 'inspection') || null;
   if (inspectionLine && kind === 'supplement') {
     throw badRequest('增项报价不能新增深度诊断/拆检费；该费用须在主报价施工前单独取得授权');
+  }
+  if (inspectionLine && !(inspectionLine.price > 0)) {
+    throw badRequest('「深度诊断/拆检费」金额还未填写（须大于 0），请在报价页填好金额再发出报价');
+  }
+  if (inspectionLine && !cleanText(inspectionLine.feeTerms, 80)) {
+    throw badRequest('「深度诊断/拆检费」还未勾选或填写收取约定，请在报价页确认约定再发出报价');
   }
   if (kind === 'supplement' && changeReason.length < 2) {
     throw badRequest('补充报价需要填写增项原因（至少 2 个字），便于车主核对');
@@ -804,12 +985,18 @@ async function issueQuote(orderId, input, auth, services) {
   };
   if (pendingPhotos.length) issuePayload.pendingPhotos = pendingPhotos;
   if (inspectionLine) issuePayload.diagnosticAuthorizationId = diagnosticAuthorizationId;
-  const updated = await resolved.quoteService.saveAndIssue(orderId, issuePayload, auth);
-  await resolved.draftStore.clearDraft({ db: resolved.db }, {
-    orderId,
-    storeId: auth.storeId,
-    node: 'quote'
+  const updated = await resolved.quoteService.saveAndIssue(orderId, issuePayload, auth, {
+    semanticGrant: options.semanticGrant,
+    expectedDraftRevision: args.expectedDraftRevision !== undefined ? Number(args.expectedDraftRevision) : stored.revision
   });
+  const latestDraft = await readDraftData(resolved, orderId, auth);
+  if (latestDraft.revision === stored.revision) {
+    await resolved.draftStore.clearDraft({ db: resolved.db }, {
+      orderId,
+      storeId: auth.storeId,
+      node: 'quote'
+    });
+  }
   const issued = (updated && updated.quotes ? updated.quotes : [])
     .filter((quote) => (quote.kind || 'main') === kind && quote.status === 'sent')
     .slice(-1)[0] || null;

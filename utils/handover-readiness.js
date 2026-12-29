@@ -53,11 +53,11 @@ function handoverReadiness(order) {
       },
       {
         key: 'completion',
-        label: '竣工检验完成并已声明合格证',
+        label: '竣工检验已完成',
         done: inspectionDone,
         permission: 'qualityWrite',
         action: 'completion',
-        actionLabel: qualityPassed && !completionDeclared ? '去补录' : '去竣工检验'
+        actionLabel: qualityPassed && !completionDeclared ? '去完善留档' : '去竣工检验'
       },
       {
         key: 'settlement',

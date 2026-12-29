@@ -15,7 +15,7 @@ function isPrecheckCompleted(order) {
 }
 
 function confirmedMainQuote(order) {
-  return activeQuotes(order).find((quote) => quote.kind !== 'supplement' && quote.status === 'confirmed') || null;
+  return teardownDomain.latestConfirmedMainQuote(order);
 }
 
 function pendingSupplement(order) {

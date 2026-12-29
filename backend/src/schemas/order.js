@@ -32,6 +32,7 @@ const intakeSchema = z.object({
   chassisCode: z.string().trim().max(80).optional(),
   displacement: z.string().trim().max(40).optional(),
   gearbox: z.string().trim().max(80).optional(),
+  fuelType: z.string().trim().max(30).optional(),
   mileage: z.union([z.string(), z.number()]).optional().default(''),
   demand: z.string().trim().max(300).optional().default(''),
   // 故障出现时间与条件：与诉求一起自动保存，供 AI 编排检测清单。
@@ -49,7 +50,7 @@ const intakeSchema = z.object({
     caption: z.string().trim().max(500),
     captionSource: z.enum(['auto', 'manual', '']).optional(),
     stage: z.string().max(30).optional().default('intake'),
-    evidenceKind: z.enum(['dashboard', 'belongings', '']).optional().default('')
+    evidenceKind: z.enum(['dashboard', 'belongings', 'odometer', 'fuel_level', 'plate', 'vin', '']).optional().default('')
   })).max(100).optional()
 });
 
@@ -82,7 +83,12 @@ const inspectionSchema = z.object({
     disposition: z.enum(['quote', 'observe', '']).optional().default(''),
     state: z.enum(['fix', 'watch', 'ok']).or(z.literal('')).optional().default(''),
     photoId: z.string().optional(),
-    note: z.string().max(500).optional()
+    note: z.string().max(500).optional(),
+    planSource: z.string().max(30).optional(),
+    planRequired: z.boolean().optional(),
+    planMethod: z.enum(['visual', 'function', 'instrument', 'lift', 'road', '']).optional(),
+    planGuide: z.string().max(300).optional(),
+    planReason: z.string().max(200).optional()
   })).max(100).optional(),
   photos: z.array(z.object({
     id: z.string().max(80).optional(),
@@ -92,7 +98,7 @@ const inspectionSchema = z.object({
     stage: z.string().max(30).optional().default('inspect'),
     itemKey: z.string().max(80).optional().default(''),
     bodyPart: z.string().trim().max(120).optional().default(''),
-    evidenceKind: z.enum(['dashboard', 'belongings', '']).optional().default('')
+    evidenceKind: z.enum(['dashboard', 'belongings', 'odometer', 'fuel_level', 'plate', 'vin', '']).optional().default('')
   })).max(100).optional()
 });
 
@@ -111,9 +117,16 @@ const quoteSchema = z.object({
   lines: z.array(z.object({
     kind: z.enum(['repair', 'inspection']).optional().default('repair'),
     name: z.string().trim().min(1).max(120),
-    qty: z.number().int().positive(),
-    price: z.number().int().positive(),
+    // 数量允许两位小数（如机油 4.5 升）；最大 99999.99。
+    qty: z.number().positive().max(99999.99),
+    // 选填单位：升/桶/条/面/套/次等。
+    unit: z.string().trim().max(10).optional().default(''),
+    // 0 表示免费/赠送项（检测费仍由下方规则要求大于 0）。
+    price: z.number().int().min(0).max(100000000),
     feeTerms: z.string().trim().max(80).optional().default(''),
+    itemIds: z.array(z.string().trim().min(1).max(191)).max(8).optional(),
+    risks: z.string().trim().max(500).optional(),
+    includedInspectionParts: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
     supplyType: z.enum(['service', 'parts']).optional(),
     partBrand: z.string().trim().max(80).optional().default(''),
     partModel: z.string().trim().max(120).optional().default(''),
@@ -152,7 +165,7 @@ const evidencePhotoSchema = z.object({
   url: z.string().max(2000).min(1, '请先上传图片'),
   caption: z.string().trim().max(500).optional().default(''),
   captionSource: z.enum(['auto', 'manual', '']).optional().default(''),
-  evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'quality', 'delivery', 'dashboard', 'belongings']).optional()
+  evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result', 'quality', 'delivery', 'dashboard', 'belongings', 'odometer', 'fuel_level']).optional()
 });
 
 const qualityPhotoSchema = evidencePhotoSchema.extend({
@@ -162,8 +175,6 @@ const qualityPhotoSchema = evidencePhotoSchema.extend({
 const workEvidenceSchema = z.object({
   quoteLineId: z.string().min(1).max(80),
   note: z.string().trim().max(1000).optional().default(''),
-  actionBasis: z.enum(['confirmed_fault', 'replaced_recovered', 'owner_request', 'other', '']).optional().default(''),
-  actionBasisNote: z.string().trim().max(300).optional().default(''),
   oldPartsStatus: z.enum(['take', 'keep', 'not_applicable', '']).optional().default(''),
   oldPartsNote: z.string().trim().max(300).optional().default(''),
   // 省略该字段表示保留历史引用；传空数组才是取消全部引用。
@@ -187,7 +198,7 @@ const workAiSchema = z.object({
     id: z.string().max(80).optional(),
     saved: z.boolean().optional().default(false),
     url: z.string().max(2000).min(1),
-    evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'])
+    evidenceKind: z.enum(['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result'])
   })).max(100).optional().default([])
 });
 
@@ -251,7 +262,6 @@ const completionSchema = z.object({
   checks: z.object({
     torque: z.boolean().optional().default(false),
     roadTest: z.boolean().optional().default(false),
-    cleaning: z.boolean().optional().default(false),
     projects: z.record(z.boolean()).optional().default({})
   }),
   roadTestDistanceKm: z.number().finite().min(0).max(1000).nullable().optional().default(null),
@@ -278,7 +288,6 @@ const completionInspectionSchema = z.object({
     leak: qualityCheckSchema.optional(),
     torque: z.boolean().optional().default(false),
     roadTest: z.boolean().optional().default(false),
-    cleaning: z.boolean().optional().default(false),
     projects: z.record(z.boolean()).optional().default({})
   }).optional().default({}),
   photos: z.array(qualityPhotoSchema).max(100).optional().default([]),
@@ -314,7 +323,7 @@ const settlementSchema = z.object({
   otherDiscount: z.number().int().min(0).optional().default(0),
   discountReason: z.string().trim().max(500).optional().default(''),
   paid: z.number().int().min(0),
-  paymentMethod: z.enum(['cash', 'wechat', 'alipay', 'card', 'other']),
+  paymentMethod: z.enum(['cash', 'wechat', 'alipay', 'card', 'other']).optional(),
   differenceReason: z.string().trim().max(500).optional().default(''),
   note: z.string().trim().max(1000).optional().default(''),
   confirmSettled: z.boolean().optional().default(true)
@@ -328,8 +337,9 @@ const endOrderSchema = z.object({
 
 const handoverSchema = z.object({
   oldParts: z.enum(['take', 'keep', 'mixed', 'not_applicable', 'none']),
-  cleaned: z.boolean(),
-  settled: z.boolean(),
+  cleaned: z.boolean().optional().default(false),
+  cleaningDone: z.boolean().optional().default(false),
+  settled: z.boolean().optional().default(true),
   note: z.string().trim().max(2000).optional().default(''),
   finalMileage: z.union([z.string(), z.number()]).optional().default(''),
   fuelLevel: z.string().trim().max(30).optional().default(''),
@@ -345,6 +355,25 @@ const handoverSchema = z.object({
     .max(5).optional().default([]),
   sectionsConfirmed: z.boolean().optional(),
   photos: z.array(evidencePhotoSchema).max(100).optional().default([])
+});
+
+const vehicleDetectionGenerateSchema = z.object({
+  facts: z.object({}).passthrough().optional().default({}),
+  force: z.boolean().optional().default(false),
+  manualFocus: z.string().trim().max(200).optional().default('')
+});
+
+const vehicleDetectionAdoptSchema = z.object({
+  sessionId: z.string().min(1).max(80),
+  items: z.array(z.object({}).passthrough()).max(40).optional(),
+  coreKeys: z.array(z.string().max(40)).max(24).optional(),
+  deepNames: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
+  appendOnly: z.boolean().optional().default(false),
+  facts: z.object({}).passthrough().optional().default({})
+});
+
+const vehicleDetectionRejectSchema = z.object({
+  sessionId: z.string().min(1).max(80)
 });
 
 function parse(schema, input) {
@@ -376,5 +405,8 @@ module.exports = {
   settlementSchema,
   endOrderSchema,
   handoverSchema,
+  vehicleDetectionGenerateSchema,
+  vehicleDetectionAdoptSchema,
+  vehicleDetectionRejectSchema,
   parse
 };

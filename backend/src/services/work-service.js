@@ -8,8 +8,6 @@ const {
   normalizeOldPartPhotoIds,
   normalizeSharedFinishPhotoId,
   storedSharedFinishPhoto,
-  suggestWorkActionBasis,
-  workNeedsActionBasis,
   workMissingEvidence,
   assertAllWorkEvidence
 } = require('../domain/evidence');
@@ -55,7 +53,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
 
     const photos = payload.photos.map((photo) => {
       const evidenceKind = photo.evidenceKind || 'finish';
-      if (!['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'].includes(evidenceKind)) {
+      if (!['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result'].includes(evidenceKind)) {
         throw badRequest('施工照片用途不正确');
       }
       return { ...photo, evidenceKind };
@@ -65,15 +63,10 @@ async function saveWorkEvidence(orderId, payload, auth) {
       workId: work.id
     });
 
-    let note = payload.note !== undefined ? payload.note : work.note;
-    let actionBasis = payload.actionBasis !== undefined ? payload.actionBasis : work.actionBasis;
-    if (payload.complete) {
-      if (!actionBasis && workNeedsActionBasis(target.line)) {
-        actionBasis = suggestWorkActionBasis(order, target.line);
-      }
-    }
-    const actionBasisNote = payload.actionBasisNote !== undefined
-      ? payload.actionBasisNote : work.actionBasisNote;
+    const note = payload.note !== undefined ? payload.note : work.note;
+    // 报价单是施工依据，处理依据字段仅保留历史值，不再新增或校验。
+    const actionBasis = work.actionBasis || '';
+    const actionBasisNote = work.actionBasisNote || '';
     const oldPartsStatus = payload.oldPartsStatus !== undefined ? payload.oldPartsStatus : work.oldPartsStatus;
     const oldPartsNote = payload.oldPartsNote !== undefined ? payload.oldPartsNote : work.oldPartsNote;
     let oldPartPhotoIds = Array.isArray(work.oldPartPhotoIds) ? work.oldPartPhotoIds : [];
@@ -91,7 +84,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
     }
     if (sharedFinishPhotoId) {
       const ownFinish = order.photos.some((photo) => {
-        return photo.workId === work.id && photo.evidenceKind === 'finish' && photo.url;
+        return photo.workId === work.id && ['finish', 'work_result'].includes(photo.evidenceKind) && photo.url;
       });
       if (ownFinish) sharedFinishPhotoId = '';
     }
@@ -114,7 +107,6 @@ async function saveWorkEvidence(orderId, payload, auth) {
       };
       const photos = order.photos.filter((photo) => photo.workId === work.id || oldPartPhotoIds.includes(photo.id));
       const missing = workMissingEvidence(target.line, candidate, photos, {
-        requireActionBasis: true,
         sharedFinishPhoto: storedSharedFinishPhoto(order, candidate)
       });
       if (missing.length) throw conflict(`还缺${missing.join('、')}，请补齐后再确认本项完工`);
@@ -149,7 +141,7 @@ async function saveWorkEvidence(orderId, payload, auth) {
     const finishTrace = sharedFinishPhotoId
       ? `；共用同工位「${sharedSource ? sharedSource.name : '上一项'}」的完工照`
       : (payload.complete && !workRequiresFinishPhoto(target.line)
-        && !order.photos.some((photo) => photo.workId === work.id && photo.evidenceKind === 'finish')
+        && !order.photos.some((photo) => photo.workId === work.id && ['finish', 'work_result'].includes(photo.evidenceKind))
         ? '；纯工时项目本次未拍完工照' : '');
     await recordAudit(tx, {
       auth,

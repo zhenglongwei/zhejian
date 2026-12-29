@@ -88,7 +88,7 @@ function descFor(order) {
   if (order.workflowStatus === 'supplement_pending') return '增项报价已生成，待发给车主确认，不计入原报价';
   if (order.workflowStatus === 'quality_pending') return '施工已完工，请完成竣工检验';
   if (order.workflowStatus === 'rework') return '竣工检验返工：' + (order.reworkReason || '待处理');
-  if (order.workflowStatus === 'completion_pending') return '竣工检验已通过，请补录竣工声明';
+  if (order.workflowStatus === 'completion_pending') return '竣工检验已通过，待完善留档信息';
   if (order.workflowStatus === 'settlement_pending') return '竣工检验已完成，应收 ' + ((order.amounts && order.amounts.due || 0) / 100).toFixed(2) + ' 元';
   if (order.workflowStatus === 'paid') return '已收款，可办理交车';
   if (order.workflowStatus === 'diagnosis_delivery') return '诊断/拆检费已结清，请确认车辆复原后由车主提车';
@@ -139,9 +139,11 @@ Page({
   refresh() {
     refreshPermissions(this);
     this.setData({ loading: true });
-    Promise.all([api.listTodo(), api.listOrders('done'), api.listAppointments()]).then((result) => {
-      const orders = result[0];
-      const done = result[1];
+    Promise.all([api.listTodo(), api.getOverview(), api.listAppointments()]).then((result) => {
+      // 待办与统计都只走摘要接口：不再拉「已交车」全量历史回来自己数。
+      const todoResult = result[0];
+      const orders = Array.isArray(todoResult) ? todoResult : (todoResult.items || []);
+      const overview = result[1] || {};
       const appointmentResult = result[2];
       const appointments = (appointmentResult.appointments || appointmentResult || [])
         .filter((item) => item.status === 'booked')
@@ -178,18 +180,21 @@ Page({
       const now = new Date();
       const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
       const dateText = `${now.getMonth() + 1}月${now.getDate()}日 · ${weekdays[now.getDay()]}`;
-      const doneToday = done.filter((order) => {
-        if (!order.deliveredAt) return false;
-        const d = new Date(order.deliveredAt);
-        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-      }).length;
-      const confirmCount = orders.filter((order) => ['quote_pending', 'supplement_pending'].includes(order.workflowStatus)).length;
-      const quoteCount = orders.filter((order) => order.workflowStatus === 'quote_ready').length;
-      const repairCount = orders.filter((order) => ['repairing', 'rework', 'quality_pending'].includes(order.workflowStatus)).length;
-      const settlementCount = orders.filter((order) => ['completion_pending', 'settlement_pending', 'paid'].includes(order.workflowStatus)).length;
+      const doneToday = Number(overview.doneToday) || 0;
+      const counts = overview.counts || {
+        confirm: orders.filter((order) => ['quote_pending', 'supplement_pending'].includes(order.workflowStatus)).length,
+        quote: orders.filter((order) => order.workflowStatus === 'quote_ready').length,
+        repair: orders.filter((order) => ['repairing', 'rework', 'quality_pending'].includes(order.workflowStatus)).length,
+        settlement: orders.filter((order) => ['completion_pending', 'settlement_pending', 'paid'].includes(order.workflowStatus)).length
+      };
+      const confirmCount = counts.confirm || 0;
+      const quoteCount = counts.quote || 0;
+      const repairCount = counts.repair || 0;
+      const settlementCount = counts.settlement || 0;
+      const activeCount = Number(overview.activeCount) || orders.length;
 
       this.setData({
-        heroCount: orders.length < 10 ? '0' + orders.length : String(orders.length),
+        heroCount: activeCount < 10 ? '0' + activeCount : String(activeCount),
         dateText,
         heroMeta: `待确认 ${confirmCount} · 待报价 ${quoteCount} · 施工/检验 ${repairCount} · 待结算/交车 ${settlementCount}`,
         focus,

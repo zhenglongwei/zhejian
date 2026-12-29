@@ -6,6 +6,35 @@ const agentExecutor = require('../../utils/agent-executor');
 
 const MAX_PHOTOS = 9;
 const TIME_GAP = 3 * 60 * 1000;
+// 悬浮球尺寸与 .agent-fab 保持一致（px），避免拖动落点与 CSS 尺寸不一致。
+const FAB_SIZE_PX = 52;
+const FAB_EDGE_GAP_PX = 12;
+const FAB_TOP_SAFE_PX = 64;
+const FAB_BOTTOM_SAFE_PX = 20;
+const FAB_STORAGE_KEY = 'agent_fab_dock_v1';
+const FAB_MOVE_THRESHOLD_PX = 6;
+
+function clampNumber(value, min, max) {
+  if (max < min) return min;
+  return Math.min(max, Math.max(min, value));
+}
+
+function fabWindowInfo() {
+  const info = (typeof wx !== 'undefined' && wx.getWindowInfo)
+    ? wx.getWindowInfo()
+    : ((typeof wx !== 'undefined' && wx.getSystemInfoSync) ? wx.getSystemInfoSync() : {});
+  const safeBottomRaw = (info && info.safeAreaInsets && info.safeAreaInsets.bottom) ||
+    (info && info.safeArea && info.screenHeight ? info.screenHeight - info.safeArea.bottom : 0);
+  return {
+    width: Number(info && info.windowWidth) || 375,
+    height: Number(info && info.windowHeight) || 667,
+    safeBottom: Math.max(0, Number(safeBottomRaw) || 0)
+  };
+}
+
+function fabInlineStyle(left, top) {
+  return `left: ${Math.round(left)}px; top: ${Math.round(top)}px; right: auto; bottom: auto;`;
+}
 const STATUS_TEXT = {
   waiting: '待执行',
   running: '执行中',
@@ -22,6 +51,7 @@ const DIAGNOSIS_STEP_LABELS = {
   visual: '原地检查',
   instrument: '仪器检测 · 不拆件',
   road_test: '路试',
+  lift: '举升检查',
   teardown: '拆检 · 需车主授权'
 };
 
@@ -39,7 +69,13 @@ function normalizeDiagnosis(raw) {
   const steps = (Array.isArray(raw.steps) ? raw.steps : [])
     .map((step) => {
       const type = step && DIAGNOSIS_STEP_LABELS[step.type] ? step.type : 'visual';
-      return { type, label: DIAGNOSIS_STEP_LABELS[type], text: String((step && step.text) || '').trim() };
+      return {
+        type,
+        label: DIAGNOSIS_STEP_LABELS[type],
+        text: String((step && step.text) || '').trim(),
+        basisState: step && step.basisState || '',
+        basisLabel: step && step.basisLabel || ''
+      };
     })
     .filter((step) => step.text);
   const missingInfo = String(raw.missingInfo || '').trim();
@@ -73,11 +109,11 @@ const OTHER_NODE_PROMPTS = {
   ],
   work: [
     { label: '写施工说明', prompt: '我口述一下刚做的施工操作，你帮我整理成规范的施工说明文案（写清做了什么、怎么做、结果如何），我说完你再记录。' },
-    { label: '查留证缺口', prompt: '帮我核对当前施工项目的留证缺口：施工说明、处理依据、旧件去向和各类照片还缺什么？' },
+    { label: '查留证缺口', prompt: '帮我核对当前施工项目的留证缺口：按已确认报价核对施工说明、旧件去向和各类照片还缺什么？' },
     { label: '整理增项说明', prompt: '施工中发现新问题需要增项，帮我理一下增项原因怎么写清楚，以及需要补哪些照片说明。' }
   ],
   quality: [
-    { label: '核对质检缺口', prompt: '帮我核对当前竣工检验的完成情况：各检验项、路试情况和车容检查还差哪些没填？' },
+    { label: '核对质检缺口', prompt: '帮我核对当前竣工检验的完成情况：各检验项和路试情况还差哪些没填？' },
     { label: '写路试结论', prompt: '我告诉你路试时试了什么、车是什么表现，帮我整理成规范的竣工路试结论。' }
   ],
   completion: [
@@ -360,6 +396,7 @@ Component({
       type: String,
       value: ''
     },
+    fabBottom: { type: String, value: '' },
     // 页面当前状态：node=停在哪个节点，focusItem/focusField=当前焦点，summary=页面摘要，ready=页面数据是否已就绪。
     scene: {
       type: Object,
@@ -373,6 +410,8 @@ Component({
 
   data: {
     open: false,
+    fabStyle: '',
+    fabDragging: false,
     maxPhotos: MAX_PHOTOS,
     nodeLabel: '预检',
     headSub: '',
@@ -402,6 +441,7 @@ Component({
     attached() {
       this._attached = true;
       this._unloaded = false;
+      this.restoreFabPosition();
       const scene = this.data.scene || {};
       const node = scene.node || 'precheck';
       const session = agentSession.read(this.data.orderId);
@@ -420,10 +460,101 @@ Component({
     detached() {
       this._attached = false;
       this._unloaded = true;
+      if (this._fabTapTimer) {
+        clearTimeout(this._fabTapTimer);
+        this._fabTapTimer = null;
+      }
     }
   },
 
   methods: {
+    // 悬浮球默认保持页面 CSS（右下、避开底栏）；只有拖动过或本地有记忆位置时才写内联 left/top。
+    fabDefaultPosition(win) {
+      const match = /(\d+(?:\.\d+)?)px/.exec(this.data.fabBottom || '');
+      const bottomPx = (match ? Number(match[1]) : 124) + win.safeBottom;
+      const top = clampNumber(win.height - bottomPx - FAB_SIZE_PX, FAB_TOP_SAFE_PX, win.height - FAB_BOTTOM_SAFE_PX - FAB_SIZE_PX);
+      return { left: win.width - 16 - FAB_SIZE_PX, top };
+    },
+
+    restoreFabPosition() {
+      let saved = null;
+      try {
+        saved = wx.getStorageSync(FAB_STORAGE_KEY);
+      } catch (err) {
+        saved = null;
+      }
+      if (!saved || typeof saved !== 'object' || typeof saved.topRatio !== 'number' || !Number.isFinite(saved.topRatio)) return;
+      const win = fabWindowInfo();
+      const left = saved.side === 'left' ? FAB_EDGE_GAP_PX : (win.width - FAB_SIZE_PX - FAB_EDGE_GAP_PX);
+      const top = clampNumber(Math.round(saved.topRatio * win.height), FAB_TOP_SAFE_PX, win.height - FAB_BOTTOM_SAFE_PX - FAB_SIZE_PX);
+      this._fabPos = { left, top };
+      this.setData({ fabStyle: fabInlineStyle(left, top) });
+    },
+
+    onFabTouchStart(event) {
+      if (this.data.open) return;
+      const touch = event && event.touches && event.touches[0];
+      if (!touch) return;
+      const win = fabWindowInfo();
+      const origin = this._fabPos || this.fabDefaultPosition(win);
+      this._fabTouch = {
+        startX: Number(touch.clientX) || 0,
+        startY: Number(touch.clientY) || 0,
+        originLeft: origin.left,
+        originTop: origin.top,
+        lastLeft: origin.left,
+        lastTop: origin.top,
+        moved: false
+      };
+    },
+
+    onFabTouchMove(event) {
+      const drag = this._fabTouch;
+      const touch = event && event.touches && event.touches[0];
+      if (!drag || !touch || this.data.open) return;
+      const dx = (Number(touch.clientX) || 0) - drag.startX;
+      const dy = (Number(touch.clientY) || 0) - drag.startY;
+      if (!drag.moved && Math.sqrt(dx * dx + dy * dy) < FAB_MOVE_THRESHOLD_PX) return;
+      const win = fabWindowInfo();
+      const left = clampNumber(drag.originLeft + dx, 4, win.width - FAB_SIZE_PX - 4);
+      const top = clampNumber(drag.originTop + dy, FAB_TOP_SAFE_PX, win.height - FAB_BOTTOM_SAFE_PX - FAB_SIZE_PX);
+      drag.moved = true;
+      drag.lastLeft = left;
+      drag.lastTop = top;
+      this._fabPos = { left, top };
+      this.setData({ fabDragging: true, fabStyle: fabInlineStyle(left, top) });
+    },
+
+    onFabTouchEnd() {
+      const drag = this._fabTouch;
+      this._fabTouch = null;
+      if (!drag || !drag.moved) return;
+      // 拖动松手后紧跟的 tap 不触发打开弹窗；正常点按仍走 onFabTap -> open()。
+      this._suppressFabTap = true;
+      if (this._fabTapTimer) clearTimeout(this._fabTapTimer);
+      this._fabTapTimer = setTimeout(() => {
+        this._suppressFabTap = false;
+        this._fabTapTimer = null;
+      }, 350);
+      const win = fabWindowInfo();
+      const side = (drag.lastLeft + FAB_SIZE_PX / 2) < (win.width / 2) ? 'left' : 'right';
+      const left = side === 'left' ? FAB_EDGE_GAP_PX : (win.width - FAB_SIZE_PX - FAB_EDGE_GAP_PX);
+      const top = clampNumber(drag.lastTop, FAB_TOP_SAFE_PX, win.height - FAB_BOTTOM_SAFE_PX - FAB_SIZE_PX);
+      this._fabPos = { left, top };
+      try {
+        wx.setStorageSync(FAB_STORAGE_KEY, { side, topRatio: Number((top / win.height).toFixed(4)) });
+      } catch (err) { /* 本地存储失败不影响本次位置 */ }
+      this.setData({ fabDragging: false, fabStyle: fabInlineStyle(left, top) });
+    },
+
+    onFabTap() {
+      if (this._suppressFabTap) {
+        this._suppressFabTap = false;
+        return;
+      }
+      this.open();
+    },
+
     refreshQuickPrompts() {
       // AI 已为当前对话内容生成过快捷提问时，不被本地快照盖回；对话推进或页面状态变化时才刷新本地过渡。
       if (this._aiPromptKey && this._aiPromptKey === this._dialogKey()) return;

@@ -2,10 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const prisma = require('../src/lib/prisma');
 const quotes = require('../src/services/quote-service');
-const quoteDraft = require('../src/services/quote-draft-service');
 const { precheckGaps } = require('../src/domain/precheck');
 const { quoteSchema } = require('../src/schemas/order');
-const { quoteDraftSchema } = require('../src/schemas/quote-draft');
 
 const AUTH = { storeId: 's1', employeeId: 'u_chen', actorName: '陈师傅', name: '陈师傅' };
 
@@ -159,12 +157,10 @@ test('报价发出时把本次未检查清单固化进这一版报价，不再�
   assert.ok(!snapshot.some((item) => item.name === '胎纹深度、鼓包与偏磨'));
 });
 
-test('报价与报价草稿的入参接受强行报价标记', () => {
+test('报价入参接受强行报价标记', () => {
   const base = { lines: [{ name: '更换前刹车片', qty: 1, price: 38000, supplyType: 'service' }] };
   assert.equal(quoteSchema.parse(base).forceWithoutPrecheck, false);
   assert.equal(quoteSchema.parse(Object.assign({ forceWithoutPrecheck: true }, base)).forceWithoutPrecheck, true);
-  assert.equal(quoteDraftSchema.parse({}).forceWithoutPrecheck, false);
-  assert.equal(quoteDraftSchema.parse({ forceWithoutPrecheck: true }).forceWithoutPrecheck, true);
 });
 
 test('报价入参接受施工页新建项目的待报价照片，默认空数组并限制最多 20 张', () => {
@@ -283,29 +279,4 @@ test('预检缺口盘点按完成预检的口径列出缺什么，拆检与举�
   assert.equal(gaps.find((gap) => /未获车主授权/.test(gap.text)).blocking, false);
   assert.equal(gaps.find((gap) => /举升组未举升/.test(gap.text)).blocking, false);
   assert.equal(gaps.find((gap) => /必检项未完成/.test(gap.text)).blocking, true);
-});
-
-test('报价草稿：预检未完成默认拦住，带强行标记放行并留痕', async () => {
-  const order = incompleteOrder();
-  const audits = [];
-  const db = {
-    repairOrder: { findFirst: async () => order },
-    aiJudgment: { findMany: async () => [] },
-    auditTrail: { create: async ({ data }) => { audits.push(data); return data; } }
-  };
-  const options = {
-    client: db,
-    aiConfig: { baseUrl: 'https://ai.test', apiKey: 'k', model: 'qwen-plus', timeoutMs: 1000 },
-    fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"lines":[]}' } }] }) })
-  };
-
-  await assert.rejects(() => quoteDraft.draftQuote('o1', {}, AUTH, options), /请先完成预检/);
-  assert.equal(audits.length, 0);
-
-  const view = await quoteDraft.draftQuote('o1', { forceWithoutPrecheck: true }, AUTH, options);
-  assert.equal(view.empty, true);
-  assert.equal(audits.length, 1);
-  assert.equal(audits[0].action, 'quote.draft_forced_without_precheck');
-  assert.match(audits[0].text, /预检未完成强行报价/);
-  assert.match(audits[0].text, /必检项未完成/);
 });

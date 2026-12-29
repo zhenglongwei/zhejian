@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const automator = require('C:/Users/longwei/node_modules/miniprogram-automator/out/index.js');
 
+const { precheckChecklistStats } = require('../../constants/precheck-checklist');
 const BASE = 'http://127.0.0.1:3000/api/v1';
 const HEADERS = { 'content-type': 'application/json', 'x-store-id': 's_001', 'x-employee-id': 'u_001' };
 const TEST_IMG_B64 = fs.readFileSync('C:/Users/longwei/WeChatProjects/zhejian/docs/测试素材库/灯光.jpg').toString('base64');
@@ -120,7 +121,8 @@ const pageState = (miniProgram) => miniProgram.evaluate(() => {
     };
   });
   check('清单 4 组按作业路线加载', JSON.stringify(base.groups.map((g) => g.group)) === JSON.stringify(['exterior', 'cabin', 'lift', 'road']), JSON.stringify(base.groups));
-  check('清单共 29 项、无额外发现项', base.total === 29 && base.extras === 0, base.total + '/' + base.extras);
+  const quickStats = precheckChecklistStats('quick');
+  check(`清单共 ${quickStats.total} 项、无额外发现项`, base.total === quickStats.total && base.extras === 0, base.total + '/' + base.extras);
   check('默认快速模式 + 未举升 + 可编辑 + 必检进度口径', base.precheckMode === 'quick' && base.liftDone === false && base.requiredTotal === 13 && base.requiredChecked === 1 && !base.readOnly && !base.recordsLocked, JSON.stringify(base));
   check('四态定义完整', JSON.stringify(base.results) === JSON.stringify(['normal', 'abnormal', 'unchecked', 'na']));
   check('接车信息带出', base.intakeOk === true);
@@ -355,7 +357,9 @@ const pageState = (miniProgram) => miniProgram.evaluate(() => {
   await miniProgramB.disconnect();
   await sleep(800);
   const miniProgramC = await automator.connect({ wsEndpoint: 'ws://127.0.0.1:9420' });
-  const orders = await api('/merchant/orders?filter=all');
+  // 列表已按 createdAt 游标分页，已交车旧单从 done 分页里明确取第一页。
+  const deliveredPage = await api('/merchant/orders?filter=done&limit=20');
+  const orders = Array.isArray(deliveredPage) ? deliveredPage : ((deliveredPage && deliveredPage.items) || []);
   const delivered = orders.find((o) => o.deliveredAt);
   check('存在已交付旧单可验证', !!delivered, 'no delivered order');
   if (delivered) {

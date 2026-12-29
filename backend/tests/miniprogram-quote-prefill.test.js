@@ -74,7 +74,7 @@ function withOrder(order) {
   return () => { api.getOrder = original; };
 }
 
-test('报价页按预检全部异常项自动带出，正常/不适用/未检查不带出', async () => {
+test('报价页不再自动平铺预检异常项，由店员手动点「带出检测发现」或手工加行', async () => {
   installWx();
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
   const restore = withOrder(precheckOrder({
@@ -92,12 +92,17 @@ test('报价页按预检全部异常项自动带出，正常/不适用/未检查
   try {
     page.onLoad({ id: 'o_prefill' });
     await flush();
+    assert.deepEqual(page.data.lines, [], '可编辑新主报价进页为空，不自动铺异常项');
+    assert.equal(page.data.missingFindingsCount, 4, '正常/不适用/未检查不计入可带出发现');
+    assert.match(page.data.linesEmptyHint, /带出检测发现/);
+
+    page.useFindings();
     assert.deepEqual(
       page.data.lines.map((line) => line.name),
       ['右前刹车片', '空调滤芯', '轮胎花纹', '旧数据异常项']
     );
     assert.equal(page.data.lines[0].note, '厚度不足');
-    assert.match(page.data.linesEmptyHint, /检测未发现异常项/);
+    assert.equal(page.data.missingFindingsCount, 0);
   } finally {
     restore();
     delete global.wx;
@@ -106,7 +111,7 @@ test('报价页按预检全部异常项自动带出，正常/不适用/未检查
   }
 });
 
-test('预检没有异常项时维修项目为空，不再给空白表单', async () => {
+test('预检只有正常/不适用项时可带出发现为 0，初始清单为空', async () => {
   installWx();
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
   const restore = withOrder(precheckOrder({
@@ -120,7 +125,8 @@ test('预检没有异常项时维修项目为空，不再给空白表单', async
     page.onLoad({ id: 'o_prefill' });
     await flush();
     assert.equal(page.data.lines.length, 0);
-    assert.match(page.data.linesEmptyHint, /检测未发现异常项/);
+    assert.equal(page.data.missingFindingsCount, 0);
+    assert.match(page.data.linesEmptyHint, /暂无可报价的维修项目/);
     assert.equal(page.data.totalText, '¥0');
   } finally {
     restore();

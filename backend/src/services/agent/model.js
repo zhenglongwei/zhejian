@@ -27,6 +27,18 @@ async function requestAgentModel(options = {}) {
     body.tools = options.tools;
     body.tool_choice = 'auto';
   }
+  const systemMsg = (options.messages || []).find((item) => item && item.role === 'system');
+  const systemChars = systemMsg
+    ? (typeof systemMsg.content === 'string' ? systemMsg.content.length : JSON.stringify(systemMsg.content || '').length)
+    : 0;
+  // 只记录上下文规模数字，方便验证固定开销是否真降，不记录提示词或图片内容。
+  console.info('[agent.metrics]', JSON.stringify({
+    model: ai.model,
+    systemChars,
+    toolsChars: JSON.stringify(body.tools || []).length,
+    toolCount: (body.tools || []).length,
+    messageCount: (options.messages || []).length
+  }));
   const payload = JSON.stringify(body);
 
   for (let attempt = 0; attempt < 2; attempt += 1) {

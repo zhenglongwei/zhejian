@@ -24,8 +24,10 @@ function resolveServices(services) {
   };
 }
 
-function serviceOptions(resolved) {
-  return resolved.db ? { client: resolved.db } : {};
+function serviceOptions(resolved, ctx) {
+  const base = resolved.db ? { client: resolved.db } : {};
+  if (ctx && ctx.semanticGrant) base.semanticGrant = ctx.semanticGrant;
+  return base;
 }
 
 function itemSummary(item) {
@@ -35,6 +37,8 @@ function itemSummary(item) {
     reason: item.reason,
     inspectTarget: item.inspectTarget,
     source: item.source,
+    nonTeardownBasis: item.nonTeardownBasis || null,
+    basisNeedsConfirm: !!item.basisNeedsConfirm,
     result: item.result || '',
     resultLabel: item.resultLabel || '',
     finding: item.finding || '',
@@ -63,6 +67,24 @@ function viewSummary(view) {
       note: item.note || ''
     })),
     items: (source.items || []).map(itemSummary),
+    inspectionChecks: (source.inspectionChecks || []).map((item) => ({
+      id: item.id,
+      name: item.name,
+      result: item.result,
+      resultLabel: item.resultLabel,
+      note: item.note || ''
+    })),
+    pendingPhotoCount: Array.isArray(source.pendingPhotos) ? source.pendingPhotos.length : 0,
+    pendingPhotos: (Array.isArray(source.pendingPhotos) ? source.pendingPhotos : []).map((photo) => ({
+      id: photo.id,
+      url: photo.url,
+      stage: 'teardown',
+      pendingRef: photo.pendingRef || '',
+      bodyPart: photo.bodyPart || '',
+      caption: photo.caption || '',
+      isFormalEvidence: false,
+      evidenceNote: '未保存照片，不算正式证据'
+    })),
     counts: source.counts || {},
     missingResultParts: source.missingResultParts || [],
     authorizations: (source.authorizations || []).map((item) => ({
@@ -116,35 +138,42 @@ async function resolveItemIds(orderId, auth, resolved, input) {
   return [...new Set(ids)];
 }
 
-async function saveTeardownItems(orderId, args, auth, services) {
+async function saveTeardownItems(orderId, args, auth, services, ctx) {
   const resolved = resolveServices(services);
   const input = args || {};
   const payload = { items: [], removeIds: [] };
   const removeParts = Array.isArray(input.removeParts) ? input.removeParts : [];
+  const viewBefore = await getView(orderId, auth, resolved);
   if (removeParts.length) {
     // 删除按部位名解析成清单 id，避免模型使用内部 id。
-    const view = await getView(orderId, auth, resolved);
     removeParts.forEach((raw) => {
       const text = cleanText(raw, 120);
-      const hit = (view.items || []).find((item) => item.id === text || item.part === text);
+      const hit = (viewBefore.items || []).find((item) => item.id === text || item.part === text);
       if (!hit) throw badRequest(`拆检清单里找不到「${text}」这项部位`);
       payload.removeIds.push(hit.id);
     });
   }
+  const existingIds = new Set((viewBefore.items || []).map((item) => item.id));
   const items = Array.isArray(input.items) ? input.items : [];
   if (!items.length && !payload.removeIds.length) throw badRequest('请说明要新增、修改还是移除哪项拆检部位');
   payload.items = items.map((entry) => {
     const part = cleanText(entry && entry.part, 80);
+    const id = cleanText(entry && entry.id, 191);
+    const isNew = !id || !existingIds.has(id);
+    if (isNew && (!entry || !entry.nonTeardownBasis)) {
+      throw badRequest('新增拆检部位必须先排除合理不拆检选项：请提供 nonTeardownBasis（具体未明疑点 doubt + 已做检查 inspectionItemId 引用或未做原因 reasonCode）', 'NON_TEARDOWN_BASIS_REQUIRED');
+    }
     return {
-      id: cleanText(entry && entry.id, 80),
+      id,
       part,
       reason: cleanText(entry && entry.reason, 300),
       inspectTarget: cleanText(entry && entry.inspectTarget, 300),
       source: ['precheck', 'vehicle', 'manual'].includes(entry && entry.source) ? entry.source : 'manual',
-      sourceItemName: cleanText(entry && entry.sourceItemName, 120)
+      sourceItemName: cleanText(entry && entry.sourceItemName, 120),
+      ...(entry && entry.nonTeardownBasis ? { nonTeardownBasis: entry.nonTeardownBasis } : {})
     };
   });
-  const view = await resolved.teardown.saveItems(orderId, payload, auth, serviceOptions(resolved));
+  const view = await resolved.teardown.saveItems(orderId, payload, auth, serviceOptions(resolved, ctx));
   const parts = payload.items.map((item) => item.part).filter(Boolean);
   const receipt = [
     parts.length ? `已登记拆检部位：${parts.join('、')}` : '',
@@ -161,23 +190,25 @@ async function saveTeardownItems(orderId, args, auth, services) {
   };
 }
 
-async function createTeardownAuthorization(orderId, args, auth, services) {
+async function createTeardownAuthorization(orderId, args, auth, services, ctx) {
   const resolved = resolveServices(services);
   const input = args || {};
-  const amount = centsFromYuan(input.amountYuan, '拆检费用', { positive: true });
+  const amount = centsFromYuan(input.amountYuan, '拆检费用');
   const feeTerms = cleanText(input.feeTerms, 80);
   const risks = cleanText(input.risks, 500);
-  if (!feeTerms) throw badRequest('请填写拆检费用约定（例如：拆检后确认维修可抵扣）');
+  if (!feeTerms) throw badRequest('请填写拆检费用约定（免费拆检写“本次不收费”）');
   if (risks.length < 2) throw badRequest('请写明拆检可预见风险');
   const confirmChannel = input.confirmChannel === 'staff_recorded' ? 'staff_recorded' : 'pending';
-  const itemIds = await resolveItemIds(orderId, auth, resolved, { parts: input.parts });
+  const itemIds = Array.isArray(input.itemIds) && input.itemIds.length
+    ? [...new Set(input.itemIds.map((id) => cleanText(id, 191)).filter(Boolean))]
+    : await resolveItemIds(orderId, auth, resolved, { parts: input.parts });
   const view = await resolved.teardown.createAuthorization(orderId, {
     amount,
     feeTerms,
     risks,
     itemIds,
     confirmChannel
-  }, auth, serviceOptions(resolved));
+  }, auth, serviceOptions(resolved, ctx));
   const latest = (view.authorizations || [])[0] || null;
   const authorizationId = latest ? latest.id : '';
   const status = latest ? latest.status : (confirmChannel === 'staff_recorded' ? 'confirmed' : 'pending');
@@ -197,8 +228,8 @@ async function createTeardownAuthorization(orderId, args, auth, services) {
     if (report) link = ownerLinkOf(refreshed, 'package', { authorizationId, reportId: report.id });
   }
   const receipt = status === 'pending'
-    ? `拆检授权已发起（${input.parts && input.parts.length ? input.parts.join('、') : '清单内待授权部位'}，${yuanText(amount)} 元），等待车主通过专属链接确认`
-    : `已按店员核对线下确认记录拆检授权（${yuanText(amount)} 元）`;
+    ? `拆检授权已发起（${itemIds.length ? `指定 ${itemIds.length} 个部位` : '清单内待授权部位'}，${amount === 0 ? '0 元免费' : `${yuanText(amount)} 元`}），等待车主通过专属链接确认`
+    : `已按店员核对线下确认记录拆检授权（${amount === 0 ? '0 元免费' : `${yuanText(amount)} 元`}）`;
   return {
     ok: true,
     receipt,
@@ -230,6 +261,7 @@ async function saveTeardownResults(orderId, args, auth, services) {
       || items.find((item) => item.part.includes(target) || target.includes(item.part));
     if (!hit) throw badRequest(`拆检清单里找不到「${target}」这项部位`);
     const photos = (Array.isArray(entry.photos) ? entry.photos : []).map((photo) => ({
+      ...((photo && typeof photo === 'object' && photo.id) ? { id: cleanText(photo.id, 80) } : {}),
       url: validatePhotoUrl(typeof photo === 'string' ? photo : (photo && (photo.url || photo.photoUrl)), auth.storeId),
       caption: cleanText(photo && photo.caption, 500)
     }));

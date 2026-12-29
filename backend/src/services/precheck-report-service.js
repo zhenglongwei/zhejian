@@ -7,9 +7,10 @@ const teardownDomain = require('../domain/teardown');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const storage = require('./storage-service');
+const { committedPhotos } = require('../domain/photo-pending');
 
 function itemPhotos(order, item) {
-  return (order.photos || []).filter((photo) => {
+  return committedPhotos(order.photos).filter((photo) => {
     return photo.inspectionItemId === item.id
       || (item.photoId && photo.id === item.photoId);
   }).filter((photo) => !!photo.url);
@@ -95,6 +96,11 @@ function itemView(order, item, options) {
     handlingDescription: meta ? meta.desc : '',
     bodyPart: item.bodyPart || photos.map((photo) => photo.bodyPart).find(Boolean) || '',
     note: item.note || '',
+    planSource: item.planSource || '',
+    planRequired: !!item.planRequired,
+    planMethod: item.planMethod || '',
+    planGuide: item.planGuide || '',
+    planReason: item.planReason || '',
     photos
   };
 }
@@ -115,11 +121,11 @@ function isoDate(value) {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
-// 拆检部分单独成段：只记录已获车主授权并实际拆检后看到的情况；未授权的部位如实列出，不得拆检。
+// 拆检部分单独成段：只列与当前有效报价或授权相关的拆检；孤儿候选部位不进车主报告。
 function teardownSection(order) {
-  const items = order.teardownItems || [];
-  if (!items.length) return null;
   const authorizations = (order.diagnosticAuthorizations || []).filter((item) => item.kind === 'disassembly');
+  const items = teardownDomain.ownerRelevantTeardownItems(order);
+  if (!items.length) return null;
   const views = items.map((item) => teardownDomain.itemView(item, authorizations, { signedPhotos: false }));
   const authorized = views.filter((view) => view.recordable);
   const findings = authorized
@@ -150,7 +156,7 @@ function teardownSection(order) {
       part: view.part,
       reason: view.reason,
       inspectTarget: view.inspectTarget,
-      statusLabel: view.authorizationStatus === 'pending' ? '待车主确认' : '未发起授权'
+      statusLabel: view.authorizationStatus === 'pending' ? '待确认授权' : '报价中含拆检，待确认'
     }));
   const usedAuthorizations = authorizations
     .filter((authorization) => authorization.status === 'confirmed'
@@ -164,6 +170,7 @@ function teardownSection(order) {
       confirmChannel: authorization.confirmChannel || '',
       parts: authorized.filter((view) => view.authorizationId === authorization.id).map((view) => view.part)
     }));
+  if (!findings.length && !unchecked.length && !pending.length) return null;
   return {
     authorizations: usedAuthorizations,
     findings,
@@ -176,7 +183,7 @@ function teardownSection(order) {
       unchecked: unchecked.length,
       pending: pending.length
     },
-    notice: '本段只记录本次已获您授权、并实际拆检后看到的情况，与上方不拆就能看到的检查结论分开记录；未获授权的部位本次没有拆检。'
+    notice: '本段只记录本次报价或授权涉及的拆检：已获授权并实际拆检的部位如实列出所见情况；确认授权前不会拆检。'
   };
 }
 
@@ -209,6 +216,9 @@ function buildSnapshot(order, reportMeta = {}, options = {}) {
       reason: item.note || ''
     }));
   const unchecked = savedUnchecked;
+  const normalItems = allItems
+    .filter((item) => item.result === 'normal' || item.result === 'na')
+    .map((item) => ({ ...item, resultLabel: item.result === 'normal' ? '正常' : '不适用' }));
   const total = allItems.length;
   const checked = allItems.filter((item) => ['normal', 'abnormal', 'na'].includes(item.result)).length;
   const teardown = teardownSection(order);
@@ -240,9 +250,13 @@ function buildSnapshot(order, reportMeta = {}, options = {}) {
       now: issues.filter((item) => item.handling === 'now').length,
       suggest: issues.filter((item) => item.handling === 'suggest').length,
       observe: issues.filter((item) => item.handling === 'observe').length,
+      normal: normalItems.filter((item) => item.result === 'normal').length,
+      inspected: issues.length + normalItems.filter((item) => item.result === 'normal').length,
+      notApplicable: normalItems.filter((item) => item.result === 'na').length,
       unchecked: unchecked.length
     },
     groups,
+    normalItems,
     unchecked,
     teardown,
     notice: '本报告记录本次到店检查所能看到的情况，不代表车辆以后不会发生故障，也不替代必要的拆检和进一步诊断。是否维修及具体费用，以门店另行出具并由您确认的报价单为准。'
@@ -458,17 +472,39 @@ async function draftAdvice(orderId, itemId, auth) {
   return { ownerAdvice: draft, preserved: false };
 }
 
+function normalItemViews(order) {
+  return ((order && order.inspectionItems) || [])
+    .filter((item) => item.result === 'normal' || item.result === 'na')
+    .map((item) => {
+      const view = itemView(order, item);
+      return { ...view, resultLabel: item.result === 'normal' ? '正常' : '不适用' };
+    });
+}
+
 function presentSnapshot(rawSnapshot, order) {
   const snapshot = JSON.parse(JSON.stringify(rawSnapshot || {}));
-  // 报告只列实际未检查的项目：历史快照里的已检查清单和「不适用」条目不再对外输出。
-  delete snapshot.normal;
   const unchecked = (snapshot.unchecked || []).filter((entry) => !entry.result || entry.result === 'unchecked');
   snapshot.unchecked = unchecked;
+  // 已发布快照若未固化正常检查明细，读取时用当前已检正常项补齐（含签名照片），让车主能查到具体查了哪几项。
+  const storedNormal = Array.isArray(snapshot.normalItems) && snapshot.normalItems.length
+    ? snapshot.normalItems
+    : (Array.isArray(snapshot.normal) && snapshot.normal.length ? snapshot.normal : normalItemViews(order));
+  snapshot.normalItems = storedNormal.map((item) => ({
+    ...item,
+    result: item.result || 'normal',
+    resultLabel: item.result === 'na' ? '不适用' : (item.resultLabel || '正常')
+  }));
+  delete snapshot.normal;
   if (snapshot.summary) {
-    delete snapshot.summary.normal;
+    snapshot.summary.normal = snapshot.normalItems.filter((item) => item.result === 'normal').length;
     snapshot.summary.unchecked = unchecked.length;
+    // 兼容未固化 inspected 的历史快照：已检查只算正常+异常，不把不适用算成已检查。
+    snapshot.summary.inspected = snapshot.summary.normal + (Number(snapshot.summary.abnormal) || 0);
+    snapshot.summary.notApplicable = snapshot.normalItems.filter((item) => item.result === 'na').length;
   }
-  const photoById = new Map((order.photos || []).map((photo) => [photo.id, photo]));
+  // 拆检段按当前有效报价与授权实时过滤：历史快照中的孤儿未授权部位不再对车主展示。
+  snapshot.teardown = teardownSection(order);
+  const photoById = new Map(committedPhotos(order.photos).map((photo) => [photo.id, photo]));
   (snapshot.groups || []).forEach((group) => group.items.forEach((item) => {
     item.photos = (item.photos || []).map((evidence) => {
       // 新快照固化 storageKey；旧快照没有该字段时回退到当前照片，仅用于历史兼容。

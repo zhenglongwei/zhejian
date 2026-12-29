@@ -1,6 +1,8 @@
 const api = require('../../services/api');
+const { CERTIFICATE_PENDING_REF } = require('../../utils/pending-photos');
 const storage = require('../../utils/storage');
 const orderDraft = require('../../utils/order-draft');
+const { vehicleFieldsOf, sameAgentFields } = require('../../utils/agent-scene');
 const tempFiles = require('../../utils/temp-files');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
@@ -12,8 +14,7 @@ const CERT_NOTE_KEY = 'completion_cert_note';
 
 const CHECK_DEFS = [
   { key: 'torque', label: '扭矩复紧', hint: '按维修要求复紧，扭矩/防松标记已核对' },
-  { key: 'roadTest', label: '路试', hint: '按实际路试情况勾选；里程可留空，未路试不能勾选' },
-  { key: 'cleaning', label: '车内清洁', hint: '车内已清洁，工具和随车物品无遗留' }
+  { key: 'roadTest', label: '路试', hint: '按实际路试情况勾选；里程可留空，未路试不能勾选' }
 ];
 
 const QUALITY_DIM_DEFS = [
@@ -47,15 +48,12 @@ Page({
     reworkSubmitting: false,
     roadTestChecked: false,
     noRoadTest: false,
-    cleaningChecked: false,
     roadTestDistance: '',
     roadTestResult: '',
     inspector: '',
     certificateMode: 'na',
     certificateNo: '',
     certificateNote: '',
-    certificateNoteDefault: '',
-    certificateNoteSource: '',
     certificatePhoto: null,
     uploading: false,
     submitting: false,
@@ -79,31 +77,11 @@ Page({
     this.setData({ orderId: options.id });
     this.draft = orderDraft.create(this, {
       node: 'completion',
-      keys: ['checks', 'qualityDims', 'projectChecks', 'roadTestChecked', 'noRoadTest', 'cleaningChecked', 'roadTestDistance', 'roadTestResult', 'inspector', 'certificateMode', 'certificateNo', 'certificateNote', 'certificatePhoto'],
+      keys: ['checks', 'qualityDims', 'projectChecks', 'roadTestChecked', 'noRoadTest', 'roadTestDistance', 'roadTestResult', 'inspector', 'certificateMode', 'certificateNo', 'certificateNote', 'certificatePhoto'],
       getOrder: () => this.data.order,
       isLocked: () => this.data.readOnly
     });
     this.load();
-    this.loadStoreCertificateNote();
-  },
-
-  // 门店级默认值：老板在门店资料里维护，竣工页选择「本店未签发」时自动带出。
-  loadStoreCertificateNote() {
-    api.getStore().then((result) => {
-      const store = (result && result.store) || {};
-      const note = String(store.certificateNoteDefault || '').trim();
-      this.setData({ certificateNoteDefault: note });
-      if (!note) return;
-      if (this.data.readOnly || this.data.certificateMode !== 'no') return;
-      if (this.data.certificateNoteSource === 'local') {
-        // 门店默认值优先于本机上次留档的说明。
-        this.setData({ certificateNote: note, certificateNoteSource: 'store' });
-        validation.clearFieldError(this, 'certificateNote');
-        if (this.draft) this.draft.schedule();
-        return;
-      }
-      this.prefillCertificateNote();
-    }).catch(() => {});
   },
 
   onUnload() {
@@ -111,6 +89,11 @@ Page({
   },
 
   onBack() {
+    const chat = this.selectComponent('#agent-chat') || this.selectComponent('#order-agent-chat');
+    if (chat && chat.data.open) {
+      chat.close();
+      return;
+    }
     wx.navigateBack();
   },
 
@@ -186,9 +169,6 @@ Page({
       const roadTestChecked = checkMode === 'projects'
         ? !!savedChecks.roadTest
         : checks.some((item) => item.key === 'roadTest' && item.checked);
-      const cleaningChecked = checkMode === 'projects'
-        ? !!savedChecks.cleaning
-        : checks.some((item) => item.key === 'cleaning' && item.checked);
       const certIssued = inspection.certificateIssued;
       const distanceText = inspection.roadTestDistanceKm === null || inspection.roadTestDistanceKm === undefined
         ? '' : String(inspection.roadTestDistanceKm);
@@ -200,11 +180,10 @@ Page({
         checkMode,
         checks,
         qualityDims,
-        projectChecks,
+        projectChecks: this.withServerPendingPhotos(projectChecks, order),
         confirmedProjectCount: projectChecks.filter((item) => item.checked).length,
         roadTestChecked,
         noRoadTest: !roadTestChecked && distanceText !== '' && Number(distanceText) === 0,
-        cleaningChecked,
         roadTestDistance: distanceText,
         roadTestResult: inspection.roadTestResult || '',
         inspector: inspection.inspector || order.assignedToName || '',
@@ -219,20 +198,34 @@ Page({
         } : null,
         loading: false
       }, () => {
-        if (this.draft && this.draft.apply()) {
-          wx.showToast({ title: '已恢复上次未保存的竣工内容', icon: 'none', duration: 2000 });
-          this.resumeCertificatePhoto();
-          this.resumeProjectPhotos();
-        }
-        this.prefillCertificateNote();
+        const draftApplied = !!(this.draft && this.draft.apply());
+        // 本地草稿恢复后，再合并服务端「已上传未保存」照片（草稿里没有新设备/清缓存前传的图），并按 url 去重。
+        let mergedProjects = this.withServerPendingPhotos(this.data.projectChecks, order);
         if (hasQualityResults) {
-          // 本地草稿不能覆盖服务端已保存的检验结论。
-          this.setData({
-            projectChecks,
-            confirmedProjectCount: projectChecks.filter((item) => item.checked).length
+          // 本地草稿不能覆盖服务端已保存的检验结论，但保留草稿/未保存照片。
+          const serverByLine = new Map(projectChecks.map((item) => [item.quoteLineId, item]));
+          mergedProjects = mergedProjects.map((item) => {
+            const serverItem = serverByLine.get(item.quoteLineId);
+            return serverItem ? Object.assign({}, item, {
+              checked: serverItem.checked, result: serverItem.result,
+              note: serverItem.note, fromQuality: serverItem.fromQuality
+            }) : item;
           });
         }
-        this.syncAgentScene();
+        const mergedCert = this.recoverCertificatePhoto(this.data.certificatePhoto, order);
+        this.setData({
+          projectChecks: mergedProjects,
+          confirmedProjectCount: mergedProjects.filter((item) => item.checked).length,
+          certificatePhoto: mergedCert
+        }, () => {
+          if (draftApplied) {
+            wx.showToast({ title: '已恢复上次未保存的竣工内容', icon: 'none', duration: 2000 });
+            this.resumeCertificatePhoto();
+            this.resumeProjectPhotos();
+          }
+          this.prefillCertificateNote();
+          this.syncAgentScene();
+        });
       });
     }).catch((error) => {
       this.setData({ loading: false });
@@ -240,27 +233,85 @@ Page({
     });
   },
 
+  withServerPendingPhotos(list, order) {
+    const pending = ((order && order.pendingPhotos) || []).filter((photo) => (photo.stage || 'quality') === 'quality');
+    return (list || []).map((project) => {
+      const photos = (project.photos || []).slice();
+      pending.filter((raw) => raw.pendingRef === project.quoteLineId).forEach((raw) => {
+        const existing = photos.find((photo) => (photo.photoId && photo.photoId === raw.id) || (photo.url && photo.url === raw.url));
+        if (existing) {
+          if (!existing.photoId) existing.photoId = raw.id;
+          return;
+        }
+        photos.push({
+          clientId: 'srv_pending_' + raw.id,
+          photoId: raw.id,
+          url: raw.url,
+          previewUrl: raw.previewUrl || raw.url,
+          saved: false,
+          uploading: false,
+          uploadError: false
+        });
+      });
+      return Object.assign({}, project, { photos });
+    });
+  },
+
+  recoverCertificatePhoto(currentPhoto, order) {
+    if (currentPhoto && (currentPhoto.url || currentPhoto.localPath)) return currentPhoto;
+    const pending = ((order && order.pendingPhotos) || []).find((photo) => (
+      (photo.stage || '') === 'completion'
+      && (photo.pendingRef === CERTIFICATE_PENDING_REF || photo.evidenceKind === 'certificate')
+    ));
+    if (!pending) return currentPhoto || null;
+    return {
+      id: '',
+      photoId: pending.id,
+      url: pending.url,
+      previewUrl: pending.previewUrl || pending.url,
+      saved: false,
+      uploading: false
+    };
+  },
+
   buildAgentScene() {
     const order = this.data.order || {};
     const projectChecks = this.data.projectChecks || [];
     const passed = projectChecks.filter((item) => projectResultOf(item) === 'passed').length;
     const statusText = order.qualityStatus === 'passed'
-      ? (this.data.declared ? '竣工检验已通过并留档' : '竣工检验已通过，待补录竣工声明')
+      ? (this.data.declared ? '竣工检验已通过并留档' : '竣工检验已通过，待完善留档信息')
       : (order.qualityStatus === 'rework'
         ? '竣工检验打回返工中，暂不能提交'
         : (this.data.blockedReason ? '尚未完工，暂不能进行竣工检验' : '待完成竣工检验'));
     const summary = [
       statusText,
-      this.data.declared ? '竣工记录已留档' : '竣工声明未提交',
+      this.data.declared ? '竣工记录已留档' : '竣工检验尚未留档',
       projectChecks.length ? `项目检验 ${passed}/${projectChecks.length}` : '',
       this.data.roadTestDistance !== '' ? `路试里程 ${this.data.roadTestDistance} km` : '',
       this.data.certificateMode === 'yes' ? '合格证已签发' : (this.data.certificateMode === 'no' ? '本店未签发合格证' : (this.data.certificateMode === 'na' ? '本单无需签发合格证' : ''))
     ].filter(Boolean).join('；');
+    const projectResultText = (item) => {
+      const r = projectResultOf(item);
+      return ({ passed: '正常', issue: '异常/返工', not_checked: '未执行' })[r] || '待选择';
+    };
+    const fields = Object.assign(vehicleFieldsOf(order), {
+      '核验勾选项': (this.data.checks || []).map((c) => `${c.label}：${c.checked ? '已勾选' : '未勾选'}`).join('\n'),
+      '质量维度结论': (this.data.qualityDims || []).map((dim) => `${dim.label}：${dim.result || '未选'}${dim.note ? `（${dim.note}）` : ''}`).join('\n'),
+      '施工项目检验明细（全部）': projectChecks.map((item) => `${item.name}：${projectResultText(item)}${item.note ? `，${item.note}` : ''}`).join('\n') || '暂无',
+      '路试里程': this.data.roadTestDistance || '未填',
+      '路试结论（页面输入值）': this.data.roadTestResult || '未填',
+      '检验人': this.data.inspector || '未填',
+      '合格证编号': this.data.certificateNo || '未填',
+      '合格证备注': this.data.certificateNote || '未填',
+      '返工原因': this.data.reworkReason || '无',
+      '当前阻塞原因': this.data.blockedReason || '无'
+    });
     return {
       node: 'completion',
       focusItem: '',
       focusField: '',
       summary,
+      fields,
       ready: !!(this.data.orderId && order.id && !this.data.loading)
     };
   },
@@ -269,7 +320,8 @@ Page({
     if (!this.data.orderId) return;
     const scene = this.buildAgentScene();
     const last = this.data.agentScene || {};
-    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    if (last.summary === scene.summary && last.ready === scene.ready
+      && sameAgentFields(last.fields, scene.fields)) return;
     this.setData({ agentScene: scene });
   },
 
@@ -300,7 +352,6 @@ Page({
         if (this.data.roadTestResult === NO_ROAD_TEST_REASON) patch.roadTestResult = '';
       }
     }
-    if (key === 'cleaning') patch.cleaningChecked = checked;
     this.setData(patch);
     if (checked) {
       validation.clearFieldError(this, key);
@@ -402,11 +453,18 @@ Page({
           [`projectChecks[${index}].photos`]: (currentProject.photos || []).concat(photos)
         });
         if (this.draft) this.draft.schedule();
+        const quoteLineId = currentProject.quoteLineId;
         photos.forEach((photo) => {
-          api.uploadImage(photo.localPath, 'quality').then((uploaded) => {
+          api.uploadImage(photo.localPath, 'quality', {
+            orderId: this.data.orderId,
+            stage: 'quality',
+            pendingRef: quoteLineId,
+            evidenceKind: 'quality'
+          }).then((uploaded) => {
             this.updateProjectPhoto(index, photo.clientId, {
               url: uploaded.url,
               previewUrl: uploaded.previewUrl || uploaded.url,
+              photoId: uploaded.id || '',
               uploading: false,
               uploadError: false
             });
@@ -444,11 +502,23 @@ Page({
     const clientId = event.currentTarget.dataset.id;
     const project = this.data.projectChecks[projectIndex];
     if (!project || project.fromQuality) return;
-    this.setData({
-      [`projectChecks[${projectIndex}].photos`]: (project.photos || []).filter((photo) => photo.clientId !== clientId)
-    });
-    validation.clearFieldError(this, 'projectPhoto_' + project.quoteLineId);
-    if (this.draft) this.draft.schedule();
+    const target = (project.photos || []).find((photo) => photo.clientId === clientId);
+    const removeLocal = () => {
+      const liveProject = this.data.projectChecks[projectIndex];
+      if (!liveProject) return;
+      this.setData({
+        [`projectChecks[${projectIndex}].photos`]: (liveProject.photos || []).filter((photo) => photo.clientId !== clientId)
+      });
+      validation.clearFieldError(this, 'projectPhoto_' + project.quoteLineId);
+      if (this.draft) this.draft.schedule();
+    };
+    if (target && target.photoId && !target.saved) {
+      api.deletePendingPhoto(this.data.orderId, target.photoId)
+        .then(removeLocal)
+        .catch((error) => wx.showToast({ title: error.message || '删除照片失败，请重试', icon: 'none' }));
+      return;
+    }
+    removeLocal();
   },
 
   previewProjectPhoto(event) {
@@ -480,10 +550,16 @@ Page({
           return;
         }
         this.updateProjectPhoto(projectIndex, photo.clientId, { uploading: true, uploadError: false });
-        api.uploadImage(photo.localPath, 'quality').then((uploaded) => {
+        api.uploadImage(photo.localPath, 'quality', {
+          orderId: this.data.orderId,
+          stage: 'quality',
+          pendingRef: project.quoteLineId,
+          evidenceKind: 'quality'
+        }).then((uploaded) => {
           this.updateProjectPhoto(projectIndex, photo.clientId, {
             url: uploaded.url,
             previewUrl: uploaded.previewUrl || uploaded.url,
+            photoId: uploaded.id || '',
             uploading: false,
             uploadError: false
           });
@@ -592,23 +668,11 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  toggleCleaning() {
-    if (this.data.readOnly || !this.data.canWrite) return;
-    const cleaningChecked = !this.data.cleaningChecked;
-    const index = this.data.checks.findIndex((item) => item.key === 'cleaning');
-    const patch = { cleaningChecked };
-    if (index >= 0) patch[`checks[${index}].checked`] = cleaningChecked;
-    this.setData(patch);
-    if (cleaningChecked) validation.clearFieldError(this, 'cleaning');
-    if (this.draft) this.draft.schedule();
-  },
-
   onInput(event) {
     if (this.data.readOnly) return;
     const field = event.currentTarget.dataset.field;
     if (!['roadTestDistance', 'roadTestResult', 'inspector', 'certificateNo', 'certificateNote'].includes(field)) return;
     this.setData({ [field]: event.detail.value });
-    if (field === 'certificateNote') this.setData({ certificateNoteSource: '' });
     validation.clearOnInput(this, event);
     if (this.draft) this.draft.schedule();
   },
@@ -623,15 +687,13 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  // 未签发说明为空时先带出门店级默认值，门店没配再带出本机上次留档的说明；店员可修改
+  // 未签发说明为空时带出本机上次留档的说明；店员可修改
   prefillCertificateNote() {
     if (this.data.readOnly || this.data.certificateMode !== 'no') return;
     if (String(this.data.certificateNote || '').trim()) return;
-    const storeNote = String(this.data.certificateNoteDefault || '').trim();
     const remembered = String(storage.get(CERT_NOTE_KEY, '') || '').trim();
-    const note = storeNote || remembered;
-    if (!note) return;
-    this.setData({ certificateNote: note, certificateNoteSource: storeNote ? 'store' : 'local' });
+    if (!remembered) return;
+    this.setData({ certificateNote: remembered });
     validation.clearFieldError(this, 'certificateNote');
     if (this.draft) this.draft.schedule();
   },
@@ -667,10 +729,16 @@ Page({
           }
         });
         if (this.draft) this.draft.schedule();
-        api.uploadImage(file.tempFilePath, 'completion').then((uploaded) => {
+        api.uploadImage(file.tempFilePath, 'completion', {
+          orderId: this.data.orderId,
+          stage: 'completion',
+          pendingRef: CERTIFICATE_PENDING_REF,
+          evidenceKind: 'certificate'
+        }).then((uploaded) => {
           this.setData({
             certificatePhoto: {
               id: '',
+              photoId: uploaded.id || '',
               url: uploaded.url,
               previewUrl: uploaded.previewUrl || uploaded.url,
               localPath: file.tempFilePath,
@@ -697,9 +765,15 @@ Page({
       return;
     }
     this.setData({ uploading: true, certificatePhoto: Object.assign({}, photo, { uploading: true, uploadError: false }) });
-    api.uploadImage(photo.localPath, 'completion').then((uploaded) => {
+    api.uploadImage(photo.localPath, 'completion', {
+      orderId: this.data.orderId,
+      stage: 'completion',
+      pendingRef: CERTIFICATE_PENDING_REF,
+      evidenceKind: 'certificate'
+    }).then((uploaded) => {
       this.setData({
         certificatePhoto: Object.assign({}, this.data.certificatePhoto, {
+          photoId: uploaded.id || '',
           url: uploaded.url,
           previewUrl: uploaded.previewUrl || uploaded.url,
           uploading: false,
@@ -722,8 +796,18 @@ Page({
 
   removeCertificatePhoto() {
     if (this.data.readOnly) return;
-    this.setData({ certificatePhoto: null });
-    if (this.draft) this.draft.schedule();
+    const photo = this.data.certificatePhoto;
+    const clearLocal = () => {
+      this.setData({ certificatePhoto: null });
+      if (this.draft) this.draft.schedule();
+    };
+    if (photo && photo.photoId && !photo.saved) {
+      api.deletePendingPhoto(this.data.orderId, photo.photoId)
+        .then(clearLocal)
+        .catch((error) => wx.showToast({ title: error.message || '删除照片失败，请重试', icon: 'none' }));
+      return;
+    }
+    clearLocal();
   },
 
   // ---------- 悬浮 AI 对话框：竣工检验 ----------
@@ -878,13 +962,11 @@ Page({
         rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
         rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
       }
-      if (check.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
       patch[`checks[${standardIndex}].checked`] = passed;
       if (check.key === 'roadTest') {
         patch.roadTestChecked = passed;
         if (passed) patch.noRoadTest = false;
       }
-      if (check.key === 'cleaning') patch.cleaningChecked = passed;
       this.setData(patch, () => {
         if (this.draft) this.draft.schedule();
       });
@@ -941,7 +1023,6 @@ Page({
       snapshotField('roadTestChecked');
       snapshotField('noRoadTest');
     }
-    if (key === 'certificateNote') snapshotField('certificateNoteSource');
   },
 
   // 把表单字段的新值写进 patch：同时处理联动状态与校验错误清理。
@@ -968,7 +1049,6 @@ Page({
       validation.clearFieldError(this, 'certificateNo');
     } else if (key === 'certificateNote') {
       patch.certificateNote = value;
-      patch.certificateNoteSource = 'manual';
       validation.clearFieldError(this, 'certificateNote');
     }
   },
@@ -1044,7 +1124,7 @@ Page({
     });
 
     (result.items || []).forEach((draft) => {
-      // 固定三项（扭矩/路试/清洁）与项目核验都允许多种匹配：编号优先，名称兜底。
+      // 固定两项（扭矩/路试）与项目核验都允许多种匹配：编号优先，名称兜底。
       const draftKey = String(draft.checklistKey || draft.key || '');
       const standardIndex = (this.data.checks || []).findIndex((check) => check.key === draftKey
         || (draft.name && check.label === draft.name));
@@ -1075,13 +1155,11 @@ Page({
               rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
               rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
             }
-            if (target.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
             patch[`checks[${standardIndex}].checked`] = next;
             if (target.key === 'roadTest') {
               patch.roadTestChecked = next;
               if (next) patch.noRoadTest = false;
             }
-            if (target.key === 'cleaning') patch.cleaningChecked = next;
             return;
           }
           rememberUndoItem(undo, this.completionUndoProject(this.data.projectChecks[projectIndex]));
@@ -1134,13 +1212,11 @@ Page({
           rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
           rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
         }
-        if (check.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
         patch[`checks[${standardIndex}].checked`] = next;
         if (check.key === 'roadTest') {
           patch.roadTestChecked = next;
           if (next) patch.noRoadTest = false;
         }
-        if (check.key === 'cleaning') patch.cleaningChecked = next;
         receipts.push(correctionReceipt(
           'correct',
           check.label,
@@ -1216,10 +1292,8 @@ Page({
           rememberUndoField(undo, 'roadTestChecked', String(!!this.data.roadTestChecked));
           rememberUndoField(undo, 'noRoadTest', String(!!this.data.noRoadTest));
         }
-        if (check.key === 'cleaning') rememberUndoField(undo, 'cleaningChecked', String(!!this.data.cleaningChecked));
         patch[`checks[${standardIndex}].checked`] = false;
         if (check.key === 'roadTest') patch.roadTestChecked = false;
-        if (check.key === 'cleaning') patch.cleaningChecked = false;
         receipts.push(correctionReceipt('remove', check.label, `原来的核验结论是「已确认」`, '已取消这一项的确认', entry.reason));
         return;
       }
@@ -1364,15 +1438,12 @@ Page({
     if (unchecked.length) {
       gaps.push({ blocking: true, text: `核验项未确认 ${unchecked.length} 项（${names(unchecked)}）` });
     }
-    if (projectMode && !this.data.cleaningChecked) gaps.push({ blocking: true, text: '车容与物品还没确认' });
     if (!distanceValid && !(distanceEmpty && roadTestChecked)) {
       gaps.push({ blocking: true, text: '路试里程未填或不真实（0–1000 公里）' });
     }
     const roadTestResult = String(this.data.roadTestResult || '').trim();
     if (!roadTestResult) {
-      gaps.push({ blocking: true, text: '路试结论未填：未路试也要写明原因' });
-    } else if ((distance > 0 || !roadTestChecked) && roadTestResult.length < 5) {
-      gaps.push({ blocking: true, text: '路试结论太短，请写清实际路试情况或未路试原因' });
+      gaps.push({ blocking: true, text: this.data.roadTestChecked ? '路试结论未填（可填：一切正常）' : '请写明未路试原因' });
     }
     if (distance > 0 && !roadTestChecked) {
       gaps.push({ blocking: true, text: '有路试里程但没勾选「已路试」：未路试请把里程填 0' });
@@ -1517,16 +1588,13 @@ Page({
     }
     const patch = {};
     const names = [];
-    const boolPaths = { roadTestChecked: true, noRoadTest: true, cleaningChecked: true };
+    const boolPaths = { roadTestChecked: true, noRoadTest: true };
     (undo.fields || []).forEach((entry) => {
       const path = String((entry && entry.path) || '');
       if (!path) return;
       const raw = String(entry.value == null ? '' : entry.value);
       if (boolPaths[path]) {
         patch[path] = raw === 'true';
-      } else if (path === 'certificateNote' && entry.flag) {
-        patch.certificateNote = raw;
-        patch.certificateNoteSource = entry.flag;
       } else {
         patch[path] = raw;
       }
@@ -1563,7 +1631,6 @@ Page({
         patch.roadTestChecked = next;
         if (next) patch.noRoadTest = false;
       }
-      if (check.key === 'cleaning') patch.cleaningChecked = next;
     });
     Object.keys(projectFixes).forEach((rawIndex) => {
       const index = Number(rawIndex);
@@ -1718,13 +1785,9 @@ Page({
         }
       });
     }
-    const rules = projectMode
-      ? [{
-        key: 'cleaning', label: '车容与物品', target: 'completion-cleaning',
-        validate: () => values.cleaningChecked,
-        message: '请确认车辆清洁、工具和随车物品无遗留'
-      }]
-      : this.data.checks.map((item) => ({
+    const rules = [];
+    if (!projectMode) {
+      this.data.checks.forEach((item) => rules.push({
         key: item.key,
         label: item.label,
         // 未路试是合法状态：不勾选时由下方里程=0和未路试原因共同约束。
@@ -1732,6 +1795,7 @@ Page({
         message: `请确认「${item.label}」`,
         target: 'completion-check-' + item.key
       }));
+    }
     rules.push(
       {
         key: 'roadTestDistance', label: '路试里程', target: 'completion-distance',
@@ -1745,11 +1809,8 @@ Page({
       },
       {
         key: 'roadTestResult', label: '路试结论', target: 'completion-road-result',
-        validate: (value) => String(value || '').trim().length > 0
-          && (Number(values.roadTestDistance) > 0 || !values.roadTestChecked
-            ? String(value).trim().length >= 5
-            : true),
-        message: '请填写真实路试结论；未路试时请说明原因'
+        validate: (value) => String(value || '').trim().length > 0,
+        message: values.roadTestChecked ? '请填写路试结论（如：一切正常）' : '请填写未路试原因'
       },
       {
         key: 'roadTest', label: '路试里程与勾选一致性', target: 'completion-road-test',
@@ -1791,7 +1852,6 @@ Page({
         return accumulator;
       }, {});
       checks.roadTest = this.data.roadTestChecked;
-      checks.cleaning = this.data.cleaningChecked;
     } else if (needsInspection) {
       (this.data.qualityDims || []).forEach((dim) => {
         checks[dim.key] = { result: dim.result || 'na', note: String(dim.note || '').trim() };
@@ -1807,11 +1867,10 @@ Page({
       certificateIssued,
       certificateNo: certificateIssued === true ? this.data.certificateNo.trim() : '',
       certificateNote: certificateIssued === false ? this.data.certificateNote.trim() : '',
-      certificatePhoto: certificateIssued === true && photo && photo.url ? {
-        id: photo.saved ? (photo.id || '') : '',
+      certificatePhoto: certificateIssued === true && photo && photo.url ? Object.assign({
         url: photo.url,
         caption: '竣工出厂合格证留档'
-      } : null
+      }, (photo.photoId || (photo.saved && photo.id)) ? { id: photo.photoId || photo.id } : {}) : null
     };
     let request;
     if (needsInspection) {
@@ -1820,12 +1879,12 @@ Page({
         this.data.projectChecks.forEach((item) => {
           (item.photos || []).forEach((photoItem) => {
             if (photoItem && photoItem.url) {
-              photos.push({
+              photos.push(Object.assign({
                 url: photoItem.url,
                 evidenceKind: 'quality',
-                caption: '',
+                caption: photoItem.caption || '',
                 quoteLineId: item.quoteLineId
-              });
+              }, (photoItem.photoId || (photoItem.saved && photoItem.id)) ? { id: photoItem.photoId || photoItem.id } : {}));
             }
           });
         });

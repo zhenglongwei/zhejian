@@ -24,7 +24,7 @@ function qualityPhotosOf(state) {
     if (!s.qualityNote) {
       const page = await flow.page();
       const textarea = await page.$('.quality-input');
-      await textarea.input('灯光与灯罩修复已复验，施工照片齐全，清洁与随车物品已核对');
+      await textarea.input('灯光与灯罩修复已复验，施工照片齐全');
     }
     s = (await flow.state()).pageData;
     if (!qualityPhotosOf(s).length || !s.qualityNote) throw new Error('质检照片或备注未写入');

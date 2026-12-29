@@ -7,7 +7,7 @@
       <view class="page-head__title">车辆台账</view>
       <view class="page-head__aside">
         <view class="page-head__number">{{orders.length}}</view>
-        <view class="tiny">当前列表</view>
+        <view class="tiny">已载入</view>
       </view>
     </view>
     <view class="page-head__desc">按眼下要做的事筛选，点进卡片继续处理。</view>
@@ -54,4 +54,8 @@
       <text class="amount amount--sm">{{item.amountText}}</text>
     </view>
   </view>
+
+  <view wx:if="{{loadingMore}}" class="orders-foot">正在载入更多…</view>
+  <view wx:elif="{{hasMore && !loading && orders.length > 0}}" class="orders-foot" bindtap="loadMore">继续上滑载入更早的工单</view>
+  <view wx:elif="{{truncated && !loading}}" class="orders-foot">活跃工单较多，仅显示最近一批</view>
 </view>

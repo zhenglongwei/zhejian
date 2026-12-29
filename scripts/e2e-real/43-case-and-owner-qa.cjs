@@ -68,30 +68,9 @@ async function caseSections(flow, context) {
   if (!(await tapSectionAction(flow, index, '收起'))) throw new Error('找不到「收起」');
   s = await data(flow);
   if (!s.formSections[index].collapsed) throw new Error('收起未生效');
-
-  // 有未保存修改（例如默认选入代表图）时先保存，再标记核对。
-  if (s.dirty) {
-    await flow.tapText(s.primaryText || '保存修改', { exact: true });
-    s = await flow.waitFor(async () => {
-      const current = await data(flow);
-      return !current.dirty && !current.saving ? current : null;
-    }, { timeout: 45000, interval: 800, label: '保存案例草稿' });
-    index = s.formSections.findIndex((section) => section.generated && !section.reviewed);
-    if (index < 0) throw new Error('保存后没有可标记核对的自动生成段落');
-  }
-
-  if (!(await tapSectionAction(flow, index, '已核对'))) throw new Error('找不到「已核对」');
-  s = await flow.waitFor(async () => {
-    const current = await data(flow);
-    const section = current.formSections[index];
-    return section && section.reviewed ? current : null;
-  }, { timeout: 30000, interval: 600, label: '标记核对' });
-  if (s.formSections[index].label !== '自动生成，已核对') {
-    throw new Error(`核对标注未更新：${s.formSections[index].label}`);
-  }
-  if (s.dirty) throw new Error('标记核对不应产生未保存修改');
-  flow.log('case-section-reviewed', { key: s.formSections[index].key, by: s.formSections[index].reviewedByName });
-  await flow.screenshot('302-case-section-reviewed');
+  // 「已核对」入口已从页面移除（老板看不懂来源标记），这里只验证折叠与展开。
+  flow.log('case-section-toggle', { key: s.formSections[index].key });
+  await flow.screenshot('302-case-section-toggled');
   return s;
 }
 

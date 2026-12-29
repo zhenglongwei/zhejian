@@ -107,6 +107,8 @@ test('标准约定文案逐字一致，并直接渲染在门店端勾选行', ()
 test('勾选标准约定或填写自定义才可提交，自定义优先于标准约定', async () => {
   const api = require('../../services/api');
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   let saved = null;
   api.saveQuote = (orderId, lines) => {
     saved = lines;
@@ -145,6 +147,7 @@ test('勾选标准约定或填写自定义才可提交，自定义优先于标�
     assert.equal(saved[0].feeTerms, '本店维修则免收检测费');
   } finally {
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     delete global.wx;
     delete global.getApp;
     delete global.Page;
@@ -154,6 +157,8 @@ test('勾选标准约定或填写自定义才可提交，自定义优先于标�
 test('已关联已确认事前告知时锁定约定原文，提交不改动', async () => {
   const api = require('../../services/api');
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const locked = '卡扣老化损耗由车主承担';
   let saved = null;
   api.saveQuote = (orderId, lines) => {
@@ -175,6 +180,7 @@ test('已关联已确认事前告知时锁定约定原文，提交不改动', as
     assert.equal(saved[0].feeTerms, locked);
   } finally {
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     delete global.wx;
     delete global.getApp;
     delete global.Page;
@@ -185,6 +191,8 @@ test('最近用过改为门店级接口：加载读取、点击填入、提交�
   const api = require('../../services/api');
   const originalGet = api.getOrder;
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalTerms = api.getRecentFeeTerms;
   const originalSaveTerm = api.saveRecentFeeTerm;
   api.getOrder = () => Promise.resolve({
@@ -225,6 +233,7 @@ test('最近用过改为门店级接口：加载读取、点击填入、提交�
   } finally {
     api.getOrder = originalGet;
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     api.getRecentFeeTerms = originalTerms;
     api.saveRecentFeeTerm = originalSaveTerm;
     delete global.wx;
@@ -268,7 +277,7 @@ test('车主端三个页面直接展示约定原文，拆检费也可同意、�
   assert.doesNotMatch(quote, /item\.kind !== 'inspection'\}\}" class="decision-btn/);
   assert.doesNotMatch(quote, /这笔费用需要您明确同意/);
   assert.match(quote, /quote-commit/);
-  assert.match(quote, /wx:if="\{\{hasInspection\}\}" class="owner-prequote">本次报价只是预报价，需等最终拆检后才能确定正式报价。/);
+  assert.match(quote, /wx:if="\{\{hasInspection\}\}" class="owner-prequote">同意拆检费仅授权该行明确列出的部位；未列出的部位不在本次授权内，可先向门店确认拆检部位。/);
 
   const diagnosis = read('pages/owner/diagnosis/index.wxml');
   assert.match(diagnosis, /费用怎么收/);

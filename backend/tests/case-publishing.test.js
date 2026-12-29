@@ -201,6 +201,67 @@ function passedBatch(version = 1, extra = {}) {
   };
 }
 
+test('GEO 六条落地：标题带城市、故障描述转述、施工时长、FAQ 带依据、质量分可解释', () => {
+  const order = sampleOrder();
+  order.store = { name: '测试门店', city: '杭州', address: '某路 1 号', phone: '0571-00000000', openingHours: '9:00-18:00' };
+  order.symptomCondition = '冷车起步时';
+  order.intakeMileage = 86000;
+  order.startedAt = new Date('2026-12-10T09:00:00Z');
+  order.repairCompletedAt = new Date('2026-12-10T11:30:00Z');
+  order.ownerRequest = '车主原话：刹车有声音，帮我看看';
+
+  const content = caseGeneratedContent(order, {});
+  assert.ok(content.title.length <= 60);
+  assert.match(content.title, /测试品牌 测试车型/);
+  assert.match(content.title, /杭州/);
+  assert.doesNotMatch(content.title, /什么时候需要更换/);
+
+  const intake = content.sections.find((section) => section.sectionKey === 'intake');
+  assert.equal(intake.title, '故障描述');
+  assert.match(intake.body, /现象：/);
+  assert.match(intake.body, /出现条件：冷车起步时/);
+  assert.match(intake.body, /接车里程：约 8\.6 万 km/);
+  assert.doesNotMatch(intake.body, /车主原话/);
+
+  const repair = content.sections.find((section) => section.sectionKey === 'repair');
+  assert.match(repair.body, /施工时间：2026 年 12 月；工期：约 2\.5 小时/);
+
+  const faq = content.sections.find((section) => section.sectionKey === 'faq');
+  assert.equal(faq.title, '常见问法');
+  const faqCount = (faq.body.match(/^问：/gm) || []).length;
+  assert.ok(faqCount >= 3 && faqCount <= 6, `FAQ 条数 ${faqCount}`);
+  assert.match(faq.body, /^依据：报价与确认$/m);
+  assert.match(faq.body, /^依据：通用说明$/m);
+
+  // 缺开工或完工时间时不编时长。
+  const noTime = caseGeneratedContent(Object.assign({}, order, { startedAt: null }), {});
+  assert.doesNotMatch(noTime.sections.find((section) => section.sectionKey === 'repair').body, /工期：/);
+
+  const item = makeItem(order, {
+    title: content.title,
+    summary: content.summary,
+    sections: content.sections.map((section, index) => ({
+      id: `cs-${index}`, sectionKey: section.sectionKey, title: section.title, body: section.body,
+      sortOrder: section.sortOrder, contentVersion: 1, source: 'generated'
+    })),
+    images: [
+      { id: 'i1', sourcePhotoId: 'p1', publicKey: 'k1', excluded: false, sectionKey: 'finding' },
+      { id: 'i2', sourcePhotoId: 'p2', publicKey: 'k2', excluded: false, sectionKey: 'repair' },
+      { id: 'i3', sourcePhotoId: 'p4', publicKey: 'k3', excluded: false, sectionKey: 'delivery' }
+    ],
+    mileageKm: 86000,
+    amountSummary: caseAmountSummary(order)
+  });
+  const view = toCaseView(item);
+  assert.equal(view.serviceMonth, '2026 年 12 月');
+  assert.equal(view.durationText, '约 2.5 小时');
+  assert.equal(view.storeProfile.city, '杭州');
+  assert.equal(view.geoQuality.max, 100);
+  assert.ok(view.geoQuality.score > 0 && view.geoQuality.score <= 100);
+  assert.ok(view.geoQuality.items.some((entry) => entry.key === 'duration' && entry.ok));
+  assert.ok(view.geoQuality.items.every((entry) => typeof entry.fix === 'string' && entry.fix));
+});
+
 test('案例汇总覆盖全部已同意项目、异常和主报价+增项，排除暂缓/拒绝/未确认', () => {
   const order = sampleOrder();
   const amounts = caseAmountSummary(order);
@@ -222,16 +283,16 @@ test('案例汇总覆盖全部已同意项目、异常和主报价+增项，排�
   assert.match(finding.body, /轮胎/);
   assert.match(finding.title, /3 项/);
   const quote = content.sections.find((section) => section.sectionKey === 'quote');
-  assert.match(quote.body, /主报价 480.00 元/);
-  assert.match(quote.body, /增项 100.00 元/);
-  assert.match(quote.body, /合计 580.00 元/);
+  assert.match(quote.body, /前刹车片更换 180.00 元/);
+  assert.match(quote.body, /刹车油更换（增项） 100.00 元/);
+  assert.match(quote.body, /报价合计 580.00 元/);
   assert.doesNotMatch(quote.body, /999|888|360.00/);
   assert.match(quote.body, /机油机滤保养 300.00 元/);
   const faq = content.sections.find((section) => section.sectionKey === 'faq');
   assert.match(faq.body, /问：刹车片多久换一次/);
   assert.match(faq.body, /先看实际摩擦材料厚度|实际厚度/);
   assert.doesNotMatch(faq.body, /这次维修具体做了哪些项目/);
-  assert.match(content.sections.find((section) => section.sectionKey === 'delivery').body, /未登记统一质保期限/);
+  assert.match(content.sections.find((section) => section.sectionKey === 'delivery').body, /质保：没有登记/);
 });
 
 test('灯光异常可归入问题指南并生成4条相关问答，标题不重复项目', () => {
@@ -242,7 +303,8 @@ test('灯光异常可归入问题指南并生成4条相关问答，标题不重�
   order.repairWorks = [{ name: '左前大灯检查与近光灯泡更换', note: '更换近光灯泡并复测远近光', completedAt: new Date() }];
   const content = caseGeneratedContent(order);
   assert.equal(content.questionSlug, 'headlight-dimness');
-  assert.match(content.title, /大众 朗逸：汽车大灯亮度不足/);
+  assert.match(content.title, /大众 朗逸 左前大灯检查与近光灯泡更换/);
+  assert.doesNotMatch(content.title, /汽车大灯亮度不足/);
   assert.equal((content.title.match(/左前大灯检查与近光灯泡更换/g) || []).length, 1);
   const faq = content.sections.find((section) => section.sectionKey === 'faq').body;
   assert.match(faq, /大灯亮度不足一定是灯泡坏了吗/);
@@ -251,9 +313,9 @@ test('灯光异常可归入问题指南并生成4条相关问答，标题不重�
   assert.doesNotMatch(faq, /这次维修具体做了哪些项目/);
 });
 
-test('公开案例汇总车主关心的问题：仅已答复、去重留最新、上限6条并脱敏隐私', () => {
+test('公开案例不再自动汇总车主 AI 问答进「车主关心的问题」，防止隐私外泄与 AI 误判外溢', () => {
   const plain = caseGeneratedContent(sampleOrder());
-  assert.equal(plain.sections.length, 6, '没有问答时不新增空章节');
+  assert.equal(plain.sections.length, 6, '没有手工问答段时不新增空章节');
   assert.equal(plain.sections.some((section) => section.sectionKey === 'ownerqa'), false);
   assert.equal(plain.sections.find((section) => section.sectionKey === 'faq').sortOrder, 5);
 
@@ -261,84 +323,25 @@ test('公开案例汇总车主关心的问题：仅已答复、去重留最新�
   order.ownerName = '张三';
   order.ownerPhone = '13800000000';
   order.vehicle = { ...order.vehicle, vin: 'LSVAA4180C2123456' };
-  const minute = (day, value) => new Date(Date.UTC(2026, 11, day, 0, value));
   order.ownerQuestions = [
-    {
-      id: 'q-pending',
-      status: 'pending_staff',
-      question: '什么时候能取车？',
-      answer: '已转交门店；店员答复后会在这里显示。',
-      askedAt: minute(19, 0)
-    },
-    {
-      id: 'q1', status: 'answered',
-      question: '最早的问题会超过上限吗？', answer: '最早一条应被上限截掉',
-      askedAt: minute(20, 0)
-    },
     {
       id: 'q2', status: 'answered',
       question: '检测结果和报价对得上吗？',
-      answer: '前刹车片更换对应右前轮厚度不足；我的电话13800000000，车牌浙A12345，车架号LSVAA4180C2123456，2026-12-20 10:30 可交车。',
-      askedAt: minute(20, 1)
-    },
-    {
-      id: 'q3', status: 'answered',
-      question: '施工合不合理？',
-      answer: '旧答复：施工内容待确认。',
-      askedAt: minute(20, 2)
+      answer: '报价存在不合理项（误判示例），联系电话13800000000。',
+      askedAt: new Date('2026-12-20T00:01:00Z')
     },
     {
       id: 'q4', status: 'answered_by_staff',
       question: '施工合不合理？',
-      answer: '已按确认报价更换前刹车片并完成路试，联系张三，2026-12-21 复检，陈女士可随时联系。',
-      askedAt: minute(20, 3)
-    },
-    {
-      id: 'q5', status: 'answered',
-      question: '项目质保怎么约定？', answer: '配件质保 12 个月。',
-      askedAt: minute(20, 4)
-    },
-    {
-      id: 'q6', status: 'answered',
-      question: '交车时要核对什么？', answer: '核对旧件与随车物品。',
-      askedAt: minute(20, 5)
-    },
-    {
-      id: 'q7', status: 'answered',
-      question: '检验结果正常吗？', answer: '检验记录显示正常。',
-      askedAt: minute(20, 6)
-    },
-    {
-      id: 'q8', status: 'answered',
-      question: '实际施工和确认报价一致吗？', answer: '本单记录显示一致。',
-      askedAt: minute(20, 7)
+      answer: '已按确认报价更换前刹车片并完成路试。',
+      askedAt: new Date('2026-12-20T00:03:00Z')
     }
   ];
   const content = caseGeneratedContent(order);
-  const ownerqa = content.sections.find((section) => section.sectionKey === 'ownerqa');
-  assert.ok(ownerqa, '有已答复问答时应生成车主关心的问题');
-  assert.equal(ownerqa.title, '车主关心的问题');
-  assert.equal(ownerqa.sortOrder, 5);
+  assert.equal(content.sections.some((section) => section.sectionKey === 'ownerqa'), false, 'AI 问答与答复记录均不再自动生成 ownerqa');
   const faq = content.sections.find((section) => section.sectionKey === 'faq');
-  assert.equal(faq.sortOrder, 6);
-
-  const blocks = ownerqa.body.split('\n\n');
-  assert.equal(blocks.length, 6, '最多保留最近 6 条');
-  assert.match(blocks[0], /^问：检测结果和报价对得上吗？\n答：/);
-  assert.match(blocks[1], /^问：施工合不合理？\n答：已按确认报价更换前刹车片并完成路试/);
-  assert.match(blocks[5], /^问：实际施工和确认报价一致吗？\n答：本单记录显示一致。$/);
-  assert.doesNotMatch(ownerqa.body, /最早的问题会超过上限|最早一条应被上限截掉/);
-  assert.doesNotMatch(ownerqa.body, /旧答复：施工内容待确认/);
-  assert.doesNotMatch(ownerqa.body, /什么时候能取车|已转交门店/);
-
-  assert.doesNotMatch(ownerqa.body, /13800000000|浙A12345|LSVAA4180C2123456|张三|陈女士|2026-12-20|2026-12-21|10:30/);
-  assert.match(ownerqa.body, /\[联系方式已隐藏\]/);
-  assert.match(ownerqa.body, /\[车牌已隐藏\]/);
-  assert.match(ownerqa.body, /\[VIN已隐藏\]/);
-  assert.match(ownerqa.body, /\[具体时间已隐藏\]/);
-  assert.match(ownerqa.body, /\[具体日期已隐藏\]/);
-  assert.match(ownerqa.body, /联系车主/);
-  assert.match(ownerqa.body, /车主可随时联系/);
+  assert.equal(faq.sortOrder, 5);
+  assert.doesNotMatch(JSON.stringify(content.sections), /13800000000|报价存在不合理项/);
 });
 
 test('已保存的旧稿不因问题库升级被静默改写；早期自动草稿仍可刷新汇总', async () => {
@@ -360,11 +363,11 @@ test('已保存的旧稿不因问题库升级被静默改写；早期自动草�
   const early = makeItem(order, { summaryVersion: 0, contentEdited: false });
   const earlyService = fakeDb(early);
   const refreshed = await earlyService.service.getCase('c1', 's1');
-  assert.match(refreshed.title, /刹车片什么时候需要更换/);
+  assert.match(refreshed.title, /前刹车片更换/);
   assert.match(refreshed.sections.find((section) => section.key === 'faq').body, /刹车片多久换一次/);
 });
 
-test('公开案例区分处理依据、项目复验和历史缺失，不把恢复写成确诊', () => {
+test('公开案例以已确认报价和项目复验为准，不再生成处理依据段落或缺口提示', () => {
   const order = sampleOrder();
   order.repairWorks = [{
     name: '前刹车片更换', note: '更换后制动恢复', completedAt: new Date(),
@@ -377,15 +380,16 @@ test('公开案例区分处理依据、项目复验和历史缺失，不把恢�
   };
   const content = caseGeneratedContent(order, {});
   const delivery = content.sections.find((section) => section.sectionKey === 'delivery').body;
-  assert.match(delivery, /处理后恢复，未单独鉴定故障件/);
-  assert.match(delivery, /前刹车片更换：检验正常；制动与紧固正常/);
-  assert.match(delivery, /路试记录：路试制动正常，无异响/);
+  assert.doesNotMatch(delivery, /处理依据/);
+  assert.match(delivery, /前刹车片更换：竣工检验通过；记录：制动与紧固正常/);
+  assert.match(delivery, /路试：路试制动正常，无异响/);
   assert.match(delivery, /旧件去向/);
+  assert.ok(!content.completenessTips.some((tip) => /处理依据/.test(tip)));
 
   order.repairWorks[0].actionBasis = '';
   const legacy = caseGeneratedContent(order, {});
   const legacyDelivery = legacy.sections.find((section) => section.sectionKey === 'delivery').body;
-  assert.match(legacyDelivery, /未单独记录故障件鉴定或更换原因/);
+  assert.doesNotMatch(legacyDelivery, /处理依据|未单独记录故障件鉴定或更换原因/);
 });
 
 test('自动施工汇总在案例中明确标注，不伪写成店员逐字填写', () => {
@@ -400,7 +404,7 @@ test('自动施工汇总在案例中明确标注，不伪写成店员逐字填�
   const content = caseGeneratedContent(order, {});
   const repair = content.sections.find((section) => section.sectionKey === 'repair').body;
   const delivery = content.sections.find((section) => section.sectionKey === 'delivery').body;
-  assert.match(repair, /前刹车片更换：已按确认项目完成：前刹车片更换（按已确认项目自动汇总）/);
+  assert.match(repair, /前刹车片更换：已按确认项目完成：前刹车片更换（自动汇总）/);
   assert.match(delivery, /前刹车片更换旧件去向：无旧件 \/ 不适用/);
 });
 
@@ -452,7 +456,7 @@ test('跨单、接车、交车、合格证照片不能进入公开图片集', as
   }
 });
 
-test('旧草稿视图默认未检测，旧 privacyPassed=true 也不能绕过发布闸门', async () => {
+test('旧草稿视图默认未检测：发布仍需先保存，再确认当前版本', async () => {
   const order = sampleOrder();
   const legacy = makeItem(order, {
     title: '旧草稿',
@@ -481,11 +485,13 @@ test('旧草稿视图默认未检测，旧 privacyPassed=true 也不能绕过发
   assert.equal(state.item.contentVersion, 2);
   await assert.rejects(
     service.publish('c1', auth, { expectedVersion: 2 }),
-    (error) => error.status === 409 && error.code === 'CASE_REVIEW_REQUIRED'
+    (error) => error.status === 409 && error.code === 'CASE_PUBLISH_CONFIRMATION_REQUIRED'
   );
+  const published = await service.publish('c1', auth, { expectedVersion: 2, confirmed: true });
+  assert.equal(published.status, 'published');
 });
 
-test('确认绑定版本；旧批次、旧确认、缺失公开副本和低质量分均阻止发布', async () => {
+test('确认绑定版本；缺公开副本阻止发布，打码与质量分、旧批次不再拦发布', async () => {
   const order = sampleOrder();
   const base = () => makeItem(order, {
     title: '可发布案例', reviewStatus: 'passed', latestReviewBatchId: 'rb-passed-v1'
@@ -499,27 +505,19 @@ test('确认绑定版本；旧批次、旧确认、缺失公开副本和低质�
   await confirmed.service.edit('c1', auth, { expectedVersion: 1, symptom: '新的故障描述' });
   await assert.rejects(
     confirmed.service.publish('c1', auth, { expectedVersion: 2 }),
-    (error) => error.code === 'CASE_REVIEW_REQUIRED'
+    (error) => error.code === 'CASE_PUBLISH_CONFIRMATION_REQUIRED'
   );
 
+  // 检测批次与质量分不再作为发布门槛：过期批次、低分案例都能直接发布。
   const staleBatch = fakeDb(base(), { batches: [passedBatch(1)] });
   staleBatch.state.item.contentVersion = 2;
+  staleBatch.state.item.qualityScore = 10;
   staleBatch.state.item.confirmedContentVersion = 2;
   staleBatch.state.item.publishConfirmedAt = new Date();
-  await assert.rejects(
-    staleBatch.service.publish('c1', auth, { expectedVersion: 2 }),
-    (error) => error.code === 'CASE_REVIEW_REQUIRED'
-  );
+  const published = await staleBatch.service.publish('c1', auth, { expectedVersion: 2 });
+  assert.equal(published.status, 'published');
 
-  const pendingBatch = fakeDb(base(), { batches: [passedBatch(1, { status: 'failed', completedAt: new Date() })] });
-  pendingBatch.state.item.confirmedContentVersion = 1;
-  pendingBatch.state.item.publishConfirmedAt = new Date();
-  await assert.rejects(pendingBatch.service.publish('c1', auth, {}), /检测|通过/);
-
-  const noImageCopy = fakeDb(base(), {
-    batches: [passedBatch()],
-    item: undefined
-  });
+  const noImageCopy = fakeDb(base());
   noImageCopy.state.item.confirmedContentVersion = 1;
   noImageCopy.state.item.publishConfirmedAt = new Date();
   noImageCopy.state.item.images = [{
@@ -527,43 +525,33 @@ test('确认绑定版本；旧批次、旧确认、缺失公开副本和低质�
   }];
   await assert.rejects(
     noImageCopy.service.publish('c1', auth, {}),
-    (error) => ['CASE_PUBLIC_IMAGE_NOT_READY', 'CASE_REVIEW_REQUIRED'].includes(error.code)
+    (error) => error.code === 'CASE_PUBLIC_IMAGE_NOT_READY'
   );
 
-  const lowQuality = fakeDb(makeItem(order, {
-    qualityScore: 60,
-    confirmedContentVersion: 1,
-    publishConfirmedAt: new Date()
-  }), { batches: [passedBatch()] });
-  await assert.rejects(
-    lowQuality.service.publish('c1', auth, {}),
-    (error) => error.code === 'CASE_QUALITY_NOT_PASSED'
-  );
+  const needsMask = fakeDb(base());
+  needsMask.state.item.confirmedContentVersion = 1;
+  needsMask.state.item.publishConfirmedAt = new Date();
+  needsMask.state.item.images = [{
+    id: 'ci1', sourcePhotoId: 'p1', excluded: false, needsMask: true,
+    contentVersion: 1, publicKey: 'public-cases/s1/c1/ci1.jpg'
+  }];
+  // 未打码只提醒不硬拦：车牌能自动打，人脸/单据没法自动框，由店员确认后自行发布。
+  const publishedWithMask = await needsMask.service.publish('c1', auth, {});
+  assert.equal(publishedWithMask.status, 'published');
 });
 
-test('项目名语义风险进入最新批次后，确认和发布均被拒绝', async () => {
+test('未打码图片也能发布，打码不再是硬门槛', async () => {
   const order = sampleOrder();
   const item = makeItem(order, { latestReviewBatchId: 'rb-project-risk' });
-  const batch = passedBatch(1, {
-    id: 'rb-project-risk',
-    results: {
-      items: [{
-        type: 'text', status: 'risk', code: 'PERSONAL_IDENTIFICATION',
-        fieldKey: 'fields.amounts.projects.0.name', reason: '项目名包含个人指向'
-      }],
-      text: { status: 'risk', passed: false, complete: true, semanticStatus: 'risk', issues: [] },
-      images: []
-    }
-  });
-  const { service } = fakeDb(item, { batches: [batch] });
-  await assert.rejects(
-    service.confirmPublication('c1', auth, { expectedVersion: 1 }),
-    (error) => error.code === 'CASE_REVIEW_REQUIRED'
-  );
-  await assert.rejects(
-    service.publish('c1', auth, { expectedVersion: 1, confirmed: true }),
-    (error) => error.code === 'CASE_REVIEW_REQUIRED'
-  );
+  const { service, state } = fakeDb(item, { batches: [] });
+  state.item.confirmedContentVersion = 1;
+  state.item.publishConfirmedAt = new Date();
+  state.item.images = [{
+    id: 'ci1', sourcePhotoId: 'p1', excluded: false, needsMask: true,
+    contentVersion: 1, publicKey: 'public-cases/s1/c1/ci1.jpg'
+  }];
+  const published = await service.publish('c1', auth, {});
+  assert.equal(published.status, 'published');
 });
 
 test('发布、重复发布、撤回和重复撤回保持幂等且审计不重复', async () => {
@@ -639,6 +627,61 @@ test('商家案例视图统一状态并保留兼容字段', () => {
   assert.ok(Array.isArray(view.sections));
 });
 
+test('重新生成汇总只覆盖自动段落，人工段落保留；顶部字段只在 fields=true 时覆盖', async () => {
+  const order = sampleOrder();
+  const item = makeItem(order, {
+    title: '手写标题',
+    summary: '手写结论',
+    contentEdited: true,
+    summaryVersion: 6,
+    reviewStatus: 'passed',
+    latestReviewBatchId: 'rb-passed-v1',
+    publishConfirmedAt: new Date(),
+    confirmedContentVersion: 1,
+    sections: [
+      { id: 'cs1', sectionKey: 'finding', title: '检测发现', body: '旧发现文案', sortOrder: 1, contentVersion: 1, source: 'generated' },
+      { id: 'cs2', sectionKey: 'repair', title: '施工过程', body: '店员手写的施工记录', sortOrder: 3, contentVersion: 1, source: 'manual' },
+      { id: 'cs3', sectionKey: 'quote', title: '项目与费用', body: '旧费用文案', sortOrder: 2, contentVersion: 1, source: 'generated' }
+    ]
+  });
+  const { service, state } = fakeDb(item);
+
+  const view = await service.regenerateSummary('c1', auth, { expectedVersion: 1 });
+  assert.equal(state.item.contentVersion, 2);
+  assert.equal(state.item.summaryVersion, CASE_SUMMARY_VERSION);
+  assert.equal(state.item.reviewStatus, 'stale');
+  assert.equal(state.item.latestReviewBatchId, null);
+  assert.equal(state.item.publishConfirmedAt, null);
+  assert.equal(state.item.confirmedContentVersion, null);
+  assert.equal(state.item.title, '手写标题', 'fields 未开启时不动顶部字段');
+  assert.equal(state.item.summary, '手写结论');
+  const finding = state.item.sections.find((section) => section.sectionKey === 'finding');
+  const repair = state.item.sections.find((section) => section.sectionKey === 'repair');
+  const quote = state.item.sections.find((section) => section.sectionKey === 'quote');
+  assert.match(finding.body, /检查了 \d+ 项/);
+  assert.equal(repair.body, '店员手写的施工记录', '人工段落不被覆盖');
+  assert.equal(repair.source, 'manual');
+  assert.match(quote.body, /报价合计 580\.00 元/);
+  assert.ok(view.sections.some((section) => section.key === 'delivery'), '缺失的自动段落会补建');
+  assert.equal(state.item.priceCents, 58000, '金额按工单事实刷新');
+  assert.ok(state.audits.some((entry) => entry.action === 'case.regenerated'));
+
+  const withFields = fakeDb(makeItem(order, {
+    title: '手写标题', summary: '手写结论', contentEdited: true, summaryVersion: 6,
+    sections: [{ id: 'cs1', sectionKey: 'finding', title: '检测发现', body: '旧发现文案', sortOrder: 1, contentVersion: 1, source: 'generated' }]
+  }));
+  await withFields.service.regenerateSummary('c1', auth, { expectedVersion: 1, fields: true });
+  assert.match(withFields.state.item.title, /前刹车片更换/);
+  assert.doesNotMatch(withFields.state.item.title, /什么时候需要更换/);
+  assert.doesNotMatch(withFields.state.item.summary, /车主确认|车主已同意/);
+
+  const published = fakeDb(makeItem(order, { status: 'published' }));
+  await assert.rejects(
+    published.service.regenerateSummary('c1', auth, { expectedVersion: 1 }),
+    (error) => error.status === 409 && error.code === 'CASE_PUBLISHED_READ_ONLY'
+  );
+});
+
 test('案例编辑/确认/发布/撤回路由对无发布权限角色 403，员工与老板可进入；无需数据库', async (t) => {
   const original = {
     edit: caseService.edit,
@@ -703,4 +746,55 @@ test('案例编辑/确认/发布/撤回路由对无发布权限角色 403，员�
     'edit', 'edit', 'confirmPublication', 'publish', 'withdraw'
   ]);
   assert.ok(calls.every((entry) => entry.id === 'c1'));
+});
+
+test('施工时间与耗时：门店可以改，传空串恢复系统值；格式不对或晚于当前月会被拦下', async () => {
+  const order = sampleOrder();
+  order.startedAt = new Date('2026-12-10T09:00:00Z');
+  order.repairCompletedAt = new Date('2026-12-10T11:30:00Z');
+  const item = makeItem(order, {
+    title: '时间可改案例',
+    templateVersion: 2,
+    caseFacts: { serviceMonth: '2026 年 12 月', duration: '约 2.5 小时' },
+    sections: [{ id: 'cs-body', sectionKey: 'body', title: '维修记录', body: '「施工过程」\n1. 前刹车片更换', sortOrder: 0, contentVersion: 1 }]
+  });
+  const { service, state } = fakeDb(item);
+  const before = await service.getCase('c1', 's1');
+  assert.equal(before.serviceMonth, '2026 年 12 月', '不填时按工单时间戳算');
+  assert.equal(before.durationText, '约 2.5 小时');
+  assert.equal(before.serviceMonthOverridden, false);
+
+  const edited = await service.edit('c1', auth, {
+    expectedVersion: before.contentVersion,
+    serviceMonth: '2026 年 3 月',
+    durationText: '约 1 天'
+  });
+  assert.equal(edited.serviceMonth, '2026 年 3 月');
+  assert.equal(edited.durationText, '约 1 天');
+  assert.equal(edited.serviceMonthOverridden, true);
+  assert.equal(edited.durationOverridden, true);
+  assert.equal(edited.serviceMonthSystem, '2026 年 12 月', '系统值仍保留，方便恢复');
+  assert.equal(edited.durationSystem, '约 2.5 小时');
+
+  const reset = await service.edit('c1', auth, {
+    expectedVersion: edited.contentVersion,
+    serviceMonth: '',
+    durationText: ''
+  });
+  assert.equal(reset.serviceMonth, '2026 年 12 月');
+  assert.equal(reset.durationText, '约 2.5 小时');
+  assert.equal(reset.serviceMonthOverridden, false);
+  assert.equal(reset.durationOverridden, false);
+  assert.equal(state.item.serviceMonthOverride, null);
+
+  for (const bad of ['2026-03', '2026 年 13 月', '2999 年 1 月', '三月']) {
+    await assert.rejects(
+      service.edit('c1', auth, { expectedVersion: reset.contentVersion, serviceMonth: bad }),
+      (error) => error.status === 400
+    );
+  }
+  await assert.rejects(
+    service.edit('c1', auth, { expectedVersion: reset.contentVersion, durationText: '一'.repeat(21) }),
+    (error) => error.status === 400
+  );
 });

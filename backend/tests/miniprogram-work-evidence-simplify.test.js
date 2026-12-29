@@ -48,39 +48,48 @@ function line(supplyType = 'service') {
   return { id: 'l1', name: '车身划痕修复', qty: 1, supplyType, partBrand: '', partModel: '' };
 }
 
-test('纯工时项目只平铺完工照，过程/扭矩/施工前全部进入折叠补充区', () => {
+test('划痕项目不展示扭矩和施工前分组，只平铺完工照与折叠过程照', () => {
   const page = loadPage();
   const item = page.makeItem({ quotes: [], works: [], photos: [] }, line('service'), true);
   const primary = item.groups.filter((group) => group.primary);
   assert.deepEqual(primary.map((group) => group.kind), ['finish']);
+  assert.deepEqual(item.groups.map((group) => group.kind), ['finish', 'assembly']);
   assert.equal(item.groups.find((group) => group.kind === 'assembly').optional, true);
-  assert.equal(item.groups.find((group) => group.kind === 'torque').optional, true);
-  assert.equal(item.groups.find((group) => group.kind === 'before').hiddenUpload, true);
-  assert.equal(item.groups.find((group) => group.kind === 'before').photos.length, 0);
+  assert.equal(item.groups.some((group) => group.kind === 'torque'), false, '划痕项目不显示扭矩照');
+  assert.equal(item.groups.some((group) => group.kind === 'before'), false, '不再单列施工前状态');
   assert.equal(item.showExtraPhotos, false);
+
+  const brake = page.makeItem({ quotes: [], works: [], photos: [] }, { ...line('parts'), name: '更换前刹车片' }, true);
+  const torque = brake.groups.find((group) => group.kind === 'torque');
+  assert.equal(torque.optional, true);
+  assert.equal(torque.label, '扭矩复紧 / 标记');
+
+  const history = page.makeItem({
+    works: [{ id: 'w1', quoteLineId: 'l1' }],
+    photos: [{ id: 'p_torque', workId: 'w1', evidenceKind: 'torque', url: 'torque.jpg' }]
+  }, line('service'), true);
+  assert.equal(history.groups.find((group) => group.kind === 'torque').photos.length, 1, '历史扭矩照仍展示，不丢数据');
   delete global.Page; delete global.wx; delete global.getApp;
 });
 
-test('含配件项目仅多新件和旧件两个主照片位；无旧件时不要求独立原因输入', async () => {
+test('含配件项目合并为完工/新件标识与旧件两个主照片位；无旧件时不要求独立原因输入', async () => {
   const page = loadPage();
   const item = page.makeItem({ quotes: [], works: [], photos: [] }, line('parts'), true);
-  assert.deepEqual(item.groups.filter((group) => group.primary).map((group) => group.kind), ['finish', 'new_part', 'old_part']);
-  assert.equal(item.missing.includes('施工说明'), true, '空白施工说明必须填写');
+  assert.deepEqual(item.groups.filter((group) => group.primary).map((group) => group.kind), ['work_result', 'old_part']);
+  const combined = item.groups.find((group) => group.kind === 'work_result');
+  assert.equal(combined.label, '完工 / 新件标识');
+  assert.equal(combined.actionText, '拍装好后的新件和标识');
+  assert.equal(item.missing.includes('完工 / 新件标识'), true);
   assert.equal('noteExpanded' in item, false);
-  assert.equal(item.moreToolsExpanded, false);
+  assert.equal('moreToolsExpanded' in item, false);
   page.setData({ items: [item], fieldErrors: {}, formErrors: [] });
   item.oldPartsStatus = 'not_applicable';
   item.note = '';
-  item.actionBasis = 'replaced_recovered';
   assert.equal(page.validateWorkItem(0, true), false, '空白施工说明必须填写');
   item.note = '待补充实际结果';
   assert.equal(page.validateWorkItem(0, true), false, '占位草稿仍需处理');
   item.note = '划痕修复，未更换配件，无旧件';
-  assert.equal(page.validateWorkItem(0, true), true);
-  item.actionBasis = '';
-  assert.equal(page.validateWorkItem(0, true), false, '无法自动判断的处理依据仍需选择');
-  page.setActionBasis({ currentTarget: { dataset: { index: 0, value: 'replaced_recovered' } } });
-  assert.equal(page.validateWorkItem(0, true), true);
+  assert.equal(page.validateWorkItem(0, true), true, '填好施工说明即可完工，不需要处理依据');
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/work-evidence/index.wxml'), 'utf8');
   assert.doesNotMatch(wxml, /work-old-parts-note/);
@@ -95,77 +104,152 @@ test('含配件项目仅多新件和旧件两个主照片位；无旧件时不�
   delete global.Page; delete global.wx; delete global.getApp;
 });
 
-test('有明确预检异常且本次处理时自动带出依据；其余情况带出默认值且不推定故障，手动选择可覆盖', () => {
+test('施工页头部按完工情况显示已完工数量，全部完工才出下一步', () => {
+  const page = loadPage();
+  page.setData({
+    order: { qualityStatus: '' },
+    locked: false,
+    canWrite: true,
+    items: [{ completedAt: 1 }, { completedAt: 0 }]
+  });
+  page.refreshNextStep();
+  assert.equal(page.data.completedCount, 1);
+  assert.equal(page.data.workProgressStyle, 'width: 50%;');
+  assert.equal(page.data.showNextStep, false);
+  page.setData({ items: [{ completedAt: 1 }, { completedAt: 2 }] });
+  page.refreshNextStep();
+  assert.equal(page.data.completedCount, 2);
+  assert.equal(page.data.workProgressStyle, 'width: 100%;');
+  assert.equal(page.data.showNextStep, true);
+  delete global.Page; delete global.wx; delete global.getApp;
+});
+
+test('整单施工工位只填一次并自动带入各项目，单项可单独换工位后恢复', () => {
+  const page = loadPage();
+  const first = page.makeItem({ quotes: [], works: [], photos: [] }, { ...line('parts'), id: 'l1' }, true);
+  const second = page.makeItem({ quotes: [], works: [], photos: [] }, { ...line('parts'), id: 'l2' }, true);
+  page.setData({ items: [first, second], canWrite: true, locked: false, workStation: '' });
+
+  page.onWorkStationInput({ detail: { value: ' 1 号举升机 ' } });
+  assert.equal(page.data.workStation, '1 号举升机');
+  assert.deepEqual(page.data.items.map((item) => item.station), ['1 号举升机', '1 号举升机']);
+  assert.deepEqual(page.data.items.map((item) => item.stationOverride), [false, false]);
+
+  page.openStationOverride({ currentTarget: { dataset: { index: 0 } } });
+  assert.equal(page.data.items[0].stationOverride, true);
+  page.onStationInput({ currentTarget: { dataset: { index: 0 } }, detail: { value: ' 2 号举升机 ' } });
+  assert.deepEqual(page.data.items.map((item) => item.station), ['2 号举升机', '1 号举升机']);
+
+  page.clearStationOverride({ currentTarget: { dataset: { index: 0 } } });
+  assert.equal(page.data.items[0].station, '1 号举升机');
+  assert.equal(page.data.items[0].stationOverride, false);
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/work-evidence/index.wxml'), 'utf8');
+  assert.match(wxml, /bindinput="onWorkStationInput"/);
+  assert.match(wxml, /bindtap="openStationOverride"/);
+  assert.match(wxml, /bindtap="clearStationOverride"/);
+  delete global.Page; delete global.wx; delete global.getApp;
+});
+
+test('含配件项目兼容历史完工照+新件照，新上传一张完工/新件标识照即可同时满足两项', () => {
   const page = loadPage();
   const repairLine = line('parts');
-  repairLine.name = '更换刹车片';
+  const legacyOrder = {
+    quotes: [{ id: 'q1', kind: 'main', status: 'confirmed', lines: [repairLine] }],
+    works: [{ id: 'w1', quoteLineId: 'l1', note: '已更换刹车片', oldPartsStatus: 'not_applicable', completedAt: 1 }],
+    photos: [
+      { id: 'p_finish', workId: 'w1', stage: 'repair', evidenceKind: 'finish', url: 'storage://finish.jpg', captionStatus: 'confirmed' },
+      { id: 'p_new', workId: 'w1', stage: 'repair', evidenceKind: 'new_part', url: 'storage://new.jpg', captionStatus: 'confirmed' }
+    ]
+  };
+  legacyOrder.quotes[0].lines[0].id = 'l1';
+  legacyOrder.works[0].quoteLineId = 'l1';
+  const legacy = page.makeItem(legacyOrder, repairLine, true);
+  const combined = legacy.groups.find((group) => group.kind === 'work_result');
+  assert.deepEqual(combined.photos.map((photo) => photo.evidenceKind), ['finish', 'new_part']);
+  assert.equal(legacy.missing.includes('完工 / 新件标识'), false);
+  assert.equal(legacy.missing.includes('完工照'), false);
+  assert.equal(legacy.missing.includes('新件标识'), false);
+
+  const fresh = page.makeItem({ quotes: [], works: [], photos: [] }, repairLine, true);
+  fresh.note = '已更换刹车片，复检无异常';
+  fresh.oldPartsStatus = 'not_applicable';
+  fresh.completedAt = 1;
+  fresh.groups = fresh.groups.map((group) => group.kind === 'work_result' ? {
+    ...group,
+    photos: [{
+      clientId: 'new1', evidenceKind: 'work_result', url: 'storage://result.jpg',
+      saved: false, uploading: false, uploadError: false
+    }]
+  } : group);
+  assert.deepEqual(page.computeLocalAudit(fresh).missing, []);
+  assert.deepEqual(page.collectPhotos(fresh).map((photo) => photo.evidenceKind), ['work_result']);
+  delete global.Page; delete global.wx; delete global.getApp;
+});
+
+test('施工页配件信息按标签、来源品牌型号、质保分段渲染', () => {
+  const page = loadPage();
+  const item = page.makeItem({ quotes: [], works: [], photos: [] }, {
+    ...line('parts'),
+    name: '更换机油',
+    partSource: 'store',
+    partBrand: '美孚',
+    partModel: '5W-30',
+    warranty: '1年/20000公里'
+  }, true);
+  assert.ok(item.partMeta, '含配件项目生成结构化配件信息');
+  assert.match(item.partMeta.detail, /门店提供/);
+  assert.match(item.partMeta.detail, /美孚/);
+  assert.match(item.partMeta.warranty, /^质保 /);
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/work-evidence/index.wxml'), 'utf8');
+  assert.match(wxml, /class="work-part-meta__tag">含配件</);
+  assert.doesNotMatch(wxml, /work-part-text/, '不再整行平铺配件文本');
+  delete global.Page; delete global.wx; delete global.getApp;
+});
+
+test('施工页整体移除处理依据：不带字段、不进草稿、AI 草稿不写入', async () => {
+  const page = loadPage();
+  const repairLine = { ...line('parts'), name: '更换刹车片' };
   const order = {
     quotes: [],
-    works: [],
+    works: [{ quoteLineId: 'l1', actionBasis: 'owner_request', actionBasisNote: '历史说明' }],
     photos: [],
     inspectionItems: [{
       id: 'i_brake', name: '刹车片/刹车盘厚度', bodyPart: '左前刹车片',
       result: 'abnormal', handling: 'now', photoId: 'p_brake'
     }]
   };
-  const automatic = page.makeItem(order, repairLine, true);
-  assert.equal(automatic.actionBasis, 'confirmed_fault');
-  assert.equal(automatic.actionBasisAuto, true);
-  assert.equal(automatic.actionBasisDefault, false);
-  assert.equal(automatic.actionBasisExpanded, false);
-  assert.equal(automatic.actionBasisLabel, '检测确认故障');
-  assert.match(automatic.actionBasisSourceName, /左前刹车片/);
-
-  const linkedByPhoto = page.makeItem({
-    ...order,
-    photos: [{ id: 'p_quote', inspectionItemId: 'i_brake' }]
-  }, { ...repairLine, name: '底盘检修作业', evidence: { photoId: 'p_quote' } }, true);
-  assert.equal(linkedByPhoto.actionBasis, 'confirmed_fault', '名称不同也可通过报价依据照片定位检查项');
-
-  const saved = page.makeItem({
-    ...order,
-    works: [{ quoteLineId: 'l1', actionBasis: 'replaced_recovered' }]
-  }, repairLine, true);
-  assert.equal(saved.actionBasis, 'replaced_recovered');
-  assert.equal(saved.actionBasisAuto, false, '已保存的人工选择不能被预检建议覆盖');
-
-  const historicalMissing = page.makeItem({
-    ...order,
-    works: [{ quoteLineId: 'l1', completedAt: new Date('2026-12-15T00:00:00Z') }]
-  }, repairLine, true);
-  assert.equal(historicalMissing.actionBasis, '', '已完工历史记录不能被补写自动建议');
-  assert.equal(historicalMissing.actionBasisAuto, false);
-
-  const ambiguous = page.makeItem({
-    ...order,
-    inspectionItems: [{ ...order.inspectionItems[0], handling: 'observe' }]
-  }, repairLine, true);
-  assert.equal(ambiguous.actionBasis, 'owner_request', '没有本次处理结论时不推定故障，只带出更换类默认值');
-  assert.equal(ambiguous.actionBasisAuto, true);
-  assert.equal(ambiguous.actionBasisDefault, true);
-  assert.match(ambiguous.actionBasisAutoText, /默认带出/);
-
-  const repairOnly = page.makeItem({ quotes: [], works: [], photos: [] }, { ...line('service'), name: '车身划痕修复' }, true);
-  assert.equal(repairOnly.actionBasis, 'replaced_recovered', '修复类项目默认按处理后恢复带出');
-  assert.equal(repairOnly.actionBasisDefault, true);
-
-  const noItems = page.makeItem({ quotes: [], works: [], photos: [] }, repairLine, true);
-  assert.equal(noItems.actionBasis, 'owner_request');
-  assert.equal(noItems.actionBasisDefault, true);
-  page.setData({ items: [noItemForPage(noItems)], fieldErrors: [], formErrors: [] });
-  page.toggleActionBasis({ currentTarget: { dataset: { index: 0 } } });
-  assert.equal(page.data.items[0].actionBasisExpanded, true);
-  page.setActionBasis({ currentTarget: { dataset: { index: 0, value: 'owner_request' } } });
-  assert.equal(page.data.items[0].actionBasis, 'owner_request');
-  assert.equal(page.data.items[0].actionBasisLabel, '车主要求更换 / 升级');
-  assert.equal(page.data.items[0].actionBasisAuto, false);
-  assert.equal(page.data.items[0].actionBasisExpanded, false);
+  const item = page.makeItem(order, repairLine, true);
+  for (const key of Object.keys(item)) assert.equal(/actionBasis/i.test(key), false, `不应保留字段 ${key}`);
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/work-evidence/index.wxml'), 'utf8');
-  assert.match(wxml, /class="action-basis__bar"/);
-  assert.match(wxml, /wx:if="\{\{item\.actionBasisExpanded && item\.editable\}\}"/);
-  assert.match(wxml, /wx:for-index="basisIndex"/);
-  assert.doesNotMatch(wxml, /basis\.hint/);
+  const wxss = fs.readFileSync(path.join(ROOT, 'pages/work-evidence/index.wxss'), 'utf8');
+  assert.doesNotMatch(wxml, /处理依据|action-basis/);
+  assert.doesNotMatch(wxss, /action-basis/);
+  assert.match(wxml, /AI 检查留证/);
+  assert.equal(typeof page.toggleActionBasis, 'undefined');
+  assert.equal(typeof page.setActionBasis, 'undefined');
+
+  const ready = noItemForPage(item);
+  ready.note = '按报价更换前刹车片，路试正常';
+  ready.oldPartsStatus = 'not_applicable';
+  page.setData({ items: [ready], fieldErrors: {}, formErrors: [] });
+  assert.equal(page.validateWorkItem(0, true), true);
+  assert.equal(page.computeLocalAudit(ready).missing.includes('本次处理依据'), false);
+  const draft = page.serializeDraftItems();
+  assert.equal(JSON.stringify(draft).includes('actionBasis'), false, '本地草稿不再写入处理依据');
+
+  const applied = await page.applyAssistantDraft({
+    items: [{ checklistKey: 'l1', name: '更换刹车片', note: 'AI 施工说明', actionBasis: 'confirmed_fault', actionBasisNote: 'AI 依据' }]
+  }, [], 'm_no_basis');
+  assert.ok(applied.conflicts.length > 0, '已有施工说明时生成待选冲突');
+  for (const conflict of applied.conflicts) assert.equal(/actionBasis/.test(conflict.field || ''), false);
+  const reason = page.applyAssistantConflict(applied.conflicts[0], 'm_no_basis');
+  assert.equal(reason, '');
+  assert.equal(page.data.items[0].note, 'AI 施工说明');
+  assert.equal('actionBasis' in page.data.items[0], false, 'AI 草稿携带的处理依据被忽略');
+  assert.equal('actionBasisNote' in page.data.items[0], false);
+
   delete global.Page; delete global.wx; delete global.getApp;
 });
 
@@ -231,7 +315,7 @@ test('旧件可勾选检查图并折叠多图；引用不重复上传，超过�
   }
 });
 
-test('两项以上含配件未完工项目可整单统一旧件去向，请求保留各自说明、依据和引用', async () => {
+test('两项以上含配件未完工项目可整单统一旧件去向，请求保留各自说明和引用', async () => {
   const page = loadPage();
   const firstLine = { ...line('parts'), id: 'l1', name: '更换近光灯泡' };
   const secondLine = { ...line('parts'), id: 'l2', name: '更换雨刮片' };
@@ -273,7 +357,7 @@ test('两项以上含配件未完工项目可整单统一旧件去向，请求�
     assert.ok(requests.every((entry) => Array.isArray(entry.payload.photos) && entry.payload.photos.length === 0));
     const firstRequest = requests.find((entry) => entry.payload.quoteLineId === 'l1').payload;
     assert.equal(firstRequest.note, '已检查灯光');
-    assert.equal(firstRequest.actionBasis, 'confirmed_fault');
+    assert.equal('actionBasis' in firstRequest, false);
     assert.deepEqual(firstRequest.oldPartPhotoIds, ['p_old_1']);
     assert.equal(page.data.items.every((item) => item.oldPartsStatus === 'not_applicable'), true);
     assert.equal(page.data.oldPartsBulkStatus, 'not_applicable');
@@ -331,6 +415,8 @@ test('施工前依据聚合报价、检查项和深度诊断/拆检照片，但�
     'p_quote', 'p_diag', 'p_item', 'p_teardown', 'p_later'
   ]);
   assert.equal(item.showBeforeEvidence, false);
+  assert.equal(item.groups.some((group) => group.kind === 'before'), false);
+  assert.deepEqual(item.groups.find((group) => group.kind === 'assembly').photos.map((photo) => photo.id), ['p_work_before']);
   assert.deepEqual(item.groups.reduce((result, group) => result.concat(group.photos.map((photo) => photo.id)), []), ['p_work_before']);
   assert.equal(item.beforePhotos.some((photo) => photo.id === 'p_work_before'), false);
   assert.deepEqual(page.collectPhotos(item), []);

@@ -6,12 +6,14 @@ const { HttpError } = require('../lib/http-error');
 const storage = require('./storage-service');
 const { analyzeLocalText } = require('./case-review-rules');
 const { CASE_FACT_BOUNDARY } = require('../../../case-pool/lib/content');
+const { publicProfileView, findPublicImage } = require('./store-profile-service');
 
 const PUBLIC_IMAGE_PREFIX = 'public-cases/';
 const PUBLIC_IMAGE_PROCESS = 'image/resize,w_1600/quality,q_90';
 const SAFE_PUBLIC_KEY = /^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/;
 // 新增正文分组时必须显式加入公开白名单，避免内部备注分组被意外带出。
-const PUBLIC_SECTION_KEYS = new Set(['intake', 'finding', 'quote', 'repair', 'delivery', 'ownerqa', 'faq']);
+// body 是新版案例的整篇正文（内含节点小标题）。
+const PUBLIC_SECTION_KEYS = new Set(['body', 'intake', 'finding', 'quote', 'repair', 'delivery', 'ownerqa', 'faq']);
 const PUBLIC_PRIVACY_RISK_CODES = new Set([
   'TEXT_PLATE',
   'TEXT_PHONE',
@@ -137,7 +139,7 @@ function safePublicCity(value) {
   return /^[\u4e00-\u9fa5]{2,12}(?:市|自治州|地区|盟)$/.test(city) ? city : '';
 }
 
-function publicStore(store, fullProfile) {
+function publicStore(store, fullProfile, options = {}) {
   store = store && typeof store === 'object' ? store : {};
   const certification = store.certification && typeof store.certification === 'object'
     ? store.certification : {};
@@ -160,6 +162,9 @@ function publicStore(store, fullProfile) {
     services: list(store.services),
     capabilities: list(store.capabilities),
     certificates: list(store.certificates),
+    ...publicProfileView(store, {
+      imageUrlBuilder: (imageId) => storeImagePublicUrl(base.id, imageId, options)
+    }),
     verificationText: certification.status === 'approved'
       ? (/测试|验收/.test(`${store.name || ''}${certification.licenseName || ''}`)
         ? '预发测试门店，仅用于功能验收，不承接真实业务'
@@ -237,6 +242,11 @@ function imagePublicUrl(image, options = {}) {
   return `${base}/public/case-images/${encodeURIComponent(image.id)}`;
 }
 
+function storeImagePublicUrl(storeId, imageId, options = {}) {
+  const base = publicApiBase(options.publicBaseUrl || config.publicBaseUrl);
+  return `${base}/public/store-images/${encodeURIComponent(imageId)}?storeId=${encodeURIComponent(storeId)}`;
+}
+
 function merchantPreviewImageUrl(item, image, options = {}) {
   const ttl = Math.max(300, Number(config.storage.signedUrlTtlSeconds) || 7200);
   const expires = Math.floor(Date.now() / 1000) + ttl;
@@ -268,50 +278,73 @@ function publicImages(item, options) {
       publicUrl: options.merchantPreview
         ? merchantPreviewImageUrl(item, image, options)
         : imagePublicUrl(image, options),
-      ...(options.fullContent || options.merchantPreview ? {
-        caption: textOrEmpty(image.caption).slice(0, 2000),
-        sectionKey: textOrEmpty(image.sectionKey || 'repair').slice(0, 40),
-        sortOrder: publicAmount(image.sortOrder)
-      } : {})
+      caption: textOrEmpty(image.caption).slice(0, 2000),
+      // 图片所属正文节点，公开页据此把图片插到对应段落下面。
+      sectionKey: textOrEmpty(image.sectionKey).slice(0, 40),
+      // 图片跟着具体项目：inspection=检查项，work=施工项。
+      refType: textOrEmpty(image.refType).slice(0, 20),
+      refKey: textOrEmpty(image.refKey).slice(0, 191),
+      sortOrder: publicAmount(image.sortOrder)
     }));
 }
 
 function publicSections(item, options) {
+  // 新版案例只有一篇正文；历史分组一律不再公开。
+  const isV2 = Number(item.templateVersion) >= 2;
   return (Array.isArray(item.sections) ? item.sections : [])
     .slice()
     .sort((a, b) => publicAmount(a.sortOrder) - publicAmount(b.sortOrder))
     .map((section) => {
       const key = textOrEmpty(section.sectionKey || section.key).slice(0, 40);
-      const rawBody = textOrEmpty(section.body);
-      const body = key === 'faq'
-        ? rawBody.replace(/(^|\n)(答[:：])\s*(?!【通用说明】)/g, '$1$2【通用说明】')
-        : rawBody;
       return {
         key,
         title: textOrEmpty(section.title).slice(0, 120),
-        body,
+        // 正文原样输出：FAQ 答案不再单边加「【通用说明】」，保证 HTML 与 JSON-LD 同源。
+        body: textOrEmpty(section.body),
         ...(options.fullContent ? { sortOrder: publicAmount(section.sortOrder) } : {})
       };
     })
-    .filter((section) => PUBLIC_SECTION_KEYS.has(section.key));
+    .filter((section) => (isV2 ? section.key === 'body' : PUBLIC_SECTION_KEYS.has(section.key)));
 }
 
 function publicFaq(item) {
+  // 新版案例的 FAQ 是结构化存储，问题由店员维护（含固定的开票问题）。
+  if (Array.isArray(item.faq) && item.faq.length) {
+    return item.faq.map((entry) => ({
+      question: textOrEmpty(entry && entry.question).slice(0, 120),
+      answer: textOrEmpty(entry && entry.answer).slice(0, 1200),
+      basis: '',
+      scope: 'general_guidance',
+      caseSpecificFacts: '答案中的金额与质保信息属于本单事实，其余为通用说明'
+    })).filter((entry) => entry.question && entry.answer);
+  }
   const section = (Array.isArray(item.sections) ? item.sections : [])
     .find((entry) => (entry.sectionKey || entry.key) === 'faq');
   const body = textOrEmpty(section && section.body);
   return body.split(/\n{2,}/).map((block) => {
-    const match = block.trim().match(/^问[:：]\s*([\s\S]*?)\n答[:：]\s*([\s\S]*)$/);
+    const match = block.trim().match(/^问[:：]\s*([\s\S]*?)\n答[:：]\s*([\s\S]*?)(?:\n依据[:：]\s*([\s\S]*))?$/);
     if (!match) return null;
-    const answer = match[2].trim();
     return {
       question: match[1].trim(),
-      // 单独抽取 FAQ 时也保留通用属性，防止被当成该单逐项检测结论。
-      answer: answer.startsWith('【通用说明】') ? answer : `【通用说明】${answer}`,
+      answer: match[2].trim(),
+      basis: textOrEmpty(match[3]),
       scope: 'general_guidance',
       caseSpecificFacts: '仅答案末尾明确标注为本单金额或本单质保的内容属于该个案事实'
     };
   }).filter(Boolean);
+}
+
+// 施工时间与工期只从正文「施工过程」首行取，和页面正文同源，不另外读工单。
+const WORK_META_PATTERN = /施工时间：(\d{4} 年 \d{1,2} 月)(?:；工期：([^；\n]+))?/;
+
+function publicWorkMeta(item) {
+  const section = (Array.isArray(item.sections) ? item.sections : [])
+    .find((entry) => (entry.sectionKey || entry.key) === 'repair');
+  const match = WORK_META_PATTERN.exec(textOrEmpty(section && section.body));
+  return {
+    serviceMonth: match ? match[1] : '',
+    durationText: match ? textOrEmpty(match[2]) : ''
+  };
 }
 
 function publicMileage(value) {
@@ -323,9 +356,42 @@ function buildPublicCaseView(item, options = {}) {
   if (!item) return null;
   const sections = publicSections(item, options);
   const full = !!options.fullContent;
+  const templateVersion = Number(item.templateVersion) >= 2 ? 2 : 1;
+  if (templateVersion === 2) {
+    // 新版案例只公开：标题、车型/年款/里程、门店名称与城市、图片、正文、FAQ。
+    return {
+      id: item.id,
+      title: textOrEmpty(item.title),
+      templateVersion: 2,
+      vehicle: textOrEmpty(item.vehicle),
+      mileageKm: publicMileage(item.mileageKm),
+      // 里程公开为区间，不给精确数字。
+      mileageText: publicMileage(item.mileageKm)
+        ? `约 ${Math.max(1, Math.round(publicMileage(item.mileageKm) / 10000))} 万公里`
+        : '',
+      sections,
+      faq: publicFaq(item),
+      caseFacts: publicCaseFacts(item.caseFacts),
+      // 施工时间与耗时：门店覆盖值优先，否则用系统按工单时间戳算好的值。
+      serviceMonth: textOrEmpty(item.serviceMonthOverride).slice(0, 40)
+        || textOrEmpty(item.caseFacts && item.caseFacts.serviceMonth).slice(0, 40),
+      durationText: textOrEmpty(item.durationOverride).slice(0, 40)
+        || textOrEmpty(item.caseFacts && item.caseFacts.duration).slice(0, 40),
+      publishedAt: publicDate(item.publishedAt),
+      store: publicStore(item.store, false),
+      images: publicImages(item, options),
+      ...(full || options.merchantPreview ? {
+        contentVersion: options.merchantPreview ? currentVersion(item) : undefined,
+        canonicalPath: `/cases/${encodeURIComponent(item.id)}`,
+        updatedAt: publicDate(item.publishedAt),
+        limitation: '本案例仅记录该车辆在特定检测与施工条件下的处理过程，不构成通用维修结论或统一报价；具体方案需以实车检查为准。'
+      } : {})
+    };
+  }
   return {
     id: item.id,
     title: textOrEmpty(item.title),
+    templateVersion: 1,
     vehicle: textOrEmpty(item.vehicle),
     symptom: textOrEmpty(item.symptom),
     solution: textOrEmpty(item.solution),
@@ -334,8 +400,9 @@ function buildPublicCaseView(item, options = {}) {
     amountSummary: publicAmountSummary(item),
     sections,
     faq: publicFaq(item),
+    ...publicWorkMeta(item),
     publishedAt: publicDate(item.publishedAt),
-    store: publicStore(item.store, full),
+    store: publicStore(item.store, full, options),
     images: publicImages(item, options),
     ...(full || options.merchantPreview ? {
       contentVersion: options.merchantPreview ? currentVersion(item) : undefined,
@@ -354,6 +421,63 @@ function buildPublicCaseView(item, options = {}) {
 
 const toPublicCaseView = buildPublicCaseView;
 
+// 检测清单与报价明细只公开名称、结果和金额，不公开内部备注之外的任何标识信息。
+function publicCaseFacts(value) {
+  const facts = value && typeof value === 'object' ? value : {};
+  const inspection = facts.inspection && typeof facts.inspection === 'object' ? facts.inspection : {};
+  const quote = facts.quote && typeof facts.quote === 'object' ? facts.quote : {};
+  const entries = (input) => (Array.isArray(input) ? input : []).map((entry) => ({
+    id: textOrEmpty(entry && entry.id).slice(0, 191),
+    name: textOrEmpty(entry && entry.name),
+    result: textOrEmpty(entry && entry.result),
+    note: textOrEmpty(entry && entry.note)
+  })).filter((entry) => entry.name);
+  return {
+    inspection: {
+      total: Number(inspection.total) || 0,
+      abnormalCount: Number(inspection.abnormalCount) || 0,
+      abnormal: entries(inspection.abnormal),
+      all: entries(inspection.all)
+    },
+    quote: {
+      totalCents: Number(quote.totalCents) || 0,
+      discountCents: Number(quote.discountCents) || 0,
+      dueCents: Number(quote.dueCents) || 0,
+      paidCents: Number(quote.paidCents) || 0,
+      items: (Array.isArray(quote.items) ? quote.items : []).map((entry) => ({
+        name: textOrEmpty(entry && entry.name),
+        amountCents: Number(entry && entry.amountCents) || 0,
+        // 拆检费减免时在金额后面标「（减免）」。
+        discounted: entry && entry.discounted === true
+      })).filter((entry) => entry.name)
+    },
+    // 施工项：公开页按项排列，图片按 work id 挂到对应项下。
+    works: (Array.isArray(facts.works) ? facts.works : []).map((work) => ({
+      id: textOrEmpty(work && work.id).slice(0, 191),
+      name: textOrEmpty(work && work.name),
+      note: textOrEmpty(work && work.note)
+    })).filter((work) => work.name)
+  };
+}
+
+function caseFactsFields(facts) {
+  if (!facts) return [];
+  const fields = [];
+  (Array.isArray(facts.inspection && facts.inspection.all) ? facts.inspection.all : []).forEach((entry) => {
+    fields.push({ field: '检测项目', body: `${textOrEmpty(entry.name)} ${textOrEmpty(entry.note)}` });
+  });
+  (Array.isArray(facts.inspection && facts.inspection.abnormal) ? facts.inspection.abnormal : []).forEach((entry) => {
+    fields.push({ field: '异常项', body: `${textOrEmpty(entry.name)} ${textOrEmpty(entry.note)}` });
+  });
+  (Array.isArray(facts.quote && facts.quote.items) ? facts.quote.items : []).forEach((entry) => {
+    fields.push({ field: '报价项目', body: textOrEmpty(entry.name) });
+  });
+  (Array.isArray(facts.works) ? facts.works : []).forEach((work) => {
+    fields.push({ field: '施工项目', body: `${textOrEmpty(work.name)} ${textOrEmpty(work.note)}` });
+  });
+  return fields;
+}
+
 // 字段白名单不能洗白历史稿件中已写入正文的车牌、电话、VIN 或完整日期。
 // 这里只复用本地规则的布尔结论，不向匿名响应返回检测项、原因或批次信息。
 function hasPublicPrivacyRisk(view) {
@@ -370,12 +494,20 @@ function hasPublicPrivacyRisk(view) {
     // 门店名称、地址、电话是主动公开的经营信息，不按车主个人信息扫描；
     // 所有案例正文和栏目标题仍需扫描；固定栏目名由姓名规则的泛称白名单处理。
     sections: view.sections,
-    fields: view.amountSummary.projects.map((project) => ({
+    fields: ((view.amountSummary && view.amountSummary.projects) || []).map((project) => ({
       fieldKey: 'projectName',
       body: project.name
     })).concat(view.images.map((image, index) => ({
       fieldKey: `imageCaption_${index}`,
       body: image.caption || ''
+    }))).concat((view.faq || []).map((entry, index) => ({
+      fieldKey: `faq_${index}`,
+      field: '常见问题',
+      body: `${entry.question || ''} ${entry.answer || ''}`
+    }))).concat(caseFactsFields(view.caseFacts).map((entry, index) => ({
+      fieldKey: `caseFacts_${index}`,
+      field: entry.field,
+      body: entry.body
     })))
   });
   return (review.riskCodes || []).some((code) => PUBLIC_PRIVACY_RISK_CODES.has(code));
@@ -401,9 +533,18 @@ const publicCaseInclude = Object.freeze({
       services: true,
       capabilities: true,
       certificates: true,
+      profilePhotos: true,
+      businessHours: true,
+      equipmentTags: true,
+      technicians: true,
+      qualification: true,
+      latitude: true,
+      longitude: true,
+      showLicense: true,
+      showQualification: true,
       publicProfile: true,
       status: true,
-      certification: { select: { status: true, licenseName: true } }
+      certification: { select: { status: true, licenseName: true, creditCode: true } }
     }
   }
 });
@@ -552,6 +693,41 @@ function createPublicCaseService(db, options = {}) {
     });
   }
 
+  async function getPublicStoreImage(imageId, storeId) {
+    const id = validCaseId(imageId);
+    const ownerStoreId = storeFilter(storeId);
+    if (!id || !ownerStoreId) throw publicNotFound();
+    const visibleCases = await findVisiblePublicCases({ storeId: ownerStoreId });
+    const hasSafePublicCase = visibleCases.some((item) => buildSafePublicCaseView(item, { ...options, fullContent: true }));
+    if (!hasSafePublicCase || !db.store || typeof db.store.findUnique !== 'function') throw publicNotFound();
+    const store = await db.store.findUnique({
+      where: { id: ownerStoreId },
+      select: {
+        id: true,
+        status: true,
+        publicProfile: true,
+        profilePhotos: true,
+        technicians: true,
+        qualification: true,
+        showQualification: true
+      }
+    });
+    if (!store || store.status !== 'active' || store.publicProfile === false) throw publicNotFound();
+    const key = findPublicImage(store, id);
+    if (!key) throw publicNotFound();
+    try {
+      storage.signDownloadUrl(storage.keyFromUrl(key), ownerStoreId);
+    } catch (error) {
+      throw publicNotFound();
+    }
+    const reader = options.storeImageReader || storage.readImageBuffer;
+    return reader(key, {
+      storeId: ownerStoreId,
+      process: PUBLIC_IMAGE_PROCESS,
+      redirect: false
+    });
+  }
+
   async function getPublicImage(imageId) {
     const id = validCaseId(imageId);
     if (!id || !db.caseImage || typeof db.caseImage.findUnique !== 'function') {
@@ -573,6 +749,8 @@ function createPublicCaseService(db, options = {}) {
             solution: true,
             priceNote: true,
             amountSummary: true,
+            faq: true,
+            templateVersion: true,
             status: true,
             contentVersion: true,
             publishedContentVersion: true,
@@ -612,6 +790,7 @@ function createPublicCaseService(db, options = {}) {
     getMerchantPreviewImage,
     getShelf,
     getStoreProfile,
+    getPublicStoreImage,
     getPublicImage
   };
 }
@@ -635,5 +814,6 @@ module.exports = {
   publicDate,
   publicCity,
   publicCaseInclude,
+  merchantPreviewImageUrl,
   PUBLIC_IMAGE_PREFIX
 };

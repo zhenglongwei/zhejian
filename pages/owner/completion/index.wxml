@@ -45,7 +45,7 @@
             路试里程：{{completion.roadTest.distanceKm}} km
           </view>
           <view wx:if="{{item.key === 'roadTest' && completion.roadTest.result}}" class="check-row__note">{{completion.roadTest.result}}</view>
-          <view wx:elif="{{item.passed}}" class="check-row__note">{{item.hint || (item.key === 'torque' ? '门店已按维修要求完成复紧与标记核对' : '门店已确认车内清洁、工具无遗留')}}</view>
+          <view wx:elif="{{item.passed}}" class="check-row__note">{{item.hint || (item.key === 'torque' ? '门店已按维修要求完成复紧与标记核对' : '门店已确认该项检验合格')}}</view>
           <view wx:else class="check-row__pending">{{completion.status === 'historical_missing' ? '历史交车记录未包含该项' : '门店尚未记录该项竣工检验结果'}}</view>
         </view>
       </view>

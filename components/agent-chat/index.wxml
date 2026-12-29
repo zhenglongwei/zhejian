@@ -62,6 +62,7 @@
                 >
                   <text class="agent-diagnosis__tag agent-diagnosis__tag--{{step.type}}">{{step.label}}</text>
                   <text class="agent-diagnosis__line">{{step.text}}</text>
+                  <text wx:if="{{step.basisLabel}}" class="agent-diagnosis__basis-tag agent-diagnosis__basis-tag--{{step.basisState}}">{{step.basisLabel}}</text>
                 </view>
               </view>
               <view wx:if="{{item.agent.diagnosis.missingInfo}}" class="agent-diagnosis__section agent-diagnosis__section--warn">
@@ -159,7 +160,17 @@
   </block>
 </template>
 
-<view wx:if="{{!open}}" class="agent-fab" bindtap="open" hover-class="agent-fab--hover">
+<view
+  wx:if="{{!open}}"
+  class="agent-fab {{fabDragging ? 'is-dragging' : ''}}"
+  style="{{fabStyle || (fabBottom ? 'bottom: ' + fabBottom : '')}}"
+  hover-class="agent-fab--hover"
+  bindtap="onFabTap"
+  bindtouchstart="onFabTouchStart"
+  catchtouchmove="onFabTouchMove"
+  bindtouchend="onFabTouchEnd"
+  bindtouchcancel="onFabTouchEnd"
+>
   <view class="agent-fab__pulse"></view>
   <text class="agent-fab__label">AI</text>
 </view>
@@ -167,6 +178,7 @@
 <view wx:if="{{open}}" class="agent-mask" bindtap="close"></view>
 
 <view wx:if="{{open}}" class="agent-panel">
+  <view class="agent-grip"><view class="agent-grip__bar"></view></view>
   <view class="agent-head">
     <view class="agent-head__avatar">AI</view>
     <view class="agent-head__meta">
@@ -178,7 +190,7 @@
       <view class="agent-head__line"></view>
       <view class="agent-head__line"></view>
     </view>
-    <view class="agent-head__close" bindtap="close">×</view>
+    <view class="agent-head__close" bindtap="close" hover-class="agent-head__close--hover" aria-label="关闭 AI 助手"><view class="agent-head__close-icon"></view></view>
   </view>
 
   <block wx:if="{{!historyOpen}}">

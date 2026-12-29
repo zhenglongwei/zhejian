@@ -20,7 +20,8 @@
     "pages/handover/index",
     "pages/cases/index",
     "pages/case/detail/index",
-    "pages/mine/index"
+    "pages/mine/index",
+    "pages/store-profile/index"
   ],
   "subpackages": [
     {
@@ -39,6 +40,12 @@
       ]
     }
   ],
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于选择门店位置，方便车主导航到店"
+    }
+  },
+  "requiredPrivateInfos": ["chooseLocation"],
   "window": {
     "navigationBarTitleText": "辙见",
     "navigationBarBackgroundColor": "#FFFFFF",

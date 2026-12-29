@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const config = require('../config');
 const { HttpError } = require('../lib/http-error');
 const { normalizeVin, isValidVin, formatVehicleModel } = require('../domain/vin');
+const { normalizeFuelType } = require('../../../constants/vehicle-precheck');
 
 const MSG_INVALID_VIN = '请输入 17 位有效车架号（不含 I、O、Q）';
 const MSG_EMPTY = '未解析到车型，请手工填写品牌与车型';
@@ -81,6 +82,7 @@ function mapAliyunVinResult(raw) {
     chassisCode: ['chassisCode', 'chassis_code', 'chassisModel', 'chassis_model', '底盘型号', '底盘代号'],
     displacement: ['displacement', 'Displacement', 'displacementText', 'capacity', '排量'],
     gearbox: ['gearbox', 'gearBox', 'gearbox_type', 'transmission', 'gearboxType', 'transmissionType', '变速箱', '变速箱类型'],
+    fuelType: ['fuelType', 'energyType', 'fuel_type', 'energy_type', 'fuelTypeName', 'energyTypeName', 'fuel', '能源类型', '燃料类型', '燃油类型'],
     fullName: ['name', 'Name', 'carName', 'car_name', 'title', '车型名称', 'modelName', 'model_name']
   };
 
@@ -91,6 +93,7 @@ function mapAliyunVinResult(raw) {
   const chassisCode = pickAcross(nodes, fields.chassisCode);
   const displacement = pickAcross(nodes, fields.displacement);
   const gearbox = pickAcross(nodes, fields.gearbox);
+  const fuelTypeRaw = pickAcross(nodes, fields.fuelType);
   let fullName = pickAcross(nodes, fields.fullName);
 
   if ((!brand || !series) && fullName) {
@@ -124,6 +127,7 @@ function mapAliyunVinResult(raw) {
     chassisCode,
     displacement,
     gearbox,
+    fuelType: fuelTypeRaw ? normalizeFuelType(fuelTypeRaw) : '',
     model: formatVehicleModel(series, modelYear)
   };
 }
@@ -139,6 +143,7 @@ function decodeResult(vin, vehicle, source) {
     chassisCode: vehicle.chassisCode || '',
     displacement: vehicle.displacement || '',
     gearbox: vehicle.gearbox || '',
+    fuelType: vehicle.fuelType ? normalizeFuelType(vehicle.fuelType) : '',
     source
   };
 }
@@ -177,7 +182,8 @@ async function findLocalVehicle(db, storeId, vin) {
       engineModel: true,
       chassisCode: true,
       displacement: true,
-      gearbox: true
+      gearbox: true,
+      fuelType: true
     }
   });
 }

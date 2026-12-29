@@ -11,9 +11,9 @@ const vehicleArchive = require('../services/vehicle-archive-service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
 const quotes = require('../services/quote-service');
-const quoteDraft = require('../services/quote-draft-service');
 const aiAlerts = require('../services/ai-alert-service');
 const photoCaption = require('../services/photo-caption-service');
+const photoStaging = require('../services/photo-staging-service');
 const deliveryReportAi = require('../services/delivery-report-ai-service');
 const appointments = require('../services/appointment-service');
 const workflow = require('../services/workflow-service');
@@ -25,6 +25,7 @@ const workAssist = require('../services/work-assist-service');
 const cases = require('../services/case-service');
 const caseReviews = require('../services/case-review-service');
 const caseImages = require('../services/case-image-service');
+const caseGeneration = require('../services/case-generation-service');
 const publicCases = require('../services/public-case-service');
 const employees = require('../services/employee-service');
 const stores = require('../services/store-service');
@@ -36,6 +37,7 @@ const ownerAccess = require('../services/owner-access-service');
 const precheckReports = require('../services/precheck-report-service');
 const aiJudgments = require('../services/ai-judgment-service');
 const precheckPlan = require('../services/precheck-plan-service');
+const vehicleDetection = require('../services/vehicle-detection-service');
 const teardown = require('../services/teardown-service');
 const { submitCertificationSchema } = require('../schemas/certification');
 const { aiJudgmentDecisionSchema, aiJudgmentBatchSchema } = require('../schemas/ai-judgment');
@@ -48,7 +50,6 @@ const {
   teardownResultsSchema
 } = require('../schemas/teardown');
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
-const { quoteDraftSchema, quoteDraftDecisionSchema } = require('../schemas/quote-draft');
 const { alertScanSchema } = require('../schemas/ai-alert');
 const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantThreadsQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
 const { agentRunSchema, agentConfirmSchema, agentUndoSchema, agentDraftQuerySchema } = require('../schemas/agent');
@@ -60,7 +61,7 @@ const {
 } = require('../schemas/work-assist');
 const { registerStoreSchema, updateStoreSchema, feeTermSchema, itemPriceQuerySchema } = require('../schemas/store');
 const { toOrderView } = require('../domain/view');
-const { PERMISSIONS, normalizeRoles } = require('../domain/permissions');
+const { PERMISSIONS, normalizeRoles, assertPermission } = require('../domain/permissions');
 const { requirePermission } = require('../middleware/require-permission');
 
 const permit = (permission) => requirePermission(permission);
@@ -82,6 +83,9 @@ const {
   completionInspectionSchema,
   rejectionSchema,
   uncheckedFollowUpSchema,
+  vehicleDetectionGenerateSchema,
+  vehicleDetectionAdoptSchema,
+  vehicleDetectionRejectSchema,
   settlementSchema,
   endOrderSchema,
   parse
@@ -90,7 +94,7 @@ const {
 const router = express.Router();
 const uploadImage = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 4 },
+  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 8 },
   fileFilter(req, file, callback) {
     if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(file.mimetype)) {
       callback(null, true);
@@ -129,20 +133,55 @@ router.post('/uploads/images', permit(PERMISSIONS.PRECHECK_WRITE), uploadOcrImag
   if (!req.file || !req.file.buffer || !req.file.buffer.length) throw badRequest('请选择需要上传的图片');
   const method = String(req.body.method || 'general').trim();
   if (method === 'certification') throw badRequest('证件图片只能通过认证入口上传');
+  if (method === 'store') assertPermission(req.auth.roles || [], PERMISSIONS.EMPLOYEE_MANAGE);
+  // 带工单号时上传即登记未保存照片行：清缓存、换手机后仍能按工单捞回，AI 也读得到。
+  const orderId = String(req.body.orderId || '').trim();
   const result = await storage.saveImage(
     req.auth.storeId,
     req.file.buffer,
     req.file.originalname,
-    method
+    method,
+    { dedupe: !!orderId }
   );
-  sendData(res, result, 201);
+  if (!orderId) {
+    sendData(res, result, 201);
+    return;
+  }
+  const photo = await photoStaging.registerPendingPhoto({
+    auth: req.auth,
+    orderId,
+    url: result.url,
+    method,
+    stage: req.body.stage,
+    pendingRef: req.body.pendingRef,
+    evidenceKind: req.body.evidenceKind,
+    bodyPart: req.body.bodyPart
+  });
+  sendData(res, Object.assign({}, result, {
+    id: photo.id,
+    pending: true,
+    pendingRef: photo.pendingRef,
+    stage: photo.stage,
+    evidenceKind: photo.evidenceKind
+  }), 201);
+}));
+
+router.delete('/orders/:id/pending-photos/:photoId', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await photoStaging.deletePendingPhoto({
+    auth: req.auth,
+    orderId: req.params.id,
+    photoId: req.params.photoId
+  }));
 }));
 
 router.post('/vehicle/ocr', permit(PERMISSIONS.PRECHECK_WRITE), uploadOcrImage, asyncHandler(async (req, res) => {
   const type = String(req.body.type || '').trim();
-  if (!['plate', 'vin'].includes(type)) throw badRequest('识别类型不正确');
+  if (!['plate', 'vin', 'dashboard', 'odometer', 'fuel_level'].includes(type)) throw badRequest('识别类型不正确');
   if (!req.file || !req.file.buffer || !req.file.buffer.length) throw badRequest('请上传需要识别的图片');
-  sendData(res, await vehicleOcr.recognizeVehicleImage(type, req.file.buffer));
+  // 仪表照可按需只识别缺失字段，如 fields=mileage 或 fields=fuelLevel（逗号分隔）。
+  const rawFields = String(req.body.fields || '').trim();
+  const fields = rawFields ? rawFields.split(',').map((entry) => entry.trim()).filter(Boolean) : null;
+  sendData(res, await vehicleOcr.recognizeVehicleImage(type, req.file.buffer, fields ? { fields } : {}));
 }));
 
 router.post('/vehicle/vin-decode', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
@@ -287,7 +326,15 @@ router.post('/appointments/:id/arrive', permit(PERMISSIONS.APPOINTMENT_WRITE), a
 }));
 
 router.get('/orders', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await orders.listOrders(req.auth.storeId, req.query.filter || 'all'));
+  sendData(res, await orders.listOrders(req.auth.storeId, req.query.filter || 'all', {
+    cursor: req.query.cursor,
+    limit: req.query.limit
+  }));
+}));
+
+// 工作台首屏口径数字：活跃单各阶段数量与今日已交车数量，不再让前端拉整店历史自己数。
+router.get('/overview', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await orders.overview(req.auth.storeId));
 }));
 
 router.post('/orders', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req, res) => {
@@ -329,20 +376,6 @@ router.patch('/orders/:id/inspection-items/:itemId/owner-advice', permit(PERMISS
   sendData(res, await precheckReports.saveAdvice(req.params.id, req.params.itemId, req.body || {}, req.auth));
 }));
 
-router.get('/orders/:id/quote/draft', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await quoteDraft.getDraft(req.params.id, req.auth));
-}));
-
-router.post('/orders/:id/quote/draft', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(quoteDraftSchema, req.body);
-  sendData(res, await quoteDraft.draftQuote(req.params.id, payload, req.auth));
-}));
-
-router.post('/orders/:id/quote/draft/judgments/:judgmentId/decide', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(quoteDraftDecisionSchema, req.body);
-  sendData(res, await quoteDraft.decideDraftItem(req.params.id, req.params.judgmentId, payload, req.auth));
-}));
-
 router.get('/orders/:id/alerts', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, await aiAlerts.getAlerts(req.params.id, req.auth));
 }));
@@ -350,6 +383,11 @@ router.get('/orders/:id/alerts', permit(PERMISSIONS.ORDER_READ), asyncHandler(as
 router.post('/orders/:id/alerts/scan', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(alertScanSchema, req.body);
   sendData(res, await aiAlerts.scanAlerts(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/alerts/market-scan', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(alertScanSchema, req.body);
+  sendData(res, await aiAlerts.scanMarketPriceAlerts(req.params.id, payload, req.auth));
 }));
 
 router.post('/orders/:id/photos/caption', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
@@ -360,7 +398,7 @@ router.post('/orders/:id/photos/caption', permit(PERMISSIONS.PRECHECK_WRITE), as
 
 router.post('/orders/:id/quote', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(quoteSchema, req.body);
-  sendData(res, await quotes.saveAndIssue(req.params.id, payload, req.auth));
+  sendData(res, await quotes.saveAndIssue(req.params.id, payload, req.auth, { semanticToken: req.body && req.body.semanticToken }));
 }));
 
 // 车主对未检查项目要求补检后，门店安排补检；补检进度仍按预检页真实补录的结论自动计算。
@@ -399,6 +437,26 @@ router.delete('/orders/:id/precheck-plan/judgments/:judgmentId', permit(PERMISSI
   sendData(res, await precheckPlan.removePlanItem(req.params.id, req.params.judgmentId, req.auth));
 }));
 
+// v2 AI 实时车辆检测：候选与采用分离，不复用旧“直接写成 accepted”的 precheck-plan 接口。
+router.get('/orders/:id/vehicle-detection', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await vehicleDetection.getVehicleDetection(req.params.id, req.auth));
+}));
+
+router.post('/orders/:id/vehicle-detection/generate', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(vehicleDetectionGenerateSchema, req.body);
+  sendData(res, await vehicleDetection.generateVehicleDetection(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/vehicle-detection/adopt', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(vehicleDetectionAdoptSchema, req.body);
+  sendData(res, await vehicleDetection.adoptVehicleDetection(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/vehicle-detection/reject', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(vehicleDetectionRejectSchema, req.body);
+  sendData(res, await vehicleDetection.rejectVehicleDetection(req.params.id, payload, req.auth));
+}));
+
 router.get('/orders/:id/teardown', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, await teardown.getTeardown(req.params.id, req.auth));
 }));
@@ -415,12 +473,12 @@ router.post('/orders/:id/teardown/plan/judgments/:judgmentId/decide', permit(PER
 
 router.put('/orders/:id/teardown/items', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(teardownItemsSchema, req.body);
-  sendData(res, await teardown.saveItems(req.params.id, payload, req.auth));
+  sendData(res, await teardown.saveItems(req.params.id, payload, req.auth, { semanticToken: req.body && req.body.semanticToken }));
 }));
 
 router.post('/orders/:id/teardown/authorizations', permit(PERMISSIONS.DIAGNOSTIC_AUTHORIZE), asyncHandler(async (req, res) => {
   const payload = parse(teardownAuthorizationSchema, req.body);
-  sendData(res, await teardown.createAuthorization(req.params.id, payload, req.auth));
+  sendData(res, await teardown.createAuthorization(req.params.id, payload, req.auth, { semanticToken: req.body && req.body.semanticToken }));
 }));
 
 router.put('/orders/:id/teardown/results', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
@@ -630,6 +688,16 @@ router.get('/cases/:id/public-preview', permit(PERMISSIONS.CASE_READ), asyncHand
   sendData(res, preview);
 }));
 
+// 生成 / 重新生成案例正文：AI 按工单事实写标题、正文和 FAQ，并筛图打码。
+router.post('/cases/:id/ai-generate', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await caseGeneration.startGeneration(req.params.id, req.auth, req.body || {}));
+}));
+
+// 「复制文案和图片」：返回拼好的文案与可下载的图片地址（未发布也可用商家预览地址）。
+router.get('/cases/:id/copy-pack', permit(PERMISSIONS.CASE_READ), asyncHandler(async (req, res) => {
+  sendData(res, await cases.copyPack(req.params.id, req.auth));
+}));
+
 // 案例编辑、公开确认和撤回均要求 case:publish；员工与老板均可操作。
 router.patch('/cases/:id', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
   sendData(res, await cases.edit(req.params.id, req.auth, req.body || {}));
@@ -637,6 +705,10 @@ router.patch('/cases/:id', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async 
 
 router.put('/cases/:id', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
   sendData(res, await cases.edit(req.params.id, req.auth, req.body || {}));
+}));
+
+router.post('/cases/:id/regenerate', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await cases.regenerateSummary(req.params.id, req.auth, req.body || {}));
 }));
 
 router.post('/cases/:id/confirm', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {

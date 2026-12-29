@@ -6,6 +6,7 @@ const { runToolLoop, publicActions } = require('../src/services/agent/runtime');
 const { requestAgentModel } = require('../src/services/agent/model');
 const { signConfirmation, verifyConfirmation, signUndo, verifyUndo } = require('../src/services/agent/confirmation');
 const precheck = require('../src/services/agent/precheck-capability');
+const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
 const { runAgent, confirmAgentTool, undoAgentAction } = require('../src/services/agent/agent-service');
 
 const STORE = 's1';
@@ -557,6 +558,25 @@ test('预检记录：清单全名归一到固定项，举升组自动勾选举�
   assert.equal(result.undo.created, true);
 });
 
+test('预检记录：新增选检项口语叫法归入固定项，不生成自定义重复项', async () => {
+  const fake = fakeServices();
+  const cases = [
+    ['空调格脏堵', '空调滤芯', 'cabin_filter'],
+    ['前挡玻璃有裂纹', '玻璃裂痕与外观', 'glass_damage'],
+    ['左后车窗升不动', '车窗升降与中控锁', 'window_lock'],
+    ['充电电压偏低', '发电机充电状态', 'alternator_charge']
+  ];
+  for (const [inputName, expectedName, expectedKey] of cases) {
+    const result = await precheck.recordPrecheckItem('o1', { name: inputName, result: 'normal' }, AUTH, fake.services);
+    assert.equal(result.receipt, `已把「${expectedName}」记为正常`);
+    const lastItem = fake.calls.updateInspection.at(-1).payload.items.at(-1);
+    assert.equal(lastItem.checklistKey, expectedKey);
+    assert.equal(lastItem.name, expectedName);
+  }
+  const custom = await precheck.recordPrecheckItem('o1', { name: '启动机紧固', result: 'normal' }, AUTH, fake.services);
+  assert.equal(custom.receipt, '已把「启动机紧固」记为正常', '机械启动机紧固仍作为独立检查发现');
+});
+
 test('预检记录：非举升组正常不碰举升，不适用必须写原因', async () => {
   const fake = fakeServices();
   const normal = await precheck.recordPrecheckItem('o1', { name: '远近光', result: 'normal' }, AUTH, fake.services);
@@ -750,15 +770,23 @@ test('批量标记预检正常：非安全项跳过安全与未举升底盘，�
     messageId: 'm_batch_1', secret: 'sec'
   });
   assert.equal(partial.ok, true);
-  assert.match(partial.receipt, /已将 10 项非安全项全部记为正常/);
+  const nonRoadNonSafetyCount = PRECHECK_CHECKLIST
+    .filter((group) => group.group !== 'road' && !group.liftRequired)
+    .flatMap((group) => group.items)
+    .filter((entry) => !entry.safety).length;
+  const nonRoadCount = PRECHECK_CHECKLIST
+    .filter((group) => group.group !== 'road')
+    .flatMap((group) => group.items).length;
+  assert.match(partial.receipt, new RegExp(`已将 ${nonRoadNonSafetyCount} 项非安全项全部记为正常`));
   assert.equal(partial.data.liftDone, false);
-  assert.equal(partial.data.changed, 9);
+  assert.equal(partial.data.changed, nonRoadNonSafetyCount - 1);
   assert.equal(fake.state.order.liftDone, false);
   const partialByName = new Map(fake.state.order.inspectionItems.map((item) => [item.name, item]));
   assert.equal(partialByName.get('远近光').result, 'normal');
   assert.equal(partialByName.has('刹车灯'), false);
   assert.equal(partialByName.get('刹车片/刹车盘厚度').result, 'abnormal');
   assert.equal(partialByName.get('刹车片/刹车盘厚度').bodyPart, '左前刹车片');
+  assert.ok(partial.undo.token, '非安全项批量标正常必须签发可撤回令牌');
   const tokenPayload = verifyUndo(partial.undo.token, { orderId: 'o1', storeId: STORE, secret: 'sec' });
   assert.equal(tokenPayload.p.kind, 'precheck_batch_normal');
 
@@ -773,13 +801,14 @@ test('批量标记预检正常：非安全项跳过安全与未举升底盘，�
   const all = await precheck.markPrecheckNormal('o1', { scope: 'all' }, AUTH, fake.services, {
     messageId: 'm_batch_2', secret: 'sec'
   });
+  assert.ok(all.undo && all.undo.token, '全部项批量标正常必须签发可撤回令牌');
   assert.equal(all.ok, true);
-  assert.match(all.receipt, /已将 25 项预检项全部记为正常，已勾选举升/);
+  assert.match(all.receipt, new RegExp(`已将 ${nonRoadCount} 项预检项全部记为正常，已勾选举升`));
   assert.equal(all.data.liftDone, true);
   assert.equal(all.data.autoLifted, true);
   assert.equal(all.data.requiredLeft.length, 0);
   assert.equal(fake.state.order.liftDone, true);
-  assert.equal(fake.state.order.inspectionItems.length, 25);
+  assert.equal(fake.state.order.inspectionItems.length, nonRoadCount);
   assert.ok(fake.state.order.inspectionItems.every((item) => item.result === 'normal'));
 
   const allUndone = await undoAgentAction(AUTH, { orderId: 'o1', token: all.undo.token }, {
@@ -1194,7 +1223,10 @@ test('页面诉求框已有文字即视为已登记并先同步工单，可直�
   assert.deepEqual(fake.calls.updateIntake[0].payload, { draft: true, demand: '刹车有异响' });
   assert.equal(fake.state.order.ownerRequest, '刹车有异响');
   assert.equal(fake.state.order.liftDone, true);
-  assert.equal(fake.state.order.inspectionItems.length, 25);
+  const nonRoadCount = PRECHECK_CHECKLIST
+    .filter((group) => group.group !== 'road')
+    .flatMap((group) => group.items).length;
+  assert.equal(fake.state.order.inspectionItems.length, nonRoadCount);
   const systemMessage = seen[0][0].content;
   assert.match(systemMessage, /诉求：刹车有异响/);
   assert.equal(systemMessage.includes('注意：车主诉求尚未登记'), false);
@@ -1527,10 +1559,16 @@ test('报价工具与提示词同步车主逐项决定和未发送文案', () =>
   assert.match(prompt, /“已写入、已记录、已保存、已发出、已设置、已生成”/);
   assert.match(prompt, /补充报价必须至少关联一张有确认说明的检测或施工照片/);
   assert.match(prompt, /本轮对话新上传、还没入库的照片传 photoUrl/);
-  assert.match(prompt, /施工说明必填，按技师工作记录的口吻/);
-  assert.match(prompt, /不要写「照片显示、从照片看/);
-  assert.match(prompt, /sharedFinishPhotoId/);
-  assert.match(prompt, /超出已确认施工范围的新项目/);
+  const workPrompt = buildSystemPrompt({
+    summary: { plate: '浙A12345', workflowLabel: '施工中', demand: '刹车异响' },
+    node: 'work',
+    page: { node: 'work' }
+  });
+  assert.match(workPrompt, /施工说明必填，按技师工作记录的口吻/);
+  assert.match(workPrompt, /不要写「照片显示、从照片看/);
+  assert.match(workPrompt, /sharedFinishPhotoId/);
+  assert.match(workPrompt, /超出已确认施工范围的新项目/);
+  assert.equal(prompt.includes('施工说明必填'), false, '按节点切分后报价提示词不混入施工细则');
 
   const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
   const readQuote = tools.find((tool) => tool.name === 'read_quote_state');
@@ -1792,4 +1830,130 @@ test('runAgent 模型在调用工具那轮写的分析文字不会被丢掉', as
 
   assert.match(result.reply, /机脚胶老化/);
   assert.match(result.reply, /排气管干涉/);
+});
+
+test('diagnose_precheck 排查步骤支持 lift（举升检查），不再因枚举不符报错', () => {
+  const fake = fakeServices(baseOrder());
+  const tools = require('../src/services/agent/workflow-tools').createWorkflowTools({
+    orderId: 'o1', auth: AUTH, services: fake.services, messageId: 'm1'
+  });
+  const tool = tools.find((t) => t.name === 'diagnose_precheck');
+  const args = {
+    symptomSummary: '启动时底盘异响',
+    causes: [{ title: '发动机机脚胶老化', basis: '启动瞬间响', confirm: '举升检查机脚胶', ruleOut: '机脚完好' }],
+    steps: [{ type: 'lift', text: '举升车辆检查发动机机脚胶及排气管吊耳' }]
+  };
+  assert.equal(validateArguments(tool, args), '');
+});
+
+test('回复提到采用并加入清单但未生成确认卡时：运行时先催模型补调工具', async () => {
+  const fake = fakeServices(baseOrder());
+  const store = fakeDb();
+  let turn = 0;
+  const callModel = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: '',
+        toolCalls: [{
+          id: 'c1',
+          function: {
+            name: 'diagnose_precheck',
+            arguments: JSON.stringify({
+              symptomSummary: '车主反馈启动时底盘异响',
+              causes: [{ title: '发动机机脚胶老化或损坏', basis: '启动扭矩大', confirm: '举升检查机脚胶裂纹', ruleOut: '机脚胶完好' }],
+              steps: [{ type: 'lift', text: '举升检查发动机机脚胶' }]
+            })
+          }
+        }]
+      };
+    }
+    if (turn === 2) {
+      return { content: '已生成诊断分析。若需加入清单，请点击对话框中的「采用并加入清单」。', toolCalls: [] };
+    }
+    if (turn === 3) {
+      return {
+        content: '',
+        toolCalls: [{
+          id: 'c2',
+          function: {
+            name: 'add_precheck_suggestions',
+            arguments: JSON.stringify({
+              checks: [{ name: '发动机机脚胶检查', part: '发动机机脚', purpose: '排查机脚胶老化', method: 'lift' }]
+            })
+          }
+        }]
+      };
+    }
+    return { content: '建议补充 1 项检查，点下方「采用并加入清单」才会加进清单。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, { orderId: 'o1', node: 'precheck', text: '重新诊断' }, {
+    db: store.db, services: fake.services, callModel, confirmSecret: 'confirm-secret'
+  });
+  assert.equal(result.confirmations.length, 1, '最终只有一张确认卡');
+  assert.equal(result.confirmations[0].tool, 'add_precheck_suggestions');
+  assert.equal(result.confirmations[0].args.checks[0].name, '发动机机脚胶检查');
+  assert.equal(result.diagnosis.steps[0].type, 'lift');
+  assert.equal(result.changed, false, '未确认前不落库');
+});
+
+test('模型反复只说不调工具时：服务端兜底补一张真实可验签的待确认卡，绝不落库', async () => {
+  const fake = fakeServices(baseOrder());
+  const store = fakeDb();
+  let turn = 0;
+  const callModel = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return {
+        content: '',
+        toolCalls: [{
+          id: 'c1',
+          function: {
+            name: 'diagnose_precheck',
+            arguments: JSON.stringify({
+              symptomSummary: '车主反馈启动时底盘异响',
+              causes: [
+                { title: '发动机机脚胶老化或损坏', basis: '启动扭矩大', confirm: '举升检查机脚胶裂纹、塌陷或漏油', ruleOut: '机脚胶完好' },
+                { title: '底盘悬挂衬套或连接件松动', basis: '震动异响', confirm: '举升用撬棍检查衬套旷量', ruleOut: '连接紧固' }
+              ],
+              steps: [
+                { type: 'lift', text: '举升检查发动机机脚胶' },
+                { type: 'lift', text: '举升检查底盘悬挂衬套' },
+                { type: 'teardown', text: '拆下油底壳检查内部' }
+              ]
+            })
+          }
+        }]
+      };
+    }
+    return { content: '已生成诊断分析，建议重点排查机脚胶。若需加入清单，请点击对话框中的「采用并加入清单」。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, { orderId: 'o1', node: 'precheck', text: '重新诊断' }, {
+    db: store.db, services: fake.services, callModel, confirmSecret: 'confirm-secret'
+  });
+  assert.equal(result.confirmations.length, 1);
+  const card = result.confirmations[0];
+  assert.equal(card.tool, 'add_precheck_suggestions');
+  const names = card.args.checks.map((c) => c.name);
+  assert.deepEqual(names, ['发动机机脚胶检查', '底盘悬挂衬套检查']);
+  assert.equal(card.args.checks[0].method, 'lift');
+  assert.ok(card.args.checks.every((c) => !c.name.includes('油底壳')), '拆检内容不进普通加查');
+  const verified = verifyConfirmation(card.token, { orderId: 'o1', storeId: STORE, secret: 'confirm-secret' });
+  assert.ok(verified, '确认卡 token 可验签');
+  assert.equal(verified.t, 'add_precheck_suggestions');
+  assert.equal(result.changed, false, '兜底只出待确认卡，不改清单');
+  assert.equal(store.saved[store.saved.length - 1].payload.confirmations.length, 1, '落库消息也带确认卡');
+});
+
+test('没有诊断卡可提炼时，虚假「采用并加入清单」引导文案会被清洗', async () => {
+  const fake = fakeServices(baseOrder());
+  const store = fakeDb();
+  const callModel = async () => ({
+    content: '建议先做排查。若需加入清单，请点击对话框中的「采用并加入清单」。',
+    toolCalls: []
+  });
+  const result = await runAgent(AUTH, { orderId: 'o1', node: 'quote', text: '怎么查' }, {
+    db: store.db, services: fake.services, callModel, confirmSecret: 'confirm-secret'
+  });
+  assert.equal(result.confirmations.length, 0);
 });

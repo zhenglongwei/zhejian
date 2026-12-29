@@ -1,8 +1,10 @@
 const api = require('../../services/api');
 const orderDraft = require('../../utils/order-draft');
+const { vehicleFieldsOf, sameAgentFields, yesNo } = require('../../utils/agent-scene');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
 const { uncheckedNoticeOf } = require('../../utils/unchecked-follow-up');
+const { lineAmountCents } = require('../../utils/quote-line');
 const { createApplier, emptyUndo, rememberUndoField, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../utils/assistant-draft');
 
 const METHODS = [
@@ -77,7 +79,7 @@ function diagnosisCandidates(order) {
       authorizationId: '',
       quoteId: quote.id,
       quoteLineId: line.id,
-      amount: line.qty * line.price,
+      amount: lineAmountCents(line.qty, line.price),
       label: `已确认报价 V${quote.version} · ${line.feeTerms || '诊断/拆检费'}`,
       feeTerms: line.feeTerms || ''
     })));
@@ -280,11 +282,26 @@ Page({
       `收款方式 ${method}`,
       settled ? '已结清' : (this.data.settlementBlocked ? '待先完成竣工检验' : '待确认收款')
     ].join('；');
+    const fields = Object.assign(vehicleFieldsOf(order), {
+      '结算类型': this.data.diagnosisOnly ? '只结诊断/拆检费' : '维修结算',
+      '已确认报价合计': this.data.quoteTotalText || '0.00',
+      '检测/诊断费减免（元）': this.data.inspectionDiscountText || '0.00',
+      '其他优惠减免（元）': this.data.otherDiscountText || '0.00',
+      '减免原因（页面当前值）': this.data.discountReason || '未填',
+      '应收金额（元）': this.data.dueText || '0.00',
+      '实收金额（页面当前值，元）': this.data.paidText || '未填',
+      '实收差额原因（页面当前值）': this.data.differenceReason || '未填',
+      '收款方式': method,
+      '结算备注（页面当前值）': this.data.note || '未填',
+      '诊断费计费依据': this.data.diagnosisBasisLabel || '未填',
+      '结算是否被前置条件拦截': yesNo(!settled && this.data.settlementBlocked, '被拦截（需先完成竣工检验）', '未拦截')
+    });
     return {
       node: 'settlement',
       focusItem: '',
       focusField: '',
       summary,
+      fields,
       ready: !!(this.data.orderId && order.id)
     };
   },
@@ -293,7 +310,8 @@ Page({
     if (!this.data.orderId) return;
     const scene = this.buildAgentScene();
     const last = this.data.agentScene || {};
-    if (last.summary === scene.summary && last.ready === scene.ready) return;
+    if (last.summary === scene.summary && last.ready === scene.ready
+      && sameAgentFields(last.fields, scene.fields)) return;
     this.setData({ agentScene: scene });
   },
 
@@ -342,6 +360,11 @@ Page({
   },
 
   onBack() {
+    const chat = this.selectComponent('#agent-chat') || this.selectComponent('#order-agent-chat');
+    if (chat && chat.data.open) {
+      chat.close();
+      return;
+    }
     wx.navigateBack();
   },
 
@@ -946,7 +969,7 @@ Page({
     if (this.data.settlementBlocked) {
       wx.showModal({
         title: '请先完成竣工检验',
-        content: '需按施工项目完成竣工检验，并登记路试和车容，才能结算收款。',
+        content: '需按施工项目完成竣工检验，并登记路试，才能结算收款。',
         confirmText: '去检验',
         cancelText: '返回',
         success: (result) => { if (result.confirm) this.goCompletion(); }
@@ -985,12 +1008,18 @@ Page({
       this.setData({ submitting: false });
       wx.showToast({ title: this.data.diagnosisOnly ? '诊断费已结清，工单结束' : '收款已确认', icon: 'success' });
       setTimeout(() => {
-        // 从工单详情进入时返回详情；直接打开/重载结算页时页面栈只有当前页，
-        // navigateBack 会静默失败并让店员停留在旧的“提交中”页面。
+        // 结算完成后进入下一步交车页，不能 navigateBack 回上一页竣工检验。
+        // 若从交车页点“去结算”进来，则返回原交车页（onShow 会自动刷新结清状态并保留未提交草稿）；
+        // 否则用 redirectTo 替换当前结算页，避免在交车页按返回又回到已结清的结算页。
         const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
-        if (pages.length > 1) wx.navigateBack();
-        else if (typeof wx.redirectTo === 'function') {
-          wx.redirectTo({ url: '/pages/order/detail/index?id=' + encodeURIComponent(this.data.orderId) });
+        const prev = pages.length > 1 ? pages[pages.length - 2] : null;
+        const prevRoute = prev ? String(prev.route || prev.__route__ || '') : '';
+        if (prevRoute === 'pages/handover/index') {
+          wx.navigateBack();
+        } else {
+          wx.redirectTo({
+            url: '/pages/handover/index?id=' + encodeURIComponent(this.data.orderId)
+          });
         }
       }, 700);
     }).catch((error) => {

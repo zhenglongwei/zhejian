@@ -112,7 +112,7 @@ test('检查项后续输入只更新自动说明，不覆盖单独编辑或 AI �
   delete global.Page;
 });
 
-test('AI 结果直接回填空白部位和现象说明，不再改写照片说明', async () => {
+test('AI 结果直接回填空白部位和现象说明，自动生成的说明默认已确认无需再点确认', async () => {
   const api = require('../../services/api');
   const original = api.suggestPhotoCaption;
   let requestPayload;
@@ -144,8 +144,9 @@ test('AI 结果直接回填空白部位和现象说明，不再改写照片说�
     assert.equal(item.aiState, 'success');
     assert.equal(item.aiCached, true);
     assert.match(item.aiMessage, /填入/);
-    assert.equal(page.data.photos[0].caption, '', 'AI 不再写单张照片说明');
-    assert.equal(page.data.photos[0].captionSource, '');
+    assert.equal(page.data.photos[0].caption, '左前大灯 · 灯罩可见裂纹；建议尽快更换');
+    assert.equal(page.data.photos[0].captionStatus, 'confirmed', 'AI 生成的说明默认已确认');
+    assert.equal(page.data.photos[0].captionSource, 'auto');
   } finally {
     api.suggestPhotoCaption = original;
     delete global.Page;
@@ -192,8 +193,12 @@ test('同一检查项的多张照片一起识别，输出综合意见', async ()
     ]);
     const item = page.data.checklist[0].items[0];
     assert.equal(item.note, '灯罩裂纹并见插头氧化；建议更换灯罩并清洁插头');
-    assert.equal(page.data.photos[0].caption, '');
-    assert.equal(page.data.photos[1].caption, '');
+    const expectedCaption = '左前大灯 · 灯罩裂纹并见插头氧化；建议更换灯罩并清洁插头';
+    assert.equal(page.data.photos[0].caption, expectedCaption);
+    assert.equal(page.data.photos[0].captionStatus, 'confirmed');
+    assert.equal(page.data.photos[1].caption, expectedCaption);
+    assert.equal(page.data.photos[1].captionStatus, 'confirmed');
+    assert.equal(page.data.photos[2].caption, '', '别的检查项照片不受影响');
   } finally {
     api.suggestPhotoCaption = original;
     delete global.Page;

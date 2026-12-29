@@ -14,11 +14,12 @@ const EMPTY_PARAMS = { type: 'object', properties: {}, additionalProperties: fal
 
 function photoArray(max, evidenceKinds, extraProperties) {
   const properties = {
-    url: { type: 'string', minLength: 1, maxLength: 2000, description: '对话框里附带的照片地址（storage://...），直接照抄' },
+    id: { type: 'string', maxLength: 80, description: '未保存照片编号（照抄只读工具 pendingPhotos 或本轮附图标注的 id）；传入后按原照片记录就地转正绑定，不新建第二条。本轮对话框新图不填' },
+    url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...）：对话框照片照抄本轮附带地址，未保存照片照抄 pendingPhotos 或附图标注的 url' },
     caption: { type: 'string', maxLength: 200, description: '照片说明，写画面实际反映的情况，不要填“待配文”' }
   };
   if (evidenceKinds) {
-    properties.evidenceKind = { type: 'string', enum: evidenceKinds, description: '照片用途（施工前/旧件/新件/装配/扭矩/完工）' };
+    properties.evidenceKind = { type: 'string', enum: evidenceKinds, description: '照片用途（旧件/新件/装配过程/扭矩/完工）' };
   }
   Object.assign(properties, extraProperties || {});
   const item = { type: 'object', properties, required: ['url', ...(evidenceKinds ? ['evidenceKind'] : [])], additionalProperties: false };
@@ -32,6 +33,29 @@ const partsArray = {
 };
 
 const caseIdProp = { type: 'string', maxLength: 191, description: '案例 id；不传默认当前工单的案例草稿' };
+const nonTeardownBasisProp = {
+  type: 'object',
+  properties: {
+    doubt: { type: 'string', minLength: 2, maxLength: 300, description: '具体未明疑点：不拆检还无法排除什么（不能写“进一步检查/排除隐患”等套话）' },
+    checks: {
+      type: 'array',
+      maxItems: 12,
+      items: {
+        type: 'object',
+        properties: {
+          status: { type: 'string', enum: ['done', 'not_done'] },
+          inspectionItemId: { type: 'string', maxLength: 191, description: 'status=done 时照抄 read_teardown_state.inspectionChecks 中已出结果的 id，禁止编造' },
+          reasonCode: { type: 'string', enum: ['cannot_observe_target', 'no_equipment', 'cost_or_risk_disproportionate', 'inconclusive_by_method', 'technician_decision'] },
+          note: { type: 'string', maxLength: 200 }
+        },
+        required: ['status'],
+        additionalProperties: false
+      }
+    }
+  },
+  required: ['doubt'],
+  additionalProperties: false
+};
 const versionProp = { type: 'integer', description: '当前案例 contentVersion，读取案例状态后原样传入' };
 
 function completionRoadPreview(args) {
@@ -69,7 +93,7 @@ function createStageTools(options = {}) {
       title: '登记拆检清单',
       node: 'teardown',
       permission: PERMISSIONS.PRECHECK_WRITE,
-      description: '新增或修改拆检清单部位，每个部位必须写明 part（部位）、reason（为什么必须拆）、inspectTarget（拆完看什么）。修改已登记项传清单里的 id。移除未授权部位用 removeParts 传部位名称。',
+      description: '新增或修改拆检清单部位。必须先排除合理不拆检选项：新增部位除 part、reason（具体未明疑点，不能只写“进一步检查”）、inspectTarget 外，必须传 nonTeardownBasis（doubt 具体疑点 + checks 引用真实已做检查 id 或写未做原因码）。换刹车片等维修自带拆装工序内就能看到的检查，不要单独列成拆检费部位。修改已登记项传清单里的 id；移除未授权部位用 removeParts。',
       parameters: {
         type: 'object',
         properties: {
@@ -84,7 +108,8 @@ function createStageTools(options = {}) {
                 reason: { type: 'string', minLength: 1, maxLength: 300 },
                 inspectTarget: { type: 'string', minLength: 1, maxLength: 300 },
                 source: { type: 'string', enum: ['precheck', 'vehicle', 'manual'] },
-                sourceItemName: { type: 'string', maxLength: 120 }
+                sourceItemName: { type: 'string', maxLength: 120 },
+                nonTeardownBasis: nonTeardownBasisProp
               },
               required: ['part', 'reason', 'inspectTarget'],
               additionalProperties: false
@@ -94,7 +119,7 @@ function createStageTools(options = {}) {
         },
         additionalProperties: false
       },
-      execute: async (args, ctx) => teardown.saveTeardownItems(ctx.orderId, args, ctx.auth, ctx.services)
+      execute: async (args, ctx) => teardown.saveTeardownItems(ctx.orderId, args, ctx.auth, ctx.services, ctx)
     }),
     defineTool({
       name: 'create_teardown_authorization',
@@ -102,21 +127,35 @@ function createStageTools(options = {}) {
       node: 'teardown',
       requiresConfirmation: true,
       permission: PERMISSIONS.DIAGNOSTIC_AUTHORIZE,
-      description: '为拆检清单里的部位发起拆检费事前授权。amountYuan 单位元，feeTerms 写费用约定，risks 写拆检可预见风险。默认待车主通过专属链接确认；只有店员明确说车主已线下确认并授权代录时才传 staff_recorded。',
+      description: '为拆检清单里的部位发起拆检授权（支持 0 元免费拆检，0 元也要授权）。itemIds 传指定部位 id（照抄 read_teardown_state.items.id），不传则选全部未绑定部位；amountYuan 单位元，免费传 0；feeTerms 写费用约定（免费写本次不收费），risks 写拆检可预见风险。默认待车主通过专属链接确认；只有店员明确说车主已线下确认并授权代录时才传 staff_recorded。',
       parameters: {
         type: 'object',
         properties: {
-          amountYuan: { type: 'number', description: '拆检费用，单位元' },
+          amountYuan: { type: 'number', minimum: 0, description: '拆检费用，单位元；免费拆检传 0' },
           feeTerms: { type: 'string', minLength: 1, maxLength: 80 },
           risks: { type: 'string', minLength: 2, maxLength: 500 },
           parts: partsArray,
+          itemIds: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 191 } },
           confirmChannel: { type: 'string', enum: ['pending', 'staff_recorded'] }
         },
         required: ['amountYuan', 'feeTerms', 'risks'],
         additionalProperties: false
       },
-      preview: (args) => `发起拆检授权：${args.amountYuan} 元，${args.feeTerms}${args.confirmChannel === 'staff_recorded' ? '（按线下确认代录）' : '（生成车主确认链接）'}`,
-      execute: async (args, ctx) => teardown.createTeardownAuthorization(ctx.orderId, args, ctx.auth, ctx.services)
+      preview: (args) => `发起拆检授权：${Number(args.amountYuan) === 0 ? '0 元免费' : `${args.amountYuan} 元`}，${args.feeTerms}，风险：${args.risks}${args.confirmChannel === 'staff_recorded' ? '（按线下确认代录）' : '（生成车主确认链接）'}`,
+      confirmPreview: async (args, ctx) => {
+        const state = await teardown.readTeardownState(ctx.orderId, ctx.auth, ctx.services);
+        const items = state.items || [];
+        const requested = Array.isArray(args.itemIds) && args.itemIds.length ? args.itemIds : [];
+        const chosen = requested.length
+          ? items.filter((item) => requested.includes(item.id))
+          : items.filter((item) => !item.authorizationId);
+        const partLines = chosen.map((item) => `- ${item.part}（看：${item.inspectTarget}）${item.basisNeedsConfirm ? '［未关联已做不拆检检查记录］' : ''}`).join('\n') || '- 清单内未绑定部位（发出前需先登记部位）';
+        const basisFlag = chosen.some((item) => item.basisNeedsConfirm)
+          ? '\n注意：有部位未关联已做的不拆检检查记录，点确认代表你已判断仍需拆检并愿向车主说明。'
+          : '';
+        return `发起拆检授权（${Number(args.amountYuan) === 0 ? '0 元免费' : `${args.amountYuan} 元`}；${args.feeTerms}）\n部位：\n${partLines}\n可预见风险：${args.risks}${basisFlag}${args.confirmChannel === 'staff_recorded' ? '\n方式：按店员核对线下确认代录' : '\n方式：生成车主确认链接，车主确认前不能拆'}`;
+      },
+      execute: async (args, ctx) => teardown.createTeardownAuthorization(ctx.orderId, args, ctx.auth, ctx.services, ctx)
     }),
     defineTool({
       name: 'save_teardown_results',
@@ -207,20 +246,18 @@ function createStageTools(options = {}) {
       title: '保存施工留证',
       node: 'work',
       permission: PERMISSIONS.REPAIR_WRITE,
-      description: '为某个已确认施工项目保存施工说明/照片（不标记完工）。project 写项目名或 quoteLineId。note 按技师工作记录口吻写做了什么、怎么做、结果或当前进度（单项完工时必填），不要写“照片显示/图片中/识别到”这类看图描述或“待补充/请填写”占位词。照片 kinds：before 施工前、old_part 旧件、new_part 新件、assembly 装配、torque 扭矩、finish 完工；换件项目要写 actionBasis（处理依据）和 oldPartsStatus（旧件去向），可传 oldPartPhotoIds 引用本单检查照片作旧件依据，同工位连续施工可传 sharedFinishPhotoId 共用已保存的完工照。',
+      description: '为某个已确认施工项目保存施工说明/照片（不标记完工）。报价单是施工依据，project 写项目名或 quoteLineId。note 按技师工作记录口吻写做了什么、怎么做、结果或当前进度（单项完工时必填），不要写“照片显示/图片中/识别到”这类看图描述或“待补充/请填写”占位词。照片 kinds：old_part 旧件、new_part 单独新件、assembly 装配或修复过程、torque 扭矩复紧及标记（仅涉及螺栓复紧的项目才用）、finish 纯工时项目完工、work_result 含配件项目的完工与新件标识合照（优先用）；含配件项目要选 oldPartsStatus（旧件去向），可传 oldPartPhotoIds 引用本单检查照片作旧件依据，同工位连续施工可传 sharedFinishPhotoId 共用已保存的完工照。',
       parameters: {
         type: 'object',
         properties: {
           project: { type: 'string', minLength: 1, maxLength: 160, description: '施工项目名称' },
           note: { type: 'string', maxLength: 1000, description: '施工说明（单项完工时必填）：按技师工作记录口吻写做了什么、怎么做、结果或当前进度；不要写“照片显示/从照片看/图片中/识别到”或留“待补充/请填写”占位词，只写照片和店员手写内容支持的事实。' },
-          actionBasis: { type: 'string', enum: ['confirmed_fault', 'replaced_recovered', 'owner_request', 'other'], description: '换件项目处理依据：confirmed_fault 检测确认故障 / replaced_recovered 处理后恢复 / owner_request 车主要求更换 / other 其他（需 actionBasisNote）' },
-          actionBasisNote: { type: 'string', maxLength: 300, description: '处理依据说明（actionBasis=other 时必填）' },
           oldPartsStatus: { type: 'string', enum: ['take', 'keep', 'not_applicable'], description: '换件项目旧件去向：take 车主带走 / keep 门店保留 / not_applicable 无旧件' },
           oldPartsNote: { type: 'string', maxLength: 300, description: '旧件去向补充说明（选填）' },
           oldPartPhotoIds: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 80 }, description: '选填：引用本单已有检查照片作为旧件依据，照抄 read_work_state 或工单里的检查照片 id；不能引用施工照' },
           station: { type: 'string', maxLength: 40, description: '选填：施工工位；共用完工照时必须与上一项工位一致' },
           sharedFinishPhotoId: { type: 'string', maxLength: 80, description: '选填：同工位连续施工时，照抄 read_work_state 里同一工位上一项已保存的完工照片 id，共用完工照' },
-          photos: photoArray(30, ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'])
+          photos: photoArray(30, ['old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result'])
         },
         required: ['project'],
         additionalProperties: false
@@ -234,20 +271,18 @@ function createStageTools(options = {}) {
       node: 'work',
       requiresConfirmation: true,
       permission: PERMISSIONS.REPAIR_WRITE,
-      description: '把某个施工项目标记为已完工，可同时补充本次施工说明/照片/处理依据/旧件去向。施工说明按技师工作记录口吻写，不要写“照片显示/图片中/识别到”或留“待补充/请填写”占位词。服务端会校验该项留证是否齐全（含施工说明、完工照、新件照、旧件依据等）；缺留证时会返回缺少项，如实告诉店员还缺什么。',
+      description: '把某个施工项目标记为已完工，可同时补充本次施工说明/照片/旧件去向。报价单是施工依据。施工说明按技师工作记录口吻写，不要写“照片显示/图片中/识别到”或留“待补充/请填写”占位词。服务端会校验该项留证是否齐全（含施工说明、完工照、新件照、旧件依据等）；缺留证时会返回缺少项，如实告诉店员还缺什么。',
       parameters: {
         type: 'object',
         properties: {
           project: { type: 'string', minLength: 1, maxLength: 160, description: '施工项目名称' },
           note: { type: 'string', maxLength: 1000, description: '本次施工说明（已保存过可不再传，未保存则完工时必填）：按技师工作记录口吻写做了什么、怎么做、结果或当前进度；不要写“照片显示/图片中/识别到”或留“待补充/请填写”占位词。' },
-          actionBasis: { type: 'string', enum: ['confirmed_fault', 'replaced_recovered', 'owner_request', 'other'], description: '换件项目处理依据：confirmed_fault 检测确认故障 / replaced_recovered 处理后恢复 / owner_request 车主要求更换 / other 其他（需 actionBasisNote）' },
-          actionBasisNote: { type: 'string', maxLength: 300, description: '处理依据说明（actionBasis=other 时必填）' },
           oldPartsStatus: { type: 'string', enum: ['take', 'keep', 'not_applicable'], description: '换件项目旧件去向：take 车主带走 / keep 门店保留 / not_applicable 无旧件' },
           oldPartsNote: { type: 'string', maxLength: 300, description: '旧件去向补充说明（选填）' },
           oldPartPhotoIds: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 80 }, description: '选填：引用本单已有检查照片作为旧件依据，照抄 read_work_state 或工单里的检查照片 id；不能引用施工照' },
           station: { type: 'string', maxLength: 40, description: '选填：施工工位；共用完工照时必须与上一项工位一致' },
           sharedFinishPhotoId: { type: 'string', maxLength: 80, description: '选填：同工位连续施工时，照抄 read_work_state 里同一工位上一项已保存的完工照片 id，共用完工照' },
-          photos: photoArray(30, ['before', 'old_part', 'new_part', 'assembly', 'torque', 'finish'])
+          photos: photoArray(30, ['old_part', 'new_part', 'assembly', 'torque', 'finish', 'work_result'])
         },
         required: ['project'],
         additionalProperties: false
@@ -352,7 +387,7 @@ function createStageTools(options = {}) {
       node: 'completion',
       requiresConfirmation: true,
       permission: PERMISSIONS.QUALITY_WRITE,
-      description: '提交竣工检验与竣工声明，或打回返工。待检验时：项目模式按 projects 逐个给检验结果（passed/issue/not_checked，非 passed 必须写 note 说明实际情况）；标准模式给 checks 的 function/safety/leak（passed/na，na 要写 note）；检验照片不强制，有照片放 photos 并用 quoteLineId 关联施工项目。同时填 checks 的 roadTest（是否路试）、cleaning（车容清洁）等确认项、路试结果（已路试时 roadTestDistanceKm 可省略或填 0–1000 公里；未路试时填 0 并在 roadTestResult 写原因）；合格证按需登记：只有店员明确说已签发或本店应签发而未签发时才传 certificateIssued，常规保养或一般维修可省略表示本单无需签发。passed=true 时一次完成检验与声明。passed=false 表示打回返工，只填 reason（返工原因）。已通过仅补录竣工声明时不用传 passed，按竣工声明字段保存。certificateIssued=true 必须写 certificateNo 和 inspector；false 必须写 certificateNote（未签发说明）。',
+      description: '提交竣工检验与竣工声明，或打回返工。待检验时：项目模式按 projects 逐个给检验结果（passed/issue/not_checked，非 passed 必须写 note 说明实际情况）；标准模式给 checks 的 function/safety/leak（passed/na，na 要写 note）；检验照片不强制，有照片放 photos 并用 quoteLineId 关联施工项目。同时填 checks 的 roadTest（是否路试）等确认项、路试结果（已路试时 roadTestDistanceKm 可省略或填 0–1000 公里；未路试时填 0 并在 roadTestResult 写原因）；合格证按需登记：只有店员明确说已签发或本店应签发而未签发时才传 certificateIssued，常规保养或一般维修可省略表示本单无需签发。passed=true 时一次完成检验与声明。passed=false 表示打回返工，只填 reason（返工原因）。已通过仅补录竣工声明时不用传 passed，按竣工声明字段保存。certificateIssued=true 必须写 certificateNo 和 inspector；false 必须写 certificateNote（未签发说明）。',
       parameters: {
         type: 'object',
         properties: {
@@ -384,7 +419,6 @@ function createStageTools(options = {}) {
               leak: { type: 'object', properties: { result: { type: 'string', enum: ['passed', 'na'] }, note: { type: 'string', maxLength: 300 } } },
               torque: { type: 'boolean' },
               roadTest: { type: 'boolean' },
-              cleaning: { type: 'boolean' },
               projects: { type: 'object', properties: {} }
             },
             additionalProperties: false
@@ -398,6 +432,7 @@ function createStageTools(options = {}) {
           certificatePhoto: {
             type: 'object',
             properties: {
+              id: { type: 'string', maxLength: 80, description: '未保存合格证照片的 id（从 pendingPhotos 或附图标注照抄）' },
               url: { type: 'string', minLength: 1, maxLength: 2000 },
               caption: { type: 'string', maxLength: 200 }
             },
@@ -483,13 +518,13 @@ function createStageTools(options = {}) {
       node: 'delivery',
       requiresConfirmation: true,
       permission: PERMISSIONS.HANDOVER_WRITE,
-      description: '提交交车归档并生成案例草稿，需店员在界面确认后生效。finalMileage 必填（交车里程），photos 至少一张本次最终车况/交接照片。ownerConfirmed 只有在店员明确说车主已现场核对并确认接车/提车时才传 true。旧件去向 oldParts：take/keep/mixed/not_applicable/none。维修单必须 pendingConfirmed、warrantyConfirmed 为 true 且写 warrantyNote（实际质保告知）。',
+      description: '提交交车归档并生成案例草稿，需店员在界面确认后生效。finalMileage 必填（交车当前仪表总里程，不要照抄进店里程），photos 至少一张本次最终车况/交接照片。ownerConfirmed 只有在店员明确说车主已现场核对并确认接车/提车时才传 true。旧件去向按施工登记自动引用。维修单必须 pendingConfirmed（已说明未施工/未检查项）、warrantyConfirmed 为 true 且写 warrantyNote（实际质保告知）。已完成、检验、未处理与费用段由系统自动汇总，无需传正文。',
       parameters: {
         type: 'object',
         properties: {
           oldParts: { type: 'string', enum: ['take', 'keep', 'mixed', 'not_applicable', 'none'] },
-          cleaned: { type: 'boolean' },
-          settled: { type: 'boolean' },
+          cleaned: { type: 'boolean', description: '工具无遗留、随车物品已核对（非诊断单必填）' },
+          cleaningDone: { type: 'boolean', description: '车内外已清洁（选填）' },
           note: { type: 'string', maxLength: 2000 },
           finalMileage: { type: 'number' },
           fuelLevel: { type: 'string', maxLength: 30 },
@@ -497,15 +532,6 @@ function createStageTools(options = {}) {
           warrantyConfirmed: { type: 'boolean' },
           ownerConfirmed: { type: 'boolean' },
           warrantyNote: { type: 'string', maxLength: 500 },
-          completedItems: { type: 'string', maxLength: 2000 },
-          reworkQuality: { type: 'string', maxLength: 2000 },
-          unprocessed: { type: 'string', maxLength: 2000 },
-          settlementNote: { type: 'string', maxLength: 2000 },
-          aiSectionsUsed: {
-            type: 'array',
-            maxItems: 5,
-            items: { type: 'string', enum: ['completed', 'quality', 'unprocessed', 'warranty', 'settlement'] }
-          },
           photos: photoArray(30, ['delivery', 'dashboard', 'belongings'])
         },
         required: ['finalMileage', 'ownerConfirmed', 'photos'],

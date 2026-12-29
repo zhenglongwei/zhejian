@@ -4,7 +4,6 @@ const { appendNodePhotos } = require('../src/services/evidence-service');
 const {
   workMissingEvidence,
   normalizeOldPartPhotoIds,
-  suggestWorkActionBasis,
   photosForWork,
   assertAllWorkEvidence,
   assertQualityEvidence,
@@ -13,6 +12,7 @@ const {
   normalizeProjectVerifications,
   derivedOldParts
 } = require('../src/domain/evidence');
+const { workNeedsTorquePhoto } = require('../../constants/completion-checks');
 function partsLine(overrides) {
   return {
     id: 'l1',
@@ -49,13 +49,14 @@ function photo(kind, id) {
   return { id: id || kind, workId: 'w1', evidenceKind: kind, url: `test-image://${kind}.jpg`, captionStatus: 'confirmed' };
 }
 
-test('历史检查可识别空白说明；新完工始终要求施工说明、完工照、新件和旧件依据', () => {
+test('历史检查可识别空白说明；新完工始终要求施工说明、完工/新件标识和旧件依据', () => {
   const line = partsLine();
-  assert.deepEqual(workMissingEvidence(line, null, []), ['施工说明', '逐项完工确认', '完工照', '新件照', '旧件去向', '旧件依据或选择无旧件']);
+  assert.deepEqual(workMissingEvidence(line, null, []), ['施工说明', '逐项完工确认', '完工 / 新件标识', '旧件去向', '旧件依据或选择无旧件']);
 
   const work = completeWork();
-  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')]), ['新件照', '旧件依据或选择无旧件']);
+  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')]), ['新件标识', '旧件依据或选择无旧件']);
   assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part'), photo('old_part')]), []);
+  assert.deepEqual(workMissingEvidence(line, work, [photo('work_result'), photo('old_part')]), [], '一张完工 / 新件标识照同时满足完工和新件');
   assert.deepEqual(workMissingEvidence(line, work, [photo('finish'), photo('new_part')]), ['旧件依据或选择无旧件']);
   assert.deepEqual(workMissingEvidence(line, { ...work, note: '   ' }, [photo('finish'), photo('new_part'), photo('old_part')]), ['施工说明']);
   assert.deepEqual(workMissingEvidence(line, { ...work, note: '施工内容待补充' }, [photo('finish'), photo('new_part'), photo('old_part')]), ['施工说明中的待补内容']);
@@ -114,28 +115,26 @@ test('整单完工检查覆盖主报价和已同意增项，并指出具体项�
   assert.doesNotThrow(() => assertAllWorkEvidence(order));
 });
 
-test('系统只对明确预检异常且本次处理的项目补全依据', () => {
-  const line = partsLine({ name: '更换前刹车片' });
-  assert.equal(suggestWorkActionBasis({
-    inspectionItems: [{ name: '刹车片/刹车盘厚度', result: 'abnormal', handling: 'now' }],
-    photos: []
-  }, line), 'confirmed_fault');
-  assert.equal(suggestWorkActionBasis({
-    inspectionItems: [{ name: '刹车片/刹车盘厚度', result: 'abnormal', handling: 'observe' }],
-    photos: []
-  }, line), '', '仅观察的项目不能自动认定为本次故障依据');
-  assert.equal(suggestWorkActionBasis({ inspectionItems: [], photos: [] }, line), '');
+test('扭矩与留证照片分组只按报价项目类型判定', () => {
+
+  assert.equal(workNeedsTorquePhoto({ name: '车身划痕、漆面与外观件', supplyType: 'parts' }), false);
+  assert.equal(workNeedsTorquePhoto({ name: '更换雨刮片', supplyType: 'parts' }), false);
+  assert.equal(workNeedsTorquePhoto({ name: '更换前刹车片', supplyType: 'parts' }), true);
+  assert.equal(workNeedsTorquePhoto({ name: '四轮定位', supplyType: 'service' }), true);
+
+  const { allowedPhotoKinds } = require('../../constants/work-assist');
+  assert.deepEqual(allowedPhotoKinds('parts', { name: '车身划痕、漆面与外观件' }), ['old_part', 'new_part', 'assembly', 'finish']);
+  assert.deepEqual(allowedPhotoKinds('parts', { name: '更换前刹车片' }), ['old_part', 'new_part', 'assembly', 'torque', 'finish']);
+  assert.equal(allowedPhotoKinds('service', { name: '更换前刹车片' }).includes('before'), false);
 });
 
-test('新完工的更换项目必须选择处理依据，但历史整单提交不追溯', () => {
+test('完工留证不再要求处理依据，历史或空值均不影响完工', () => {
   const line = partsLine({ name: '近光灯泡更换', supplyType: 'service' });
   const work = completeWork({ actionBasis: '' });
-  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')], { requireActionBasis: true }), ['本次处理依据']);
-  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')]), [], '历史整单提交不追溯新字段');
-  work.actionBasis = 'replaced_recovered';
-  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')], { requireActionBasis: true }), []);
+  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')]), []);
+  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')], { requireActionBasis: true }), [], '旧调用参数也不会触发处理依据门槛');
   work.actionBasis = 'other';
-  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')], { requireActionBasis: true }), ['其他处理依据说明']);
+  assert.deepEqual(workMissingEvidence(line, work, [photo('finish')]), [], '其他处理依据说明也不再拦截');
 });
 
 test('项目复验必须明确选择；异常和未执行不能按合格提交，无关维度自动不适用', () => {
@@ -215,7 +214,7 @@ test('同一施工照片在保存重试时按 URL、项目和用途去重', asyn
 
 test('竣工声明允许如实记录未路试，已路试不强制登记里程', () => {
   const base = {
-    checks: { torque: true, roadTest: false, cleaning: true },
+    checks: { torque: true, roadTest: false },
     roadTestDistanceKm: 0,
     roadTestResult: '本次仅检修灯光，未安排道路试验，原地复验正常',
     certificateIssued: false,
@@ -233,7 +232,7 @@ test('竣工声明允许如实记录未路试，已路试不强制登记里程',
 
 test('合格证按需登记：无需签发不要求证号或未签发说明，已签发与未签发才校验对应字段', () => {
   const base = {
-    checks: { torque: true, roadTest: true, cleaning: true },
+    checks: { torque: true, roadTest: true },
     roadTestDistanceKm: 3,
     roadTestResult: '路试制动正常',
     inspector: '陈师傅'

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { CHECK_METHODS } = require('../../constants/precheck-plan');
+const { precheckChecklistStats } = require('../../constants/precheck-checklist');
 
 const ROOT = path.resolve(__dirname, '../..');
 
@@ -10,11 +11,14 @@ function installWx() {
   const calls = { toasts: [], sheets: [] };
   global.wx = {
     showToast(options) { calls.toasts.push(options); },
+    pageScrollTo() {},
     showActionSheet(options) { calls.sheets.push(options); },
     navigateTo(options) { calls.navigateTo = options; },
     createSelectorQuery() {
       const query = {
+        in() { return this; },
         select() { return this; },
+        selectAll() { return this; },
         boundingClientRect() { return this; },
         scrollOffset() { return this; },
         selectViewport() { return this; },
@@ -351,8 +355,8 @@ test('路试组常驻显示：未判断或不需要时为选检，需要时升�
   const roadIndex = page.data.checklist.findIndex((group) => group.group === 'road');
   assert.equal(page.data.checklist[roadIndex].hidden, false, '路试组常驻显示');
   assert.equal(page.allItems().filter((item) => item.roadItem).length, 4);
-  assert.equal(page.data.progress.requiredTotal, 13);
-  assert.equal(page.data.progress.total, 29);
+  assert.equal(page.data.progress.requiredTotal, precheckChecklistStats('quick').required);
+  assert.equal(page.data.progress.total, precheckChecklistStats('quick').total);
 
   page.applyPlan(planView([], {
     roadTest: { decided: true, required: false, reason: '诉求与行驶表现无关', confidenceLabel: '把握高' }
@@ -369,8 +373,44 @@ test('路试组常驻显示：未判断或不需要时为选检，需要时升�
   const roadItems = page.allItems().filter((item) => item.roadItem);
   assert.equal(roadItems.length, 4);
   assert.equal(roadItems.every((item) => item.requiredNow), true, '需要路试时整组升级为必做');
-  assert.equal(page.data.progress.total, 29);
+  assert.equal(page.data.progress.total, precheckChecklistStats('quick').total);
   delete global.wx;
+});
+
+test('40 类新清单在预检页：快速 13 必检，完整 32 必检，新增选检不阻塞完成', async () => {
+  installWx();
+  try {
+    const page = setupPage();
+    assert.deepEqual(
+      Object.fromEntries(page.data.checklist.map((group) => [group.group, group.items.length])),
+      { exterior: 13, cabin: 14, road: 4, lift: 9 }
+    );
+    assert.equal(page.data.progress.total, 40);
+    assert.equal(page.data.progress.requiredTotal, 13);
+
+    page.data.precheckMode = 'full';
+    page.refreshGroupSummaries();
+    assert.equal(page.data.progress.requiredTotal, 32);
+    assert.equal(findItem(page, 'window_lock').requiredNow, true);
+    assert.equal(findItem(page, 'horn').requiredNow, false);
+    assert.equal(findItem(page, 'alternator_charge').requiredNow, false);
+
+    assert.equal(page.validateCompletion(), false);
+    const failedKeys = page.data.formErrors.map((error) => error.itemKey);
+    ['c_window_lock', 'c_wheel_bolt', 'c_glass_damage', 'c_ac_cooling', 'c_cabin_filter', 'c_coolant_hose', 'c_brake_handbrake']
+      .forEach((key) => assert.ok(failedKeys.includes(key), `${key} 应在完整必检缺口中`));
+    assert.ok(!failedKeys.includes('c_horn'), '选检喇叭空白不进完成阻塞');
+
+    page.data.formErrors.forEach((error) => {
+      const ref = page.itemRefs().find((entry) => entry.item.key === error.itemKey);
+      if (ref && error.kind === 'required') ref.item.result = 'normal';
+    });
+    page.refreshGroupSummaries();
+    assert.equal(page.validateCompletion(), true, '新增必检确认、选检留空时可完成');
+    await wait(180);
+  } finally {
+    delete global.wx;
+  }
 });
 
 test('页面内任何操作都不自动调 AI 生成：打字与记异常只保存草稿/标更新', async () => {

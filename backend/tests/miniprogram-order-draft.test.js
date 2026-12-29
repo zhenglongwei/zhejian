@@ -301,16 +301,12 @@ test('施工凭证：applyDraftItems 恢复未保存照片后同步刷新可见�
   assert.equal(assembly.visiblePhotos[0].clientId, 'pend1');
 });
 
-test('交车：serializeDraftData 序列化表单字段、报告段落与未保存照片', () => {
+test('交车：serializeDraftData 只序列化提交手写字段与未保存照片，不再存报告段落', () => {
   setupWx();
   const page = loadPage('../../pages/handover/index.js');
   page.draft = fakeDraft();
   page.data.orderId = 'h1';
   page.data.delivered = false;
-  page.data.reportSections = [
-    { key: 'completed', value: '已完成保养', confirmed: true, usedAi: false, draft: '', draftReason: '', draftIsLocal: false },
-    { key: 'warranty', value: '', confirmed: false, usedAi: true, draft: 'AI 草稿', draftReason: '请核对', draftIsLocal: false }
-  ];
   page.data.photos = [
     { clientId: 'ph1', url: 'http://x/d.jpg', previewUrl: 'http://x/d.jpg', evidenceKind: 'delivery', saved: false, uploadError: false },
     { clientId: 'ph2', url: '', saved: false, uploading: true } // 无 url 不缓存
@@ -322,49 +318,44 @@ test('交车：serializeDraftData 序列化表单字段、报告段落与未保�
   page.data.note = '车主已接车';
 
   const snap = page.serializeDraftData();
-  assert.equal(snap.oldParts, 'keep');
   assert.equal(snap.cleaned, true);
   assert.equal(snap.warrantyNote, '三月质保');
   assert.equal(snap.finalMileage, '12345');
-  assert.equal(snap.sections.length, 2);
-  assert.equal(snap.sections[0].value, '已完成保养');
-  assert.equal(snap.sections[1].draft, 'AI 草稿');
+  assert.equal(snap.note, '车主已接车');
+  assert.equal('sections' in snap, false);
+  assert.equal('oldParts' in snap, false, '旧件去向由施工登记决定，不从草稿恢复');
   assert.equal(snap.photos.length, 1);
   assert.equal(snap.photos[0].url, 'http://x/d.jpg');
 });
 
-test('交车：applyDraftData 恢复表单、段落与照片，不重复追加已存在照片', () => {
+test('交车：applyDraftData 恢复表单与照片，旧草稿旧件/事实段不覆盖派生结果', () => {
   setupWx();
   const page = loadPage('../../pages/handover/index.js');
   page.draft = fakeDraft();
   page.data.orderId = 'h2';
   page.data.delivered = false;
+  page.data.order = { id: 'h2', quotes: [], works: [], supplements: [] };
   const snap = {
     oldParts: 'keep', cleaned: true, settled: true, pendingConfirmed: true,
     warrantyConfirmed: true, ownerConfirmed: true, warrantyNote: '三月质保',
     finalMileage: '12345', fuelLevel: '半箱', note: '车主已接车',
     sections: [
-      { key: 'completed', value: '已完成保养', confirmed: true, usedAi: false, draft: '', draftReason: '', draftIsLocal: false },
-      { key: 'warranty', value: '质保内容', confirmed: true, usedAi: false, draft: '', draftReason: '', draftIsLocal: false }
+      { key: 'completed', value: '已完成保养', confirmed: true },
+      { key: 'warranty', value: '质保内容', confirmed: true }
     ],
-    photos: [{ kind: undefined, url: 'http://x/d.jpg', previewUrl: 'http://x/d.jpg', evidenceKind: 'delivery', clientId: 'ph1' }]
+    photos: [{ url: 'http://x/d.jpg', previewUrl: 'http://x/d.jpg', evidenceKind: 'delivery', clientId: 'ph1' }]
   };
-  // 重进：服务端已存一张同 url 照片
-  page.data.reportSections = [
-    { key: 'completed', field: 'completedItems', required: false, value: '', confirmed: false, usedAi: false, draft: '', draftReason: '', draftIsLocal: false },
-    { key: 'warranty', field: 'warrantyNote', required: true, value: '', confirmed: false, usedAi: false, draft: '', draftReason: '', draftIsLocal: false }
-  ];
   page.data.photos = [{ clientId: 'srv', url: 'http://x/d.jpg', previewUrl: 'http://x/d.jpg', saved: true }];
   page.data.oldParts = 'take'; page.data.cleaned = false; page.data.warrantyNote = '';
   page.data.finalMileage = ''; page.data.fuelLevel = ''; page.data.note = '';
 
   const changed = page.applyDraftData({ version: 2, payload: snap });
   assert.equal(changed, true);
-  assert.equal(page.data.oldParts, 'keep');
+  assert.equal(page.data.oldParts, 'take', '旧件去向保持施工登记派生值，不被旧草稿覆盖');
   assert.equal(page.data.cleaned, true);
   assert.equal(page.data.warrantyNote, '三月质保');
   assert.equal(page.data.finalMileage, '12345');
-  assert.equal(page.data.reportSections[0].value, '已完成保养');
-  assert.equal(page.data.reportConfirmedCount, 1, '恢复后只统计强制质保段；可选完成段不计入');
+  assert.equal(page.data.note, '车主已接车');
+  assert.equal('reportSections' in page.data && Array.isArray(page.data.reportSections) ? page.data.reportSections.length : 0, 0);
   assert.equal(page.data.photos.length, 1, '相同 url 照片不重复追加');
 });

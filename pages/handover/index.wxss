@@ -956,3 +956,90 @@
     font-size: 12px;
   }
 }
+
+/* 去重后的提车交接单：只读摘要与报告预览 */
+.handover-summary-strip {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #F6F4EE;
+  min-width: 0;
+}
+
+.handover-summary-strip__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.handover-summary-strip__row + .handover-summary-strip__row {
+  margin-top: 4px;
+}
+
+.handover-summary-strip__label {
+  flex: 0 0 auto;
+  color: var(--color-text-tertiary, #8C8578);
+}
+
+.handover-summary-strip__value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.handover-photo-block {
+  margin-top: 12px;
+}
+
+.handover-photo-block__head {
+  margin-bottom: 8px;
+}
+
+.handover-oldparts-line {
+  padding-bottom: 6px;
+  min-width: 0;
+}
+
+.handover-oldparts-line__value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.handover-sub-label {
+  display: block;
+  margin-top: 10px;
+  margin-bottom: 6px;
+}
+
+.handover-warranty-input,
+.handover-note-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 72px;
+  margin-bottom: 10px;
+}
+
+.handover-preview-tip {
+  margin-top: 4px;
+}
+
+.handover-preview-list {
+  margin-top: 10px;
+}
+
+.handover-preview-list .report-section + .report-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #EFECE4;
+}
+
+.handover-preview-list .report-section__title {
+  margin-bottom: 4px;
+  font-weight: 600;
+  font-size: 14px;
+}

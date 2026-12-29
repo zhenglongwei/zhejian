@@ -10,9 +10,10 @@ const kindProp = {
 };
 
 const lineProps = {
-  name: { type: 'string', minLength: 1, maxLength: 120, description: '报价项目名称；不能是检测/检查类项目（检查、检测、诊断、拆检、排查、路试等），检测收费只能合并到深度诊断/拆检费' },
-  priceYuan: { type: 'number', description: '单价，单位元' },
-  qty: { type: 'integer', description: '数量，正整数，默认 1' },
+  name: { type: 'string', minLength: 1, maxLength: 120, description: '已确诊维修项目的纯动作名称（如“更换前刹车盘”）；禁止带检查/检测/拆检/排查等字样，也禁止“视情况/按需/必要时更换”等未确诊条件名称——预检做不完的检查统一用 set_detection_fee 合并进深度诊断/拆检费范围' },
+  priceYuan: { type: 'number', description: '单价，单位元；0 表示免费/赠送项' },
+  qty: { type: 'number', description: '数量，大于 0、最多两位小数（如机油 4.5 升），默认 1' },
+  unit: { type: 'string', maxLength: 10, description: '单位（选填，如 升/桶/条/面/套/次，店员明确说了才填）' },
   supplyType: { type: 'string', enum: ['service', 'parts'], description: 'service=服务/工时，parts=配件' },
   partSource: { type: 'string', enum: ['store', 'customer', 'other', ''], description: '配件来源：store=门店，customer=车主自带，other=其他' },
   partBrand: { type: 'string', maxLength: 80, description: '配件品牌（选填，不知道品牌可不填，不要填“无品牌”）' },
@@ -45,7 +46,7 @@ function createQuoteTools(options = {}) {
       node: 'quote',
       readOnly: true,
       permission: PERMISSIONS.QUOTE_READ,
-      description: '读取报价现状：预检是否完成、检查报告是否已发布、主报价与历次补充报价的状态、总额和车主逐项决定（agreedTotalYuan、decisionSummary、每行 decision 与 preauthorized；status=confirmed 不代表每项都同意）、已确认的拆检授权列表（confirmedAuthorizations）、当前服务端报价草稿（main 与 supplement 两份，含每行已关联照片 photoId/photoUrl/photoCaption）、预检异常项。改报价草稿、设置检测费或生成报价单前先调用它。',
+      description: '读取报价现状：预检是否完成、检查报告是否已发布、主报价与历次补充报价的状态、总额和车主逐项决定（agreedTotalYuan、decisionSummary、每行 decision 与 preauthorized、行范围说明 note 与快照部位 scopeParts；status=confirmed 不代表每项都同意）、已确认的拆检授权列表（confirmedAuthorizations）、当前服务端报价草稿 drafts（仅对话草稿，不等于已发出的报价单）、候选部位池 teardownScopeItems（未绑定授权的部位，不等于报价已关联部位），以及 quoteReview（正式拆检费行的真实金额/条款性质/范围重叠证据 review）。店员问“报价单有没有问题/拆检费合理吗”必须先调用它并看 quoteReview.formalInspectionFee，不要用草稿金额当正式报价金额。改报价草稿、设置检测费或生成报价单前也先调用它。',
       parameters: {
         type: 'object',
         properties: {},
@@ -61,7 +62,7 @@ function createQuoteTools(options = {}) {
       title: '加入报价项目',
       node: 'quote',
       permission: PERMISSIONS.QUOTE_WRITE,
-      description: '向报价草稿一次加入一个或多个维修项目。名称、数量、价格只认店员明确给出的内容，不擅自定价；价格单位是元。任何检测/检查类项目（检查、检测、诊断、拆检、排查、路试等）都不能作为正式报价项目加入，检测收费只能合并到深度诊断/拆检费；深度诊断/拆检费不是普通维修项目，必须用 set_detection_fee 填写理由/范围/方法、金额与约定加入。补充报价的行要关联照片：工单已有照片传 photoId，本轮对话上传的新照片传 photoUrl+photoCaption（生成报价时自动落成施工照片）。草稿自动保存到服务端并返回撤回令牌。',
+      description: '向报价草稿加入店员明确要求加入的已确诊维修项目。名称写纯维修动作（如“更换前刹车盘”），数量与价格只认店员明确给出的内容，不擅自定价；价格单位是元。任何检查/检测/拆检/排查项目及“视情况/按需/必要时更换”等未确诊条件项目都不能单独加入，预检做不完的检查一律用 set_detection_fee 合并到深度诊断/拆检费范围。补充报价的行要关联照片：工单已有照片传 photoId，本轮对话上传的新照片传 photoUrl+photoCaption。草稿自动保存到服务端并返回撤回令牌。',
       parameters: {
         type: 'object',
         properties: {
@@ -88,15 +89,17 @@ function createQuoteTools(options = {}) {
       title: '设置深度诊断/拆检费',
       node: 'quote',
       permission: PERMISSIONS.QUOTE_WRITE,
-      description: '把深度诊断/拆检费设为主报价草稿的固定首行，随报价单一起让车主确认（生成报价单不等于发给车主）。未关联已确认拆检授权时，车主可对检测费选择同意、暂缓或不做；关联车主已确认的拆检授权时该项随授权固定为同意。默认直接填写理由/范围/方法（note）、金额（priceYuan）和收取约定（feeTerms，不超过 80 字），只认店员明确给出的价格和约定；所有检测/检查类收费都合并在这里。如果店员明确沿用已有的车主已确认拆检授权，可传 authorizationId（照抄 read_quote_state 返回的 confirmedAuthorizations.id），金额与条款会照抄授权原文；此时 note 不传则沿用授权里的范围说明。补充报价不能设置检测费。设置后草稿自动保存并返回撤回令牌。',
+      description: '把预检做不完、需要拆检才能确诊的明确部位范围，通过真实 itemIds 合并写入主报价固定的「深度诊断/拆检费」（服务端自动生成范围与排查依据说明，不靠自由文本 note 扩范围），不单独生成检查行或“视情况更换”行。itemIds 照抄 read_quote_state.teardownScopeItems 的 id；若清单里还没有对应部位，先用 update_teardown_items（含 nonTeardownBasis）登记后再取 itemIds。换件自带拆装工序内的常规检查不要单独列拆检费。店员只让先归并范围、还没给金额或约定时，传 itemIds（或沿用原金额/约定），不要把金额或条款编出来。金额与约定只认店员明确给出的内容；若店员明确沿用车主已确认的收费拆检授权，传 authorizationId（照抄 confirmedAuthorizations.id，0 元免费授权不走报价收费行）。车主确认这笔费用即视同拆检授权；未关联已确认授权时车主可对检测费选择同意、暂缓或不做。补充报价不能设置检测费。设置后草稿自动保存并返回撤回令牌。',
       parameters: {
         type: 'object',
         properties: {
           kind: kindProp,
-          priceYuan: { type: 'number', description: '深度诊断/拆检费金额，单位元（直接填写时必填；传 authorizationId 时忽略）' },
-          feeTerms: { type: 'string', maxLength: 80, description: '收取约定（直接填写时必填，不超过 80 字；传 authorizationId 时忽略）' },
-          note: { type: 'string', maxLength: 500, description: '理由/范围/方法（直接填写时必填；如为什么拆检、检查哪些部位、怎么操作）' },
-          authorizationId: { type: 'string', maxLength: 80, description: '选填：已有车主已确认的拆检授权编号，照抄 read_quote_state 的 confirmedAuthorizations.id' }
+          priceYuan: { type: 'number', description: '深度诊断/拆检费金额，单位元；仅店员明确给出金额时填写（不传则保留原金额或留空待店员在页面填；传 authorizationId 时忽略）' },
+          feeTerms: { type: 'string', maxLength: 80, description: '收取约定（不超过 80 字）；仅店员明确给出约定时填写（不传则保留原约定或留空待店员选择；传 authorizationId 时忽略）' },
+          itemIds: { type: 'array', maxItems: 8, items: { type: 'string', maxLength: 191 }, description: '本次拆检范围部位 id 列表（照抄 read_quote_state.teardownScopeItems.id；不传则沿用草稿原范围）' },
+          risks: { type: 'string', maxLength: 500, description: '选填：拆检可预见风险补充说明（不传则保留原值或使用标准风险说明）' },
+          note: { type: 'string', maxLength: 500, description: '选填：兼容旧调用；未关联部位时会忽略作为范围依据，范围说明由服务端按 itemIds 自动生成' },
+          authorizationId: { type: 'string', maxLength: 80, description: '选填：已有车主已确认的收费拆检授权编号，照抄 read_quote_state 的 confirmedAuthorizations.id' }
         },
         additionalProperties: false
       },
@@ -164,17 +167,34 @@ function createQuoteTools(options = {}) {
         const kind = args && args.kind === 'supplement' ? '补充报价' : '检测报价单';
         return `保存${kind}并生成车主确认链接（还没发给车主，执行后需在页面分享）`;
       },
-      description: '把服务端报价草稿保存为正式报价，并生成车主确认链接（不会自动通过微信发给车主）；执行前会请店员在界面上确认。只能在店员明确要求发出/发送/生成报价单时调用。确认执行后还没发给车主，需店员在报价页或工单详情点「发送给微信车主」或复制路径发给车主本人逐项确认。补充报价必须有增项原因，且至少一项关联了工单已有照片（photoId）或本轮对话上传的照片（photoUrl+photoCaption）；本轮照片会在生成时落成正式施工照片并绑定到项目。主报价含深度诊断/拆检费时会随报价单一起让车主确认，草稿里需有理由/范围/方法、金额和收取约定（如关联了拆检授权，金额与条款需与授权一致）；未关联已确认授权的拆检费，车主可选择同意、暂缓或不做。主报价未完成预检时默认会被拦住，只有店员明确坚持先报价才传 forceWithoutPrecheck=true。',
+      description: '把服务端报价草稿保存为正式报价，并生成车主确认链接（不会自动通过微信发给车主）；执行前会请店员在界面上确认。只能在店员明确要求发出/发送/生成报价单时调用。确认执行后还没发给车主，需店员在报价页或工单详情点「发送给微信车主」或复制路径发给车主本人逐项确认。补充报价必须有增项原因，且至少一项关联了工单已有照片（photoId）或本轮对话上传的照片（photoUrl+photoCaption）；本轮照片会在生成时落成正式施工照片并绑定到项目。主报价含深度诊断/拆检费时会随报价单一起让车主确认，草稿里需有明确拆检部位 itemIds（或关联车主已确认的收费拆检授权）、金额和收取约定（如关联了拆检授权，金额与条款需与授权一致）；未关联已确认授权的拆检费，车主可选择同意、暂缓或不做。主报价未完成预检时默认会被拦住，只有店员明确坚持先报价才传 forceWithoutPrecheck=true。',
       parameters: {
         type: 'object',
         properties: {
           kind: kindProp,
           changeReason: { type: 'string', maxLength: 500, description: '不传则沿用草稿里的增项原因/说明' },
-          forceWithoutPrecheck: { type: 'boolean', description: '预检未完成仍要生成报价单时必须由店员明确确认才传 true' }
+          forceWithoutPrecheck: { type: 'boolean', description: '预检未完成仍要生成报价单时必须由店员明确确认才传 true' },
+          expectedDraftRevision: { type: 'integer', description: '服务端确认卡自动写入的草稿修订号，店员无需填写' }
         },
         additionalProperties: false
       },
-      execute: async (args, ctx) => quote.issueQuote(orderId, args, auth, ctx.services || services)
+      confirmPreview: async (args, ctx) => {
+        const state = await quote.readQuoteState(ctx.orderId, ctx.auth, ctx.services);
+        const part = args && args.kind === 'supplement' ? state.drafts.supplement : state.drafts.main;
+        const fee = part && part.inspectionFee;
+        if (!fee || (fee.itemIds || []).length === 0) return `保存报价单并生成车主确认链接（当前草稿未关联具体拆检部位清单）`;
+        const chosen = (state.teardownScopeItems || []).filter((item) => fee.itemIds.includes(item.id));
+        const names = chosen.length ? chosen.map((item) => `${item.part}${item.basisChecked ? '' : '［未关联已做不拆检检查记录］'}`).join('、') : fee.itemIds.join('、');
+        const basisHint = chosen.some((item) => !item.basisChecked)
+          ? '\n其中部分部位未关联已做的不拆检检查记录，点确认代表你判断仍需拆检并向车主承担说明。'
+          : '';
+        return `保存报价单并生成车主确认链接\n深度诊断/拆检费：${fee.priceYuan} 元（${fee.feeTerms || '未填约定'}）\n拆检范围仅限：${names}${basisHint}\n执行后需在页面发送给车主，车主确认前不会授权拆检`;
+      },
+      prepareArgs: async (args, ctx) => {
+        const state = await quote.readQuoteState(ctx.orderId, ctx.auth, ctx.services);
+        return Object.assign({}, args, { expectedDraftRevision: state.draftRevision || 0 });
+      },
+      execute: async (args, ctx) => quote.issueQuote(orderId, args, auth, ctx.services || services, { semanticGrant: ctx.semanticGrant })
     })
   ];
 }

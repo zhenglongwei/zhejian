@@ -1,25 +1,29 @@
-<nav-bar title="交车核验" show-back="{{true}}" bind:back="onBack"></nav-bar>
+<nav-bar title="交车" show-back="{{true}}" bind:back="onBack">
+  <view slot="right" class="ai-alert-entry {{alertPending > 0 ? 'is-active' : ''}} {{alertError ? 'is-error' : ''}} {{alertNudge ? 'is-nudge' : ''}}" hover-class="ai-alert-entry--hover" bindtap="openAiAlerts" aria-label="{{alertPending > 0 ? 'AI预警，' + alertPending + '条待处理' : 'AI预警'}}">
+    <view class="ai-alert-entry__icon">!</view>
+    <text class="ai-alert-entry__label">预警</text>
+    <text wx:if="{{alertPending > 0}}" class="ai-alert-entry__count">{{alertPending > 99 ? '99+' : alertPending}}</text>
+    <view wx:elif="{{alertLoading}}" class="ai-alert-entry__spinner"></view>
+  </view>
+</nav-bar>
 
 <view class="page handover-page" wx:if="{{order}}">
   <view class="document-head handover-head">
-    <view class="document-head__kicker">交车核验</view>
+    <view class="document-head__kicker">交车确认</view>
     <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
-    <view class="document-head__desc">{{delivered ? '交车记录已归档，以下为最终车况、报告与责任留痕。' : (formUnlocked ? '前置条件已满足。按车辆物品、费用与未处理项、报告确认三组完成核验。' : '先完成施工、竣工检验和结算，再填写交接资料。')}}</view>
+    <view class="document-head__desc">{{delivered ? '交车记录已归档。' : (formUnlocked ? '结算已结清。核对交车里程、旧件与未处理事项后确认交车。' : '先完成竣工检验和结算，再办理提车交接。')}}</view>
   </view>
-
-  <ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{delivered}}" bind:rescan="onAlertsRescan"></ai-alerts>
 
   <view wx:if="{{!formUnlocked}}" class="card handover-ready-card">
     <view class="between">
       <view class="card-title">交车准备</view>
       <text class="pill pill--warning">还差 {{readiness.pendingCount}} 项</text>
     </view>
-    <view class="tiny handover-ready-card__hint">未满足前置条件时不会显示交车表单，避免重复填写。</view>
     <view wx:for="{{readinessItems}}" wx:key="key" class="handover-ready-item {{item.done ? 'is-done' : ''}}">
       <text class="handover-ready-item__mark">{{item.done ? '✓' : (index + 1)}}</text>
       <view class="handover-ready-item__main">
         <text class="handover-ready-item__label">{{item.label}}</text>
-        <text wx:if="{{!item.done}}" class="tiny">{{item.unlocked ? (item.allowed ? '完成后即可继续' : '当前角色无处理权限') : '请先完成前一项'}}</text>
+        <text wx:if="{{!item.done}}" class="tiny">{{item.allowed ? '' : '当前角色无处理权限'}}</text>
       </view>
       <text
         wx:if="{{!item.done && item.action && item.allowed && item.unlocked}}"
@@ -31,215 +35,124 @@
     <view class="btn btn--secondary btn--block" bindtap="onBack">返回工单处理</view>
   </view>
 
-  <!-- 本次未检查/未补检项：无论交车表是否解锁都先提示，避免把没查的当已查 -->
-  <view wx:if="{{uncheckedNotice}}" class="card handover-pending handover-unchecked">
-    <view class="card-title">本次未检查项目</view>
-    <view class="tiny">{{uncheckedNotice.summary}}</view>
-    <view wx:for="{{uncheckedNotice.items}}" wx:for-item="entry" wx:key="name" class="pending-line">
-      <view class="pending-line__main">
-        <text class="pending-line__name">{{entry.name}}</text>
-        <text class="pill pill--gray">{{entry.statusText}}</text>
-      </view>
-      <view wx:if="{{entry.reason}}" class="tiny">{{entry.reason}}</view>
-    </view>
-    <view wx:if="{{uncheckedNotice.acknowledged || uncheckedNotice.followUp}}" class="tiny">交车前请与车主当面说明：这些项目本次没有结论，不能当作已检查或已排除。</view>
-  </view>
-
   <block wx:if="{{formUnlocked}}">
-    <view class="handover-group-nav-shell" style="top: {{navOffset}}px;">
-      <scroll-view scroll-x enhanced show-scrollbar="{{false}}" class="handover-group-nav">
-        <view class="handover-group-nav__inner">
-          <view
-            wx:for="{{groupNavItems}}"
-            wx:for-item="nav"
-            wx:key="key"
-            class="handover-group-nav__item {{currentGroup === nav.key ? 'is-active' : ''}}"
-            data-group="{{nav.key}}"
-            bindtap="jumpToGroup"
-          ><text class="handover-group-nav__no">{{nav.no}}</text>{{nav.label}}</view>
-        </view>
-      </scroll-view>
-    </view>
-
-    <view id="handover-group-vehicle" class="handover-group">
-      <view class="handover-group__head" data-group="vehicle" bindtap="toggleGroup">
-        <view class="handover-group__title"><text class="handover-group__no">01</text>车辆与物品</view>
-        <text class="handover-group__toggle">{{activeGroup === 'vehicle' ? '收起' : '展开'}}</text>
+    <view class="card">
+      <view class="card-title">里程与交接影像</view>
+      <view id="handover-mileage" class="form-row handover-field-row {{fieldErrors.finalMileage ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-mileage' ? 'form-field--focus' : ''}}">
+        <text class="form-label handover-field-label">交车里程<text wx:if="{{!delivered}}" class="form-required">必填</text></text>
+        <input class="input handover-field-input {{fieldErrors.finalMileage ? 'input--error' : ''}}" type="number" value="{{finalMileage}}" bindinput="onFieldInput" data-field="finalMileage" placeholder="按仪表盘填写" disabled="{{delivered}}" />
+        <text class="label handover-field-unit">km</text>
+        <text wx:if="{{fieldErrors.finalMileage}}" class="field-error-text">{{fieldErrors.finalMileage}}</text>
       </view>
-      <view wx:if="{{activeGroup === 'vehicle'}}" class="handover-group__body">
-        <view class="card">
-          <view class="card-title">里程与车况</view>
-          <view id="handover-mileage" class="form-row handover-field-row {{fieldErrors.finalMileage ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-mileage' ? 'form-field--focus' : ''}}">
-            <text class="form-label handover-field-label">交车里程<text class="form-required">必填</text></text>
-            <input class="input handover-field-input {{fieldErrors.finalMileage ? 'input--error' : ''}}" type="number" value="{{finalMileage}}" bindinput="onFieldInput" data-field="finalMileage" placeholder="如：42860" disabled="{{delivered}}" />
-            <text class="label handover-field-unit">km</text>
-            <text wx:if="{{fieldErrors.finalMileage}}" class="field-error-text">{{fieldErrors.finalMileage}}</text>
-          </view>
-          <text wx:if="{{mileageHint && !delivered}}" class="handover-mileage-hint {{mileageWarn ? 'is-warn' : ''}}">{{mileageHint}}</text>
-          <view class="form-row handover-field-row handover-fuel">
-            <text class="form-label handover-field-label">油量 / 电量 <text class="form-label__optional">选填</text></text>
-            <input class="input handover-field-input" value="{{fuelLevel}}" bindinput="onFieldInput" data-field="fuelLevel" placeholder="如：半箱油 / 电量 60%" disabled="{{delivered}}" />
-          </view>
-          <view wx:if="{{cleaningFromCompletion}}" id="handover-cleaned" class="check-row">
-            <view class="check check--active"></view>
-            <text>车容、工具与随车物品已在竣工检验确认<text class="form-label__optional">引用检验结论，无需重复勾选</text></text>
-          </view>
-          <block wx:else>
-            <view id="handover-cleaned" class="check-row {{fieldErrors.cleaned ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-cleaned' ? 'form-field--focus' : ''}}" bindtap="toggleCleaned">
-              <view class="check {{cleaned ? 'check--active' : ''}}"></view>
-              <text>{{diagnosisOnly ? '车辆已复原，随车物品已交接' : '车辆已清洁，随车物品已核对'}}<text wx:if="{{!delivered}}" class="form-required">必确认</text></text>
-            </view>
-            <text wx:if="{{fieldErrors.cleaned}}" class="field-error-text">{{fieldErrors.cleaned}}</text>
-          </block>
-        </view>
+      <text wx:if="{{mileageHint && !delivered && !fieldErrors.finalMileage}}" class="handover-mileage-hint {{mileageWarn ? 'is-warn' : ''}}">{{mileageHint}}</text>
+      <view class="form-row handover-field-row handover-fuel">
+        <text class="form-label handover-field-label">油量 / 电量 <text class="form-label__optional">选填</text></text>
+        <input class="input handover-field-input" value="{{fuelLevel}}" bindinput="onFieldInput" data-field="fuelLevel" placeholder="如：半箱油 / 电量 60%" disabled="{{delivered}}" />
+      </view>
 
-        <view wx:if="{{!diagnosisOnly}}" class="card handover-parts">
-          <view class="card-title">旧件去向</view>
-          <view wx:if="{{oldParts === 'mixed'}}" class="handover-oldparts-summary">{{oldPartsSummary}}</view>
-          <view wx:elif="{{oldPartsFixed}}" class="handover-oldparts-summary">{{oldPartsSummary}}</view>
-          <view wx:else class="choice-row">
-            <view class="choice {{oldParts === 'take' ? 'choice--active' : ''}} {{delivered ? 'choice--locked' : ''}}" bindtap="setOldParts" data-value="take">旧件带走</view>
-            <view class="choice {{oldParts === 'keep' ? 'choice--active' : ''}} {{delivered ? 'choice--locked' : ''}}" bindtap="setOldParts" data-value="keep">旧件留存</view>
-          </view>
-          <view class="tiny handover-parts__hint">{{oldParts === 'mixed' ? '不同项目的旧件去向不同，以各施工项登记和照片为准。' : '各施工项的旧件照片和去向可在工单“施工项目与证据”中复查。'}}</view>
+      <view wx:if="{{!diagnosisOnly && completionSummary.length}}" class="handover-summary-strip">
+        <view wx:for="{{completionSummary}}" wx:key="label" class="handover-summary-strip__row">
+          <text class="handover-summary-strip__label">{{item.label}}</text>
+          <text class="handover-summary-strip__value">{{item.text}}</text>
         </view>
+      </view>
 
-        <view class="card">
-          <view class="card-title">最终车况与交接影像<text wx:if="{{!delivered}}" class="form-required">至少 1 张</text></view>
-          <view class="tiny handover-photo-tip">车况/交接照为必填；里程表、油量和随车物品可分别补拍。</view>
-          <view id="handover-photos" class="handover-photos {{fieldErrors.photos || fieldErrors.photoUploading || fieldErrors.photoFailed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-photos' ? 'form-field--focus' : ''}}">
-            <view wx:for="{{photos}}" wx:key="clientId" class="photo-item handover-photo">
-              <image src="{{item.previewUrl || item.url}}" mode="aspectFill" data-id="{{item.clientId}}" bindtap="previewPhoto" />
-              <view wx:if="{{item.uploading || item.uploadError}}" class="handover-photo__status {{item.uploadError ? 'is-error' : ''}}" data-id="{{item.clientId}}" bindtap="retryPhoto">{{item.uploadError ? '失败，点重试' : '上传中…'}}</view>
-              <view wx:if="{{!delivered && !item.saved}}" class="handover-photo__del" data-id="{{item.clientId}}" catchtap="removePhoto">×</view>
-            </view>
-            <view wx:if="{{!delivered}}" class="handover-add-photo" data-kind="delivery" bindtap="choosePhoto">
-              <view class="handover-add-photo__inner"><text>＋</text><text>车况 / 交接</text></view>
-            </view>
-            <view wx:if="{{!delivered}}" class="handover-add-photo" data-kind="dashboard" bindtap="choosePhoto">
-              <view class="handover-add-photo__inner"><text>＋</text><text>里程 / 物品</text></view>
-            </view>
-            <text wx:if="{{fieldErrors.photos || fieldErrors.photoUploading || fieldErrors.photoFailed}}" class="field-error-text">{{fieldErrors.photos || fieldErrors.photoUploading || fieldErrors.photoFailed}}</text>
+      <view wx:if="{{!diagnosisOnly}}" id="handover-cleaned" class="check-row {{fieldErrors.cleaned ? 'form-field--error' : ''}}" bindtap="toggleCleaned">
+        <view class="check {{cleaned ? 'check--active' : ''}}"></view>
+        <text>工具无遗留，随车物品已核对</text>
+      </view>
+      <view id="handover-cleaning-done" class="check-row" bindtap="toggleCleaningDone">
+        <view class="check {{cleaningDone ? 'check--active' : ''}}"></view>
+        <text>车内外已清洁 <text class="form-label__optional">选填</text></text>
+      </view>
+
+      <view class="handover-photo-block">
+        <view class="between handover-photo-block__head">
+          <text class="form-label">交车照片</text>
+          <text wx:if="{{!delivered}}" class="form-required">至少 1 张车况/交接照</text>
+        </view>
+        <view id="handover-photos" class="handover-photos {{fieldErrors.photos || fieldErrors.photoUploading || fieldErrors.photoFailed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-photos' ? 'form-field--focus' : ''}}">
+          <view wx:for="{{photos}}" wx:key="clientId" class="photo-item handover-photo">
+            <image src="{{item.previewUrl || item.url}}" mode="aspectFill" data-id="{{item.clientId}}" bindtap="previewPhoto" />
+            <view wx:if="{{item.uploading || item.uploadError}}" class="handover-photo__status {{item.uploadError ? 'is-error' : ''}}" data-id="{{item.clientId}}" bindtap="retryPhoto">{{item.uploadError ? '失败，点重试' : '上传中…'}}</view>
+            <view wx:if="{{!delivered && !item.saved}}" class="handover-photo__del" data-id="{{item.clientId}}" catchtap="removePhoto">×</view>
           </view>
+          <view wx:if="{{!delivered}}" class="handover-add-photo" data-kind="delivery" bindtap="choosePhoto">
+            <view class="handover-add-photo__inner"><text>＋</text><text>车况 / 交接</text></view>
+          </view>
+          <view wx:if="{{!delivered}}" class="handover-add-photo" data-kind="dashboard" bindtap="choosePhoto">
+            <view class="handover-add-photo__inner"><text>＋</text><text>里程 / 物品</text></view>
+          </view>
+          <text wx:if="{{fieldErrors.photos || fieldErrors.photoUploading || fieldErrors.photoFailed}}" class="field-error-text">{{fieldErrors.photos || fieldErrors.photoUploading || fieldErrors.photoFailed}}</text>
         </view>
       </view>
     </view>
 
-    <view id="handover-group-fees" class="handover-group">
-      <view class="handover-group__head" data-group="fees" bindtap="toggleGroup">
-        <view class="handover-group__title"><text class="handover-group__no">02</text>费用与未处理项</view>
-        <text class="handover-group__toggle">{{activeGroup === 'fees' ? '收起' : '展开'}}</text>
+    <view wx:if="{{!diagnosisOnly || unhandledItems.length}}" class="card handover-parts">
+      <view class="card-title">旧件与未处理项目</view>
+      <view wx:if="{{!diagnosisOnly}}" class="handover-oldparts-line">
+        <view class="between">
+          <text class="form-label">旧件去向（按施工登记）</text>
+          <text class="handover-oldparts-line__value">{{oldPartsSummary}}</text>
+        </view>
+        <view wx:if="{{oldParts === 'mixed'}}" class="tiny">不同项目去向不同，以各施工项登记和照片为准。</view>
       </view>
-      <view wx:if="{{activeGroup === 'fees'}}" class="handover-group__body">
-        <view wx:if="{{!diagnosisOnly && pendingItems.length}}" class="card handover-pending">
-          <view class="card-title">本次未施工 / 暂缓项目</view>
-          <view wx:for="{{pendingItems}}" wx:key="key" class="pending-line">
-            <view class="pending-line__main">
-              <text class="pending-line__name">{{item.name}}</text>
-              <text class="pill pill--gray">{{item.statusText}}</text>
-            </view>
-            <view wx:if="{{item.reason}}" class="tiny">{{item.reason}}</view>
+      <block wx:if="{{unhandledItems.length}}">
+        <view wx:for="{{unhandledItems}}" wx:key="key" class="pending-line">
+          <view class="pending-line__main">
+            <text class="pending-line__name">{{item.name}}</text>
+            <text class="pill pill--gray">{{item.statusText}}</text>
           </view>
-          <view wx:if="{{!delivered}}" id="handover-pending-confirm" class="check-row {{fieldErrors.pendingConfirmed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-pending-confirm' ? 'form-field--focus' : ''}}" bindtap="togglePendingConfirmed">
-            <view class="check {{pendingConfirmed ? 'check--active' : ''}}"></view>
-            <text>已与车主逐项核对上述项目及后续建议</text>
-          </view>
+          <view wx:if="{{item.reason}}" class="tiny">{{item.reason}}</view>
         </view>
+        <view wx:if="{{!diagnosisOnly && !delivered}}" id="handover-pending-confirm" class="check-row {{fieldErrors.pendingConfirmed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-pending-confirm' ? 'form-field--focus' : ''}}" bindtap="togglePendingConfirmed">
+          <view class="check {{pendingConfirmed ? 'check--active' : ''}}"></view>
+          <text>已与车主逐项说明上述未检查、未施工或暂缓项目</text>
+        </view>
+      </block>
+      <view wx:if="{{!unhandledItems.length}}" class="tiny">本次无未检查、未施工或暂缓项目</view>
+    </view>
 
-        <view class="card">
-          <view class="card-title">费用与现场确认</view>
-          <view id="handover-settled" class="check-row {{fieldErrors.settled ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-settled' ? 'form-field--focus' : ''}}" bindtap="toggleSettled">
-            <view class="check {{settled ? 'check--active' : ''}}"></view>
-            <text>{{diagnosisOnly ? '诊断/拆检费已结清' : '维修结算已完成'}}<text wx:if="{{!delivered}}" class="form-required">必确认</text></text>
-          </view>
-          <text wx:if="{{fieldErrors.settled}}" class="field-error-text">{{fieldErrors.settled}}</text>
-          <view wx:if="{{!delivered}}" id="handover-owner-confirm" class="check-row handover-owner-confirm {{fieldErrors.ownerConfirmed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-owner-confirm' ? 'form-field--focus' : ''}}" bindtap="toggleOwnerConfirmed">
-            <view class="check {{ownerConfirmed ? 'check--active' : ''}}"></view>
-            <text>{{diagnosisOnly ? '车主已现场核对车辆复原、物品交接和费用，并确认提车' : '车主已现场核对车况、旧件、未修项目、结算与质保说明，并确认接车'}}</text>
-          </view>
-          <text wx:if="{{fieldErrors.ownerConfirmed}}" class="field-error-text">{{fieldErrors.ownerConfirmed}}</text>
-          <view wx:if="{{!delivered}}" class="tiny">由店员在当面交车时如实记录；本操作不等同于车主本人电子签名。</view>
+    <view class="card">
+      <view class="card-title">{{diagnosisOnly ? '补充说明' : '质保与补充说明'}}</view>
+      <block wx:if="{{!diagnosisOnly}}">
+        <view wx:if="{{!delivered}}" class="form-label handover-sub-label">质保与后续</view>
+        <textarea wx:if="{{!delivered}}" id="handover-warranty-note" class="input input--area handover-warranty-input {{fieldErrors.warrantyNote ? 'input--error' : ''}} {{formErrorFocus === 'handover-warranty-note' ? 'form-field--focus' : ''}}" value="{{warrantyNote}}" bindinput="onFieldInput" data-field="warrantyNote" maxlength="500" placeholder="按本单质保政策填写范围与期限" disabled="{{submitting}}" />
+        <view wx:if="{{fieldErrors.warrantyNote}}" class="field-error-text">{{fieldErrors.warrantyNote}}</view>
+        <view wx:if="{{!delivered}}" id="handover-warranty-confirm" class="check-row {{fieldErrors.warrantyConfirmed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-warranty-confirm' ? 'form-field--focus' : ''}}" bindtap="toggleWarrantyConfirmed">
+          <view class="check {{warrantyConfirmed ? 'check--active' : ''}}"></view>
+          <text>已向车主说明上述质保范围、期限及后续注意事项</text>
         </view>
+      </block>
+
+      <view wx:if="{{!delivered}}" class="form-label handover-sub-label">补充说明 <text class="form-label__optional">选填</text></view>
+      <textarea wx:if="{{!delivered}}" class="input input--area handover-note handover-note-input" value="{{note}}" bindinput="onFieldInput" data-field="note" placeholder="{{diagnosisOnly ? '记录复原情况、物品交接或放弃维修原因（选填）' : '其它需要向车主留存的交接说明（选填）'}}" disabled="{{submitting}}" />
+      <view wx:if="{{delivered && note}}" class="handover-note-text">{{note}}</view>
+    </view>
+
+    <view class="card handover-preview-card">
+      <view class="between" bindtap="toggleReportPreview">
+        <view class="card-title">{{delivered ? '车主交车报告' : '车主交车报告预览'}}</view>
+        <text wx:if="{{!delivered}}" class="tiny">{{reportPreviewOpen ? '收起 ›' : '展开 ›'}}</text>
+      </view>
+      <view wx:if="{{!delivered}}" class="tiny handover-preview-tip">报告正文由系统按施工、竣工检验与结算记录自动汇总，无需逐段填写。</view>
+      <view wx:if="{{reportPreviewOpen || delivered}}" class="handover-preview-list">
+        <block wx:for="{{reportPreviewSections}}" wx:key="key">
+          <view wx:if="{{!diagnosisOnly || item.key === 'settlement' || item.body}}" class="report-section">
+            <view class="report-section__title">{{item.title}}</view>
+            <view class="handover-note-text report-section__text">{{item.body || '本段无内容。'}}</view>
+          </view>
+        </block>
       </view>
     </view>
 
-    <view id="handover-group-report" class="handover-group">
-      <view class="handover-group__head" data-group="report" bindtap="toggleGroup">
-        <view class="handover-group__title"><text class="handover-group__no">03</text>交车报告与质保</view>
-        <view class="handover-group__meta">
-          <text wx:if="{{!delivered}}" class="handover-group__count">{{reportConfirmedCount}}/{{reportRequiredCount}} 段</text>
-          <text class="handover-group__toggle">{{activeGroup === 'report' ? '收起' : '展开'}}</text>
-        </view>
+    <view wx:if="{{!delivered}}" class="card">
+      <view class="card-title">提车确认</view>
+      <view id="handover-owner-confirm" class="check-row handover-owner-confirm {{fieldErrors.ownerConfirmed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-owner-confirm' ? 'form-field--focus' : ''}}" bindtap="toggleOwnerConfirmed">
+        <view class="check {{ownerConfirmed ? 'check--active' : ''}}"></view>
+        <text>{{diagnosisOnly ? '车主已现场核对车辆复原、物品交接与费用，并确认提车' : '车主已现场核对车况、旧件、未修项目与费用，并确认接车'}}</text>
       </view>
-      <view wx:if="{{activeGroup === 'report'}}" class="handover-group__body">
-        <scroll-view scroll-x enhanced show-scrollbar="{{false}}" scroll-with-animation scroll-into-view="handover-section-nav-{{activeReportSection}}" class="handover-section-nav" style="top: {{navOffset + 44}}px;">
-          <view class="handover-section-nav__inner">
-            <view
-              wx:for="{{reportSections}}"
-              wx:for-item="section"
-              wx:key="key"
-              id="handover-section-nav-{{section.key}}"
-              class="handover-section-nav__item {{activeReportSection === section.key ? 'is-active' : ''}} {{!section.confirmed && (section.value || section.required) ? 'needs-confirm' : ''}}"
-              data-key="{{section.key}}"
-              bindtap="jumpToReportSection"
-            >{{section.shortTitle}}</view>
-          </view>
-        </scroll-view>
-        <view class="card handover-report">
-          <view wx:if="{{reportDrafting}}" class="tiny">正在起草报告内容…</view>
-          <view wx:for="{{reportSections}}" wx:for-item="section" wx:for-index="sectionIndex" wx:key="key" id="handover-section-{{section.key}}" class="report-section {{section.confirmed ? 'is-confirmed' : ''}} {{fieldErrors['section_' + section.key] ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-section-' + section.key ? 'form-field--focus' : ''}}">
-            <view class="report-section__head">
-              <view class="report-section__title-wrap">
-                <text class="report-section__title">{{sectionIndex + 1}}. {{section.title}}<text wx:if="{{!delivered && section.required}}" class="form-required">必填</text></text>
-                <text wx:if="{{delivered}}" class="pill pill--gray">已归档</text>
-                <text wx:elif="{{section.confirmed}}" class="pill pill--green">已核对</text>
-                <text wx:elif="{{section.value}}" class="pill pill--warning">待核对</text>
-              </view>
-            </view>
-            <view class="report-section__content">
-              <view wx:if="{{delivered}}" class="handover-note-text report-section__text">
-                <block wx:if="{{section.value}}">{{section.value}}</block>
-                <text wx:elif="{{section.historicalMissing}}" class="muted">历史交车记录未单列本段。</text>
-                <text wx:else class="muted">本段无内容。</text>
-              </view>
-              <block wx:else>
-                <textarea class="input input--area report-section__input" value="{{section.value}}" data-index="{{sectionIndex}}" bindinput="onReportSectionInput" maxlength="{{section.max}}" placeholder="填写本段内容" disabled="{{submitting || section.aiLoading}}" />
-                <view wx:if="{{section.draft}}" class="report-draft">
-                  <view class="report-draft__title">{{section.draftIsLocal ? '本单事实初稿（尚未采用）' : 'AI 建议草稿（尚未采用）'}}</view>
-                  <view class="report-draft__text">{{section.draft}}</view>
-                  <view wx:if="{{section.draftReason}}" class="report-draft__reason">核对提示：{{section.draftReason}}</view>
-                  <view class="report-draft__actions">
-                    <view class="report-section__button report-section__button--primary" data-index="{{sectionIndex}}" bindtap="adoptReportSection">采用并核对</view>
-                    <view class="report-section__button" data-index="{{sectionIndex}}" bindtap="clearReportDraft">放弃草稿</view>
-                  </view>
-                </view>
-                <text wx:if="{{fieldErrors['section_' + section.key]}}" class="field-error-text">{{fieldErrors['section_' + section.key]}}</text>
-                <view class="report-section__footer">
-                  <view wx:if="{{section.error && section.message}}" class="report-section__message is-error">{{section.message}}</view>
-                  <view wx:elif="{{section.echo}}" class="report-section__message">{{section.echo}}</view>
-                  <view wx:else class="report-section__spacer"></view>
-                  <view class="report-section__ai {{section.aiLoading ? 'is-disabled' : ''}}" data-index="{{sectionIndex}}" bindtap="generateReportSection">{{section.aiLoading ? '起草中…' : (section.value ? '重新起草' : 'AI 起草')}}</view>
-                  <view wx:if="{{!section.confirmed && section.value}}" class="report-section__button" data-index="{{sectionIndex}}" bindtap="confirmReportSection">确认本段</view>
-                </view>
-              </block>
-            </view>
-          </view>
-
-          <view wx:if="{{!diagnosisOnly && !delivered}}" id="handover-warranty-confirm" class="check-row report-warranty-confirm {{fieldErrors.warrantyConfirmed ? 'form-field--error' : ''}} {{formErrorFocus === 'handover-warranty-confirm' ? 'form-field--focus' : ''}}" bindtap="toggleWarrantyConfirmed">
-            <view class="check {{warrantyConfirmed ? 'check--active' : ''}}"></view>
-            <text>已向车主说明上述质保范围、期限及后续注意事项<text class="form-required">必确认</text></text>
-          </view>
-          <text wx:if="{{fieldErrors.warrantyConfirmed}}" class="field-error-text">{{fieldErrors.warrantyConfirmed}}</text>
-        </view>
-
-        <view class="card handover-note-card">
-          <view class="between" bindtap="toggleNote">
-            <view class="card-title">补充说明 <text class="form-label__optional">选填</text></view>
-            <text class="tiny">{{noteExpanded ? '收起' : (note ? '已填写' : '展开')}}</text>
-          </view>
-          <textarea wx:if="{{noteExpanded || note || delivered}}" class="input input--area handover-note" value="{{note}}" bindinput="onFieldInput" data-field="note" placeholder="{{diagnosisOnly ? '记录复原情况、随车物品交接及车主放弃维修原因' : '补充本次维修结果、交车状态或其他需要留存的说明'}}" disabled="{{delivered}}" />
-        </view>
-      </view>
+      <view class="tiny">由店员在当面交车时如实记录；本操作不等同于车主本人线上确认。</view>
     </view>
 
     <view wx:if="{{delivered}}" class="card handover-record">
@@ -247,44 +160,30 @@
         <view class="card-title">交车记录</view>
         <stamp text="已交车" size="sm" />
       </view>
-      <view wx:if="{{!diagnosisOnly}}" class="muted">旧件去向：{{oldParts === 'take' ? '车主带走' : (oldParts === 'keep' ? '门店留存' : (oldParts === 'mixed' ? '按各项目登记（混合）' : '无旧件 / 不适用'))}}</view>
+      <view wx:if="{{!diagnosisOnly}}" class="muted">旧件去向：{{oldPartsSummary || (oldParts === 'take' ? '车主带走' : (oldParts === 'keep' ? '门店留存' : (oldParts === 'mixed' ? '按各项目登记（混合）' : '无旧件 / 不适用')))}}</view>
       <view class="muted" wx:if="{{report.finalMileage}}">交车里程：{{report.finalMileage}} km<block wx:if="{{fuelLevel}}"> · {{fuelLevel}}</block></view>
       <view class="muted" wx:else>交车里程：历史记录未单独登记<block wx:if="{{fuelLevel}}"> · {{fuelLevel}}</block></view>
-      <view class="muted">{{diagnosisOnly ? '车辆复原与物品交接' : '车辆清洁与随车物品'}}：{{cleaned ? '已确认' : '未确认'}} · 结算：{{settled ? '已完成' : '未完成'}}</view>
+      <view class="muted">物品与工具：{{cleaned ? '已核对' : '未确认'}}<block wx:if="{{report.cleaningDone}}"> · 已清洁</block> · 结算：已结清</view>
       <view wx:if="{{report.ownerSignedAt}}" class="owner-sign-result">
         <view class="muted">车主已通过专属链接核对并最终确认{{report.ownerSignatureUrl ? ' · 历史签名记录已留存' : ' · 确认时间已归档'}}</view>
         <image wx:if="{{report.ownerSignatureUrl}}" class="owner-sign-result__image" src="{{report.ownerSignatureUrl}}" mode="widthFix" bindtap="previewOwnerSignature" />
       </view>
-      <view wx:if="{{report.recordedByName}}" class="tiny">现场记录：{{report.recordedByName}} · {{report.ownerConfirmed ? (report.ownerSignedAt ? (report.ownerSignatureUrl ? '车主历史在线签名与门店现场记录均已留存' : '车主线上最终确认与门店现场记录均已留存') : '已记录车主现场确认（店员代录，非车主本人线上确认）') : '历史记录未留存车主确认方式'}}</view>
-      <view wx:if="{{note}}" class="handover-note-text">{{note}}</view>
+      <view wx:if="{{report.recordedByName}}" class="tiny">现场记录：{{report.recordedByName}} · {{report.ownerConfirmed ? (report.ownerSignedAt ? '车主线上最终确认与门店现场记录均已留存' : '已记录车主现场确认（店员代录，非车主本人线上确认）') : '历史记录未留存车主确认方式'}}</view>
       <view wx:if="{{!diagnosisOnly}}" class="btn btn--secondary btn--block" bindtap="goCase">查看案例草稿</view>
     </view>
   </block>
 
   <view wx:if="{{!delivered && formUnlocked}}" class="handover-submit-bar">
     <view class="handover-submit-hint {{canSubmitHandover ? 'is-ready' : ''}}">{{submitHint}}</view>
-    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="requestSubmit">{{submitting ? '提交中…' : '复核并确认交车'}}</view>
+    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="requestSubmit">{{alertChecking ? 'AI检查中…' : (submitting ? '提交中…' : '确认交车')}}</view>
   </view>
   <view wx:if="{{delivered}}" class="btn btn--secondary btn--block handover-back" bindtap="back">返回维修单</view>
 </view>
 
-<view wx:if="{{showSubmitConfirm}}" class="sheet-mask" bindtap="closeSubmitConfirm">
-  <view class="action-sheet handover-confirm-sheet" catchtap="noop">
-    <view class="card-title">最后核对，确认交车</view>
-    <view class="tiny handover-confirm-sheet__tip">提交后报价、报告和交接记录将锁定，请确认以下信息与现场一致。</view>
-    <view class="handover-confirm-summary">
-      <view><text>车辆</text><text>{{submitSummary.plate}}</text></view>
-      <view><text>里程 / 电量</text><text>{{submitSummary.mileage}} · {{submitSummary.fuelLevel}}</text></view>
-      <view wx:if="{{!diagnosisOnly}}"><text>旧件去向</text><text>{{submitSummary.oldParts}}</text></view>
-      <view><text>费用</text><text>{{submitSummary.settlement}}</text></view>
-      <view><text>车主确认</text><text>{{submitSummary.ownerConfirmed}}</text></view>
-    </view>
-    <view class="btn btn--block" bindtap="confirmSubmit">{{submitting ? '提交中…' : '确认无误，完成交车'}}</view>
-    <view class="btn btn--ghost btn--block" bindtap="closeSubmitConfirm">返回检查</view>
-  </view>
-</view>
+<ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{delivered}}" wx:if="{{order}}" review-mode="{{alertReviewMode}}" proceed-text="仍要确认交车" bind:rescan="onAlertsRescan" bind:alertstate="onAlertState" bind:marketscan="onMarketScan" bind:proceed="onAlertReviewProceed"></ai-alerts>
 
 <agent-chat
+  id="agent-chat"
   wx:if="{{order}}"
   order-id="{{orderId}}"
   scene="{{agentScene}}"

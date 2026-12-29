@@ -141,19 +141,56 @@ function assertMockRecordsMutable(order, patch, isIntake) {
   }
 }
 
-function listOrders(filter) {
+// 列表按 createdAt 游标分页返回 { items, nextCursor }；活跃单（待报价/待确认/进行中）由服务端一次给全。
+function listOrders(filter, options) {
+  const opts = options || {};
   if (!useMock()) {
-    return request({ url: '/merchant/orders?filter=' + encodeURIComponent(filter || 'all') });
+    const query = ['filter=' + encodeURIComponent(filter || 'all')];
+    if (opts.cursor) query.push('cursor=' + encodeURIComponent(opts.cursor));
+    if (opts.limit) query.push('limit=' + encodeURIComponent(opts.limit));
+    return request({ url: '/merchant/orders?' + query.join('&') });
   }
   return delay(60).then(() => {
-    return clone(mock.orders.filter((order) => matchesFilter(order, filter)).map(normalizeOrder));
+    const pageSize = Number(opts.limit) || 20;
+    const matched = mock.orders.filter((order) => matchesFilter(order, filter)).map(normalizeOrder);
+    const anchor = opts.cursor ? matched.findIndex((order) => order.id === opts.cursor) : -1;
+    const start = anchor >= 0 ? anchor + 1 : 0;
+    const items = clone(matched.slice(start, start + pageSize));
+    return {
+      items,
+      nextCursor: start + pageSize < matched.length && items.length ? items[items.length - 1].id : '',
+      truncated: false
+    };
   });
 }
 
 function listTodo() {
   if (!useMock()) return request({ url: '/merchant/orders/todo' });
+  return delay(60).then(() => ({
+    items: clone(mock.orders.filter((order) => !order.deliveredAt).map(normalizeOrder)),
+    truncated: false
+  }));
+}
+
+function getOverview() {
+  if (!useMock()) return request({ url: '/merchant/overview' });
   return delay(60).then(() => {
-    return clone(mock.orders.filter((order) => !order.deliveredAt).map(normalizeOrder));
+    const active = mock.orders.filter((order) => !order.deliveredAt && !order.cancelledAt).map(normalizeOrder);
+    const statuses = active.map((order) => order.workflowStatus);
+    const countIn = (list) => statuses.filter((status) => list.includes(status)).length;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return clone({
+      activeCount: active.length,
+      doneToday: mock.orders.filter((order) => order.deliveredAt && Number(order.deliveredAt) >= today.getTime()).length,
+      truncated: false,
+      counts: {
+        confirm: countIn(['quote_pending', 'supplement_pending']),
+        quote: countIn(['quote_ready']),
+        repair: countIn(['repairing', 'rework', 'quality_pending']),
+        settlement: countIn(['completion_pending', 'settlement_pending', 'paid'])
+      }
+    });
   });
 }
 
@@ -436,50 +473,6 @@ function updateOrder(orderId, patch) {
   });
 }
 
-// 演示环境没有 AI 草稿：返回空草稿视图，报价页按检测发现与手工填写继续。
-function emptyQuoteDraft(orderId) {
-  return {
-    orderId: orderId || '',
-    canDraft: false,
-    generated: false,
-    stale: false,
-    judgments: [],
-    findings: [],
-    counts: { total: 0, pending: 0, accepted: 0, rejected: 0 }
-  };
-}
-
-function getQuoteDraft(orderId) {
-  if (!useMock()) {
-    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/draft' });
-  }
-  return delay(60).then(() => emptyQuoteDraft(orderId));
-}
-
-function generateQuoteDraft(orderId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/draft',
-      method: 'POST',
-      data: payload || {},
-      timeout: 40000
-    });
-  }
-  return delay(200).then(() => Object.assign(emptyQuoteDraft(orderId), { reused: false, undecided: [] }));
-}
-
-function decideQuoteDraftItem(orderId, judgmentId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/quote/draft/judgments/'
-        + encodeURIComponent(judgmentId) + '/decide',
-      method: 'POST',
-      data: payload || {}
-    });
-  }
-  return delay(60).then(() => ({ judgment: null, draft: emptyQuoteDraft(orderId) }));
-}
-
 // 演示环境没有 AI 预警：返回空预警视图，页面按手工流程继续。
 function emptyOrderAlerts(orderId) {
   return {
@@ -505,10 +498,24 @@ function scanOrderAlerts(orderId, payload) {
       url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts/scan',
       method: 'POST',
       data: payload || {},
-      timeout: 20000
+      timeout: payload && payload.includeMarket ? 75000 : 20000
     });
   }
   return delay(120).then(() => emptyOrderAlerts(orderId));
+}
+
+function scanMarketPrices(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts/market-scan',
+      method: 'POST',
+      data: payload || {},
+      timeout: 70000
+    });
+  }
+  return delay(200).then(() => Object.assign(emptyOrderAlerts(orderId), {
+    marketMessage: '演示环境未连接 AI 核价服务'
+  }));
 }
 
 function suggestPhotoCaption(orderId, payload) {
@@ -597,6 +604,51 @@ function generatePrecheckPlan(orderId, payload) {
     });
   }
   return delay(200).then(emptyPrecheckPlan);
+}
+
+// v2 车辆检测专用接口：不触发旧 precheck-plan 的直接 accepted 落库，也不走对话框确认。
+function getVehicleDetection(orderId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/vehicle-detection',
+      method: 'GET'
+    });
+  }
+  return delay(40).then(() => ({ session: null }));
+}
+
+function generateVehicleDetection(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/vehicle-detection/generate',
+      method: 'POST',
+      data: payload || {},
+      timeout: 180000
+    });
+  }
+  return delay(120).then(() => ({ id: '', status: 'pending', items: [], review: { status: 'skipped', label: '演示环境未调用模型' } }));
+}
+
+function adoptVehicleDetection(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/vehicle-detection/adopt',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(80).then(() => ({ session: null, adoptedCount: 0, deletedCount: 0 }));
+}
+
+function rejectVehicleDetection(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/vehicle-detection/reject',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => null);
 }
 
 function removePrecheckPlanItem(orderId, judgmentId) {
@@ -774,6 +826,7 @@ function handover(orderId, payload) {
       id: 'r_' + Date.now(),
       oldParts: payload.oldParts || 'take',
       cleaned: !!payload.cleaned,
+      cleaningDone: !!payload.cleaningDone,
       settled: !!payload.settled,
       note: payload.note || '',
       finalMileage: payload.finalMileage || 0,
@@ -786,6 +839,7 @@ function handover(orderId, payload) {
     };
     (payload.photos || []).forEach((photo) => {
       order.photos = order.photos || [];
+  order.pendingPhotos = order.pendingPhotos || [];
       order.photos.push(Object.assign({}, photo, {
         id: 'p_delivery_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         stage: 'delivery',
@@ -825,21 +879,36 @@ function handover(orderId, payload) {
   });
 }
 
-function uploadImage(filePath, method) {
+function uploadImage(filePath, method, options) {
+  const meta = options && typeof options === 'object' ? options : {};
   if (!useMock()) {
+    const formData = { method: method || 'general' };
+    ['orderId', 'stage', 'pendingRef', 'evidenceKind', 'bodyPart'].forEach((key) => {
+      if (meta[key] !== undefined && meta[key] !== null && String(meta[key]) !== '') formData[key] = String(meta[key]);
+    });
     return upload({
       url: '/merchant/uploads/images',
       filePath,
-      formData: { method: method || 'general' },
+      formData,
       timeout: 60000
     });
   }
   return delay(120).then(() => ({
     key: 'mock/' + Date.now() + '.jpg',
-    url: 'mock://photo/' + Date.now(),
+    url: 'mock://photo/' + Date.now() + '_' + Math.floor(Math.random() * 10000),
     previewUrl: filePath,
     driver: 'mock'
   }));
+}
+
+function deletePendingPhoto(orderId, photoId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/pending-photos/' + encodeURIComponent(photoId),
+      method: 'DELETE'
+    });
+  }
+  return delay(60).then(() => ({ id: photoId, deleted: true, fileDeleted: false }));
 }
 
 function uploadCertification(filePath, kind) {
@@ -867,12 +936,26 @@ function submitCertification(payload) {
   return Promise.reject(new Error('本地 mock 不执行资质认证'));
 }
 
-function recognizeVehicleImage(filePath, type) {
+function recognizeVehicleImage(filePath, type, fields) {
   if (!useMock()) {
+    const formData = { type };
+    if (Array.isArray(fields) && fields.length) formData.fields = fields.join(',');
     return upload({
       url: '/merchant/vehicle/ocr',
       filePath,
-      formData: { type }
+      formData,
+      timeout: 60000
+    });
+  }
+  if (['dashboard', 'odometer', 'fuel_level'].includes(type)) {
+    return delay(200).then(() => {
+      if (Array.isArray(fields) && fields.length) {
+        const picked = { type };
+        if (fields.includes('mileage')) picked.mileage = 68000;
+        if (fields.includes('fuelLevel')) picked.fuelLevel = '半箱油';
+        return picked;
+      }
+      return { type, mileage: 68000, fuelLevel: '半箱油' };
     });
   }
   return delay(500).then(() => ({
@@ -1094,6 +1177,27 @@ function updateCase(id, payload) {
   });
 }
 
+// 重新生成汇总：只覆盖自动生成的段落；fields=true 时连标题、结论等顶部字段一起重写。
+function regenerateCaseSummary(id, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/regenerate',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(60).then(() => {
+    const item = findCase(id);
+    if (!item) throw new Error('案例不存在');
+    if (item.status === 'published') throw new Error('已发布案例请先撤回');
+    item.contentVersion = Number((payload && payload.expectedVersion) || item.contentVersion || 1) + 1;
+    item.summarySaveRequired = false;
+    item.reviewStatus = 'stale';
+    item.publishConfirmed = false;
+    return clone(item);
+  });
+}
+
 function reviewCase(id, expectedVersion) {
   if (!useMock()) {
     return request({
@@ -1176,6 +1280,32 @@ function maskCaseImage(id, imageId, payload) {
   return Promise.reject(new Error('本地 mock 不生成安全公开副本，请连接 API 环境'));
 }
 
+// 生成 / 重新生成案例正文：AI 按工单事实写标题、正文和 FAQ，并筛图打码。
+function generateCaseContent(id) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/cases/' + encodeURIComponent(id) + '/ai-generate',
+      method: 'POST',
+      data: {},
+      timeout: 60000
+    });
+  }
+  return Promise.reject(new Error('本地 mock 不生成案例正文，请连接 API 环境'));
+}
+
+// 「复制文案和图片」：返回拼好的文案与可下载的图片地址（未发布也可用）。
+function getCaseCopyPack(id) {
+  if (!useMock()) return request({ url: '/merchant/cases/' + encodeURIComponent(id) + '/copy-pack' });
+  return getCase(id).then((item) => ({
+    caseId: item.id,
+    title: item.title,
+    text: [item.title, '', item.bodyText || ''].join('\n').trim(),
+    images: (item.images || [])
+      .filter((image) => !image.excluded && image.publicPreviewUrl)
+      .map((image) => ({ imageId: image.id, caption: image.caption || '', url: image.publicPreviewUrl }))
+  }));
+}
+
 function getCasePublicPreview(id, expectedVersion) {
   const query = expectedVersion ? '?expectedVersion=' + encodeURIComponent(expectedVersion) : '';
   if (!useMock()) {
@@ -1252,7 +1382,6 @@ function applyCompletionMock(order, data) {
   order.finalInspection = {
     declared: true,
     checks,
-    cleaningConfirmed: !!checks.cleaning,
     roadTestDistanceKm: data.roadTestDistanceKm,
     roadTestResult: data.roadTestResult,
     inspector: data.certificateIssued ? data.inspector : (data.inspector || ''),
@@ -1723,6 +1852,7 @@ module.exports = {
   },
   listOrders,
   listTodo,
+  getOverview,
   getOrder,
   getOwnerIntake,
   confirmOwnerIntake,
@@ -1751,6 +1881,7 @@ module.exports = {
   createOrder,
   updateOrder,
   uploadImage,
+  deletePendingPhoto,
   uploadCertification,
   getCertification,
   submitCertification,
@@ -1767,11 +1898,9 @@ module.exports = {
   agentDraft,
   vehicleArchive,
   saveQuote,
-  getQuoteDraft,
-  generateQuoteDraft,
-  decideQuoteDraftItem,
   getOrderAlerts,
   scanOrderAlerts,
+  scanMarketPrices,
   suggestPhotoCaption,
   listAiJudgments,
   decideAiJudgment,
@@ -1779,6 +1908,10 @@ module.exports = {
   getPrecheckPlan,
   generatePrecheckPlan,
   removePrecheckPlanItem,
+  getVehicleDetection,
+  generateVehicleDetection,
+  adoptVehicleDetection,
+  rejectVehicleDetection,
   getTeardown,
   generateTeardownPlan,
   decideTeardownPlanItem,
@@ -1826,12 +1959,15 @@ module.exports = {
   listCases,
   getCase,
   updateCase,
+  regenerateCaseSummary,
   reviewCase,
   getLatestCaseReview,
   maskCaseImage,
   detectCaseImagePlates,
   markCaseSectionReviewed,
   getCasePublicPreview,
+  generateCaseContent,
+  getCaseCopyPack,
   confirmCasePublication,
   publishCase,
   withdrawCase

@@ -121,7 +121,8 @@ function withApi(orderData, handlers = {}) {
     saveQuote: api.saveQuote,
     createOwnerLink: api.createOwnerLink,
     publishPrecheckReport: api.publishPrecheckReport,
-    agentDraft: api.agentDraft
+    agentDraft: api.agentDraft,
+    scanOrderAlerts: api.scanOrderAlerts
   };
   const calls = { getDraft: 0, saves: [], links: [] };
   let currentOrder = orderData;
@@ -132,6 +133,7 @@ function withApi(orderData, handlers = {}) {
     calls.getDraft += 1;
     return Promise.resolve({ orderId: orderData.id, canDraft: false, generated: false, stale: false, judgments: [], findings: [], counts: {} });
   };
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   api.saveQuote = (orderId, lines, options) => {
     calls.saves.push({ orderId, lines: JSON.parse(JSON.stringify(lines)), options });
     if (handlers.saveQuote) return handlers.saveQuote(orderId, lines, options);

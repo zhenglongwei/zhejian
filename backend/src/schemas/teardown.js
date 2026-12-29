@@ -21,13 +21,27 @@ const teardownPlanDecisionSchema = z.object({
   note: z.string().trim().max(300, '说明不能超过 300 个字').optional().default('')
 });
 
+const nonTeardownCheckSchema = z.object({
+  status: z.enum(['done', 'not_done']),
+  inspectionItemId: z.string().trim().max(191).optional(),
+  reasonCode: z.enum(['cannot_observe_target', 'no_equipment', 'cost_or_risk_disproportionate', 'inconclusive_by_method', 'technician_decision']).optional(),
+  note: z.string().trim().max(200).optional()
+});
+
+const nonTeardownBasisSchema = z.object({
+  doubt: z.string().trim().max(300),
+  checks: z.array(nonTeardownCheckSchema).max(12).optional().default([])
+});
+
 const teardownItemInput = z.object({
-  id: z.string().max(80).optional().default(''),
+  id: z.string().max(191).optional().default(''),
   part: z.string().trim().min(1, '请填写拆检部位').max(PART_MAX),
   reason: z.string().trim().min(1, '请写明为什么必须拆').max(REASON_MAX),
   inspectTarget: z.string().trim().min(1, '请写明拆完看什么').max(INSPECT_TARGET_MAX),
   source: z.enum(['precheck', 'vehicle', 'manual']).optional().default('manual'),
-  sourceItemName: z.string().trim().max(SOURCE_ITEM_MAX).optional().default('')
+  sourceItemName: z.string().trim().max(SOURCE_ITEM_MAX).optional().default(''),
+  side: z.string().trim().max(20).optional(),
+  nonTeardownBasis: nonTeardownBasisSchema.optional()
 });
 
 const teardownItemsSchema = z.object({
@@ -36,7 +50,7 @@ const teardownItemsSchema = z.object({
 });
 
 const teardownAuthorizationSchema = z.object({
-  amount: z.number().int().positive(),
+  amount: z.number().int().min(0, '请填写明确的拆检费用（免费拆检填 0）'),
   feeTerms: z.string().trim().min(1, '请填写费用约定').max(80, '费用约定不能超过 80 个字'),
   risks: z.string().trim().min(2, '请写明拆检可预见风险').max(500),
   itemIds: z.array(z.string().trim().min(1).max(191)).max(20).optional().default([]),
@@ -50,6 +64,7 @@ const teardownResultsSchema = z.object({
     result: z.enum(TEARDOWN_RESULTS),
     finding: z.string().trim().max(FINDING_MAX).optional().default(''),
     photos: z.array(z.object({
+      id: z.string().max(80).optional(),
       url: z.string().max(2000).min(1, '请先上传图片'),
       caption: z.string().trim().max(500).optional().default('')
     })).max(20).optional().default([])
@@ -60,6 +75,7 @@ module.exports = {
   teardownPlanSchema,
   teardownPlanDecisionSchema,
   teardownItemsSchema,
+  nonTeardownBasisSchema,
   teardownAuthorizationSchema,
   teardownResultsSchema
 };

@@ -293,11 +293,13 @@ test('异常项只保留现象说明一个输入框，要求写清情况与处�
   delete global.Page;
 });
 
-test('报价费用拆分默认不启用；差额拦截、余额补平和自带件 0 元均走真实页面方法', async () => {
+test('报价行不再录费用组成；旧拆分数据提交时按项目总价清空，质保与配件字段照常提交', async () => {
   installWx();
   allowAllPermissions();
   const api = require('../../services/api');
   const originalSave = api.saveQuote;
+  const originalScan = api.scanOrderAlerts;
+  api.scanOrderAlerts = () => Promise.resolve({ orderId: '', scannedAt: '', aiUsed: false, alerts: [], history: [], counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 } });
   const originalLink = api.createOwnerLink;
   const submissions = [];
   api.saveQuote = (orderId, lines) => {
@@ -321,50 +323,13 @@ test('报价费用拆分默认不启用；差额拦截、余额补平和自带�
     const line = {
       ...page.data.lines[0],
       name: '更换前刹车片', qty: 1, price: 18000, priceText: '180.00',
-      supplyType: 'parts', partSource: 'store', partBrand: '', partModel: '', warranty: ''
+      supplyType: 'parts', partSource: 'store', partBrand: '', partModel: '', warranty: '',
+      // 旧草稿残留在页面数据上的拆分开关/字段：新页面不展示也不能再卡住提交。
+      feeSplitEnabled: true, feeSplitExpanded: true, splitMatched: false,
+      partsFeeText: '100.00', laborFeeText: '0.00', otherFeeText: '0.00', feeSplitNote: '旧拆分'
     };
     page.setData({ lines: [line] });
 
-    page.submit();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(submissions.length, 1, '不展开费用拆分的简单报价可直接发出');
-    assert.equal(submissions[0].lines[0].partsFee, null);
-    assert.equal(submissions[0].lines[0].laborFee, null);
-    assert.equal(submissions[0].lines[0].otherFee, null);
-    assert.equal(submissions[0].lines[0].warranty, '');
-    assert.equal(submissions[0].lines[0].partSource, 'store');
-    assert.equal(submissions[0].lines[0].partBrand, '', '配件品牌选填，可留空提交');
-    assert.equal(submissions[0].lines[0].partModel, '', '型号规格选填，可留空提交');
-
-    page.setData({ submitting: false, quoteOwnerLink: null });
-    page.toggleFeeSplit({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.lines[0].feeSplitEnabled, true);
-    assert.equal(page.data.lines[0].partsFeeText, '0.00');
-    assert.equal(page.data.lines[0].laborFeeText, '180.00');
-    assert.equal(page.data.lines[0].splitMatched, true);
-
-    page.onLineInput({
-      currentTarget: { dataset: { index: 0, field: 'partsFeeText' } },
-      detail: { value: '120.00' }
-    });
-    assert.equal(page.data.lines[0].splitMatched, false);
-    page.onLineInput({
-      currentTarget: { dataset: { index: 0, field: 'laborFeeText' } },
-      detail: { value: '0.00' }
-    });
-    assert.match(page.data.lines[0].splitDiffText, /60/);
-    page.submit();
-    assert.equal(submissions.length, 1, '三项合计不一致时不能发出');
-    assert.ok(page.data.formErrors.some((error) => error.key.includes('feeSplitTotal')));
-    assert.equal(page.data.formErrors.find((error) => error.key.includes('feeSplitTotal')).target.includes('-feeSplit'), true);
-
-    page.fillRemainderFee({ currentTarget: { dataset: { index: 0, field: 'laborFeeText' } } });
-    assert.equal(page.data.lines[0].laborFeeText, '60.00');
-    assert.equal(page.data.lines[0].splitMatched, true);
-    page.onLineInput({
-      currentTarget: { dataset: { index: 0, field: 'feeSplitNote' } },
-      detail: { value: '配件与工时分别列示' }
-    });
     page.onLineInput({
       currentTarget: { dataset: { index: 0, field: 'warranty' } },
       detail: { value: '3个月 / 5000公里' }
@@ -372,34 +337,23 @@ test('报价费用拆分默认不启用；差额拦截、余额补平和自带�
     assert.equal(page.data.lines[0].warranty, '3个月 / 5000公里');
     page.submit();
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(submissions.length, 2);
-    assert.deepEqual(
-      [submissions[1].lines[0].partsFee, submissions[1].lines[0].laborFee, submissions[1].lines[0].otherFee],
-      [12000, 6000, 0]
-    );
-    assert.equal(submissions[1].lines[0].feeSplitNote, '配件与工时分别列示');
-    assert.equal(submissions[1].lines[0].warranty, '3个月 / 5000公里');
-
-    page.setPartSource({ currentTarget: { dataset: { index: 0, value: 'customer' } } });
-    assert.equal(page.data.lines[0].partsFeeText, '0.00');
-    assert.equal(page.data.lines[0].splitMatched, false, '自带件配件费归零后，需要重新分配余额');
-    page.fillRemainderFee({ currentTarget: { dataset: { index: 0, field: 'laborFeeText' } } });
-    assert.equal(page.data.lines[0].laborFeeText, '180.00');
-    assert.equal(page.data.lines[0].splitMatched, true);
-
-    page.toggleFeeSplit({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.lines[0].feeSplitExpanded, false);
-    assert.equal(page.data.lines[0].feeSplitEnabled, true, '收起只是折叠，不取消已填写的拆分');
-    page.toggleFeeSplit({ currentTarget: { dataset: { index: 0 } } });
-    page.disableFeeSplit({ currentTarget: { dataset: { index: 0 } } });
-    assert.equal(page.data.lines[0].feeSplitEnabled, false);
+    assert.equal(submissions.length, 1, '不再因为费用组成校验卡住提交');
+    assert.equal(submissions[0].lines[0].partsFee, null);
+    assert.equal(submissions[0].lines[0].laborFee, null);
+    assert.equal(submissions[0].lines[0].otherFee, null);
+    assert.equal(submissions[0].lines[0].feeSplitNote, '', '不向车主端/结算端输出拆分');
+    assert.equal(submissions[0].lines[0].warranty, '3个月 / 5000公里');
+    assert.equal(submissions[0].lines[0].price, 18000, '项目总价原样保留');
 
     const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
     assert.match(wxml, /quote-line-\{\{item\.key\}\}-warranty/);
-    assert.match(wxml, /bindtap="disableFeeSplit"/);
+    assert.doesNotMatch(wxml, /fee-split|feeSplit|费用组成|费用拆分|填入余额|partsFee|laborFee|otherFee/);
     assert.doesNotMatch(wxml, /warranty-presets|selectWarranty/, '质保预设整排已从明细里删掉');
+    const js = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.js'), 'utf8');
+    assert.doesNotMatch(js, /toggleFeeSplit|disableFeeSplit|fillRemainderFee|splitView\(/);
   } finally {
     api.saveQuote = originalSave;
+    api.scanOrderAlerts = originalScan;
     api.createOwnerLink = originalLink;
     delete global.wx;
     delete global.getApp;
@@ -437,7 +391,7 @@ test('主要填写页均接入统一错误面板、锚点和必填标识', () =>
     'pages/certification/index',
     'pages/completion/index',
     'pages/handover/index',
-    'pages/mine/index',
+    'pages/mine/index', 'pages/store-profile/index',
     'pages/order/detail/index',
     'pages/quote/edit/index',
     'pages/settlement/index',
@@ -587,7 +541,7 @@ test('接入页面的 WXML 标签保持配平', () => {
   const pages = [
     'pages/inspect/index', 'pages/precheck-report/index', 'pages/appointment/index',
     'pages/onboarding/index', 'pages/employees/index', 'pages/certification/index',
-    'pages/completion/index', 'pages/handover/index', 'pages/mine/index',
+    'pages/completion/index', 'pages/handover/index', 'pages/mine/index', 'pages/store-profile/index',
     'pages/order/detail/index', 'pages/settlement/index', 'pages/work-evidence/index',
     'pages/owner/intake/index', 'pages/owner/diagnosis/index', 'pages/owner/report/index',
     'pages/owner/quote/index', 'pages/owner/progress/index', 'pages/quote/edit/index',

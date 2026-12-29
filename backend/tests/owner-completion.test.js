@@ -27,7 +27,7 @@ function orderFixture(extra = {}) {
     qualityNote: '复检通过', settlement: null, report: null,
     deliveredAt: null, cancelledAt: null, precheckCompletedAt: new Date(),
     startedAt: new Date(), repairCompletedAt: new Date(),
-    finalChecks: { torque: true, roadTest: true, cleaning: true },
+    finalChecks: { torque: true, roadTest: true },
     roadTestDistanceKm: 3.5, roadTestResult: '无异响、不跑偏，制动正常',
     completionDeclaredAt: new Date('2026-12-09T05:20:00Z'),
     completionInspector: '陈师傅', certificateIssued: false,
@@ -41,8 +41,8 @@ test('O3 已声明时展示真实三项自检、路试、质检和未签发原�
   const result = completionFacts(orderFixture());
   assert.equal(result.declared, true);
   assert.equal(result.status, 'declared');
-  assert.equal(result.passCount, 3);
-  assert.deepEqual(result.checks.map((item) => item.passed), [true, true, true]);
+  assert.equal(result.passCount, 2);
+  assert.deepEqual(result.checks.map((item) => item.passed), [true, true]);
   assert.equal(result.roadTest.distanceKm, 3.5);
   assert.match(result.roadTest.result, /无异响/);
   assert.equal(result.qualityChecks[2].resultLabel, '不适用（已说明）');
@@ -113,14 +113,13 @@ test('O3 返工状态展示真实原因，不显示已有合格声明', () => {
 
 test('竣工声明必须完成三项、填写真实路试结论，路试里程与合格证按需登记', () => {
   const valid = {
-    checks: { torque: true, roadTest: true, cleaning: true },
+    checks: { torque: true, roadTest: true },
     roadTestDistanceKm: 3.5,
     roadTestResult: '路试复核正常',
     certificateIssued: false,
     certificateNote: '本店未取得相关资质'
   };
   assert.doesNotThrow(() => assertCompletionPayload(valid));
-  assert.throws(() => assertCompletionPayload({ ...valid, checks: { ...valid.checks, cleaning: false } }), /车内清洁/);
   assert.throws(() => assertCompletionPayload({ ...valid, roadTestResult: '' }), /路试结论/);
   assert.throws(() => assertCompletionPayload({ ...valid, roadTestDistanceKm: -1 }), /0–1000/);
   assert.doesNotThrow(() => assertCompletionPayload({ ...valid, roadTestDistanceKm: '' }));
@@ -130,8 +129,8 @@ test('竣工声明必须完成三项、填写真实路试结论，路试里程�
   assert.throws(() => assertCompletionPayload({ ...valid, certificateNote: '' }), /未签发.*说明/);
   assert.throws(() => assertCompletionPayload({ ...valid, certificateIssued: true }), /证号/);
   assert.throws(() => assertCompletionPayload({ ...valid, certificateIssued: true, certificateNo: 'HG-TEST-001' }), /检验员/);
-  const normalized = normalizeFinalChecks({ torque: true, roadTest: false, cleaning: true });
-  assert.deepEqual(normalized, { torque: true, roadTest: false, cleaning: true });
+  const normalized = normalizeFinalChecks({ torque: true, roadTest: false });
+  assert.deepEqual(normalized, { torque: true, roadTest: false });
   assert.equal(completionDeclared(orderFixture()), true);
   assert.equal(completionDeclared(orderFixture({ certificateIssued: null, certificateNote: '' })), true);
 });
@@ -148,7 +147,7 @@ test('竣工核验按已确认施工项目生成不同方法，并逐项保存�
   assert.equal(definitions.mode, 'projects');
   assert.deepEqual(definitions.projects.map((item) => item.methodKey), ['brake', 'oil', 'tire']);
   const payload = {
-    checks: { projects: { l_brake: true, l_oil: true }, roadTest: false, cleaning: true },
+    checks: { projects: { l_brake: true, l_oil: true }, roadTest: false },
     roadTestDistanceKm: 0,
     roadTestResult: '厂区内检查，未进行公共道路路试',
     certificateIssued: false,
@@ -160,19 +159,18 @@ test('竣工核验按已确认施工项目生成不同方法，并逐项保存�
   const normalized = normalizeFinalChecks(payload.checks, order);
   assert.equal(normalized.projects.length, 3);
   assert.equal(normalized.projects.every((item) => item.checked), true);
-  assert.equal(normalized.cleaning, true);
 
   const facts = completionFacts({ ...order, finalChecks: normalized });
   assert.equal(facts.checkMode, 'projects');
-  assert.equal(facts.checks.length, 5);
-  assert.equal(facts.passCount, 4, '未实际路试不伪装成已路试');
+  assert.equal(facts.checks.length, 4);
+  assert.equal(facts.passCount, 3, '未实际路试不伪装成已路试');
 });
 
 test('没有结构化施工项目的历史工单继续使用原三项自检', () => {
   const order = orderFixture({ quotes: [] });
   assert.equal(completionCheckDefinitions(order).mode, 'standard');
   assert.doesNotThrow(() => assertCompletionPayload({
-    checks: { torque: true, roadTest: false, cleaning: true },
+    checks: { torque: true, roadTest: false },
     roadTestDistanceKm: 0,
     roadTestResult: '未路试，已说明原因',
     certificateIssued: false,
@@ -215,7 +213,7 @@ test('竣工重复保存不重复写自检时间轴，但允许补登记合格�
   });
   const auth = { storeId: 's1', employeeId: 'u1', actorName: '自动测试老板' };
   const base = {
-    checks: { torque: true, roadTest: false, cleaning: true },
+    checks: { torque: true, roadTest: false },
     roadTestDistanceKm: 0,
     roadTestResult: '仅更换灯泡，原地复验，未安排道路试验',
     inspector: '陈师傅',
@@ -231,7 +229,7 @@ test('竣工重复保存不重复写自检时间轴，但允许补登记合格�
 
   await workflow.saveCompletion('o1', {
     ...base,
-    checks: { torque: true, roadTest: true, cleaning: true },
+    checks: { torque: true, roadTest: true },
     roadTestDistanceKm: 3.5,
     roadTestResult: '补做路试正常',
     certificateIssued: true,
@@ -334,8 +332,7 @@ test('合并竣工检验：按已确认施工项目逐项通过、照片归属�
     passed: true,
     note: '逐项复验正常',
     checks: {
-      torque: true, roadTest: false, cleaning: true,
-      projects: { l1: true, l2: true }
+      torque: true, roadTest: false, projects: { l1: true, l2: true }
     },
     projectChecks: [
       { quoteLineId: 'l1', result: 'passed', note: '' },
@@ -371,7 +368,6 @@ test('合并竣工检验：按已确认施工项目逐项通过、照片归属�
   assert.equal(data.qualityChecks.leak.result, 'na');
   assert.match(data.qualityChecks.safety.note, /无相关作业/);
   assert.equal(data.finalChecks.mode, 'projects');
-  assert.equal(data.finalChecks.cleaning, true);
   assert.equal(data.finalChecks.roadTest, false);
   assert.deepEqual(
     data.finalChecks.projects.map((item) => [item.quoteLineId, item.checked, item.result]),
@@ -404,8 +400,7 @@ test('合并竣工检验：已路试可不登记里程，合格证未提按本�
   await workflow.submitCompletionInspection('o1', {
     passed: true,
     checks: {
-      torque: true, roadTest: true, cleaning: true,
-      projects: { l1: true, l2: true }
+      torque: true, roadTest: true, projects: { l1: true, l2: true }
     },
     projectChecks: [
       { quoteLineId: 'l1', result: 'passed', note: '' },
@@ -438,8 +433,7 @@ test('合并竣工检验：无结构化项目的旧单走标准三检验维度�
   await workflow.submitCompletionInspection('o1', {
     passed: true,
     checks: {
-      torque: true, roadTest: false, cleaning: true,
-      function: { result: 'passed', note: '' },
+      torque: true, roadTest: false, function: { result: 'passed', note: '' },
       safety: { result: 'passed', note: '' },
       leak: { result: 'na', note: '纯电项目不涉及油液检查' }
     },
@@ -460,7 +454,7 @@ test('合并竣工检验：无结构化项目的旧单走标准三检验维度�
   assert.equal(data.qualityChecks.leak.result, 'na');
   assert.match(data.qualityChecks.leak.note, /无相关作业/);
   assert.equal(data.qualityChecks.projectResults, undefined);
-  assert.deepEqual(data.finalChecks, { torque: true, roadTest: false, cleaning: true });
+  assert.deepEqual(data.finalChecks, { torque: true, roadTest: false });
   assert.equal(data.certificateIssued, true);
   assert.equal(data.certificateNo, 'HG-2026-001');
   assert.ok(data.certificatePhotoId);
@@ -479,8 +473,7 @@ test('合并竣工检验：项目异常/未执行、缺结果、跨项目照片�
   const base = () => ({
     passed: true,
     checks: {
-      torque: true, roadTest: false, cleaning: true,
-      projects: { l1: true, l2: true }
+      torque: true, roadTest: false, projects: { l1: true, l2: true }
     },
     projectChecks: [
       { quoteLineId: 'l1', result: 'passed', note: '' },
@@ -594,7 +587,7 @@ test('合并竣工检验：打回返工清掉完工与合格证状态；已通�
   );
   await workflow.submitCompletionInspection('o1', {
     passed: true,
-    checks: { torque: true, roadTest: false, cleaning: true, projects: { l1: true, l2: true } },
+    checks: { torque: true, roadTest: false, projects: { l1: true, l2: true } },
     roadTestDistanceKm: 0,
     roadTestResult: '补做静态复验，未安排道路试验',
     inspector: '陈师傅',

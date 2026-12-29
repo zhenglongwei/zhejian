@@ -61,7 +61,18 @@ const FIXED_PART_ALIASES = {
   road_noise: ['异响'],
   road_pull: ['跑偏'],
   road_shake: ['抖动'],
-  road_brake: ['制动效果', '制动性能', '刹车效果', '制动力', '刹车', '制动']
+  road_brake: ['制动效果', '制动性能', '刹车效果', '制动力', '刹车', '制动'],
+  glass_damage: ['玻璃裂痕', '玻璃裂纹', '玻璃崩点', '风挡玻璃', '前挡玻璃'],
+  wheel_bolt: ['轮毂螺栓', '轮胎螺栓', '车轮螺母', '轮毂螺母'],
+  sunroof: ['天窗密封', '天窗导轨', '天窗'],
+  window_lock: ['车窗升降', '玻璃升降', '升降器', '中控锁', '车窗'],
+  horn: ['喇叭'],
+  ac_cooling: ['空调制冷', '空调不凉', '制冷效果', '出风口温度', '出风温度', '空调降温'],
+  cabin_filter: ['空调滤芯', '空调格'],
+  air_filter: ['空气滤芯', '空气格'],
+  alternator_charge: ['发电机充电', '充电电压', '充电系统', '发电量', '充电指示灯'],
+  coolant_hose: ['冷却水管', '水箱水管', '散热器水管', '水管接头', '水箱渗漏', '水箱漏水', '水箱'],
+  brake_handbrake: ['手刹', '驻车制动', '踏板行程', '刹车踏板', '制动踏板', '踏板偏软']
 };
 
 const ROAD_GROUP_KEYS = new Set(['road_noise', 'road_pull', 'road_shake', 'road_brake']);

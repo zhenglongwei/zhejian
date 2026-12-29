@@ -9,6 +9,7 @@ const {
   normalizeEvidencePhotos
 } = require('./stage-helpers');
 const { badRequest, conflict } = require('../../lib/http-error');
+const pendingContext = require('./pending-photo-context');
 const {
   QUALITY_CHECK_LABELS,
   completionCheckDefinitions,
@@ -100,7 +101,6 @@ async function readCompletionState(orderId, auth, services) {
       projectResults: order.qualityChecks && Array.isArray(order.qualityChecks.projectResults)
         ? order.qualityChecks.projectResults : []
     },
-    cleaningRequired: definitions.cleaningRequired,
     roadTestRequired: definitions.roadTestRequired,
     saved: {
       checks: order.finalChecks || null,
@@ -115,7 +115,8 @@ async function readCompletionState(orderId, auth, services) {
     },
     intakeMileage: order.intakeMileage || 0,
     assignedToName: order.assignedTo ? order.assignedTo.name : (order.assignedToName || ''),
-    staffName: auth.actorName || auth.name || ''
+    staffName: auth.actorName || auth.name || '',
+    ...pendingContext.listForNode(order, 'completion')
   };
 }
 
@@ -175,6 +176,7 @@ function normalizeCertificatePhoto(input) {
   const photo = input.certificatePhoto;
   const url = validatePhotoUrl(typeof photo === 'string' ? photo : (photo.url || photo.photoUrl), input.storeId);
   return {
+    ...(photo && typeof photo === 'object' && photo.id ? { id: cleanText(photo.id, 80) } : {}),
     url,
     caption: cleanText(photo && photo.caption, 200) || '竣工出厂合格证留档'
   };
@@ -190,7 +192,6 @@ async function submitInspection(orderId, input, order, definitions, auth, resolv
   const checks = {
     torque: rawChecks.torque === true,
     roadTest: rawChecks.roadTest === true,
-    cleaning: rawChecks.cleaning === true,
     projects: {}
   };
   let projectChecks = null;
@@ -283,7 +284,6 @@ async function saveCompletion(orderId, args, auth, services) {
     checks: {
       torque: rawChecks.torque === true,
       roadTest: rawChecks.roadTest === true,
-      cleaning: rawChecks.cleaning === true,
       projects: {}
     },
     roadTestDistanceKm,

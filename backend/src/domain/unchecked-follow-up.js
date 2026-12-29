@@ -23,6 +23,7 @@ function uncheckedItemsOfQuote(quote, order) {
     return uncheckedItemsFor({
       inspectionItems: (order && order.inspectionItems) || [],
       precheckMode: order && order.precheckMode,
+      precheckSchemaVersion: order && order.precheckSchemaVersion,
       liftDone: order && order.liftDone
     }).map((item) => ({
       name: item.name,

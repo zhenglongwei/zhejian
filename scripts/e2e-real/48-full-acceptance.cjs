@@ -277,36 +277,7 @@ async function undoAssistantApply(flow, options) {
   await flow.assert(actual === options.expectText, options.label, { actual, expected: options.expectText });
 }
 
-// F13：门店级默认说明由老板在门店资料维护，竣工页据此自动带出。
-async function ensureStoreCertificateNote(flow, context) {
-  if (context.certNoteSet === CERT_NOTE) return;
-  try {
-    await flow.mp.reLaunch('/pages/mine/index');
-    await flow.waitRoute('pages/mine/index');
-    await flow.waitFor(async () => (await data(flow)).store, { timeout: 30000, label: '门店资料' });
-    let s = await data(flow);
-    if (s.store && s.store.certificateNoteDefault === CERT_NOTE) {
-      saveContext({ certNoteSet: CERT_NOTE });
-      return;
-    }
-    if (s.isMock) {
-      // 本地演示环境不提供门店资料编辑入口：门店默认值由接口预先配置，竣工页仍需按门店默认带出。
-      flow.log('store-cert-note-mock-preset', { note: s.store && s.store.certificateNoteDefault });
-      return;
-    }
-    await flow.tapSelector('.mine-store__edit', { timeout: 10000 });
-    await flow.inputSelector('textarea[data-field="certificateNoteDefault"]', CERT_NOTE);
-    await tapButtonByText(flow, '保存', { exact: true });
-    await flow.waitFor(async () => {
-      const current = await data(flow);
-      return current.store && current.store.certificateNoteDefault === CERT_NOTE ? current : null;
-    }, { timeout: 30000, label: '保存门店默认说明' });
-    saveContext({ certNoteSet: CERT_NOTE });
-  } catch (error) {
-    // 没有门店管理权限时退回手工填写，不阻断主流程。
-    flow.log('store-cert-note-skipped', { message: error.message });
-  }
-}
+// F13：竣工页选择「本店未签发」后手工填写未签发说明。
 
 async function createOrder(flow, context) {
   if (context.orderId) return context;
@@ -879,7 +850,6 @@ async function qualityAndCompletion(flow, context) {
     await flow.waitRoute('pages/completion/index', { timeout: 15000 });
   }
 
-  await ensureStoreCertificateNote(flow, context);
   s = await reload(flow, 'pages/completion/index', context.orderId, (x) => x.order && !x.loading);
   if (!s.declared) {
     // 竣工节点：对话框按竣工照给复验结论与路试、合格证信息，页面仍由人工确认留档。
@@ -887,7 +857,7 @@ async function qualityAndCompletion(flow, context) {
       node: 'completion',
       acceptConflict: true,
       image: WORK_IMAGE,
-      text: '竣工复验：左前大灯已更换并复测远近光正常，扭矩已复紧并做防松标记，车内已清洁。'
+      text: '竣工复验：左前大灯已更换并复测远近光正常，扭矩已复紧并做防松标记。'
     });
     assertApplied(flow, completionAi, 'completion');
     s = await data(flow);
@@ -908,8 +878,6 @@ async function qualityAndCompletion(flow, context) {
       if (!project.checked) await flow.tapSelector(`#completion-project-${project.quoteLineId}`);
     }
     s = await data(flow);
-    const cleaning = (s.checks || []).find((check) => check.key === 'cleaning');
-    if (!cleaning || !cleaning.checked) await flow.tapSelector('#completion-cleaning');
     // F13：勾选「本次未路试」后自动填里程 0 与原因，不再强制手填；AI 已给完整路试信息时保留。
     s = await data(flow);
     const roadReady = s.roadTestChecked
@@ -921,13 +889,11 @@ async function qualityAndCompletion(flow, context) {
       flow.log('road-test-filled-by-ai', { distance: s.roadTestDistance, result: s.roadTestResult });
     } else if (String(s.roadTestDistance) !== '0') throw new Error('未路试开关未自动填里程 0', { roadTestDistance: s.roadTestDistance });
     if (!String(s.roadTestResult || '').trim()) throw new Error('路试结论为空');
-    // F13：选择「本店未签发」后自动带出门店级默认说明；门店没配时才手工填写。
+    // 选择「本店未签发」后手工填写未签发说明。
     await flow.tapSelector('.cert-mode[data-value="no"]');
     s = await data(flow);
     if (!String(s.certificateNote || '').trim()) {
       await flow.inputSelector('textarea[data-field="certificateNote"]', CERT_NOTE);
-    } else if (s.certificateNoteSource === 'store' && s.certificateNote !== CERT_NOTE) {
-      throw new Error('门店默认说明未按门店资料带出', { note: s.certificateNote });
     }
     await flow.screenshot('205-project-completion-filled');
     await flow.tapText('确认并留档', { exact: true });
@@ -1050,11 +1016,8 @@ async function settleAndHandover(flow, context) {
   }
   await flow.inputSelector('input[data-field="finalMileage"]', '32696');
   await flow.inputSelector('input[data-field="fuelLevel"]', '半箱油');
-  // F13：竣工已确认车容与随车物品时直接引用竣工结论，交车页不再重复勾选。
-  if (s.cleaningFromCompletion) {
-    if (!s.cleaned) throw new Error('引用竣工结论时车容确认未自动带入');
-    flow.log('cleaning-referenced-from-completion', {});
-  } else if (!s.cleaned) {
+  // 交车页必填：工具无遗留、随车物品已核对（竣工节点不再代勾）。
+  if (!s.cleaned) {
     await flow.tapSelector('#handover-cleaned');
   }
   s = await data(flow);

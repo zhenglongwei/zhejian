@@ -1299,7 +1299,7 @@ test('进入报价先按完成预检校验：不通过时列明缺什么，并�
     assert.deepEqual(blocked.advance.choices, ['continue', 'force']);
     assert.match(blocked.progressText, /还不能完成预检/);
     assert.match(blocked.progressText, /必检项未完成/);
-    assert.equal(draftCalls.length, 0, '校验不通过时不起草推荐报价');
+    assert.equal(draftCalls.length, 0, '校验不通过时不调用报价 AI');
     assert.equal(saveCalls.length, 0, '校验不通过时不做完成预检');
 
     // 继续预检：只提示，不改状态。
@@ -1309,11 +1309,10 @@ test('进入报价先按完成预检校验：不通过时列明缺什么，并�
     assert.equal(saveCalls.length, 0);
     assert.match(toasts[toasts.length - 1].title, /继续预检/);
 
-    // 仍然报价：放行起草推荐报价单，不补做预检，报价页带强行标记。
+    // 仍然报价：直接放行到报价页并带 force 标记，不调用 AI 起草推荐报价单。
     await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'force' } });
     assert.equal(saveCalls.length, 0);
-    assert.equal(draftCalls.length, 1);
-    assert.deepEqual(draftCalls[0].payload, { forceWithoutPrecheck: true });
+    assert.equal(draftCalls.length, 0, '仍然报价也不自动请求 AI 报价草稿');
     const forced = page.data.assistantApplied;
     assert.equal(forced.advance.status, 'done');
     assert.match(forced.advance.hint, /仍然报价/);
@@ -1324,7 +1323,7 @@ test('进入报价先按完成预检校验：不通过时列明缺什么，并�
   }
 });
 
-test('满足完成条件时确认后完成预检、推进到报价并给出推荐报价单', async () => {
+test('满足完成条件时确认后完成预检并直接推进到报价页，不调用 AI 自动起草报价', async () => {
   const page = setupPage();
   satisfyPrecheck(page);
   const saveCalls = [];
@@ -1336,15 +1335,7 @@ test('满足完成条件时确认后完成预检、推进到报价并给出推�
   api.assistantTrace = () => Promise.resolve({ recorded: false });
   api.generateQuoteDraft = (orderId, payload) => {
     draftCalls.push({ orderId, payload });
-    return Promise.resolve({
-      judgments: [{
-        name: '更换前刹车片',
-        sourceLabel: '预检异常',
-        sourceItemName: '刹车片厚度',
-        basis: '磨损接近极限',
-        status: 'pending'
-      }]
-    });
+    return Promise.resolve({ judgments: [] });
   };
   try {
     await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'quote' } });
@@ -1352,12 +1343,13 @@ test('满足完成条件时确认后完成预检、推进到报价并给出推�
     assert.equal(saveCalls[0].complete, true);
     assert.equal(saveCalls[0].inspectState, 'done');
     assert.equal(page.data.precheckCompleted, true);
-    assert.deepEqual(draftCalls[0].payload, {});
+    assert.equal(draftCalls.length, 0, '进入报价不再调用 AI 报价草稿接口');
 
     const summary = page.data.assistantApplied;
-    assert.match(summary.quoteText, /更换前刹车片（依据：预检异常 · 刹车片厚度；磨损接近极限）/);
+    assert.equal(summary.quoteText, undefined, '推进回执不再附推荐报价单文本');
     assert.match(summary.progressText, /预检已满足完成条件/);
     assert.equal(summary.advance.status, 'done');
+    assert.match(summary.advance.hint, /AI 助手/);
     assert.equal(summary.advance.quoteUrl, '/pages/quote/edit/index?id=o1');
   } finally {
     api.assistantTrace = originalTrace;
@@ -1400,9 +1392,6 @@ function workItem(overrides) {
     quoteLineId: 'l1',
     name: '更换前刹车片',
     note: '',
-    actionBasis: '',
-    actionBasisNote: '',
-    needsActionBasis: false,
     requiresFinish: true,
     supplyType: 'service',
     oldPartsStatus: '',
@@ -1614,8 +1603,7 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
     checkMode: 'standard',
     checks: [
       { key: 'torque', label: '扭矩复紧', checked: false },
-      { key: 'roadTest', label: '路试', checked: false },
-      { key: 'cleaning', label: '车内清洁', checked: false }
+      { key: 'roadTest', label: '路试', checked: false }
     ],
     roadTestDistance: '',
     roadTestResult: '',
@@ -1627,9 +1615,9 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
   });
   try {
     const text = page.assistantGaps().map((gap) => gap.text).join('；');
-    assert.match(text, /核验项未确认 2 项（扭矩复紧、车内清洁）/);
+    assert.match(text, /核验项未确认 1 项（扭矩复紧）/);
     assert.match(text, /路试里程未填/);
-    assert.match(text, /路试结论未填/);
+    assert.match(text, /请写明未路试原因/);
     assert.equal(page.assistantGaps().some((gap) => /合格证/.test(gap.text)), false);
     assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
 
@@ -1642,8 +1630,7 @@ test('竣工页：未确认核验项、路试与合格证时列明缺口，补�
     // 已签发还要证号与质检员姓名，未签发要写原因。
     page.data.checks = [
       { key: 'torque', label: '扭矩复紧', checked: true },
-      { key: 'roadTest', label: '路试', checked: false },
-      { key: 'cleaning', label: '车内清洁', checked: true }
+      { key: 'roadTest', label: '路试', checked: false }
     ];
     page.data.roadTestDistance = '0';
     page.data.roadTestResult = '本次未安排道路试验';
@@ -1694,58 +1681,59 @@ test('交车页：按本页交车校验列缺口，补齐后确认交车并给�
     formUnlocked: true,
     readiness: { ready: true, items: [] },
     diagnosisOnly: false,
-    reportSections: [],
     pendingItems: [],
-    pendingConfirmed: true,
+    unhandledItems: [],
+    pendingConfirmed: false,
+    warrantyNote: '',
     warrantyConfirmed: false,
     photos: [],
     finalMileage: '',
     intakeMileage: '',
     cleaned: false,
-    cleaningFromCompletion: false,
     settled: false,
     ownerConfirmed: false
   });
   try {
     const text = page.assistantGaps().map((gap) => gap.text).join('；');
-    assert.match(text, /质保告知：请确认已向车主告知质保与后续事项/);
-    assert.match(text, /交接照片：请至少拍一张车况或交接照/);
-    assert.match(text, /交车里程：请填写交车里程/);
-    assert.match(text, /费用结清：请确认维修结算已完成/);
+    assert.match(text, /质保与后续：请核对或填写/);
+    assert.match(text, /请至少拍一张车况或交接照/);
+    assert.match(text, /交车里程：请按仪表盘填写交车里程/);
     assert.match(text, /车主现场确认/);
+    assert.doesNotMatch(text, /费用结清|维修结算已完成/, '不再要求交车页重复勾选结算');
     assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
+
+    page.data.warrantyNote = '按门店质保政策执行';
+    assert.match(page.assistantGaps().map((gap) => gap.text).join('；'), /质保告知：请确认已向车主告知质保与后续事项/);
 
     // 交车准备没做完时表单还没解锁，先列出准备事项。
     page.data.formUnlocked = false;
     page.data.readiness = {
       ready: false,
       items: [
-        { key: 'quality', label: '质检合格', done: false },
+        { key: 'quality', label: '竣工检验已完成', done: false },
         { key: 'settlement', label: '维修结算已结清', done: false },
         { key: 'quote', label: '车主已确认主报价', done: true }
       ]
     };
     assert.deepEqual(page.assistantGaps().map((gap) => gap.text), [
-      '交车准备未完成 2 项（质检合格、维修结算已结清）：请先在工单里补齐'
+      '交车准备未完成 2 项（竣工检验已完成、维修结算已结清）：请先在工单里补齐'
     ]);
     page.data.formUnlocked = true;
     page.data.readiness = { ready: true, items: [] };
 
-    // 报告段未确认也要点名。
-    page.data.reportSections = [
-      { key: 'repair', field: 'repairSummary', title: '维修说明', value: '', required: true, confirmed: false }
-    ];
-    assert.match(page.assistantGaps().map((gap) => gap.text).join('；'), /维修说明：请填写本段内容/);
-    page.data.reportSections = [];
+    // 合并未处理清单有内容时只点名一次确认。
+    page.data.unhandledItems = [{ key: 'u1', name: '刹车油更换', statusText: '车主暂缓' }];
+    assert.match(page.assistantGaps().map((gap) => gap.text).join('；'), /未处理项目说明：请确认已向车主说明/);
+    page.data.unhandledItems = [];
 
     // 全部补齐：给出进入下一步，推进时调用页面原有的交车提交。
     Object.assign(page.data, {
+      warrantyNote: '按门店质保政策执行',
       warrantyConfirmed: true,
       photos: [{ clientId: 'p1', url: 'storage://p1', evidenceKind: 'delivery', uploading: false, uploadError: false }],
       finalMileage: '12000',
       intakeMileage: '11800',
       cleaned: true,
-      settled: true,
       ownerConfirmed: true
     });
     assert.deepEqual(page.assistantGaps(), []);
@@ -1771,81 +1759,6 @@ test('交车页：按本页交车校验列缺口，补齐后确认交车并给�
     api.assistantTrace = originalTrace;
   }
 });
-
-test('案例页：标题概述与段落未填时列缺口，补齐后保存并送审', async () => {
-  const originalTrace = api.assistantTrace;
-  api.assistantTrace = () => Promise.resolve({ recorded: false });
-  const page = setupAssistantPage('pages/case/detail/index.js', {
-    id: 'c1',
-    item: { status: 'draft', orderId: 'o1', summarySaveRequired: false },
-    canEdit: true,
-    reviewPassed: false,
-    reviewing: false,
-    dirty: false,
-    missingCopyCount: 0,
-    form: {
-      title: '', summary: '', questionSlug: '', questionTitle: '',
-      serviceName: '', symptom: '', solution: ''
-    },
-    formSections: [
-      { key: 'repair', title: '施工过程', body: '', generated: true, reviewed: false }
-    ]
-  });
-  try {
-    const text = page.assistantGaps().map((gap) => gap.text).join('；');
-    assert.match(text, /标题、一句话概述、服务项目、故障现象、解决方案还没内容/);
-    assert.match(text, /案例段落没内容 1 段（施工过程）/);
-    assert.match(text, /自动生成段落还没标核对 1 段（施工过程）/);
-    assert.equal(page.assistantProgress().advance.choices.join(), 'continue');
-
-    // 已公开的案例只读，先撤回再送审。
-    page.data.item = { status: 'published', orderId: 'o1' };
-    assert.deepEqual(page.assistantGaps().map((gap) => gap.text), ['案例已公开：公开稿只读，需撤回后才能再送审']);
-    page.data.item = { status: 'draft', orderId: 'o1' };
-
-    // 文案齐全：未核对段落只提醒，不挡送审。
-    page.data.form = {
-      title: '刹车异响一次解决',
-      summary: '右前刹车片磨到极限，更换后异响消失',
-      questionSlug: '',
-      questionTitle: '',
-      serviceName: '更换前刹车片',
-      symptom: '刹车时有金属摩擦声',
-      solution: '更换前刹车片并复验'
-    };
-    page.data.formSections = [
-      { key: 'repair', title: '施工过程', body: '拆检右前轮，更换刹车片', generated: true, reviewed: false }
-    ];
-    const gaps = page.assistantGaps();
-    assert.deepEqual(gaps.filter((gap) => gap.blocking), []);
-    assert.match(gaps.map((gap) => gap.text).join('；'), /建议核对后再送审/);
-    const progress = page.assistantProgress({ fields: 5, items: 1, custom: 0, photos: 0 });
-    assert.match(progress.text, /案例文案已齐全/);
-    assert.equal(progress.advance.status, 'ready');
-    assert.deepEqual(progress.advance.choices, ['next']);
-    assert.equal(progress.advance.nextLabel, '保存并送审');
-
-    page.startReview = () => { page.calls.push('review'); page.setData({ actionErrors: [] }); return Promise.resolve(); };
-    await page.onAssistantAdvance({ detail: { messageId: 'm1', action: 'next' } });
-    assert.deepEqual(page.calls, ['review']);
-    assert.equal(page.data.assistantApplied.advance.status, 'done');
-    assert.match(page.data.assistantApplied.advance.hint, /已保存并送审/);
-    assertNoBypass(page);
-
-    // 送审有检测问题时如实回报，仍只给继续补齐。
-    page.startReview = () => {
-      page.setData({ actionErrors: ['标题：含有夸大表述'] });
-      return Promise.resolve();
-    };
-    await page.onAssistantAdvance({ detail: { messageId: 'm2', action: 'next' } });
-    assert.equal(page.data.assistantApplied.advance.status, 'blocked');
-    assert.match(page.data.assistantApplied.advance.hint, /送审没通过：标题：含有夸大表述/);
-    assert.deepEqual(page.data.assistantApplied.advance.choices, ['continue']);
-  } finally {
-    api.assistantTrace = originalTrace;
-  }
-});
-
 
 test('改判：店员纠正已有记录时直接改并给出回执，撤回后恢复原样', async () => {
   const page = setupPage();
@@ -2499,8 +2412,8 @@ test('施工页：说错后撤回施工记录与新增照片复原；改判只�
       }
     });
     assert.equal(page.data.items[0].note, '换好了');
-    assert.equal(page.data.items[0].actionBasis, 'confirmed_fault');
-    assert.equal(page.data.items[0].actionBasisLabel, '检测确认故障');
+    assert.equal('actionBasis' in page.data.items[0], false);
+    assert.equal('actionBasisNote' in page.data.items[0], false);
     assert.equal(page.data.items[0].station, '二工位');
     assert.equal(page.data.items[0].groups[0].photos.length, 1);
     assert.equal(page.data.items[0].groups[0].photos[0].isNew, true);
@@ -2512,8 +2425,7 @@ test('施工页：说错后撤回施工记录与新增照片复原；改判只�
     // 店员点「撤回这次改动」：施工记录与这次挂上的照片一起复原。
     await page.onAssistantUndo({ detail: { messageId: 'm1' } });
     assert.equal(page.data.items[0].note, '');
-    assert.equal(page.data.items[0].actionBasis, '');
-    assert.equal(page.data.items[0].actionBasisLabel, '');
+    assert.equal('actionBasis' in page.data.items[0], false);
     assert.equal(page.data.items[0].station, '');
     assert.equal(page.data.items[0].groups[0].photos.length, 0);
     assert.equal(page.assistantSummaries.m1.undoable, false);
@@ -2529,8 +2441,7 @@ test('施工页：说错后撤回施工记录与新增照片复原；改判只�
     // 改判：只改被点名的施工项说明，同一项其它字段与另一项都不动。
     Object.assign(page.data.items[0], {
       note: '换了前刹车片',
-      actionBasis: 'owner_request',
-      actionBasisLabel: '车主要求更换 / 升级',
+      oldPartsStatus: 'keep',
       station: '一工位'
     });
     page.data.items[1].note = '换了空滤';
@@ -2549,7 +2460,7 @@ test('施工页：说错后撤回施工记录与新增照片复原；改判只�
       }
     });
     assert.equal(page.data.items[0].note, '更换右前刹车片并复紧');
-    assert.equal(page.data.items[0].actionBasis, 'owner_request');
+    assert.equal(page.data.items[0].oldPartsStatus, 'keep');
     assert.equal(page.data.items[0].station, '一工位');
     assert.equal(page.data.items[1].note, '换了空滤');
     assert.equal(page.data.items[1].oldPartsStatus, 'take');
@@ -2563,7 +2474,7 @@ test('施工页：说错后撤回施工记录与新增照片复原；改判只�
     // 撤回改判：回到改判前的记录，其它字段仍在。
     await page.undoAssistantApply('m2');
     assert.equal(page.data.items[0].note, '换了前刹车片');
-    assert.equal(page.data.items[0].actionBasis, 'owner_request');
+    assert.equal(page.data.items[0].oldPartsStatus, 'keep');
     assert.equal(page.data.items[0].station, '一工位');
 
     // 删除误加项：只清空被点名那一项的施工记录，另一项不变。
@@ -2742,7 +2653,6 @@ function completionNodeData(overrides) {
     checks: [
       { key: 'torque', label: '扭矩复紧', checked: false },
       { key: 'roadTest', label: '路试', checked: false },
-      { key: 'cleaning', label: '车内清洁', checked: false }
     ],
     projectChecks: [],
     confirmedProjectCount: 0,
@@ -2750,12 +2660,10 @@ function completionNodeData(overrides) {
     roadTestResult: '',
     roadTestChecked: false,
     noRoadTest: false,
-    cleaningChecked: false,
     certificateMode: '',
     certificateNo: '',
     inspector: '',
     certificateNote: '',
-    certificateNoteSource: '',
     certificatePhoto: null
   }, overrides || {});
 }
@@ -2815,13 +2723,10 @@ test('竣工页：说错后撤回字段联动与合格证照片复原；改判�
       noRoadTest: true,
       certificateMode: 'no',
       certificateNote: '本店未签发',
-      certificateNoteSource: 'manual',
       checks: [
         { key: 'torque', label: '扭矩复紧', checked: true },
         { key: 'roadTest', label: '路试', checked: false },
-        { key: 'cleaning', label: '车内清洁', checked: false }
       ],
-      cleaningChecked: false
     });
     await page.onAssistantApply({
       detail: {
@@ -2829,7 +2734,7 @@ test('竣工页：说错后撤回字段联动与合格证照片复原；改判�
         result: {
           corrections: [
             { kind: 'field', key: 'inspector', value: '李师傅', reason: '写错人名' },
-            { kind: 'item', checklistKey: 'cleaning', name: '车内清洁', status: 'pass', reason: '已清洁' }
+            { kind: 'item', checklistKey: 'roadTest', name: '路试', status: 'pass', reason: '已路试复核' }
           ]
         }
       }
@@ -2837,22 +2742,19 @@ test('竣工页：说错后撤回字段联动与合格证照片复原；改判�
     assert.equal(page.data.inspector, '李师傅');
     assert.equal(page.data.roadTestResult, '路试正常无异响');
     assert.equal(page.data.checks[0].checked, true);
-    assert.equal(page.data.checks[1].checked, false);
-    assert.equal(page.data.checks[2].checked, true);
-    assert.equal(page.data.cleaningChecked, true);
+    assert.equal(page.data.checks[1].checked, true);
     const receipts = page.assistantSummaries.m2.corrections;
     assert.equal(receipts.length, 2);
     assert.equal(receipts[0].label, '核验人');
     assert.match(receipts[0].currentText, /王师傅/);
     assert.match(receipts[0].nextText, /李师傅/);
     assert.match(receipts[0].reason, /写错人名/);
-    assert.equal(receipts[1].label, '车内清洁');
+    assert.equal(receipts[1].label, '路试');
     assert.match(receipts[1].currentText, /未确认/);
     assert.match(receipts[1].nextText, /核验通过/);
     await page.undoAssistantApply('m2');
     assert.equal(page.data.inspector, '王师傅');
-    assert.equal(page.data.checks[2].checked, false);
-    assert.equal(page.data.cleaningChecked, false);
+    assert.equal(page.data.checks[1].checked, false);
     assert.equal(page.data.roadTestResult, '路试正常无异响');
 
     // 删除：清空误填字段与误确认的核验项，其余字段不动。
@@ -2869,7 +2771,6 @@ test('竣工页：说错后撤回字段联动与合格证照片复原；改判�
     });
     assert.equal(page.data.inspector, '');
     assert.equal(page.data.checks[0].checked, false);
-    assert.equal(page.data.checks[2].checked, false);
     assert.equal(page.data.roadTestResult, '路试正常无异响');
     assert.equal(page.data.certificateNote, '本店未签发');
     const removals = page.assistantSummaries.m3.corrections;
@@ -2929,41 +2830,39 @@ function handoverNodeData(overrides) {
     formUnlocked: true,
     readiness: { ready: true, items: [] },
     diagnosisOnly: false,
-    reportSections: [
-      { key: 'repair', field: 'repairSummary', title: '维修说明', shortTitle: '维修', value: '', required: true, confirmed: false, usedAi: false, message: '', echo: '', error: false },
-      { key: 'warranty', field: 'warrantySummary', title: '质保提示', shortTitle: '质保', value: '', required: false, confirmed: false, usedAi: false, message: '', echo: '', error: false }
-    ],
+    note: '',
+    warrantyNote: '',
     pendingItems: [],
-    pendingConfirmed: true,
+    unhandledItems: [],
+    pendingConfirmed: false,
     warrantyConfirmed: false,
     photos: [],
     finalMileage: '',
     fuelLevel: '',
     intakeMileage: '',
-    warrantyNote: '',
     cleaned: false,
-    cleaningFromCompletion: false,
-    settled: false,
     ownerConfirmed: false
   }, overrides || {});
 }
 
-test('交车页：说错后撤回报告段、里程油量与照片复原；改判只动被点名段，采纳待选也可撤回', async () => {
+test('交车页：助手只写质保/补充/里程油量且不代勾确认，事实段不改，撤回与改判可恢复', async () => {
   const trace = stubAssistantTrace();
   try {
     const page = setupAssistantPage('pages/handover/index.js', handoverNodeData());
     const context = page.buildAssistantContext();
-    assert.deepEqual(context.fields.map((field) => field.key), ['repairSummary', 'warrantySummary', 'finalMileage', 'fuelLevel']);
+    assert.deepEqual(context.fields.map((field) => field.key), ['warrantyNote', 'note', 'finalMileage', 'fuelLevel']);
     page.refreshSubmitState();
-    assert.match(page.data.agentScene.summary, /报告 0\/2 段已核对，必填未填：维修/);
+    assert.match(page.data.agentScene.summary, /交车里程未填/);
+    assert.match(page.data.agentScene.summary, /质保告知待确认/);
 
     await page.onAssistantApply({
       detail: {
         messageId: 'm1',
         result: {
           fields: [
-            { key: 'repairSummary', value: '更换前刹车片并复检' },
-            { key: 'warrantySummary', value: '刹车片质保一年' },
+            { key: 'note', value: '右后轮毂轻微划痕，车主已查看' },
+            { key: 'warrantyNote', value: '刹车片质保一年' },
+            { key: 'completedItems', value: '试图手改事实段' },
             { key: 'finalMileage', value: '12000' },
             { key: 'fuelLevel', value: '半箱' }
           ]
@@ -2971,17 +2870,12 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
         photos: [{ url: 'storage://h1', previewUrl: 'storage://h1' }]
       }
     });
-    assert.equal(page.data.reportSections[0].value, '更换前刹车片并复检');
-    assert.equal(page.data.reportSections[0].confirmed, true);
-    assert.equal(page.data.reportSections[0].usedAi, true);
-    assert.equal(page.data.reportSections[1].value, '刹车片质保一年');
+    assert.equal(page.data.note, '右后轮毂轻微划痕，车主已查看');
     assert.equal(page.data.warrantyNote, '刹车片质保一年');
+    assert.equal('completedItems' in page.data, false, '事实段不允许助手写入');
+    assert.equal(page.data.warrantyConfirmed, false, '助手只写文字，不代替店员勾告知确认');
     assert.equal(page.data.finalMileage, '12000');
     assert.equal(page.data.fuelLevel, '半箱');
-    assert.equal(page.data.reportRequiredCount, 1);
-    assert.equal(page.data.reportConfirmedCount, 1);
-    assert.equal(page.data.reportSections[0].echo, '对话框已填入本段，请核对');
-    assert.match(page.data.agentScene.summary, /报告 2\/2 段已核对/);
     assert.equal(page.data.photos.length, 1);
     assert.equal(page.data.photos[0].isNew, true);
     assert.equal(page.assistantSummaries.m1.undoable, true);
@@ -2989,27 +2883,19 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
 
     const undone = await page.undoAssistantApply('m1');
     assert.equal(undone.done, true);
-    assert.equal(page.data.reportSections[0].value, '');
-    assert.equal(page.data.reportSections[0].echo, '');
-    assert.equal(page.data.reportSections[0].confirmed, false);
-    assert.equal(page.data.reportSections[0].usedAi, false);
-    assert.equal(page.data.reportSections[1].value, '');
+    assert.equal(page.data.note, '');
     assert.equal(page.data.warrantyNote, '');
     assert.equal(page.data.finalMileage, '');
     assert.equal(page.data.fuelLevel, '');
-    assert.equal(page.data.reportConfirmedCount, 0);
     assert.equal(page.data.photos.length, 0);
     assert.equal(page.assistantSummaries.m1.undoable, false);
     assert.match(page.assistantSummaries.m1.undoneText, /已撤回：/);
-    assert.match(page.assistantSummaries.m1.undoneText, /维修说明/);
+    assert.match(page.assistantSummaries.m1.undoneText, /补充说明/);
     assert.match(page.assistantSummaries.m1.undoneText, /1 张交车照片/);
     assert.equal(trace.calls[trace.calls.length - 1].payload.event, 'undo');
 
-    // 改判：只动被点名的报告段与里程，其它段保持原样。
-    page.data.reportSections[0].value = '换了前刹车片';
-    page.data.reportSections[0].confirmed = true;
-    page.data.reportSections[1].value = '质保一年';
-    page.data.reportSections[1].confirmed = true;
+    // 改判：只动被点名的补充说明与里程，质保文字不动。
+    page.data.note = '车主已接车';
     page.data.warrantyNote = '质保一年';
     page.data.finalMileage = '12000';
     page.data.intakeMileage = '11800';
@@ -3018,81 +2904,70 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
         messageId: 'm2',
         result: {
           corrections: [
-            { key: 'repairSummary', value: '更换右前刹车片并复检', reason: '只换了右前' },
+            { key: 'note', value: '车主已检查外观并接车', reason: '补一句外观核对' },
             { key: 'finalMileage', value: '12050', reason: '抄错了' }
           ]
         }
       }
     });
-    assert.equal(page.data.reportSections[0].value, '更换右前刹车片并复检');
-    assert.equal(page.data.reportSections[0].message, '已按你的更正改为新内容，请核对后确认本段');
-    assert.equal(page.data.reportSections[1].value, '质保一年');
-    assert.equal(page.data.reportSections[1].confirmed, true);
+    assert.equal(page.data.note, '车主已检查外观并接车');
     assert.equal(page.data.warrantyNote, '质保一年');
     assert.equal(page.data.finalMileage, '12050');
     const receipts = page.assistantSummaries.m2.corrections;
     assert.equal(receipts.length, 2);
-    assert.equal(receipts[0].label, '维修说明');
-    assert.match(receipts[0].currentText, /换了前刹车片/);
-    assert.match(receipts[0].nextText, /更换右前刹车片并复检/);
-    assert.match(receipts[0].reason, /只换了右前/);
+    assert.equal(receipts[0].label, '补充说明');
+    assert.match(receipts[0].currentText, /车主已接车/);
+    assert.match(receipts[0].nextText, /车主已检查外观并接车/);
+    assert.match(receipts[0].reason, /补一句外观核对/);
     assert.equal(receipts[1].label, '交车里程');
-    assert.match(receipts[1].currentText, /12000/);
-    assert.match(receipts[1].nextText, /12050/);
     await page.undoAssistantApply('m2');
-    assert.equal(page.data.reportSections[0].value, '换了前刹车片');
-    assert.equal(page.data.reportSections[0].confirmed, true);
+    assert.equal(page.data.note, '车主已接车');
     assert.equal(page.data.finalMileage, '12000');
 
-    // 删除：只清空被点名的报告段与油量，其它段不动。
+    // 删除：只清空被点名的补充说明与油量，其它不动。
     page.data.fuelLevel = '半箱';
     await page.onAssistantApply({
       detail: {
         messageId: 'm3',
         result: {
           removals: [
-            { key: 'repairSummary', reason: '没换刹车片' },
+            { key: 'note', reason: '不写外观备注了' },
             { key: 'fuelLevel', reason: '不记油量' }
           ]
         }
       }
     });
-    assert.equal(page.data.reportSections[0].value, '');
-    assert.equal(page.data.reportSections[0].confirmed, false);
-    assert.equal(page.data.reportSections[1].value, '质保一年');
+    assert.equal(page.data.note, '');
+    assert.equal(page.data.warrantyNote, '质保一年');
     assert.equal(page.data.fuelLevel, '');
     assert.equal(page.data.finalMileage, '12000');
     const removals = page.assistantSummaries.m3.corrections;
     assert.equal(removals.length, 2);
     assert.equal(removals[0].kind, 'remove');
-    assert.equal(removals[0].label, '维修说明');
-    assert.equal(removals[1].kind, 'remove');
+    assert.equal(removals[0].label, '补充说明');
     assert.equal(removals[1].label, '交车油量');
     await page.undoAssistantApply('m3');
-    assert.equal(page.data.reportSections[0].value, '换了前刹车片');
-    assert.equal(page.data.reportSections[0].confirmed, true);
+    assert.equal(page.data.note, '车主已接车');
     assert.equal(page.data.fuelLevel, '半箱');
 
-    // 与页面不一致的报告段先待选；采纳新内容后撤回回到原内容。
+    // 与页面已有质保不一致的内容先待选；采纳后撤回回到原文字。
     await page.onAssistantApply({
       detail: {
         messageId: 'm4',
-        result: { fields: [{ key: 'repairSummary', value: '更换前刹车片，路试正常' }] }
+        result: { fields: [{ key: 'warrantyNote', value: '刹车片质保一年或两万公里' }] }
       }
     });
-    assert.equal(page.data.reportSections[0].value, '换了前刹车片', '待选确认前不覆盖原内容');
+    assert.equal(page.data.warrantyNote, '质保一年', '待选确认前不覆盖原内容');
     const conflict = page.assistantConflicts.m4[0];
     assert.ok(conflict);
     assert.notEqual(page.assistantSummaries.m4.undoable, true);
     await page.onAssistantResolve({ detail: { messageId: 'm4', conflictId: conflict.id, decision: 'accept' } });
-    assert.equal(page.data.reportSections[0].value, '更换前刹车片，路试正常');
-    assert.equal(page.data.reportSections[0].confirmed, true);
-    assert.equal(page.data.reportSections[0].message, '已采用新内容，请核对后确认本段');
+    assert.equal(page.data.warrantyNote, '刹车片质保一年或两万公里');
+    assert.equal(page.data.warrantyConfirmed, false, '采纳冲突项也不自动代勾已告知');
     assert.equal(page.assistantSummaries.m4.undoable, true);
     assert.equal(trace.calls[trace.calls.length - 1].payload.event, 'update');
     await page.undoAssistantApply('m4');
-    assert.equal(page.data.reportSections[0].value, '换了前刹车片');
-    assert.equal(page.data.reportSections[0].confirmed, true);
+    assert.equal(page.data.warrantyNote, '质保一年');
     assert.equal(page.assistantSummaries.m4.undoable, false);
 
     // 已交车不能撤回。
@@ -3100,174 +2975,6 @@ test('交车页：说错后撤回报告段、里程油量与照片复原；改�
     const blocked = await page.undoAssistantApply('m4');
     assert.equal(blocked.done, false);
     assert.match(blocked.reason, /当前不能修改交车记录，不能撤回/);
-  } finally {
-    trace.restore();
-  }
-});
-
-function caseNodeData(overrides) {
-  return Object.assign({
-    id: 'c1',
-    item: { status: 'draft', orderId: 'o1', summarySaveRequired: false, editable: true },
-    canEdit: true,
-    perm: { casePublish: true, caseRead: true },
-    reviewPassed: false,
-    reviewing: false,
-    dirty: false,
-    missingCopyCount: 0,
-    form: {
-      title: '',
-      summary: '',
-      questionSlug: '',
-      questionTitle: '',
-      serviceName: '',
-      symptom: '',
-      solution: ''
-    },
-    formSections: [
-      { key: 'repair', title: '施工过程', body: '', generated: true, reviewed: true, label: 'AI 生成', preview: '' }
-    ],
-    imageCandidates: []
-  }, overrides || {});
-}
-
-test('案例页：说错后撤回文案与段落标记复原；改判只动被点名项，删除只清被点名项', async () => {
-  const trace = stubAssistantTrace();
-  try {
-    const page = setupAssistantPage('pages/case/detail/index.js', caseNodeData());
-    const context = page.buildAssistantContext();
-    assert.ok(context.fields.some((field) => field.key === 'section.repair' && field.label === '施工过程'));
-
-    await page.onAssistantApply({
-      detail: {
-        messageId: 'm1',
-        result: {
-          fields: [
-            { key: 'title', value: '刹车异响一次解决' },
-            { key: 'section.repair', value: '拆检右前轮更换刹车片' }
-          ]
-        },
-        photos: [{ url: 'storage://case1' }]
-      }
-    });
-    assert.equal(page.data.form.title, '刹车异响一次解决');
-    assert.equal(page.data.formSections[0].body, '拆检右前轮更换刹车片');
-    assert.equal(page.data.formSections[0].generated, false);
-    assert.equal(page.data.formSections[0].reviewed, false);
-    assert.equal(page.data.formSections[0].label, '人工修改');
-    assert.equal(page.data.canEdit, true);
-    assert.match(page.assistantSummaries.m1.skippedText, /案例图片由工单证据生成，本次照片未接入案例/);
-    assert.equal(page.assistantSummaries.m1.undoable, true);
-    assert.ok(page.assistantSummaries.m1.undo.fields.some((entry) => entry.path === 'section.repair.generated' && entry.value === 'true'));
-
-    const undone = await page.undoAssistantApply('m1');
-    assert.equal(undone.done, true);
-    assert.equal(page.data.form.title, '');
-    assert.equal(page.data.formSections[0].body, '');
-    assert.equal(page.data.formSections[0].generated, true);
-    assert.equal(page.data.formSections[0].reviewed, true);
-    assert.equal(page.data.formSections[0].label, 'AI 生成');
-    assert.match(page.assistantSummaries.m1.undoneText, /已撤回：标题、施工过程/);
-    assert.equal(trace.calls[trace.calls.length - 1].payload.event, 'undo');
-
-    // 改判：只动被点名的标题与段落，其它文案保持原样。
-    page.data.form.title = '旧标题';
-    page.data.form.summary = '旧概述';
-    page.data.formSections[0].body = '旧的施工过程';
-    page.data.formSections[0].generated = true;
-    page.data.formSections[0].reviewed = false;
-    page.data.formSections[0].label = 'AI 生成';
-    await page.onAssistantApply({
-      detail: {
-        messageId: 'm2',
-        result: {
-          corrections: [
-            { key: 'title', value: '新标题', reason: '更准确' },
-            { key: 'section.repair', value: '新的施工过程', reason: '补充步骤' }
-          ]
-        }
-      }
-    });
-    assert.equal(page.data.form.title, '新标题');
-    assert.equal(page.data.form.summary, '旧概述');
-    assert.equal(page.data.formSections[0].body, '新的施工过程');
-    assert.equal(page.data.formSections[0].generated, false);
-    assert.equal(page.data.formSections[0].label, '人工修改');
-    const receipts = page.assistantSummaries.m2.corrections;
-    assert.equal(receipts.length, 2);
-    assert.equal(receipts[0].label, '标题');
-    assert.match(receipts[0].currentText, /旧标题/);
-    assert.match(receipts[0].nextText, /新标题/);
-    assert.match(receipts[0].reason, /更准确/);
-    assert.equal(receipts[1].label, '施工过程');
-    await page.undoAssistantApply('m2');
-    assert.equal(page.data.form.title, '旧标题');
-    assert.equal(page.data.formSections[0].body, '旧的施工过程');
-    assert.equal(page.data.formSections[0].generated, true);
-    assert.equal(page.data.formSections[0].reviewed, false);
-    assert.equal(page.data.formSections[0].label, 'AI 生成');
-
-    // 删除：只清空被点名的概述与段落，标题不动。
-    await page.onAssistantApply({
-      detail: {
-        messageId: 'm3',
-        result: {
-          removals: [
-            { key: 'summary', reason: '写得不合适' },
-            { key: 'section.repair', reason: '要重写' }
-          ]
-        }
-      }
-    });
-    assert.equal(page.data.form.summary, '');
-    assert.equal(page.data.form.title, '旧标题');
-    assert.equal(page.data.formSections[0].body, '');
-    assert.equal(page.assistantSummaries.m3.corrections[0].kind, 'remove');
-    assert.equal(page.assistantSummaries.m3.corrections[1].kind, 'remove');
-    await page.undoAssistantApply('m3');
-    assert.equal(page.data.form.summary, '旧概述');
-    assert.equal(page.data.formSections[0].body, '旧的施工过程');
-    assert.equal(page.data.formSections[0].generated, true);
-    assert.equal(page.data.formSections[0].label, 'AI 生成');
-
-    // 一句话撤回只撤最近一次。
-    page.data.form.serviceName = '更换前刹车片';
-    await page.onAssistantApply({
-      detail: {
-        messageId: 'm4',
-        result: { corrections: [{ key: 'serviceName', value: '更换前刹车片总成', reason: '写全名称' }] }
-      }
-    });
-    assert.equal(page.data.form.serviceName, '更换前刹车片总成');
-    await page.onAssistantApply({ detail: { messageId: 'm5', result: { intent: 'undo' } } });
-    assert.equal(page.data.form.serviceName, '更换前刹车片');
-    assert.match(page.assistantSummaries.m5.undoneText, /已撤回上一次改动：服务项目/);
-    assert.equal(trace.calls[trace.calls.length - 1].payload.event, 'undo');
-
-    // 重新进入案例页：撤回快照随回复恢复；没有编辑权限时不能撤回。
-    const reloaded = setupAssistantPage('pages/case/detail/index.js', caseNodeData());
-    reloaded.onAssistantLoaded({
-      detail: {
-        messages: [{
-          id: 'm_prev',
-          applied: {
-            undoable: true,
-            undo: { fields: [{ path: 'form.title', value: '' }], items: [], extrasAdded: [], extrasRemoved: [], photoUrls: [] }
-          }
-        }]
-      }
-    });
-    assert.equal(reloaded.latestUndoableMessage(), 'm_prev');
-    assert.deepEqual(reloaded.assistantUndo.m_prev.fields, [{ path: 'form.title', value: '' }]);
-    reloaded.data.form.title = '写错的标题';
-    const restored = await reloaded.undoAssistantApply('m_prev');
-    assert.equal(restored.done, true);
-    assert.equal(reloaded.data.form.title, '');
-    assert.equal(trace.calls[trace.calls.length - 1].payload.event, 'undo');
-    reloaded.data.canEdit = false;
-    const blocked = await reloaded.undoAssistantApply('m_prev');
-    assert.equal(blocked.done, false);
-    assert.match(blocked.reason, /当前角色不能修改案例，不能撤回/);
   } finally {
     trace.restore();
   }
@@ -3344,20 +3051,11 @@ test('各节点页面在应用与撤回后都会刷新对话上下文，连续�
     const handover = setupAssistantPage('pages/handover/index.js', handoverNodeData());
     handover.onAssistantOpen();
     await handover.onAssistantApply({
-      detail: { messageId: 'm1', result: { fields: [{ key: 'repairSummary', value: '更换机油机滤' }] } }
+      detail: { messageId: 'm1', result: { fields: [{ key: 'warrantyNote', value: '机油滤芯质保一年' }] } }
     });
-    assert.equal(handover.data.assistantContext.fields.find((field) => field.key === 'repairSummary').value, '更换机油机滤');
+    assert.equal(handover.data.assistantContext.fields.find((field) => field.key === 'warrantyNote').value, '机油滤芯质保一年');
     await handover.undoAssistantApply('m1');
-    assert.equal(handover.data.assistantContext.fields.find((field) => field.key === 'repairSummary').value, '');
-
-    const casePage = setupAssistantPage('pages/case/detail/index.js', caseNodeData());
-    casePage.onAssistantOpen();
-    await casePage.onAssistantApply({
-      detail: { messageId: 'm1', result: { fields: [{ key: 'title', value: '新标题' }] } }
-    });
-    assert.equal(casePage.data.assistantContext.fields.find((field) => field.key === 'title').value, '新标题');
-    await casePage.undoAssistantApply('m1');
-    assert.equal(casePage.data.assistantContext.fields.find((field) => field.key === 'title').value, '');
+    assert.equal(handover.data.assistantContext.fields.find((field) => field.key === 'warrantyNote').value, '');
   } finally {
     trace.restore();
   }

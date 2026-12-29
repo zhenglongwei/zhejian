@@ -12,6 +12,41 @@ const registerStoreSchema = z.object({
 
 const publicTextListSchema = z.array(z.string().trim().max(80)).max(30).optional();
 
+const storePhotoSchema = z.object({
+  id: z.string().trim().max(191).optional().default(''),
+  key: z.string().trim().max(500).optional().default(''),
+  url: z.string().trim().max(500).optional().default('')
+});
+const profilePhotosSchema = z.object({
+  storefront: z.array(storePhotoSchema).max(3).optional(),
+  reception: z.array(storePhotoSchema).max(9).optional(),
+  workshop: z.array(storePhotoSchema).max(9).optional(),
+  bays: z.array(storePhotoSchema).max(9).optional(),
+  equipment: z.array(storePhotoSchema).max(9).optional()
+}).optional();
+const timeSchema = z.string().trim().regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/, '营业时间格式不正确');
+const businessHoursSchema = z.object({
+  openTime: timeSchema.optional().default(''),
+  closeTime: timeSchema.optional().default(''),
+  weekdays: z.array(z.number().int().min(1).max(7)).max(7).optional().default([]),
+  note: z.string().trim().max(80).optional().default('')
+}).refine((value) => !!value.openTime === !!value.closeTime, '请同时填写开始和结束营业时间').optional();
+const technicianSchema = z.object({
+  id: z.string().trim().max(191).optional().default(''),
+  name: z.string().trim().min(1, '请填写技师姓名').max(40),
+  years: z.number().int().min(0).max(60).optional().default(0),
+  avatar: z.string().trim().max(500).optional().default('')
+});
+const qualificationSchema = z.object({
+  type: z.string().trim().max(80).optional().default(''),
+  number: z.string().trim().max(80).optional().default(''),
+  photo: z.string().trim().max(500).optional().default(''),
+  newEnergy: z.boolean().optional().default(false),
+  newEnergyNumber: z.string().trim().max(80).optional().default(''),
+  newEnergyPhoto: z.string().trim().max(500).optional().default(''),
+  newEnergyValidTo: z.string().trim().regex(/^$|^\d{4}-\d{2}-\d{2}$/, '新能源资质有效期格式不正确').optional().default('')
+}).optional();
+
 const feeTermSchema = z.object({
   term: z.string().trim().min(1, '请填写自定义约定').max(80, '自定义约定不能超过 80 个字')
 });
@@ -36,8 +71,16 @@ const updateStoreSchema = z.object({
   services: publicTextListSchema,
   capabilities: publicTextListSchema,
   certificates: publicTextListSchema,
-  publicProfile: z.boolean().optional(),
-  certificateNoteDefault: z.string().trim().max(200, '未签发说明不能超过 200 字').optional()
+  profilePhotos: profilePhotosSchema,
+  businessHours: businessHoursSchema,
+  equipmentTags: publicTextListSchema,
+  technicians: z.array(technicianSchema).max(12).optional(),
+  qualification: qualificationSchema,
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  showLicense: z.boolean().optional(),
+  showQualification: z.boolean().optional(),
+  publicProfile: z.boolean().optional()
 }).refine((value) => Object.keys(value).length > 0, '没有需要更新的内容');
 
 module.exports = { registerStoreSchema, updateStoreSchema, feeTermSchema, itemPriceQuerySchema };

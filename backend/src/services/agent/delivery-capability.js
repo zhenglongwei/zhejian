@@ -8,10 +8,10 @@ const {
   normalizeEvidencePhotos
 } = require('./stage-helpers');
 const { badRequest } = require('../../lib/http-error');
+const pendingContext = require('./pending-photo-context');
 const {
   confirmedRepairLines,
   derivedOldParts,
-  completionCleaningConfirmed,
   completionDeclared
 } = require('../../domain/evidence');
 const { currentConfirmedQuote } = require('../../domain/rules');
@@ -29,12 +29,10 @@ function contextOf(order) {
   const settlement = order.settlement || null;
   const diagnosisOnly = !!(settlement && settlement.kind === 'diagnosis_only');
   const amounts = settlementAmounts(order);
-  const cleaningConfirmed = !diagnosisOnly && completionCleaningConfirmed(order);
   return {
     diagnosisOnly,
     settlementSettled: !!(settlement && settlement.status === 'settled'),
     amounts,
-    cleaningConfirmed,
     derivedOldParts: diagnosisOnly ? 'none' : derivedOldParts(order)
   };
 }
@@ -66,7 +64,6 @@ async function readDeliveryState(orderId, auth, services) {
     cancelled: !!order.cancelledAt,
     diagnosisOnly: ctx.diagnosisOnly,
     settlementSettled: ctx.settlementSettled,
-    cleaningConfirmed: ctx.cleaningConfirmed,
     derivedOldParts: ctx.derivedOldParts,
     blockers: blockersOf(order, ctx),
     canHandover: blockersOf(order, ctx).length === 0,
@@ -85,7 +82,8 @@ async function readDeliveryState(orderId, auth, services) {
     settlement: ctx.amounts,
     caseDraftId: order.caseDraftId || ((order.cases || [])[0] && (order.cases || [])[0].id) || '',
     oldPartsChoices: ['take', 'keep', 'mixed', 'not_applicable', 'none'],
-    photoKinds: ['delivery', 'dashboard', 'belongings']
+    photoKinds: ['delivery', 'dashboard', 'belongings'],
+    ...pendingContext.listForNode(order, 'delivery')
   };
 }
 
@@ -107,22 +105,18 @@ async function handover(orderId, args, auth, services) {
     : input.finalMileage;
   const payload = {
     oldParts,
-    // 仅诊断单的“cleaned”语义是车辆已复原，交车动作本身已由确认环节把关，不再额外要求勾清洁。
-    cleaned: input.cleaned === true || ctx.cleaningConfirmed || ctx.diagnosisOnly,
-    settled: input.settled === undefined ? ctx.settlementSettled : input.settled === true,
+    // 仅诊断单的“cleaned”语义是车辆已复原，交车动作本身已由确认环节把关，不再要求单独勾物品核对。
+    cleaned: input.cleaned === true || ctx.diagnosisOnly,
+    cleaningDone: input.cleaningDone === true,
+    settled: ctx.settlementSettled,
     note: cleanText(input.note, 2000),
     finalMileage,
     fuelLevel: cleanText(input.fuelLevel, 30) || order.fuelLevel || '',
-    pendingConfirmed: input.pendingConfirmed === true,
+    pendingConfirmed: ctx.diagnosisOnly ? true : input.pendingConfirmed !== false,
     warrantyConfirmed: input.warrantyConfirmed === true,
     ownerConfirmed: input.ownerConfirmed === true,
     warrantyNote: cleanText(input.warrantyNote, 500),
-    completedItems: cleanText(input.completedItems, 2000),
-    reworkQuality: cleanText(input.reworkQuality, 2000),
-    unprocessed: cleanText(input.unprocessed, 2000),
-    settlementNote: cleanText(input.settlementNote, 2000),
-    aiSectionsUsed: Array.isArray(input.aiSectionsUsed) ? input.aiSectionsUsed : [],
-    sectionsConfirmed: input.sectionsConfirmed === undefined ? true : input.sectionsConfirmed === true,
+    sectionsConfirmed: true,
     photos
   };
   const updated = await resolved.delivery.handover(orderId, payload, auth);

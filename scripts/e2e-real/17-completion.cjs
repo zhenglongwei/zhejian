@@ -11,7 +11,7 @@ const ORDER_ID = 'o_6fe9098a-8e5d-4e81-b30d-69bdcb057394';
     }, { timeout: 30000, label: '竣工页加载' });
     console.log('COMPLETION_INIT', JSON.stringify({ quality: s.order.qualityStatus, declared: s.declared, checks: s.checks.map(x => ({ key: x.key, checked: x.checked })) }));
     if (!s.declared) {
-      for (const key of ['torque', 'cleaning']) {
+      for (const key of ['torque']) {
         const current = (await flow.state()).pageData.checks.find(x => x.key === key);
         if (current.checked) continue;
         const page = await flow.page();

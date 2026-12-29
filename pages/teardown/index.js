@@ -1,5 +1,7 @@
 const api = require('../../services/api');
+const { mergePhotos } = require('../../utils/pending-photos');
 const validation = require('../../utils/form-validation');
+const { nonEmptyFields, sameAgentFields, joinLines } = require('../../utils/agent-scene');
 const { formatMoney } = require('../../utils/format');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const {
@@ -31,6 +33,13 @@ const CONFIRM_CHANNELS = [
   { value: 'pending', label: '车主小程序确认' },
   { value: 'staff_recorded', label: '店员核对线下确认' }
 ];
+const BASIS_REASON_OPTIONS = [
+  { value: 'cannot_observe_target', label: '现有检查看不到内部' },
+  { value: 'inconclusive_by_method', label: '仪器/外观无法定性内部情况' },
+  { value: 'no_equipment', label: '缺对应非拆检仪器' },
+  { value: 'cost_or_risk_disproportionate', label: '非拆检成本或风险更高' }
+];
+const FREE_AUTH_TERMS = '本次免费拆检，不收取拆检费用';
 
 function authorizationStatusLabel(status) {
   if (status === 'confirmed') return '车主已同意';
@@ -38,17 +47,16 @@ function authorizationStatusLabel(status) {
   return '未授权';
 }
 
-function decorateJudgments(judgments) {
-  return (judgments || []).map((row) => Object.assign({}, row, {
-    sourceText: row.sourceItemName ? `${row.sourceLabel} · ${row.sourceItemName}` : row.sourceLabel,
-    decided: row.status !== 'pending'
-  }));
+function confirmChannelText(channel) {
+  if (channel === 'owner_link') return '车主通过专属链接确认';
+  if (channel === 'staff_recorded') return '店员已核对线下确认';
+  return '';
 }
 
 function decorateAuthorizations(authorizations) {
   return (authorizations || []).map((row) => Object.assign({}, row, {
     amountText: formatMoney(row.amount || 0),
-    partsText: (row.parts || []).join('、'),
+    partsText: (row.parts && row.parts.length) ? row.parts.join('、') : (row.scopeReason || ''),
     statusLabel: authorizationStatusLabel(row.status)
   }));
 }
@@ -65,12 +73,20 @@ function decorateItems(items) {
     sourceText: item.sourceItemName ? `${item.sourceLabel} · ${item.sourceItemName}` : item.sourceLabel,
     result: item.result,
     resultLabel: item.resultLabel,
+    resultText: item.result ? (item.resultLabel || TEARDOWN_RESULT_LABELS[item.result] || item.result) : '待记录',
+    resultStateClass: item.result === 'abnormal' ? 'pill--warning' : (item.result === 'normal' ? 'pill--success' : 'pill--gray'),
     finding: item.finding,
     photos: item.photos || [],
     authorizationId: item.authorizationId,
     authorizationStatus: item.authorizationStatus,
-    authorizationStatusLabel: item.authorizationId ? authorizationStatusLabel(item.authorizationStatus) : '未授权',
+    authorizationStatusLabel: item.authorizationStatusLabel || (item.authorizationId
+      ? authorizationStatusLabel(item.authorizationStatus)
+      : (item.inConfirmedQuote ? '车主已同意（报价）' : '未授权')),
     authorizationAmountText: formatMoney(item.authorizationAmount || 0),
+    authorizationFeeTerms: item.authorizationFeeTerms || '',
+    authorizationRisks: item.authorizationRisks || '',
+    authorizationChannelText: confirmChannelText(item.authorizationConfirmChannel),
+    nonTeardownBasis: item.nonTeardownBasis || null,
     editable: !!item.editable,
     recordable: !!item.recordable
   }));
@@ -86,15 +102,20 @@ Page({
     step: 0,
     finished: false,
     precheckCompleted: false,
-    canDraft: false,
     canEditItems: false,
     canPublish: false,
+    activeTab: 'auth',
+    tabs: [],
+    hero: {
+      authorizedCount: 0, recordedCount: 0, missingCount: 0, pendingAuthCount: 0,
+      progressText: '', emptyText: '', actionLabel: '', actionTab: 'auth'
+    },
     counts: { total: 0, unbound: 0, authorized: 0, pending: 0, missingResult: 0 },
     missingResultParts: [],
     missingResultText: '',
     abnormalItems: [],
-    judgments: [],
     items: [],
+    candidateRows: [],
     authRows: [],
     recordRows: [],
     authorizations: [],
@@ -102,10 +123,10 @@ Page({
     latestReport: null,
     resultOptions: RESULT_OPTIONS,
     channelLabels: CONFIRM_CHANNELS.map((channel) => channel.label),
-    drafting: false,
-    draftMessage: '',
-    overrideForm: { visible: false, judgmentId: '', part: '', reason: '', inspectTarget: '', note: '' },
-    itemForm: { visible: false, id: '', part: '', reason: '', inspectTarget: '', source: 'manual', sourceItemName: '' },
+    itemForm: { visible: false, id: '', part: '', reason: '', inspectTarget: '', source: 'manual', sourceItemName: '', basisReasonCode: 'cannot_observe_target', basisCheckIds: [] },
+    basisReasonOptions: BASIS_REASON_OPTIONS,
+    inspectionChecks: [],
+    basisCheckOptions: [],
     authForm: { amountYuan: '', feeTerms: '', risks: '', confirmChannel: 'pending' },
     channelIndex: 0,
     authorizing: false,
@@ -140,6 +161,11 @@ Page({
   },
 
   onBack() {
+    const chat = this.selectComponent('#agent-chat') || this.selectComponent('#order-agent-chat');
+    if (chat && chat.data.open) {
+      chat.close();
+      return;
+    }
     const pages = getCurrentPages();
     if (pages.length > 1) wx.navigateBack();
     else wx.redirectTo({ url: '/pages/order/detail/index?id=' + this.data.orderId });
@@ -161,40 +187,88 @@ Page({
   },
 
   applyView(view, options = {}) {
-    const items = decorateItems(view.items);
+    // 上方“车主已同意拆检项”只认后端按已确认报价（多份并集）与已确认授权算出的 agreedItems；
+    // 未授权候选单独走 candidateRows 供发起授权/报价选部位，避免孤儿草稿冒充拆检项。
+    const agreedSource = Array.isArray(view.agreedItems) ? view.agreedItems : (view.items || []);
+    const candidateSource = Array.isArray(view.candidateItems)
+      ? view.candidateItems
+      : (view.items || []).filter((item) => !item.authorizationId);
+    const items = decorateItems(agreedSource);
+    const candidateRows = decorateItems(candidateSource);
     const oldRows = {};
     if (options.preserveResultDrafts) {
       (this.data.recordRows || []).forEach((row) => { oldRows[row.id] = row; });
     }
     const suggestions = (this.data.assistantSuggestions || [])
-      .filter((suggestion) => !items.some((item) => item.part === suggestion.part));
+      .filter((suggestion) => !items.concat(candidateRows).some((item) => item.part === suggestion.part));
+    const authorizations = decorateAuthorizations(view.authorizations);
+    const latestReport = view.latestReport || null;
+    const missingResultParts = view.missingResultParts || [];
+    const recordRows = items.filter((item) => item.recordable).map((item) => {
+      const old = oldRows[item.id];
+      const savedIds = new Set((item.photos || []).map((photo) => photo.id));
+      const serverDrafts = (view.pendingPhotos || [])
+        .filter((photo) => photo.pendingRef === item.id)
+        .map((photo) => ({
+          id: 'draft_' + photo.id,
+          photoId: photo.id,
+          url: photo.url,
+          previewUrl: photo.previewUrl || photo.url,
+          caption: photo.caption || ''
+        }));
+      const localDrafts = old
+        ? (old.draftPhotos || []).filter((photo) => !photo.photoId || !savedIds.has(photo.photoId))
+        : [];
+      return Object.assign({}, item, {
+        draftResult: old ? (old.draftResult || '') : (item.result || ''),
+        draftFinding: old ? (old.draftFinding || '') : (item.finding || ''),
+        draftPhotos: mergePhotos(serverDrafts, localDrafts)
+      });
+    });
+    const pendingAuthCount = authorizations.filter((row) => row.status === 'pending').length;
+    const hero = this.buildHero(items, {
+      missingCount: missingResultParts.length,
+      pendingAuthCount,
+      latestReport
+    });
+    const tabs = [
+      { key: 'auth', label: '授权', badge: pendingAuthCount ? String(pendingAuthCount) : '' },
+      { key: 'record', label: '拆检', badge: (items.length && missingResultParts.length) ? String(missingResultParts.length) : '' },
+      { key: 'report', label: '报告', badge: latestReport ? '已发布' : '' }
+    ];
+    let activeTab = this.data.activeTab || 'auth';
+    if (!this._tabInitialized && !options.keepTab) {
+      if (recordRows.length) activeTab = (latestReport && !missingResultParts.length) ? 'report' : 'record';
+      else if (latestReport) activeTab = 'report';
+      else activeTab = 'auth';
+      this._tabInitialized = true;
+    }
     this.setData({
-      view,
+      view: Object.assign({}, view, { items }),
       steps: view.steps || [],
       step: view.step || 0,
       finished: !!view.finished,
       precheckCompleted: !!view.precheckCompleted,
-      canDraft: !!view.canDraft,
       canEditItems: !!view.canEditItems,
       canPublish: !!view.canPublish,
       quoteAuthorized: !!view.quoteAuthorized,
+      activeTab,
+      tabs,
+      hero,
+      inspectionChecks: view.inspectionChecks || [],
+      basisCheckOptions: (view.inspectionChecks || []).map((entry) => Object.assign({}, entry, {
+        checked: ((this.data.itemForm && this.data.itemForm.basisCheckIds) || []).includes(entry.id)
+      })),
       counts: view.counts || { total: 0, unbound: 0, authorized: 0, pending: 0, missingResult: 0 },
-      missingResultParts: view.missingResultParts || [],
-      missingResultText: (view.missingResultParts || []).join('、'),
+      missingResultParts,
+      missingResultText: missingResultParts.join('、'),
       abnormalItems: view.abnormalItems || [],
-      judgments: decorateJudgments(view.judgments),
       items,
+      candidateRows,
       // 只有未授权的部位可以进入新的授权；已授权部位要改范围必须重新登记并重新授权。
-      authRows: items.filter((item) => item.editable).map((item) => Object.assign({}, item, { selected: true })),
+      authRows: candidateRows.filter((item) => item.editable).map((item) => Object.assign({}, item, { selected: true })),
       // 只有挂在车主已同意授权下的部位才能记录拆检结果。
-      recordRows: items.filter((item) => item.recordable).map((item) => {
-        const old = oldRows[item.id];
-        return Object.assign({}, item, {
-          draftResult: old ? (old.draftResult || '') : (item.result || ''),
-          draftFinding: old ? (old.draftFinding || '') : (item.finding || ''),
-          draftPhotos: old ? (old.draftPhotos || []) : []
-        });
-      }),
+      recordRows,
       assistantSuggestions: suggestions,
       abnormalResultItems: items.filter((item) => item.result === 'abnormal').map((item) => ({
         id: item.id,
@@ -202,11 +276,65 @@ Page({
         finding: item.finding,
         resultLabel: item.resultLabel || TEARDOWN_RESULT_LABELS.abnormal
       })),
-      authorizations: decorateAuthorizations(view.authorizations),
+      authorizations,
       reports: view.reports || [],
-      latestReport: view.latestReport || null
+      latestReport
     });
-    this.syncAgentScene(view);
+    this.syncAgentScene(Object.assign({}, view, { items }));
+  },
+
+  buildHero(items, meta) {
+    const authorizedCount = items.length;
+    const recordedCount = items.filter((item) => item.result).length;
+    const latestReport = meta.latestReport;
+    const pendingAuthCount = meta.pendingAuthCount || 0;
+    const missingCount = meta.missingCount || 0;
+    let actionLabel = '去发起授权';
+    let actionTab = 'auth';
+    if (authorizedCount) {
+      if (missingCount > 0 || recordedCount === 0) {
+        actionLabel = recordedCount === 0 ? '进入拆检记录' : '继续记录拆检';
+        actionTab = 'record';
+      } else if (!latestReport) {
+        actionLabel = '去发布拆检报告';
+        actionTab = 'report';
+      } else {
+        actionLabel = '查看拆检记录';
+        actionTab = 'record';
+      }
+    } else if (pendingAuthCount) {
+      actionLabel = '查看授权记录';
+      actionTab = 'auth';
+    }
+    const progressText = authorizedCount
+      ? `已记录 ${recordedCount}/${authorizedCount} 项 · ${latestReport ? '拆检报告已发布' : '拆检报告未发布'}`
+      : '';
+    const emptyText = pendingAuthCount
+      ? `有 ${pendingAuthCount} 项拆检授权等待车主确认`
+      : '车主同意报价中的拆检费或拆检授权后，会显示在这里';
+    return {
+      authorizedCount,
+      recordedCount,
+      missingCount,
+      pendingAuthCount,
+      progressText,
+      emptyText,
+      actionLabel,
+      actionTab
+    };
+  },
+
+  switchTab(event) {
+    const tab = event && event.currentTarget && event.currentTarget.dataset && event.currentTarget.dataset.tab;
+    if (!tab || tab === this.data.activeTab) return;
+    this.setData({ activeTab: tab });
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
+  },
+
+  heroAction() {
+    const tab = (this.data.hero && this.data.hero.actionTab) || 'auth';
+    if (tab !== this.data.activeTab) this.setData({ activeTab: tab });
+    wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
 
   buildAgentScene(view) {
@@ -215,16 +343,31 @@ Page({
     const counts = source.counts || {};
     const names = items.slice(0, 4).map((item) => item.part || '').filter(Boolean).join('、');
     const summary = [
-      items.length ? `已登记 ${items.length} 个拆检部位（${names}${items.length > 4 ? '等' : ''}）` : '尚未登记拆检部位',
+      items.length ? `车主已同意 ${items.length} 个拆检部位（${names}${items.length > 4 ? '等' : ''}）` : '暂无车主已同意的拆检部位',
       `已授权 ${counts.authorized || 0}，待车主确认 ${counts.pending || 0}，缺结果 ${(source.missingResultParts || []).length}`,
       source.latestReport ? '拆检报告已发布' : '拆检报告未发布',
       this.data.finished ? '工单已结束' : ''
     ].filter(Boolean).join('；');
+    const statusLabel = (s) => ({ confirmed: '已授权', sent: '待车主确认', pending: '待车主确认', draft: '草稿', rejected: '已拒绝', expired: '已失效' })[s] || s || '未关联授权';
+    const itemsDetail = joinLines(items.map((it) => `${it.part || it.name || ''}：${statusLabel(it.authorizationStatus)}${it.result ? `，结果：${TEARDOWN_RESULT_LABELS[it.result] || it.result}` : ''}${it.finding ? `，检查发现：${it.finding}` : ''}${it.reason ? `，原因：${it.reason}` : ''}${it.inspectTarget ? `，检查目标：${it.inspectTarget}` : ''}`));
+    const abnormalText = joinLines((this.data.abnormalItems || []).map((it) => `${it.name || it.part || ''}${it.note ? `：${it.note}` : ''}`));
+    const fields = nonEmptyFields({
+      '拆检部位明细（全部，非仅前 4 项）': itemsDetail,
+      '预检异常项明细': abnormalText,
+      '缺结果的已授权部位': (source.missingResultParts || []).join('、')
+    });
+    if (this.data.itemForm && this.data.itemForm.visible) {
+      fields['页面新部位表单未保存输入'] = `部位：${this.data.itemForm.part || '未填'}，原因：${this.data.itemForm.reason || '未填'}，检查目标：${this.data.itemForm.inspectTarget || '未填'}`;
+    }
+    if (this.data.authForm) {
+      fields['当前授权书费用表单填写值'] = `金额：${this.data.authForm.amountYuan || '未填'}，费用约定：${this.data.authForm.feeTerms || '未填'}，风险说明：${this.data.authForm.risks || '未填'}`;
+    }
     return {
       node: 'teardown',
       focusItem: '',
       focusField: '',
       summary,
+      fields,
       ready: !!source.orderId && !this.data.loading && !this.data.error && !this.data.finished
     };
   },
@@ -233,7 +376,8 @@ Page({
     if (!this.data.orderId) return;
     const scene = this.buildAgentScene(view);
     const last = this.data.agentScene || {};
-    if (last.summary === scene.summary && last.ready === scene.ready && last.focusItem === scene.focusItem) return;
+    if (last.summary === scene.summary && last.ready === scene.ready && last.focusItem === scene.focusItem
+      && sameAgentFields(last.fields, scene.fields)) return;
     this.setData({ agentScene: scene });
   },
 
@@ -262,96 +406,20 @@ Page({
     }).catch(() => {});
   },
 
-  // ---------- AI 清单草稿：逐项过目，没有批量确认 ----------
-  generatePlan(event) {
-    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
-    if (this.data.drafting || !this.data.canDraft) return;
-    const force = !!(event && event.currentTarget && event.currentTarget.dataset.force);
-    this.setData({ drafting: true, draftMessage: '' });
-    api.generateTeardownPlan(this.data.orderId, { force }).then((view) => {
-      this.applyView(view);
-      const message = view.message
-        || (view.reused ? '已复用同一份预检事实的草稿' : (view.undecided && view.undecided.length ? `有 ${view.undecided.length} 条草稿依据不足，未进入清单` : ''));
-      this.setData({ draftMessage: message });
-    }).catch((error) => {
-      wx.showToast({ title: error.message || 'AI 清单暂不可用，可手工登记', icon: 'none', duration: 2800 });
-    }).finally(() => this.setData({ drafting: false }));
-  },
-
-  decidePlanItem(event) {
-    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
-    const dataset = (event && event.currentTarget && event.currentTarget.dataset) || {};
-    const judgmentId = dataset.id;
-    const action = dataset.action;
-    if (!judgmentId || !action) return;
-    if (action === 'override') {
-      this.openOverride(judgmentId);
-      return;
-    }
-    this.submitDecision(judgmentId, { action });
-  },
-
-  openOverride(judgmentId) {
-    const row = this.data.judgments.find((item) => item.judgmentId === judgmentId);
-    this.setData({
-      overrideForm: {
-        visible: true,
-        judgmentId,
-        part: row ? row.part : '',
-        reason: row ? row.reason : '',
-        inspectTarget: row ? row.inspectTarget : '',
-        note: ''
-      }
-    });
-  },
-
-  closeOverride() {
-    this.setData({ 'overrideForm.visible': false });
-  },
-
-  onOverrideInput(event) {
-    const field = event.currentTarget.dataset.field;
-    if (!field) return;
-    this.setData({ [`overrideForm.${field}`]: event.detail.value });
-    validation.clearFieldError(this, field);
-  },
-
-  submitOverride() {
-    if (!ensurePermission(this, PERMISSIONS.AI_JUDGMENT_WRITE)) return;
-    const form = this.data.overrideForm;
-    const errors = validation.collectErrors([
-      { key: 'part', label: '拆检部位', target: 'teardown-override-part', message: '请填写拆检部位' },
-      { key: 'reason', label: '为什么必须拆', target: 'teardown-override-reason', message: '请写明为什么必须拆' },
-      { key: 'inspectTarget', label: '拆完看什么', target: 'teardown-override-target', message: '请写明拆完看什么' }
-    ], form).errors;
-    if (errors.length) {
-      return validation.showErrors(this, errors, { title: '改判还差几项', toast: false });
-    }
-    this.submitDecision(form.judgmentId, {
-      action: 'override',
-      part: form.part,
-      reason: form.reason,
-      inspectTarget: form.inspectTarget,
-      note: form.note
-    });
-  },
-
-  submitDecision(judgmentId, payload) {
-    api.decideTeardownPlanItem(this.data.orderId, judgmentId, payload).then((result) => {
-      this.applyView(result.teardown);
-      this.setData({ 'overrideForm.visible': false });
-      wx.showToast({ title: payload.action === 'reject' ? '已否决' : '已记入清单', icon: 'success' });
-    }).catch((error) => {
-      wx.showToast({ title: error.message || '操作失败，请重试', icon: 'none', duration: 2800 });
-    });
-  },
-
   // ---------- 清单：未授权项可增删改 ----------
   openItemForm(event) {
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
     const id = (event && event.currentTarget && event.currentTarget.dataset.id) || '';
-    const item = id ? this.data.items.find((row) => row.id === id) : null;
+    const pool = (this.data.items || []).concat(this.data.candidateRows || []);
+    const item = id ? pool.find((row) => row.id === id) : null;
+    const basisIds = (item && item.nonTeardownBasis && item.nonTeardownBasis.checks || [])
+      .filter((c) => c.status === 'done').map((c) => c.inspectionItemId);
+    const notDoneCheck = item && item.nonTeardownBasis && item.nonTeardownBasis.checks
+      ? item.nonTeardownBasis.checks.find((c) => c.status === 'not_done') : null;
     this.setData({
+      basisCheckOptions: (this.data.inspectionChecks || []).map((entry) => Object.assign({}, entry, {
+        checked: basisIds.includes(entry.id)
+      })),
       itemForm: {
         visible: true,
         id: item ? item.id : '',
@@ -359,7 +427,9 @@ Page({
         reason: item ? item.reason : '',
         inspectTarget: item ? item.inspectTarget : '',
         source: item ? item.source : 'manual',
-        sourceItemName: item ? item.sourceItemName : ''
+        sourceItemName: item ? item.sourceItemName : '',
+        basisReasonCode: (notDoneCheck && notDoneCheck.reasonCode) || 'cannot_observe_target',
+        basisCheckIds: basisIds
       }
     });
   },
@@ -375,6 +445,24 @@ Page({
     validation.clearFieldError(this, field);
   },
 
+  chooseBasisReason(event) {
+    const value = event.currentTarget.dataset.value;
+    if (value) this.setData({ 'itemForm.basisReasonCode': value });
+  },
+
+  toggleBasisCheck(event) {
+    const id = event.currentTarget.dataset.id;
+    if (!id) return;
+    const ids = (this.data.itemForm.basisCheckIds || []).slice();
+    const index = ids.indexOf(id);
+    if (index >= 0) ids.splice(index, 1);
+    else if (ids.length < 8) ids.push(id);
+    this.setData({
+      'itemForm.basisCheckIds': ids,
+      basisCheckOptions: (this.data.inspectionChecks || []).map((entry) => Object.assign({}, entry, { checked: ids.includes(entry.id) }))
+    });
+  },
+
   submitItemForm() {
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
     if (this.data.savingItems) return;
@@ -388,6 +476,8 @@ Page({
       return validation.showErrors(this, errors, { title: '登记还差几项', toast: false });
     }
     this.setData({ savingItems: true });
+    const formChecks = (form.basisCheckIds || []).map((id) => ({ status: 'done', inspectionItemId: id }));
+    formChecks.push({ status: 'not_done', reasonCode: form.basisReasonCode || 'cannot_observe_target' });
     api.saveTeardownItems(this.data.orderId, {
       items: [{
         id: form.id,
@@ -395,7 +485,11 @@ Page({
         reason: form.reason,
         inspectTarget: form.inspectTarget,
         source: form.source || 'manual',
-        sourceItemName: form.sourceItemName || ''
+        sourceItemName: form.sourceItemName || '',
+        nonTeardownBasis: {
+          doubt: `${String(form.part).trim()}：${String(form.reason).trim()}`.slice(0, 200),
+          checks: formChecks
+        }
       }]
     }).then((view) => {
       this.applyView(view);
@@ -428,8 +522,17 @@ Page({
   onAuthInput(event) {
     const field = event.currentTarget.dataset.field;
     if (!field) return;
-    this.setData({ [`authForm.${field}`]: event.detail.value });
+    const patch = { [`authForm.${field}`]: event.detail.value };
+    if (field === 'amountYuan' && Number(event.detail.value) === 0 && String(event.detail.value).trim() !== ''
+      && !String(this.data.authForm.feeTerms || '').trim()) {
+      patch['authForm.feeTerms'] = FREE_AUTH_TERMS;
+    }
+    this.setData(patch);
     validation.clearFieldError(this, field);
+  },
+
+  applyFreeAuthPreset() {
+    this.setData({ 'authForm.amountYuan': '0', 'authForm.feeTerms': FREE_AUTH_TERMS });
   },
 
   onChannelChange(event) {
@@ -448,37 +551,54 @@ Page({
     if (!itemIds.length) {
       errors.push({ key: 'itemIds', label: '拆检部位', target: 'teardown-auth-items', message: '请先登记并勾选本次要拆的部位' });
     }
-    // 报价确认已视同授权：金额与约定以报价单为准，这里只把部位纳入，不再重复填写。
-    if (!this.data.quoteAuthorized) {
-      if (!Number.isInteger(amountCents) || amountCents <= 0) {
-        errors.push({ key: 'amountYuan', label: '拆检费用', target: 'teardown-auth-amount', message: '请填写明确的拆检费用' });
-      }
-      if (!String(form.feeTerms || '').trim()) {
-        errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '请填写费用约定' });
-      } else if (hasOpenEndedFeeTerms(form.feeTerms)) {
-        errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '拆检授权必须写明明确费用，不做上限授权，也不做按实结算' });
-      }
-      if (String(form.risks || '').trim().length < 2) {
-        errors.push({ key: 'risks', label: '可预见风险', target: 'teardown-auth-risks', message: '请写明拆检可预见风险' });
-      }
+    const rawAmount = String(form.amountYuan == null ? '' : form.amountYuan).trim();
+    if (rawAmount === '' || !Number.isInteger(amountCents) || amountCents < 0) {
+      errors.push({ key: 'amountYuan', label: '拆检费用', target: 'teardown-auth-amount', message: '请填写明确的拆检费用；免费拆检请填 0' });
+    }
+    const feeTerms = String(form.feeTerms || '').trim()
+      || (amountCents === 0 ? FREE_AUTH_TERMS : '');
+    if (!feeTerms) {
+      errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '请填写费用约定' });
+    } else if (hasOpenEndedFeeTerms(feeTerms)) {
+      errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '拆检授权必须写明明确费用，不做上限授权，也不做按实结算' });
+    }
+    if (String(form.risks || '').trim().length < 2) {
+      errors.push({ key: 'risks', label: '可预见风险', target: 'teardown-auth-risks', message: '请写明拆检可预见风险' });
     }
     if (errors.length) {
       return validation.showErrors(this, errors, { title: '发起授权前还差几项', toast: false });
     }
     this.setData({ authorizing: true });
-    api.createTeardownAuthorization(this.data.orderId, this.data.quoteAuthorized ? { itemIds } : {
+    const payload = {
       amount: amountCents,
-      feeTerms: String(form.feeTerms).trim(),
+      feeTerms,
       risks: String(form.risks).trim(),
       itemIds,
       confirmChannel: form.confirmChannel
-    }).then((view) => {
-      this.applyView(view);
-      this.setData({ authForm: { amountYuan: '', feeTerms: '', risks: '', confirmChannel: 'pending' }, channelIndex: 0 });
-      wx.showToast({ title: this.data.quoteAuthorized ? '已纳入已确认授权' : (form.confirmChannel === 'pending' ? '已发起，等待车主确认' : '已记录车主确认'), icon: 'success' });
-    }).catch((error) => {
-      wx.showToast({ title: error.message || '授权发起失败', icon: 'none', duration: 2800 });
-    }).finally(() => this.setData({ authorizing: false }));
+    };
+    const send = (extra) => api.createTeardownAuthorization(this.data.orderId, Object.assign({}, payload, extra || {}))
+      .then((view) => {
+        this.applyView(view);
+        this.setData({ authForm: { amountYuan: '', feeTerms: '', risks: '', confirmChannel: 'pending' }, channelIndex: 0 });
+        wx.showToast({ title: form.confirmChannel === 'pending' ? '已发起，等待车主确认' : '已记录车主确认', icon: 'success' });
+      })
+      .catch((error) => {
+        if (error && error.code === 'SOFT_BASIS_CONFIRM_REQUIRED' && error.data && error.data.token) {
+          const tips = (error.data.warnings || [error.message]).filter(Boolean).join('\n');
+          return new Promise((resolve) => {
+            wx.showModal({
+              title: '确认拆检必要性',
+              content: `${tips}\n\n确认仍要对所选部位发起拆检授权吗？`,
+              confirmText: '仍要发起',
+              cancelText: '返回补充',
+              success: (res) => resolve(res && res.confirm ? send({ semanticToken: error.data.token }) : null)
+            });
+          });
+        }
+        wx.showToast({ title: (error && error.message) || '授权发起失败', icon: 'none', duration: 2800 });
+        return null;
+      });
+    return send().finally(() => this.setData({ authorizing: false }));
   },
 
   // 合并发送：预检报告、拆检方案、拆检报价一个链接发给车主，一次确认。
@@ -519,6 +639,7 @@ Page({
     const index = Number(event.currentTarget.dataset.index);
     const row = this.data.recordRows[index];
     if (!row) return;
+    const rowId = row.id;
     wx.chooseMedia({
       count: 1,
       mediaType: ['image'],
@@ -527,16 +648,27 @@ Page({
         const file = result.tempFiles && result.tempFiles[0];
         if (!file || !file.tempFilePath) return;
         this.setData({ [`recordRows[${index}].uploading`]: true });
-        api.uploadImage(file.tempFilePath, 'teardown').then((uploaded) => {
-          const photos = (this.data.recordRows[index].draftPhotos || []).concat([{
+        api.uploadImage(file.tempFilePath, 'teardown', {
+          orderId: this.data.orderId,
+          stage: 'teardown',
+          pendingRef: rowId
+        }).then((uploaded) => {
+          const liveIndex = this.data.recordRows.findIndex((entry) => entry.id === rowId);
+          if (liveIndex < 0) return;
+          const photos = (this.data.recordRows[liveIndex].draftPhotos || []).concat([{
+            id: 'draft_' + (uploaded.id || Date.now()),
+            photoId: uploaded.id || '',
             url: uploaded.url,
             previewUrl: uploaded.previewUrl || uploaded.url,
             caption: ''
           }]);
-          this.setData({ [`recordRows[${index}].draftPhotos`]: photos });
+          this.setData({ [`recordRows[${liveIndex}].draftPhotos`]: photos });
         }).catch((error) => {
           wx.showToast({ title: error.message || '照片上传失败', icon: 'none' });
-        }).finally(() => this.setData({ [`recordRows[${index}].uploading`]: false }));
+        }).finally(() => {
+          const liveIndex = this.data.recordRows.findIndex((entry) => entry.id === rowId);
+          if (liveIndex >= 0) this.setData({ [`recordRows[${liveIndex}].uploading`]: false });
+        });
       }
     });
   },
@@ -546,8 +678,21 @@ Page({
     const photoIndex = Number(event.currentTarget.dataset.photoIndex);
     const row = this.data.recordRows[index];
     if (!row || !Number.isInteger(photoIndex)) return;
-    const photos = (row.draftPhotos || []).filter((item, i) => i !== photoIndex);
-    this.setData({ [`recordRows[${index}].draftPhotos`]: photos });
+    const target = (row.draftPhotos || [])[photoIndex];
+    const removeLocal = () => {
+      const liveRow = this.data.recordRows.find((entry) => entry.id === row.id);
+      if (!liveRow) return;
+      const liveIndex = this.data.recordRows.indexOf(liveRow);
+      const photos = (liveRow.draftPhotos || []).filter((item) => item !== target && !(target && target.url && item.url === target.url));
+      this.setData({ [`recordRows[${liveIndex}].draftPhotos`]: photos });
+    };
+    if (target && target.photoId) {
+      api.deletePendingPhoto(this.data.orderId, target.photoId)
+        .then(removeLocal)
+        .catch((error) => wx.showToast({ title: error.message || '删除照片失败', icon: 'none' }));
+      return;
+    }
+    removeLocal();
   },
 
   previewPhoto(event) {
@@ -581,7 +726,10 @@ Page({
         id: row.id,
         result: row.draftResult,
         finding: row.draftResult === 'normal' ? '' : String(row.draftFinding || '').trim(),
-        photos: (row.draftPhotos || []).map((photo) => ({ url: photo.url, caption: photo.caption || '' }))
+        photos: (row.draftPhotos || []).map((photo) => Object.assign({
+          url: photo.url,
+          caption: photo.caption || ''
+        }, photo.photoId ? { id: photo.photoId } : {}))
       });
     });
     if (!payload.length) {

@@ -1,3 +1,5 @@
+const { lineAmountCents } = require('./quote-line');
+
 function pad2(value) {
   return value < 10 ? '0' + value : '' + value;
 }
@@ -38,9 +40,7 @@ function maskPhone(phone) {
 
 function sumLines(lines) {
   return (lines || []).reduce((total, line) => {
-    const qty = Number(line.qty) || 0;
-    const price = Number(line.price) || 0;
-    return total + qty * price;
+    return total + lineAmountCents(line && line.qty, line && (line.price !== undefined ? line.price : line.priceCents));
   }, 0);
 }
 

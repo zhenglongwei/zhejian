@@ -2,6 +2,7 @@ const config = require('../config');
 const { conflict, badRequest, HttpError } = require('../lib/http-error');
 const { confirmedRepairLines, linePartInfo } = require('../domain/evidence');
 const { lineDecision } = require('../domain/owner-decisions');
+const { lineAmountCents } = require('../../../utils/quote-line');
 
 const SECTIONS = {
   completed: { title: '已完成项目', max: 1200 },
@@ -68,20 +69,29 @@ function completedFacts(order) {
 function unprocessedFacts(order) {
   const facts = [];
   (order.inspectionItems || []).forEach((item) => {
-    if (item.result === 'abnormal' && item.handling === 'observe') {
+    if (item.result === 'not_checked') {
+      facts.push({ name: item.name, status: '本次未检查', reason: clean(item.note, 500) });
+    } else if (item.result === 'abnormal' && item.handling === 'observe') {
       facts.push({ name: item.name, status: '暂时不用管', reason: clean(item.note, 500) });
     }
   });
+  const works = order.repairWorks || [];
   (order.quotes || [])
     .filter((quote) => quote.status === 'confirmed')
     .forEach((quote) => (quote.lines || []).forEach((line) => {
       const decision = lineDecision(line, quote);
-      if (decision === 'agree') return;
-      facts.push({
-        name: line.name,
-        status: decision === 'defer' ? '车主同意报价但暂缓本项' : '车主选择不做本项',
-        reason: clean(line.decisionNote, 500)
-      });
+      if (decision !== 'agree') {
+        facts.push({
+          name: line.name,
+          status: decision === 'defer' ? '车主同意报价但暂缓本项' : '车主选择不做本项',
+          reason: clean(line.decisionNote, 500)
+        });
+        return;
+      }
+      const work = works.find((entry) => entry.quoteLineId === line.id);
+      if (!work || !work.completedAt) {
+        facts.push({ name: line.name, status: '已确认但本次未施工', reason: '' });
+      }
     }));
   const rejectedSupplements = (order.quotes || [])
     .filter((quote) => quote.status === 'rejected' && quote.kind === 'supplement')
@@ -100,7 +110,13 @@ function unprocessedFacts(order) {
       });
     });
   });
-  return facts;
+  const seenFacts = new Set();
+  return facts.filter((item) => {
+    const key = `${item.name}::${item.status}`;
+    if (seenFacts.has(key)) return false;
+    seenFacts.add(key);
+    return true;
+  });
 }
 
 function settlementFacts(order) {
@@ -111,7 +127,7 @@ function settlementFacts(order) {
     kind: settlement.kind,
     quoteTotal: money(quotes.reduce((sum, quote) => sum
       + (quote.lines || []).filter((line) => lineDecision(line, quote) === 'agree')
-        .reduce((lineSum, line) => lineSum + (line.qty || 0) * (line.priceCents || 0), 0), 0)),
+        .reduce((lineSum, line) => lineSum + lineAmountCents(line.qty, line.priceCents), 0), 0)),
     inspectionDiscount: money(settlement.inspectionDiscountCents),
     otherDiscount: money(settlement.otherDiscountCents),
     discountReason: clean(settlement.discountReason, 300),
@@ -248,7 +264,7 @@ function buildLocalDraft(order, section) {
     const facts = unprocessedFacts(order);
     return facts.length
       ? facts.map((item) => `· ${item.name}（${item.status}）${item.reason ? `：${item.reason}` : ''}`).join('\n')
-      : '无已确认的暂缓或拒绝项目，无单独登记的暂时不用管项。';
+      : '本次无未检查、未施工或暂缓项目。';
   }
   if (section === 'warranty') {
     const terms = repairLines(order).filter((line) => clean(line.warranty, 120));
@@ -259,6 +275,7 @@ function buildLocalDraft(order, section) {
   const facts = settlementFacts(order);
   if (!facts) return '结算信息待门店核对。';
   return [
+    facts.kind === 'diagnosis_only' ? '本次为诊断/拆检费用结算。' : '',
     `应收 ${facts.due} 元，实收 ${facts.paid} 元，支付方式：${facts.paymentMethod || '待补充'}。`,
     Number(facts.inspectionDiscount) || Number(facts.otherDiscount)
       ? `优惠：检测减免 ${facts.inspectionDiscount} 元，其他优惠 ${facts.otherDiscount} 元${facts.discountReason ? `（${facts.discountReason}）` : ''}。`

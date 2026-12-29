@@ -3,8 +3,8 @@
 //   group           分组（exterior 车外环检 / cabin 舱内机舱 / lift 举升底盘 / road 路试）
 //   key             项目唯一标识
 //   name            项目名称
-//   quick           快速上检级别：required 必检 / optional 可留未检查 / conditional 命中诉求或相关异常时必检
-//   full            完整上检级别：required 必检 / conditional 按需
+//   quick           快速上检级别：required 必检 / optional 可留未检查 / conditional 按需（路试组在 roadTestRequired 时升级必检）
+//   full            完整上检级别：required 必检 / conditional 选检（当前完成校验不强制，留空不报必检缺口）
 //   safety          安全项：必检的安全项可通过二次确认批量记为正常；选填与按需的安全项不参与批量，保持未检查
 //   quantified      磨损/读数类：异常说明建议带数值或档位（如“前片剩 3mm”）
 //   liftRequired    需举升才能检查：无举升条件时只能记“未检查/无法举升”，不得记正常
@@ -27,7 +27,10 @@ const PRECHECK_CHECKLIST = [
       { key: 'tire_spare', name: '备胎与随车工具', quick: 'optional', full: 'required', safety: false, defaultAction: 'observe', bodyPartExample: '后备箱备胎槽', noteExample: '备胎老化开裂，随车千斤顶缺失' },
       { key: 'wiper', name: '雨刮与玻璃水', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '主驾侧雨刮片', noteExample: '雨刮刮拭后前挡风玻璃留有明显水痕' },
       { key: 'body_doors', name: '四门、机盖、后备箱开合', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '左后车门', noteExample: '左后车门开启卡滞，关闭需用力' },
-      { key: 'body_parts', name: '车身划痕、漆面与外观件', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '右前翼子板', noteExample: '右前翼子板约 10cm 划痕，局部掉漆' }
+      { key: 'body_parts', name: '车身划痕、漆面与外观件', quick: 'required', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '右前翼子板', noteExample: '右前翼子板约 10cm 划痕，局部掉漆' },
+      { key: 'glass_damage', name: '玻璃裂痕与外观', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '前挡风玻璃', noteExample: '前挡风玻璃有长约 12cm 裂纹或边缘崩点' },
+      { key: 'wheel_bolt', name: '轮毂固定螺栓', quick: 'optional', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '左前轮毂螺栓', noteExample: '左前轮一颗固定螺栓松动或滑牙' },
+      { key: 'sunroof', name: '天窗与密封条', quick: 'optional', full: 'conditional', safety: false, defaultAction: 'suggest', bodyPartExample: '天窗密封条', noteExample: '天窗密封条老化变形，排水槽有积水痕迹（无天窗可记不适用）' }
     ]
   },
   {
@@ -39,7 +42,15 @@ const PRECHECK_CHECKLIST = [
       { key: 'fluid_coolant', name: '防冻液液位', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '防冻液膨胀壶', noteExample: '液位低于 MIN 刻度，壶底有少量水迹' },
       { key: 'fluid_steering', name: '转向油液位', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '转向助力油壶', noteExample: '转向油液位低于下限，油液发黑' },
       { key: 'battery', name: '电瓶状态', quick: 'optional', full: 'required', safety: false, quantified: true, defaultAction: 'suggest', bodyPartExample: '蓄电池', noteExample: '实测电压 11.8V，冷启动能力偏弱' },
-      { key: 'fault_light', name: '仪表故障灯', quick: 'required', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '仪表盘', noteExample: '启动后发动机故障灯常亮' }
+      { key: 'fault_light', name: '仪表故障灯', quick: 'required', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '仪表盘', noteExample: '启动后发动机故障灯常亮' },
+      { key: 'window_lock', name: '车窗升降与中控锁', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '左后车窗', noteExample: '左后车窗升降卡滞，一键升降失效' },
+      { key: 'horn', name: '喇叭', quick: 'optional', full: 'conditional', safety: true, defaultAction: 'suggest', bodyPartExample: '车前喇叭', noteExample: '按压喇叭无声或声音嘶哑' },
+      { key: 'ac_cooling', name: '空调制冷效果', quick: 'optional', full: 'required', safety: false, quantified: true, defaultAction: 'suggest', bodyPartExample: '前排空调出风口', noteExample: '制冷模式最大风量下出风温度约 17℃，降温偏慢' },
+      { key: 'cabin_filter', name: '空调滤芯', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '空调滤芯', noteExample: '空调滤芯积尘发黑，边缘有絮状物' },
+      { key: 'air_filter', name: '空气滤芯', quick: 'optional', full: 'conditional', safety: false, defaultAction: 'suggest', bodyPartExample: '发动机空气滤芯', noteExample: '空气滤芯表面灰尘厚积，透光性差' },
+      { key: 'alternator_charge', name: '发电机充电状态', quick: 'optional', full: 'conditional', safety: false, quantified: true, defaultAction: 'now', bodyPartExample: '发电机', noteExample: '着车后充电电压约 12.1V，充电电压偏低' },
+      { key: 'coolant_hose', name: '冷却水管与水箱', quick: 'optional', full: 'required', safety: false, defaultAction: 'suggest', bodyPartExample: '散热器上水管接头', noteExample: '水管接头有水垢及新鲜冷却液痕迹' },
+      { key: 'brake_handbrake', name: '手刹与踏板行程', quick: 'optional', full: 'required', safety: true, defaultAction: 'now', bodyPartExample: '手刹拉杆/制动踏板', noteExample: '手刹拉至第 6 格仍偏松，踏板下踩行程偏长' }
     ]
   },
   {
@@ -83,12 +94,24 @@ const PRECHECK_INTAKE_FIELDS = [
   { key: 'belongings', label: '随车物品与贵重物品确认', required: true }
 ];
 
+// 异常项必填字段（现场照片选拍）：处理结论 + 具体部位 + 现象说明；symptomOnly 症状项豁免 bodyPart。
+const ABNORMAL_REQUIRED_FIELDS = Object.freeze(['handling', 'bodyPart', 'note']);
+
+function precheckChecklistStats(precheckMode) {
+  const mode = precheckMode === 'full' ? 'full' : 'quick';
+  const stats = { total: 0, required: 0, optional: 0, conditional: 0 };
+  PRECHECK_CHECKLIST.forEach((group) => group.items.forEach((entry) => {
+    stats.total += 1;
+    const level = entry[mode] || 'optional';
+    if (Object.prototype.hasOwnProperty.call(stats, level)) stats[level] += 1;
+  }));
+  return stats;
+}
+
 // 已确认的执行规则（方案 C 及此前确认的口径），页面与后端按此校验
 const PRECHECK_RULES = {
   // 检查结果四态
   results: ['normal', 'abnormal', 'unchecked', 'na'],
-  // 异常项证据：必须至少一张已上传照片 + 具体部位 + 现象说明
-  abnormalEvidenceRequired: true,
   // 快速上检可“一键全部正常”，但安全项除外
   quickMarkAllNormalExcludesSafety: true,
   // 方案 C：草稿随时可存；照片失败自动重试；完成上检/进入报价硬卡所有异常照片上传成功
@@ -107,6 +130,8 @@ const PRECHECK_RULES = {
 // 本次没有检查的项目：报价前门店看得见，发给车主后车主报价页也看得见。
 // 只列「必检但没记录」和「已明确记为未检查」的项目；选检与按需项没做时不算缺口，避免把清单当成缺陷表。
 // 未举升时举升组整组算未检查，原因写清是未举升，避免车主以为查过。
+const VEHICLE_RING_ITEM_KEYS = ['body_parts', 'glass_damage', 'fault_light'];
+
 function uncheckedItemsFor(options = {}) {
   const items = Array.isArray(options.inspectionItems) ? options.inspectionItems : [];
   const mode = options.precheckMode === 'full' ? 'full' : 'quick';
@@ -114,6 +139,38 @@ function uncheckedItemsFor(options = {}) {
   const savedByName = new Map(items.map((item) => [String(item.name || '').trim(), item]));
   const list = [];
   const listed = new Set();
+  const schemaVersion = Number(options.precheckSchemaVersion
+    || (items.some((item) => item && item.planSource === 'ai_vehicle') ? 2 : 1));
+
+  if (schemaVersion === 2) {
+    // v2 只列环车固定留证项与已采用清单中未表态的项；未采用的 40 项字典项不算未检缺口。
+    PRECHECK_CHECKLIST.forEach((group) => {
+      group.items.forEach((entry) => {
+        if (!VEHICLE_RING_ITEM_KEYS.includes(entry.key)) return;
+        const saved = savedByName.get(entry.name);
+        listed.add(entry.name);
+        if (saved && saved.result && saved.result !== 'unchecked') return;
+        list.push({
+          name: entry.name,
+          groupName: group.groupName,
+          reason: (saved && String(saved.note || '').trim()) || '本次未检查'
+        });
+      });
+    });
+    items.forEach((item) => {
+      const name = String(item.name || '').trim();
+      if (!name || listed.has(name)) return;
+      if (item.result && item.result !== 'unchecked') return;
+      // 已采用进正式工作清单（ai_vehicle）但尚未填结果或显式未检的项，同样如实告诉车主。
+      list.push({
+        name,
+        groupName: item.groupName || '车辆检测',
+        reason: String(item.note || '').trim() || '本次未检查'
+      });
+      listed.add(name);
+    });
+    return list.slice(0, 60);
+  }
 
   PRECHECK_CHECKLIST.forEach((group) => {
     const liftBlocked = !!group.liftRequired && !liftDone;
@@ -161,5 +218,8 @@ module.exports = {
   PRECHECK_CHECKLIST,
   PRECHECK_INTAKE_FIELDS,
   PRECHECK_RULES,
-  uncheckedItemsFor
+  ABNORMAL_REQUIRED_FIELDS,
+  precheckChecklistStats,
+  uncheckedItemsFor,
+  VEHICLE_RING_ITEM_KEYS
 };

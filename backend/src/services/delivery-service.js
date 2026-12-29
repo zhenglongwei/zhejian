@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { assertHandover } = require('../domain/rules');
 const { toOrderView, caseGeneratedContent, CASE_SUMMARY_VERSION } = require('../domain/view');
-const { parseFinalMileage, completionCleaningConfirmed } = require('../domain/evidence');
+const { parseFinalMileage } = require('../domain/evidence');
 const { badRequest } = require('../lib/http-error');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
@@ -17,6 +17,8 @@ function createCaseData(order, caseId, payload) {
   const generated = caseGeneratedContent(order, payload);
   // 发布前提示只在店员读取案例时实时计算，不是 PublicCase 的持久化字段。
   const { sections, completenessTips, ...facts } = generated;
+  // 先落一版「工单事实保底稿」，进入案例页立刻能看到正文和 FAQ；AI 生成完成后覆盖。
+  const fallback = require('./case-generation-service').fallbackContent({ order, payload });
   return {
     ...facts,
     // 新草稿已使用当前生成规则，不能再被当成需要额外保存一次的历史草稿。
@@ -25,33 +27,46 @@ function createCaseData(order, caseId, payload) {
     orderId: order.id,
     storeId: order.storeId,
     status: 'draft',
-    qualityScore: 70,
+    // 新模板：标题 + 图片 + 正文 + FAQ；正文由 AI 按工单事实生成。
+    templateVersion: 2,
+    aiStatus: 'pending',
+    aiStep: '',
+    qualityScore: 0,
     privacyPassed: false,
-    privacyBlockReasons: ['待完成真实图片脱敏与内容机审'],
+    privacyBlockReasons: [],
+    faq: fallback.faq,
+    caseFacts: fallback.caseFacts,
     sections: {
-      create: sections.map((section) => ({
-        sectionKey: section.sectionKey,
-        title: section.title,
-        body: section.body,
-        sortOrder: section.sortOrder,
+      create: [{
+        sectionKey: 'body',
+        title: '维修记录',
+        body: fallback.bodyText,
+        sortOrder: 0,
         source: 'generated'
-      }))
+      }]
     }
   };
 }
 
 async function handover(orderId, payload, auth) {
+  let createdCaseId = null;
   await prisma.$transaction(async (tx) => {
     const order = await loadOrder(orderId, auth.storeId, tx, true);
     assertHandover(order, payload);
-    assertSettlementTextConsistent(order, payload.settlementNote);
 
     const now = new Date();
     const finalMileage = parseFinalMileage(payload.finalMileage, order.intakeMileage);
     const diagnosisOnly = diagnosisOnlyFor(order);
-    // 竣工已确认车容、工具与随车物品时直接引用竣工结论，交车记录不再重复确认。
-    const cleanedFromCompletion = !diagnosisOnly && completionCleaningConfirmed(order);
-    const cleaned = !!payload.cleaned || cleanedFromCompletion;
+    // 已完成项目、竣工检验与路试、未处理项、费用说明均按本单事实自动拼装，不接受重复改写，避免与施工/结算记录打架。
+    const completedItems = diagnosisOnly ? '' : localDraft(order, 'completed');
+    const reworkQuality = diagnosisOnly ? '' : localDraft(order, 'quality');
+    const unprocessed = diagnosisOnly ? '' : localDraft(order, 'unprocessed');
+    const settlementNote = localDraft(order, 'settlement');
+    assertSettlementTextConsistent(order, settlementNote);
+    const warrantyNote = !diagnosisOnly ? String(payload.warrantyNote || '').trim() : '';
+    // 工具/物品归位核对与车内外清洁都是交车交接动作，由交车勾选直接写入。
+    const cleaned = !!payload.cleaned;
+    const cleaningDone = !!payload.cleaningDone;
     const deliveryPhotos = payload.photos.map((photo) => {
       const evidenceKind = photo.evidenceKind || 'delivery';
       if (!['delivery', 'dashboard', 'belongings'].includes(evidenceKind)) {
@@ -66,19 +81,20 @@ async function handover(orderId, payload, auth) {
         orderId,
         oldParts: payload.oldParts,
         cleaned,
-        settled: payload.settled,
-        note: payload.note,
+        cleaningDone,
+        settled: true,
+        note: payload.note || '',
         finalMileage,
         fuelLevel: payload.fuelLevel || '',
-        pendingConfirmed: !diagnosisOnlyFor(order) ? payload.pendingConfirmed : true,
-        warrantyConfirmed: !diagnosisOnlyFor(order) ? payload.warrantyConfirmed : true,
+        pendingConfirmed: !diagnosisOnly ? payload.pendingConfirmed : true,
+        warrantyConfirmed: !diagnosisOnly ? payload.warrantyConfirmed : true,
         ownerConfirmed: payload.ownerConfirmed,
-        warrantyNote: !diagnosisOnlyFor(order) ? payload.warrantyNote : '',
-        completedItems: diagnosisOnlyFor(order) ? '' : (payload.completedItems || localDraft(order, 'completed')),
-        reworkQuality: diagnosisOnlyFor(order) ? '' : (payload.reworkQuality || localDraft(order, 'quality')),
-        unprocessed: diagnosisOnlyFor(order) ? '' : (payload.unprocessed || localDraft(order, 'unprocessed')),
-        settlementNote: payload.settlementNote || localDraft(order, 'settlement'),
-        aiSectionsUsed: payload.aiSectionsUsed || [],
+        warrantyNote,
+        completedItems,
+        reworkQuality,
+        unprocessed,
+        settlementNote,
+        aiSectionsUsed: [],
         recordedByName: auth.actorName || auth.name || '',
         deliveredAt: now
       }
@@ -94,7 +110,10 @@ async function handover(orderId, payload, auth) {
         where: { orderId, storeId: auth.storeId }
       });
       if (!existingCase) {
-        await tx.publicCase.create({ data: createCaseData(order, `c_${crypto.randomUUID()}`, payload) });
+        const casePayload = { ...payload, completedItems, reworkQuality, unprocessed, settlementNote, warrantyNote };
+        const caseId = `c_${crypto.randomUUID()}`;
+        await tx.publicCase.create({ data: createCaseData(order, caseId, casePayload) });
+        createdCaseId = caseId;
       }
     }
 
@@ -104,10 +123,17 @@ async function handover(orderId, payload, auth) {
       action: 'delivery.completed',
       text: diagnosisOnly
         ? `店员${auth.actorName || auth.name}现场记录车主提车确认；复原、物品交接及车况影像已归档，未生成维修案例`
-        : `店员${auth.actorName || auth.name}现场记录车主交车确认；里程、车况、旧件、未施工项和质保告知已归档${cleanedFromCompletion ? '，车容与随车物品引用竣工检验结论' : ''}，案例草稿已生成`,
+        : `店员${auth.actorName || auth.name}现场记录车主交车确认；里程、物品核对、车况、旧件、未施工项和质保告知已归档，案例草稿已生成`,
       channel: 'merchant_proxy'
     });
   });
+
+  // 交车后自动生成案例正文：不阻塞交车响应，生成失败时回退为工单事实保底。
+  if (createdCaseId) {
+    require('./case-generation-service').startGeneration(createdCaseId, auth).catch((error) => {
+      console.error('[delivery] case generation failed', error && (error.code || error.message));
+    });
+  }
 
   return toOrderView(await loadOrder(orderId, auth.storeId));
 }

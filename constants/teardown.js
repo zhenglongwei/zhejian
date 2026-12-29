@@ -9,14 +9,15 @@ const TEARDOWN_STAGE = 'teardown';
 const TEARDOWN_KIND_PART = 'teardown_part';
 const TEARDOWN_KINDS = [TEARDOWN_KIND_PART];
 
-// 清单推导依据：症状推导、预检异常项、车型常见故障，店员可手工补充。
-const TEARDOWN_SOURCES = ['symptom', 'precheck', 'vehicle', 'manual'];
+// 清单推导依据：症状推导、预检异常项、车型常见故障、店员补充，以及车主确认的报价拆检范围。
+const TEARDOWN_SOURCES = ['symptom', 'precheck', 'vehicle', 'manual', 'quote'];
 
 const TEARDOWN_SOURCE_LABELS = {
   symptom: '症状推导',
   precheck: '预检异常项',
   vehicle: '车型常见故障',
-  manual: '店员补充'
+  manual: '店员补充',
+  quote: '报价单'
 };
 
 // 拆检结果三态；空串只表示尚未拆检。

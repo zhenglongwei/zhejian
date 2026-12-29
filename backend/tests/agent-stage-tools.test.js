@@ -159,7 +159,7 @@ test('阶段工具参数校验：必填、枚举、最少项与多余参数', ()
   assert.match(check('batch_mark_precheck_normal', { scope: 'safety' }), /只能是 non_safety\/all/);
   assert.equal(check('batch_mark_precheck_normal', { scope: 'all' }), '');
   assert.equal(check('save_completion', {
-    checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true } },
+    checks: { torque: true, roadTest: true, projects: { l1: true } },
     roadTestDistanceKm: 3,
     roadTestResult: '正常',
     certificateIssued: false,
@@ -281,8 +281,18 @@ function teardownHarness(options = {}) {
 
 test('拆检：登记清单按部位名解析移除项，授权按车位链接发起并补发检查报告', async () => {
   const harness = teardownHarness();
+  const nonTeardownBasis = {
+    doubt: '左前下摆臂异响来源未明，现有路试无法定性胶套内部撕裂',
+    checks: [{ status: 'not_done', reasonCode: 'cannot_observe_target' }]
+  };
+  await assert.rejects(
+    () => teardownCap.saveTeardownItems('o1', {
+      items: [{ part: '左前下摆臂胶套', reason: '异响需拆检', inspectTarget: '是否开裂', source: 'precheck' }]
+    }, AUTH, harness.services),
+    (error) => error.code === 'NON_TEARDOWN_BASIS_REQUIRED'
+  );
   const saved = await teardownCap.saveTeardownItems('o1', {
-    items: [{ part: '左前下摆臂胶套', reason: '异响需拆检', inspectTarget: '是否开裂', source: 'precheck' }],
+    items: [{ part: '左前下摆臂胶套', reason: '异响需拆检', inspectTarget: '是否开裂', source: 'precheck', nonTeardownBasis }],
     removeParts: ['右前平衡杆球头']
   }, AUTH, harness.services);
   assert.equal(harness.calls.saveItems.length, 1);
@@ -319,11 +329,15 @@ test('拆检：登记清单按部位名解析移除项，授权按车位链接�
   assert.match(authorized.receipt, /等待车主通过专属链接确认/);
   assert.ok(authorized.cues.some((cue) => cue.type === 'newAuthorization'));
 
+  const freeAuth = await teardownCap.createTeardownAuthorization('o1', {
+    amountYuan: 0, feeTerms: '本次免费拆检，不收取拆检费用', risks: '拆装风险', parts: ['左前下摆臂胶套']
+  }, AUTH, harness.services);
+  assert.equal(freeAuth.data.amountYuan, 0, '0 元免费拆检授权支持发起');
+  assert.equal(harness.calls.createAuthorization.at(-1).amount, 0);
   await assert.rejects(
     () => teardownCap.createTeardownAuthorization('o1', {
-      amountYuan: 0, feeTerms: '可抵扣', risks: '拆装风险', parts: ['左前下摆臂胶套']
-    }, AUTH, harness.services),
-    /拆检费用必须大于 0/
+      amountYuan: -1, feeTerms: '可抵扣', risks: '拆装风险', parts: ['左前下摆臂胶套']
+    }, AUTH, harness.services)
   );
   await assert.rejects(
     () => teardownCap.createTeardownAuthorization('o1', {
@@ -551,6 +565,7 @@ test('施工：派工按姓名/编号选在职人员，保存留证与单项完�
   assert.equal(harness.calls.saveWork[0].payload.complete, false);
   assert.equal(harness.calls.saveWork[0].payload.photos.length, 2);
   assert.deepEqual(harness.calls.saveWork[0].payload.oldPartPhotoIds, ['p_inspect']);
+  assert.equal('actionBasis' in harness.calls.saveWork[0].payload, false, 'Agent 传入的处理依据也不再下发');
   assert.match(saved.receipt, /尚未标记完工/);
   assert.deepEqual(saved.cues.find((cue) => cue.type === 'fill'), {
     type: 'fill', stage: 'work', item: '更换前刹车片', fields: ['photos', 'note']
@@ -715,7 +730,7 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
   assert.equal(state.canDeclare, true);
 
   const saved = await completionCap.saveCompletion('o1', {
-    checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true, l2: true } },
+    checks: { torque: true, roadTest: true, projects: { l1: true, l2: true } },
     roadTestDistanceKm: 5,
     roadTestResult: '路试制动正常',
     inspector: '张师傅',
@@ -725,7 +740,6 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
   }, AUTH, services);
   assert.equal(calls[0].checks.torque, true);
   assert.equal(calls[0].checks.roadTest, true);
-  assert.equal(calls[0].checks.cleaning, true);
   assert.deepEqual(calls[0].checks.projects, { l1: true, l2: true });
   assert.equal(calls[0].roadTestDistanceKm, 5);
   assert.equal(calls[0].certificatePhoto.url, PHOTO('cert-1'));
@@ -735,7 +749,7 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
 
   await assert.rejects(
     () => completionCap.saveCompletion('o1', {
-      checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true, l2: true } },
+      checks: { torque: true, roadTest: true, projects: { l1: true, l2: true } },
       roadTestDistanceKm: 5,
       roadTestResult: '正常',
       certificateIssued: true,
@@ -745,7 +759,7 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
     /照片必须先在对话框上传/
   );
   const unsigned = await completionCap.saveCompletion('o1', {
-    checks: { torque: true, roadTest: false, cleaning: true, projects: { l1: true, l2: true } },
+    checks: { torque: true, roadTest: false, projects: { l1: true, l2: true } },
     roadTestDistanceKm: 0,
     roadTestResult: '车主未同意路试',
     certificateIssued: false,
@@ -756,7 +770,7 @@ test('竣工：项目模式按 quoteLineId 映射勾选，合格证照片校验�
   assert.match(unsigned.receipt, /未签发说明：门店未购买纸质合格证/);
 
   const noMileage = await completionCap.saveCompletion('o1', {
-    checks: { torque: true, roadTest: true, cleaning: true, projects: { l1: true, l2: true } },
+    checks: { torque: true, roadTest: true, projects: { l1: true, l2: true } },
     roadTestResult: '路试制动正常',
     inspector: '张师傅'
   }, AUTH, services);
@@ -776,13 +790,13 @@ test('竣工：无项目工单走标准模式，仍校验里程与合格证声�
   const state = await completionCap.readCompletionState('o1', AUTH, services);
   assert.equal(state.mode, 'standard');
   const saved = await completionCap.saveCompletion('o1', {
-    checks: { torque: true, roadTest: false, cleaning: true },
+    checks: { torque: true, roadTest: false },
     roadTestDistanceKm: 0,
     roadTestResult: '未路试，车主只做常规保养',
     certificateIssued: false,
     certificateNote: '本店未签发合格证'
   }, AUTH, services);
-  assert.deepEqual(calls[0].checks, { torque: true, roadTest: false, cleaning: true, projects: {} });
+  assert.deepEqual(calls[0].checks, { torque: true, roadTest: false, projects: {} });
   assert.equal(saved.ok, true);
 });
 
@@ -809,7 +823,6 @@ test('竣工检验：待检验工单走合并能力，逐项映射项目检验�
   assert.equal(state.canInspect, true);
   assert.equal(state.canDeclare, false);
   assert.equal(state.inspectionDone, false);
-  assert.equal(state.cleaningRequired, true);
   assert.equal(state.projects.length, 2);
   assert.equal(state.projects[0].quoteLineId, 'l1');
   assert.equal(state.projects[0].name, '更换前刹车片');
@@ -845,7 +858,7 @@ test('竣工检验：待检验工单走合并能力，逐项映射项目检验�
         { quoteLineId: 'l2', result: 'passed' }
       ],
       photos: [{ url: 'https://evil.test/a.jpg', evidenceKind: 'quality' }],
-      checks: { projects: { l1: true, l2: true }, roadTest: false, cleaning: true },
+      checks: { projects: { l1: true, l2: true }, roadTest: false },
       roadTestDistanceKm: 0,
       roadTestResult: '未路试',
       certificateIssued: false,
@@ -858,7 +871,7 @@ test('竣工检验：待检验工单走合并能力，逐项映射项目检验�
   const passed = await completionCap.saveCompletion('o1', {
     passed: true,
     note: '逐项复验正常',
-    checks: { torque: true, roadTest: false, cleaning: true, projects: { l1: true, l2: true } },
+    checks: { torque: true, roadTest: false, projects: { l1: true, l2: true } },
     projects: [
       { name: '更换前刹车片', result: 'passed' },
       { quoteLineId: 'l2', result: 'passed', note: '' }
@@ -876,7 +889,6 @@ test('竣工检验：待检验工单走合并能力，逐项映射项目检验�
   assert.deepEqual(sent.checks.projects, { l1: true, l2: true });
   assert.equal(sent.checks.torque, true);
   assert.equal(sent.checks.roadTest, false);
-  assert.equal(sent.checks.cleaning, true);
   assert.deepEqual(sent.projectChecks, [
     { quoteLineId: 'l1', result: 'passed', note: '' },
     { quoteLineId: 'l2', result: 'passed', note: '' }
@@ -930,7 +942,7 @@ test('竣工检验：待检验标准旧单一次提交三检验维度、路试�
   await assert.rejects(
     () => completionCap.saveCompletion('o1', {
       passed: true,
-      checks: { torque: true, roadTest: false, cleaning: true },
+      checks: { torque: true, roadTest: false },
       roadTestDistanceKm: 0,
       roadTestResult: '未路试，已说明原因',
       certificateIssued: false,
@@ -946,7 +958,7 @@ test('竣工检验：待检验标准旧单一次提交三检验维度、路试�
       function: { result: 'passed', note: '' },
       safety: { result: 'passed', note: '' },
       leak: { result: 'na', note: '纯电项目无油液检查' },
-      torque: true, roadTest: false, cleaning: true
+      torque: true, roadTest: false
     },
     roadTestDistanceKm: 0,
     roadTestResult: '未路试，车主只做常规检查',
@@ -961,7 +973,6 @@ test('竣工检验：待检验标准旧单一次提交三检验维度、路试�
   assert.equal(calls[0].checks.leak.result, 'na');
   assert.equal(calls[0].checks.leak.note, '纯电项目无油液检查');
   assert.equal(calls[0].checks.torque, true);
-  assert.equal(calls[0].checks.cleaning, true);
   assert.deepEqual(calls[0].photos, []);
   assert.equal(saved.receipt, '竣工检验通过并已留档：标准检验通过；未路试（已说明原因）；未签发说明：门店未购买纸质合格证');
   assert.equal(saved.data.qualityStatus, 'passed');
@@ -1109,7 +1120,7 @@ function deliveryOrder(overrides = {}) {
     completionDeclaredAt: new Date('2026-12-22T05:00:00Z'),
     certificateIssued: true,
     certificateNo: 'ZJ-001',
-    finalChecks: { mode: 'standard', torque: true, roadTest: true, cleaning: true },
+    finalChecks: { mode: 'standard', torque: true, roadTest: true },
     settlement: {
       kind: 'repair',
       status: 'settled',
@@ -1141,7 +1152,6 @@ test('交车：读取门槛与阻碍，交车映射照片/旧件/车主确认并
   assert.equal(state.canHandover, true);
   assert.equal(state.caseDraftId, 'c1');
   assert.deepEqual(state.confirmedItems, ['更换前刹车片']);
-  assert.equal(state.cleaningConfirmed, true);
   assert.equal(state.photoKinds.join(','), 'delivery,dashboard,belongings');
 
   const result = await deliveryCap.handover('o1', {
@@ -1228,7 +1238,7 @@ test('交车：仅诊断结算跳过维修门槛，旧件固定为无旧件', as
     photos: [{ url: PHOTO('delivery-diag'), evidenceKind: 'delivery' }]
   }, AUTH, services);
   assert.equal(calls[0].oldParts, 'none');
-  assert.equal(calls[0].cleaned, true, '无竣工勾选时由能力默认按交车条件复核通过');
+  assert.equal(calls[0].cleaned, true, '诊断提车单随车主确认记为已复原');
   assert.equal(result.data.diagnosisOnly, true);
   assert.match(result.receipt, /车主现场提车确认/);
   assert.equal(result.data.caseDraftId, '');
@@ -1471,6 +1481,7 @@ test('报价：深度诊断/拆检费可直接填写理由/范围/方法、价�
   const FEE_TERMS = '检测费可抵扣后续维修费。如果车主拒绝后续维修，则检测费需单独支付。如果没有检测出问题，不收取检测费';
   const order = baseOrder({
     precheckCompletedAt: new Date('2026-12-22T01:00:00Z'),
+    teardownItems: [{ id: 'ti_scope1', orderId: 'o1', part: '左前轮毂轴承座', reason: '左前轮异响未定位', inspectTarget: '轮毂轴承间隙', authorizationId: '' }],
     diagnosticAuthorizations: [
       {
         id: 'da_confirmed',
@@ -1548,15 +1559,15 @@ test('报价：深度诊断/拆检费可直接填写理由/范围/方法、价�
 
   await assert.rejects(
     () => quoteCap.setDetectionFee('o1', {}, AUTH, services),
-    /金额/
+    (error) => error.code === 'QUOTE_SCOPE_ITEMS_REQUIRED'
   );
   await assert.rejects(
-    () => quoteCap.setDetectionFee('o1', { priceYuan: 180, feeTerms: FEE_TERMS }, AUTH, services),
-    /理由、范围与方法/
+    () => quoteCap.setDetectionFee('o1', { priceYuan: 180, feeTerms: FEE_TERMS, note: '旧式只传文字说明' }, AUTH, services),
+    (error) => error.code === 'QUOTE_SCOPE_ITEMS_REQUIRED'
   );
   await assert.rejects(
-    () => quoteCap.setDetectionFee('o1', { priceYuan: 180, feeTerms: ' ', note: '拆检左前轮异响' }, AUTH, services),
-    /收取约定/
+    () => quoteCap.setDetectionFee('o1', { itemIds: ['ti_fake'] }, AUTH, services),
+    /不存在/
   );
   await assert.rejects(
     () => quoteCap.setDetectionFee('o1', { authorizationId: 'da_unknown' }, AUTH, services),
@@ -1567,8 +1578,33 @@ test('报价：深度诊断/拆检费可直接填写理由/范围/方法、价�
     /还没有得到车主确认/
   );
 
+  // 允许把部位范围先写进拆检费草稿；金额与收取约定只认明确给出的内容，未给则留空待补齐。
+  const scopeOnly = await quoteCap.setDetectionFee('o1', {
+    itemIds: ['ti_scope1'],
+    note: '预检未能定位左前轮异响，需拆下左前轮检查轮毂轴承、半轴外球笼与制动盘片间隙'
+  }, AUTH, services);
+  assert.equal(scopeOnly.ok, true);
+  assert.equal(scopeOnly.data.inspectionFee.priceYuan, 0);
+  assert.equal(scopeOnly.data.inspectionFee.feeTerms, '');
+  assert.match(scopeOnly.receipt, /未擅自定价/);
+  await assert.rejects(
+    () => quoteCap.issueQuote('o1', { forceWithoutPrecheck: true }, AUTH, services),
+    /「深度诊断\/拆检费」金额还未填写/
+  );
+
+  // 补金额但未给约定时保留提示约定未选；再补约定后收齐。
+  const priceOnly = await quoteCap.setDetectionFee('o1', { itemIds: ['ti_scope1'], priceYuan: 180 }, AUTH, services);
+  assert.equal(priceOnly.data.inspectionFee.priceYuan, 180);
+  assert.equal(priceOnly.data.inspectionFee.feeTerms, '');
+  assert.match(priceOnly.receipt, /收取约定未填/);
+  await assert.rejects(
+    () => quoteCap.issueQuote('o1', { forceWithoutPrecheck: true }, AUTH, services),
+    /收取约定/
+  );
+
   const directNote = '拆检左前轮异响，检查分泵活塞是否卡滞，需拆下前轮';
   const direct = await quoteCap.setDetectionFee('o1', {
+    itemIds: ['ti_scope1'],
     priceYuan: 180,
     feeTerms: FEE_TERMS,
     note: directNote
@@ -1579,7 +1615,7 @@ test('报价：深度诊断/拆检费可直接填写理由/范围/方法、价�
   assert.equal(direct.data.lines[0].kind, 'inspection');
   assert.equal(direct.data.lines[0].priceYuan, 180);
   assert.equal(direct.data.lines[0].feeTerms, FEE_TERMS);
-  assert.equal(direct.data.lines[0].note, directNote);
+  assert.ok(Array.isArray(direct.data.lines[0].itemIds) && direct.data.lines[0].itemIds[0] === 'ti_scope1');
   assert.equal(drafts.get('o1|quote').data.main.diagnosticAuthorizationId, '');
 
   const set = await quoteCap.setDetectionFee('o1', { authorizationId: 'da_confirmed' }, AUTH, services, { secret: 'sec', messageId: 'm1' });
@@ -1910,13 +1946,26 @@ test('报价能力：检测/检查类名称不能加入或改名，旧草稿中�
   );
   assert.equal(saved.length, 0, '被拒的改名不写入草稿');
 
+  await assert.rejects(
+    () => quoteCap.addQuoteLines('o1', {
+      lines: [{ name: '左前大灯检查与近光灯泡更换', priceYuan: 180 }]
+    }, AUTH, services),
+    /属于检测\/检查项目/
+  );
+  await assert.rejects(
+    () => quoteCap.addQuoteLines('o1', {
+      lines: [{ name: '检查并视情况更换刹车盘', priceYuan: 180 }]
+    }, AUTH, services),
+    /属于检测\/检查项目/
+  );
+
   const added = await quoteCap.addQuoteLines('o1', {
-    lines: [{ name: '左前大灯检查与近光灯泡更换', priceYuan: 180 }]
+    lines: [{ name: '左前大灯近光灯泡更换', priceYuan: 180 }]
   }, AUTH, services);
   assert.equal(added.ok, true);
   assert.deepEqual(drafts.get('o1|quote').data.main.lines.map((line) => line.name), [
     '更换前刹车片',
-    '左前大灯检查与近光灯泡更换'
+    '左前大灯近光灯泡更换'
   ]);
 });
 

@@ -10,7 +10,7 @@
         <view class="tiny">当前列表</view>
       </view>
     </view>
-    <view class="page-head__desc">整理真实项目与费用，检测、处理图片后再公开。</view>
+    <view class="page-head__desc">系统按工单自动生成案例，你只需核对标题、常见问题和图片。</view>
   </view>
 
   <scroll-view scroll-x class="tabs" enhanced show-scrollbar="{{false}}">
@@ -60,7 +60,7 @@
     <view class="case-title">{{item.title}}</view>
     <view class="case-meta">
       <text class="pill {{item.statusClass}}">{{item.statusText}}</text>
-      <text class="tiny">质量分 {{item.scoreText}}</text>
+      <text class="tiny">{{item.needsMaskCount ? item.needsMaskCount + ' 张图待打码' : (item.publicImageCount || 0) + ' 张公开图'}}</text>
     </view>
     <view wx:if="{{item.privacyBlockReasons && item.privacyBlockReasons.length && item.status !== 'published'}}" class="case-risk-line">
       {{item.privacyBlockReasons[0]}}

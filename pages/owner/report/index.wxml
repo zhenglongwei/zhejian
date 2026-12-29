@@ -50,7 +50,7 @@
           <view class="report-fee-item__name">{{item.name}}<text wx:if="{{item.fromSupplement}}" class="report-tag">增项</text></view>
           <text class="report-fee-item__amount">{{item.amountText}}</text>
         </view>
-        <view class="report-fee-item__meta">{{item.qty}} × {{item.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{item.partSource}}"> · {{item.partSource}}</text><text wx:if="{{item.partBrand}}"> · {{item.partBrand}}</text><text wx:if="{{item.partModel}}"> {{item.partModel}}</text></view>
+        <view class="report-fee-item__meta">{{item.qty}}{{item.unit || ''}} × {{item.kind === 'inspection' ? '授权费用' : '成交单价'}}<text wx:if="{{item.partSource}}"> · {{item.partSource}}</text><text wx:if="{{item.partBrand}}"> · {{item.partBrand}}</text><text wx:if="{{item.partModel}}"> {{item.partModel}}</text></view>
         <view wx:if="{{item.feeSplitText}}" class="report-fee-item__meta">{{item.feeSplitText}}</view>
         <view wx:if="{{item.kind === 'inspection' && item.feeTerms}}" class="report-fee-item__meta">费用约定：{{item.feeTerms}}</view>
         <view wx:if="{{item.warranty}}" class="report-fee-item__meta">质保：{{item.warranty}}</view>
