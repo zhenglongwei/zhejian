@@ -286,6 +286,7 @@ test('未打码只提醒不拦发布：确认后照常发布并带上确认', as
     await page.publish();
     assert.equal(calls.modals.length, 1, '仍会弹发布确认，并带上打码提醒');
     assert.match(calls.modals[0].content, /建议先打码/);
+    assert.match(calls.modals[0].content, /公开页会显示车主逐项确认的项数（含暂缓、不做）/);
     await calls.modals[0].success({ confirm: true });
     await waitFor(page, () => !!published);
     assert.deepEqual(published.body, { expectedVersion: 3, confirmed: true });
@@ -293,6 +294,38 @@ test('未打码只提醒不拦发布：确认后照常发布并带上确认', as
     assert.equal(page.data.canEdit, false);
   } finally {
     api.publishCase = original;
+    restore();
+    cleanup(page);
+  }
+});
+
+test('案例编辑页的报价块显示车主逐项确认的项数（与公开页同一句话），没有确认数据时不显示', async () => {
+  const item = fixture({
+    bodyNodes: [
+      { key: 'inspect', title: '检测过程', text: '前刹车片厚度不足。' },
+      { key: 'quote', title: '报价', text: '' }
+    ],
+    caseFacts: {
+      quote: {
+        totalCents: 28000, paidCents: 28000, dueCents: 28000, discountCents: 0,
+        items: [{ name: '前刹车片更换', amountCents: 28000 }],
+        confirmation: { agreed: 2, deferred: 1, rejected: 1, ownerLink: true }
+      }
+    }
+  });
+  const { page, restore } = await loadedPage(item);
+  try {
+    const quoteNode = page.data.nodes.find((node) => node.key === 'quote');
+    assert.equal(quoteNode.quote.confirmationText, '车主本人经专属链接逐项确认：同意 2 项、暂缓 1 项、不做 1 项');
+
+    page.setData({ item: { ...page.data.item, caseFacts: { quote: { ...item.caseFacts.quote, items: [{ name: '前刹车片更换', amountCents: 28000 }], confirmation: { agreed: 1, deferred: 0, rejected: 0, ownerLink: false } } } } });
+    page.refreshDerived();
+    assert.equal(page.data.nodes.find((node) => node.key === 'quote').quote.confirmationText, '车主逐项确认：同意 1 项');
+
+    page.setData({ item: { ...page.data.item, caseFacts: { quote: { items: [{ name: '前刹车片更换', amountCents: 28000 }] } } } });
+    page.refreshDerived();
+    assert.equal(page.data.nodes.find((node) => node.key === 'quote').quote.confirmationText, '', '旧案例没有确认汇总时不显示');
+  } finally {
     restore();
     cleanup(page);
   }

@@ -15,7 +15,7 @@ const { detectPlateRegions } = require('./plate-detector');
 const { analyzeLocalText } = require('./case-review-rules');
 const { caseDetailInclude } = require('./case-service');
 const { caseGeneratedContent, caseAmountSummary, publicMileageKm } = require('../domain/view');
-const { lineDecision } = require('../domain/owner-decisions');
+const { lineDecision, quoteDecisionSummary } = require('../domain/owner-decisions');
 
 const BODY_SECTION_KEY = 'body';
 const BODY_SECTION_TITLE = '维修记录';
@@ -118,6 +118,25 @@ function inspectionFacts(order) {
   };
 }
 
+// 车主对已确认报价的逐项决定（同意 / 暂缓 / 不做）。已确认报价里车主没单独改过的行按「同意」算（历史兼容）。
+// 暂缓、不做也照实记下来：被车主否掉的项目留在记录里，比只写「同意」更经得起核对。
+// ownerLink 只有在每一份已确认报价都由车主本人经专属链接确认时才为 true。
+function quoteConfirmation(order) {
+  const confirmed = (order.quotes || []).filter((quote) => quote.status === 'confirmed');
+  const counts = confirmed.reduce((sum, quote) => {
+    const summary = quoteDecisionSummary(quote);
+    sum.agreed += summary.agree;
+    sum.deferred += summary.defer;
+    sum.rejected += summary.reject;
+    return sum;
+  }, { agreed: 0, deferred: 0, rejected: 0 });
+  if (!counts.agreed && !counts.deferred && !counts.rejected) return null;
+  return {
+    ...counts,
+    ownerLink: confirmed.every((quote) => quote.confirmChannel === 'owner_link')
+  };
+}
+
 function quoteFacts(order) {
   const amounts = caseAmountSummary(order);
   const settlement = order.settlement || null;
@@ -135,6 +154,7 @@ function quoteFacts(order) {
     discountCents,
     paidCents: paidCents > 0 ? paidCents : Math.max(0, amounts.totalCents - discountCents),
     dueCents: Math.max(0, amounts.totalCents - discountCents),
+    confirmation: quoteConfirmation(order),
     items: amounts.projects.map((project) => {
       const hasParts = project.supplyType === 'parts';
       const brand = hasParts ? cleanText(project.partBrand) : '';

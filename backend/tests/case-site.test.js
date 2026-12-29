@@ -70,12 +70,12 @@ function fakeService(initial = [makeCase()]) {
   return service;
 }
 
-async function start(t, service) {
+async function start(t, service, siteOverrides = {}) {
   const app = express();
   app.use(express.json());
   app.use('/', createCaseSiteRouter({
     service,
-    site: { canonicalBaseUrl: 'https://example.test', noindex: false }
+    site: { canonicalBaseUrl: 'https://example.test', noindex: false, ...siteOverrides }
   }));
   app.use('/api/v1/public/reports', (req, res) => res.status(201).json({ code: 0, data: { accepted: true } }));
   const server = http.createServer(app);
@@ -277,4 +277,131 @@ test('门店公开页展示实景、设备、技师、资质和地图坐标，�
   }
   assert.match(html, /data-image-zoom/);
   assert.doesNotMatch(html, /storage:\/\//);
+});
+
+function makeV2Case(overrides = {}) {
+  return {
+    id: 'case-v2',
+    title: '2021款大众迈腾油底壳渗油，更换密封垫及机油',
+    templateVersion: 2,
+    vehicle: '大众 迈腾',
+    mileageKm: 33000,
+    mileageText: '约 3 万公里',
+    summary: '车辆停放后地面有油渍，检查为油底壳密封处渗油。',
+    serviceName: '更换油底壳密封垫及机油',
+    questionSlug: 'brake-pad-replacement',
+    questionTitle: '刹车片什么时候需要更换？',
+    sections: [{
+      key: 'body', title: '维修记录',
+      body: '「故障现象」\n车辆停放后地面有油渍。\n\n「检测过程」\n油底壳密封处渗油。\n\n「施工过程」\n更换油底壳密封垫及机油。'
+    }],
+    faq: [{ question: '油底壳渗油还能继续开吗？', answer: '建议尽快检查油位并到店检测。' }],
+    caseFacts: {
+      inspection: {
+        total: 2, abnormalCount: 1,
+        abnormal: [{ id: 'i1', name: '油底壳', note: '密封处渗油' }],
+        all: [{ id: 'i1', name: '油底壳', result: '异常', note: '密封处渗油' }]
+      },
+      quote: {
+        totalCents: 90000, paidCents: 90000, dueCents: 90000, discountCents: 0,
+        confirmation: { agreed: 2, deferred: 1, rejected: 1, ownerLink: true },
+        items: [{ name: '深度诊断/拆检费', amountCents: 10000 }, { name: '更换油底壳密封垫及机油', amountCents: 80000 }]
+      },
+      works: [{ id: 'w1', name: '更换油底壳密封垫及机油', note: '复装后路试检查无渗漏' }]
+    },
+    serviceMonth: '2026 年 12 月',
+    durationText: '约 1 小时',
+    publishedAt: '2026-12-29',
+    updatedAt: '2026-12-29',
+    factBoundary: '事实边界：检测发现只代表本单已记录的检查结果。',
+    limitation: '本案例仅记录该车辆在特定检测与施工条件下的处理过程，不构成通用维修结论或统一报价；具体方案需以实车检查为准。',
+    canonicalPath: '/cases/case-v2',
+    store: {
+      id: 'store-1', name: '杭州测试认证汽修有限公司', city: '杭州市', address: '杭州市测试路 88 号',
+      phone: '0571-88886666', openingHours: '08:30–18:30', services: ['底盘'], capabilities: ['大众'],
+      verificationText: '营业执照与主体信息已通过平台认证核验'
+    },
+    images: [],
+    ...overrides
+  };
+}
+
+test('新版案例页首屏给出门店地址电话营业时间、问题归类、相关案例与结构化实体', async (t) => {
+  const service = fakeService([makeV2Case()]);
+  const origin = await start(t, service);
+  const html = await (await fetch(`${origin}/cases/case-v2`)).text();
+  for (const expected of [
+    '案例事实与维修门店', '杭州市测试路 88 号', '0571-88886666', '08:30–18:30',
+    'href="/stores/store-1"', 'href="/questions/brake-pad-replacement"', '本单确认费用', '¥900.00',
+    '"contentLocation":{"@type":"AutoRepair"', '"author":{"@type":"AutoRepair"', '"publisher":{"@type":"AutoRepair"',
+    '"openingHours":"08:30–18:30"', '2026-12-29', '适用边界与局限', '举报或纠错',
+    'rel="alternate" type="text/markdown" href="/cases/case-v2.md"'
+  ]) {
+    assert.ok(html.includes(expected), `新版案例页应包含 ${expected}`);
+  }
+  // 车主逐项确认（含暂缓、不做）、记录来源与报价留痕：可见事实表、JSON-LD 与 Markdown 同一口径。
+  for (const expected of [
+    '报价确认', '车主本人经专属链接逐项确认：同意 2 项、暂缓 1 项、不做 1 项',
+    '记录来源', '辙见按工单记录生成，门店不能改写正文',
+    '上表只列车主同意的项目；已确认报价不会被改写，改价只能追加新版本。',
+    '"name":"报价确认","value":"车主本人经专属链接逐项确认：同意 2 项、暂缓 1 项、不做 1 项"',
+    '"name":"记录来源","value":"辙见按工单记录生成，门店不能改写正文"'
+  ]) {
+    assert.ok(html.includes(expected), `新版案例页应包含 ${expected}`);
+  }
+  const store = await (await fetch(`${origin}/stores/store-1`)).text();
+  for (const expected of [
+    '"@type":"AutoRepair"', '"openingHours":"08:30–18:30"', '"areaServed"', '"@type":"ItemList"',
+    '杭州市测试路 88 号', '0571-88886666', '/cases/case-v2'
+  ]) {
+    assert.ok(store.includes(expected), `门店页应包含 ${expected}`);
+  }
+  const markdown = await (await fetch(`${origin}/cases/case-v2.md`)).text();
+  for (const expected of [
+    '- 门店：杭州测试认证汽修有限公司（https://example.test/stores/store-1）',
+    '- 地址：杭州市测试路 88 号', '- 电话：0571-88886666', '- 营业时间：08:30–18:30',
+    '- 本单确认费用：900.00 元', '## 适用边界', '原文链接：https://example.test/cases/case-v2'
+  ]) {
+    assert.ok(markdown.includes(expected), `新版 Markdown 应包含 ${expected}`);
+  }
+  for (const expected of [
+    '- 报价确认：车主本人经专属链接逐项确认：同意 2 项、暂缓 1 项、不做 1 项（未同意项目不计入上项费用）',
+    '- 记录来源：辙见按工单记录生成，门店不能改写正文'
+  ]) {
+    assert.ok(markdown.includes(expected), `新版 Markdown 应包含 ${expected}`);
+  }
+  const feed = await (await fetch(`${origin}/v1/cases/case-v2.json`)).json();
+  assert.equal(feed.store.phone, '0571-88886666');
+  assert.equal(feed.questionTitle, '刹车片什么时候需要更换？');
+});
+
+test('首页展示收录门店与 ItemList，sitemap 带 lastmod，llms.txt 带门店联系方式；预发 noindex 时 robots 全站禁止抓取', async (t) => {
+  const service = fakeService([makeCase(), makeV2Case()]);
+  const origin = await start(t, service);
+  const home = await (await fetch(`${origin}/`)).text();
+  for (const expected of [
+    'id="home-stores"', '收录门店', 'href="/stores/store-1"', '2 个公开案例', '"@type":"ItemList"', '"@type":"Organization"'
+  ]) {
+    assert.ok(home.includes(expected), `首页应包含 ${expected}`);
+  }
+  const cases = await (await fetch(`${origin}/cases`)).text();
+  assert.match(cases, /"@type":"ItemList"/);
+  const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+  assert.match(sitemap, /<lastmod>2026-12-29<\/lastmod>/);
+  const llms = await (await fetch(`${origin}/llms.txt`)).text();
+  assert.match(llms, /llms-full\.txt/);
+  assert.match(llms, /电话 0571-88886666/);
+  assert.match(llms, /营业时间 08:30–18:30/);
+  assert.match(llms, /2 个公开案例/);
+  const index = await (await fetch(`${origin}/v1/index.json`)).json();
+  assert.equal(index.stores.length, 1);
+  assert.equal(index.stores[0].caseCount, 2);
+  assert.equal(index.questions.length, 1);
+
+  const stagingOrigin = await start(t, service, { noindex: true });
+  const robots = await (await fetch(`${stagingOrigin}/robots.txt`)).text();
+  assert.match(robots, /User-agent: \*\nDisallow: \/\n/);
+  assert.doesNotMatch(robots, /Allow:/);
+  const page = await fetch(`${stagingOrigin}/`);
+  assert.match(page.headers.get('x-robots-tag') || '', /noindex/);
 });

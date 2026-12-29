@@ -77,6 +77,7 @@ function createCaseSiteRouter(options = {}) {
       stats: { caseCount: data.cases.length, storeCount: data.stores.length, questionCount: questions.length },
       questions,
       cases: data.cases.slice(0, 12),
+      stores: data.stores,
       path: '/'
     }));
   }));
@@ -99,8 +100,9 @@ function createCaseSiteRouter(options = {}) {
   router.get('/cases/:id.md', asyncRoute(async (req, res, next) => {
     try {
       noStore(res);
+      const base = String(site.canonicalBaseUrl || '').replace(/\/$/, '');
       const item = content.normalizeCase(await service.getCase(req.params.id, {}, { fullContent: true }));
-      res.type('text/markdown; charset=utf-8').send(content.caseMarkdown(item));
+      res.type('text/markdown; charset=utf-8').send(content.caseMarkdown(item, { baseUrl: base }));
     } catch (error) {
       if (error.status === 404) return notFound(req, res);
       next(error);
@@ -162,26 +164,46 @@ function createCaseSiteRouter(options = {}) {
     res.type('html').send(render.renderAbout({ site, path: '/about', reported: req.query.reported === '1' }));
   });
 
+  const dayOf = (value) => {
+    const raw = String(value || '').trim();
+    return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : '';
+  };
+  const latestDay = (items) => items.map((item) => dayOf(item && (item.updatedAt || item.publishedAt))).filter(Boolean).sort().pop() || '';
+
   router.get('/sitemap.xml', asyncRoute(async (req, res) => {
     noStore(res);
     const base = String(site.canonicalBaseUrl || '').replace(/\/$/, '');
     const data = await loadCases();
-    const urls = [
-      '/', '/cases', '/questions', '/about',
-      ...data.cases.map((item) => `/cases/${encodeURIComponent(item.id)}`),
-      ...data.stores.map((store) => `/stores/${encodeURIComponent(store.id)}`),
-      ...content.questionsWithCases(data.cases).map((question) => `/questions/${question.slug}`)
+    const questions = content.questionsWithCases(data.cases);
+    const entries = [
+      { loc: '/', lastmod: latestDay(data.cases) },
+      { loc: '/cases', lastmod: latestDay(data.cases) },
+      { loc: '/questions', lastmod: latestDay(questions.flatMap((question) => question.cases)) },
+      { loc: '/about' },
+      ...data.cases.map((item) => ({
+        loc: `/cases/${encodeURIComponent(item.id)}`,
+        lastmod: dayOf(item.updatedAt || item.publishedAt)
+      })),
+      ...data.stores.map((store) => ({
+        loc: `/stores/${encodeURIComponent(store.id)}`,
+        lastmod: dayOf(store.latestPublishedAt)
+      })),
+      ...questions.map((question) => ({
+        loc: `/questions/${question.slug}`,
+        lastmod: latestDay(question.cases)
+      }))
     ];
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((url) => `\n  <url><loc>${render.escapeHtml(base + url)}</loc></url>`).join('')}\n</urlset>\n`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `\n  <url><loc>${render.escapeHtml(base + entry.loc)}</loc>${entry.lastmod ? `<lastmod>${entry.lastmod}</lastmod>` : ''}</url>`).join('')}\n</urlset>\n`;
     res.type('application/xml; charset=utf-8').send(xml);
   }));
 
   router.get('/robots.txt', (req, res) => {
     noStore(res);
     const base = String(site.canonicalBaseUrl || '').replace(/\/$/, '');
-    const body = process.env.CASE_SITE_ALLOW_INDEX === '0'
+    const allowIndex = site.noindex !== true && process.env.CASE_SITE_ALLOW_INDEX !== '0';
+    const body = !allowIndex
       ? 'User-agent: *\nDisallow: /\n'
-      : `User-agent: *\nAllow: /cases/\nAllow: /questions/\nAllow: /stores/\nAllow: /about\nDisallow: /api/\nDisallow: /admin/\nDisallow: /cases?\n\nSitemap: ${base}/sitemap.xml\n`;
+      : `User-agent: *\nAllow: /cases/\nAllow: /questions/\nAllow: /stores/\nAllow: /about\nAllow: /llms.txt\nAllow: /llms-full.txt\nDisallow: /api/\nDisallow: /admin/\nDisallow: /cases?\n\nSitemap: ${base}/sitemap.xml\n`;
     res.type('text/plain; charset=utf-8').send(body);
   });
 
@@ -189,29 +211,44 @@ function createCaseSiteRouter(options = {}) {
     noStore(res);
     const base = String(site.canonicalBaseUrl || '').replace(/\/$/, '');
     const data = await loadCases();
+    const questions = content.questionsWithCases(data.cases);
     const lines = [
       '# 辙见案例库', '',
       '> 来自真实维修记录的故障判断、检测依据、已确认报价构成、施工与验证案例。个案不构成通用维修或报价承诺。', '',
+      `- 站点：${base}/`,
+      `- 全部案例全文：${base}/llms-full.txt`,
+      `- 结构化索引：${base}/v1/index.json`,
+      `- 站点地图：${base}/sitemap.xml`,
+      '',
       '## 问题指南', ''
     ];
-    for (const question of content.questionsWithCases(data.cases)) {
+    for (const question of questions) {
       lines.push(`- [${question.title}](${base}/questions/${question.slug}): ${question.quickAnswer}`);
     }
     lines.push('', '## 公开案例', '');
     for (const item of data.cases) {
-      lines.push(`- [${item.title}](${base}/cases/${encodeURIComponent(item.id)}): ${item.summary}`);
+      const meta = [item.vehicle, item.serviceName, item.publishedAt].filter(Boolean).join(' · ');
+      lines.push(`- [${item.title}](${base}/cases/${encodeURIComponent(item.id)}): ${item.summary}${meta ? `（${meta}）` : ''}`);
     }
     lines.push('', '## 门店', '');
     for (const store of data.stores) {
-      lines.push(`- [${store.name}](${base}/stores/${encodeURIComponent(store.id)}): ${[store.city, store.services].filter(Boolean).join(' / ')}`);
+      const facts = [
+        store.city,
+        store.address,
+        store.phone ? `电话 ${store.phone}` : '',
+        store.openingHours ? `营业时间 ${store.openingHours}` : '',
+        store.caseCount ? `${store.caseCount} 个公开案例` : ''
+      ].filter(Boolean).join(' · ');
+      lines.push(`- [${store.name}](${base}/stores/${encodeURIComponent(store.id)}): ${facts}`);
     }
     res.type('text/plain; charset=utf-8').send(lines.join('\n') + '\n');
   }));
 
   router.get('/llms-full.txt', asyncRoute(async (req, res) => {
     noStore(res);
+    const base = String(site.canonicalBaseUrl || '').replace(/\/$/, '');
     const data = await loadCases();
-    const body = data.cases.map((item) => content.caseMarkdown(item)).join('\n\n---\n\n');
+    const body = data.cases.map((item) => content.caseMarkdown(item, { baseUrl: base })).join('\n\n---\n\n');
     res.type('text/plain; charset=utf-8').send(body.slice(0, 3_000_000));
   }));
 
@@ -237,12 +274,37 @@ function createCaseSiteRouter(options = {}) {
 
   router.get('/v1/index.json', asyncRoute(async (req, res) => {
     noStore(res);
+    const base = String(site.canonicalBaseUrl || '').replace(/\/$/, '');
     const data = await loadCases();
+    const questions = content.questionsWithCases(data.cases);
     res.json({
       name: site.name,
-      cases: data.cases.map((item) => ({ id: item.id, title: item.title, path: `/cases/${item.id}`, summary: item.summary })),
-      questions: content.questionsWithCases(data.cases).map((item) => ({ slug: item.slug, question: item.question, path: `/questions/${item.slug}` })),
-      stores: data.stores.map((store) => ({ id: store.id, name: store.name, city: store.city, path: `/stores/${store.id}` }))
+      baseUrl: base,
+      llms: `${base}/llms.txt`,
+      llmsFull: `${base}/llms-full.txt`,
+      sitemap: `${base}/sitemap.xml`,
+      cases: data.cases.map((item) => ({
+        id: item.id,
+        title: item.title,
+        path: `/cases/${item.id}`,
+        summary: item.summary,
+        vehicle: item.vehicle || '',
+        serviceName: item.serviceName || '',
+        publishedAt: item.publishedAt || ''
+      })),
+      questions: questions.map((item) => ({
+        slug: item.slug,
+        question: item.question,
+        path: `/questions/${item.slug}`,
+        caseCount: item.caseCount
+      })),
+      stores: data.stores.map((store) => ({
+        id: store.id,
+        name: store.name,
+        city: store.city,
+        path: `/stores/${store.id}`,
+        caseCount: store.caseCount || 0
+      }))
     });
   }));
 

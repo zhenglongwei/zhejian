@@ -423,6 +423,12 @@
   font-weight: var(--weight-semibold);
 }
 
+.case-quote__confirm {
+  padding-bottom: 4px;
+  font-size: var(--font-micro);
+  color: var(--color-text-secondary);
+}
+
 .case-image-chip__caption {
   width: 100%;
   padding: 4px 0;

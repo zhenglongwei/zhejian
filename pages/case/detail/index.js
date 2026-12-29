@@ -68,6 +68,21 @@ function quoteDetailText(entry) {
   return parts.join(' · ');
 }
 
+// 车主逐项确认的项数（同意 / 暂缓 / 不做），和公开页显示同一句话。
+function quoteConfirmationText(confirmation) {
+  const source = confirmation || {};
+  const count = (value) => Math.max(0, Math.floor(Number(value) || 0));
+  const agreed = count(source.agreed);
+  const deferred = count(source.deferred);
+  const rejected = count(source.rejected);
+  const parts = [];
+  if (agreed) parts.push('同意 ' + agreed + ' 项');
+  if (deferred) parts.push('暂缓 ' + deferred + ' 项');
+  if (rejected) parts.push('不做 ' + rejected + ' 项');
+  if (!parts.length) return '';
+  return (source.ownerLink === true ? '车主本人经专属链接逐项确认：' : '车主逐项确认：') + parts.join('、');
+}
+
 function moneyFields(quote) {
   const source = quote || {};
   const dueCents = source.dueCents == null
@@ -75,6 +90,7 @@ function moneyFields(quote) {
     : Number(source.dueCents) || 0;
   return Object.assign({}, source, {
     dueCents,
+    confirmationText: quoteConfirmationText(source.confirmation),
     items: asArray(source.items).map((entry) => Object.assign({}, entry, {
       amountText: yuan(entry.amountCents),
       detailText: quoteDetailText(entry)
@@ -853,7 +869,7 @@ Page({
       : '';
     wx.showModal({
       title: '发布到辙见案例库？',
-      content: `${maskTip}发布后所有人可见；撤回也不能保证已经被转载的内容消失。`,
+      content: `${maskTip}公开页会显示车主逐项确认的项数（含暂缓、不做）。发布后所有人可见；撤回也不能保证已经被转载的内容消失。`,
       confirmText: '确认发布',
       success: async (res) => {
         if (!res.confirm) return;

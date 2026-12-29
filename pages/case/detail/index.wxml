@@ -110,6 +110,7 @@
         </block>
 
         <view wx:if="{{item.key === 'quote' && item.quote && item.quote.items.length}}" class="case-quote">
+          <view wx:if="{{item.quote.confirmationText}}" class="case-quote__confirm">{{item.quote.confirmationText}}</view>
           <view wx:for="{{item.quote.items}}" wx:for-item="entry" wx:key="index" class="case-quote__row">
             <view class="case-quote__main">
               <text class="case-quote__name">{{entry.name}}</text>

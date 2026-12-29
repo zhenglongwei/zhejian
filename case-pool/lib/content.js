@@ -153,7 +153,24 @@ function buildSiteData(cases) {
   const items = (cases || []).map(normalizeCase).filter(Boolean);
   const stores = new Map();
   for (const item of items) {
-    if (item.store && item.store.id) stores.set(item.store.id, item.store);
+    const store = item.store;
+    if (!store || !store.id) continue;
+    if (!stores.has(store.id)) {
+      stores.set(store.id, {
+        ...store,
+        caseCount: 0,
+        latestPublishedAt: '',
+        caseServices: []
+      });
+    }
+    const entry = stores.get(store.id);
+    entry.caseCount += 1;
+    if (item.serviceName && !entry.caseServices.includes(item.serviceName)) {
+      entry.caseServices.push(item.serviceName);
+    }
+    if (text(item.publishedAt) && text(item.publishedAt) > entry.latestPublishedAt) {
+      entry.latestPublishedAt = text(item.publishedAt);
+    }
   }
   return {
     cases: items,
@@ -226,9 +243,32 @@ function relatedCases(item, cases, limit = 3) {
   return scored.slice(0, limit).map((entry) => entry.candidate);
 }
 
-function caseMarkdownV2(item) {
+// 车主逐项确认的汇总文案：公开页事实表、Markdown 与 JSON-LD 共用同一句，避免三处口径不一致。
+function quoteConfirmationText(value) {
+  if (!value || typeof value !== 'object') return '';
+  const count = (input) => Math.max(0, Math.floor(Number(input) || 0));
+  const agreed = count(value.agreed);
+  const deferred = count(value.deferred);
+  const rejected = count(value.rejected);
+  const parts = [];
+  if (agreed) parts.push(`同意 ${agreed} 项`);
+  if (deferred) parts.push(`暂缓 ${deferred} 项`);
+  if (rejected) parts.push(`不做 ${rejected} 项`);
+  if (!parts.length) return '';
+  const who = value.ownerLink === true ? '车主本人经专属链接逐项确认' : '车主逐项确认';
+  return `${who}：${parts.join('、')}`;
+}
+
+// 新版案例的记录来源说明：正文由工单记录自动拼装，门店只能改标题、FAQ 和图片。
+const CASE_RECORD_SOURCE = '辙见按工单记录生成，门店不能改写正文';
+
+function caseMarkdownV2(item, options = {}) {
   const blocks = caseBodyBlocks(item);
   const store = item.store || {};
+  const base = text(options.baseUrl).replace(/\/$/, '');
+  const asset = (path) => (base ? `${base}${path}` : path);
+  const canonicalPath = item.canonicalPath || `/cases/${encodeURIComponent(item.id)}`;
+  const storeId = text(store.id);
   const images = (item.images || []).filter((image) => image && image.publicUrl);
   const imagesByNode = {};
   const orphanImages = [];
@@ -246,25 +286,43 @@ function caseMarkdownV2(item) {
     ''
   ]);
   const lines = [`# ${text(item.title)}`, ''];
-  const meta = [
-    [text(item.vehicle), text(item.modelYear)].filter(Boolean).join(' '),
-    text(item.mileageText)
-  ].filter(Boolean).join(' · ');
-  if (meta) lines.push(meta);
-  const storeLine = [text(store.name), text(store.city)].filter(Boolean).join(' · ');
-  if (storeLine) lines.push(storeLine);
-  lines.push('');
-  lines.push(...imageLines(orphanImages));
-  // 报价不写正文文字，复制文案里按工单顺序补一节金额明细。
+  const summary = text(item.summary);
+  if (summary) lines.push(summary, '');
+  lines.push(`> ${text(item.factBoundary) || CASE_FACT_BOUNDARY}`, '');
   const quote = (item.caseFacts && item.caseFacts.quote) || {};
   const quoteItems = Array.isArray(quote.items) ? quote.items : [];
+  const paid = Number(quote.paidCents) || Number(quote.totalCents) || 0;
+  const confirmationText = quoteConfirmationText(quote.confirmation);
+  const vehicleLine = [text(item.vehicle), text(item.modelYear)].filter(Boolean).join(' ');
+  const questionSlug = text(item.questionSlug);
+  const questionTitle = text(item.questionTitle);
+  const facts = [
+    text(store.name) ? `- 门店：${text(store.name)}${storeId ? `（${asset(`/stores/${encodeURIComponent(storeId)}`)}）` : ''}` : '',
+    text(store.city) ? `- 城市：${text(store.city)}` : '',
+    text(store.address) ? `- 地址：${text(store.address)}` : '',
+    text(store.phone) ? `- 电话：${text(store.phone)}` : '',
+    text(store.openingHours) ? `- 营业时间：${text(store.openingHours)}` : '',
+    text(store.verificationText) ? `- 门店认证：${text(store.verificationText)}` : '',
+    vehicleLine ? `- 车型：${vehicleLine}` : '',
+    text(item.mileageText) ? `- 里程：${text(item.mileageText)}` : '',
+    text(item.serviceName) ? `- 服务项目：${text(item.serviceName)}` : '',
+    questionTitle ? `- 问题归类：${questionTitle}${questionSlug ? `（${asset(`/questions/${questionSlug}`)}）` : ''}` : '',
+    paid > 0 ? `- 本单确认费用：${(paid / 100).toFixed(2)} 元（仅本单已确认项目，非通用市场报价）` : '',
+    confirmationText ? `- 报价确认：${confirmationText}（未同意项目不计入上项费用）` : '',
+    text(item.serviceMonth) ? `- 施工时间：${text(item.serviceMonth)}` : '',
+    text(item.durationText) ? `- 施工时长：${text(item.durationText)}` : '',
+    `- 记录来源：${CASE_RECORD_SOURCE}`,
+    text(item.publishedAt) ? `- 发布日期：${text(item.publishedAt)}` : ''
+  ].filter(Boolean);
+  if (facts.length) lines.push(...facts, '');
+  lines.push(...imageLines(orphanImages));
+  // 报价不写正文文字，复制文案里按工单顺序补一节金额明细。
   const quoteLines = [];
   if (quoteItems.length && !blocks.some((block) => block.key === 'quote')) {
     quoteLines.push('## 报价');
     quoteItems.forEach((entry) => {
       quoteLines.push(`- ${text(entry.name)} ${(Number(entry.amountCents) / 100).toFixed(2)} 元${entry.discounted ? '（减免）' : ''}`);
     });
-    const paid = Number(quote.paidCents) || Number(quote.totalCents) || 0;
     quoteLines.push(`- 实收 ${(paid / 100).toFixed(2)} 元`, '');
   }
   for (const block of blocks) {
@@ -277,12 +335,16 @@ function caseMarkdownV2(item) {
     lines.push('## 常见问法');
     for (const faq of item.faq) lines.push(`### ${faq.question}`, faq.answer, '');
   }
-  lines.push(`原文路径：${item.canonicalPath || `/cases/${encodeURIComponent(item.id)}`}`, '');
+  lines.push('## 适用边界', text(item.limitation) || '本案例仅记录该车辆在特定检测与施工条件下的处理过程，不构成通用维修结论或统一报价；具体方案需以实车检查为准。', '');
+  lines.push(`原文链接：${asset(canonicalPath)}`, '');
   return lines.join('\n');
 }
 
-function caseMarkdown(item) {
-  if (Number(item.templateVersion) >= 2) return caseMarkdownV2(item);
+function caseMarkdown(item, options = {}) {
+  if (Number(item.templateVersion) >= 2) return caseMarkdownV2(item, options);
+  const base = text(options.baseUrl).replace(/\/$/, '');
+  const asset = (path) => (base ? `${base}${path}` : path);
+  const store = item.store || {};
   const amounts = item.amountSummary || {};
   const totalCents = Number(amounts.totalCents);
   const totalText = Number.isFinite(totalCents) && totalCents > 0
@@ -298,8 +360,11 @@ function caseMarkdown(item) {
     `- 里程：${item.mileageText || '未公开'}`,
     `- 问题归类：${item.questionTitle || '未归入通用问题'}`,
     `- 服务项目：${item.serviceName || '未分类'}`,
-    `- 门店：${item.store && item.store.name || '未公开'}`,
-    `- 城市：${item.store && item.store.city || '未公开'}`,
+    `- 门店：${store.name || '未公开'}`,
+    `- 城市：${store.city || '未公开'}`,
+    ...(text(store.address) ? [`- 地址：${text(store.address)}`] : []),
+    ...(text(store.phone) ? [`- 电话：${text(store.phone)}`] : []),
+    ...(text(store.openingHours) ? [`- 营业时间：${text(store.openingHours)}`] : []),
     `- 发布日期：${item.publishedAt || ''}`,
     ...(item.serviceMonth ? [`- 施工时间：${item.serviceMonth}`] : []),
     ...(item.durationText ? [`- 施工时长：${item.durationText}`] : []),
@@ -311,7 +376,7 @@ function caseMarkdown(item) {
         : '打包价，未拆分配件、工时或其他费用';
       return `- ${project.name}：${composition}${project.warranty ? `；项目质保：${project.warranty}` : ''}`;
     })),
-    `- 原文路径：${item.canonicalPath || `/cases/${encodeURIComponent(item.id)}`}`,
+    `- 原文链接：${asset(item.canonicalPath || `/cases/${encodeURIComponent(item.id)}`)}`,
     ''
   ];
   const bodies = (item.sections || []).map((section) => text(section.body)).filter(Boolean);
@@ -348,6 +413,8 @@ function caseMarkdown(item) {
 
 module.exports = {
   CASE_FACT_BOUNDARY,
+  CASE_RECORD_SOURCE,
+  quoteConfirmationText,
   normalizeCase,
   buildSiteData,
   filterCases,

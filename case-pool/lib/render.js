@@ -6,8 +6,9 @@
  */
 
 const SITE_NAME = '辙见案例库';
+const { quoteConfirmationText, CASE_RECORD_SOURCE } = require('./content');
 const DESCRIPTION = '来自门店真实维修记录的汽车维修案例档案，按问题、车型、服务与城市查阅。';
-const CSS_PATH = '/case-pool/assets/site.css';
+const CSS_PATH = '/case-pool/assets/site.css?v=20261230';
 const JS_PATH = '/case-pool/assets/site.js';
 
 const EVIDENCE_LABELS = {
@@ -416,6 +417,7 @@ function pageOptions(data, fallback) {
     description: firstText(data.metaDescription, seo.description, data.description) || fallback.description,
     path: canonicalPath ? normalizePath(canonicalPath, fallback.path) : fallback.path,
     noindex,
+    markdownPath: firstText(data.markdownPath, seo.markdownPath),
     jsonLd: data.jsonLd !== undefined ? data.jsonLd
       : data.structuredData !== undefined ? data.structuredData
         : seo.jsonLd !== undefined ? seo.jsonLd
@@ -484,12 +486,12 @@ function layout(site, page, body) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(clip(fullTitle, 90))}</title>
   <meta name="description" content="${escapeHtml(description)}">
-${canonical ? `  <link rel="canonical" href="${escapeHtml(canonical)}">\n` : ''}${page.noindex ? '  <meta name="robots" content="noindex,follow">\n' : ''}  <meta property="og:locale" content="zh_CN">
+${canonical ? `  <link rel="canonical" href="${escapeHtml(canonical)}">\n` : ''}${page.markdownPath ? `  <link rel="alternate" type="text/markdown" href="${escapeHtml(page.markdownPath)}">\n` : ''}${page.noindex ? '  <meta name="robots" content="noindex,follow">\n' : ''}  <meta property="og:locale" content="zh_CN">
   <meta property="og:type" content="${page.ogType === 'article' ? 'article' : 'website'}">
   <meta property="og:site_name" content="${escapeHtml(siteName)}">
   <meta property="og:title" content="${escapeHtml(clip(fullTitle, 90))}">
   <meta property="og:description" content="${escapeHtml(description)}">
-${canonical ? `  <meta property="og:url" content="${escapeHtml(canonical)}">\n` : ''}${ogImage ? `  <meta property="og:image" content="${escapeHtml(ogImage)}">\n` : ''}  <meta name="twitter:card" content="${ogImage ? 'summary_large_image' : 'summary'}">
+${canonical ? `  <meta property="og:url" content="${escapeHtml(canonical)}">\n` : ''}${ogImage ? `  <meta property="og:image" content="${escapeHtml(ogImage)}">\n` : ''}${page.ogType === 'article' && page.articlePublishedAt ? `  <meta property="article:published_time" content="${escapeHtml(page.articlePublishedAt)}">\n` : ''}${page.ogType === 'article' && page.articleModifiedAt ? `  <meta property="article:modified_time" content="${escapeHtml(page.articleModifiedAt)}">\n` : ''}  <meta name="twitter:card" content="${ogImage ? 'summary_large_image' : 'summary'}">
   <meta name="twitter:title" content="${escapeHtml(clip(fullTitle, 90))}">
   <meta name="twitter:description" content="${escapeHtml(description)}">
   <meta name="theme-color" content="#1F4E3D">
@@ -558,7 +560,7 @@ function caseCard(item, options = {}) {
   const cover = caseCover(item);
   const href = casePath(item);
   const date = caseDate(item);
-  const meta = uniqueStrings([item.vehicle, item.serviceName, caseCity(item)]);
+  const meta = uniqueStrings([item.vehicle, item.serviceName, asObject(item.store).name, caseCity(item)]);
 
   return `<article class="case-card">
 ${cover ? `    <a class="case-cover" href="${escapeHtml(href)}" tabindex="-1" aria-hidden="true"><img src="${escapeHtml(cover.url)}" alt="" loading="lazy" decoding="async"></a>\n` : ''}    <div class="case-card-body">
@@ -700,15 +702,17 @@ ${entries.map((entry) => `    <div class="stat"><dt>${entry.label}</dt><dd>${esc
 
 function renderHome(input = {}) {
   input = asObject(input);
-  const { site = {}, stats = {}, questions = [], cases = [] } = input;
+  const { site = {}, stats = {}, questions = [], cases = [], stores = [] } = input;
   const questionItems = asArray(questions).filter(isObject);
   const caseItems = asArray(cases).filter(isObject);
+  const storeItems = asArray(stores).filter(isObject);
   const page = pageOptions(input, {
     title: firstText(site && site.name, SITE_NAME),
     description: firstText(site && site.description, DESCRIPTION),
     path: '/'
   });
   page.ogType = 'website';
+  const homeUrl = canonicalUrl(site, '/');
   const siteJsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -716,15 +720,27 @@ function renderHome(input = {}) {
         '@type': 'WebSite',
         name: firstText(site.name, SITE_NAME),
         description: firstText(site.description, DESCRIPTION),
-        url: canonicalUrl(site, '/') || undefined,
+        url: homeUrl || undefined,
+        publisher: homeUrl ? {
+          '@type': 'Organization',
+          '@id': `${homeUrl}#organization`,
+          name: firstText(site.publisherName, site.name, SITE_NAME),
+          url: homeUrl
+        } : undefined,
         potentialAction: canonicalUrl(site, '/cases') ? {
           '@type': 'SearchAction',
           target: `${canonicalUrl(site, '/cases')}?q={search_term_string}`,
           'query-input': 'required name=search_term_string'
         } : undefined
       },
-      baseWebPageJsonLd(site, page)
-    ]
+      baseWebPageJsonLd(site, page),
+      itemListJsonLd(site, caseItems, '最新真实案例'),
+      itemListJsonLd(site, storeItems.map((store) => ({
+        ...store,
+        title: store.name,
+        canonicalPath: storePath(store)
+      })), '收录门店')
+    ].filter(Boolean)
   };
   page.generatedJsonLd = siteJsonLd;
 
@@ -758,9 +774,20 @@ ${questionItems.length ? `<section class="content-section" aria-labelledby="hot-
   ${caseItems.length ? caseList(caseItems, { headingLevel: 3 }) : emptyState('暂无已公开案例', '案例通过公开审核后会显示在这里。')}
 </section>
 
+${storeItems.length ? `<section class="content-section" aria-labelledby="home-stores">
+  <div class="section-heading">
+    <div><p class="record-label">已认证门店</p><h2 id="home-stores">收录门店</h2></div>
+    <a class="text-link" href="/cases">按案例查找</a>
+  </div>
+  <div class="store-grid">
+${storeItems.map(storeCard).join('\n')}
+  </div>
+</section>` : ''}
+
 <section class="content-section boundary-note" aria-labelledby="home-boundary">
   <h2 id="home-boundary">如何使用这些档案</h2>
   <p>每篇记录只对应特定车辆、车况与施工内容。可以用来了解检查思路、施工项目和本单费用，但不能替代实车检测；页面中的金额也不是通用市场报价。</p>
+  <p>案例来自已认证门店的真实维修记录，公开前经匿名化处理；每篇记录包含车型、里程、故障现象、检测过程、车主确认的项目与费用、施工及交车结果（以该单实际记录为准），并附门店地址、电话与营业时间。详见<a href="/about">关于案例库、匿名化与价格边界</a>。</p>
 </section>`;
   return layout(site, page, body);
 }
@@ -805,7 +832,11 @@ function renderCases(input = {}) {
   const breadcrumb = breadcrumbJsonLd(site, page.path, [{ name: '真实案例', path: '/cases' }]);
   page.generatedJsonLd = {
     '@context': 'https://schema.org',
-    '@graph': [baseWebPageJsonLd(site, page, 'CollectionPage'), breadcrumb].filter(Boolean)
+    '@graph': [
+      baseWebPageJsonLd(site, page, 'CollectionPage'),
+      breadcrumb,
+      !hasFilters ? itemListJsonLd(site, caseItems, '真实维修案例') : null
+    ].filter(Boolean)
   };
 
   const active = [
@@ -944,9 +975,10 @@ function renderQuestion(input = {}) {
   };
   pageSchema.mainEntity = questionSchema;
   const faqSchema = faqJsonLd(faq);
+  const relatedListSchema = itemListJsonLd(site, questionCases, `${title} 相关真实案例`);
   page.generatedJsonLd = {
     '@context': 'https://schema.org',
-    '@graph': [pageSchema, breadcrumb, faqSchema].filter(Boolean)
+    '@graph': [pageSchema, breadcrumb, faqSchema, relatedListSchema].filter(Boolean)
   };
 
   const vehicleNotes = firstText(question.vehicleNotes, question.vehicleNote);
@@ -1101,17 +1133,22 @@ ${entries.map((entry) => `    <li><strong>${escapeHtml(entry.name)}</strong>${en
 </section>`;
 }
 
-function storeSchema(site, store, page) {
+function storeReferenceSchema(site, store) {
+  store = asObject(store);
   const name = firstText(store.name);
   if (!name) return null;
+  const storeId = firstText(store.id, store.slug);
+  const url = storeId ? canonicalUrl(site, storePath(store)) : '';
+  const phone = safeTel(store.phone);
+  const hours = firstText(store.openingHours, store.businessHours);
   const address = firstText(store.address);
   const city = firstText(store.city);
   const schema = {
     '@type': 'AutoRepair',
+    ...(url ? { '@id': `${url}#store`, url } : {}),
     name,
-    description: firstText(store.intro, page.description),
-    url: canonicalUrl(site, page.path) || undefined,
-    telephone: safeTel(store.phone) || undefined
+    telephone: phone || undefined,
+    ...(hours ? { openingHours: hours } : {})
   };
   if (address || city) {
     schema.address = {
@@ -1121,15 +1158,70 @@ function storeSchema(site, store, page) {
       addressCountry: 'CN'
     };
   }
+  if (Number.isFinite(store.latitude) && Number.isFinite(store.longitude)) {
+    schema.geo = { '@type': 'GeoCoordinates', latitude: store.latitude, longitude: store.longitude };
+  }
+  return schema;
+}
+
+function itemListJsonLd(site, items, name) {
+  const list = asArray(items).filter(isObject);
+  const entries = list.map((item) => ({
+    title: firstText(item.title, item.name, item.question),
+    url: canonicalUrl(site, casePath(item))
+  })).filter((entry) => entry.url && entry.title);
+  if (!entries.length) return null;
+  return {
+    '@type': 'ItemList',
+    name,
+    numberOfItems: entries.length,
+    itemListElement: entries.map((entry, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      url: entry.url,
+      name: entry.title
+    }))
+  };
+}
+
+function storeCard(store) {
+  if (!isObject(store)) return '';
+  const name = firstText(store.name, '未命名门店');
+  const href = storePath(store);
+  const city = firstText(store.city);
+  const count = formatCount(store.caseCount);
+  const tags = uniqueStrings(asArray(store.capabilities).concat(asArray(store.caseServices)).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    const item = asObject(entry);
+    return firstText(item.name, item.title, item.serviceName, item.capability);
+  })).slice(0, 6);
+  return `<article class="store-card">
+    <p class="record-label">门店档案${city ? ` · ${escapeHtml(city)}` : ''}</p>
+    <h3><a href="${escapeHtml(href)}">${escapeHtml(name)}</a></h3>
+    <p class="case-meta">${count !== null ? `<span>${escapeHtml(count)} 个公开案例</span>` : ''}${city ? `<span>${escapeHtml(city)}</span>` : ''}</p>
+    ${tags.length ? `<ul class="store-services">${tags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>` : ''}
+    <p class="case-card-foot"><span></span><a class="text-link" href="${escapeHtml(href)}">查看门店档案</a></p>
+  </article>`;
+}
+
+function storeSchema(site, store, page) {
+  const reference = storeReferenceSchema(site, store);
+  if (!reference) return null;
+  const address = firstText(store.address);
+  const city = firstText(store.city);
+  const schema = {
+    ...reference,
+    description: firstText(store.intro, page.description)
+  };
   const knows = uniqueStrings(asArray(store.capabilities).concat(asArray(store.services)).map((entry) => {
     if (typeof entry === 'string') return entry;
     const item = asObject(entry);
     return firstText(item.name, item.title, item.serviceName, item.capability);
   }));
   if (knows.length) schema.knowsAbout = knows;
-  if (Number.isFinite(store.latitude) && Number.isFinite(store.longitude)) {
-    schema.geo = { '@type': 'GeoCoordinates', latitude: store.latitude, longitude: store.longitude };
-  }
+  if (city) schema.areaServed = { '@type': 'City', name: city };
+  const image = absoluteUrl(site, page.image);
+  if (image) schema.image = image;
   return schema;
 }
 
@@ -1152,18 +1244,27 @@ function renderStore(input = {}) {
   const mapUrl = hasCoordinates
     ? `https://uri.amap.com/marker?position=${store.longitude},${store.latitude}&name=${encodeURIComponent(name)}&coordinate=gaode&callnative=0`
     : (address ? `https://uri.amap.com/search?keyword=${encodeURIComponent(address)}` : '');
+  const contactText = [
+    address ? `地址 ${address}` : '',
+    phone ? `电话 ${phone}` : '',
+    openingHours ? `营业时间 ${openingHours}` : ''
+  ].filter(Boolean).join('，');
   const page = pageOptions(input, {
     title: city && name !== '门店档案' ? `${name}（${city}）` : name,
-    description: intro || `${name}的公开门店资料、服务能力与真实维修案例${city ? `，所在城市：${city}` : ''}。`,
+    description: intro || `${name}${city ? `（${city}）` : ''}：${contactText ? `${contactText}。` : ''}公开门店资料、服务能力与真实维修案例。`,
     path: storePath(store)
   });
   const firstPhoto = storePhotoEntries(store)[0];
   if (firstPhoto) page.image = firstPhoto.photos[0].url;
   const breadcrumb = breadcrumbJsonLd(site, page.path, [{ name, path: page.path }]);
   const entitySchema = storeSchema(site, store, page);
+  const storeListSchema = itemListJsonLd(site, storeCases.map((item) => ({
+    ...item,
+    canonicalPath: casePath(item)
+  })), `${name} 公开维修案例`);
   page.generatedJsonLd = {
     '@context': 'https://schema.org',
-    '@graph': [baseWebPageJsonLd(site, page), entitySchema, breadcrumb].filter(Boolean)
+    '@graph': [baseWebPageJsonLd(site, page), entitySchema, breadcrumb, storeListSchema].filter(Boolean)
   };
   const count = formatCount(store.caseCount !== undefined ? store.caseCount : storeCases.length);
 
@@ -1370,14 +1471,18 @@ ${standalone.map((entry) => `  <div class="text-block"><h3>${escapeHtml(entry.ti
 function caseJsonLd(site, item, page, amounts, faq) {
   const url = canonicalUrl(site, page.path);
   const images = uniqueStrings(asArray(item.images).map(imageUrl));
+  const store = asObject(item.store);
   const schema = {
     '@type': 'Article',
     headline: firstText(item.title),
     description: page.description,
+    inLanguage: 'zh-CN',
     datePublished: formatDate(item.publishedAt) || undefined,
     dateModified: formatDate(item.updatedAt || item.publishedAt) || undefined,
     image: images.length ? images : undefined,
     disclaimer: firstText(item.factBoundary, item.limitation) || undefined,
+    articleSection: firstText(item.questionTitle, item.serviceName) || undefined,
+    keywords: uniqueStrings([item.vehicle, item.serviceName, item.questionTitle, item.symptom]).slice(0, 8).join(',') || undefined,
     mainEntityOfPage: url ? { '@type': 'WebPage', '@id': url } : undefined
   };
   const facts = [];
@@ -1387,20 +1492,18 @@ function caseJsonLd(site, item, page, amounts, faq) {
   if (vehicle) facts.push({ '@type': 'PropertyValue', name: '车型', value: vehicle });
   if (mileage) facts.push({ '@type': 'PropertyValue', name: '里程', value: mileage });
   if (service) facts.push({ '@type': 'PropertyValue', name: '服务项目', value: service });
+  if (firstText(item.questionTitle)) facts.push({ '@type': 'PropertyValue', name: '问题归类', value: firstText(item.questionTitle) });
   if (caseAmountVisible(amounts) && amounts.total !== null) {
     facts.push({ '@type': 'PropertyValue', name: '本单确认费用', value: `CNY ${(amounts.total / 100).toFixed(2)}（仅已确认项目，非通用报价）` });
   }
   if (firstText(item.durationText)) facts.push({ '@type': 'PropertyValue', name: '施工时长', value: firstText(item.durationText) });
   if (firstText(item.serviceMonth)) facts.push({ '@type': 'PropertyValue', name: '施工时间', value: firstText(item.serviceMonth) });
   if (facts.length) schema.additionalProperty = facts;
-  const store = asObject(item.store);
-  if (firstText(store.name)) {
-    schema.contentLocation = {
-      '@type': 'AutoRepair',
-      name: firstText(store.name),
-      telephone: safeTel(store.phone) || undefined,
-      address: firstText(store.address) || firstText(store.city) || undefined
-    };
+  const storeEntity = storeReferenceSchema(site, store);
+  if (storeEntity) {
+    schema.contentLocation = storeEntity;
+    schema.author = storeEntity;
+    schema.publisher = storeEntity;
   }
   const graph = [baseWebPageJsonLd(site, page, 'Article'), schema];
   const breadcrumb = breadcrumbJsonLd(site, page.path, [
@@ -1458,23 +1561,44 @@ function escapeMultiline(value) {
 
 function caseV2JsonLd(site, item, page, images, faq) {
   const url = canonicalUrl(site, page.path);
+  const store = asObject(item.store);
+  const facts = asObject(item.caseFacts);
+  const quote = asObject(facts.quote);
+  const vehicle = firstText(item.vehicle);
+  const service = firstText(item.serviceName);
+  const questionTitle = firstText(item.questionTitle);
+  const paidCents = Number(quote.paidCents) || Number(quote.totalCents) || 0;
+  const props = [
+    vehicle ? { '@type': 'PropertyValue', name: '车型', value: vehicle } : null,
+    firstText(item.mileageText) ? { '@type': 'PropertyValue', name: '里程', value: firstText(item.mileageText) } : null,
+    service ? { '@type': 'PropertyValue', name: '服务项目', value: service } : null,
+    questionTitle ? { '@type': 'PropertyValue', name: '问题归类', value: questionTitle } : null,
+    paidCents > 0 ? { '@type': 'PropertyValue', name: '本单确认费用', value: `CNY ${(paidCents / 100).toFixed(2)}（仅已确认项目，非通用报价）` } : null,
+    quoteConfirmationText(quote.confirmation) ? { '@type': 'PropertyValue', name: '报价确认', value: quoteConfirmationText(quote.confirmation) } : null,
+    firstText(item.serviceMonth) ? { '@type': 'PropertyValue', name: '施工时间', value: firstText(item.serviceMonth) } : null,
+    firstText(item.durationText) ? { '@type': 'PropertyValue', name: '施工时长', value: firstText(item.durationText) } : null,
+    { '@type': 'PropertyValue', name: '记录来源', value: CASE_RECORD_SOURCE }
+  ].filter(Boolean);
   const schema = {
     '@type': 'Article',
     headline: firstText(item.title),
     description: page.description,
+    inLanguage: 'zh-CN',
     datePublished: formatDate(item.publishedAt) || undefined,
     dateModified: formatDate(item.updatedAt || item.publishedAt) || undefined,
     image: images.length ? images.map((image) => image.url) : undefined,
-    disclaimer: firstText(item.limitation) || undefined,
-    additionalProperty: (() => {
-      const props = [
-        firstText(item.serviceMonth) ? { '@type': 'PropertyValue', name: '施工时间', value: firstText(item.serviceMonth) } : null,
-        firstText(item.durationText) ? { '@type': 'PropertyValue', name: '施工时长', value: firstText(item.durationText) } : null
-      ].filter(Boolean);
-      return props.length ? props : undefined;
-    })(),
+    disclaimer: firstText(item.factBoundary, item.limitation) || undefined,
+    articleSection: firstText(questionTitle, service) || undefined,
+    keywords: uniqueStrings([vehicle, service, questionTitle]).slice(0, 8).join(',') || undefined,
+    additionalProperty: props.length ? props : undefined,
     mainEntityOfPage: url ? { '@type': 'WebPage', '@id': url } : undefined
   };
+  const storeEntity = storeReferenceSchema(site, store);
+  if (storeEntity) {
+    schema.contentLocation = storeEntity;
+    schema.author = storeEntity;
+    schema.publisher = storeEntity;
+  }
   const graph = [baseWebPageJsonLd(site, page, 'Article'), schema];
   const breadcrumb = breadcrumbJsonLd(site, page.path, [
     { name: '真实案例', path: '/cases' },
@@ -1486,20 +1610,49 @@ function caseV2JsonLd(site, item, page, images, faq) {
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 
-// 新版公开页只呈现：标题、车型/年款/里程、门店名称与城市、图片、正文、FAQ。
+// 新版案例详情：首屏给出车型/里程、服务项目、本单费用、施工时间与门店联系信息，
+// 对应车主的真实问题，也便于搜索引擎与 AI 直接引用门店事实。
 function renderCaseV2(input = {}) {
   const { site = {}, item: rawItem = {} } = input;
   const item = asObject(rawItem);
   const title = firstText(item.title, '维修案例详情');
   const faq = asArray(item.faq);
   const store = asObject(item.store);
+  const storeId = firstText(store.id, store.slug);
+  const storeName = firstText(store.name);
+  const storeCity = firstText(store.city);
+  const storeAddress = firstText(store.address);
+  const storePhone = safeTel(store.phone);
+  const storeHours = firstText(store.openingHours, store.businessHours);
+  const storeVerification = firstText(store.verificationText);
+  const storeHref = storeId ? storePath(store) : '';
+  const questionSlug = firstText(item.questionSlug);
+  const questionTitle = firstText(item.questionTitle);
+  const serviceName = firstText(item.serviceName);
+  const summary = firstText(item.summary);
+  const mileage = mileageKm(item.mileageKm);
+  const facts = asObject(item.caseFacts);
+  const inspection = asObject(facts.inspection);
+  const quote = asObject(facts.quote);
+  const inspectionAll = asArray(inspection.all);
+  const quoteItems = asArray(quote.items);
+  const works = asArray(facts.works);
+  const confirmationText = quoteConfirmationText(quote.confirmation);
+  const paidCents = Number(quote.paidCents) || Number(quote.totalCents) || 0;
+  const publishedAt = formatDate(item.publishedAt);
+  const updatedAt = formatDate(item.updatedAt);
   const page = pageOptions(input, {
     title,
     description: firstText(item.description)
-      || `${title}：真实维修案例的故障现象、检测、施工与费用记录。`,
+      || [summary || title, storeName ? `门店：${storeName}${storeCity ? `（${storeCity}）` : ''}` : '',
+        paidCents > 0 ? `本单确认费用 ${money(paidCents)}` : '',
+        '真实维修记录，含检测、施工与常见问法。'].filter(Boolean).join('；'),
     path: casePath(item)
   });
   page.ogType = 'article';
+  page.markdownPath = `/cases/${encodedId(item.id)}.md`;
+  page.articlePublishedAt = publishedAt;
+  page.articleModifiedAt = updatedAt || publishedAt;
   const images = asArray(item.images).map((image) => ({
     url: imageUrl(image),
     caption: firstText(asObject(image).caption),
@@ -1509,23 +1662,17 @@ function renderCaseV2(input = {}) {
     refKey: firstText(asObject(image).refKey)
   })).filter((image) => image.url);
   page.image = firstText(page.image, images[0] && images[0].url);
-  const mileage = mileageKm(item.mileageKm);
   const meta = uniqueStrings([
     [firstText(item.vehicle), firstText(item.modelYear)].filter(Boolean).join(' '),
     firstText(item.mileageText) || (mileage ? `约 ${Math.round(mileage / 10000)} 万公里` : ''),
     firstText(item.serviceMonth) ? `${firstText(item.serviceMonth)}施工` : '',
-    firstText(item.durationText) ? `耗时${firstText(item.durationText)}` : ''
+    firstText(item.durationText) ? `耗时${firstText(item.durationText)}` : '',
+    publishedAt
   ]);
-  const storeLine = uniqueStrings([firstText(store.name), firstText(store.city)]);
+  const storeLine = uniqueStrings([storeName, storeCity]);
   const bodySection = asArray(item.sections)
     .find((section) => firstText(asObject(section).key, asObject(section).sectionKey) === 'body');
   const blocks = bodyBlocks(firstText(asObject(bodySection).body));
-  const facts = asObject(item.caseFacts);
-  const inspection = asObject(facts.inspection);
-  const quote = asObject(facts.quote);
-  const inspectionAll = asArray(inspection.all);
-  const quoteItems = asArray(quote.items);
-  const works = asArray(facts.works);
   // 报价不写正文文字，按工单顺序插在「施工过程」前面，只渲染金额表格。
   if (quoteItems.length && !blocks.some((block) => block.key === 'quote')) {
     const repairIndex = blocks.findIndex((block) => block.key === 'repair');
@@ -1599,7 +1746,8 @@ ${quoteItems.map((entry) => {
     }).join('\n')}
           <tr class="cost-total"><td>实收</td><td>${money(paid)}</td></tr>
         </tbody>
-      </table>`;
+      </table>
+      <p class="quote-note">上表只列车主同意的项目；已确认报价不会被改写，改价只能追加新版本。</p>`;
   };
   const blockKeys = new Set(blocks.map((block) => block.key));
   // 已经挂到具体项目的图片不再在节点级重复展示；没有归属节点的（旧数据）放在正文前的图集里。
@@ -1625,12 +1773,67 @@ ${list.map((image, index) => `      <figure class="case-figure">
       </figure>`).join('\n')}
     </div>`;
 
+  const related = asArray(input.relatedCases !== undefined ? input.relatedCases
+    : item.relatedCases).filter(isObject);
+  const leadAttrs = `data-store-id="${escapeHtml(storeId)}" data-case-id="${escapeHtml(item.id)}"`;
+  const phoneHtml = storePhone
+    ? `<a href="tel:${escapeHtml(storePhone.replace(/[^\d+]/g, ''))}" data-lead-action="phone" ${storeId ? leadAttrs : ''}>${escapeHtml(storePhone)}</a>`
+    : '';
+  const storeLinkHtml = storeName
+    ? (storeHref ? `<a href="${escapeHtml(storeHref)}">${escapeHtml(storeName)}</a>` : escapeHtml(storeName))
+    : '';
+  const factRows = [
+    storeName ? { label: '维修门店', value: storeName, html: storeLinkHtml } : null,
+    storeCity ? { label: '城市', value: storeCity } : null,
+    storeAddress ? { label: '地址', value: storeAddress } : null,
+    storePhone ? { label: '电话', value: storePhone, html: phoneHtml } : null,
+    storeHours ? { label: '营业时间', value: storeHours } : null,
+    storeVerification ? { label: '门店认证', value: storeVerification } : null,
+    firstText(item.vehicle) ? { label: '车型', value: [firstText(item.vehicle), firstText(item.modelYear)].filter(Boolean).join(' ') } : null,
+    firstText(item.mileageText) ? { label: '里程', value: firstText(item.mileageText) }
+      : (mileage ? { label: '里程', value: mileage } : null),
+    serviceName ? { label: '服务项目', value: serviceName } : null,
+    questionTitle ? {
+      label: '问题归类',
+      value: questionTitle,
+      html: questionSlug
+        ? `<a href="${escapeHtml(questionPath({ slug: questionSlug }))}">${escapeHtml(questionTitle)}</a>`
+        : escapeHtml(questionTitle)
+    } : null,
+    paidCents > 0 ? {
+      label: '本单确认费用',
+      value: money(paidCents),
+      html: `${escapeHtml(money(paidCents))} <span class="count-note">仅本单已确认项目，非通用报价</span>`
+    } : null,
+    confirmationText ? { label: '报价确认', value: confirmationText } : null,
+    firstText(item.serviceMonth) ? { label: '施工时间', value: firstText(item.serviceMonth) } : null,
+    firstText(item.durationText) ? { label: '施工时长', value: firstText(item.durationText) } : null,
+    { label: '记录来源', value: CASE_RECORD_SOURCE },
+    publishedAt ? {
+      label: '发布日期',
+      value: publishedAt,
+      html: `<time datetime="${escapeHtml(publishedAt)}">${escapeHtml(publishedAt)}</time>`
+    } : null
+  ];
+  const mailto = reportMailto(site, item);
+  const reportUrl = reportHref(site, item);
+
   const body = `<article class="case-detail case-detail--v2">
   <header class="case-header detail-heading">
+    <nav class="breadcrumb" aria-label="面包屑"><a href="/">首页</a><span aria-hidden="true">/</span><a href="/cases">真实案例</a><span aria-hidden="true">/</span><span>${escapeHtml(title)}</span></nav>
     <h1>${escapeHtml(title)}</h1>
+    ${summary ? `<div class="case-answer"><p class="lead">${escapeHtml(summary)}</p></div>` : ''}
     ${meta.length ? `<p class="case-meta">${meta.map((part) => `<span>${escapeHtml(part)}</span>`).join('')}</p>` : ''}
-    ${storeLine.length ? `<p class="case-store">${storeLine.map(escapeHtml).join(' · ')}</p>` : ''}
+    ${storeLine.length ? `<p class="case-store">${storeName ? (storeHref ? `<a href="${escapeHtml(storeHref)}">${escapeHtml(storeName)}</a>` : escapeHtml(storeName)) : ''}${storeName && storeCity ? ' · ' : ''}${escapeHtml(storeCity || '')}</p>` : ''}
   </header>
+
+  ${factRows.some(Boolean) ? `<section class="facts-card" aria-labelledby="case-facts-heading">
+    <h2 id="case-facts-heading">案例事实与维修门店</h2>
+    ${factsHtml(factRows)}
+    ${storeHref ? `<p class="store-profile-link"><a class="text-link" href="${escapeHtml(storeHref)}">查看门店档案与全部案例</a></p>` : ''}
+  </section>` : ''}
+
+  ${item.factBoundary ? `<aside class="notice case-fact-boundary"><p>${escapeHtml(item.factBoundary)}</p></aside>` : ''}
 
   ${orphanImages.length ? `<section class="content-section case-gallery" aria-label="案例图片">
 ${figureHtml(orphanImages, 0)}
@@ -1648,6 +1851,31 @@ ${blocks.map((block, index) => `    <div class="text-block">
   </section>` : ''}
 
   ${faqHtml(faq, 2, '常见问法')}
+
+  <section class="content-section limitations" aria-labelledby="limitations-heading">
+    <h2 id="limitations-heading">适用边界与局限</h2>
+    ${firstText(item.limitation) ? `<div class="prose">${escapeHtml(firstText(item.limitation))}</div>` : ''}
+    <p>本记录仅对应上述车辆在本次维修中的检查、确认与施工情况，不构成通用诊断、维修方案、质保承诺或报价依据。实际处理需结合实车检测、配件与当地费用。</p>
+  </section>
+
+  <section class="content-section" aria-labelledby="related-cases-heading">
+    <div class="section-heading">
+      <div><p class="record-label">继续查阅</p><h2 id="related-cases-heading">相关案例</h2></div>
+      <a class="text-link" href="/cases">全部案例</a>
+    </div>
+    ${related.length ? caseList(related, { headingLevel: 3 }) : '<p class="empty-inline">暂无其他相关公开案例。</p>'}
+  </section>
+
+  <aside class="report-box" aria-labelledby="report-heading">
+    <div>
+      <h2 id="report-heading">举报或纠错</h2>
+      <p>如发现隐私信息残留、内容失实、金额或图片有误，可提交案例页面地址与说明。</p>
+    </div>
+    <div class="button-row">
+      <a class="button button--secondary" href="${escapeHtml(reportUrl)}">举报/纠错</a>
+      ${mailto ? `<a class="button" href="${escapeHtml(mailto)}">邮件反馈</a>` : ''}
+    </div>
+  </aside>
 </article>`;
 
   page.generatedJsonLd = caseV2JsonLd(site, item, page, images, faq);
@@ -1675,6 +1903,9 @@ function renderCase(input = {}) {
     path: casePath(item)
   });
   page.ogType = 'article';
+  page.markdownPath = `/cases/${encodedId(item.id)}.md`;
+  page.articlePublishedAt = formatDate(item.publishedAt);
+  page.articleModifiedAt = formatDate(item.updatedAt || item.publishedAt);
   const cover = caseCover(item);
   const firstImage = asArray(item.images).map(imageUrl).find(Boolean);
   page.image = firstText(item.image, cover && cover.url, firstImage);

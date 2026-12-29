@@ -358,7 +358,10 @@ function buildPublicCaseView(item, options = {}) {
   const full = !!options.fullContent;
   const templateVersion = Number(item.templateVersion) >= 2 ? 2 : 1;
   if (templateVersion === 2) {
-    // 新版案例只公开：标题、车型/年款/里程、门店名称与城市、图片、正文、FAQ。
+    // 新版案例公开：标题、车型/年款/里程、门店资料、图片、正文、FAQ。
+    // 列表视图只带门店名称与城市；详情/门店页需要完整门店资料（地址、电话、营业时间），
+    // 否则案例页无法回答「哪家店、怎么联系」，门店页也会因缺少服务能力字段而报错。
+    const fullProfile = full || !!options.merchantPreview;
     return {
       id: item.id,
       title: textOrEmpty(item.title),
@@ -378,12 +381,17 @@ function buildPublicCaseView(item, options = {}) {
       durationText: textOrEmpty(item.durationOverride).slice(0, 40)
         || textOrEmpty(item.caseFacts && item.caseFacts.duration).slice(0, 40),
       publishedAt: publicDate(item.publishedAt),
-      store: publicStore(item.store, false),
+      store: publicStore(item.store, fullProfile, options),
       images: publicImages(item, options),
-      ...(full || options.merchantPreview ? {
+      ...(fullProfile ? {
         contentVersion: options.merchantPreview ? currentVersion(item) : undefined,
         canonicalPath: `/cases/${encodeURIComponent(item.id)}`,
         updatedAt: publicDate(item.publishedAt),
+        summary: textOrEmpty(item.summary),
+        questionSlug: /^[a-z0-9-]{0,80}$/.test(textOrEmpty(item.questionSlug)) ? item.questionSlug : '',
+        questionTitle: textOrEmpty(item.questionTitle).slice(0, 160),
+        serviceName: textOrEmpty(item.serviceName).slice(0, 120),
+        factBoundary: CASE_FACT_BOUNDARY,
         limitation: '本案例仅记录该车辆在特定检测与施工条件下的处理过程，不构成通用维修结论或统一报价；具体方案需以实车检查为准。'
       } : {})
     };
@@ -422,6 +430,17 @@ function buildPublicCaseView(item, options = {}) {
 const toPublicCaseView = buildPublicCaseView;
 
 // 检测清单与报价明细只公开名称、结果和金额，不公开内部备注之外的任何标识信息。
+// 车主逐项确认的汇总：只公开项数，不公开车主身份、确认时间与逐项备注。
+function publicQuoteConfirmation(value) {
+  if (!value || typeof value !== 'object') return null;
+  const count = (input) => Math.max(0, Math.floor(Number(input) || 0));
+  const agreed = count(value.agreed);
+  const deferred = count(value.deferred);
+  const rejected = count(value.rejected);
+  if (!agreed && !deferred && !rejected) return null;
+  return { agreed, deferred, rejected, ownerLink: value.ownerLink === true };
+}
+
 function publicCaseFacts(value) {
   const facts = value && typeof value === 'object' ? value : {};
   const inspection = facts.inspection && typeof facts.inspection === 'object' ? facts.inspection : {};
@@ -444,6 +463,7 @@ function publicCaseFacts(value) {
       discountCents: Number(quote.discountCents) || 0,
       dueCents: Number(quote.dueCents) || 0,
       paidCents: Number(quote.paidCents) || 0,
+      confirmation: publicQuoteConfirmation(quote.confirmation),
       items: (Array.isArray(quote.items) ? quote.items : []).map((entry) => ({
         name: textOrEmpty(entry && entry.name),
         amountCents: Number(entry && entry.amountCents) || 0,

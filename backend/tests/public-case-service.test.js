@@ -700,3 +700,27 @@ test('公开 key 规范化拒绝原图、越界路径和 storage 直出', () => 
   assert.equal(normalizePublicImageKey('public-cases/a/../../secret.jpg'), null);
   assert.equal(normalizePublicImageKey('https://example.com/public-cases/a.jpg'), null);
 });
+
+test('公开投影里的报价确认只留项数与是否专属链接确认，内部字段和异常值不外泄', () => {
+  const item = makeCase();
+  item.templateVersion = 2;
+  item.caseFacts = {
+    quote: {
+      totalCents: 1000, paidCents: 1000, dueCents: 1000, discountCents: 0,
+      items: [{ name: '更换机油', amountCents: 1000 }],
+      confirmation: {
+        agreed: 2, deferred: 1, rejected: 1, ownerLink: true,
+        decidedBy: '车主本人（专属链接）', decisionNote: '内部备注', decidedAt: '2026-12-01T10:00:00Z'
+      }
+    }
+  };
+  const view = buildPublicCaseView(item, { fullContent: true });
+  assert.deepEqual(view.caseFacts.quote.confirmation, { agreed: 2, deferred: 1, rejected: 1, ownerLink: true });
+  assert.equal(JSON.stringify(view).includes('内部备注'), false);
+
+  item.caseFacts.quote.confirmation = { agreed: -3, deferred: 'x', rejected: null, ownerLink: 'yes' };
+  assert.equal(buildPublicCaseView(item, { fullContent: true }).caseFacts.quote.confirmation, null, '没有有效项数时不写确认结果');
+
+  item.caseFacts.quote.confirmation = { agreed: 1, deferred: 0, rejected: 0, ownerLink: false };
+  assert.deepEqual(buildPublicCaseView(item, { fullContent: true }).caseFacts.quote.confirmation, { agreed: 1, deferred: 0, rejected: 0, ownerLink: false });
+});

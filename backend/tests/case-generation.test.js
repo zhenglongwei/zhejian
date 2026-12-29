@@ -11,6 +11,7 @@ const {
 } = require('../src/services/case-generation-service');
 const { buildPublicCaseView } = require('../src/services/public-case-service');
 const render = require(path.resolve(__dirname, '../../case-pool/lib/render'));
+const caseContent = require(path.resolve(__dirname, '../../case-pool/lib/content'));
 
 function sampleOrder() {
   return {
@@ -383,7 +384,7 @@ test('新版公开页把图片插到对应正文节点下面，而不是统一�
   assert.doesNotMatch(html, /case-gallery/, '图片全部有归属时不再出统一图集');
 });
 
-test('新版公开投影只给标题、车型里程、门店名称城市、正文和 FAQ', () => {
+test('新版公开投影列表只给门店名称城市，详情补充门店联系信息、摘要与问答', () => {
   const item = {
     id: 'c1',
     storeId: 's1',
@@ -391,6 +392,10 @@ test('新版公开投影只给标题、车型里程、门店名称城市、正�
     templateVersion: 2,
     vehicle: '大众 朗逸',
     mileageKm: 83000,
+    summary: '冷车异响，检查为前刹车片磨损。',
+    serviceName: '前刹车片更换',
+    questionSlug: 'brake-pad-replacement',
+    questionTitle: '刹车片什么时候需要更换？',
     amountSummary: { totalCents: 28000, projects: [{ name: '前刹车片更换', amountCents: 28000 }] },
     faq: [{ question: INVOICE_FAQ, answer: '可以开票。', fixed: true }],
     sections: [
@@ -400,26 +405,43 @@ test('新版公开投影只给标题、车型里程、门店名称城市、正�
     images: [],
     store: {
       id: 's1', name: '测试门店', city: '杭州市', address: '详细地址', phone: '0571-00000000',
+      openingHours: '08:30–18:30', services: ['制动系统'], capabilities: ['大众'],
       certification: { status: 'approved', licenseName: '测试门店' }
     },
     publishedAt: new Date('2026-12-20T00:00:00Z')
   };
+  const listView = buildPublicCaseView(item, {});
+  assert.deepEqual(listView.store, { id: 's1', name: '测试门店', city: '杭州市' });
   const view = buildPublicCaseView(item, { fullContent: true });
   assert.equal(view.templateVersion, 2);
   assert.equal(view.amountSummary, undefined);
   assert.equal(view.symptom, undefined);
+  assert.equal(view.summary, '冷车异响，检查为前刹车片磨损。');
+  assert.equal(view.serviceName, '前刹车片更换');
+  assert.equal(view.questionSlug, 'brake-pad-replacement');
   assert.deepEqual(view.sections.map((section) => section.key), ['body']);
   assert.equal(view.faq.length, 1);
-  assert.deepEqual(view.store, { id: 's1', name: '测试门店', city: '杭州市' });
+  assert.equal(view.store.address, '详细地址');
+  assert.equal(view.store.phone, '0571-00000000');
+  assert.equal(view.store.openingHours, '08:30–18:30');
 
-  const html = render.renderCase({ site: { name: '辙见案例库' }, item: view, path: '/cases/c1' });
-  assert.match(html, /前刹车片更换/);
-  assert.match(html, /冷车异响/);
-  assert.match(html, /能不能开票/);
+  const html = render.renderCase({ site: { name: '辙见案例库', canonicalBaseUrl: 'https://example.test' }, item: view, path: '/cases/c1' });
+  for (const expected of ['前刹车片更换', '冷车异响', '能不能开票', '详细地址', '0571-00000000', '08:30–18:30',
+    '案例事实与维修门店', '查看门店档案与全部案例', 'href="/stores/s1"', 'href="/questions/brake-pad-replacement"',
+    'case-facts-heading', 'FAQPage', 'AutoRepair', '2026-12-20']) {
+    assert.ok(html.includes(expected), `新版案例页应包含 ${expected}`);
+  }
+  assert.match(html, /"contentLocation":\{"@type":"AutoRepair"/);
+  assert.match(html, /"author":\{"@type":"AutoRepair"/);
   assert.doesNotMatch(html, /档案事实/);
   assert.doesNotMatch(html, /本单费用构成/);
-  assert.doesNotMatch(html, /详细地址/);
-  assert.match(html, /FAQPage/);
+  assert.match(html, /rel="alternate" type="text\/markdown" href="\/cases\/c1\.md"/);
+
+  const markdown = caseContent.caseMarkdown(caseContent.normalizeCase(view), { baseUrl: 'https://example.test' });
+  for (const expected of ['- 门店：测试门店（https://example.test/stores/s1）', '- 地址：详细地址',
+    '- 电话：0571-00000000', '- 营业时间：08:30–18:30', '原文链接：https://example.test/cases/c1']) {
+    assert.ok(markdown.includes(expected), `新版 Markdown 应包含 ${expected}`);
+  }
 });
 
 test('交车结果去模型化：模型多写的交车承诺不会进正文，交车段只由质检/路试/质保/未处理拼装', async () => {
@@ -570,4 +592,50 @@ test('照片分析改为一张一请求：单张超时只影响这张图，其�
   } finally {
     Object.assign(storage, originals);
   }
+});
+
+test('报价确认：车主逐项决定（同意 / 暂缓 / 不做）记进案例事实，只有全部走专属链接才算车主本人确认', () => {
+  const order = sampleOrder();
+  order.quotes = [
+    {
+      id: 'q1', kind: 'main', status: 'confirmed', version: 1, confirmChannel: 'owner_link',
+      lines: [
+        { id: 'l1', name: '前刹车片更换', priceCents: 28000, qty: 1, decision: 'agree', kind: 'repair', supplyType: 'service' },
+        { id: 'l2', name: '刹车盘更换', priceCents: 40000, qty: 2, decision: 'defer', kind: 'repair', supplyType: 'service' },
+        { id: 'l3', name: '刹车油更换', priceCents: 12000, qty: 1, decision: 'reject', kind: 'repair', supplyType: 'service' }
+      ]
+    },
+    {
+      id: 'q2', kind: 'supplement', status: 'confirmed', version: 1, confirmChannel: 'owner_link',
+      lines: [{ id: 'l4', name: '刹车油更换', priceCents: 12000, qty: 1, decision: 'agree', kind: 'repair', supplyType: 'service' }]
+    }
+  ];
+  const content = fallbackContent({ order });
+  assert.deepEqual(content.caseFacts.quote.confirmation, { agreed: 2, deferred: 1, rejected: 1, ownerLink: true });
+  assert.equal(content.caseFacts.quote.items.length, 2, '报价表只列车主同意的项目');
+  assert.equal(content.caseFacts.quote.totalCents, 40000, '确认费用只算车主同意的项目');
+});
+
+test('报价确认：门店当面记录（或历史无逐项决定）不算专属链接确认；未确认的报价不计入项数', () => {
+  const order = sampleOrder();
+  order.quotes = [
+    {
+      id: 'q1', kind: 'main', status: 'confirmed', version: 1, confirmChannel: 'face',
+      // 历史已确认报价没有逐项 decision，按全部同意兼容。
+      lines: [{ id: 'l1', name: '前刹车片更换', priceCents: 28000, qty: 1, kind: 'repair', supplyType: 'service' }]
+    },
+    {
+      id: 'q2', kind: 'supplement', status: 'rejected', version: 1,
+      lines: [{ id: 'l2', name: '刹车盘更换', priceCents: 40000, qty: 1, decision: 'reject', kind: 'repair', supplyType: 'service' }]
+    }
+  ];
+  const content = fallbackContent({ order });
+  assert.deepEqual(content.caseFacts.quote.confirmation, { agreed: 1, deferred: 0, rejected: 0, ownerLink: false });
+
+  const unconfirmed = sampleOrder();
+  unconfirmed.quotes = [{
+    id: 'q1', kind: 'main', status: 'sent', version: 1,
+    lines: [{ id: 'l1', name: '前刹车片更换', priceCents: 28000, qty: 1, decision: 'agree', kind: 'repair', supplyType: 'service' }]
+  }];
+  assert.equal(fallbackContent({ order: unconfirmed }).caseFacts.quote.confirmation, null, '没有已确认报价时不写确认结果');
 });
