@@ -210,6 +210,33 @@ footer.site .foot-links a { margin-right: 14px; }
   font-weight: 600;
 }
 
+/* ===== 问答（首页 FAQ 与 AI 搜索指南共用） ===== */
+.faq { display: flex; flex-direction: column; }
+.qa { padding: 18px 0; border-top: 1px solid var(--line); }
+.qa:first-child { border-top: 0; padding-top: 4px; }
+.qa:last-child { padding-bottom: 4px; }
+.qa h3 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.qa p { font-size: 15px; color: var(--sub); margin: 0; }
+
+/* ===== 长文页（AI 搜索指南） ===== */
+.toc { display: block; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.toc a { margin-left: 0; }
+.toc-title { font-size: 13px; font-weight: 600; color: var(--sub); margin: 0 0 8px; }
+.toc ol { margin: 0; padding-left: 20px; }
+.toc li { margin-bottom: 4px; font-size: 14px; }
+.section-more { margin-top: 18px; font-size: 14px; font-weight: 600; }
+p.section-more { margin-bottom: 0; }
+.table-wrap { margin: 12px 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.fact-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; line-height: 1.6; }
+.fact-table th, .fact-table td { border: 1px solid var(--line); padding: 10px 12px; text-align: left; vertical-align: top; }
+.fact-table th { background: var(--soft); font-weight: 600; white-space: nowrap; }
+.fact-table td:first-child { white-space: nowrap; font-weight: 600; }
+.steps { margin: 12px 0 0; padding-left: 22px; }
+.steps > li { margin-bottom: 18px; }
+.steps > li:last-child { margin-bottom: 0; }
+.steps h3 { margin: 0 0 4px; }
+.steps p { margin: 0; color: var(--sub); font-size: 15px; }
+
 /* ===== 窄屏 ===== */
 @media (max-width: 600px) {
   section { padding: 40px 0; }
@@ -219,4 +246,5 @@ footer.site .foot-links a { margin-right: 14px; }
   .tool-card { flex-direction: column; align-items: flex-start; gap: 18px; }
   .demo { aspect-ratio: auto; padding: 22px 18px; }
   .demo-cap { font-size: 14px; }
+  .fact-table { font-size: 13px; }
 }
