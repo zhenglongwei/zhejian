@@ -61,6 +61,7 @@ test('FAQ 归一化：丢掉「这例」模板问句、重复开票问题和重�
     { question: '大众朗逸 刹车异响 这例换了什么？', answer: '这例公开档案里，换的是前刹车片。' },
     { question: INVOICE_FAQ, answer: '模型自己写的开票答案' },
     { question: '刹车有异响还能继续开吗？', answer: '短时间低速开到店里检查通常可以，但别急刹或跑高速。' },
+    { question: '这个问题不处理会怎样？', answer: '模糊指代问句应丢弃。' },
     { question: '刹车有异响还能继续开吗', answer: '重复问题应合并。' },
     { question: '', answer: '没有问题的答案' }
   ], { amounts: { paidCents: 28000 } });
@@ -194,11 +195,13 @@ test('FAQ 按车主关切选题：不套「车型+项目+这例」公式，问�
     delivery: { warrantyNote: '3 个月' }
   });
   assert.doesNotMatch(prompt, /车型 \+ 本单诉求或项目 \+ 「这例」 \+ 问法/, '不再强制每题套车型+这例公式');
-  assert.match(prompt, /禁止出现「这例」/);
+  assert.match(prompt, /禁止出现[\s\S]*「这例」/, '禁止模板化案例口吻');
   assert.doesNotMatch(prompt, /以「这例公开档案里，」开头/, '不再要求模板开头，答案要像人说话');
   assert.match(prompt, /模板腔/);
   assert.match(prompt, /大众 朗逸/);
-  assert.match(prompt, /车主高频问题/, 'FAQ 从车主关切题库里挑，不是凭空问');
+  assert.match(prompt, /车主真实关切/, 'FAQ 从车主关切维度里挑，不是凭空问');
+  assert.doesNotMatch(prompt, /这个问题不处理会怎样/, '不能提供可直接照抄的泛问句');
+  assert.match(prompt, /把本单的故障现象、部件或维修项目写进问句/, '问句要写具体，不能是无主语指代');
   assert.match(prompt, /通用常识/, '答案是通用常识 + 本单事实');
   assert.match(prompt, /句式各不相同/);
   // 送模事实不带内部字段名，避免模型把字段抄进答案。
