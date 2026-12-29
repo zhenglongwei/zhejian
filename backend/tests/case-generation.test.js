@@ -56,13 +56,15 @@ test('开票问题固定保留：门店填了开票口径就直接引用，没�
   assert.doesNotMatch(zero.answer, /结算记录为准/);
 });
 
-test('FAQ 归一化：模型给的重复开票问题会被丢掉，系统固定那条始终排最后', () => {
+test('FAQ 归一化：丢掉「这例」模板问句、重复开票问题和重复问题，固定开票排最后', () => {
   const list = normalizeFaq([
     { question: '大众朗逸 刹车异响 这例换了什么？', answer: '这例公开档案里，换的是前刹车片。' },
     { question: INVOICE_FAQ, answer: '模型自己写的开票答案' },
+    { question: '刹车有异响还能继续开吗？', answer: '短时间低速开到店里检查通常可以，但别急刹或跑高速。' },
+    { question: '刹车有异响还能继续开吗', answer: '重复问题应合并。' },
     { question: '', answer: '没有问题的答案' }
   ], { amounts: { paidCents: 28000 } });
-  assert.deepEqual(list.map((entry) => entry.question), ['大众朗逸 刹车异响 这例换了什么？', INVOICE_FAQ]);
+  assert.deepEqual(list.map((entry) => entry.question), ['刹车有异响还能继续开吗？', INVOICE_FAQ]);
   assert.equal(list[1].fixed, true);
   assert.match(list[1].answer, /本单实收/);
 });
@@ -171,7 +173,7 @@ test('公开页：检测清单折叠展示全部项目，报价节点渲染金�
   assert.ok(inspectAt > -1 && quoteAt > inspectAt && repairAt > quoteAt, '节点按工单流程依次排列');
 });
 
-test('FAQ 按 GEO 规则：问句带车型和「这例」，答句以「这例公开档案里」开头', () => {
+test('FAQ 按车主关切选题：不套「车型+项目+这例」公式，问句自然各异', () => {
   const { factsPrompt } = require('../src/services/case-generation-service');
   const prompt = factsPrompt({
     store: { name: '测试门店', city: '杭州市' },
@@ -191,12 +193,14 @@ test('FAQ 按 GEO 规则：问句带车型和「这例」，答句以「这例�
     roadTest: '正常',
     delivery: { warrantyNote: '3 个月' }
   });
-  assert.match(prompt, /这例/);
+  assert.doesNotMatch(prompt, /车型 \+ 本单诉求或项目 \+ 「这例」 \+ 问法/, '不再强制每题套车型+这例公式');
+  assert.match(prompt, /禁止出现「这例」/);
   assert.doesNotMatch(prompt, /以「这例公开档案里，」开头/, '不再要求模板开头，答案要像人说话');
   assert.match(prompt, /模板腔/);
   assert.match(prompt, /大众 朗逸/);
   assert.match(prompt, /车主高频问题/, 'FAQ 从车主关切题库里挑，不是凭空问');
   assert.match(prompt, /通用常识/, '答案是通用常识 + 本单事实');
+  assert.match(prompt, /句式各不相同/);
   // 送模事实不带内部字段名，避免模型把字段抄进答案。
   assert.doesNotMatch(prompt, /inspectionDiscount/);
   assert.doesNotMatch(prompt, /总价|totalCents|paidCents|amountCents/);
@@ -216,24 +220,33 @@ test('车主真实提问只借来理解关切，带手机号/车牌/证件的会
   assert.deepEqual(hints, ['刹车异响需要马上修吗？', '换个刹车片大概多少钱？']);
 });
 
-test('FAQ 出现内部字段名或内部口吻的句子会被丢掉', () => {
+test('FAQ 出现内部字段名或内部口吻的句子会被丢掉，问句保持车主口吻', () => {
   const { normalizeFaq } = require('../src/services/case-generation-service');
   const list = normalizeFaq([
     {
       question: '拆检费 100 元为什么减免了？',
-      answer: '系统自动应用检测折扣，inspectionDiscountCents 为 12000 分（即 120 元）。这例公开档案里，拆检费已按检测减免 120 元，实收 100 元。' 
+      answer: '系统自动应用检测折扣，inspectionDiscountCents 为 12000 分（即 120 元）。这例公开档案里，拆检费已按检测减免 120 元，实收 100 元。'
     },
     {
       question: '大众朗逸 刹车异响 这例清理异物为什么收 120 元？',
       answer: '这例公开档案里，清理刹车片与轮胎间异物收费 120 元，属工单项内实际执行的操作。后续留意异响是否复发即可。'
+    },
+    {
+      question: '清理刹车片和轮胎之间的异物为什么要收 120 元？',
+      answer: '这例公开档案里，清理刹车片与轮胎间异物收费 120 元，属工单项内实际执行的操作。后续留意异响是否复发即可。'
     }
   ], { amounts: { paidCents: 10000 } });
-  assert.equal(list[0].question, '大众朗逸 刹车异响 这例清理异物为什么收 120 元？');
+  assert.deepEqual(list.map((entry) => entry.question), [
+    '拆检费 100 元为什么减免了？',
+    '清理刹车片和轮胎之间的异物为什么要收 120 元？',
+    '能不能开票？'
+  ]);
   assert.doesNotMatch(list[0].answer, /系统自动|inspectionDiscount|12000 分/);
-  assert.doesNotMatch(list[0].answer, /这例公开档案里/, '模板开头会被抹掉，读起来不像 AI');
-  assert.match(list[0].answer, /^清理刹车片与轮胎间异物收费 120 元/);
-  assert.equal(list.length, 2, '没带车型和「这例」的低价值问句被剔除，只剩一条 GEO 问句 + 开票');
-  assert.match(list[1].question, /能不能开票/);
+  assert.doesNotMatch(list[1].answer, /这例公开档案里/, '模板开头会被抹掉，读起来不像 AI');
+  assert.doesNotMatch(list[1].answer, /这例/, '答案里的「这例」改成自然说法');
+  assert.match(list[1].answer, /^清理刹车片与轮胎间异物收费 120 元/);
+  assert.equal(list.length, 3, '两条自然问句 + 固定开票；「这例」模板问句被剔除');
+  assert.match(list[2].question, /能不能开票/);
 });
 
 test('没有公开副本的图不会出现在公开页，也不再要求打码', () => {
@@ -420,7 +433,11 @@ test('交车结果去模型化：模型多写的交车承诺不会进正文，�
           content: JSON.stringify({
             title: '大众 朗逸 2021 前刹车片更换',
             body: { delivery: '随车提供纸质保养记录，注明更换配件型号及质保期限。' },
-            faq: [{ question: '大众朗逸前刹车片更换这例质保多久？', answer: '这例质保 3 个月或 5000 公里，再出问题回店复检。' }]
+            faq: [
+              { question: '前刹车片磨薄了还能继续开吗？', answer: '建议尽快更换，别跑高速或急刹。这辆车前刹车片厚度已经不足，换完再开更稳妥。' },
+              { question: '刹车片为什么要成对换？', answer: '同一轴两侧磨损要一致，只换一边容易跑偏。这次前刹车片已按标准一起更换，并做了路试确认。' },
+              { question: '换完刹车片需要磨合吗？', answer: '新片和旧盘需要一段时间贴合，头几百公里别急刹。这辆车换完路试正常，后续留意异响是否复发即可。' }
+            ]
           })
         }
       }]

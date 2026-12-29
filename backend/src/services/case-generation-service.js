@@ -560,15 +560,15 @@ function promptFacts(facts) {
 }
 
 // FAQ 面向 AI 搜索：问句要是车主真会问的，答案要「通用常识 + 本单事实」。
-// 这份清单是车主端高频关切的兜底题库；有真实提问记录时再用真实提问补充。
+// 这份清单按车主真实关切排序，是选题兜底；有真实提问记录时再用真实提问补充。
 const OWNER_QUESTION_BANK = [
-  '这个问题不处理会怎样？还能不能继续开？',
-  '为什么会出现这个问题？是质量原因还是使用习惯？',
-  '这项维修为什么必须做？不做有没有替代方案？',
+  '这个问题不处理会怎样，还能不能继续开？',
+  '为什么会出现这个问题？',
+  '这项维修必须做吗？有没有更简单的处理方式？',
   '这个价格是怎么构成的？有没有多收？',
   '换的是原厂件还是品牌件？能用多久？',
-  '修完还会复发吗？怎么判断已经修好？',
-  '修完要注意什么？多久需要复查？',
+  '怎么判断已经修好？以后还会不会再出现？',
+  '修完要注意什么？',
   '这次维修质保多久？同样问题再出现怎么办？'
 ];
 
@@ -614,14 +614,14 @@ function factsPrompt(facts, ownerHints = []) {
     '3. 只返回标题和 FAQ：正文（车主诉求、检测过程、报价、施工过程、交车结果）全部由系统按工单事实拼装，不要输出 body。',
     '4. 语气平实，不夸大、不承诺、不做营销，不写「彻底解决」「最好」这类词。',
     'FAQ 面向 AI 搜索，只写车主真正关心、且本单事实答得上的问题：',
-    '5. 先判断这一单的车主会关心什么：安全风险（不处理会怎样、能不能继续开）、故障原因、费用是否合理、换件与工艺、复发与质保、用车注意。',
-    '6. 从「车主高频问题」里挑 3 个与本单最相关、且有本单事实可答的，改写成问句：车型 + 本单诉求或项目 + 「这例」 + 问法。只是重复正文、或答不出本单信息的问题不要选。',
-    '7. 答案像门店师傅当面跟车主说话：先给结论，再说通用常识（这类问题平时怎么判断），然后落到这一单怎么处理、回去注意什么；句式每条都不一样，允许口语和短句，50–120 字，别为凑字数加套话。',
-    '8. 不许有模板腔：不写「这例公开档案里」「根据工单记录」「本单」「综上」这类开头或总结句，不分点、不加小标题、不用「首先/其次/最后」。',
+    '5. 先按车主真实关切排序：安全风险与能否继续开、故障原因、是否必须修及替代方案、费用构成是否合理、配件与施工质量、怎么判断修好与会不会复发、用车注意、质保。',
+    '6. 从「车主高频问题」里挑 4 个与本单最相关、且有本单事实可答的关切，用真实车主会搜、会当面问的话来问。每题只问一件事，句式各不相同；不要套「车型 + 项目 + 这例 + 问法」公式，不要每题都带车型或项目名，最多一题自然提到车型。问题里禁止出现「这例」「本单」「本次维修」「这次维修」这类案例口吻；不要问「这次做了哪些项目」「换了什么」这种只是复述正文清单的问题。',
+    '7. 答案像门店师傅当面跟车主说话：先用一句话给结论，再说这类问题平时怎么判断（通用常识），最后落到本单实际怎么处理、回去注意什么。各条答案的开头和句式不要雷同，50–120 字，别为凑字数加套话。',
+    '8. 不许有模板腔：不写「这例」「本单」「工单显示」「根据工单记录」「综上」这类词或开头总结句，不分点、不加小标题、不用「首先/其次/最后」。',
     '9. 严禁内部口吻和内部数据：不写字段名、英文标识、「分」「系统自动」「工单显示」「依据工单」「非人工调整」「折扣机制」这类词；金额只写「元」。',
     '10. 不写「这次维修后某某还存在吗」「是否正常」这类自问自答，不写开票问题（系统统一补充）。',
     '11. 不编造具体市场价区间（如「同级车普遍 400–600 元」）和未经本单事实确认的保养周期、里程或质保期；常识建议不落具体数字，或写明以保养手册为准。',
-    '车主高频问题：',
+    '车主高频问题（按车主真实关切排）：',
     ...OWNER_QUESTION_BANK.map((question, index) => `${index + 1}. ${question}`),
     ...hintLines,
     '只返回 JSON，不要解释：',
@@ -673,13 +673,20 @@ function invoiceFaq(facts) {
 
 // 内部口吻和字段名不能出现在公开 FAQ 里；命中的整句直接丢掉。
 const FAQ_INTERNAL = /(系统自动|工单显示|依据工单|非人工调整|折扣机制|结算记录为准|inspectionDiscount|[a-z]+[A-Z][a-zA-Z]*)/;
+// 案例模板口吻的问句一律不要：FAQ 要像车主会问的话，每题独立成立。
+const FAQ_TEMPLATE_QUESTION = /(这例|本单|本案例|该工单|本次维修|这次维修|这项维修)/;
 
-function sanitizeFaqText(value) {
-  const normalized = cleanText(value)
+function sanitizeFaqText(value, options = {}) {
+  let normalized = cleanText(value)
     .replace(/(\d+(?:\.\d+)?)\s*分（即\s*([^）]+)）/g, '$2')
     // 模型爱用的模板开头直接抹掉，读起来才像人话。
     .replace(/^(?:这例公开档案里|根据工单记录|根据记录显示|本单记录显示)[，,：:]?/, '')
     .replace(/这例公开档案里[，,]?/g, '');
+  if (!options.question) {
+    normalized = normalized
+      .replace(/这例/g, '这辆车')
+      .replace(/本单/g, '这次');
+  }
   const sentences = normalized.match(/[^。！？]+[。！？]?/g) || [];
   return sentences
     .filter((sentence) => !FAQ_INTERNAL.test(sentence))
@@ -687,17 +694,26 @@ function sanitizeFaqText(value) {
     .trim();
 }
 
+function faqQuestionKey(question) {
+  return String(question || '').replace(/[\s，,。.！!？?：:；;、"'“”‘’（）()]/g, '').toLowerCase();
+}
+
 function normalizeFaq(items, facts) {
+  const seen = new Set();
   const list = (Array.isArray(items) ? items : []).map((entry) => ({
-    question: sanitizeFaqText(entry && entry.question).slice(0, 120),
+    question: sanitizeFaqText(entry && entry.question, { question: true }).slice(0, 120),
     answer: sanitizeFaqText(entry && entry.answer).slice(0, 1200),
     fixed: false
-  // 低价值问句直接丢：没带车型/「这例」的问句脱离案例就不成立，GEO 也引用不了。
-  })).filter((entry) => entry.question.length >= 4
-    && entry.answer.length >= 4
-    && /这例/.test(entry.question)
-    && entry.question !== INVOICE_FAQ);
-  return list.slice(0, 5).concat(invoiceFaq(facts));
+  })).filter((entry) => {
+    if (entry.question.length < 5 || entry.answer.length < 4) return false;
+    if (FAQ_TEMPLATE_QUESTION.test(entry.question)) return false;
+    if (/开票|发票|专票|普票/.test(entry.question)) return false;
+    const key = faqQuestionKey(entry.question);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return list.slice(0, 4).concat(invoiceFaq(facts));
 }
 
 async function generateContent(facts, options = {}) {
@@ -713,12 +729,17 @@ async function generateContent(facts, options = {}) {
   // 标题和 FAQ 由模型写；正文五段全部按工单事实拼装，模型不参与。
   const body = composeNodes(facts);
   if (body.length < 3) throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
+  const faq = normalizeFaq(parsed && parsed.faq, facts);
+  // 模型至少给出 3 条像车主提问的有效 FAQ，否则走保底并提示重试，避免整页只剩开票一条。
+  if (faq.filter((entry) => !entry.fixed).length < 3) {
+    throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
+  }
   return {
     title,
     body,
     bodyText: bodyTextOf(body),
     caseFacts: buildCaseFacts(facts),
-    faq: normalizeFaq(parsed && parsed.faq, facts)
+    faq
   };
 }
 
