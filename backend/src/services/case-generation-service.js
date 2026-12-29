@@ -443,6 +443,24 @@ function photoEligible(photo, facts) {
   return true;
 }
 
+async function mapLimit(items, limit, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function run() {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      results[index] = await worker(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
+}
+
+function errBrief(error) {
+  return (error && (error.code || error.name || error.message)) || 'UNKNOWN';
+}
+
 async function analyzePhotos(photos, options = {}) {
   const ai = options.visionConfig === null ? null : (options.visionConfig || visionConfig());
   const readable = [];
@@ -460,49 +478,57 @@ async function analyzePhotos(photos, options = {}) {
   }
   if (!readable.length) return [];
   if (ai) {
-    const content = [{
-      type: 'text',
-      text: [
-        '你是汽修门店的案例编辑。逐张判断这些照片对一篇公开维修案例是否有实质作用。',
-        '有实质作用指：能证明故障真实存在、能体现工艺/工序、能支撑价格合理、或能作为判断依据。',
-        '没有这种作用的照片（随手拍、仪表随机画面、无关环境、重复构图）一律不要。',
-        '先对照下面的「本单项目」判断照片是否属于这一单：照片内容必须能对应本单的施工项目或检测项目。',
-        '与本单项目无关的照片（例如本单只换了机油却出现刹车盘特写）、看不出属于本单哪一项的照片，useful 一律给 false。',
-        'caption 只写画面里直接看得到的内容，20字内；不得写「全新」「已更换」「换新」「已修好」「施工完成」这类画面确认不了的结论。',
-        '同时判断照片上是否有需要遮挡的敏感信息：人脸（含车底、举升机下露出的司机脸、侧脸）、工服姓名牌、手机屏幕、单据/证件、绿色新能源车牌。',
-        '蓝牌和黄牌可以自动打码，不要算作需要人工打码。',
-        'needsMask 必须明确给出 true 或 false：不确定是否有可识别人脸时一律给 true。',
-        `本单项目：${JSON.stringify(options.projectContext || {})}`,
-        '只返回 JSON，不要解释：{"photos":[{"photoId":"照片ID","useful":true,"reason":"一句话原因","caption":"这张图说明了什么，20字内","needsMask":false}]}'
-      ].join('\n')
-    }];
-    readable.forEach((entry, index) => {
-      content.push({ type: 'text', text: `照片 ${index + 1}，photoId=${entry.photo.id}` });
+    // 一张图一次请求：多图一次发容易超时，超时后整批判不了，所有图都会被误标成需打码。
+    const results = await mapLimit(readable, 3, async (entry) => {
+      const content = [{
+        type: 'text',
+        text: [
+          '你是汽修门店的案例编辑。判断这张照片对一篇公开维修案例是否有实质作用。',
+          '有实质作用指：能证明故障真实存在、能体现工艺/工序、能支撑价格合理、或能作为判断依据。',
+          '没有这种作用的照片（随手拍、仪表随机画面、无关环境、重复构图）一律不要。',
+          '先对照下面的「本单项目」判断照片是否属于这一单：照片内容必须能对应本单的施工项目或检测项目。',
+          '与本单项目无关的照片（例如本单只换了机油却出现刹车盘特写）、看不出属于本单哪一项的照片，useful 一律给 false。',
+          'caption 只写画面里直接看得到的内容，20字内；不得写「全新」「已更换」「换新」「已修好」「施工完成」这类画面确认不了的结论。',
+          '同时判断照片上是否有需要遮挡的敏感信息：人脸（含车底、举升机下露出的司机脸、侧脸）、工服姓名牌、手机屏幕、单据/证件、绿色新能源车牌。',
+          '蓝牌和黄牌可以自动打码，不要算作需要人工打码。',
+          'needsMask 必须明确给出 true 或 false：画面里没有上述敏感信息就明确给 false；不确定是否有可识别人脸时才给 true。',
+          `本单项目：${JSON.stringify(options.projectContext || {})}`,
+          '只返回 JSON，不要解释：{"photos":[{"photoId":"照片ID","useful":true,"reason":"一句话原因","caption":"这张图说明了什么，20字内","needsMask":false}]}'
+        ].join('\n')
+      }];
+      content.push({ type: 'text', text: `photoId=${entry.photo.id}` });
       content.push({
         type: 'image_url',
         image_url: { url: `data:image/jpeg;base64,${entry.thumb.toString('base64')}` }
       });
-    });
-    try {
-      const raw = await postChat(ai, [{ role: 'user', content }], options.fetchImpl);
-      const parsed = parseJson(raw);
-      const list = parsed && Array.isArray(parsed.photos) ? parsed.photos : [];
-      const byId = new Map(list.map((entry) => [String(entry && entry.photoId || ''), entry]));
-      return readable.map((entry) => {
-        const verdict = byId.get(entry.photo.id) || {};
+      try {
+        const raw = await postChat(ai, [{ role: 'user', content }], options.fetchImpl);
+        const parsed = parseJson(raw);
+        const list = parsed && Array.isArray(parsed.photos) ? parsed.photos : [];
+        const verdict = list.find((item) => String(item && item.photoId || '') === String(entry.photo.id))
+          || (list.length === 1 ? list[0] : {});
         return {
           photo: entry.photo,
           buffer: entry.buffer,
           useful: verdict.useful === true,
           reason: cleanText(verdict.reason),
           caption: sanitizeCaption(verdict.caption),
-          // 模型明确说没有敏感信息才放行；没给结论按需要打码处理。
+          // 模型对这张图明确说没有敏感信息才放行；单张失败或没给结论只影响这张图。
           needsMask: verdict.needsMask !== false
         };
-      });
-    } catch (error) {
-      console.warn('[case-generation] vision unavailable', error && error.code || 'UNKNOWN');
-    }
+      } catch (error) {
+        console.warn('[case-generation] vision unavailable', entry.photo.id, errBrief(error));
+        return {
+          photo: entry.photo,
+          buffer: entry.buffer,
+          useful: true,
+          reason: '',
+          caption: '',
+          needsMask: true
+        };
+      }
+    });
+    return results;
   }
   // 模型不可用：按环节保底选图；无法判断敏感信息时全部按需要打码处理。
   return readable.map((entry, index) => ({
@@ -831,35 +857,38 @@ function publicUrlFor(caseId, imageId) {
 }
 
 // 单独跑一次敏感信息判断：不与「这张图有没有用」混在一个问题里，避免顺带漏判人脸。
+// 同样一张图一次请求，单张超时只让这一张按「不确定」处理，不连累整批。
 async function scanSensitive(entries, ai, fetchImpl) {
   const flags = new Map();
   if (!ai || !entries.length) return flags;
-  const content = [{
-    type: 'text',
-    text: [
-      '只做隐私判断，不评价照片内容，也不要写图注。',
-      '逐张检查画面里是否出现：可识别人脸或侧脸（包括车底、举升机下、镜面反光里的人脸）、工服姓名牌、手机屏幕、单据/证件、绿色新能源车牌。',
-      '出现任意一项就是 hasSensitive=true；只有完全确定没有才给 false。',
-      '只返回 JSON，不要解释：{"photos":[{"photoId":"照片ID","hasSensitive":true}]}'
-    ].join('\n')
-  }];
-  for (const entry of entries) {
+  await mapLimit(entries, 3, async (entry) => {
+    const content = [{
+      type: 'text',
+      text: [
+        '只做隐私判断，不评价照片内容，也不要写图注。',
+        '检查画面里是否出现：可识别人脸或侧脸（包括车底、举升机下、镜面反光里的人脸）、工服姓名牌、手机屏幕、单据/证件、绿色新能源车牌。',
+        '出现任意一项就是 hasSensitive=true；画面里没有这些才给 hasSensitive=false。',
+        '只返回 JSON，不要解释：{"photos":[{"photoId":"照片ID","hasSensitive":true}]}'
+      ].join('\n')
+    }];
     content.push({ type: 'text', text: `photoId=${entry.photo.id}` });
     content.push({
       type: 'image_url',
       image_url: { url: `data:image/jpeg;base64,${(await toThumb(entry.buffer)).toString('base64')}` }
     });
-  }
-  try {
-    const raw = await postChat(ai, [{ role: 'user', content }], fetchImpl);
-    const parsed = parseJson(raw);
-    const list = parsed && Array.isArray(parsed.photos) ? parsed.photos : [];
-    list.forEach((entry) => {
-      flags.set(String(entry && entry.photoId || ''), entry && entry.hasSensitive !== false);
-    });
-  } catch (error) {
-    console.warn('[case-generation] sensitive scan unavailable', error && error.code || 'UNKNOWN');
-  }
+    try {
+      const raw = await postChat(ai, [{ role: 'user', content }], fetchImpl);
+      const parsed = parseJson(raw);
+      const list = parsed && Array.isArray(parsed.photos) ? parsed.photos : [];
+      const verdict = list.find((item) => String(item && item.photoId || '') === String(entry.photo.id))
+        || (list.length === 1 ? list[0] : null);
+      if (verdict && typeof verdict.hasSensitive === 'boolean') {
+        flags.set(String(entry.photo.id), verdict.hasSensitive);
+      }
+    } catch (error) {
+      console.warn('[case-generation] sensitive scan unavailable', entry.photo.id, errBrief(error));
+    }
+  });
   return flags;
 }
 
@@ -944,8 +973,10 @@ async function prepareImages(caseItem, analyses, options = {}) {
       ...itemRefOf(entry.photo),
       // 车牌已自动打码；人脸、手机屏、单据、绿牌等由店员自己框选或删除。
       // 只有会公开的图（已生成公开副本）才可能要求打码；副本没生成成功时这张图不会公开，也就不该要求打码。
+      // 首轮视觉判断已明确没敏感信息就放行；第二轮单独扫描只在明确发现敏感信息时追加打码。
+      // 两轮任何一轮没把握（调用失败/没给结论）时，首轮的保守值已经是 true。
       needsMask: saved
-        ? (entry.needsMask === true || sensitiveFlags.get(entry.photo.id) !== false)
+        ? (entry.needsMask === true || sensitiveFlags.get(entry.photo.id) === true)
         : false,
       publicKey: saved ? saved.key : null,
       maskRegions: saved ? regions : null,

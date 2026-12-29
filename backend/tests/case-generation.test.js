@@ -523,3 +523,51 @@ test('公开页展示施工时间与耗时：门店覆盖值优先，未改时�
   assert.match(html, /耗时约 1 天/);
   assert.doesNotMatch(html, /2026 年 11 月/);
 });
+
+test('照片分析改为一张一请求：单张超时只影响这张图，其余无敏感信息的图不再被误标需打码', async () => {
+  const storage = require('../src/services/storage-service');
+  const { analyzePhotos } = require('../src/services/case-generation-service');
+  const originals = {
+    keyFromUrl: storage.keyFromUrl,
+    signDownloadUrl: storage.signDownloadUrl,
+    readImageBuffer: storage.readImageBuffer
+  };
+  storage.keyFromUrl = (url) => String(url || 'key');
+  storage.signDownloadUrl = () => {};
+  storage.readImageBuffer = async () => ({ buffer: Buffer.from('fake-photo') });
+  let calls = 0;
+  const fetchImpl = async (url, init) => {
+    calls += 1;
+    const payload = JSON.parse(init.body);
+    const content = payload.messages[0].content;
+    assert.equal(content.filter((part) => part.type === 'image_url').length, 1, '每张图单独请求，避免多图请求超时');
+    const text = content.filter((part) => part.text).map((part) => part.text).join('\n');
+    const photoId = (text.match(/photoId=([^\n]+)/) || [])[1];
+    if (photoId === 'p2') throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    return {
+      ok: true,
+      json: async () => ({
+        choices: [{
+          message: {
+            content: JSON.stringify({
+              photos: [{ photoId, useful: true, reason: '能看出项目', caption: '旧机油滤清器', needsMask: false }]
+            })
+          }
+        }]
+      })
+    };
+  };
+  try {
+    const photos = ['p1', 'p2', 'p3'].map((id) => ({ id, storeId: 's1', url: `private/${id}.jpg`, stage: 'inspect' }));
+    const result = await analyzePhotos(photos, {
+      visionConfig: { enabled: true, apiKey: 'k', baseUrl: 'http://ai.test', model: 'm' },
+      fetchImpl,
+      projectContext: {}
+    });
+    assert.equal(calls, 3, '三张图发三次请求');
+    assert.deepEqual(result.map((entry) => entry.photo.id), ['p1', 'p2', 'p3']);
+    assert.deepEqual(result.map((entry) => entry.needsMask), [false, true, false], '只有失败的那张按不确定处理');
+  } finally {
+    Object.assign(storage, originals);
+  }
+});
