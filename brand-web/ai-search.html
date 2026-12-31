@@ -29,7 +29,7 @@
         "description": "AI 搜索会变，数据资产不会。用「种草」讲清 AI 搜索：第一个该种给的是 AI，草不是写出来的，是修出来的。面向普通修理厂，讲清盈简为什么是数据资产公司、辙见怎么把每一单真实维修做成可核对、可公开、能被 AI 搜索引用的数据资产。",
         "inLanguage": "zh-CN",
         "datePublished": "2026-12-30",
-        "dateModified": "2026-12-30",
+        "dateModified": "2026-12-31",
         "author": { "@type": "Organization", "name": "杭州盈简科技有限公司", "url": "https://simplewin.cn/" },
         "publisher": {
           "@type": "Organization",
@@ -73,23 +73,23 @@
           },
           {
             "@type": "Question",
-            "name": "辙见具体怎么做？",
-            "acceptedAnswer": { "@type": "Answer", "text": "每一单在辙见里记成档案：AI 识图成稿，接车到交车全程留证，方案、配件、工期、价格区间都在一张单里；上传者脱敏并确认后，可选择公开到辙见公开案例站，成为能被搜索和 AI 检索、引用的案例页。" }
+            "name": "辙见怎么生成案例？",
+            "acceptedAnswer": { "@type": "Answer", "text": "交车后，系统把工单里的车主诉求、检测发现、车主逐项确认的报价、施工记录和交车结果拼成正文；AI 只帮拟标题和常见问题，不写正文。门店只能改标题、常见问题和选图，正文不能改写。" }
           },
           {
             "@type": "Question",
             "name": "怎么知道案例不是编的？",
-            "acceptedAnswer": { "@type": "Answer", "text": "看三处：正文由辙见按工单记录生成，门店不能改写；报价由车主逐项确认，同意几项、暂缓或不做几项都照实写进案例；案例页把车主确认的项数、价格表、施工时间一并列出。平台不做线下验真，但记录怎么来的、谁确认过，都摊开给你看。" }
+            "acceptedAnswer": { "@type": "Answer", "text": "看三处：正文由辙见按工单记录生成，门店不能改写；报价由车主逐项确认，同意几项、暂缓或不做几项都照实写进案例；已确认的报价不能改，改价只能追加新版本。平台不做线下验真，但记录怎么来的、谁确认过，都摊开给你看。" }
+          },
+          {
+            "@type": "Question",
+            "name": "为什么说这些案例对 AI 搜索有用？",
+            "acceptedAnswer": { "@type": "Answer", "text": "因为每一页都把一家店、一辆车、一次维修写成能直接核对的事实：现象、检测、车主确认过的报价、配件、工期、交车结果，还写明结论的边界。AI 不用猜，引用不容易错；撤回或改价时页面同步更新，不留过期信息。" }
           },
           {
             "@type": "Question",
             "name": "公开案例会不会泄露车主隐私？",
             "acceptedAnswer": { "@type": "Answer", "text": "不会在未经确认的情况下公开。辙见默认不公开；公开前须按规则脱敏，遮住车牌、人脸、联系方式等个人信息，并由上传者确认。案例归上传者，平台不做线下验真。" }
-          },
-          {
-            "@type": "Question",
-            "name": "普通修理厂没有官网，也能做数据资产吗？",
-            "acceptedAnswer": { "@type": "Answer", "text": "能。数据资产不靠官网：把每一单记录做扎实，愿意公开的脱敏后公开，公开案例页本身就是能被搜索和 AI 检索的页面，比自己搭一个长期不更新的官网更实际。" }
           },
           {
             "@type": "Question",
@@ -101,14 +101,14 @@
     ]
   }
   </script>
-  <link rel="stylesheet" href="/css/site.css?v=20261230d" />
+  <link rel="stylesheet" href="/css/site.css?v=20261231a" />
 </head>
 <body>
   <header class="site">
     <div class="wrap">
       <a class="logo" href="/">盈简科技</a>
       <nav>
-        <a href="/#about">公司</a>
+        <a href="/#philosophy">理念</a>
         <a href="/zhejian.html">辙见</a>
         <a href="/ai-search.html" aria-current="page">AI 搜索</a>
         <a href="https://zhejian.simplewin.cn/" data-case-nav>了解公开案例站 ↗</a>
@@ -121,10 +121,10 @@
     <div class="wrap">
       <p class="step-kicker">汽修厂 · AI 搜索</p>
       <h1>AI 搜索会变，数据资产不会</h1>
-      <p class="lead">我们不做 GEO 优化。辙见把修理厂每一单真实维修，整理成能被 AI 搜索找到、读懂、引用的数据资产。</p>
+      <p class="lead">我们不做 GEO 优化。辙见把修理厂每一单真实维修，做成可核对、可公开的案例，让 AI 搜索找得到、读得懂、敢引用。</p>
       <div class="hero-actions">
-        <a class="btn" href="#how">看辙见怎么做</a>
-        <a class="hero-sub" href="/zhejian.html">了解辙见</a>
+        <a class="btn" href="/#how">看案例怎么生成</a>
+        <a class="hero-sub" data-shelf-link href="https://zhejian.simplewin.cn/">了解公开案例站 ↗</a>
       </div>
       <div class="hero-board">
         <div class="board-col old">
@@ -140,10 +140,10 @@
         </div>
         <div class="board-col new">
           <p class="board-tag">攒资产</p>
-          <h3>真实数据</h3>
+          <h3>真实记录</h3>
           <ul class="board-list">
-            <li>每单维修记录</li>
-            <li>结构化字段</li>
+            <li>每单留档</li>
+            <li>一单一张档案</li>
             <li>过程照片</li>
             <li>可公开核对</li>
           </ul>
@@ -165,11 +165,11 @@
         </div>
         <div class="card inner">
           <h3>网上不缺内容，缺事实</h3>
-          <p>营销稿和 AI 生成稿越来越多，能拿出来核对的一手记录反而稀少。AI 要敢引用，得找得到能核对的东西。</p>
+          <p>营销稿和 AI 生成的稿越来越多，能拿出来核对的一手记录反而稀少。AI 要敢引用，得找得到能核对的东西。</p>
         </div>
         <div class="card inner">
-          <h3>AI 越强，数据越值钱</h3>
-          <p>算力越来越便宜，模型越来越会读结构化、带证据的资料。谁手里有真实数据，谁就更容易被看见、被引用。</p>
+          <h3>AI 越强，事实越值钱</h3>
+          <p>算力越来越便宜，模型越来越会读、会比对。谁手里有真实、具体的记录，谁就更容易被搜到、被引用。</p>
         </div>
       </div>
     </section>
@@ -197,36 +197,9 @@
 
     <section class="card" id="how">
       <p class="step-kicker">辙见的做法</p>
-      <h2>把一单维修，做成一份数据资产</h2>
-      <p>不是教你写文案讨好 AI，而是把门店每天真实发生的事，按统一字段记下来、脱敏、可选公开。</p>
-      <ol class="flow">
-        <li>
-          <span class="flow-num">1</span>
-          <h3>接车留档</h3>
-          <p>车型、里程、故障现象，拍照即记，AI 识图自动成稿。</p>
-        </li>
-        <li>
-          <span class="flow-num">2</span>
-          <h3>过程留证</h3>
-          <p>施工照片、换下的配件、检测结果，接车到交车全程留痕。</p>
-        </li>
-        <li>
-          <span class="flow-num">3</span>
-          <h3>方案报价</h3>
-          <p>怎么修、用什么配件、工期多久、价格区间，一张单里写清。报价要车主确认；发出去不能改，改价只能追加新版本。</p>
-        </li>
-        <li>
-          <span class="flow-num">4</span>
-          <h3>脱敏公开</h3>
-          <p>遮住车牌、人脸、联系方式，上传者确认后才公开。正文由工单记录生成，门店不能改写。</p>
-        </li>
-        <li>
-          <span class="flow-num">5</span>
-          <h3>可被引用</h3>
-          <p>在公开案例站形成可检索、可核对的案例页，AI 和车主都找得到。</p>
-        </li>
-      </ol>
-      <p class="muted">公开是可选的出口：默认不公开，案例归上传者，平台不做线下验真。</p>
+      <h2>不是写文案，是把每一单修车记成案例</h2>
+      <p>车修完，案例跟着工单长出来：正文由系统按工单事实拼装，门店不能改写；报价要车主逐项确认；脱敏并经上传者确认后，才可选公开。</p>
+      <p class="section-more"><a href="/#how">看一单案例怎么生成 →</a>　<a href="/#trust">看怎么保证真实、有效 →</a></p>
     </section>
 
     <section class="card" id="vs">
@@ -238,9 +211,9 @@
             <tr><th>常见 GEO 做法</th><th>辙见的做法</th></tr>
           </thead>
           <tbody>
-            <tr><td>改关键词、堆页面讨好算法</td><td>不改算法，把每单真实记录做成结构化档案</td></tr>
-            <tr><td>批量写软文、铺量</td><td>门店日常经营顺手产生，不编故事</td></tr>
-            <tr><td>帮门店写内容，真不真靠自觉</td><td>门店想编也编不了：正文从工单来，报价须车主逐项确认</td></tr>
+            <tr><td>改关键词、堆页面讨好算法</td><td>不改算法，把每单真实记录做成档案</td></tr>
+            <tr><td>批量写软文、铺量</td><td>门店日常修车顺手留下，不编故事</td></tr>
+            <tr><td>帮门店写内容，真不真靠自觉</td><td>想编也编不了：正文从工单来，报价须车主逐项确认</td></tr>
             <tr><td>承诺出现在某家 AI 推荐里</td><td>不承诺；只保证资料真实、可核对、能被检索</td></tr>
             <tr><td>算法一变，方案重做</td><td>AI 越强、算力越便宜，真实数据越值钱</td></tr>
           </tbody>
@@ -270,20 +243,20 @@
           <p>传统种草是把真实体验写成笔记打动车主；AI 搜索时代多了一个中间人：车主先问 AI，AI 读全网资料再推荐，所以要先种草给 AI。AI 不吃情绪、只吃能核对的事实——草不是写出来的，是修出来的。</p>
         </div>
         <div class="qa">
-          <h3>辙见具体怎么做？</h3>
-          <p>每一单在辙见里记成档案：AI 识图成稿，接车到交车全程留证，方案、配件、工期、价格区间都在一张单里；上传者脱敏并确认后，可选择公开到辙见公开案例站，成为能被搜索和 AI 检索、引用的案例页。</p>
+          <h3>辙见怎么生成案例？</h3>
+          <p>交车后，系统把工单里的车主诉求、检测发现、车主逐项确认的报价、施工记录和交车结果拼成正文；AI 只帮拟标题和常见问题，不写正文。门店只能改标题、常见问题和选图，正文不能改写。</p>
         </div>
         <div class="qa">
           <h3>怎么知道案例不是编的？</h3>
-          <p>看三处：正文由辙见按工单记录生成，门店不能改写；报价由车主逐项确认，同意几项、暂缓或不做几项都照实写进案例；案例页把车主确认的项数、价格表、施工时间一并列出。平台不做线下验真，但记录怎么来的、谁确认过，都摊开给你看。</p>
+          <p>看三处：正文由辙见按工单记录生成，门店不能改写；报价由车主逐项确认，同意几项、暂缓或不做几项都照实写进案例；已确认的报价不能改，改价只能追加新版本。平台不做线下验真，但记录怎么来的、谁确认过，都摊开给你看。</p>
+        </div>
+        <div class="qa">
+          <h3>为什么说这些案例对 AI 搜索有用？</h3>
+          <p>因为每一页都把一家店、一辆车、一次维修写成能直接核对的事实：现象、检测、车主确认过的报价、配件、工期、交车结果，还写明结论的边界。AI 不用猜，引用不容易错；撤回或改价时页面同步更新，不留过期信息。</p>
         </div>
         <div class="qa">
           <h3>公开案例会不会泄露车主隐私？</h3>
           <p>不会在未经确认的情况下公开。辙见默认不公开；公开前须按规则脱敏，遮住车牌、人脸、联系方式等个人信息，并由上传者确认。案例归上传者，平台不做线下验真。</p>
-        </div>
-        <div class="qa">
-          <h3>普通修理厂没有官网，也能做数据资产吗？</h3>
-          <p>能。数据资产不靠官网：把每一单记录做扎实，愿意公开的脱敏后公开，公开案例页本身就是能被搜索和 AI 检索的页面，比自己搭一个长期不更新的官网更实际。</p>
         </div>
         <div class="qa">
           <h3>这事多久见效？</h3>
@@ -301,10 +274,6 @@
         <a class="hero-sub" data-shelf-link href="https://zhejian.simplewin.cn/">看公开案例 ↗</a>
         <a class="hero-sub" href="mailto:business@simplewin.cn?subject=%E5%85%B1%E5%BB%BA%E7%94%B3%E8%AF%B7">申请共建</a>
       </div>
-      <div class="mp-entry mp-center">
-        <img src="https://zhejian.simplewin.cn/api/v1/public/h5/miniprogram-code?_=wb" width="96" height="96" alt="辙见小程序码">
-        <p>微信搜一搜「辙见」，或扫码直接打开</p>
-      </div>
     </section>
   </main>
 
@@ -312,11 +281,11 @@
     <div class="wrap">
       <p><b>杭州盈简科技有限公司</b> · 细节真到可查，客户才找得到你</p>
       <p>官网 <a href="https://simplewin.cn/">simplewin.cn</a> · 案例站 <a href="https://zhejian.simplewin.cn/">zhejian.simplewin.cn</a> · 商务 <a href="mailto:business@simplewin.cn">business@simplewin.cn</a></p>
-      <p class="foot-links"><a href="/">首页</a><a href="/zhejian.html">辙见说明</a><a href="/ai-search.html">AI 搜索与数据资产</a><a href="/#contact">怎么开始</a></p>
+      <p class="foot-links"><a href="/">首页</a><a href="/zhejian.html">辙见说明</a><a href="/ai-search.html">AI 搜索与数据资产</a><a href="/#how">案例怎么生成</a><a href="/#contact">联系</a></p>
       <p>© 2024-2026 杭州盈简科技有限公司 | <a href="https://beian.miit.gov.cn/" rel="nofollow">浙ICP备2024092950号</a></p>
     </div>
   </footer>
-  <script src="/js/site-host.js?v=20261230d"></script>
-  <script src="/js/case-shelf.js?v=20261230d"></script>
+  <script src="/js/site-host.js?v=20261231a"></script>
+  <script src="/js/case-shelf.js?v=20261231a"></script>
 </body>
 </html>

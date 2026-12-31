@@ -266,6 +266,15 @@ p.section-more { margin-bottom: 0; }
 .cta-center { justify-content: center; }
 .mp-center { justify-content: center; }
 
+/* ===== 首页：理念 / 案例怎么生成 / 真实有效 ===== */
+.hero .step-kicker { margin: 0 0 10px; font-size: 12px; letter-spacing: 0.08em; color: var(--brand); font-weight: 700; }
+.section-note { margin: 16px 0 0; color: var(--sub); font-size: 14px; }
+.card-links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 0; font-size: 14px; font-weight: 600; }
+.card .list { margin: 8px 0 0; font-size: 14px; line-height: 1.7; }
+.card .list li { margin-bottom: 8px; }
+.cta-row + .muted { margin-top: 16px; }
+.card .mp-entry { margin-top: 16px; }
+
 /* ===== 窄屏 ===== */
 @media (max-width: 760px) {
   .hero-board { grid-template-columns: 1fr; }
