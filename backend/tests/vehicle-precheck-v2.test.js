@@ -19,7 +19,8 @@ const {
   crossReviewModelOf,
   generateVehicleDetection,
   adoptVehicleDetection,
-  rejectVehicleDetection
+  rejectVehicleDetection,
+  excludeVehicleDetectionItems
 } = require('../src/services/vehicle-detection-service');
 
 function cand(name, extra = {}) {
@@ -289,7 +290,7 @@ test('交叉复核判定只认同模型通道但型号不同，不把同模型�
   assert.equal(crossReviewModelOf({ enabled: true, baseUrl: 'https://dash/v1', apiKey: 'k1', model: 'qwen-max' }, p), 'qwen-max');
 });
 
-test('未采用候选不落正式 InspectionItem；未配异模型时降级单模型+护栏并标注；同输入缓存不重复调模型', async () => {
+test('生成结果直接写入正式 InspectionItem（无待采用候选）；未配异模型时降级单模型+护栏并标注；同输入缓存不重复调模型', async () => {
   const h = createServiceHarness({
     fetchImpl: async (url, init) => {
       h.fetchCalls.push({ url, body: JSON.parse(init.body) });
@@ -302,7 +303,7 @@ test('未采用候选不落正式 InspectionItem；未配异模型时降级单�
   });
   const reviewOff = { enabled: false, baseUrl: '', apiKey: '', model: '' };
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'bev', brand: '比亚迪', model: '汉EV' } }, AUTH, h.runOptions({ reviewConfig: reviewOff }));
-  assert.equal(session.status, 'pending');
+  assert.equal(session.status, 'accepted');
   const bevAi = aiItemsOf(session);
   assert.equal(bevAi.length, 1, 'BEV 下机油项应被本地护栏剔除');
   assert.equal(bevAi[0].name, '高压线束绝缘外观检查');
@@ -310,22 +311,27 @@ test('未采用候选不落正式 InspectionItem；未配异模型时降级单�
   assert.ok(!session.items.some((it) => /机油|滤芯/.test(it.name)), 'BEV 全清单不含机油与燃油车滤芯项');
   assert.equal(session.review.applied, false);
   assert.equal(session.review.mode, 'local_guard_only');
-  assert.equal(h.items.length, 0, '未采用前绝不写正式检查项');
+  assert.equal(h.items.length, 11, '生成即落正式检查项：10 项基线 + 1 项 AI 增补');
+  assert.ok(h.items.every((it) => it.planSource === 'ai_vehicle'));
+  assert.equal(h.items.filter((it) => /^vb_/.test(String(it.checklistKey || ''))).length, 10, '基线沿用 vb_ 稳定 key');
+  assert.equal(session.items.filter((it) => it.itemId).length, 11, '会话项回填正式检查项 id');
   assert.equal(h.fetchCalls.length, 1);
 
   const cached = await generateVehicleDetection('o_v2', { facts: { fuelType: 'bev', brand: '比亚迪', model: '汉EV' } }, AUTH, h.runOptions({ reviewConfig: reviewOff }));
   assert.equal(cached.cached, true);
   assert.equal(cached.id, session.id);
+  assert.equal(h.items.length, 11, '缓存命中不重复写入');
   assert.equal(h.fetchCalls.length, 1, '同指纹不 force 时直接命中缓存');
 });
 
-test('审计表写入异常不影响已落库的候选生成结果（真实 Prisma 必填约束兜底）', async () => {
+test('审计表写入异常不影响已落库的生成结果（真实 Prisma 必填约束兜底）', async () => {
   const h = createServiceHarness();
   h.db.auditTrail = { create: async () => { throw new Error('actorName missing'); } };
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, h.runOptions({ reviewConfig: { enabled: false, model: '' } }));
-  assert.equal(session.status, 'pending');
+  assert.equal(session.status, 'accepted');
   assert.equal(aiItemsOf(session).length, 1);
   assert.equal(session.items.length, 13, '12 项固定基线 + 1 项 AI 增补');
+  assert.equal(h.items.length, 13, '生成即写入正式检查项');
   assert.equal(h.judgments.length, 1);
 });
 
@@ -387,7 +393,7 @@ test('异模型交叉复核 drop/revise 生效且不自由加项；复核失败�
   assert.equal(h2.judgments.length, before);
 });
 
-test('采用会话：只写选中项、重跑护栏、保留已录结论、清理未做旧项、有结果旧项转普通保留、更新能源类型与锁定', async () => {
+test('直写正式清单合并：保留已录结论、更新未做项、清理未做旧 AI 项、保留手动补充、防护栏与锁定', async () => {
   const genItems = [
     cand('气门室盖垫渗油观察', { part: '气门室盖', group: 'engine_bay' }),
     cand('节气门阀体积碳外观', { part: '节气门', group: 'engine_bay' }),
@@ -399,7 +405,10 @@ test('采用会话：只写选中项、重跑护栏、保留已录结论、清�
       vehicle: { id: 'veh1', brand: '丰田', model: '凯美瑞', fuelType: '' },
       inspectionItems: [
         { id: 'old_empty', name: '旧未做AI项', checklistKey: 'vp_old1', planSource: 'ai_vehicle', result: '' },
-        { id: 'old_done', name: '旧已做AI项', checklistKey: 'vp_old2', planSource: 'ai_vehicle', planRequired: true, result: 'normal', note: '正常' }
+        { id: 'old_unchecked', name: '旧举升未做AI项', checklistKey: 'vp_old3', planSource: 'ai_vehicle', result: 'unchecked' },
+        { id: 'old_done', name: '旧已做AI项', checklistKey: 'vp_old2', planSource: 'ai_vehicle', planRequired: true, result: 'normal', note: '正常' },
+        { id: 'exist_c1', name: '节气门阀体积碳外观', checklistKey: 'vp_tb_old', planSource: 'ai_vehicle', planRequired: true, result: 'abnormal', handling: 'suggest', bodyPart: '节气门', note: '轻微积碳' },
+        { id: 'manual_extra', name: '车主自述异响', planSource: '', result: '' }
       ]
     })
   });
@@ -407,44 +416,94 @@ test('采用会话：只写选中项、重跑护栏、保留已录结论、清�
     fetchImpl: async () => jsonResponse({ summary: 's', items: genItems })
   }));
   const [c0, c1, c2] = aiItemsOf(generated);
-  // 已存在同名行且已录异常结果：采用后必须保留证据
-  h.items.push({ id: 'exist_c1', name: c1.name, checklistKey: c1.key, planSource: 'ai_vehicle', planRequired: true, result: 'abnormal', handling: 'suggest', bodyPart: '节气门', note: '轻微积碳' });
-
-  const result = await adoptVehicleDetection('o_v2', {
-    sessionId: generated.id,
-    items: [{ key: c0.key }, { key: c1.key }, { key: c2.key }],
-    coreKeys: [c0.key], // c2 是举升项，即使传了 coreKeys 也不能标核心
-    facts: { fuelType: 'petrol' }
-  }, AUTH, h.runOptions());
-
-  assert.equal(result.adoptedCount, 3);
-  assert.equal(result.session.status, 'accepted');
-  assert.equal(h.order.vehicle.fuelType, 'petrol');
+  assert.equal(generated.status, 'accepted');
+  assert.equal(h.order.vehicle.fuelType, 'petrol', '推断/上送能源类型回写车辆');
   const byKey = (k) => h.items.find((it) => it.checklistKey === k);
   assert.equal(byKey(c0.key).planRequired, true);
-  assert.equal(byKey(c1.key).result, 'abnormal');
-  assert.equal(byKey(c1.key).note, '轻微积碳');
+  assert.equal(byKey(c0.key).planSource, 'ai_vehicle');
   assert.equal(byKey(c2.key).planRequired, false, '举升项强制非核心必检');
+  // 已有同结论的旧行（按名称命中）：原样保留结果、说明、处理结论、部位与必查标记，不被新文案覆盖
+  const keptC1 = h.items.find((it) => it.id === 'exist_c1');
+  assert.equal(keptC1.result, 'abnormal');
+  assert.equal(keptC1.note, '轻微积碳');
+  assert.equal(keptC1.handling, 'suggest');
+  assert.equal(keptC1.bodyPart, '节气门');
+  assert.equal(keptC1.planRequired, true);
+  assert.equal(keptC1.checklistKey, 'vp_tb_old', '已录结论行不改 checklistKey');
   assert.equal(h.items.some((it) => it.id === 'old_empty'), false, '未做的旧 AI 行被清理');
+  assert.equal(h.items.some((it) => it.id === 'old_unchecked'), false, 'result=unchecked 的旧 AI 行按未做清理');
   const oldDone = h.items.find((it) => it.id === 'old_done');
-  assert.equal(oldDone.planSource, '', '已录结果的旧 AI 项转普通项保留证据');
-  assert.equal(oldDone.result, 'normal');
+  assert.equal(oldDone.result, 'normal', '有结论的旧项永远保留');
+  assert.equal(oldDone.planSource, 'ai_vehicle', '有结论的旧项留在原分组，不转其他发现');
+  assert.equal(h.items.find((it) => it.id === 'manual_extra').name, '车主自述异响', '门店手动补充项不受影响');
+  assert.equal(h.items.filter((it) => /^vb_/.test(String(it.checklistKey || ''))).length, 12, '基线 12 项写入且无重复');
 
-  // 再采用只选 c0：上次采用但未做结论的 c1/c2 清理，c0 保留
-  const again = await adoptVehicleDetection('o_v2', {
-    sessionId: generated.id,
-    items: [{ key: c0.key }],
-    coreKeys: [c0.key]
-  }, AUTH, h.runOptions());
-  assert.equal(again.adoptedCount, 1);
-  assert.equal(h.items.some((it) => it.checklistKey === c1.key && it.result !== 'abnormal'), false);
-
-  // 已采用会话不可直接否决撤回
+  // 已自动写入的会话不可再否决撤回
   await assert.rejects(() => rejectVehicleDetection('o_v2', { sessionId: generated.id }, AUTH, h.runOptions()), (err) => err.status === 409);
 
-  // 预检已完成后拒绝再次采用
+  // 预检已完成后拒绝再次生成/采用
   h.order.precheckCompletedAt = new Date();
+  await assert.rejects(() => generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol' }, force: true }, AUTH, h.runOptions({
+    fetchImpl: async () => jsonResponse({ summary: 's', items: genItems })
+  })), (err) => err.status === 409);
   await assert.rejects(() => adoptVehicleDetection('o_v2', { sessionId: generated.id }, AUTH, h.runOptions()), (err) => err.status === 409);
+});
+
+test('重新分析合并：排除名单不加回、按整单出结果不清空未赋结果项、手动项与免费深度项不被清理、已有结论不被覆盖', async () => {
+  const reply = { items: [] };
+  const h = createServiceHarness({
+    fetchImpl: async () => jsonResponse({ summary: 's', items: reply.items })
+  });
+  const opts = () => h.runOptions({ reviewConfig: { enabled: false, baseUrl: '', apiKey: '', model: '' } });
+  reply.items = [cand('旧未做AI项', { part: '旧部位' }), cand('冷启动点火线圈外观', { part: '点火线圈' })];
+  const first = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, opts());
+  assert.equal(first.status, 'accepted');
+  const firstRows = h.items.length;
+  assert.equal(firstRows, 14, '12 基线 + 2 AI 增补');
+
+  // 店员录了一项异常结论，并把基线「电瓶电压与状态」删掉（写入排除名单）
+  const coil = h.items.find((it) => it.name === '冷启动点火线圈外观');
+  Object.assign(coil, { result: 'abnormal', note: '线圈插头松动', handling: 'suggest', bodyPart: '点火线圈' });
+  const excluded = await excludeVehicleDetectionItems('o_v2', { names: ['电瓶电压与状态'] }, AUTH, h.runOptions());
+  assert.deepEqual(excluded.excludedNames, ['电瓶电压与状态']);
+  assert.deepEqual(h.judgments[0].payload.excludedNames, ['电瓶电压与状态'], '排除名单并入最近会话');
+
+  // 第二次分析：AI 给整单（仍带冷启动线圈 + 制动液），旧未做项不再出现
+  reply.items = [cand('冷启动点火线圈外观', { part: '点火线圈' }), cand('制动液含水率检测', { part: '制动液壶', method: 'instrument' })];
+  const second = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' }, force: true }, AUTH, opts());
+  assert.equal(second.status, 'accepted');
+  assert.deepEqual(second.excludedNames, ['电瓶电压与状态'], '生成时继承并透出排除名单');
+  const coilAfter = h.items.find((it) => it.id === coil.id);
+  assert.equal(coilAfter.result, 'abnormal', '已录结论不被重新分析覆盖');
+  assert.equal(coilAfter.note, '线圈插头松动');
+  assert.equal(h.items.some((it) => it.name === '旧未做AI项'), false, '上一轮 AI 生成且无结论、本轮不再出现的项被清理');
+  assert.equal(h.items.some((it) => /电瓶电压/.test(it.name)), false, '门店删掉的基线项不再加回');
+  assert.equal(h.items.some((it) => it.name === '制动液含水率检测'), true, '本轮新增项写入');
+  assert.equal(h.items.filter((it) => /^vb_/.test(String(it.checklistKey || ''))).length, 11, '基线 12 - 被删 1 项');
+
+  // 门店追加：免费深度诊断项（ai_vehicle, 无结论）与手动补充项；第三次分析 AI 改出别的项
+  h.items.push(
+    { id: 'deep_row', name: '缸内内窥镜观察', checklistKey: 'vp_deep', planSource: 'ai_vehicle', planRequired: true, result: '' },
+    { id: 'extra_row', name: '车主自述异响', planSource: '', result: '' }
+  );
+  reply.items = [cand('气门室盖垫渗油观察', { part: '气门室盖' })];
+  const third = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' }, force: true }, AUTH, opts());
+  assert.equal(third.status, 'accepted');
+  assert.equal(h.items.some((it) => it.id === 'deep_row'), true, '门店免费做加入的深度诊断项不被重新分析清理');
+  assert.equal(h.items.some((it) => it.id === 'extra_row'), true, '手动补充项不被清理');
+  assert.equal(h.items.some((it) => it.id === coil.id && it.result === 'abnormal'), true, '已录结论项持续保留');
+  assert.equal(h.items.some((it) => it.name === '制动液含水率检测'), false, '上一轮无结论且本轮未出现的 AI 项被清理');
+  assert.equal(h.items.some((it) => /电瓶电压/.test(it.name)), false, '排除名单跨多轮仍生效');
+
+  // 全被排除名单过滤：报错且不写行、不清空既有清单
+  const allNames = third.items.map((it) => it.name).concat(['旧未做AI项', '旧已做AI项']);
+  const beforeJudgments = h.judgments.length;
+  const beforeRows = JSON.stringify(h.items);
+  await assert.rejects(() => generateVehicleDetection('o_v2', {
+    facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' }, force: true, excludedNames: allNames
+  }, AUTH, opts()), (err) => err.status === 502 && err.code === 'VEHICLE_DETECTION_ALL_EXCLUDED');
+  assert.equal(h.judgments.length, beforeJudgments, '失败不写新会话');
+  assert.equal(JSON.stringify(h.items), beforeRows, '失败不写/不删正式项');
 });
 
 test('三页方案：环检固定 3 项不含车门开合；angle 白名单与标签、重跑阈值（里程 <10% 不重跑）', () => {
@@ -498,19 +557,15 @@ test('后端会话落 mode/analysis/deepSuggestions 并透出；deepNames 仅 ap
     }
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, h.runOptions());
+  assert.equal(session.status, 'accepted');
   assert.equal(session.mode, 'maintenance');
   assert.match(session.analysis, /8 万公里/);
   assert.equal(session.deepSuggestions.length, 1, '含拆装施工词的深度建议被后端护栏剔除');
   assert.equal(session.deepSuggestions[0].estimatedTime, '30分钟');
   assert.equal(aiItemsOf(session)[0].angleLabel, '安全');
-  assert.equal(h.items.length, 0);
+  assert.equal(h.items.length, 14, '12 项基线 + 2 项 AI 增补直接写入正式清单');
 
-  // 先采用一个普通检查项，再 appendOnly 追加免费深度诊断，前者不被清掉
-  const aiFirst = aiItemsOf(session)[0];
-  const first = await adoptVehicleDetection('o_v2', { sessionId: session.id, items: [{ key: aiFirst.key }], coreKeys: [aiFirst.key] }, AUTH, h.runOptions());
-  assert.equal(first.adoptedCount, 1);
-  assert.equal(h.items.length, 1);
-
+  // 自动直写后再 appendOnly 追加免费深度诊断，主清单不被清掉
   const appended = await adoptVehicleDetection('o_v2', {
     sessionId: session.id,
     items: [],
@@ -518,11 +573,12 @@ test('后端会话落 mode/analysis/deepSuggestions 并透出；deepNames 仅 ap
     appendOnly: true
   }, AUTH, h.runOptions());
   assert.equal(appended.adoptedCount, 1);
-  assert.equal(h.items.length, 2, 'appendOnly 不清理先前已采用的项');
+  assert.equal(h.items.length, 15, 'appendOnly 不清理已直写的主清单项');
   const deepRow = h.items.find((it) => it.name === session.deepSuggestions[0].name);
   assert.ok(deepRow, '免费深度诊断建议落为正式检查项');
   assert.equal(deepRow.planRequired, true);
   assert.equal(deepRow.planSource, 'ai_vehicle');
+  assert.equal(deepRow.groupName, '深度诊断', '深度诊断项单独标记，页面统一放到检查清单最下方');
 });
 
 test('采用接口 schema 必须保留 deepNames/appendOnly，否则路由层丢弃导致「免费做」静默加入 0 项', async () => {
@@ -534,7 +590,21 @@ test('采用接口 schema 必须保留 deepNames/appendOnly，否则路由层丢
   assert.equal(parsed.appendOnly, true, 'appendOnly 不能被 schema 丢弃');
 });
 
-test('采用匹配不到任何项必须报错，不能清空会话 items；result=unchecked 的旧 AI 行按未做删除', async () => {
+test('生成/排除接口 schema 保留 excludedNames，排除名单按规范名去重', () => {
+  const { vehicleDetectionGenerateSchema, vehicleDetectionExcludeSchema } = require('../src/schemas/order');
+  const generated = vehicleDetectionGenerateSchema.parse({ facts: { fuelType: 'petrol' }, excludedNames: ['电瓶电压与状态'] });
+  assert.deepEqual(generated.excludedNames, ['电瓶电压与状态'], 'generate 不能丢弃 excludedNames');
+  const excluded = vehicleDetectionExcludeSchema.parse({ names: ['电瓶电压与状态'] });
+  assert.deepEqual(excluded.names, ['电瓶电压与状态']);
+  const { normalizeExcludedNames } = require('../src/services/vehicle-detection-service');
+  assert.deepEqual(
+    normalizeExcludedNames(['电瓶电压', ' 电瓶 电压 ', '电瓶电压检查', '']),
+    ['电瓶电压'],
+    '空格/尾缀「检查」按规范键去重，空串忽略'
+  );
+});
+
+test('采用匹配不到任何项必须报错且不改会话/不动清单；旧 result=unchecked 行按未做清理', async () => {
   const h = createServiceHarness({
     order: v2Order({
       vehicleId: 'veh1',
@@ -554,21 +624,21 @@ test('采用匹配不到任何项必须报错，不能清空会话 items；resul
     }
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, h.runOptions());
+  assert.equal(h.items.some((it) => it.id === 'old_unchecked'), false, '生成直写合并时 result=unchecked 的旧 AI 行按「未做」清理');
   const before = JSON.stringify(h.judgments[0].payload.items);
-  // 传入不存在的深度名：必须报错，会话不能被改写
+  const rowsBefore = JSON.stringify(h.items);
+  // 传入不存在的深度名：必须报错，会话与正式清单都不能被改写
   await assert.rejects(() => adoptVehicleDetection('o_v2', {
     sessionId: session.id, items: [], deepNames: ['不存在的项'], appendOnly: true
   }, AUTH, h.runOptions()), (err) => err.status === 400);
   assert.equal(JSON.stringify(h.judgments[0].payload.items), before, '失败调用不得改写会话 items');
-  assert.equal(h.items.some((it) => it.id === 'old_unchecked'), true, '失败调用不得清理旧行');
-  // 正常采用主候选 + appendOnly 免费深度项
-  await adoptVehicleDetection('o_v2', { sessionId: session.id, items: [{ key: session.items[0].key }] }, AUTH, h.runOptions());
+  assert.equal(JSON.stringify(h.items), rowsBefore, '失败调用不得清理/新增正式项');
+  // appendOnly 免费深度项仍可追加
   const appended = await adoptVehicleDetection('o_v2', {
     sessionId: session.id, items: [], deepNames: ['冷却系统打压测试'], appendOnly: true
   }, AUTH, h.runOptions());
   assert.equal(appended.adoptedCount, 1);
   assert.ok(h.items.some((it) => it.name === '冷却系统打压测试'));
-  assert.equal(h.items.some((it) => it.id === 'old_unchecked'), false, 'result=unchecked 的旧 AI 行按「未做」清理');
 });
 
 // ---------- 容灾兜底：生成三级 / 复核跨平台 / 全挂降级 ----------

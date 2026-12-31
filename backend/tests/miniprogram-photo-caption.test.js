@@ -205,7 +205,7 @@ test('同一检查项的多张照片一起识别，输出综合意见', async ()
   }
 });
 
-test('已有手填部位和现象不被覆盖，可统一采用建议', async () => {
+test('已有手填部位和现象也直接采用识别出的异常描述，不再出现采用建议/保留原文', async () => {
   const api = require('../../services/api');
   const original = api.suggestPhotoCaption;
   api.suggestPhotoCaption = async () => ({
@@ -221,19 +221,43 @@ test('已有手填部位和现象不被覆盖，可统一采用建议', async ()
     page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
     await flush();
     const item = page.data.checklist[0].items[0];
-    assert.equal(item.bodyPart, '左前大灯');
-    assert.equal(item.note, '左前大灯不亮');
-    assert.equal(item.aiState, 'review');
-    assert.ok(item.aiProposal.bodyPart);
-    assert.ok(item.aiProposal.note);
-    assert.equal(item.aiProposal.caption, undefined, '不再对照片说明给建议');
-    assert.equal(page.data.photos[0].caption, '人工核对：插头松动');
+    assert.equal(item.bodyPart, '左前大灯下方', '识别出的部位直接写入');
+    assert.equal(item.note, '插头松动，可见氧化；建议清洁并紧固插头', '识别出的现象描述直接写入');
+    assert.equal(item.aiState, 'success');
+    assert.equal(item.aiProposal, null, '不再走采用建议流程');
+    assert.match(item.aiMessage, /已填入/);
+    assert.equal(page.data.photos[0].caption, '人工核对：插头松动', '手填照片说明不覆盖');
+    assert.equal(typeof page.applyAiProposal, 'undefined');
+    assert.equal(typeof page.ignoreAiProposal, 'undefined');
+  } finally {
+    api.suggestPhotoCaption = original;
+    delete global.Page;
+  }
+});
 
-    page.applyAiProposal({ currentTarget: { dataset: { itemKey: 'c_light' } } });
-    assert.equal(item.bodyPart, '左前大灯下方');
-    assert.equal(item.note, '插头松动，可见氧化；建议清洁并紧固插头');
-    assert.equal(page.data.photos[0].caption, '人工核对：插头松动');
-    assert.equal(item.aiProposal, null);
+test('看不出异常只提示在 AI 卡片位置，不写入也不清空部位和现象说明', async () => {
+  const api = require('../../services/api');
+  const original = api.suggestPhotoCaption;
+  api.suggestPhotoCaption = async () => ({
+    bodyPart: '',
+    note: '',
+    caption: '',
+    unclear: true,
+    message: '照片里看不出轮胎异常，请近距离拍清胎面后再试'
+  });
+  const page = loadInspectPage();
+  try {
+    setup(page, { caption: '原有说明', captionSource: 'manual' });
+    page.data.checklist[0].items[0].bodyPart = '';
+    page.data.checklist[0].items[0].note = '';
+    page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
+    await flush();
+    const item = page.data.checklist[0].items[0];
+    assert.equal(item.aiState, 'notice');
+    assert.equal(item.aiMessage, '照片里看不出轮胎异常，请近距离拍清胎面后再试');
+    assert.equal(item.bodyPart, '', '看不出异常不写入部位');
+    assert.equal(item.note, '', '看不出异常不写入现象说明');
+    assert.equal(page.data.photos[0].caption, '原有说明', '照片说明保持原样');
   } finally {
     api.suggestPhotoCaption = original;
     delete global.Page;
@@ -250,7 +274,7 @@ test('识别失败保留已有填写，不清空照片说明', async () => {
     page.recognizeItem({ currentTarget: { dataset: { itemKey: 'c_light' } } });
     await flush();
     const item = page.data.checklist[0].items[0];
-    assert.equal(item.aiState, 'error');
+    assert.equal(item.aiState, 'notice');
     assert.match(item.aiMessage, /补拍或手工/);
     assert.equal(item.bodyPart, '左前大灯');
     assert.equal(item.note, '左前大灯不亮');
@@ -324,8 +348,10 @@ test('预检页 WXML 标签配平，说明面板包含人工编辑和失败提�
   }
   assert.deepEqual(stack, [], '存在未闭合标签');
   assert.match(source, /bindtap="recognizeItem"/, '异常项保留「AI 识别并填写部位 / 现象与建议」入口');
-  assert.match(source, /bindtap="applyAiProposal"/);
-  assert.match(source, /item\.aiProposal/);
+  assert.doesNotMatch(source, /bindtap="applyAiProposal"/, '不再出现手动采用建议入口');
+  assert.doesNotMatch(source, /item\.aiProposal/, '不再展示 AI 建议冲突操作');
+  assert.doesNotMatch(source, /采用建议/);
+  assert.match(source, /item\.aiState === 'notice' \? 'is-notice'/, '看不出异常的提示展示在 AI 卡片内');
   assert.doesNotMatch(source, /识别本张/);
   assert.doesNotMatch(source, /添加照片说明/);
   assert.doesNotMatch(source, /captionEditor/);
@@ -403,8 +429,8 @@ test('中途离开后本地草稿可恢复已勾选与填写内容', () => {
     assert.equal(light.bodyPart, '左前大灯', '应恢复具体部位');
     assert.equal(light.note, '近光不亮', '应恢复现象说明');
 
-    // 服务端数据比草稿新时丢弃本地草稿（避免覆盖其他端修改）
-    assert.equal(page2.shouldUseDraft(draft, { updatedAt: '2099-01-01T00:00:00.000Z', inspectState: 'doing' }), false);
+    // 服务端 updatedAt 更新也不能整份丢弃本地未保存草稿（页面草稿是当前有效数据）
+    assert.equal(page2.shouldUseDraft(draft, { updatedAt: '2099-01-01T00:00:00.000Z', inspectState: 'doing' }), true);
     // 已完成的工单不再恢复本地草稿
     assert.equal(page2.shouldUseDraft(draft, { updatedAt: '2024-01-01T00:00:00.000Z', inspectState: 'done', precheckCompletedAt: '2024-01-02' }), false);
 

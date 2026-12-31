@@ -23,7 +23,7 @@
         <view class="progress-overview__label">项已完成</view>
         <view class="progress-overview__meta" wx:if="{{progress.workingCount}}">{{progress.workingCount}} 项正在施工</view>
         <view class="progress-overview__meta" wx:elif="{{progress.teardownPending}}">拆检进行中，报告发布后同步给您</view>
-        <view class="progress-overview__meta" wx:elif="{{progress.pendingSupplement}}">有增项等待您确认</view>
+        <view class="progress-overview__meta" wx:elif="{{progress.pendingSupplement}}">有报价单等待您确认</view>
         <view class="progress-overview__meta" wx:else>门店会按实际节点更新</view>
       </view>
     </view>
@@ -45,7 +45,7 @@
       <view class="change-reason">
         <text class="change-reason__label">增项原因</text>
         <text wx:if="{{pending.reason}}" class="change-reason__body">{{pending.reason}}</text>
-        <text wx:else class="change-reason__missing">历史增项未留存原因，请联系门店说明具体情况后再确认。</text>
+        <text wx:else class="change-reason__missing">历史报价单未留存原因，请联系门店说明具体情况后再确认。</text>
       </view>
 
       <view wx:if="{{pending.evidence.length}}" class="change-evidence">
@@ -76,7 +76,7 @@
 
       <text wx:if="{{fieldErrors.pendingAgree}}" class="field-error-text">{{fieldErrors.pendingAgree}}</text>
       <view class="change-total"><text>本次同意金额</text><text>{{pendingTotalText}}</text></view>
-      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmSupplement">同意所选增项</button>
+      <button class="owner-btn owner-btn--primary" loading="{{submitting}}" disabled="{{submitting}}" bindtap="confirmSupplement">同意所选项目</button>
       <button class="owner-btn owner-btn--text" disabled="{{submitting}}" bindtap="deferSupplement">整张暂不处理</button>
       <view class="change-footnote">未同意的项目不会施工或计入结算；如涉及安全事项，请与门店确认处理建议。</view>
     </view>
@@ -143,7 +143,7 @@
                   <text class="teardown-finding__result {{finding.result === 'abnormal' ? 'is-danger' : ''}}">{{finding.resultLabel}}</text>
                 </view>
                 <view class="teardown-finding__line">为什么拆：{{finding.reason}}</view>
-                <view class="teardown-finding__line">拆完看什么：{{finding.inspectTarget}}</view>
+                <view wx:if="{{finding.inspectTarget && finding.inspectTarget !== finding.reason}}" class="teardown-finding__line">拆完看什么：{{finding.inspectTarget}}</view>
                 <view wx:if="{{finding.finding}}" class="teardown-finding__line">拆检现象：{{finding.finding}}</view>
                 <view wx:if="{{finding.photos.length}}" class="work-photos">
                   <view wx:for="{{finding.photos}}" wx:for-item="photo" wx:key="id" class="work-photo" data-url="{{photo.url}}" bindtap="previewTeardownPhoto">
@@ -260,7 +260,7 @@
     </view>
 
     <view class="progress-footer">
-      <view class="progress-footer__wait">{{pending ? '请先核对待确认增项，门店收到您的选择后再继续相关施工。' : '车辆施工期间如需调整项目，门店会通过变更单与您确认。'}}</view>
+      <view class="progress-footer__wait">{{pending ? '请先核对待确认报价单，门店收到您的选择后再继续相关施工。' : '车辆施工期间如需调整项目，门店会通过报价单与您确认。'}}</view>
       <button class="owner-btn owner-btn--secondary" loading="{{refreshing}}" bindtap="onRefresh">刷新进度</button>
       <view class="progress-footer__tip">照片为维修过程留档，具体车况以门店现场交接为准。</view>
     </view>

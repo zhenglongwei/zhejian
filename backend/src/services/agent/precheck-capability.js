@@ -317,10 +317,101 @@ function compactNames(names, max) {
   return `${names.slice(0, limit).join('、')}等 ${names.length} 项`;
 }
 
-async function readPrecheckState(orderId, auth, services) {
+// 页面实时清单优先：read_precheck_state 返回服务端快照，但店员当前页面里未保存的勾选/备注才是实时事实。
+// 当预检页上报了「页面检查清单全部项目当前值」时，用它覆盖服务端状态里的结果/部位/备注并重算必检缺口，
+// 避免 AI 查工具后拿旧快照把页面已做完的项说成没做。
+const PAGE_CHECKLIST_FIELD = '页面检查清单全部项目当前值';
+function pageResultCode(text) {
+  const value = String(text || '').trim();
+  if (value === '正常') return 'normal';
+  if (value === '异常') return 'abnormal';
+  if (value === '不适用') return 'na';
+  if (!value || value === '未检查/未记录' || value === '未记录') return 'unchecked';
+  return '';
+}
+function pageHandlingCode(text) {
+  const value = String(text || '').trim();
+  if (!value) return '';
+  if (/现在|立即/.test(value)) return 'now';
+  if (/建议|尽快/.test(value)) return 'suggest';
+  if (/观察/.test(value)) return 'observe';
+  return '';
+}
+function applyPageChecklistToPrecheckState(state, page) {
+  if (!state || !page || !page.fields || typeof page.fields !== 'object') return state;
+  const detail = String(page.fields[PAGE_CHECKLIST_FIELD] || '').trim();
+  if (!detail) return state;
+  const byName = new Map();
+  detail.split(/\r?\n/).forEach((rawLine) => {
+    const line = String(rawLine || '').trim();
+    if (!line) return;
+    const colon = line.indexOf('：');
+    if (colon <= 0) return;
+    const left = line.slice(0, colon).trim();
+    const rest = line.slice(colon + 1).trim();
+    const paren = left.match(/^(.*?)（([^（）]*)）$/);
+    const name = paren ? paren[1].trim() : left;
+    const bodyPart = paren ? paren[2].trim() : '';
+    const segments = rest.split(/(?:，|,)(?=(?:处理|说明)：)/);
+    const resultText = String(segments[0] || '').trim();
+    let handlingText = '';
+    let note = '';
+    segments.slice(1).forEach((seg) => {
+      const text = String(seg || '').trim();
+      if (text.startsWith('处理：')) handlingText = text.slice(3).trim();
+      else if (text.startsWith('说明：')) note = text.slice(3).trim();
+    });
+    byName.set(name, { result: pageResultCode(resultText), bodyPart, handling: pageHandlingCode(handlingText), note });
+  });
+  if (!byName.size) return state;
+
+  const liftField = String(page.fields['举升状态'] || '');
+  if (liftField) state.liftDone = liftField === '已举升';
+  const completedField = String(page.fields['预检完成状态'] || '');
+  if (completedField) state.precheckCompleted = completedField === '已完成';
+
+  let recordedCount = 0;
+  (state.groups || []).forEach((group) => {
+    (group.items || []).forEach((item) => {
+      const current = byName.get(String(item.name || '').trim());
+      if (!current) return;
+      if (current.result) item.result = current.result;
+      if (current.bodyPart) item.bodyPart = current.bodyPart;
+      if (current.handling) item.handling = current.handling;
+      if (current.note !== undefined && current.note !== '') item.note = current.note;
+      if (item.result) recordedCount += 1;
+    });
+  });
+  (state.custom || []).forEach((item) => {
+    const current = byName.get(String(item.name || '').trim());
+    if (!current) return;
+    if (current.result) item.result = current.result;
+    if (current.bodyPart) item.bodyPart = current.bodyPart;
+    if (current.note !== undefined && current.note !== '') item.note = current.note;
+    if (item.result) recordedCount += 1;
+  });
+
+  const requiredLeft = [];
+  const unchecked = [];
+  (state.groups || []).forEach((group) => {
+    (group.items || []).forEach((item) => {
+      if (item.level === 'required' && !item.result) requiredLeft.push(item.name);
+      if (!item.result || item.result === 'unchecked') unchecked.push({ name: item.name, level: item.level });
+    });
+  });
+  state.requiredLeft = requiredLeft;
+  state.unchecked = unchecked;
+  state.recordedCount = recordedCount;
+  state.gaps = (state.gaps || []).filter((gap) => !gap.blocking);
+  state.canComplete = !state.precheckCompleted && requiredLeft.length === 0;
+  state.currentChecklistFromPage = true;
+  return state;
+}
+async function readPrecheckState(orderId, auth, services, page) {
   const order = await loadOrderRaw(orderId, auth, services);
   const roadTestRequired = await roadTestRequiredOf(services, orderId);
-  return buildPrecheckState(order, { roadTestRequired });
+  const state = buildPrecheckState(order, { roadTestRequired });
+  return applyPageChecklistToPrecheckState(state, page);
 }
 
 async function recordPrecheckItem(orderId, input, auth, services, options) {
@@ -1128,6 +1219,7 @@ module.exports = {
   buildPrecheckState,
   readOrderForTool: loadOrderRaw,
   readPrecheckState,
+  applyPageChecklistToPrecheckState,
   recordPrecheckItem,
   markPrecheckNormal,
   setLift,

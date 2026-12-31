@@ -704,6 +704,14 @@
   margin-top: 6px;
 }
 
+.agent-diagnosis__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .agent-diagnosis__tag {
   flex: 0 0 auto;
   padding: 1px 6px;
@@ -717,11 +725,14 @@
 
 .agent-diagnosis__basis-tag {
   display: inline-block;
-  margin-top: 8rpx;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: 4rpx;
   padding: 4rpx 12rpx;
   border-radius: 8rpx;
   font-size: 22rpx;
   line-height: 1.4;
+  white-space: nowrap;
 }
 .agent-diagnosis__basis-tag--non_teardown_checked {
   background: #ecfdf3;

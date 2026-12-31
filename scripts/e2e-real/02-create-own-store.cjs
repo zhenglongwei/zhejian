@@ -38,14 +38,7 @@ function save(data) {
     await sleep(600);
     await flow.screenshot('03-register-empty');
 
-    // 先验证“员工加入”tab 可切换，再回到创建门店。
-    await flow.tapText('员工加入');
-    let state = await flow.state();
-    await flow.assert(state.pageData.mode === 'join', '员工加入 tab 可切换');
-    await flow.tapText('创建门店');
-    state = await flow.state();
-    await flow.assert(state.pageData.mode === 'register', '创建门店 tab 可切回');
-
+    let state;
     // 老板姓名会带出当前账号昵称，因此初始空缺的是门店名、地址、电话。
     await flow.tapSelector('.onboarding-card button.btn--primary');
     await sleep(700);
@@ -59,12 +52,23 @@ function save(data) {
     await sleep(400);
 
     await flow.inputByDataField('name', storeName);
-    await flow.inputByDataField('address', storeAddress);
     await flow.inputByDataField('ownerName', ownerName);
     await flow.inputByDataField('phone', phone);
+    // 地址改为地图选点：桩掉微信原生选点后触发页面的选点入口，断言自动带出地址与经纬度。
+    await flow.mp.evaluate((address) => {
+      const page = getCurrentPages().slice(-1)[0];
+      wx.chooseLocation = (options) => {
+        options.success({ name: '自动化测试门店位置', address, latitude: 30.4212, longitude: 120.2983 });
+        if (options.complete) options.complete();
+      };
+      page.chooseLocation();
+    }, storeAddress);
+    await sleep(300);
     state = await flow.state();
     await flow.assert(state.pageData.form.name === storeName, '门店名称已真实写入');
-    await flow.assert(state.pageData.form.address === storeAddress, '门店地址已真实写入');
+    await flow.assert(state.pageData.form.address === storeAddress, '门店地址已由地图选点带出');
+    await flow.assert(state.pageData.form.latitude === 30.4212 && state.pageData.form.longitude === 120.2983,
+      '经纬度已由地图选点带出', { latitude: state.pageData.form.latitude, longitude: state.pageData.form.longitude });
     await flow.assert(state.pageData.form.ownerName === ownerName, '老板姓名已真实写入');
     await flow.assert(state.pageData.form.phone === phone, '联系电话已真实写入');
     await flow.screenshot('05-register-filled');

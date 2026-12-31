@@ -9,13 +9,24 @@ const { createStageTools } = require('./stage-tools');
 const { PERMISSIONS } = require('../../domain/permissions');
 const { workflowOf } = require('../../domain/workflow');
 const { agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
+const { currentConfirmedQuote } = require('../../domain/rules');
 const { committedPhotos } = require('../../domain/photo-pending');
 const pendingContext = require('./pending-photo-context');
 const basisRules = require('../../domain/teardown-basis');
-const { loadOrderFor } = require('./stage-helpers');
+const { loadOrderFor, ownerLinkOf } = require('./stage-helpers');
+const { photoArraySchema } = require('./photo-schema');
 
 // 诊断分析的排查步骤类型：补问车主 / 原地目视听诊 / 上仪器检测（不拆件）/ 路试 / 拆检（需车主授权）。
 const DIAGNOSIS_STEP_TYPES = ['ask_owner', 'visual', 'lift', 'instrument', 'road_test', 'teardown'];
+// 步骤类型到展示文案由服务端统一给出，前端对话壳只负责渲染，不再维护类型映射。
+const DIAGNOSIS_STEP_LABELS = {
+  ask_owner: '补问车主',
+  visual: '原地检查',
+  instrument: '仪器检测 · 不拆件',
+  road_test: '路试',
+  lift: '举升检查',
+  teardown: '拆检 · 需车主授权'
+};
 
 function cleanDiagnosisText(value, max) {
   return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
@@ -29,7 +40,7 @@ function normalizeDiagnosis(args, options = {}) {
   let anyNeedsCheck = false;
   const steps = (Array.isArray(source.steps) ? source.steps : []).slice(0, 6).map((step) => {
     const type = DIAGNOSIS_STEP_TYPES.includes(step && step.type) ? step.type : 'visual';
-    const base = { type, text: cleanDiagnosisText(step && step.text, 200) };
+    const base = { type, label: DIAGNOSIS_STEP_LABELS[type], text: cleanDiagnosisText(step && step.text, 200) };
     if (type !== 'teardown') return base;
     hasTeardown = true;
     let validStructure = false;
@@ -44,7 +55,7 @@ function normalizeDiagnosis(args, options = {}) {
     if (!checked) anyNeedsCheck = true;
     return Object.assign(base, {
       basisState: checked ? 'non_teardown_checked' : 'needs_staff_check',
-      basisLabel: checked ? '非拆检评估已关联检查记录' : '非拆检依据待店员核实，不能直接发起授权'
+      basisLabel: checked ? '已关联检查记录' : '非拆检依据待核实'
     });
   });
   return {
@@ -133,6 +144,57 @@ function createWorkflowTools(options = {}) {
         return { ok: true, data: orderSummary(order) };
       }
     }),
+    defineTool({
+      name: 'create_owner_share_link',
+      title: '生成车主分享链接',
+      node: 'any',
+      permission: PERMISSIONS.ORDER_READ,
+      description: '生成给车主本人查看/确认的链接（页面内复制路径或转发，不自动发微信）：scope=report 交车报告（交车后）、precheck 车辆检查报告（报告已发布）、teardown 拆检报告（拆检报告已发布）、completion 完工验收、progress 施工进度、settlement 结算单、quote 报价确认（返回最新待确认报价或已确认报价的链接）。只有店员明确要求把某份报告/交车报告/报价链接再发给车主或复制给店员时才调用；不改变任何工单状态。',
+      parameters: {
+        type: 'object',
+        properties: {
+          scope: {
+            type: 'string',
+            enum: ['report', 'precheck', 'teardown', 'completion', 'progress', 'settlement', 'quote'],
+            description: 'report=交车报告，precheck=车辆检查报告，teardown=拆检报告，completion=完工验收，progress=施工进度，settlement=结算单，quote=报价确认'
+          }
+        },
+        required: ['scope'],
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => {
+        const order = await precheck.readOrderForTool(orderId, auth, ctx.services || services);
+        const scope = String(args.scope || '');
+        const labels = {
+          report: '交车报告', precheck: '车辆检查报告', teardown: '拆检报告',
+          completion: '完工验收', progress: '施工进度', settlement: '结算单', quote: '报价确认'
+        };
+        if (!labels[scope]) throw new Error('不支持的车主链接类型');
+        let quoteId = '';
+        if (scope === 'report' && !order.deliveredAt) throw new Error('交车完成后才能生成交车报告链接');
+        if (scope === 'precheck' && !(order.precheckReports || []).length) throw new Error('车辆检查报告还未发布，请先发布报告');
+        if (scope === 'teardown' && !(order.teardownReports || []).length) throw new Error('拆检报告还未发布，请先发布拆检报告');
+        if (scope === 'completion' && !order.completionDeclaredAt && order.qualityStatus !== 'passed') throw new Error('竣工检验还未通过，暂时不能生成完工验收链接');
+        if (scope === 'progress' && !currentConfirmedQuote(order)) throw new Error('车主确认报价后才能发送施工进度');
+        if (scope === 'settlement' && !order.settlement) throw new Error('还没有结算记录，暂时不能生成结算单链接');
+        if (scope === 'quote') {
+          const quotes = (order.quotes || []).slice().sort((a, b) => (b.version || 0) - (a.version || 0));
+          const target = quotes.find((quote) => quote.status === 'sent') || quotes.find((quote) => quote.status === 'confirmed');
+          if (!target) throw new Error('当前没有已发出或已确认的报价可分享');
+          quoteId = target.id;
+        }
+        const link = ownerLinkOf(order, scope, { quoteId });
+        return {
+          ok: true,
+          receipt: `已生成${labels[scope]}车主链接，请复制路径发给车主本人`,
+          data: {
+            scope,
+            quoteId,
+            ownerLink: link ? { scope: link.scope, path: link.path, expiresIn: link.expiresIn } : null
+          }
+        };
+      }
+    }),
     ...createStageTools({ orderId, auth, services, messageId: options.messageId, confirmSecret: options.confirmSecret }),
     ...createQuoteTools({ orderId, auth, services, messageId: options.messageId, confirmSecret: options.confirmSecret }),
     defineTool({
@@ -148,7 +210,7 @@ function createWorkflowTools(options = {}) {
         additionalProperties: false
       },
       execute: async (args, ctx) => {
-        const state = await precheck.readPrecheckState(orderId, auth, ctx.services || services);
+        const state = await precheck.readPrecheckState(orderId, auth, ctx.services || services, ctx.page);
         return { ok: true, data: state };
       }
     }),
@@ -279,7 +341,7 @@ function createWorkflowTools(options = {}) {
         });
         return ['建议补充以下检查项：', ...lines, '点「采用并加入清单」后才会加入预检清单，不自动填写检查结果。'].join('\n');
       },
-      description: '【预检对话框加查建议卡（需店员确认采用才生效）】必须在 diagnose_precheck 之后调用：只有诊断后确实要补具体的不拆件检查项时才用。只要你的回复正文提到「采用并加入清单」按钮或建议卡，就必须调用本工具——只有调用本工具，对话框里才会真实出现带「采用并加入清单」「不用」按钮的建议卡。系统会在对话回复下方生成这张建议卡（列出项目名称、部位、验证哪个怀疑点、怎么查），由店员决定点「采用并加入清单」还是「不用」。未确认前绝不写入清单，确认后才纯落库把不拆件待检项加进清单且不预填结果。调用后绝不能对店员说「已加进清单」，要说「点下面采用并加入清单才会加进去」。只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（在诊断卡的排查方案里说明即可；拆检必须走拆检授权流程，不作为普通加查项写入）。非预检节点不要调用。',
+      description: '【预检对话框加查建议卡（需店员确认采用才生效）】必须在 diagnose_precheck 之后调用：只有诊断后确实要补具体的不拆件检查项时才用。只要你的回复正文提到「采用并加入清单」按钮或建议卡，就必须调用本工具——只有调用本工具，对话框里才会真实出现带「采用并加入清单」「不用」按钮的建议卡。系统会在对话回复下方生成这张建议卡（列出项目名称、部位、验证哪个怀疑点、怎么查），由店员决定点「采用并加入清单」还是「不用」。未确认前绝不写入清单，确认后才纯落库把不拆件待检项加进清单且不预填结果。调用后绝不能对店员说「已加进清单」，要说「点下面采用并加入清单才会加进去」。店员在对话里明确说「把刚才的建议加进清单/写入页面/只要第 1 项」时，该请求本身就是写清单指令：本轮必须立即按店员选中的范围调用本工具生成确认卡，不得反问要不要生成、不得只复述检查项或说「请告诉我我再调用工具」；只收不拆件检查项，只能拆检确认的原因不要作为普通加查项。现有需要补不拆件检查项时，也不要等店员再次确认，直接调用本工具出卡。只是口头分析原因、建议补问车主、建议路试或建议拆检时不要调用（在诊断卡的排查方案里说明即可；拆检必须走拆检授权流程，不作为普通加查项写入）。非预检节点不要调用。',
       parameters: {
         type: 'object',
         properties: {
@@ -338,22 +400,13 @@ function createWorkflowTools(options = {}) {
           handling: { type: 'string', enum: ['now', 'suggest', 'observe'], description: '仅异常项：now=现在必须处理，suggest=建议处理，observe=暂时不用管；不传按清单默认' },
           bodyPart: { type: 'string', maxLength: 120, description: '部位类异常的具体部位，如左前下摆臂胶套；路试行驶症状类异常可留空' },
           note: { type: 'string', maxLength: 500, description: '异常现象说明；未检查原因；不适用原因' },
-          photos: {
-            type: 'array',
-            maxItems: 6,
-            description: '仅异常项：绑定到该检查项的现场照片，地址只能照抄本轮附带照片 url',
-            items: {
-              type: 'object',
-              properties: {
-                id: { type: 'string', maxLength: 80, description: '未保存照片编号：从只读工具 pendingPhotos 或本轮附图标注的 id 照抄，用于就地转正绑定；本轮对话框新图不填' },
-                url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...），照抄附带照片或未保存照片清单的 url' },
-                caption: { type: 'string', maxLength: 200, description: '照片说明：画面里实际看到的现象' },
-                bodyPart: { type: 'string', maxLength: 120, description: '照片对应的部位（路试症状照片可留空）' }
-              },
-              required: ['url'],
-              additionalProperties: false
+          photos: photoArraySchema({
+            max: 6,
+            description: '仅异常项：绑定到该检查项的现场照片，地址只能照抄本轮附带照片 url 或 pendingPhotos 未保存照片',
+            extraProperties: {
+              bodyPart: { type: 'string', maxLength: 120, description: '照片对应的部位（路试症状照片可留空）' }
             }
-          }
+          })
         },
         required: ['name', 'result'],
         additionalProperties: false

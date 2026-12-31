@@ -1,4 +1,4 @@
-// AI 实时车辆检测（v2）：主模型生成 → 本地硬护栏 → 异模型交叉复核（可降级）→ 店员本页采用后落正式检查项。
+// AI 实时车辆检测（v2）：主模型生成 → 本地硬护栏 → 异模型交叉复核（可降级）→ 生成结果直接合入正式检查项（四分组）。
 const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const config = require('../config');
@@ -10,6 +10,7 @@ const { buildGeneratorMessages, buildReviewerMessages } = require('./vehicle-det
 const {
   VEHICLE_PRECHECK_SCHEMA_VERSION,
   VEHICLE_PLAN_SOURCE,
+  VEHICLE_DEEP_GROUP_NAME,
   VEHICLE_SESSION_KIND,
   VEHICLE_PROMPT_VERSION,
   MAX_VEHICLE_ITEMS,
@@ -23,7 +24,8 @@ const {
   guardDeepSuggestions,
   applyReviewVerdicts,
   baselineItemsForFuel,
-  mergeBaselineIntoItems
+  mergeBaselineIntoItems,
+  dedupeNameKey
 } = require('../../../constants/vehicle-precheck');
 
 const inFlight = new Map();
@@ -158,6 +160,98 @@ function orderItemsOf(order) {
   return Array.isArray(order.inspectionItems) ? order.inspectionItems : [];
 }
 
+// 正式项是否已有真实结论：前端未举升时会把 result 存成 'unchecked'，与空串同义，不能当成“已做过”。
+function hasRealVehicleResult(row) {
+  return !!(row && row.result && row.result !== 'unchecked');
+}
+
+// 店员在正式清单删掉的项名（排除名单）：规范化去重，最多 60 个。
+function normalizeExcludedNames(list) {
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((raw) => {
+    const name = cleanText(raw, 60);
+    const key = dedupeNameKey(name);
+    if (!name || !key || seen.has(key)) return;
+    seen.add(key);
+    out.push(name);
+  });
+  return out.slice(0, 60);
+}
+
+function mergeExcludedNames(...lists) {
+  return normalizeExcludedNames([].concat(...lists.map((list) => (Array.isArray(list) ? list : []))));
+}
+
+// 生成结果直写正式检查项（已用户确认的合并规则）：
+// 1) 已有真实结论的项原样保留，不被新结果覆盖、改名、改核心或删除；
+// 2) 无结论的旧 AI 项以新结果为准（仍出现则更新编排字段，未出现且属于上一轮 AI 生成的清理掉）；
+// 3) 店员手动添加的项（其他发现 / 免费做深度诊断）不清理；
+// 4) 已被排除名单过滤掉的项不会重新创建。
+async function syncGeneratedVehicleItems(tx, orderId, order, finalItems, prevGeneratedKeys) {
+  const existingRows = orderItemsOf(order);
+  const usedExistingIds = new Set();
+  const savedItems = [];
+  for (let i = 0; i < finalItems.length; i += 1) {
+    const item = finalItems[i];
+    const existing = existingRows.find((row) => !usedExistingIds.has(row.id)
+        && row.planSource === VEHICLE_PLAN_SOURCE && row.checklistKey && row.checklistKey === item.key)
+      || existingRows.find((row) => !usedExistingIds.has(row.id)
+        && row.planSource === VEHICLE_PLAN_SOURCE && row.name === item.name)
+      || null;
+    if (existing) usedExistingIds.add(existing.id);
+    if (existing && hasRealVehicleResult(existing)) {
+      // 已有结论：原样跳过，保留店员填写的结果、说明、部位、处理结论、照片绑定与必查标记。
+      savedItems.push(existing);
+      continue;
+    }
+    const baseData = {
+      name: item.name,
+      groupName: item.groupName,
+      checklistKey: (existing && existing.checklistKey) || item.key,
+      planSource: VEHICLE_PLAN_SOURCE,
+      planRequired: !!item.core,
+      planMethod: item.method,
+      planGuide: item.guideText || '',
+      planReason: item.reason || item.purpose || ''
+    };
+    let savedRow;
+    if (existing) {
+      const updated = await tx.inspectionItem.update({ where: { id: existing.id }, data: baseData });
+      savedRow = { ...existing, ...baseData, ...(updated && typeof updated === 'object' ? updated : {}), id: existing.id };
+    } else {
+      const createData = {
+        ...baseData,
+        orderId,
+        result: '',
+        handling: '',
+        state: '',
+        disposition: '',
+        note: null,
+        bodyPart: item.part || '',
+        sortOrder: 200 + i
+      };
+      const created = await tx.inspectionItem.create({ data: createData });
+      savedRow = { ...createData, ...(created && typeof created === 'object' ? created : {}), id: (created && created.id) || `new_${i}` };
+    }
+    savedItems.push(savedRow);
+  }
+
+  const keptIds = new Set(savedItems.map((row) => row.id).filter(Boolean));
+  const staleBlankRows = existingRows.filter((row) => {
+    if (row.planSource !== VEHICLE_PLAN_SOURCE) return false;
+    if (keptIds.has(row.id) || hasRealVehicleResult(row)) return false;
+    // 只清理上一轮 AI 生成过的项：店员手动追加的「其他发现 / 免费深度诊断」不在上一轮会话 items 里，必须保留。
+    if (prevGeneratedKeys && prevGeneratedKeys.size > 0) return prevGeneratedKeys.has(row.checklistKey);
+    return true;
+  });
+  const deleteIds = staleBlankRows.map((row) => row.id).filter(Boolean);
+  if (deleteIds.length && typeof tx.inspectionItem.deleteMany === 'function') {
+    await tx.inspectionItem.deleteMany({ where: { orderId, id: { in: deleteIds } } });
+  }
+  return { savedItems, deletedCount: deleteIds.length };
+}
+
 function sessionViewOf(row, orderItems = [], extra = {}) {
   if (!row) return null;
   const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
@@ -191,6 +285,7 @@ function sessionViewOf(row, orderItems = [], extra = {}) {
     mode: payload.mode === 'maintenance' ? 'maintenance' : 'fault',
     analysis: cleanText(payload.analysis, 800),
     deepSuggestions: Array.isArray(payload.deepSuggestions) ? payload.deepSuggestions.slice(0, 4) : [],
+    excludedNames: normalizeExcludedNames(payload.excludedNames),
     facts: payload.facts || {},
     manualFocus: payload.manualFocus || '',
     items,
@@ -233,6 +328,7 @@ async function getVehicleDetection(orderId, auth, options = {}) {
 async function generateVehicleDetection(orderId, payload = {}, auth, options = {}) {
   const db = dbOf(options);
   const order = await loadOrderForService(orderId, auth.storeId, db, options);
+  assertCanAdopt(order);
   const primary = options.primaryConfig || options.aiConfig || config.vehicleDetectionAi;
   const review = options.reviewConfig || config.vehicleDetectionReviewAi;
   if (!aiReady(primary)) {
@@ -253,12 +349,23 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
     manualFocus
   });
 
+  const latestBefore = await latestSessionOf(db, orderId);
   if (!force) {
-    const latest = await latestSessionOf(db, orderId);
-    if (latest && latest.inputHash === inputHash && latest.payload && latest.payload.promptVersion === VEHICLE_PROMPT_VERSION) {
-      return sessionViewOf(latest, orderItemsOf(order), { cached: true });
+    if (latestBefore && latestBefore.inputHash === inputHash && latestBefore.payload && latestBefore.payload.promptVersion === VEHICLE_PROMPT_VERSION) {
+      return sessionViewOf(latestBefore, orderItemsOf(order), { cached: true });
     }
   }
+  // 门店删掉的项不再加回：本次上送 + 最近一次会话已存的排除名单合并（仅本次工单内生效）。
+  const excludedNames = mergeExcludedNames(
+    latestBefore && latestBefore.payload ? latestBefore.payload.excludedNames : [],
+    payload.excludedNames
+  );
+  const prevGeneratedKeys = new Set(
+    (latestBefore && latestBefore.payload && Array.isArray(latestBefore.payload.items) ? latestBefore.payload.items : [])
+      .map((item) => item && item.key)
+      .filter(Boolean)
+  );
+  const excludedKeySet = new Set(excludedNames.map(dedupeNameKey).filter(Boolean));
 
   const flightKey = `${orderId}:${inputHash}:${force ? 'force' : 'auto'}`;
   if (inFlight.has(flightKey)) return inFlight.get(flightKey);
@@ -316,17 +423,23 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
       }
     }
     const rawItems = Array.isArray(generated.items) ? generated.items : [];
+    // 重新分析按整单出结果：只排除环检固定项与门店手动添加的非 AI 正式项，
+    // 上一轮 AI 生成的正式项不再整批排除（由落库合并规则保留已录结论/更新未做项）。
     const ringNames = ringChecklistItems().map((item) => item.name);
-    const formalNames = orderItemsOf(order).map((item) => cleanText(item.name, 60)).filter(Boolean);
+    const allFormalNames = orderItemsOf(order).map((item) => cleanText(item.name, 60)).filter(Boolean);
+    const manualFormalNames = orderItemsOf(order)
+      .filter((item) => item.planSource !== VEHICLE_PLAN_SOURCE)
+      .map((item) => cleanText(item.name, 60))
+      .filter(Boolean);
     // 固定基线由系统合并，AI 只出增补项：与基线同名的候选先被护栏剔除，避免重复。
     const baselineNames = baselineItemsForFuel(facts.fuelType).map((item) => item.name);
-    const guarded = guardVehicleItems(rawItems, { fuelType: facts.fuelType, existingNames: ringNames.concat(baselineNames, formalNames) });
+    const guarded = guardVehicleItems(rawItems, { fuelType: facts.fuelType, existingNames: ringNames.concat(baselineNames, manualFormalNames) });
     if (!guarded.items.length) {
       throw new HttpError(502, 'AI 候选清单经安全规则检查后为空（可能含拆件或车型不符项），请重新生成', 'VEHICLE_DETECTION_ALL_DROPPED');
     }
     const deepGuarded = guardDeepSuggestions(generated.deepSuggestions, {
       fuelType: facts.fuelType,
-      existingNames: ringNames.concat(formalNames).concat(guarded.items.map((i) => i.name))
+      existingNames: ringNames.concat(allFormalNames).concat(guarded.items.map((i) => i.name))
     });
     const mode = generated.mode === 'maintenance' ? 'maintenance' : 'fault';
     const analysis = cleanText(generated.analysis, 800) || cleanText(generated.summary, 80);
@@ -392,10 +505,19 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
 
     // 固定安全基线合并：基线永远在清单里、排在前面、key 稳定，AI 与复核都删不掉；AI 增补项随后。
     finalItems = mergeBaselineIntoItems(finalItems, facts.fuelType);
+    // 门店已删除的项（排除名单）不再推荐回来。
+    if (excludedKeySet.size) {
+      finalItems = finalItems.filter((item) => !excludedKeySet.has(dedupeNameKey(item.name)));
+    }
+    if (!finalItems.length) {
+      throw new HttpError(502, '本车检查项均已被门店移除，可手动添加或重新生成', 'VEHICLE_DETECTION_ALL_EXCLUDED');
+    }
     const baselineAdded = finalItems.filter((item) => item.baseline === true).length;
+    const coreCount = finalItems.filter((item) => item.core).length;
 
     const summary = cleanText(generated.summary, 80) || `${facts.fuelTypeLabel}·按本车特征生成`;
     const now = new Date();
+    const decisionNote = `AI 分析完成，直接写入正式清单 ${finalItems.length} 项（必检核心 ${coreCount} 项）`;
     const rowData = {
       orderId,
       stage: 'precheck',
@@ -410,7 +532,16 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
         mode,
         analysis,
         deepSuggestions: deepGuarded.items,
-        items: finalItems,
+        excludedNames,
+        items: finalItems.map((item) => ({
+          ...item,
+          planGuide: item.guideText || item.planGuide,
+          planReason: item.reason || item.planReason || item.purpose
+        })),
+        adoptedKeys: finalItems.map((item) => item.key),
+        adoptedCount: finalItems.length,
+        autoAdopted: true,
+        decidedAt: now.toISOString(),
         review: reviewMeta,
         fallback: {
           genLevel,
@@ -424,22 +555,35 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
       },
       reason: summary.slice(0, 500),
       confidence: 'medium',
-      status: 'pending',
+      status: 'accepted',
+      decidedById: auth.employeeId || '',
+      decidedByName: auth.actorName || '',
+      decidedAt: now,
+      decisionNote,
       model: String(genConfig.model || '').slice(0, 120)
     };
-    let row = await db.aiJudgment.create({ data: rowData });
-    row = { ...row, payload: rowData.payload, model: rowData.model, status: rowData.status, inputHash: rowData.inputHash };
 
-    // 新会话覆盖展示后，把同车仍 pending 的旧会话标为 superseded，避免页面临时缓存误用旧会话。
-    if (db.aiJudgment && typeof db.aiJudgment.updateMany === 'function') {
-      await db.aiJudgment.updateMany({
-        where: { orderId, stage: 'precheck', kind: VEHICLE_SESSION_KIND, status: 'pending', id: { not: row.id } },
-        data: { status: 'superseded', decisionNote: '已被更新一次生成替代' }
-      });
-    }
-    await recordAuditSafe(db, auth, orderId, 'precheck.vehicle_detection_generated',
-      `AI 生成车辆检测候选 ${finalItems.length} 项（固定基线 ${baselineAdded} 项 + AI 增补 ${finalItems.length - baselineAdded} 项，核心 ${finalItems.filter((i) => i.core).length} 项）；${reviewMeta.label}`);
-    return sessionViewOf(row, orderItemsOf(order), { cached: false });
+    const writeAll = async (tx) => {
+      const created = await tx.aiJudgment.create({ data: rowData });
+      const syncResult = await syncGeneratedVehicleItems(tx, orderId, order, finalItems, prevGeneratedKeys);
+      // 新会话直接写入正式清单后，把同车仍 pending 的旧会话标为 superseded，避免页面临时缓存误用旧会话。
+      if (tx.aiJudgment && typeof tx.aiJudgment.updateMany === 'function') {
+        await tx.aiJudgment.updateMany({
+          where: { orderId, stage: 'precheck', kind: VEHICLE_SESSION_KIND, status: 'pending', id: { not: created.id } },
+          data: { status: 'superseded', decisionNote: '已被更新一次生成替代' }
+        });
+      }
+      if (order.vehicleId && facts.fuelType && facts.fuelType !== 'unknown' && tx.vehicle && typeof tx.vehicle.update === 'function') {
+        await tx.vehicle.update({ where: { id: order.vehicleId }, data: { fuelType: facts.fuelType } });
+      }
+      await recordAuditSafe(tx, auth, orderId, 'precheck.vehicle_detection_generated',
+        `AI 生成并直接写入正式车辆检查项 ${finalItems.length} 项（固定基线 ${baselineAdded} 项 + AI 增补 ${finalItems.length - baselineAdded} 项，核心 ${coreCount} 项），清理未做旧 AI 项 ${syncResult.deletedCount} 项；${reviewMeta.label}`);
+      return { created, syncResult };
+    };
+    const written = typeof db.$transaction === 'function' ? await db.$transaction(writeAll) : await writeAll(db);
+    let row = { ...written.created, payload: rowData.payload, model: rowData.model, status: rowData.status, inputHash: rowData.inputHash, decisionNote: rowData.decisionNote, decidedAt: rowData.decidedAt };
+    const freshOrder = await loadOrderForService(orderId, auth.storeId, db, options).catch(() => null);
+    return sessionViewOf(row, freshOrder ? orderItemsOf(freshOrder) : written.syncResult.savedItems, { cached: false });
   })();
 
   inFlight.set(flightKey, task);
@@ -451,10 +595,29 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
 }
 
 function assertCanAdopt(order) {
-  if (order.cancelledAt) throw conflict('工单已取消，不能再采用车辆检测清单');
+  if (order.cancelledAt) throw conflict('工单已取消，不能再调整车辆检测清单');
   if (order.deliveredAt) throw conflict('车辆已交车，不能再修改预检清单');
   if (order.precheckCompletedAt) throw conflict('预检已完成，请先重置预检后再调整检测清单');
   if (order.intakeLocked) throw conflict('正式报价已发出，接车信息已锁定，不能重排预检清单');
+}
+
+// 店员在正式清单删掉 AI/基线项时，把名称并入最近一次会话的排除名单，重新分析不再加回（跨设备生效）。
+async function excludeVehicleDetectionItems(orderId, payload, auth, options = {}) {
+  const db = dbOf(options);
+  const names = normalizeExcludedNames(payload && payload.names);
+  if (!names.length) throw badRequest('缺少要排除的检查项名称');
+  await loadOrderForService(orderId, auth.storeId, db, options);
+  const latest = await latestSessionOf(db, orderId);
+  if (!latest) return { excludedNames: names };
+  const latestPayload = latest.payload && typeof latest.payload === 'object' ? latest.payload : {};
+  const merged = mergeExcludedNames(latestPayload.excludedNames, names);
+  if (db.aiJudgment && typeof db.aiJudgment.update === 'function') {
+    await db.aiJudgment.update({
+      where: { id: latest.id },
+      data: { payload: { ...latestPayload, excludedNames: merged } }
+    });
+  }
+  return { excludedNames: merged };
 }
 
 async function adoptVehicleDetection(orderId, payload, auth, options = {}) {
@@ -528,6 +691,8 @@ async function adoptVehicleDetection(orderId, payload, auth, options = {}) {
       adoptedCandidates.push({
         ...item,
         key: stableKey,
+        // 深度诊断项单独标记，页面统一放整个检查列表最下方分组。
+        groupName: isDeep ? VEHICLE_DEEP_GROUP_NAME : item.groupName,
         core: item.method !== 'lift' && (isDeep || (item.core && (coreKeySet ? coreKeySet.has(stableKey) : true)))
       });
     }
@@ -678,6 +843,8 @@ module.exports = {
   generateVehicleDetection,
   adoptVehicleDetection,
   rejectVehicleDetection,
+  excludeVehicleDetectionItems,
+  normalizeExcludedNames,
   crossReviewModelOf,
   extractJsonObject,
   requestModelJson,

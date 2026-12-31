@@ -83,6 +83,17 @@ function issue(name, actual, expected) {
         return !cur.pageData.showEditor && cur.pageData.employees.some((x) => x.name === '测试技师');
       }, { timeout: 20000, label: '新增测试技师完成' });
       result.checks.push('新增员工：测试技师');
+      // 新增成功后自动弹出绑定码，先记录并关闭，后续步骤继续。
+      const createdState = await flow.state();
+      if (createdState.pageData.invite && createdState.pageData.invite.bindCode) {
+        result.invite = {
+          employeeId: createdState.pageData.invite.employeeId,
+          employeeName: createdState.pageData.invite.employeeName
+        };
+        await flow.screenshot('16-invite-code');
+        await flow.tapText('我已保存', { exact: true });
+        await flow.waitFor(async () => !(await flow.state()).pageData.invite, { timeout: 10000, label: '绑定码弹窗关闭' });
+      }
     } else {
       result.checks.push('测试技师已存在，跳过重复新增');
     }
@@ -93,30 +104,36 @@ function issue(name, actual, expected) {
     await flow.screenshot('15-employees-with-technician');
 
     // 只为测试技师生成绑定码，不触碰老板或其他员工。
-    const page = await flow.page();
-    const cards = await page.$$('.employee-card');
-    let invited = false;
-    for (const card of cards) {
-      const cardText = await card.text();
-      if (!cardText.includes('测试技师')) continue;
-      const actions = await card.$$('.employee-action');
-      for (const action of actions) {
-        const text = await action.text();
-        if (text.includes('发绑定码')) {
-          await action.tap();
-          invited = true;
-          break;
+    // 新增时已自动生成则跳过；已绑定微信的员工卡片不显示「绑定微信」按钮。
+    if (!result.invite) {
+      const page = await flow.page();
+      const cards = await page.$$('.employee-card');
+      let invited = false;
+      for (const card of cards) {
+        const cardText = await card.text();
+        if (!cardText.includes('测试技师')) continue;
+        const actions = await card.$$('.employee-action');
+        for (const action of actions) {
+          const text = await action.text();
+          if (text.includes('绑定微信')) {
+            await action.tap();
+            invited = true;
+            break;
+          }
         }
+        if (invited) break;
       }
-      if (invited) break;
+      if (invited) {
+        await flow.waitFor(async () => (await flow.state()).pageData.invite, { timeout: 15000, label: '绑定码弹窗' });
+        s = await flow.state();
+        result.invite = { employeeId: s.pageData.invite.employeeId, employeeName: s.pageData.invite.employeeName };
+        await flow.assert(!!s.pageData.invite.bindCode, '一次性绑定码已生成');
+        await flow.screenshot('16-invite-code');
+        await flow.tapText('我已保存', { exact: true });
+      } else {
+        result.checks.push('测试技师已绑定微信，跳过绑定码生成');
+      }
     }
-    await flow.assert(invited, '找到并点击测试技师的发绑定码');
-    await flow.waitFor(async () => (await flow.state()).pageData.invite, { timeout: 15000, label: '绑定码弹窗' });
-    s = await flow.state();
-    result.invite = { employeeId: s.pageData.invite.employeeId, employeeName: s.pageData.invite.employeeName };
-    await flow.assert(!!s.pageData.invite.bindCode, '一次性绑定码已生成');
-    await flow.screenshot('16-invite-code');
-    await flow.tapText('我已保存', { exact: true });
 
     // 返回我的，进入认证页，验证空表单拦截；不上传无关证件。
     await flow.mp.navigateBack();

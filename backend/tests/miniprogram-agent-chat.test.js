@@ -288,6 +288,43 @@ test('AI 不可用或请求失败时展示失败提示，不触发成功动作�
   }
 });
 
+test('AI 助手次数用完时展示提示并锁住输入区，再点发送不再请求', async () => {
+  const comp = setupComponent({ orderId: 'o_chat_quota' });
+  const originalRun = api.agentRun;
+  let runCount = 0;
+  api.agentRun = async () => {
+    runCount += 1;
+    return {
+      node: 'precheck',
+      aiUsed: false,
+      quotaExceeded: true,
+      notice: '本月 AI 助手次数已用完，下月 1 日恢复',
+      reply: '',
+      actions: [],
+      confirmations: []
+    };
+  };
+  try {
+    comp.onTextInput({ detail: { value: '帮我看下这个故障' } });
+    comp.send();
+    await flush();
+    const aiMessage = comp.data.messages.find((message) => message.role === 'ai');
+    assert.equal(aiMessage.status, 'error');
+    assert.equal(aiMessage.text, '本月 AI 助手次数已用完，下月 1 日恢复');
+    assert.equal(comp.data.quotaExhausted, true);
+    assert.equal(runCount, 1);
+
+    comp.onTextInput({ detail: { value: '再试一次' } });
+    comp.send();
+    await flush();
+    assert.equal(runCount, 1, '次数用完后不再发起请求');
+    assert.equal(comp.wxCalls.toasts.length, 1);
+    assert.equal(comp.wxCalls.toasts[0].title, '本月 AI 助手次数已用完，下月 1 日恢复');
+  } finally {
+    api.agentRun = originalRun;
+  }
+});
+
 test('重进对话时恢复历史消息、卡片状态与过期令牌', async () => {
   const comp = setupComponent({ orderId: 'o_chat_history' });
   const originalMessages = api.assistantMessages;
@@ -443,7 +480,7 @@ test('新页面挂载时对话弹层默认收起（不自动盖住详情页）�
   }
 });
 
-test('scene observer 防死循环回归：onSceneChange 绝不 setData 回写 scene property，只更新标题与快捷提问', () => {
+test('scene observer 防死循环回归：onSceneChange 绝不 setData 回写 scene property，只更新标题', () => {
   const comp = setupComponent({ orderId: 'o_chat_loop' });
   comp._lastNode = 'precheck';
   comp.loadMessages = async () => {};
@@ -464,8 +501,8 @@ test('scene observer 防死循环回归：onSceneChange 绝不 setData 回写 sc
     });
   }
   assert.equal(writtenKeys.includes('scene'), false, 'observer 内 setData 不得包含 key scene，否则死循环卡死页面');
-  assert.ok(comp.data.quickPrompts.length > 0, '快捷提问随场景正常刷新');
   assert.equal(comp.data.nodeLabel, '预检');
+  assert.equal(comp.data.quickPrompts.length, 0, '对话壳不再本地内置节点快捷提问，统一由后端节点档案下发');
 });
 
 test('页面执行器按工单阶段推导对话节点，只保留节点标签映射', () => {
@@ -475,6 +512,7 @@ test('页面执行器按工单阶段推导对话节点，只保留节点标签�
   assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'quote_pending' }), 'quote');
   assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'quote_rejected' }), 'quote');
   assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'quote_ready' }), 'quote');
+  assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'supplement_ready' }), 'quote');
   assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'supplement_pending' }), 'quote');
   assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'assignment_pending' }), 'work');
   assert.equal(agentExecutor.nodeForOrder({ workflowStatus: 'ready_to_start' }), 'work');
@@ -525,7 +563,7 @@ test('预检页把页面状态与焦点同步进对话场景', () => {
   assert.equal(scene.ready, true);
   assert.match(scene.summary, /车牌 浙A12345/);
   assert.match(scene.summary, /异常 1 项：远近光/);
-  assert.match(scene.summary, /举升：未举升/);
+  assert.match(scene.summary, /举升：已举升/);
   assert.equal(scene.focusItem, '刹车片/刹车盘厚度');
   assert.equal(scene.focusField, 'handling');
 
@@ -582,7 +620,7 @@ test('对话壳透传页面诉求字段，后端 schema 保留 fields', async ()
   }
 });
 
-test('预检页收到动作回执静默刷新服务端结果，失败只提示原因', async () => {
+test('预检页收到动作回执静默刷新服务端结果，保留本地草稿只合并服务端改动，失败只提示原因', async () => {
   const wxState = installWx();
   const definition = loadDefinition('pages/inspect/index.js', 'Page');
   const page = Object.assign({}, definition);
@@ -596,10 +634,11 @@ test('预检页收到动作回执静默刷新服务端结果，失败只提示�
   page.schedulePersistDraft = () => {};
   page.reloadCalls = [];
   page.loadOrder = async (orderId, options) => {
-    page.reloadCalls.push({ orderId, hasOnReady: !!(options && options.onReady) });
+    page.reloadCalls.push({ orderId, hasOnReady: !!(options && options.onReady), options: options || {} });
     if (options && options.onReady) options.onReady();
   };
   page.clearDraft = () => { page.draftCleared = true; };
+  page.applyServerPrecheckChanges = () => { page.merged = true; };
   page.data.orderId = 'o1';
   try {
     await page.onAgentActions({
@@ -618,9 +657,11 @@ test('预检页收到动作回执静默刷新服务端结果，失败只提示�
         results: [{ ok: true, receipt: '已记录' }]
       }
     });
-    assert.equal(page.draftCleared, true);
+    assert.equal(page.draftCleared, undefined, '未完成预检时不能整份清掉页面未保存草稿');
+    assert.equal(page.merged, true, '只把服务端真正改动的字段合并回页面变量');
     assert.equal(page.reloadCalls.length, 1);
     assert.equal(page.reloadCalls[0].hasOnReady, false);
+    assert.equal(page.reloadCalls[0].options.keepLocalDraft, true);
     assert.equal(wxState.calls.scrolls.length, 0);
     assert.deepEqual(wxState.calls.navigateTo, []);
   } finally {
@@ -701,7 +742,7 @@ test('工单总览页按流程阶段给对话定节点：预检中不再落到�
   });
   const quoteScene = page.buildAgentScene();
   assert.equal(quoteScene.node, 'quote');
-  assert.match(quoteScene.summary, /主报价状态：待车主确认/);
+  assert.match(quoteScene.summary, /报价单状态：待车主确认/);
   assert.match(quoteScene.summary, /诉求：底盘漏油/);
 
   page.setData({
@@ -772,32 +813,16 @@ test('总览页静默刷新期间不进入加载态', async () => {
     delete global.Page;
   }
 });
-test('快捷提问：预检节点按诉求/异常/焦点项生成，点一下直接把问题发给 AI', () => {
+test('快捷提问：对话壳不内置节点业务问题，后端下发的快捷问题点一下直接发给 AI', () => {
   const comp = setupComponent({
-    scene: { node: 'precheck', focusItem: '', focusField: '', summary: '预检模式：快速；必检进度：0/13；异常：暂无；接车：诉求 未填', fields: { demand: '' }, ready: true }
+    scene: { node: 'precheck', focusItem: '', focusField: '', summary: '必检进度：0/13；接车：诉求 未填', fields: { demand: '' }, ready: true }
   });
-  comp._lastNode = 'precheck';
-  comp.loadMessages = async () => {};
-  comp.data.quickPrompts = [];
-  comp.refreshQuickPrompts();
-  assert.equal(comp.data.quickPrompts.length, 4);
-  assert.equal(comp.data.quickPrompts[0].label, '怎么问车主症状');
+  const source = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.js'), 'utf8');
+  assert.equal(source.includes('拟报价草稿'), false, '前端对话壳不得内置某个节点的快捷问题文案');
+  assert.equal(source.includes('怎么问车主症状'), false, '预检业务问题也由后端节点档案下发');
+  assert.equal(comp.data.quickPrompts.length, 0, '打开前不本地猜测业务问题');
 
-  const nextScene = {
-    node: 'precheck',
-    focusItem: '机油液位/油质',
-    summary: '预检模式：快速；必检进度：10/13；异常 2 项：机油液位（建议处理）、右前轮胎；接车：诉求 冷车抖动',
-    fields: { demand: '冷车抖动' },
-    ready: true
-  };
-  comp.setData({ scene: nextScene });
-  comp.onSceneChange(nextScene);
-  const labels = comp.data.quickPrompts.map((q) => q.label);
-  assert.ok(labels.some((l) => l.indexOf('机油液位') >= 0) || comp.data.quickPrompts.some((q) => q.prompt.indexOf('机油液位') >= 0), '焦点项生成专属检查方法问题');
-  assert.ok(!labels.some((l) => /「|…/.test(l)), '按钮短文案不带书名号或省略号');
-  assert.ok(labels.includes('异常要紧吗'));
-  assert.equal(new Set(labels).size, labels.length, '快捷问题不重复');
-
+  comp.data.quickPrompts = [{ label: '怎么问车主症状', prompt: '车主诉求还没写清楚，教我用三句大白话问清具体症状。' }];
   let sentText = '';
   comp.send = function send() { sentText = this.data.text; };
   comp.onQuickPrompt({ currentTarget: { dataset: { prompt: comp.data.quickPrompts[0].prompt } } });
@@ -812,20 +837,9 @@ test('快捷提问：预检节点按诉求/异常/焦点项生成，点一下直
   assert.ok(comp.wxCalls.toasts.some((t) => /稍等/.test(t.title)));
 });
 
-test('快捷提问：其他节点给各自业务问题，预检已完成时不再推加新检查项', () => {
-  const quoteComp = setupComponent({ scene: { node: 'quote', focusItem: '', focusField: '', summary: '', ready: true } });
-  quoteComp.refreshQuickPrompts();
-  const quoteLabels = quoteComp.data.quickPrompts.map((q) => q.label);
-  assert.ok(quoteLabels.includes('查报价问题'));
-  assert.ok(!quoteLabels.includes('分析故障原因'));
-
-  const doneComp = setupComponent({
-    scene: { node: 'precheck', focusItem: '', focusField: '', summary: '预检模式：快速；异常：暂无；预检已完成', fields: { demand: '保养' }, ready: true }
-  });
-  doneComp.refreshQuickPrompts();
-  const doneLabels = doneComp.data.quickPrompts.map((q) => q.label);
-  assert.ok(doneLabels.includes('整理给车主的话'));
-  assert.ok(!doneLabels.includes('生成加查清单'));
+test('快捷提问：对话壳模板节点去业务化，各节点兜底问题由后端节点档案统一提供', () => {
+  const comp = setupComponent({ scene: { node: 'quote', focusItem: '', focusField: '', summary: '', ready: true } });
+  assert.equal(typeof comp.refreshQuickPrompts, 'undefined', '不再保留前端本地节点问题生成器');
 
   const wxml = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.wxml'), 'utf8');
   assert.match(wxml, /agent-quick-grid/);
@@ -872,7 +886,7 @@ test('快捷提问随上下文变化：打开对话框拉取贴合页面状态�
       { id: 'a1', role: 'ai', text: '', status: 'sending' }
     ] });
     comp.finishMessage('a1', { aiUsed: true, reply: '可能是火花塞间隙大或点火线圈漏电，建议先看火花塞。' }, 'precheck');
-    assert.ok(comp.data.quickPrompts.some((q) => /火花塞|点火/.test(q.label)), 'AI 一回复完本地立即切到刚聊的部位话题，不等网络');
+    assert.equal(comp.data.quickPrompts[0].label, '怠速抖怎么问诊', '对话壳不再本地拼装业务追问，先保留上一轮按钮等后端节点档案返回');
     await flush();
     await flush();
     assert.equal(calls.length, 2, '每轮问答结束重新拉取一次追问');
@@ -900,8 +914,8 @@ test('诊断分析随回复渲染成诊断卡：症状归纳、可能原因、�
         ruleOut: '机脚无裂纹且异响与转速无关'
       }],
       steps: [
-        { type: 'ask_owner', text: '冷热车启动都有吗' },
-        { type: 'teardown', text: '前面都排除了再拆检机脚' }
+        { type: 'ask_owner', label: '补问车主', text: '冷热车启动都有吗' },
+        { type: 'teardown', label: '拆检 · 需车主授权', text: '前面都排除了再拆检机脚' }
       ],
       missingInfo: '还没确认冷热车差异'
     }
@@ -1023,4 +1037,12 @@ test('AI 悬浮球拖到右侧吸附右边缘并做上下边界保护，微小�
   comp.onFabTouchEnd();
   comp.onFabTap();
   assert.equal(comp.openCount, 1, '未构成拖动的点按正常打开 AI 助手');
+});
+
+test('诊断卡拆检步骤的依据徽标独占正文下方一行，不被长正文挤成竖排', () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.wxml'), 'utf8');
+  const wxss = fs.readFileSync(path.join(ROOT, 'components/agent-chat/index.wxss'), 'utf8');
+  assert.match(wxml, /class="agent-diagnosis__body"[\s\S]*?agent-diagnosis__line[\s\S]*?agent-diagnosis__basis-tag/);
+  assert.match(wxss, /\.agent-diagnosis__basis-tag\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(wxss, /\.agent-diagnosis__body\s*\{[^}]*min-width:\s*0/);
 });

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>辙见运营后台 · 门店订阅</title>
+  <link rel="stylesheet" href="/ops/ops.css">
+</head>
+<body>
+  <main class="ops">
+    <header class="ops-head">
+      <div class="ops-brand">辙见 · 门店订阅</div>
+      <button id="logout-btn" class="ops-link is-hidden" type="button">退出</button>
+    </header>
+
+    <section id="login-view" class="ops-card ops-login">
+      <h1 class="ops-title">运营口令</h1>
+      <input id="password-input" class="ops-input" type="password" autocomplete="current-password" placeholder="输入运营口令">
+      <button id="login-btn" class="ops-btn ops-btn--primary" type="button">进入</button>
+      <p id="login-error" class="ops-error"></p>
+    </section>
+
+    <section id="main-view" class="is-hidden">
+      <div class="ops-toolbar">
+        <input id="operator-input" class="ops-input ops-input--operator" type="text" maxlength="20" placeholder="经办人" autocomplete="off">
+      </div>
+      <div class="ops-toolbar">
+        <input id="search-input" class="ops-input" type="search" placeholder="搜门店名 / 电话 / ID">
+        <button id="search-btn" class="ops-btn" type="button">搜索</button>
+      </div>
+      <p id="ops-message" class="ops-message"></p>
+      <div id="store-list" class="ops-list"></div>
+    </section>
+  </main>
+  <script src="/ops/ops.js"></script>
+</body>
+</html>

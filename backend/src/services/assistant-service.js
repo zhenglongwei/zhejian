@@ -11,18 +11,7 @@ const vehicleArchive = require('./vehicle-archive-service');
 const precheckPlan = require('./precheck-plan-service');
 const assistantNode = require('./assistant-node-service');
 const { recordAudit } = require('./audit-service');
-
-const NODE_LABELS = {
-  precheck: '预检',
-  quote: '报价',
-  settlement: '结算',
-  work: '施工',
-  quality: '质检',
-  teardown: '拆检',
-  completion: '竣工',
-  delivery: '交车',
-  case: '案例'
-};
+const { NODE_LABELS } = require('./agent/node-profiles');
 
 // 留痕里的量词按节点写：翻审计要一眼看出 AI 当时动的是报价行、结算字段还是施工项目。
 const TRACE_ITEM_NOUNS = {

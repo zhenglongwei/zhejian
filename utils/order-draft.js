@@ -8,15 +8,12 @@ function draftKey(orderId, node) {
   return 'order_draft_' + node + '_' + orderId;
 }
 
-// 仅在工单未结束、未锁定、且本地草稿不比服务端旧时才采用本地草稿。
+// 店员未保存的页面草稿是当前有效数据，服务端旧数据只是上一次提交基线：
+// 只要未锁定、未结束且草稿存在就恢复，不因服务端 updatedAt 更新而整份丢弃本地未提交内容。
 function shouldUseDraft(draft, order, locked) {
   if (!draft || !order) return false;
   if (locked) return false;
   if (order.deliveredAt || order.cancelledAt) return false;
-  if (draft.serverUpdatedAt && order.updatedAt
-    && new Date(order.updatedAt).getTime() > new Date(draft.serverUpdatedAt).getTime()) {
-    return false;
-  }
   return true;
 }
 
@@ -42,11 +39,17 @@ function create(page, config) {
     return snap;
   };
 
+  const isEmptySnap = (snap) => snap == null || (typeof config.isSnapshotEmpty === 'function' && config.isSnapshotEmpty(snap));
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = null; }
     if (!page.data.orderId) return;
     if (isLocked && isLocked()) return;
     const snap = snapshot();
+    if (isEmptySnap(snap)) {
+      lastSig = null;
+      storage.remove(draftKey(page.data.orderId, node));
+      return;
+    }
     const sig = JSON.stringify(snap);
     if (sig === lastSig) return;
     lastSig = sig;

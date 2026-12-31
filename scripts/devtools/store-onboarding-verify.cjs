@@ -273,21 +273,35 @@ async function switchTo(employeeId, expectedStoreId) {
     check('返回原店后工单计数恢复且无另一店数据', switchedA.pageData.heroCount === '00'
       && switchedA.pageData.store.id === first.store.id, switchedA.pageData.heroCount);
 
-    await openPage('/pages/onboarding/index?mode=register');
+    await openPage('/pages/onboarding/index');
     const formState = await miniProgram.evaluate(() => {
       const p = getCurrentPages().slice(-1)[0];
-      return { mode: p.data.mode, loggedIn: p.data.loggedIn, submitting: p.data.submitting };
+      return { loggedIn: p.data.loggedIn, submitting: p.data.submitting, hasJoin: typeof p.submitJoin === 'function' };
     });
-    check('已登录老板可进入创建新店表单', formState.mode === 'register' && formState.loggedIn && !formState.submitting, formState);
+    check('已登录老板可进入创建新店表单，页面不再有员工加入入口',
+      formState.loggedIn && !formState.submitting && !formState.hasJoin, formState);
     await miniProgram.screenshot({ path: path.join(evidenceDir, '02-onboarding.png') });
 
     await miniProgram.evaluate(() => {
       const p = getCurrentPages().slice(-1)[0];
       const set = (field, value) => p.onInput({ currentTarget: { dataset: { field } }, detail: { value } });
       set('name', `UI注册新店${Date.now().toString().slice(-6)}`);
-      set('address', '杭州市临平区 UI 注册路 66 号');
       set('ownerName', '新店老板');
       set('phone', '13800001111');
+      // 地址走地图选点：桩掉微信原生选点，由选点结果自动带出地址与经纬度。
+      const originalChooseLocation = wx.chooseLocation;
+      wx.chooseLocation = (options) => {
+        options.success({
+          name: 'UI 注册测试店位置',
+          address: '杭州市临平区 UI 注册路 66 号',
+          latitude: 30.4212,
+          longitude: 120.2983
+        });
+        if (options.complete) options.complete();
+      };
+      p.chooseLocation();
+      wx.chooseLocation = originalChooseLocation;
+      wx.__pickedAddress = p.data.form.address;
       p.submitRegister();
     });
     let created;
@@ -346,6 +360,8 @@ async function switchTo(employeeId, expectedStoreId) {
     employeeIds.push(created.employeeId);
     check('注册新店与老板已落库，编辑后联系人与电话更新', createdStore.contactName === '新店联系人'
       && createdStore.phone === '0571-88889999'
+      && createdStore.latitude === 30.4212 && createdStore.longitude === 120.2983
+      && createdStore.address === '杭州市临平区 UI 注册路 66 号'
       && createdStore.employees.some((item) => item.id === created.employeeId && item.roles === 'owner'));
 
     const ownerSession = await api('/merchant/auth/session', created.token);

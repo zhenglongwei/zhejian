@@ -4,8 +4,10 @@ const { PRECHECK_CHECKLIST, VEHICLE_RING_ITEM_KEYS } = require('./precheck-check
 
 const VEHICLE_PRECHECK_SCHEMA_VERSION = 2;
 const VEHICLE_PLAN_SOURCE = 'ai_vehicle';
+// 免费加入正式清单的非拆件深度诊断项统一用该分组名标记，页面置底单独成组。
+const VEHICLE_DEEP_GROUP_NAME = '深度诊断';
 const VEHICLE_SESSION_KIND = 'vehicle_detection_session';
-const VEHICLE_PROMPT_VERSION = 'vp-2026-12-28-7';
+const VEHICLE_PROMPT_VERSION = 'vp-2026-12-30-1';
 
 const MAX_VEHICLE_ITEMS = 24;
 const MAX_CORE_ITEMS = 8;
@@ -576,6 +578,7 @@ function missingIntakeEvidencePhotos(photos = []) {
 module.exports = {
   VEHICLE_PRECHECK_SCHEMA_VERSION,
   VEHICLE_PLAN_SOURCE,
+  VEHICLE_DEEP_GROUP_NAME,
   VEHICLE_SESSION_KIND,
   VEHICLE_PROMPT_VERSION,
   MAX_VEHICLE_ITEMS,
@@ -603,6 +606,7 @@ module.exports = {
   groupByKey,
   groupNameOf,
   hashString,
+  dedupeNameKey,
   sanitizeVehicleItem,
   guardVehicleItems,
   guardDeepSuggestions,

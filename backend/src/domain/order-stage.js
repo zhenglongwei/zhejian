@@ -6,13 +6,15 @@ function currentQuote(order) {
   return quotes[0] || null;
 }
 
-const { isPrecheckCompleted } = require('./workflow');
+const { isPrecheckCompleted, workflowOf } = require('./workflow');
 
 function deriveStage(order) {
   if (order.deliveredAt || order.report || order.cancelledAt) return 'delivery';
   if (order.settlement && order.settlement.kind === 'diagnosis_only' && order.settlement.status === 'settled') return 'delivery';
   if (order.repairCompletedAt || order.qualityStatus === 'passed') return 'done';
 
+  const workflow = workflowOf(order);
+  if (workflow.status === 'supplement_ready') return 'quote';
   const quote = currentQuote(order);
   const mainConfirmed = quote && quote.status === 'confirmed';
   if (mainConfirmed || order.startedAt || order.assignedToId || order.qualityStatus === 'rework') return 'repair';
@@ -27,7 +29,9 @@ function matchesFilter(order, filter) {
   const quote = currentQuote(order);
 
   if (!filter || filter === 'all') return true;
-  if (filter === 'quote') return !order.cancelledAt && (!quote || quote.status === 'draft');
+  if (filter === 'quote') {
+    return !order.cancelledAt && (!quote || quote.status === 'draft' || workflowOf(order).status === 'supplement_ready');
+  }
   if (filter === 'confirm') {
     return !order.cancelledAt && ((!!quote && quote.status === 'sent')
       || (order.quotes || []).some((item) => item.kind === 'supplement' && item.status === 'sent'));

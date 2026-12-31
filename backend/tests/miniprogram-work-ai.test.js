@@ -217,7 +217,7 @@ test('AI 识图只提交本项目自己的照片，并拦截上传中、失败�
         saved: true, uploading: false, uploadError: false
       },
       {
-        clientId: 'new1', id: '', url: 'storage://merchant-photos/s_001/repair/new.jpg',
+        clientId: 'new1', id: '', photoId: 'p_pending_new', url: 'storage://merchant-photos/s_001/repair/new.jpg',
         saved: false, uploading: false, uploadError: false
       }
     ];
@@ -237,6 +237,7 @@ test('AI 识图只提交本项目自己的照片，并拦截上传中、失败�
     assert.equal(collected.photos.length, 2, '检查图引用和同工位共用照不参与本项目识图');
     assert.equal(collected.photos.find((photo) => photo.id === 'p_saved').saved, true);
     assert.equal(collected.photos.find((photo) => photo.clientId === 'new1').saved, undefined);
+    assert.equal(collected.photos.find((photo) => photo.clientId === 'new1').id, 'p_pending_new', '已上传未保存的照片带上服务器照片 id，供后端核验归属');
     page.recognizeWorkNote({ currentTarget: { dataset: { index: 0 } } });
     await flush();
     assert.equal(requests, 1);

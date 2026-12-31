@@ -90,11 +90,11 @@ function orderServiceOf(getOrder) {
   return { loadOrder: async () => getOrder() };
 }
 
-test('阶段工具目录：40 个工具、权限、只读与需确认标记完整', () => {
+test('阶段工具目录：42 个工具、权限、只读与需确认标记完整', () => {
   const tools = createWorkflowTools({ orderId: 'o1', auth: AUTH, services: {} });
-  assert.equal(tools.length, 40);
+  assert.equal(tools.length, 42);
   const names = tools.map((tool) => tool.name);
-  assert.equal(new Set(names).size, 40);
+  assert.equal(new Set(names).size, 42);
   assert.ok(names.includes('set_detection_fee'));
   assert.ok(names.includes('batch_mark_precheck_normal'));
   assert.deepEqual(tools.filter((tool) => tool.readOnly).map((tool) => tool.name).sort(), [
@@ -341,7 +341,7 @@ test('拆检：登记清单按部位名解析移除项，授权按车位链接�
   );
   await assert.rejects(
     () => teardownCap.createTeardownAuthorization('o1', {
-      amountYuan: 100, feeTerms: '可抵扣', risks: '短', parts: ['左前下摆臂胶套']
+      amountYuan: 100, feeTerms: '可抵扣', risks: '', parts: ['左前下摆臂胶套']
     }, AUTH, harness.services),
     /请写明拆检可预见风险/
   );
@@ -1889,7 +1889,7 @@ test('报价：增项不能设置深度诊断/拆检费', async () => {
   };
   await assert.rejects(
     () => quoteCap.setDetectionFee('o1', { kind: 'supplement', authorizationId: 'da1' }, AUTH, services),
-    /增项报价不能新增深度诊断\/拆检费/
+    /新增报价不能包含「深度诊断\/拆检费」/
   );
 });
 
@@ -1989,7 +1989,7 @@ test('报价能力：补充报价也不能把检测/检查类名称加入草稿'
       kind: 'supplement',
       lines: [{ name: '检查是否需要更换刹车片', priceYuan: 30 }]
     }, AUTH, services),
-    /属于检测\/检查项目，不能作为正式报价项目；增项报价不能新增「深度诊断\/拆检费」/
+    /属于检测\/检查项目，不能作为正式报价项目；新增报价不能包含「深度诊断\/拆检费」/
   );
   assert.equal(saveCount, 0, '被拒的增项检测项不写入草稿');
 });

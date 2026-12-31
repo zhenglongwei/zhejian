@@ -1,5 +1,6 @@
 // 报价工具集：读报价状态、改服务端报价草稿（可撤回）、确认后生成报价单与车主确认链接。
 const { defineTool } = require('./registry');
+const { photoRefProperties } = require('./photo-schema');
 const quote = require('./quote-capability');
 const { PERMISSIONS } = require('../../domain/permissions');
 
@@ -24,9 +25,7 @@ const lineProps = {
   otherFeeYuan: { type: 'number', description: '其他费用（元）' },
   feeSplitNote: { type: 'string', maxLength: 120, description: '费用拆分说明' },
   note: { type: 'string', maxLength: 500, description: '项目说明/依据' },
-  photoId: { type: 'string', maxLength: 80, description: '关联工单已有检测或施工照片编号（补充报价至少关联一张：已有照片传 photoId；本轮对话新上传的照片传 photoUrl 和 photoCaption，不要自行编 photoId）' },
-  photoUrl: { type: 'string', maxLength: 2000, description: '本轮对话框上传、尚未入库的照片地址（storage://...），照抄本轮附带照片地址；生成报价时系统会落成正式施工照片并绑定到项目。与 photoId 二选一' },
-  photoCaption: { type: 'string', maxLength: 500, description: '本轮照片的图片说明（配 photoUrl 使用，写清照片反映的问题和部位，不能填“待配文”）；不传则用项目说明或项目名称' }
+  ...photoRefProperties()
 };
 
 function createQuoteTools(options = {}) {
@@ -46,7 +45,7 @@ function createQuoteTools(options = {}) {
       node: 'quote',
       readOnly: true,
       permission: PERMISSIONS.QUOTE_READ,
-      description: '读取报价现状：预检是否完成、检查报告是否已发布、主报价与历次补充报价的状态、总额和车主逐项决定（agreedTotalYuan、decisionSummary、每行 decision 与 preauthorized、行范围说明 note 与快照部位 scopeParts；status=confirmed 不代表每项都同意）、已确认的拆检授权列表（confirmedAuthorizations）、当前服务端报价草稿 drafts（仅对话草稿，不等于已发出的报价单）、候选部位池 teardownScopeItems（未绑定授权的部位，不等于报价已关联部位），以及 quoteReview（正式拆检费行的真实金额/条款性质/范围重叠证据 review）。店员问“报价单有没有问题/拆检费合理吗”必须先调用它并看 quoteReview.formalInspectionFee，不要用草稿金额当正式报价金额。改报价草稿、设置检测费或生成报价单前也先调用它。',
+      description: '读取报价现状：预检是否完成、检查报告是否已发布、主报价与历次补充报价的状态、总额和车主逐项决定（agreedTotalYuan、decisionSummary、每行 decision 与 preauthorized、行范围说明 note 与快照部位 scopeParts；status=confirmed 不代表每项都同意）、已确认的拆检授权列表（confirmedAuthorizations）、拆检异常发现（teardownAbnormalFindings：部位、检查发现与依据照片 photoId/photoUrl，可直接用于补充报价）、当前服务端报价草稿 drafts（仅对话草稿，不等于已发出的报价单）、候选部位池 teardownScopeItems（未绑定授权的部位，不等于报价已关联部位），以及 quoteReview（正式拆检费行的真实金额/条款性质/范围重叠证据 review）。店员问“报价单有没有问题/拆检费合理吗”必须先调用它并看 quoteReview.formalInspectionFee，不要用草稿金额当正式报价金额。改报价草稿、设置检测费或生成报价单前也先调用它。',
       parameters: {
         type: 'object',
         properties: {},
@@ -110,7 +109,7 @@ function createQuoteTools(options = {}) {
       title: '修改报价项目',
       node: 'quote',
       permission: PERMISSIONS.QUOTE_WRITE,
-      description: '修改报价草稿里的某一项：target 传项目名称、行号或项目编号；只传要改的字段。价格单位是元。不能把项目名称改成检测/检查类项目，检测收费只能合并到深度诊断/拆检费；深度诊断/拆检费本身请改用 set_detection_fee 修改。关联照片可改：已有照片传 photoId，本轮新上传照片传 photoUrl+photoCaption，传 photoId="" 清空关联。改完自动保存并返回撤回令牌。',
+      description: '修改报价草稿里的某一项：target 传项目名称、行号或项目编号；只传要改的字段。已发出待确认（sent）的报价草稿为空时会先自动载入最新已发版本，再只改这一项，改完 issue_quote 重发即可（旧待确认版作废）；已确认主报价不能改，新增项走 supplement。价格单位是元。不能把项目名称改成检测/检查类项目，检测收费只能合并到深度诊断/拆检费；深度诊断/拆检费本身请改用 set_detection_fee 修改。关联照片可改：已有照片传 photoId，本轮新上传照片传 photoUrl+photoCaption，传 photoId="" 清空关联。改完自动保存并返回撤回令牌。',
       parameters: {
         type: 'object',
         properties: Object.assign({
@@ -145,7 +144,7 @@ function createQuoteTools(options = {}) {
       title: '设置报价说明',
       node: 'quote',
       permission: PERMISSIONS.QUOTE_WRITE,
-      description: '修改当前报价草稿的说明：主报价为报价说明，补充报价为增项原因（发出补充报价前必须有至少 2 个字的增项原因）。',
+      description: '修改当前报价草稿的说明（主报价为报价说明，补充报价为报价原因，均为选填；报价单不依赖该字段）。',
       parameters: {
         type: 'object',
         properties: {
@@ -158,6 +157,31 @@ function createQuoteTools(options = {}) {
       execute: async (args, ctx) => quote.setQuoteMeta(orderId, args, auth, ctx.services || services, undoOptions)
     }),
     defineTool({
+      name: 'create_supplement_from_teardown',
+      title: '拆检异常转增项',
+      node: 'quote',
+      permission: PERMISSIONS.QUOTE_WRITE,
+      description: '把拆检已授权且结论为异常的部位直接生成补充报价草稿：自动带出该部位、检查发现和拆检依据照片作为项目说明与依据，只写入草稿不发出。finding 传拆检异常部位名称或 read_quote_state.teardownAbnormalFindings.id；name 写店员明确的纯维修动作名称，priceYuan 只认店员明确给出的价格；该异常没有拆检照片时用本轮照片 photoUrl+photoCaption，仍没有就如实说缺依据照片。主报价必须已被车主确认且竣工检验未通过；最终发出补充报价仍需 issue_quote 并由店员确认。',
+      parameters: {
+        type: 'object',
+        properties: {
+          finding: { type: 'string', minLength: 1, maxLength: 120, description: '拆检异常部位名称或 teardownAbnormalFindings.id' },
+          name: { type: 'string', minLength: 1, maxLength: 120, description: '增项维修项目纯动作名称（如“更换启动机”），不能带检查/检测/拆检字样' },
+          priceYuan: { type: 'number', minimum: 0, description: '增项项目单价，单位元，只认店员明确给出的数字' },
+          qty: { type: 'number', description: '数量，默认 1' },
+          unit: { type: 'string', maxLength: 10, description: '单位（选填）' },
+          changeReason: { type: 'string', maxLength: 500, description: '选填：报价原因（兼容历史，不填不写）' },
+          note: { type: 'string', maxLength: 500, description: '选填：项目说明；不传用拆检发现' },
+          photoId: { type: 'string', maxLength: 80, description: '选填：改用本单已有其他照片编号；不传默认用该拆检异常自己的照片' },
+          photoUrl: { type: 'string', maxLength: 2000, description: '选填：该异常没有拆检照片时，用本轮对话上传的依据照片地址' },
+          photoCaption: { type: 'string', maxLength: 500, description: '选填：配合 photoUrl 的照片说明' }
+        },
+        required: ['finding', 'name', 'priceYuan'],
+        additionalProperties: false
+      },
+      execute: async (args, ctx) => quote.createSupplementFromTeardown(orderId, args, auth, ctx.services || services, undoOptions)
+    }),
+    defineTool({
       name: 'issue_quote',
       title: '生成报价单',
       node: 'quote',
@@ -167,12 +191,12 @@ function createQuoteTools(options = {}) {
         const kind = args && args.kind === 'supplement' ? '补充报价' : '检测报价单';
         return `保存${kind}并生成车主确认链接（还没发给车主，执行后需在页面分享）`;
       },
-      description: '把服务端报价草稿保存为正式报价，并生成车主确认链接（不会自动通过微信发给车主）；执行前会请店员在界面上确认。只能在店员明确要求发出/发送/生成报价单时调用。确认执行后还没发给车主，需店员在报价页或工单详情点「发送给微信车主」或复制路径发给车主本人逐项确认。补充报价必须有增项原因，且至少一项关联了工单已有照片（photoId）或本轮对话上传的照片（photoUrl+photoCaption）；本轮照片会在生成时落成正式施工照片并绑定到项目。主报价含深度诊断/拆检费时会随报价单一起让车主确认，草稿里需有明确拆检部位 itemIds（或关联车主已确认的收费拆检授权）、金额和收取约定（如关联了拆检授权，金额与条款需与授权一致）；未关联已确认授权的拆检费，车主可选择同意、暂缓或不做。主报价未完成预检时默认会被拦住，只有店员明确坚持先报价才传 forceWithoutPrecheck=true。',
+      description: '把服务端报价草稿保存为正式报价，并生成车主确认链接（不会自动通过微信发给车主）；执行前会请店员在界面上确认。只能在店员明确要求发出/发送/生成/重发报价单时调用。若该类型已有待确认（sent）报价且草稿为空，会按最新已发版本重新生成新版，旧待确认版作废，执行后把新版车主链接给店员（仍由店员发送给车主本人）。补充报价至少一项关联了工单已有照片（photoId）或本轮对话上传的照片（photoUrl+photoCaption）（拆检已完成且未见异常时例外，可直接新增项目，不强制照片）；本轮照片会在生成时落成正式施工照片并绑定到项目。主报价含深度诊断/拆检费时会随报价单一起让车主确认，草稿里需有明确拆检部位 itemIds（或关联车主已确认的收费拆检授权）、金额和收取约定（如关联了拆检授权，金额与条款需与授权一致）；未关联已确认授权的拆检费，车主可选择同意、暂缓或不做。主报价未完成预检时默认会被拦住，只有店员明确坚持先报价才传 forceWithoutPrecheck=true。',
       parameters: {
         type: 'object',
         properties: {
           kind: kindProp,
-          changeReason: { type: 'string', maxLength: 500, description: '不传则沿用草稿里的增项原因/说明' },
+          changeReason: { type: 'string', maxLength: 500, description: '选填：报价说明，不传则沿用草稿里的说明（兼容历史）' },
           forceWithoutPrecheck: { type: 'boolean', description: '预检未完成仍要生成报价单时必须由店员明确确认才传 true' },
           expectedDraftRevision: { type: 'integer', description: '服务端确认卡自动写入的草稿修订号，店员无需填写' }
         },

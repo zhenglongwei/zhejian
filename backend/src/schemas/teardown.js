@@ -52,7 +52,7 @@ const teardownItemsSchema = z.object({
 const teardownAuthorizationSchema = z.object({
   amount: z.number().int().min(0, '请填写明确的拆检费用（免费拆检填 0）'),
   feeTerms: z.string().trim().min(1, '请填写费用约定').max(80, '费用约定不能超过 80 个字'),
-  risks: z.string().trim().min(2, '请写明拆检可预见风险').max(500),
+  risks: z.string().trim().min(1, '请写明拆检可预见风险（没有可填“无”）').max(500),
   itemIds: z.array(z.string().trim().min(1).max(191)).max(20).optional().default([]),
   // 门店只能创建待车主确认的告知，或店员核对线下确认后代录；owner_link 只能由车主确认接口写入。
   confirmChannel: z.enum(['pending', 'staff_recorded', 'face', 'proxy']).optional().default('pending')

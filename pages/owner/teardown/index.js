@@ -7,21 +7,55 @@ function dateText(value) {
   return Number.isFinite(time) ? formatDate(time, true) : '';
 }
 
-function decorateReport(report) {
+function sentenceLines(text) {
+  const raw = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return [];
+  const matches = raw.match(/[^。！？]+[。！？]?/g) || [raw];
+  return matches.map((line) => line.trim()).filter(Boolean);
+}
+
+function decorateReport(report, quote) {
   if (!report) return null;
+  const findings = (report.findings || []).map((item) => Object.assign({}, item, {
+    finding: String(item.finding || '').trim(),
+    photos: (item.photos || []).filter((photo) => !!photo.url)
+  }));
+  const reasonByPart = new Map();
+  findings.forEach((item) => {
+    if (item.part && item.reason) reasonByPart.set(item.part, item.reason);
+  });
+  const abnormalFindings = findings.filter((item) => item.result === 'abnormal');
+  const normalFindings = findings.filter((item) => item.result !== 'abnormal');
+  const authorizations = (report.authorizations || []).map((item) => {
+    const rawParts = Array.isArray(item.parts) ? item.parts : [];
+    const rawItems = Array.isArray(item.items) && item.items.length
+      ? item.items
+      : rawParts.map((part) => ({ part, reason: reasonByPart.get(part) || '' }));
+    const authItems = rawItems
+      .map((entry) => ({
+        part: String((entry && entry.part) || '').trim(),
+        reason: String((entry && entry.reason) || reasonByPart.get(entry && entry.part) || '').trim()
+      }))
+      .filter((entry) => entry.part);
+    return Object.assign({}, item, {
+      amountText: formatMoney(item.amount || 0),
+      confirmedAtText: dateText(item.confirmedAt),
+      partsText: rawParts.join('、'),
+      items: authItems
+    });
+  });
+  const quoteAvailable = !!(quote && quote.available);
   return Object.assign({}, report, {
     publishedAtText: dateText(report.publishedAt),
     vehicleText: [report.vehicle && report.vehicle.brand, report.vehicle && report.vehicle.model].filter(Boolean).join(' '),
     mileageText: report.vehicle && report.vehicle.mileage ? `${report.vehicle.mileage} 公里` : '',
-    findings: (report.findings || []).map((item) => Object.assign({}, item, {
-      photos: (item.photos || []).filter((photo) => !!photo.url)
-    })),
+    findings,
+    abnormalFindings,
+    normalFindings,
+    noticeLines: sentenceLines(report.notice),
+    quoteNote: quoteAvailable ? '维修项目及费用请在门店发送的报价单中逐项确认。' : '',
     unchecked: report.unchecked || [],
-    authorizations: (report.authorizations || []).map((item) => Object.assign({}, item, {
-      amountText: formatMoney(item.amount || 0),
-      confirmedAtText: dateText(item.confirmedAt),
-      partsText: (item.parts || []).join('、')
-    }))
+    authorizations
   });
 }
 
@@ -56,10 +90,11 @@ Page({
     }
     this.setData({ loading: true, error: '' });
     api.getOwnerTeardownReport(this.data.token).then((result) => {
+      const quote = result.quote || { available: false, text: '报价由门店另行提供。' };
       this.setData({
-        report: decorateReport(result.report),
+        report: decorateReport(result.report, quote),
         storePhone: result.storePhone || '',
-        quote: result.quote || { available: false, text: '报价由门店另行提供。' },
+        quote,
         loading: false
       });
     }).catch((error) => {

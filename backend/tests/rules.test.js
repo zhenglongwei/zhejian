@@ -81,6 +81,16 @@ test('报价请求体接受小数数量、选填单位与 0 元免费行，负�
   assert.throws(() => parse(quoteSchema, {
     lines: [{ name: '更换机油', qty: 1, unit: '一二三四五六七八九十一', price: 100, supplyType: 'service' }]
   }));
+  const withScopePart = parse(quoteSchema, {
+    kind: 'main',
+    lines: [{ kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, feeTerms: '检测费可抵扣', scopePart: '发动机机舱、底盘' }]
+  });
+  assert.equal(withScopePart.lines[0].scopePart, '发动机机舱、底盘');
+  const legacyInspection = parse(quoteSchema, {
+    kind: 'main',
+    lines: [{ kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, feeTerms: '检测费可抵扣' }]
+  });
+  assert.equal(legacyInspection.lines[0].scopePart, '');
 });
 
 test('深度诊断/拆检费是唯一固定首行，约定只需非空且不超过 80 字', () => {
@@ -124,7 +134,7 @@ test('检查类与未确诊条件项目不能作为单独报价行，纯维修�
   }
   assert.throws(
     () => assertQuoteLines([line({ name: '灯光检查', evidence: null })], [], { kind: 'supplement' }),
-    /增项报价不能新增「深度诊断\/拆检费」/
+    /新增报价不能包含「深度诊断\/拆检费」/
   );
   assert.doesNotThrow(() => assertQuoteLines([
     line({ name: '更换前刹车盘', evidence: null }),

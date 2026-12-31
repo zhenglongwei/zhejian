@@ -185,7 +185,8 @@ Page({
       node: 'work',
       getOrder: () => this.data.order,
       isLocked: () => this.data.locked,
-      customSnapshot: () => this.serializeDraftItems()
+      customSnapshot: () => this.serializeDraftItems(),
+      isSnapshotEmpty: (snap) => !snap || !Array.isArray(snap.items) || !snap.items.length
     });
     this.loadOrder();
   },
@@ -270,7 +271,7 @@ Page({
       order.qualityStatus === 'rework' ? '竣工检验打回返工中' : (order.qualityStatus === 'passed' ? '竣工检验已通过' : '待竣工检验'),
       order.repairCompletedAt ? '已提交竣工检验' : ''
     ].filter(Boolean).join('；');
-    const itemsDetail = joinLines(items.map((it, index) => `${index + 1}. ${it.name || ''}${it.partText ? `（${it.partText}）` : ''}：${it.completedAt ? '已完工' : '未完工'}${it.station ? `，工位 ${it.station}` : ''}${it.note ? `，施工说明：${it.note}` : ''}${it.oldPartsStatus ? `，旧件状态：${it.oldPartsStatus}` : ''}${it.oldPartsNote ? `，旧件备注：${it.oldPartsNote}` : ''}`));
+    const itemsDetail = joinLines(items.map((it, index) => `${index + 1}. ${it.name || ''}${it.partText ? `（${it.partText}）` : ''}：${it.completedAt ? '已完工' : '未完工'}${it.station ? `，工位 ${it.station}` : ''}${it.note ? `，施工说明：${it.note}` : ''}${it.oldPartsStatus ? `，旧件状态：${it.oldPartsStatus}` : ''}${it.oldPartsNote ? `，旧件备注：${it.oldPartsNote}` : ''}${it.missingText ? `，当前缺：${it.missingText}` : ''}`));
     return {
       node: 'work',
       focusItem: '',
@@ -279,7 +280,8 @@ Page({
       fields: Object.assign(vehicleFieldsOf(order), nonEmptyFields({
         '负责人（派工）': order.assignedToName,
         '质检状态': order.qualityStatus,
-        '返工原因': order.reworkReason
+        '返工原因': order.reworkReason,
+        '全部配件旧件去向（批量设置当前值）': this.data.oldPartsBulkText || ''
       }), {
         '施工项目当前页面明细（全部，含未保存说明）': itemsDetail || '页面暂无施工项目'
       }),
@@ -305,7 +307,36 @@ Page({
       return;
     }
     if (!this.data.orderId) return;
-    return this.loadOrder({ skipDraft: true });
+    const prevOrder = this.data.order || {};
+    const draft = this.draft ? this.draft.read() : null;
+    return this.loadOrder({ skipDraft: true }).then(() => {
+      if (!draft || !draft.payload || !Array.isArray(draft.payload.items) || !draft.payload.items.length) return;
+      const prevLines = this.workMap(prevOrder);
+      const nextLines = this.workMap(this.data.order || {});
+      const changed = new Set();
+      nextLines.forEach((work, lineId) => {
+        const before = prevLines.get(lineId);
+        const keys = ['note', 'oldPartsStatus', 'oldPartsNote', 'station', 'completedAt'];
+        const changedLine = !before || keys.some((key) => String((before && before[key]) || '') !== String(work[key] || ''));
+        const beforePhotos = Array.isArray(before && before.oldPartPhotoIds) ? before.oldPartPhotoIds.join(',') : '';
+        const nextPhotos = Array.isArray(work.oldPartPhotoIds) ? work.oldPartPhotoIds.join(',') : '';
+        if (changedLine || beforePhotos !== nextPhotos) changed.add(lineId);
+      });
+      // AI 写过的项目以服务端刚写入的结果为准；其它项目店员尚未保存的说明/照片草稿继续保留。
+      const remaining = draft.payload.items.filter((item) => item && !changed.has(item.quoteLineId));
+      if (!remaining.length) return;
+      if (this.data.locked) return;
+      this.applyDraftItems({ version: draft.version, payload: { items: remaining } });
+      this.flushDraft();
+    });
+  },
+
+  workMap(order) {
+    const map = new Map();
+    ((order && order.works) || []).forEach((work) => {
+      if (work && work.quoteLineId) map.set(work.quoteLineId, work);
+    });
+    return map;
   },
 
   // 全部项目完工后给出唯一的下一步动作，避免店员自己回工单详情找入口
@@ -515,6 +546,14 @@ Page({
       note: work.note || '',
       oldPartsStatus: work.oldPartsStatus || '',
       oldPartsNote: work.oldPartsNote || '',
+      // 已保存到服务端的基线值：草稿只保留与基线不同的未保存内容，保存单项后该项自动从草稿移除。
+      savedBaseline: {
+        note: work.note || '',
+        oldPartsStatus: work.oldPartsStatus || '',
+        oldPartsNote: work.oldPartsNote || '',
+        oldPartPhotoIds: oldPartPhotoIds.slice(),
+        station
+      },
       completedAt: work.completedAt || null,
       editable: editable && (!work.completedAt || reworking),
       saving: false,
@@ -569,13 +608,19 @@ Page({
             kind: group.kind, localPath: photo.localPath, previewUrl: photo.previewUrl || photo.localPath, clientId: photo.clientId
           }))
       ), []);
+      const base = item.savedBaseline || {};
+      const noteDirty = String(item.note || '') !== String(base.note || '');
+      const oldStatusDirty = String(item.oldPartsStatus || '') !== String(base.oldPartsStatus || '');
+      const oldNoteDirty = String(item.oldPartsNote || '') !== String(base.oldPartsNote || '');
+      const oldIdsDirty = JSON.stringify(item.oldPartPhotoIds || []) !== JSON.stringify(base.oldPartPhotoIds || []);
+      const stationDirty = cleanStation(item.station) !== cleanStation(base.station);
       const hasContent = unsavedPhotos.length
         || pendingPhotos.length
-        || String(item.note || '').trim()
-        || String(item.oldPartsNote || '').trim()
-        || (item.oldPartPhotoIds || []).length
-        || String(item.station || '').trim()
-        || item.oldPartsStatus;
+        || noteDirty
+        || oldStatusDirty
+        || oldNoteDirty
+        || oldIdsDirty
+        || stationDirty;
       if (hasContent) {
         result.push({
           quoteLineId: item.quoteLineId,
@@ -1098,6 +1143,7 @@ Page({
         } else {
           photos.push({
             clientId: photo.clientId || '',
+            id: photo.photoId || photo.id || '',
             url: photo.url,
             evidenceKind: itemPhotoKind(photo, group)
           });

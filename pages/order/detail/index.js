@@ -57,7 +57,7 @@ const PART_SOURCE_LABELS = { store: '门店提供', customer: '车主自带', ot
 const OWNER_SCOPE_LABELS = {
   intake: {
     title: '发送接车确认', shareTitle: '接车确认',
-    tip: '车主可核对车况照片、里程油量、随车物品、诉求和已有诊断/拆检费用约定，并保存确认快照。该操作不替代后续维修报价确认。链接 30 天内有效。'
+    tip: '车主可核对车况照片、里程油量、随车物品、诉求和已有诊断/拆检费用约定，并保存确认快照。该操作不替代后续报价单确认。链接 30 天内有效。'
   },
   quote: {
     title: '发送报价给车主', shareTitle: '报价确认',
@@ -69,7 +69,7 @@ const OWNER_SCOPE_LABELS = {
   },
   progress: {
     title: '发送施工进度', shareTitle: '施工进度',
-    tip: '车主可查看逐项施工状态、现场照片和增项变更原因，并直接确认或暂不处理增项。链接 30 天内有效。'
+    tip: '车主可查看逐项施工状态、现场照片和报价单变更原因，并直接确认或暂不处理新增项目。链接 30 天内有效。'
   },
   completion: {
     title: '发送完工验收', shareTitle: '完工验收',
@@ -456,8 +456,8 @@ Page({
       parts.push(order.demand ? `诉求：${order.demand}` : '诉求未登记');
     } else if (node === 'quote') {
       parts.push(order.mainQuote && order.mainQuote.status
-        ? `主报价状态：${this.data.quoteStatusText || order.mainQuote.status}`
-        : '主报价未创建');
+        ? `报价单状态：${this.data.quoteStatusText || order.mainQuote.status}`
+        : '报价单未创建');
       if (order.demand) parts.push(`诉求：${order.demand}`);
     } else if (node === 'teardown') {
       const summary = this.data.teardownSummary || {};
@@ -707,6 +707,13 @@ Page({
         { key: 'end', label: '结束工单', style: 'ghost' }
       ];
     }
+    if (status === 'supplement_ready') {
+      return [
+        { key: 'supplement', label: '去报价', style: 'primary' },
+        { key: 'inspect', label: '补充预检', style: 'ghost' },
+        { key: 'end', label: '结束工单', style: 'ghost' }
+      ];
+    }
     if (status === 'quote_pending') {
       return [
         { key: 'ownerQuote', label: '发车主确认', style: 'primary', scope: 'quote' },
@@ -718,7 +725,7 @@ Page({
     if (status === 'supplement_pending') {
       const supplement = (order.supplements || []).find((q) => q.status === 'sent');
       return [
-        { key: 'ownerQuote', label: '发增项确认', style: 'primary', scope: 'quote', quoteId: supplement?.id || '' },
+        { key: 'ownerQuote', label: '发报价单', style: 'primary', scope: 'quote', quoteId: supplement?.id || '' },
         { key: 'confirmFace', label: '当面确认', style: 'secondary', quoteId: supplement?.id || '' },
         { key: 'rejectSupplement', label: '暂不处理', style: 'ghost' }
       ];
@@ -748,7 +755,7 @@ Page({
       return [
         { key: 'workEvidence', label: '施工留证', style: 'primary' },
         { key: 'complete', label: '完工送检', style: 'secondary' },
-        { key: 'supplement', label: '新增增项', style: 'ghost' }
+        { key: 'supplement', label: '新增报价单', style: 'ghost' }
       ];
     }
     if (status === 'rework') {
@@ -761,7 +768,7 @@ Page({
     if (status === 'quality_pending') {
       return [
         { key: 'quality', label: '竣工检验', style: 'primary' },
-        { key: 'supplement', label: '新增增项', style: 'ghost' }
+        { key: 'supplement', label: '新增报价单', style: 'ghost' }
       ];
     }
     if (status === 'completion_pending') {
@@ -1861,7 +1868,7 @@ Page({
     if (!ensurePermission(this, PERMISSIONS.QUOTE_CONFIRM)) return;
     const targetId = quoteId || ((this.data.supplements || []).find((q) => q.status === 'sent') || {}).id;
     wx.showModal({
-      title: '本次不处理增项',
+      title: '本次不处理报价单',
       editable: true,
       placeholderText: '可填写原因，如：客户要求后续观察',
       confirmText: '记录拒绝',
@@ -2049,11 +2056,13 @@ Page({
     wx.navigateTo({ url: '/pages/teardown/index?id=' + this.orderId });
   },
 
-  // 普通报价和增项使用同一个编辑页，确认后主报价不可覆盖。
+  // 普通报价和补充报价使用同一个编辑页；主报价确认后只能新建补充报价。
   goQuote() {
     if (!ensurePermission(this, PERMISSIONS.QUOTE_WRITE)) return;
-    if (this.data.order.deliveredAt || this.data.order.cancelledAt) return;
-    wx.navigateTo({ url: '/pages/quote/edit/index?id=' + this.orderId });
+    const order = this.data.order || {};
+    if (order.deliveredAt || order.cancelledAt) return;
+    const mainConfirmed = !!(order.mainQuote && order.mainQuote.status === 'confirmed');
+    wx.navigateTo({ url: '/pages/quote/edit/index?id=' + this.orderId + (mainConfirmed ? '&kind=supplement' : '') });
   },
 
   // 查看某一版增项（只读）：已确认/已拒绝的那一版保持原样；需要新增费用时从报价页「新建增项」进入。

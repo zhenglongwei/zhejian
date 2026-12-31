@@ -9,7 +9,6 @@
     "pages/stores/index",
     "pages/certification/index",
     "pages/employees/index",
-    "pages/inspect/index",
     "pages/precheck-report/index",
     "pages/teardown/index",
     "pages/quote/edit/index",
@@ -21,9 +20,16 @@
     "pages/cases/index",
     "pages/case/detail/index",
     "pages/mine/index",
-    "pages/store-profile/index"
+    "pages/store-profile/index",
+    "pages/subscription/index"
   ],
   "subpackages": [
+    {
+      "root": "pages/inspect",
+      "pages": [
+        "index"
+      ]
+    },
     {
       "root": "pages/owner",
       "pages": [

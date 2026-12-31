@@ -1,7 +1,7 @@
 <nav-bar title="我的"></nav-bar>
 
 <view class="page mine-page">
-  <view class="card mine-profile">
+  <view wx:if="{{hasIdentity}}" class="card mine-profile">
     <view class="mine-profile__kicker">门店成员</view>
     <view class="mine-profile__main">
       <view class="mine-avatar">{{user.initial}}</view>
@@ -13,7 +13,14 @@
     </view>
   </view>
 
-  <view class="card mine-env mine-env--{{envName}}">
+  <view wx:else class="mine-guest">
+    <view class="mine-guest__ring"></view>
+    <view class="mine-guest__seal">辙</view>
+    <view class="mine-guest__word">辙见</view>
+    <view class="mine-guest__tagline">修车有据 · 案例可信</view>
+  </view>
+
+  <view wx:if="{{showDevInfo}}" class="card mine-env mine-env--{{envName}}">
     <view class="between">
       <text class="card-title">当前环境 · {{envLabel}}</text>
       <text class="mine-env__badge">{{envName}}</text>
@@ -22,29 +29,49 @@
     <view wx:if="{{envNotice}}" class="mine-env__notice">{{envNotice}}</view>
   </view>
 
-  <view class="card mine-login" wx:if="{{!isMock && authState !== 'bound' && !environmentBlocked}}">
-    <view class="card-title">门店员工登录</view>
-    <view class="muted">首次使用请验证员工身份；之后微信自动登录。</view>
+  <view class="card mine-start" wx:if="{{!hasIdentity && !environmentBlocked && authState === 'unbound'}}">
+    <view class="card-title">开始使用</view>
 
-    <block wx:if="{{authState === 'unbound'}}">
-      <view id="mine-employee" class="{{fieldErrors.employeeId ? 'form-field--error' : ''}} {{formErrorFocus === 'mine-employee' ? 'form-field--focus' : ''}}">
-        <text class="form-label">员工编号<text class="form-required">必填</text></text>
-        <input class="mine-input {{fieldErrors.employeeId ? 'input--error' : ''}}" value="{{employeeId}}" placeholder="员工编号，例如 u_001" bindinput="onEmployeeInput" />
+    <view class="mine-option" bindtap="goOnboarding">
+      <view class="mine-option__icon mine-option__icon--primary">店</view>
+      <view class="mine-option__main">
+        <view class="mine-option__name">创建门店</view>
+        <view class="mine-option__desc">填写资料，开通后自动成为老板</view>
+      </view>
+      <text class="mine-option__arrow">›</text>
+    </view>
+
+    <view class="mine-option {{showBindPanel ? 'is-open' : ''}}" bindtap="toggleBindPanel">
+      <view class="mine-option__icon">员</view>
+      <view class="mine-option__main">
+        <view class="mine-option__name">员工绑定</view>
+        <view class="mine-option__desc">使用员工编号和一次性绑定码进入门店</view>
+      </view>
+      <text class="mine-option__arrow {{showBindPanel ? 'is-open' : ''}}">›</text>
+    </view>
+
+    <view wx:if="{{showBindPanel}}" class="mine-bind">
+      <view id="mine-employee" class="mine-field {{fieldErrors.employeeId ? 'form-field--error' : ''}} {{formErrorFocus === 'mine-employee' ? 'form-field--focus' : ''}}">
+        <text class="form-label">员工编号</text>
+        <input class="input {{fieldErrors.employeeId ? 'input--error' : ''}}" value="{{employeeId}}" placeholder="输入员工编号" bindinput="onEmployeeInput" />
         <text wx:if="{{fieldErrors.employeeId}}" class="field-error-text">{{fieldErrors.employeeId}}</text>
       </view>
-      <view id="mine-bind-code" class="{{fieldErrors.bindCode ? 'form-field--error' : ''}} {{formErrorFocus === 'mine-bind-code' ? 'form-field--focus' : ''}}">
-        <text class="form-label">一次性绑定码<text class="form-required">必填</text></text>
-        <input class="mine-input {{fieldErrors.bindCode ? 'input--error' : ''}}" value="{{bindCode}}" password maxlength="64" placeholder="首次绑定码" bindinput="onBindCodeInput" />
+      <view id="mine-bind-code" class="mine-field {{fieldErrors.bindCode ? 'form-field--error' : ''}} {{formErrorFocus === 'mine-bind-code' ? 'form-field--focus' : ''}}">
+        <text class="form-label">一次性绑定码</text>
+        <input class="input {{fieldErrors.bindCode ? 'input--error' : ''}}" value="{{bindCode}}" password maxlength="64" placeholder="输入绑定码" bindinput="onBindCodeInput" />
         <text wx:if="{{fieldErrors.bindCode}}" class="field-error-text">{{fieldErrors.bindCode}}</text>
       </view>
-      <button class="btn btn--primary btn--block" loading="{{binding}}" disabled="{{binding}}" bindtap="bindWechat">绑定并进入</button>
-    </block>
-
-    <button wx:else class="btn btn--primary btn--block" bindtap="retryLogin">重新微信登录</button>
-    <view class="mine-login-error" wx:if="{{loginError}}">{{loginError}}</view>
+      <button class="btn btn--primary btn--block mine-bind__btn" loading="{{binding}}" disabled="{{binding}}" bindtap="bindWechat">绑定并进入</button>
+    </view>
   </view>
 
-  <view class="card mine-demo" wx:if="{{isMock}}">
+  <view class="card mine-login" wx:elif="{{!hasIdentity && !environmentBlocked}}">
+    <view class="card-title">微信登录未完成</view>
+    <view class="mine-login-error" wx:if="{{loginError}}">{{loginError}}</view>
+    <button class="btn btn--primary btn--block" bindtap="retryLogin">重新微信登录</button>
+  </view>
+
+  <view class="card mine-demo" wx:if="{{showDevInfo && isMock}}">
     <view class="card-title">演示身份</view>
     <view class="muted">本地数据库使用 mock 员工身份；预发和生产使用微信登录。</view>
     <view class="role-row">
@@ -58,74 +85,79 @@
     </view>
   </view>
 
-  <view class="card mine-session" wx:elif="{{authState === 'bound'}}">
+  <view class="card mine-session" wx:elif="{{showDevInfo && authState === 'bound'}}">
     <view class="card-title">微信登录已连接</view>
     <view class="muted">微信身份已绑定，当前会话仅用于「{{envLabel}}」，切换环境后需重新登录。</view>
   </view>
 
-  <view class="card mine-employees" bindtap="goStores">
-    <view class="between">
-      <view>
-        <view class="card-title">切换 / 创建门店</view>
-        <view class="muted">当前共 {{storeCount}} 家可进入门店；各店工单与权限独立</view>
+  <block wx:if="{{hasIdentity}}">
+    <view class="card mine-employees mine-sub" bindtap="goSubscription">
+      <view class="between">
+        <view>
+          <view class="card-title">{{subTitle}}</view>
+          <view wx:if="{{subDetail}}" class="muted">{{subDetail}}</view>
+        </view>
+        <view class="mine-sub__right">
+          <text wx:if="{{subBadge}}" class="mine-sub__badge mine-sub__badge--{{subTone}}">{{subBadge}}</text>
+          <text class="mine-about__arrow">›</text>
+        </view>
       </view>
-      <text class="mine-about__arrow">›</text>
     </view>
-  </view>
 
-  <view wx:if="{{canManageStore}}" class="card mine-employees" bindtap="goCertification">
-    <view class="between">
-      <view>
-        <view class="card-title">门店资质认证 · {{certificationStatus === 'approved' ? '已通过' : (certificationStatus === 'rejected' ? '未通过' : '未认证')}}</view>
-        <view class="muted">认证不影响接车施工；未通过时案例不能对外公开</view>
+    <view class="card mine-employees" bindtap="goStores">
+      <view class="between">
+        <view>
+          <view class="card-title">切换 / 创建门店</view>
+          <view class="muted">当前共 {{storeCount}} 家可进入门店；各店工单与权限独立</view>
+        </view>
+        <text class="mine-about__arrow">›</text>
       </view>
-      <text class="mine-about__arrow">›</text>
     </view>
-  </view>
 
-  <view wx:if="{{!isMock && authState !== 'bound'}}" class="card mine-employees" bindtap="goOnboarding">
-    <view class="between">
-      <view>
-        <view class="card-title">创建门店 / 加入门店</view>
-        <view class="muted">首次使用从这里开始，开通后自动成为老板</view>
+    <view wx:if="{{canManageStore}}" class="card mine-employees" bindtap="goCertification">
+      <view class="between">
+        <view>
+          <view class="card-title">门店资质认证 · {{certificationStatus === 'approved' ? '已通过' : (certificationStatus === 'rejected' ? '未通过' : '未认证')}}</view>
+          <view class="muted">认证不影响接车施工；未通过时案例不能对外公开</view>
+        </view>
+        <text class="mine-about__arrow">›</text>
       </view>
-      <text class="mine-about__arrow">›</text>
     </view>
-  </view>
 
-  <view wx:if="{{canManageEmployees}}" class="card mine-employees" bindtap="goEmployees">
-    <view class="between">
-      <view>
-        <view class="card-title">员工与微信绑定</view>
-        <view class="muted">新增员工、生成一次性绑定码、停用或解绑</view>
+    <view wx:if="{{canManageEmployees}}" class="card mine-employees" bindtap="goEmployees">
+      <view class="between">
+        <view>
+          <view class="card-title">员工与微信绑定</view>
+          <view class="muted">新增员工、生成一次性绑定码、停用或解绑</view>
+        </view>
+        <text class="mine-about__arrow">›</text>
       </view>
-      <text class="mine-about__arrow">›</text>
     </view>
-  </view>
 
-  <view wx:if="{{canManageStore}}" class="card mine-employees" bindtap="goStoreProfile">
-    <view class="between">
-      <view>
-        <view class="card-title">门店信息</view>
-        <view class="muted">实景、位置、营业时间、设备、技师与资质 · 完整度 {{store.profileCompletion.percent || 0}}%</view>
+    <view wx:if="{{canManageStore}}" class="card mine-employees" bindtap="goStoreProfile">
+      <view class="between">
+        <view>
+          <view class="card-title">门店信息</view>
+          <view class="muted">实景、位置、营业时间、设备、技师与资质 · 完整度 {{store.profileCompletion.percent || 0}}%</view>
+        </view>
+        <text class="mine-about__arrow">›</text>
       </view>
-      <text class="mine-about__arrow">›</text>
     </view>
-  </view>
 
-  <view wx:else class="card mine-store">
-    <view class="card-title">门店信息</view>
-    <view class="list-item">
-      <view class="list-item-name">{{store.name}}</view>
-      <view class="list-item-desc">{{store.address}}</view>
+    <view wx:else class="card mine-store">
+      <view class="card-title">门店信息</view>
+      <view class="list-item">
+        <view class="list-item-name">{{store.name}}</view>
+        <view class="list-item-desc">{{store.address}}</view>
+      </view>
+      <view class="list-item">
+        <view class="list-item-name">{{store.contactName || '未填写联系人'}}</view>
+        <view class="list-item-desc">{{store.phone || '未填写公开电话'}}</view>
+      </view>
     </view>
-    <view class="list-item">
-      <view class="list-item-name">{{store.contactName || '未填写联系人'}}</view>
-      <view class="list-item-desc">{{store.phone || '未填写公开电话'}}</view>
-    </view>
-  </view>
+  </block>
 
-  <view class="card mine-about" bindtap="goAbout">
+  <view wx:if="{{showDevInfo}}" class="card mine-about" bindtap="goAbout">
     <view class="between">
       <text>关于辙见</text>
       <view class="row"><text class="tiny">{{envLabel}}</text><text class="mine-about__arrow">›</text></view>

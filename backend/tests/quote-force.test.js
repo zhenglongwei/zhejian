@@ -69,6 +69,13 @@ function mockQuoteWrite(t, order) {
     photo: {
       create: async ({ data }) => { createdPhotos.push(data); return data; }
     },
+    teardownReport: {
+      create: async ({ data }) => {
+        const row = Object.assign({ publishedAt: new Date() }, data);
+        order.teardownReports.unshift(row);
+        return row;
+      }
+    },
     auditTrail: { create: async ({ data }) => { audits.push(data); return data; } }
   });
   return { created, audits, createdPhotos };
@@ -120,6 +127,29 @@ test('预检已完成时不需要强行标记，也不留强行痕迹', async (t
   assert.equal(audits.some((audit) => audit.action === 'quote.forced_without_precheck'), false);
 });
 
+test('报价发出时把商家单独填写的拆检部位固化进拆检费行快照', async (t) => {
+  const order = incompleteOrder({
+    precheckCompletedAt: new Date('2026-12-19T01:00:00Z'),
+    ownerRequest: '刹车异响'
+  });
+  const { created } = mockQuoteWrite(t, order);
+  await quotes.saveAndIssue('o1', {
+    kind: 'main',
+    lines: [line({
+      kind: 'inspection',
+      name: '深度诊断/拆检费',
+      price: 10000,
+      feeTerms: '检测费可抵扣后续维修费',
+      scopePart: '发动机机舱、底盘',
+      evidence: { photoId: '', note: '外表和仪器检测都没有查到问题，需对发动机机舱、底盘等进行必要拆检。' }
+    })]
+  }, AUTH);
+  const inspection = created[0].lines.create.find((line) => line.kind === 'inspection');
+  assert.equal(inspection.proposedScopeSnapshot.scopePart, '发动机机舱、底盘');
+  assert.deepEqual(inspection.proposedScopeSnapshot.items, []);
+  assert.equal(inspection.evidenceNote, '外表和仪器检测都没有查到问题，需对发动机机舱、底盘等进行必要拆检。');
+});
+
 test('强行报价的标记接在增项原因之后，店员填写的原因不被覆盖', async (t) => {
   const order = incompleteOrder({
     photos: [{
@@ -140,6 +170,25 @@ test('强行报价的标记接在增项原因之后，店员填写的原因不�
   }, AUTH);
 
   assert.match(created[0].changeReason, /^拆检发现新的渗漏点｜预检未完成强行报价/);
+});
+
+test('增项报价不再要求填写增项原因：不传原因也能正常发出', async (t) => {
+  const order = incompleteOrder({
+    precheckCompletedAt: new Date('2026-12-19T01:00:00Z'),
+    ownerRequest: '刹车异响',
+    quotes: [{
+      id: 'q_main', kind: 'main', version: 1, status: 'confirmed',
+      issuedAt: new Date('2026-12-19T01:00:00Z'), createdAt: new Date('2026-12-19T01:00:00Z')
+    }]
+  });
+  const { created } = mockQuoteWrite(t, order);
+  await quotes.saveAndIssue('o1', {
+    kind: 'supplement',
+    lines: [line({ name: '更换前刹车片' })]
+  }, AUTH);
+
+  assert.equal(created.length, 1, '没有增项原因也能发出增项报价');
+  assert.equal(created[0].changeReason, '');
 });
 
 test('报价发出时把本次未检查清单固化进这一版报价，不再随预检变化', async (t) => {
@@ -279,4 +328,52 @@ test('预检缺口盘点按完成预检的口径列出缺什么，拆检与举�
   assert.equal(gaps.find((gap) => /未获车主授权/.test(gap.text)).blocking, false);
   assert.equal(gaps.find((gap) => /举升组未举升/.test(gap.text)).blocking, false);
   assert.equal(gaps.find((gap) => /必检项未完成/.test(gap.text)).blocking, true);
+});
+
+test('补充报价不强制关联增项照片，拆检已完成且未见异常时仍自动附带拆检报告快照', async (t) => {
+  const order = incompleteOrder({
+    precheckCompletedAt: new Date('2026-12-19T01:00:00Z'),
+    ownerRequest: '刹车异响',
+    quotes: [{
+      id: 'q_main', kind: 'main', version: 1, status: 'confirmed',
+      issuedAt: new Date('2026-12-19T01:00:00Z'), createdAt: new Date('2026-12-19T01:00:00Z')
+    }],
+    diagnosticAuthorizations: [{
+      id: 'da_q', orderId: 'o1', kind: 'disassembly', status: 'confirmed', amountCents: 20000,
+      feeTerms: '拆检费 200 元，维修时抵扣', risks: '', confirmedAt: new Date('2026-12-19T01:10:00Z'), confirmChannel: 'owner_link'
+    }],
+    teardownItems: [{ id: 't1', part: '前刹车分泵', result: 'normal', finding: '', photoId: '', authorizationId: 'da_q' }]
+  });
+  const { created, audits } = mockQuoteWrite(t, order);
+  await quotes.saveAndIssue('o1', {
+    kind: 'supplement',
+    changeReason: '拆检未见异常，按车主需求更换刹车油',
+    lines: [line({ name: '更换刹车油', evidence: { photoId: '', note: '' } })]
+  }, AUTH);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].kind, 'supplement');
+  assert.equal(order.teardownReports.length, 1, '补充报价自动生成拆检报告快照随报价一起发');
+  assert.ok(audits.some((audit) => audit.action === 'teardown.report_published' && /自动生成/.test(audit.text)));
+
+  // 拆检发现异常时也允许不关联依据照片直接新增项目。
+  const abnormalOrder = incompleteOrder({
+    precheckCompletedAt: new Date('2026-12-19T01:00:00Z'),
+    ownerRequest: '刹车异响',
+    quotes: [{
+      id: 'q_main', kind: 'main', version: 1, status: 'confirmed',
+      issuedAt: new Date('2026-12-19T01:00:00Z'), createdAt: new Date('2026-12-19T01:00:00Z')
+    }],
+    diagnosticAuthorizations: [{
+      id: 'da_q', orderId: 'o1', kind: 'disassembly', status: 'confirmed', amountCents: 20000,
+      feeTerms: '拆检费 200 元，维修时抵扣', risks: '', confirmedAt: new Date('2026-12-19T01:10:00Z'), confirmChannel: 'owner_link'
+    }],
+    teardownItems: [{ id: 't1', part: '前刹车分泵', result: 'abnormal', finding: '活塞卡滞', photoId: 'p_td', authorizationId: 'da_q' }]
+  });
+  const abnormalWrites = mockQuoteWrite(t, abnormalOrder);
+  await quotes.saveAndIssue('o1', {
+    kind: 'supplement',
+    changeReason: '拆检发现分泵卡滞',
+    lines: [line({ name: '更换前刹车分泵', evidence: { photoId: '', note: '' } })]
+  }, AUTH);
+  assert.equal(abnormalWrites.created.length, 1, '有异常项时不关联照片也能发出');
 });

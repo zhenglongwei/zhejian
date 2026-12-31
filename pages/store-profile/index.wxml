@@ -1,4 +1,4 @@
-<nav-bar title="门店信息"></nav-bar>
+<nav-bar title="门店信息" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
 <empty-state wx:if="{{!hasAccess}}" title="仅老板可维护门店信息" desc="门店照片、位置、技师和公开资料仅老板可编辑；你仍可处理权限范围内的工单。"></empty-state>
 
@@ -75,6 +75,20 @@
   </block>
 
   <block wx:else>
+    <view wx:if="{{readiness.total}}" class="card readiness-card">
+      <view class="readiness-head">
+        <text class="section-title">AI 推荐力体检</text>
+        <text class="readiness-count">{{readiness.readyCount}} / {{readiness.total}} 就绪</text>
+      </view>
+      <view wx:if="{{readiness.missing.length}}" class="readiness-list">
+        <view wx:for="{{readiness.missing}}" wx:key="key" class="readiness-item" data-anchor="{{item.anchor}}" data-page="{{item.page}}" bindtap="jumpReadiness">
+          <text>{{item.label}}</text>
+          <text class="readiness-action">{{item.page ? '查看案例' : '去补'}}</text>
+        </view>
+      </view>
+      <view wx:else class="readiness-done">资料与案例证据已齐全</view>
+    </view>
+
     <view class="card form-card">
       <view class="section-head"><view><view class="section-title">基础信息</view><view class="section-desc">认证通过后，公开店名仍以营业执照主体为准。</view></view></view>
       <view id="store-name" class="field {{fieldErrors.storeName ? 'form-field--error' : ''}} {{formErrorFocus === 'store-name' ? 'form-field--focus' : ''}}">
@@ -88,7 +102,8 @@
       <view class="field"><text class="form-label">公开联系电话</text><input class="input" value="{{form.phone}}" data-field="phone" bindinput="onInput" maxlength="30" placeholder="手机或座机" /></view>
       <view class="field"><text class="form-label">所在城市</text><input class="input" value="{{form.city}}" data-field="city" bindinput="onInput" maxlength="40" placeholder="例如：杭州市" /></view>
       <view class="field"><text class="form-label">门店简介</text><textarea class="input form-textarea" value="{{form.intro}}" data-field="intro" bindinput="onInput" maxlength="2000" placeholder="如实介绍门店历史、服务范围和特色" /></view>
-      <view class="field"><text class="form-label">开票说明（选填）</text><input class="input" value="{{form.invoiceNote}}" data-field="invoiceNote" bindinput="onInput" maxlength="160" placeholder="例如：可开增值税普通发票和专用发票，税率 6%" /></view>
+      <view class="field"><text class="form-label">开票说明（选填）</text><input id="store-invoice" class="input" value="{{form.invoiceNote}}" data-field="invoiceNote" bindinput="onInput" maxlength="160" placeholder="例如：可开增值税普通发票和专用发票，税率 6%" /></view>
+      <view id="store-official-links" class="field"><text class="form-label">官方主页链接（选填）</text><textarea class="input form-textarea form-textarea--short" value="{{form.officialLinksText}}" data-field="officialLinksText" bindinput="onInput" placeholder="每行一个，官网 / 公众号 / 头条 / 地图主页链接" /></view>
     </view>
 
     <view class="card form-card">
@@ -119,7 +134,7 @@
       <text wx:if="{{fieldErrors.businessHours}}" class="field-error-text">{{fieldErrors.businessHours}}</text>
     </view>
 
-    <view class="card form-card">
+    <view id="store-photos" class="card form-card">
       <view class="section-title">门店实景</view>
       <view class="section-desc">请上传本店真实照片，避免使用网图、二维码、联系方式或与门店无关的图片。</view>
       <view wx:for="{{photoGroups}}" wx:key="key" wx:for-index="groupIndex" class="photo-group">
@@ -134,14 +149,20 @@
       </view>
     </view>
 
-    <view class="card form-card">
+    <view id="store-services" class="card form-card">
       <view class="section-title">服务与设备能力</view>
       <view class="field"><text class="form-label">擅长服务</text><input class="input" value="{{form.servicesText}}" data-field="servicesText" bindinput="onInput" placeholder="用顿号分隔，例如：制动系统、常规保养" /></view>
       <view class="field"><text class="form-label">擅长品牌 / 车型</text><input class="input" value="{{form.capabilitiesText}}" data-field="capabilitiesText" bindinput="onInput" placeholder="例如：宝马、丰田、大众" /></view>
       <view class="field"><text class="form-label">设备与专项能力</text><textarea class="input form-textarea form-textarea--short" value="{{form.equipmentText}}" data-field="equipmentText" bindinput="onInput" placeholder="例如：四轮定位仪、新能源电池检测、铝车身修复" /></view>
+      <view id="store-parts-policy" class="field">
+        <text class="form-label">配件选择原则<text class="form-label__optional">选填</text></text>
+        <view class="policy-options">
+          <view wx:for="{{partPolicyOptions}}" wx:key="value" class="policy-option {{item.selected ? 'is-on' : ''}}" data-value="{{item.value}}" bindtap="togglePartPolicy">{{item.label}}</view>
+        </view>
+      </view>
     </view>
 
-    <view class="card form-card">
+    <view id="store-technicians" class="card form-card">
       <view class="section-head"><view><view class="section-title">技师团队</view><view class="section-desc">展示真实一线技师，最多 12 位；从业年限填 0 表示未注明。</view></view><text class="section-action" bindtap="addTechnician">＋ 添加</text></view>
       <view wx:if="{{!technicians.length}}" class="inline-empty" bindtap="addTechnician">尚未添加技师，点击补充团队信息</view>
       <view wx:for="{{technicians}}" wx:key="index" class="technician-card">
@@ -154,7 +175,7 @@
       </view>
     </view>
 
-    <view class="card form-card">
+    <view id="store-qualification" class="card form-card">
       <view class="section-title">维修与新能源资质</view>
       <view class="section-desc">仅填写真实有效资料；证件图片默认不公开，需开启下方公开开关。</view>
       <view class="field"><text class="form-label">维修资质类型 / 等级</text><input class="input" value="{{qualification.type}}" data-field="type" bindinput="onQualificationInput" maxlength="80" placeholder="例如：二类汽车维修经营备案" /></view>

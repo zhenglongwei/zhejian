@@ -11,6 +11,9 @@ const merchantRoutes = require('./routes/merchant');
 const merchantAuthRoutes = require('./routes/merchant-auth');
 const ownerRoutes = require('./routes/owner');
 const publicRoutes = require('./routes/public');
+const opsRoutes = require('./routes/ops');
+const wxpayRoutes = require('./routes/wxpay');
+const subscriptionPublicRoutes = require('./routes/subscription-public');
 const { createCaseSiteRouter } = require('../../case-pool/lib/router');
 const storage = require('./services/storage-service');
 const publicCases = require('./services/public-case-service');
@@ -20,7 +23,13 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: config.corsOrigin }));
-app.use(express.json({ limit: '1mb' }));
+// 微信支付回调验签需要原始报文；其余接口继续用解析后的 JSON。
+app.use(express.json({
+  limit: '1mb',
+  verify(req, res, buffer) {
+    req.rawBody = buffer;
+  }
+}));
 app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 app.use(requestContext);
 
@@ -79,7 +88,14 @@ app.get('/api/v1/files/certification/:storeId/:kind', asyncHandler(async (req, r
   ));
 }));
 
+app.use('/api/v1/public/subscription', subscriptionPublicRoutes);
 app.use('/api/v1/public', publicRoutes);
+app.use('/api/v1/public/wxpay', wxpayRoutes);
+app.use('/api/v1/ops', opsRoutes);
+// 极简运营后台静态页（口令登录后调用 /api/v1/ops/*）。
+app.use('/ops', express.static(path.resolve(__dirname, '../ops'), { index: 'index.html' }));
+// 网页/电脑端自助下单静态页（凭运营后台生成的收款链接进入）。
+app.use('/subscribe', express.static(path.resolve(__dirname, '../subscribe'), { index: 'index.html' }));
 app.use('/case-pool/assets', express.static(path.resolve(__dirname, '../../case-pool/assets'), {
   fallthrough: false,
   maxAge: config.nodeEnv === 'production' ? '7d' : 0,

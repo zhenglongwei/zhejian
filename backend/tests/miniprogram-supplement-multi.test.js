@@ -178,7 +178,7 @@ test('最新一版增项已被车主确认：进入「新建增项」，可编�
     assert.equal(page.data.confirmedSupplementTotalText, '¥260');
     // 已确认增项的项目不能被复制进新一版，否则会重复收费。
     assert.deepEqual(page.data.lines.map((line) => line.name), []);
-    assert.equal(page.data.changeReason, '', '新建增项不带上一版的变更原因');
+    assert.equal('changeReason' in page.data, false, '报价页不再保留增项原因字段');
     assert.equal(api.calls.getDraft, 0, '增项页不请求主报价草稿');
   } finally {
     api.restore();
@@ -186,7 +186,7 @@ test('最新一版增项已被车主确认：进入「新建增项」，可编�
   }
 });
 
-test('带 quoteId 进入：只读查看某一版增项，显示该版明细与变更原因', async () => {
+test('带 quoteId 进入：只读查看某一版增项，显示该版明细', async () => {
   installWx();
   installApp();
   const sup = supplementQuote();
@@ -202,9 +202,10 @@ test('带 quoteId 进入：只读查看某一版增项，显示该版明细与�
     assert.equal(page.data.quoteLocked, true, '查看模式整页只读');
     assert.equal(page.data.readOnly, true);
     assert.deepEqual(page.data.lines.map((line) => line.name), ['前刹车盘更换']);
-    assert.equal(page.data.changeReason, 'E2E：拆下后发现刹车盘磨损超差，建议同步更换');
+    assert.equal('changeReason' in page.data, false, '只读页也不再展示历史增项原因');
 
     const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
+    assert.doesNotMatch(wxml, /增项原因|changeReason/);
     assert.match(wxml, /data-action="new"/, '只读页提供「新建增项」入口');
     assert.match(wxml, /bindtap="startNewSupplement"/);
     assert.match(wxml, /bindtap="openSupplementView"/);
@@ -366,7 +367,6 @@ test('施工页新项目带入增项报价：草稿恢复后仍回填，发出�
     page.onLineInput({ currentTarget: { dataset: { index: pendingIndex, field: 'price' } }, detail: { value: '180' } });
     page.setLineSupply({ currentTarget: { dataset: { index: pendingIndex, value: 'service' } } });
     page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'service' } } });
-    page.onChangeReasonInput({ detail: { value: '拆下后发现刹车油需要更换' } });
 
     page.submit();
     await settle();
@@ -374,7 +374,7 @@ test('施工页新项目带入增项报价：草稿恢复后仍回填，发出�
     assert.equal(api.calls.saves.length, 1);
     const saved = api.calls.saves[0];
     assert.equal(saved.options.kind, 'supplement');
-    assert.equal(saved.options.changeReason, '拆下后发现刹车油需要更换');
+    assert.equal('changeReason' in saved.options, false, '增项报价不再提交增项原因');
     assert.deepEqual(saved.options.pendingPhotos, [{
       clientId: oil.key,
       url: 'storage://merchant-photos/s1/repair/oil.jpg',
@@ -446,7 +446,7 @@ test('对话框中新上传的照片随增项草稿回到报价页，发出时�
     assert.deepEqual(page.data.lines.map((line) => line.name), ['更换前刹车盘']);
     assert.equal(page.data.lines[0].photoId, pendingId);
     assert.equal(page.data.lines[0].note, '拆下后发现起槽');
-    assert.equal(page.data.changeReason, '拆下后发现刹车盘磨损超差');
+    assert.equal('changeReason' in page.data, false, '服务端草稿里的旧增项原因也不在报价页展示');
     const pendingPhoto = page.data.photos.find((photo) => photo.id === pendingId);
     assert.ok(pendingPhoto, '对话照片出现在增项现场照片选项里');
     assert.equal(pendingPhoto.url, photoUrl);
@@ -498,7 +498,6 @@ test('增项报价发出失败时保留施工页待报价项目与临时照片',
     assert.deepEqual(page.data.lines.map((line) => line.name), ['更换刹车油']);
     page.onLineInput({ currentTarget: { dataset: { index: 0, field: 'price' } }, detail: { value: '180' } });
     page.setLineSupply({ currentTarget: { dataset: { index: 0, value: 'service' } } });
-    page.onChangeReasonInput({ detail: { value: '拆下后发现刹车油需要更换' } });
 
     page.submit();
     await settle();
@@ -508,6 +507,117 @@ test('增项报价发出失败时保留施工页待报价项目与临时照片',
     assert.ok(page.data.photos.find((photo) => photo.id === oil.key && photo.pending), '临时照片仍留在页面');
     assert.equal(page.data.workKey, oil.key);
     assert.equal(page.data.submitting, false);
+  } finally {
+    api.restore();
+    cleanup();
+  }
+});
+
+test('从拆检进入增项报价：自动带出拆检项目，报价页不再展示或要求增项原因', async () => {
+  installWx();
+  installApp();
+  const base = order({
+    supplements: [],
+    quotes: [],
+    photos: [
+      { id: 'p1', caption: '过程照', captionStatus: 'confirmed', url: 'https://img/p1.jpg' },
+      { id: 'p_t', caption: '启动机碳刷磨损', captionStatus: 'confirmed', url: 'https://img/pt.jpg' }
+    ],
+    teardownFindings: [{
+      id: 't1',
+      source: 'teardown',
+      title: '启动机',
+      note: '碳刷磨损严重，启动无力',
+      photoId: 'p_t'
+    }]
+  });
+  const api = withApi(base);
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_sup', kind: 'supplement' });
+    await settle();
+
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['启动机']);
+    assert.equal(page.data.lines[0].findingTitle, '启动机');
+    assert.equal(page.data.lines[0].photoId, 'p_t', '自动关联拆检异常的依据照片');
+    assert.equal('changeReason' in page.data, false);
+    assert.equal(page.data.missingFindingsCount, 0, '拆检发现已自动带入，不再提示未带入');
+    assert.equal(page.buildQuoteValidation().rules.some((rule) => rule.key === 'supplementPhoto'), false, '增项报价不再强制关联现场照片');
+    assert.equal(page.buildQuoteValidation().rules.some((rule) => rule.key === 'changeReason'), false, '不再校验增项原因');
+
+    const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
+    assert.doesNotMatch(wxml, /主报价保持不变；这里的新项目经车主同意后，才计入施工和结算/);
+    assert.doesNotMatch(wxml, /为什么需要增项|必填，至少 2 字|supplement-reason-tip|supplement-reason-count/);
+    assert.doesNotMatch(wxml, /card-title">增项原因<\/view>|quote-change-reason|changeReason/);
+  } finally {
+    api.restore();
+    cleanup();
+  }
+});
+
+test('拆检部位名含“检测”被检查类规则拦下时，用拆检现象作报价项目并保留依据照片', async () => {
+  installWx();
+  installApp();
+  const base = order({
+    supplements: [],
+    quotes: [],
+    photos: [
+      { id: 'p1', caption: '过程照', captionStatus: 'confirmed', url: 'https://img/p1.jpg' },
+      { id: 'p_t', caption: '皮带弹力不足', captionStatus: 'confirmed', url: 'https://img/pt.jpg' }
+    ],
+    teardownFindings: [{
+      id: 't_w',
+      source: 'teardown',
+      title: '外表和仪器检测都没',
+      note: '皮带弹力不足，老化',
+      photoId: 'p_t'
+    }]
+  });
+  const api = withApi(base);
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_sup', kind: 'supplement' });
+    await settle();
+
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['皮带弹力不足，老化'],
+      '检查类规则把部位名拦下时，改用拆检现象，不能把拆检发现整条丢掉');
+    assert.equal(page.data.lines[0].findingTitle, '外表和仪器检测都没');
+    assert.equal(page.data.lines[0].findingSource, 'teardown');
+    assert.equal(page.data.lines[0].findingId, 't_w');
+    assert.equal(page.data.lines[0].photoId, 'p_t');
+    assert.equal(page.data.missingFindingsCount, 0);
+
+    page.removeLine({ currentTarget: { dataset: { index: 0 } } });
+    assert.equal(page.data.missingFindingsCount, 1, '删掉后拆检发现还能通过补带入口找回');
+    page.useFindings();
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['皮带弹力不足，老化']);
+    assert.equal(page.data.missingFindingsCount, 0);
+  } finally {
+    api.restore();
+    cleanup();
+  }
+});
+
+test('拆检接口未返回 teardownFindings 时，仍从拆检异常项兜底带出项目', async () => {
+  installWx();
+  installApp();
+  const base = order({
+    supplements: [],
+    quotes: [],
+    teardownFindings: [],
+    teardown: {
+      items: [{ id: 't2', part: '刹车分泵', result: 'abnormal', authorizationId: 'a1' }]
+    },
+    diagnosticAuthorizations: [{ id: 'a1', kind: 'disassembly', status: 'confirmed' }]
+  });
+  const api = withApi(base);
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_sup', kind: 'supplement' });
+    await settle();
+
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['刹车分泵']);
+    assert.equal('changeReason' in page.data, false);
   } finally {
     api.restore();
     cleanup();

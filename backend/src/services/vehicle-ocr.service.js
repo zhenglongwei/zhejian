@@ -159,6 +159,9 @@ async function recognizeWithVision(buffer, options = {}) {
       body: JSON.stringify({
         model: vision.model,
         temperature: 0,
+        // 识别类请求关闭思考模式：qwen3.6-plus 等模型默认先输出大段 reasoning_content，
+        // 仪表照单次识别会拖到 15–40 秒并触发超时；关闭后约 1 秒返回且结果一致。
+        enable_thinking: false,
         response_format: { type: 'json_object' },
         messages: [{
           role: 'user',
@@ -274,6 +277,9 @@ async function recognizeDashboardWithVision(buffer, type, options = {}) {
       body: JSON.stringify({
         model: vision.model,
         temperature: 0,
+        // 识别类请求关闭思考模式：qwen3.6-plus 等模型默认先输出大段 reasoning_content，
+        // 仪表照单次识别会拖到 15–40 秒并触发超时；关闭后约 1 秒返回且结果一致。
+        enable_thinking: false,
         response_format: { type: 'json_object' },
         messages: [{
           role: 'user',

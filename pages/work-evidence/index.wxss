@@ -188,6 +188,7 @@
 }
 
 .work-note {
+  height: auto;
   min-height: 120rpx;
   margin-top: 0;
   padding: 16rpx;
@@ -438,20 +439,12 @@
 .work-photos--empty .work-add-photo__inner {
   position: static;
   min-height: 76rpx;
-  flex-direction: row;
-  gap: 10rpx;
-  padding: 0 16rpx;
+  padding: 0;
 }
 
 .work-photos--empty .work-add-photo__inner text:first-child {
-  font-size: 30rpx;
+  font-size: 36rpx;
   line-height: 1;
-}
-
-.work-photos--empty .work-add-photo__inner text:last-child {
-  margin-top: 0;
-  font-size: 23rpx;
-  line-height: 1.2;
 }
 
 .work-photo {
@@ -576,18 +569,9 @@
 }
 
 .work-add-photo__inner text:first-child {
-  font-size: 34rpx;
+  font-size: 40rpx;
   font-weight: 300;
-  line-height: 1.05;
-}
-
-.work-add-photo__inner text:last-child {
-  max-width: 100%;
-  margin-top: 4rpx;
-  font-size: 20rpx;
-  line-height: 1.25;
-  text-align: center;
-  white-space: nowrap;
+  line-height: 1;
 }
 
 .evidence-more {

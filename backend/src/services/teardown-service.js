@@ -15,6 +15,7 @@ const { assertSoftBasisGate } = require('./soft-basis-gate');
 const { committedPhotos, pendingPhotos, isPendingPhoto } = require('../domain/photo-pending');
 const { authorizationView } = require('../domain/diagnostic-authorization');
 const { lineDecision } = require('../domain/owner-decisions');
+const { confirmedRepairLines } = require('../domain/evidence');
 const {
   confidenceLabel,
   riskLabel,
@@ -347,6 +348,10 @@ function buildView(order, rows, options = {}) {
     quoteAuthorized,
     canRecord: !finished && authorized.length > 0,
     canPublish: !finished && authorized.length > 0 && missing.length === 0,
+    // 拆检全部记完后的下一步分流：有异常去补充报价；未见异常且已有施工项目直接去施工，否则去报价页新增项目重新报价。
+    allResultsRecorded: authorized.length > 0 && missing.length === 0,
+    hasAbnormalResult: items.some((item) => item.result === 'abnormal'),
+    hasConfirmedRepairItems: confirmedRepairLines(order).length > 0,
     abnormalItems: abnormalItemsOf(order),
     items: itemViews,
     agreedItems,
@@ -718,8 +723,8 @@ async function createAuthorization(orderId, payload, auth, options = {}) {
       feeTerms: cleanText(source.feeTerms, 80),
       risks: cleanText(source.risks, 500)
     };
-    if (softWarnings.length) {
-      // AI 工具确认卡路径传入服务端内部 grant；手工页面路径走签名 token 二次提交并核销。
+    if (softWarnings.length && !options.manualBasisConfirmed) {
+      // AI 工具确认卡路径传入服务端内部 grant；手工页面直接发起授权不再弹“拆检必要性”确认框。
       await assertSoftBasisGate(tx, {
         orderId,
         storeId: auth.storeId,
@@ -865,14 +870,12 @@ async function saveResults(orderId, payload, auth, options = {}) {
         photoCount += 1;
       }
       teardown.assertResult(result, finding, photoCount);
+      const nextPhotoId = item.photoId || createdIds[0] || '';
       await tx.teardownItem.update({
         where: { id: item.id },
-        data: {
-          result,
-          finding,
-          photoId: item.photoId || createdIds[0] || ''
-        }
+        data: { result, finding, photoId: nextPhotoId }
       });
+      Object.assign(item, { result, finding, photoId: nextPhotoId });
       recorded.push(`${item.part}：${result === 'abnormal' ? '发现异常' : (result === 'normal' ? '未见异常' : '本次未拆检')}`);
     }
 
@@ -882,6 +885,8 @@ async function saveResults(orderId, payload, auth, options = {}) {
       action: 'teardown.results_saved',
       text: `记录拆检结果：${recorded.join('；')}`
     });
+    // 已授权部位全部记完即自动生成/更新拆检报告快照，随报价单一起发车主确认，不再单独要求店员发布报告。
+    await createReportSnapshotIfChanged(tx, order, auth, { auto: true });
   });
   return getTeardown(orderId, auth, options);
 }
@@ -905,6 +910,61 @@ function comparable(snapshot) {
   return JSON.stringify(canonical(content));
 }
 
+// 按当前拆检结果生成或更新报告快照：仅在已授权部位全部有结果时生效；内容与最新一版一致时不重复建版。
+// 保存拆检结果后自动调用（随报价单一起发车主），publishReport / AI 补发也复用同一口径。
+async function createReportSnapshotIfChanged(tx, order, auth, options = {}) {
+  const authorizations = disassemblyAuthorizations(order);
+  const items = order.teardownItems || [];
+  const authorized = teardown.authorizedItems(items, authorizations);
+  if (!authorized.length) return null;
+  if (teardown.missingResultItems(items, authorizations).length) return null;
+  const latest = (order.teardownReports || [])[0] || null;
+  const snapshotOptions = { photos: committedPhotos(order.photos), signedPhotos: false };
+  const current = teardown.buildReportSnapshot(order, items, authorizations, {}, snapshotOptions);
+  if (latest && comparable(latest.snapshot) === comparable(current)) {
+    return { id: latest.id, version: latest.version, created: false };
+  }
+  const version = (latest?.version || 0) + 1;
+  const reportId = `tr_${crypto.randomUUID()}`;
+  const publishedAt = new Date();
+  const snapshot = teardown.buildReportSnapshot(order, items, authorizations, { id: reportId, version, publishedAt }, snapshotOptions);
+  const publishedByName = actorNameOf(auth);
+  const created = await tx.teardownReport.create({
+    data: {
+      id: reportId,
+      orderId: order.id,
+      storeId: auth.storeId,
+      version,
+      snapshot,
+      summary: snapshot.summary,
+      publishedById: auth.employeeId || '',
+      publishedByName
+    }
+  });
+  const reportRow = created && created.id ? created : {
+    id: reportId,
+    orderId: order.id,
+    storeId: auth.storeId,
+    version,
+    snapshot,
+    summary: snapshot.summary,
+    publishedById: auth.employeeId || '',
+    publishedByName,
+    publishedAt
+  };
+  await recordAudit(tx, {
+    auth,
+    orderId: order.id,
+    action: 'teardown.report_published',
+    text: `${options.auto ? '拆检报告已自动生成' : '拆检报告已发布'}：共 ${snapshot.summary.total} 个部位（发现异常 ${snapshot.summary.abnormal}、未见异常 ${snapshot.summary.normal}、未拆检 ${snapshot.summary.unchecked}）`
+  });
+  if (!Array.isArray(order.teardownReports)) order.teardownReports = [];
+  if (!order.teardownReports.some((report) => report && report.id === reportId)) {
+    order.teardownReports.unshift(reportRow);
+  }
+  return { id: reportId, version, created: true };
+}
+
 async function publishReport(orderId, auth, options = {}) {
   const db = client(options);
   let reportId = '';
@@ -921,36 +981,9 @@ async function publishReport(orderId, auth, options = {}) {
       const names = missing.slice(0, 3).map((item) => item.part).join('、');
       throw badRequest(`还有部位没有记录拆检结果：${names}${missing.length > 3 ? ` 等 ${missing.length} 项` : ''}`, 'TEARDOWN_RESULT_REQUIRED');
     }
-    const latest = (order.teardownReports || [])[0] || null;
-    const snapshotOptions = { photos: committedPhotos(order.photos), signedPhotos: false };
-    const current = teardown.buildReportSnapshot(order, items, authorizations, {}, snapshotOptions);
-    if (latest && comparable(latest.snapshot) === comparable(current)) {
-      reportId = latest.id;
-      version = latest.version;
-      return;
-    }
-    version = (latest?.version || 0) + 1;
-    reportId = `tr_${crypto.randomUUID()}`;
-    const publishedAt = new Date();
-    const snapshot = teardown.buildReportSnapshot(order, items, authorizations, { id: reportId, version, publishedAt }, snapshotOptions);
-    await tx.teardownReport.create({
-      data: {
-        id: reportId,
-        orderId,
-        storeId: auth.storeId,
-        version,
-        snapshot,
-        summary: snapshot.summary,
-        publishedById: auth.employeeId || '',
-        publishedByName: actorNameOf(auth)
-      }
-    });
-    await recordAudit(tx, {
-      auth,
-      orderId,
-      action: 'teardown.report_published',
-      text: `拆检报告已发布：共 ${snapshot.summary.total} 个部位（发现异常 ${snapshot.summary.abnormal}、未见异常 ${snapshot.summary.normal}、未拆检 ${snapshot.summary.unchecked}）`
-    });
+    const result = await createReportSnapshotIfChanged(tx, order, auth, { auto: false });
+    reportId = result.id;
+    version = result.version;
   });
   return Object.assign({ id: reportId, version }, await getTeardown(orderId, auth, options));
 }
@@ -1012,6 +1045,7 @@ module.exports = {
   createAuthorization,
   saveResults,
   publishReport,
+  ensureReportSnapshot: createReportSnapshotIfChanged,
   getReportForOwner,
   authorizationItemViews
 };

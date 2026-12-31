@@ -11,7 +11,9 @@ Page({
     error: '',
     detail: null,
     precheckReport: null,
+    teardownHistory: [],
     reportExpanded: false,
+    historyExpanded: false,
     amountText: '',
     confirmedText: '',
     agreed: false,
@@ -49,6 +51,9 @@ Page({
       this.setData({
         detail,
         precheckReport: decorateReport(detail.precheckReport),
+        teardownHistory: detail.teardownHistory || [],
+        reportExpanded: false,
+        historyExpanded: false,
         amountText: formatMoney(authorization.amount || 0),
         confirmedText: authorization.confirmedAt
           ? formatDate(new Date(authorization.confirmedAt).getTime(), true)
@@ -63,6 +68,20 @@ Page({
   toggleReport() {
     if (!this.data.precheckReport) return;
     this.setData({ reportExpanded: !this.data.reportExpanded });
+  },
+
+  toggleHistory() {
+    if (!this.data.teardownHistory.length) return;
+    this.setData({ historyExpanded: !this.data.historyExpanded });
+  },
+
+  previewPhoto(event) {
+    const url = event.currentTarget.dataset.url;
+    if (!url) return;
+    const urls = (this.data.teardownHistory || []).reduce((list, item) => {
+      return list.concat((item.photos || []).map((photo) => photo.url));
+    }, []).filter(Boolean);
+    wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
   },
 
   toggleAgree() {
@@ -85,22 +104,14 @@ Page({
         key: 'agreed', label: '阅读确认', message: '请先勾选已阅读并同意拆检方案与费用', target: 'owner-package-agree'
       }], { title: '请先确认拆检方案与费用', toast: false });
     }
-    wx.showModal({
-      title: '确认拆检？',
-      content: `确认后门店才会拆检；本次拆检费用 ${this.data.amountText} 按页面所列约定执行。后续维修项目和费用仍会另行报价，经您确认后才施工。`,
-      confirmText: '确认拆检',
-      success: (result) => {
-        if (!result.confirm) return;
-        this.setData({ submitting: true });
-        api.confirmOwnerPackage(this.data.token, { confirmed: true }).then(() => {
-          wx.showToast({ title: '已确认', icon: 'success' });
-          this.setData({ agreed: false });
-          this.load();
-        }).catch((error) => {
-          wx.showToast({ title: error.message || '确认失败，请重试', icon: 'none', duration: 2600 });
-        }).finally(() => this.setData({ submitting: false }));
-      }
-    });
+    this.setData({ submitting: true });
+    api.confirmOwnerPackage(this.data.token, { confirmed: true }).then(() => {
+      wx.showToast({ title: '已确认授权', icon: 'success' });
+      this.setData({ agreed: false });
+      this.load();
+    }).catch((error) => {
+      wx.showToast({ title: error.message || '确认失败，请重试', icon: 'none', duration: 2600 });
+    }).finally(() => this.setData({ submitting: false }));
   },
 
   callStore() {

@@ -429,7 +429,7 @@ async function cleanup() {
     }
   });
   assert.equal(confirmedQuoteRewrite.status, 409);
-  assert.match(confirmedQuoteRewrite.body.message, /主报价不能修改/);
+  assert.match(confirmedQuoteRewrite.body.message, /报价单不能修改/);
 
   const tamperedWithoutIds = lockedPayload();
   tamperedWithoutIds.items.forEach((item) => { delete item.id; });

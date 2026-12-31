@@ -194,19 +194,49 @@ test('回归：对话框确认采用加查项后，页面未保存勾选与本�
   }
 });
 
-test('对话框含非加查类写工具（如改判检查项）回执时仍走服务端权威刷新清草稿', async () => {
+test('对话框含非加查类写工具（如改判检查项）回执时保留页面未保存草稿，只合并服务端改动字段', async () => {
   installWx();
   const page = loadInspectPage();
   page.data.orderId = 'o_d3';
+  page.data.order = {
+    liftDone: false,
+    inspectionItems: [
+      { id: 'i1', name: '正时皮带', result: '', note: '', handling: '', bodyPart: '' },
+      { id: 'i2', name: '机油', result: '', note: '', handling: '', bodyPart: '' }
+    ]
+  };
   let cleared = false;
-  let reloaded = false;
+  let loadOptions = null;
   page.clearDraft = () => { cleared = true; };
-  page.loadOrder = async () => { reloaded = true; };
+  page.data.checklist = [{
+    items: [
+      { id: 'i1', name: '正时皮带', key: 'kt', result: 'abnormal', note: '店员未保存备注', handling: '', bodyPart: '' },
+      { id: 'i2', name: '机油', key: 'ko', result: '', note: '另一项未保存勾选', handling: '', bodyPart: '' }
+    ]
+  }];
+  page.loadOrder = async (orderId, options) => {
+    loadOptions = options;
+    // 服务端只有 i1 被 AI 改判为 replace/加备注，i2 未变
+    page.data.order = {
+      liftDone: true,
+      inspectionItems: [
+        { id: 'i1', name: '正时皮带', result: 'replace', note: 'AI 写入备注', handling: '', bodyPart: '' },
+        { id: 'i2', name: '机油', result: '', note: '', handling: '', bodyPart: '' }
+      ]
+    };
+  };
   page.ensurePlan = async () => {};
   page.refreshGroupSummaries = () => {};
+  page.syncItemPhotos = () => {};
+  page.flushDraft = () => {};
   await page.onAgentActions({ detail: { results: [{ ok: true, tool: 'update_precheck_item' }] } });
-  assert.equal(cleared, true);
-  assert.equal(reloaded, true);
+  assert.equal(cleared, false, '不能整份清草稿');
+  assert.equal(loadOptions.keepLocalDraft, true, '加载后应保留页面草稿');
+  const items = page.data.checklist[0].items;
+  assert.equal(items[0].result, 'replace', 'AI 真正改动的字段应回写页面');
+  assert.equal(items[0].note, 'AI 写入备注');
+  assert.equal(items[1].note, '另一项未保存勾选', '页面其它未保存内容原样保留');
+  assert.equal(page.data.liftDone, true, 'AI 举升状态变更应回写页面');
   cleanup();
 });
 
@@ -551,6 +581,28 @@ test('端到端：手机填照片+油量→下一步落库清缓存→另一设�
     assert.equal(pc.data.hasFuelPhoto, true);
   } finally {
     api.getOrder = origGetOrder; api.updateOrder = origUpdate; api.getPrecheckPlan = origGetPlan; api.getVehicleDetection = origGetVD;
+    cleanup();
+  }
+});
+
+test('环检随车物品：连续勾选多个物品与「贵重物品已带走」时用分号隔开，不会读成所有物品均已带走', () => {
+  installWx();
+  try {
+    const page = loadInspectPage();
+    page.schedulePersistDraft = () => {};
+    const tap = (index) => page.toggleBelonging({ currentTarget: { dataset: { index } } });
+    for (let i = 0; i < 6; i += 1) tap(i);
+    assert.equal(page.data.belongings, '随车工具、备胎、三角警示牌、灭火器、儿童座椅；贵重物品已带走');
+    const restored = page.belongingOptionsFromText(page.data.belongings);
+    assert.deepEqual(restored.filter((o) => o.selected).map((o) => o.label),
+      ['随车工具', '备胎', '三角警示牌', '灭火器', '儿童座椅', '贵重物品已带走'], '重进页面能还原全部勾选');
+    tap(5);
+    assert.equal(page.data.belongings, '随车工具、备胎、三角警示牌、灭火器、儿童座椅');
+    for (let i = 0; i < 5; i += 1) tap(i);
+    assert.equal(page.data.belongings, '');
+    tap(5);
+    assert.equal(page.data.belongings, '贵重物品已带走', '只选贵重物品已带走时没有多余分隔符');
+  } finally {
     cleanup();
   }
 });

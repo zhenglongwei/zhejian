@@ -2,9 +2,6 @@
   padding-bottom: calc(40px + env(safe-area-inset-bottom));
 }
 
-.basis-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.basis-chip { padding: 6px 10px; border-radius: 16px; border: 1px solid var(--color-border); font-size: 12px; color: var(--color-text-secondary); background: var(--color-paper); }
-.basis-chip.is-on { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-primary-light); }
 .free-auth-link { margin-left: 12px; font-size: 12px; color: var(--color-primary); text-decoration: underline; }
 
 .teardown-state {
@@ -265,6 +262,19 @@
   border-top: 1px dashed var(--color-border);
 }
 
+.teardown-form--top {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.teardown-form__title {
+  margin-bottom: 4px;
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 /* ---------- 授权部位选择 ---------- */
 .teardown-auth-items {
   margin-bottom: 12px;
@@ -298,6 +308,14 @@
 .teardown-check.is-on .teardown-check__box {
   border-color: var(--color-primary);
   background: var(--color-primary);
+}
+
+.teardown-check.is-new {
+  margin: 0 -8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 8px;
+  background: var(--color-primary-light);
 }
 
 .teardown-check__main {
@@ -424,6 +442,32 @@
 
 .teardown-report-summary__cell.is-ok .teardown-report-summary__num {
   color: var(--color-success);
+}
+
+.teardown-report-body {
+  margin: 4px 0 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.teardown-report-body__title {
+  margin-bottom: 4px;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.teardown-report-finding {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.teardown-report-finding:last-child {
+  border-bottom: none;
+}
+
+.teardown-report-photos {
+  margin-top: 8px;
 }
 
 .teardown-back {

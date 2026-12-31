@@ -850,7 +850,7 @@ async function supplementQuote(flow, context) {
   });
   await flow.mp.pageScrollTo(10000);
   await sleep(500);
-  await flow.tapText('去报价页带出增项', { exact: true });
+  await flow.tapText('去报价', { exact: true });
   await flow.waitRoute('pages/quote/edit/index', { timeout: 30000 });
   s = await flow.waitFor(async () => {
     const current = await data(flow);

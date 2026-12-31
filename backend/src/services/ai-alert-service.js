@@ -114,7 +114,9 @@ function preflightFingerprint(order, payload) {
       name: item.name || '',
       bodyPart: item.bodyPart || '',
       note: item.note || '',
-      photoId: item.photoId || ''
+      photoId: item.photoId || '',
+      symptomOnly: !!item.symptomOnly,
+      basisOnly: !!item.basisOnly
     })),
     lines: currentLines(source, payload),
     photos,
@@ -307,6 +309,23 @@ function localCoverage(findings, lines, photos) {
   return { covered, basedLines, confirmedMissingFindings: new Set(), confirmedUnbasedLines: new Set() };
 }
 
+function resolveFactName(value, names) {
+  const raw = cleanText(value, 500)
+    .replace(/^[-•]\s*/, '')
+    .replace(/^\[症状记录\]\s*/, '')
+    .trim();
+  if (!raw) return '';
+  const nameSet = names instanceof Set ? names : new Set(names || []);
+  if (nameSet.has(raw)) return raw;
+  for (const name of nameSet) {
+    if (!name) continue;
+    if (raw.startsWith(`${name}：`) || raw.startsWith(`${name}:`) || raw.startsWith(`${name}（`) || raw.startsWith(`${name}(`)) {
+      return name;
+    }
+  }
+  return '';
+}
+
 // AI 只做「减少误报」：名称对不上但实际是同一件事时，AI 把发现与项目对上。
 // 解析结果里的名称必须来自本单清单，编造的一律丢弃。
 function parseCoverage(content, facts) {
@@ -319,30 +338,42 @@ function parseCoverage(content, facts) {
   const confirmedMissingFindings = new Set();
   const confirmedUnbasedLines = new Set();
   for (const row of parsed.coverage) {
-    const finding = cleanText(row && row.finding, TARGET_MAX);
-    const line = cleanText(row && row.line, TARGET_MAX);
-    if (!findingNames.has(finding)) continue;
+    // 模型有时会把提示词里的整行说明一起抄回来；按清单原始名称识别前缀，仍不接受编造名称。
+    const finding = resolveFactName(row && row.finding, findingNames);
+    const rawLine = cleanText(row && row.line, 500);
+    const line = resolveFactName(rawLine, lineNames);
+    if (!finding) continue;
     if (!line) {
-      confirmedMissingFindings.add(finding);
+      // 只有明确留空才算 AI 确认「没有覆盖」；编造/无法识别的行名整行丢弃，不能算已确认漏项。
+      if (!rawLine) confirmedMissingFindings.add(finding);
       continue;
     }
-    if (!lineNames.has(line)) continue;
     covered.add(finding);
     basedLines.add(line);
   }
   (Array.isArray(parsed.unbasedLines) ? parsed.unbasedLines : []).forEach((value) => {
-    const name = cleanText(value, TARGET_MAX);
-    if (lineNames.has(name)) confirmedUnbasedLines.add(name);
+    const name = resolveFactName(value, lineNames);
+    if (name) confirmedUnbasedLines.add(name);
   });
   return { covered, basedLines, confirmedMissingFindings, confirmedUnbasedLines };
 }
 
 function buildCoveragePrompt(facts) {
+  const demandText = facts.demand ? `车主主诉：${facts.demand}\n` : '';
   const findingText = facts.findings.length
-    ? facts.findings.map((item) => `- ${item.name}${item.note ? `：${item.note}` : ''}`).join('\n')
+    ? facts.findings.map((item) => {
+      const noteText = item.note ? `说明：${item.note}` : '说明：无';
+      const marker = item.symptomOnly ? '症状记录' : (item.basisOnly ? '参考记录' : '');
+      const markerNote = item.symptomOnly
+        ? '（症状记录，不是需要单独报价的维修项目；报价项目针对该症状的可能根因或能解决该症状就算覆盖）'
+        : (item.basisOnly
+          ? '（参考记录，尚未标成已确认异常；只作报价依据核对，不能因为没单独报价它而判漏项）'
+          : '');
+      return `- ${marker ? `[${marker}] ` : ''}【${item.name}】${noteText}${markerNote}`;
+    }).join('\n')
     : '- 本单没有记录检测异常';
   const lineText = facts.lines.length
-    ? facts.lines.map((item) => `- ${item.name}`).join('\n')
+    ? facts.lines.map((item) => `- 【${item.name}】`).join('\n')
     : '- 本单没有报价项目';
   return [
     '你是汽车维修门店的报价核对助手。请判断每条检测发现是否已被某个报价项目覆盖，以及哪些报价项目没有对应的检测发现。',
@@ -351,11 +382,13 @@ function buildCoveragePrompt(facts) {
     '2. 名称不同但说的是同一件事（如「刹车片厚度」与「更换前刹车片」）算覆盖。',
     '3. 伴随项目（如换片后的四轮定位）没有对应检测发现时，不要给它挂发现。',
     '4. 不判断价格，不下安全结论，不替车主做决定。',
+    '5. 标了[症状记录]的条目只是车主症状或路试复现结果，标了[参考记录]的条目只是尚未标成异常的现场记录：这两类都不是需要单独报价的维修项目，也不能因为它们没有单独报价而判漏项；只要某个报价项目针对该症状/记录的可能根因或能解决该描述，就算覆盖。',
     '只输出 JSON：{"coverage":[{"finding":"检测发现名称","line":"覆盖它的报价项目名称，没有就填空字符串"}],'
       + '"unbasedLines":["没有对应检测发现的报价项目名称"]}',
-    `检测发现：\n${findingText}`,
+    '填写 finding 和 line 时只照抄【】内的名称，不要带说明、不要带前缀标记。',
+    demandText + `检测发现：\n${findingText}`,
     `报价项目：\n${lineText}`
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 async function requestCoverage(facts, options = {}) {
@@ -488,7 +521,13 @@ async function buildContext(order, payload, auth, options = {}) {
   if (options.useAi !== false && findings.length && lines.length) {
     const ai = options.aiConfig || config.alertAi;
     const facts = {
-      findings: findings.map((item) => ({ name: item.name, note: item.note })),
+      demand: cleanText(order.demand || order.ownerRequest, 400),
+      findings: findings.map((item) => ({
+        name: item.name,
+        note: item.note,
+        symptomOnly: !!item.symptomOnly,
+        basisOnly: !!item.basisOnly
+      })),
       lines: lines.map((item) => ({ name: item.name }))
     };
     const refined = await requestCoverage(facts, options);
@@ -531,6 +570,8 @@ function detect(order, context) {
 
   if (lines.length) {
     for (const finding of findings) {
+      // 路试复现等症状记录、未标异常的参考记录都不是需要单独报价的维修项目。
+      if (finding.symptomOnly || finding.basisOnly) continue;
       if (coverage.covered.has(finding.name)) continue;
       const confirmed = coverage.confirmedMissingFindings.has(finding.name);
       alerts.push({

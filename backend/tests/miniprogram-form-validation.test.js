@@ -579,3 +579,105 @@ test('预检外观项非异常状态不显示照片区，异常仍走统一异�
   assert.ok(bodyParts, '清单仍包含车身划痕、漆面与外观件');
   assert.equal(bodyParts.photoOptional, undefined);
 });
+
+test('创建门店地址改为地图选点自动带出地址与经纬度，员工加入入口已移出开店页', async () => {
+  const calls = installWx();
+  allowAllPermissions();
+  const page = loadPage('pages/onboarding/index.js');
+  page.onLoad({});
+  assert.equal(page.data.form.latitude, null);
+  assert.equal(typeof page.submitJoin, 'undefined', '员工加入已移出开店页');
+  assert.equal(typeof page.switchMode, 'undefined', '开店页不再有创建/加入切换');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/onboarding/index.wxml'), 'utf8');
+  assert.doesNotMatch(wxml, /员工加入|绑定并加入|onboarding-tabs|data-field="address"/);
+  assert.match(wxml, /bindtap="chooseLocation"/);
+
+  // 手写不进地址：没有地图选点坐标时不能提交
+  page.setData({
+    'form.name': '临平辙见维修中心',
+    'form.address': '手写地址',
+    'form.latitude': null,
+    'form.longitude': null,
+    'form.ownerName': '陈师傅',
+    'form.phone': '13800000000'
+  });
+  await page.submitRegister();
+  assert.equal(page.data.formErrorVisible, true);
+  assert.equal(page.data.fieldErrors.address, '请在地图上选择门店地址');
+
+  // 取消选点不提示；定位失败给出权限提示
+  const failLocation = (errMsg) => (options) => {
+    options.fail({ errMsg });
+    if (options.complete) options.complete();
+  };
+  global.wx.chooseLocation = failLocation('chooseLocation:fail cancel');
+  page.chooseLocation();
+  assert.equal(calls.toasts.some((item) => /未能获取位置/.test(item.title)), false);
+  await new Promise((resolve) => setTimeout(resolve, 220));
+  global.wx.chooseLocation = failLocation('chooseLocation:fail auth deny');
+  page.chooseLocation();
+  assert.equal(calls.toasts.some((item) => /未能获取位置/.test(item.title)), true);
+  await new Promise((resolve) => setTimeout(resolve, 220));
+
+  // 选点成功自动带出地址名称、地址和经纬度，并清掉地址错误
+  page.setData({ fieldErrors: { address: '请在地图上选择门店地址' } });
+  global.wx.chooseLocation = (options) => {
+    options.success({
+      name: '临平辙见维修中心',
+      address: '浙江省杭州市临平区东湖街道兴国路 8 号',
+      latitude: 30.4212,
+      longitude: 120.2983
+    });
+    options.complete();
+  };
+  page.chooseLocation();
+  assert.equal(page.data.locationName, '临平辙见维修中心');
+  assert.equal(page.data.form.address, '浙江省杭州市临平区东湖街道兴国路 8 号');
+  assert.equal(page.data.form.latitude, 30.4212);
+  assert.equal(page.data.form.longitude, 120.2983);
+  assert.equal(page.data.fieldErrors.address, '');
+
+  delete global.wx;
+  delete global.getApp;
+  delete global.Page;
+});
+
+test('生产环境的我的页隐藏当前环境、登录会话、演示身份与关于辙见等开发信息', () => {
+  installWx();
+  const page = loadPage('pages/mine/index.js');
+  const setGlobal = (envName) => {
+    global.getApp = () => ({
+      globalData: {
+        user: { id: 'u_001', name: '林录和', roles: ['owner'] },
+        store: { id: 's_001', name: '西湖辙见服务分店', certificationStatus: 'none', profileCompletion: { percent: 13 } },
+        stores: [],
+        authMode: 'jwt',
+        authState: 'bound',
+        envName,
+        envLabel: envName === 'production' ? '生产环境' : '预发环境',
+        dataScope: '正式生产数据库。'
+      }
+    });
+  };
+
+  setGlobal('production');
+  page.refreshView();
+  assert.equal(page.data.showDevInfo, false, '正式环境不展示开发信息');
+  assert.equal(page.data.canManageStore, true, '老板的门店管理入口仍正常');
+  assert.equal(page.data.canManageEmployees, true, '老板的员工管理入口仍正常');
+
+  setGlobal('staging');
+  page.refreshView();
+  assert.equal(page.data.showDevInfo, true, '预发环境保留环境标记便于自测');
+  setGlobal('local');
+  page.refreshView();
+  assert.equal(page.data.showDevInfo, true, '本地 mock 保留演示身份切换');
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/mine/index.wxml'), 'utf8');
+  assert.match(wxml, /wx:if="\{\{showDevInfo\}\}" class="card mine-env/);
+  assert.match(wxml, /class="card mine-demo" wx:if="\{\{showDevInfo && isMock\}\}"/);
+  assert.match(wxml, /class="card mine-session" wx:elif="\{\{showDevInfo && authState === 'bound'\}\}"/);
+  assert.match(wxml, /wx:if="\{\{showDevInfo\}\}" class="card mine-about"/);
+  delete global.getApp;
+  delete global.Page;
+});

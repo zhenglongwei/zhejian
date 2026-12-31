@@ -56,11 +56,71 @@ test('提示词要求只描述可见事实，并把检查项文字限定为参�
   assert.match(prompt, /肯定漏油，必须更换/);
 });
 
-test('提示词要求现象说明同时写可见情况和处理建议，且不下安全结论', () => {
+test('提示词要求看清异常才写现象描述，看不出异常返回 unclear，不写建议检查套话', () => {
   const prompt = buildPrompt({ itemName: '刹车片', bodyPart: '左前', note: '' });
-  assert.match(prompt, /先写照片直接可见的异常情况，再用分号写一条处理建议/);
+  assert.match(prompt, /先写照片直接可见的异常情况/);
+  assert.match(prompt, /再用分号写一条基于可见异常的处理建议/);
   assert.match(prompt, /不下安全结论/);
-  assert.match(prompt, /"note":"可见情况；处理建议"/);
+  assert.match(prompt, /unclear=true/);
+  assert.match(prompt, /禁止把「建议检查……」之类的套话写进 note/);
+  assert.match(prompt, /"note":"可见异常现象；处理建议"/);
+  const symptomPrompt = buildPrompt({ itemName: '加速抖动', symptomOnly: true });
+  assert.match(symptomPrompt, /bodyPart 一律留空字符串/);
+  assert.doesNotMatch(buildPrompt({ itemName: '刹车片' }, 1), /caption 留空字符串/);
+});
+
+test('模型仍返回「建议检查……」「未见明显异常」等空泛内容时按看不出异常处理，不回填', () => {
+  const adviceOnly = parseCaptionResult(JSON.stringify({
+    bodyPart: '右前减震器',
+    note: '建议检查右前减震器是否漏油',
+    caption: '右前减震器外观',
+    unclear: false
+  }));
+  assert.equal(adviceOnly.unclear, true);
+  assert.equal(adviceOnly.bodyPart, '');
+  assert.equal(adviceOnly.note, '');
+  assert.equal(adviceOnly.caption, '');
+  assert.match(adviceOnly.message, /补拍|手写/);
+
+  const normalOnly = parseCaptionResult(JSON.stringify({
+    bodyPart: '右前轮胎',
+    note: '照片中未见明显异常，建议继续观察',
+    caption: '右前轮胎外观',
+    unclear: false
+  }));
+  assert.equal(normalOnly.unclear, true);
+  assert.equal(normalOnly.note, '');
+  assert.equal(normalOnly.caption, '');
+
+  const customMessage = parseCaptionResult(JSON.stringify({
+    note: '建议进一步检查刹车片厚度',
+    unclear: false,
+    message: '照片里看不出刹车片异常，请近距离拍清片体厚度'
+  }));
+  assert.equal(customMessage.unclear, true);
+  assert.equal(customMessage.message, '照片里看不出刹车片异常，请近距离拍清片体厚度');
+
+  const visible = parseCaptionResult(JSON.stringify({
+    bodyPart: '左前减震器',
+    note: '左前减震器筒身可见油渍；建议清洁后复查是否渗漏',
+    caption: '左前减震器筒身有油渍',
+    unclear: false
+  }));
+  assert.equal(visible.unclear, false);
+  assert.equal(visible.bodyPart, '左前减震器');
+  assert.match(visible.note, /可见油渍/);
+});
+
+test('未绑定照片只取照片说明：空泛建议被清空但不挡照片说明回填', () => {
+  const result = parseCaptionResult(JSON.stringify({
+    bodyPart: '',
+    note: '建议检查相关部位',
+    caption: '发动机舱内可见一层灰尘',
+    unclear: false
+  }), { itemContext: false });
+  assert.equal(result.unclear, false);
+  assert.equal(result.note, '');
+  assert.equal(result.caption, '发动机舱内可见一层灰尘');
 });
 
 test('只能读取本单预检照片，跨店、外部地址和施工照片均拒绝', () => {

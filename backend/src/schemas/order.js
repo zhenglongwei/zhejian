@@ -125,12 +125,16 @@ const quoteSchema = z.object({
     price: z.number().int().min(0).max(100000000),
     feeTerms: z.string().trim().max(80).optional().default(''),
     itemIds: z.array(z.string().trim().min(1).max(191)).max(8).optional(),
+    // 未勾选已登记拆检部位时，商家单独填写的拆检部位；确认拆检费后直接落成拆检项部位。
+    scopePart: z.string().trim().max(60).optional().default(''),
     risks: z.string().trim().max(500).optional(),
     includedInspectionParts: z.array(z.string().trim().min(1).max(60)).max(8).optional(),
     supplyType: z.enum(['service', 'parts']).optional(),
     partBrand: z.string().trim().max(80).optional().default(''),
     partModel: z.string().trim().max(120).optional().default(''),
     partSource: z.enum(['store', 'customer', 'other', '']).optional().default(''),
+    partTier: z.enum(['', 'original', 'brand', 'salvage', 'remanufactured', 'customer']).optional().default(''),
+    partBasis: z.enum(['', 'store_original', 'store_value', 'store_stock', 'owner_specified', 'owner_budget', 'safety', 'other']).optional().default(''),
     warranty: z.string().trim().max(120).optional().default(''),
     // 整个项目的费用组成；全部省略为未拆分。允许 0，便于明确“车主自带件，不收配件费”。
     partsFee: z.number().int().min(0).max(100000000).nullable().optional(),
@@ -360,7 +364,12 @@ const handoverSchema = z.object({
 const vehicleDetectionGenerateSchema = z.object({
   facts: z.object({}).passthrough().optional().default({}),
   force: z.boolean().optional().default(false),
-  manualFocus: z.string().trim().max(200).optional().default('')
+  manualFocus: z.string().trim().max(200).optional().default(''),
+  excludedNames: z.array(z.string().trim().min(1).max(60)).max(60).optional().default([])
+});
+
+const vehicleDetectionExcludeSchema = z.object({
+  names: z.array(z.string().trim().min(1).max(60)).min(1).max(40)
 });
 
 const vehicleDetectionAdoptSchema = z.object({
@@ -406,6 +415,7 @@ module.exports = {
   endOrderSchema,
   handoverSchema,
   vehicleDetectionGenerateSchema,
+  vehicleDetectionExcludeSchema,
   vehicleDetectionAdoptSchema,
   vehicleDetectionRejectSchema,
   parse

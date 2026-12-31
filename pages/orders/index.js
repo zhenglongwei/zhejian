@@ -21,7 +21,7 @@ function orderStatus(order) {
   if (order.deliveredAt) return { text: '已交车归档', cls: 'pill--success' };
   if (order.cancelledAt) return { text: order.workflowLabel || '已结束', cls: 'pill--gray' };
   if (order.workflowLabel) {
-    const warning = ['quote_pending', 'supplement_pending', 'quality_pending', 'rework', 'settlement_pending', 'assignment_pending'].includes(order.workflowStatus);
+    const warning = ['quote_pending', 'supplement_pending', 'quality_pending', 'rework', 'settlement_pending', 'assignment_pending', 'supplement_ready'].includes(order.workflowStatus);
     return { text: order.workflowLabel, cls: warning ? 'pill--warning' : 'pill--primary' };
   }
   return { text: STAGE_LABELS[order.stage] || '进行中', cls: 'pill--primary' };

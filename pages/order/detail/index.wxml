@@ -29,8 +29,9 @@
     </view>
     <view class="t2" wx:if="{{!order.precheckCompletedAt}}">车辆资料、环车照片和隐患记录都在同一次预检中完成；普通预检免费。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'quote_ready'}}">预检已完成。维修项目与经授权的深度诊断/拆检费可在同一张报价单中确认。</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'teardown_pending'}}">车主已同意报价中的深度诊断/拆检费，视同拆检授权。请先拆检并记录结果、发布拆检报告；需要二次报价时，补充报价会连同拆检报告一起发车主确认。</view>
-    <view class="t2" wx:elif="{{order.workflowStatus === 'repairing'}}">施工中发现的新问题，请单独发起增项，车主同意后再计入施工和结算。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'teardown_pending'}}">车主已同意报价中的深度诊断/拆检费，视同拆检授权。请先拆检并记录结果、发布拆检报告；需要二次报价时，后续报价单会连同拆检报告一起发车主确认。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'supplement_ready'}}">拆检已完成，还没有可施工项目。请先报价给车主确认后再施工。</view>
+    <view class="t2" wx:elif="{{order.workflowStatus === 'repairing'}}">施工中发现的新问题，请单独发起报价，车主同意后再计入施工和结算。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'rework'}}">{{order.reworkReason || '竣工检验未通过，请返工后重新提交。'}}</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'quality_pending'}}">施工已完工。请按施工项目完成竣工检验与路试，合格证按需登记。</view>
     <view class="t2" wx:elif="{{order.workflowStatus === 'completion_pending'}}">竣工检验已通过。请完善留档信息与路试记录，再办理结算收款。</view>
@@ -66,7 +67,7 @@
       <view wx:else class="owner-intake-status">尚未留存车主接车确认</view>
       <view class="owner-intake-share" data-scope="intake" bindtap="openOwnerLink">{{intakeConfirmation && !intakeConfirmation.changed ? '查看 / 重发接车确认' : '发送接车确认给车主'}}</view>
     </view>
-    <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.deliveredAt}}" class="owner-progress-entry" data-scope="progress" bindtap="openOwnerLink">发送施工进度 / 增项确认给车主</view>
+    <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.deliveredAt}}" class="owner-progress-entry" data-scope="progress" bindtap="openOwnerLink">发送施工进度 / 报价单确认给车主</view>
   </view>
 
   <view wx:if="{{order.cancelledAt}}" class="card ended-card">
@@ -283,7 +284,7 @@
     <view wx:else class="muted">还没有报价；普通预检免费。诊断/拆检费可随报价由车主确认，必须先拆检才能报价时再做事前告知。</view>
     <view wx:if="{{supplements.length}}" class="supplement-list">
       <view wx:for="{{supplements}}" wx:key="id" class="supplement-row">
-        <text>增项 v{{item.version}} · {{item.status === 'confirmed' ? '车主已同意' : (item.status === 'rejected' ? '本次不处理' : '待确认')}}</text>
+        <text>报价单 v{{item.version}} · {{item.status === 'confirmed' ? '车主已同意' : (item.status === 'rejected' ? '本次不处理' : '待确认')}}</text>
         <view class="supplement-row__right">
           <text>{{item.totalText}}</text>
           <text wx:if="{{item.status === 'sent'}}" class="supplement-share" data-scope="quote" data-quote-id="{{item.id}}" bindtap="openOwnerLink">发车主</text>
@@ -331,7 +332,7 @@
       <view wx:else class="tiny handover-card__hint">前置条件完成后再填写交接资料，避免重复填写。</view>
     </block>
     <view wx:if="{{handoverDelivered}}" class="btn btn--secondary btn--block" bindtap="goHandover">查看交车记录</view>
-    <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.cancelledAt}}" class="btn btn--secondary btn--block" data-scope="progress" bindtap="openOwnerLink">发送施工进度与增项确认</view>
+    <view wx:if="{{order.mainQuote && order.mainQuote.status === 'confirmed' && !order.cancelledAt}}" class="btn btn--secondary btn--block" data-scope="progress" bindtap="openOwnerLink">发送施工进度与报价单确认</view>
     <view wx:if="{{order.qualityStatus === 'passed'}}" class="btn btn--secondary btn--block" data-scope="completion" bindtap="openOwnerLink">发送完工验收给车主</view>
     <view wx:if="{{order.settlement && perm.settlementWrite}}" class="btn btn--secondary btn--block" data-scope="settlement" bindtap="openOwnerLink">发送结算单给车主</view>
     <view wx:if="{{order.report}}" class="btn btn--secondary btn--block" data-scope="report" bindtap="openOwnerLink">发送交车报告给车主</view>

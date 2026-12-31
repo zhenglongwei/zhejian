@@ -6,6 +6,7 @@ const prisma = require('../src/lib/prisma');
 const config = require('../src/config');
 const stores = require('../src/services/store-service');
 const authService = require('../src/services/wechat-auth-service');
+const { registerStoreSchema } = require('../src/schemas/store');
 
 const suffix = crypto.randomUUID().slice(0, 8);
 const openid = `openid_store_owner_${suffix}`;
@@ -84,6 +85,26 @@ test('自助注册创建门店、老板和会话，同一票据重复请求幂�
   assert.equal(await prisma.store.count({ where: { name: `并发门店${suffix}` } }), 1);
 
   await assert.rejects(() => stores.registerStore(payload(), 'bad-ticket'), (error) => error.status === 401);
+});
+
+test('注册门店接收地图选点经纬度并落库，只传一边或越界被拒', async () => {
+  const parsed = registerStoreSchema.safeParse(payload({ latitude: 30.4212, longitude: 120.2983 }));
+  assert.equal(parsed.success, true);
+  assert.equal(parsed.data.latitude, 30.4212);
+  assert.equal(registerStoreSchema.safeParse(payload({ latitude: 30.4212 })).success, false, '只传纬度应被拒');
+  assert.equal(registerStoreSchema.safeParse(payload({ latitude: 91, longitude: 120 })).success, false, '纬度越界应被拒');
+  assert.equal(registerStoreSchema.safeParse(payload({ latitude: 30, longitude: 181 })).success, false, '经度越界应被拒');
+  assert.equal(registerStoreSchema.safeParse(payload()).success, true, '旧版本仅传文字地址仍可注册');
+
+  const result = await stores.registerStore(parsed.data, ticket());
+  createdStoreIds.push(result.store.id);
+  createdEmployeeIds.push(result.user.id);
+  const saved = await prisma.store.findUnique({ where: { id: result.store.id } });
+  assert.equal(saved.address, payload().address);
+  assert.equal(saved.latitude, 30.4212);
+  assert.equal(saved.longitude, 120.2983);
+  assert.equal(result.store.latitude, 30.4212);
+  assert.equal(result.store.longitude, 120.2983);
 });
 
 test('同一微信可关联两店，切换签发目标店 token 且跨店隔离', async () => {

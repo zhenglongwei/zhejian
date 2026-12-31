@@ -1,4 +1,4 @@
-<nav-bar title="开通或加入门店" show-back="{{true}}" bind:back="onBack"></nav-bar>
+<nav-bar title="创建门店" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
 <view class="page onboarding-page">
   <view class="onboarding-head">
@@ -7,14 +7,9 @@
     <view class="onboarding-desc">开店只需基本资料。员工与权限可在开通后设置，资质认证可稍后补充，不影响接车和施工。</view>
   </view>
 
-  <view class="onboarding-tabs">
-    <view class="onboarding-tab {{mode === 'register' ? 'is-on' : ''}}" data-mode="register" bindtap="switchMode">创建门店</view>
-    <view class="onboarding-tab {{mode === 'join' ? 'is-on' : ''}}" data-mode="join" bindtap="switchMode">员工加入</view>
-  </view>
-
   <view wx:if="{{isMock}}" class="tip onboarding-tip">当前为本地演示环境。真实注册、多店与微信绑定需连接 JWT/微信环境。</view>
 
-  <view wx:if="{{mode === 'register'}}" class="card onboarding-card">
+  <view class="card onboarding-card">
     <view id="onboarding-name" class="field {{fieldErrors.name ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-name' ? 'form-field--focus' : ''}}">
       <text class="form-label">门店名称<text class="form-required">必填</text></text>
       <input class="input {{fieldErrors.name ? 'input--error' : ''}}" value="{{form.name}}" data-field="name" bindinput="onInput" maxlength="80" placeholder="如：临平辙见维修中心" />
@@ -22,7 +17,14 @@
     </view>
     <view id="onboarding-address" class="field {{fieldErrors.address ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-address' ? 'form-field--focus' : ''}}">
       <text class="form-label">门店地址<text class="form-required">必填</text></text>
-      <input class="input {{fieldErrors.address ? 'input--error' : ''}}" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="200" placeholder="详细到可导航的门店地址" />
+      <view class="location-pick {{form.address ? 'location-pick--picked' : ''}} {{fieldErrors.address ? 'location-pick--error' : ''}}" bindtap="chooseLocation">
+        <view class="location-pick__pin">位置</view>
+        <view class="location-pick__main">
+          <view class="location-pick__name">{{locationName || '在地图上选点'}}</view>
+          <text wx:if="{{form.address && form.address !== locationName}}" class="location-pick__address">{{form.address}}</text>
+        </view>
+        <text class="location-pick__action">{{form.address ? '重选' : '选点'}}</text>
+      </view>
       <text wx:if="{{fieldErrors.address}}" class="field-error-text">{{fieldErrors.address}}</text>
     </view>
     <view id="onboarding-owner" class="field {{fieldErrors.ownerName ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-owner' ? 'form-field--focus' : ''}}">
@@ -37,21 +39,6 @@
     </view>
     <view class="onboarding-note">创建后，当前微信自动成为该店老板；同一微信之后也可继续创建或切换其他门店。</view>
     <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || isMock}}" bindtap="submitRegister">保存并开通</button>
-  </view>
-
-  <view wx:else class="card onboarding-card">
-    <view id="onboarding-employee" class="field {{fieldErrors.employeeId ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-employee' ? 'form-field--focus' : ''}}">
-      <text class="form-label">员工编号<text class="form-required">必填</text></text>
-      <input class="input {{fieldErrors.employeeId ? 'input--error' : ''}}" value="{{employeeId}}" bindinput="onEmployeeInput" maxlength="64" placeholder="向老板获取，如 u_xxx" />
-      <text wx:if="{{fieldErrors.employeeId}}" class="field-error-text">{{fieldErrors.employeeId}}</text>
-    </view>
-    <view id="onboarding-bind-code" class="field {{fieldErrors.bindCode ? 'form-field--error' : ''}} {{formErrorFocus === 'onboarding-bind-code' ? 'form-field--focus' : ''}}">
-      <text class="form-label">一次性绑定码<text class="form-required">必填</text></text>
-      <input class="input {{fieldErrors.bindCode ? 'input--error' : ''}}" password value="{{bindCode}}" bindinput="onBindCodeInput" maxlength="64" placeholder="老板在员工管理中生成" />
-      <text wx:if="{{fieldErrors.bindCode}}" class="field-error-text">{{fieldErrors.bindCode}}</text>
-    </view>
-    <view class="onboarding-note">一个微信可加入多家门店；在 A 店的角色不会自动带到 B 店。</view>
-    <button class="btn btn--primary btn--block" loading="{{submitting}}" disabled="{{submitting || isMock}}" bindtap="submitJoin">绑定并加入</button>
   </view>
 
   <view wx:if="{{loginError}}" class="onboarding-error">{{loginError}}</view>

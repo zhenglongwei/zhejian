@@ -543,3 +543,34 @@
   line-height: 1.5;
   text-align: center;
 }
+
+.wb-hero__top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-subpill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  background: rgba(248, 245, 235, .2);
+  color: #f8f5eb;
+}
+
+.wb-subpill--grace {
+  background: #fdd078;
+  color: #6b4400;
+}
+
+.wb-subpill--expired {
+  background: #fbe3e0;
+  color: #b3261e;
+}
+
+.wb-intake--locked {
+  opacity: .55;
+}
+

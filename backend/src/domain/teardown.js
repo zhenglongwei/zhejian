@@ -98,6 +98,17 @@ function missingResultItems(items, authorizations) {
   return authorizedItems(items, authorizations).filter((item) => !item.result);
 }
 
+// 拆检已完成且未见异常：已确认授权范围内的部位全部记录了结果，且没有任何异常发现。
+// 此时车主已确认报价里只有拆检项、门店需要重新报价，允许补充报价直接新增项目（不再强制关联增项依据照片）。
+function teardownCleanCompleted(order) {
+  const items = (order && order.teardownItems) || [];
+  const authorizations = (order && order.diagnosticAuthorizations) || [];
+  const authorized = authorizedItems(items, authorizations);
+  if (!authorized.length) return false;
+  if (missingResultItems(items, authorizations).length) return false;
+  return !authorized.some((item) => item.result === 'abnormal');
+}
+
 // 最新一份车主已确认的主报价：按版本号与确认时间取最新，避免数组顺序导致取到旧单。
 function latestConfirmedMainQuote(order) {
   return ((order && order.quotes) || [])
@@ -320,18 +331,28 @@ function quoteInspectionNote(line) {
 
 // 从报价说明里取一个简短部位名：如“发动机内有异响，必须拆开查看。”→“发动机”。
 function scopePartFromNote(note, fallback) {
-  const clause = (String(note || '').split(/[，。；;,.：:\n]/)[0] || '').trim();
-  const stop = clause.match(/^(.{2,24}?)(?:内部|里面|内有|里有|里|内|有|出现|存在|发生|异响|抖动|漏油|漏水|不制冷|不工作|磨损|卡滞|卡死|故障|问题|松动|老化|损坏|异常)/);
+  const text = String(note || '').replace(/\s+/g, ' ').trim();
+  // 优先取“需对发动机机舱、底盘等进行必要拆检”里的实际部位，避免把“都没有查到问题”截成部位。
+  const target = text.match(/需(?:要)?(?:对|将|把)?\s*([^，。；;,.！？!?]{2,40}?)(?:等)?(?:进行|做|检查|拆检|排查)/);
+  if (target && target[1] && target[1].trim().length >= 2) {
+    return target[1].replace(/^(对|将|把)\s*/, '').trim().slice(0, 60);
+  }
+  const clause = (text.split(/[，。；;,.：:\n]/)[0] || '').trim();
+  const stop = clause.match(/^(.{2,24}?)(?:内部|里面|内有|里有|里|内|出现|存在|发生|异响|抖动|漏油|漏水|不制冷|不工作|磨损|卡滞|卡死|故障|问题|松动|老化|损坏|异常)/);
   const base = stop && stop[1].trim().length >= 2 ? stop[1].trim() : clause;
   return (base || fallback || '深度诊断/拆检').slice(0, 60);
 }
 
 // 车主同意报价拆检费时，如果报价里没有勾选具体拆检部位，报价说明就是本次授权范围。
 // 把这段说明落成一个可记录结果的拆检项，避免“授权已确认但拆检页没有任何可记录部位”。
-function scopeItemDraftFromQuote(line) {
+function scopeItemDraftFromQuote(line, scopePartOverride) {
   const lineName = String((line && line.name) || '').replace(/\s+/g, ' ').trim() || '深度诊断/拆检';
   const note = quoteInspectionNote(line);
-  const part = scopePartFromNote(note, lineName);
+  const explicitPart = String(scopePartOverride
+    || (line && line.scopePart)
+    || (line && line.proposedScopeSnapshot && line.proposedScopeSnapshot.scopePart)
+    || '').replace(/\s+/g, ' ').trim();
+  const part = explicitPart ? explicitPart.slice(0, 60) : scopePartFromNote(note, lineName);
   return {
     part,
     reason: (note || `车主同意报价「${lineName}」，需要拆检确认`).slice(0, 300),
@@ -400,15 +421,24 @@ function buildReportSnapshot(order, items, authorizations, meta = {}, options = 
   }));
   const usedAuthorizations = (authorizations || [])
     .filter((authorization) => isConfirmed(authorization) && scoped.some((item) => item.authorizationId === authorization.id))
-    .map((authorization) => ({
-      id: authorization.id,
-      amount: Number(authorization.amountCents) || 0,
-      feeTerms: authorization.feeTerms || '',
-      risks: authorization.risks || '',
-      confirmedAt: isoDate(authorization.confirmedAt),
-      confirmChannel: authorization.confirmChannel || '',
-      parts: scoped.filter((item) => item.authorizationId === authorization.id).map((item) => item.part)
-    }));
+    .map((authorization) => {
+      const authItems = scoped.filter((item) => item.authorizationId === authorization.id);
+      return {
+        id: authorization.id,
+        amount: Number(authorization.amountCents) || 0,
+        feeTerms: authorization.feeTerms || '',
+        risks: authorization.risks || '',
+        confirmedAt: isoDate(authorization.confirmedAt),
+        confirmChannel: authorization.confirmChannel || '',
+        parts: authItems.map((item) => item.part),
+        // 拆检原因随授权快照带给车主端授权记录；parts 保留兼容旧消费方。
+        items: authItems.map((item) => ({
+          id: item.id,
+          part: item.part || '',
+          reason: item.reason || ''
+        }))
+      };
+    });
   return {
     schemaVersion: 1,
     reportId: meta.id || '',
@@ -456,6 +486,7 @@ module.exports = {
   staleUnboundTeardownItemIds,
   teardownScopeSummary,
   missingResultItems,
+  teardownCleanCompleted,
   itemPhotos,
   itemView,
   scopeReasonOf,

@@ -96,6 +96,38 @@ test('已保存照片必须属于当前项目，预检和其他项目不能借�
   }, preTarget), /当前施工项目/);
 });
 
+test('当前项目刚上传未保存的照片可以用于 AI 识图，其他项目未保存照片仍不能借用', () => {
+  const pendingUrl = URL.replace('work.jpg', 'pending.jpg');
+  const order = makeOrder();
+  order.photos.push(
+    { id: 'p_teardown_same', url: pendingUrl, stage: 'teardown', workId: null, pendingRef: null, orderId: 'o1' },
+    { id: 'p_pending', url: pendingUrl, stage: 'repair', workId: null, pendingRef: 'l1', orderId: 'o1' }
+  );
+  const target = assertMutableTarget(order, { quoteLineId: 'l1' });
+  const byId = normalizeRequestedPhotos(order, {
+    quoteLineId: 'l1',
+    photos: [{ clientId: 'new1', id: 'p_pending', url: pendingUrl, evidenceKind: 'work_result' }]
+  }, target);
+  assert.equal(byId.length, 1);
+  assert.equal(byId[0].id, 'p_pending');
+  const byUrl = normalizeRequestedPhotos(order, {
+    quoteLineId: 'l1',
+    photos: [{ clientId: 'new2', url: pendingUrl, evidenceKind: 'work_result' }]
+  }, target);
+  assert.equal(byUrl.length, 1, '同 URL 同时有拆检图时优先识别当前项目的未保存施工照');
+
+  order.photos.push({ id: 'p_other_pending', url: pendingUrl.replace('pending', 'other'), stage: 'repair', workId: null, pendingRef: 'l_other', orderId: 'o1' });
+  assert.throws(() => normalizeRequestedPhotos(order, {
+    quoteLineId: 'l1',
+    photos: [{ clientId: 'new3', id: 'p_other_pending', url: pendingUrl.replace('pending', 'other'), evidenceKind: 'work_result' }]
+  }, target), /当前施工项目/);
+  order.photos.push({ id: 'p_quality_pending', url: pendingUrl.replace('pending', 'quality'), stage: 'quality', workId: null, pendingRef: 'l1', orderId: 'o1' });
+  assert.throws(() => normalizeRequestedPhotos(order, {
+    quoteLineId: 'l1',
+    photos: [{ clientId: 'new4', id: 'p_quality_pending', url: pendingUrl.replace('pending', 'quality'), evidenceKind: 'work_result' }]
+  }, target), /当前施工项目/);
+});
+
 test('未登记 URL 也不能绕过跨单、跨节点和跨项目校验', async () => {
   const photos = [{ url: 'storage://merchant-photos/s_001/repair/unseen.jpg', ref: 'a' }];
   await assert.rejects(() => assertUnknownUrlsAvailable(photos, makeOrder(), {

@@ -57,6 +57,7 @@ test('仪表 OCR：支持 dashboard / odometer / fuel_level 类型，返回里�
   assert.equal(res.mileage, 68500);
   assert.equal(res.fuelLevel, '3/4箱');
   assert.equal(capture.length, 1);
+  assert.equal(capture[0].body.enable_thinking, false, '识别请求必须关闭思考模式，避免慢模型超时');
   assert.ok(capture[0].body.messages[0].content.some((part) => part.type === 'image_url'));
 
   const fuelOnly = await recognizeDashboardWithVision(makeJpeg(), 'fuel_level', {

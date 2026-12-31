@@ -29,6 +29,7 @@ const caseGeneration = require('../services/case-generation-service');
 const publicCases = require('../services/public-case-service');
 const employees = require('../services/employee-service');
 const stores = require('../services/store-service');
+const subscription = require('../services/subscription-service');
 const storeFeeTerms = require('../services/store-fee-term-service');
 const storeKnowledge = require('../services/store-knowledge-service');
 const wechatAuth = require('../services/wechat-auth-service');
@@ -84,6 +85,7 @@ const {
   rejectionSchema,
   uncheckedFollowUpSchema,
   vehicleDetectionGenerateSchema,
+  vehicleDetectionExcludeSchema,
   vehicleDetectionAdoptSchema,
   vehicleDetectionRejectSchema,
   settlementSchema,
@@ -248,6 +250,20 @@ router.get('/store', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, re
 
 router.patch('/store', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (req, res) => {
   sendData(res, await stores.updateStore(parse(updateStoreSchema, req.body), req.auth));
+}));
+
+// 门店订阅：所有员工可看当前状态与开通记录；下单与支付同步仅老板操作。在线开通只允许小程序虚拟支付，接入前统一下单返回 ONLINE_PAY_UNAVAILABLE。
+router.get('/subscription', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await subscription.getSubscription(req.auth));
+}));
+
+router.post('/subscription/orders', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (req, res) => {
+  const plan = String((req.body && req.body.plan) || '');
+  sendData(res, await subscription.createRenewalOrder(req.auth, plan), 201);
+}));
+
+router.post('/subscription/orders/:id/sync', permit(PERMISSIONS.EMPLOYEE_MANAGE), asyncHandler(async (req, res) => {
+  sendData(res, await subscription.syncOrder(req.auth, req.params.id));
 }));
 
 router.get('/fee-terms', permit(PERMISSIONS.QUOTE_WRITE), asyncHandler(async (req, res) => {
@@ -437,7 +453,7 @@ router.delete('/orders/:id/precheck-plan/judgments/:judgmentId', permit(PERMISSI
   sendData(res, await precheckPlan.removePlanItem(req.params.id, req.params.judgmentId, req.auth));
 }));
 
-// v2 AI 实时车辆检测：候选与采用分离，不复用旧“直接写成 accepted”的 precheck-plan 接口。
+// v2 AI 实时车辆检测：生成结果直接写入正式检查项（四分组），不再走候选→采用；adopt/reject 保留兼容（深度诊断免费做走 appendOnly）。
 router.get('/orders/:id/vehicle-detection', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, await vehicleDetection.getVehicleDetection(req.params.id, req.auth));
 }));
@@ -445,6 +461,11 @@ router.get('/orders/:id/vehicle-detection', permit(PERMISSIONS.ORDER_READ), asyn
 router.post('/orders/:id/vehicle-detection/generate', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   const payload = parse(vehicleDetectionGenerateSchema, req.body);
   sendData(res, await vehicleDetection.generateVehicleDetection(req.params.id, payload, req.auth));
+}));
+
+router.post('/orders/:id/vehicle-detection/exclude', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(vehicleDetectionExcludeSchema, req.body);
+  sendData(res, await vehicleDetection.excludeVehicleDetectionItems(req.params.id, payload, req.auth));
 }));
 
 router.post('/orders/:id/vehicle-detection/adopt', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
@@ -478,7 +499,10 @@ router.put('/orders/:id/teardown/items', permit(PERMISSIONS.PRECHECK_WRITE), asy
 
 router.post('/orders/:id/teardown/authorizations', permit(PERMISSIONS.DIAGNOSTIC_AUTHORIZE), asyncHandler(async (req, res) => {
   const payload = parse(teardownAuthorizationSchema, req.body);
-  sendData(res, await teardown.createAuthorization(req.params.id, payload, req.auth, { semanticToken: req.body && req.body.semanticToken }));
+  sendData(res, await teardown.createAuthorization(req.params.id, payload, req.auth, {
+    semanticToken: req.body && req.body.semanticToken,
+    manualBasisConfirmed: true
+  }));
 }));
 
 router.put('/orders/:id/teardown/results', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {

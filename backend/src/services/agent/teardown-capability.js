@@ -197,7 +197,7 @@ async function createTeardownAuthorization(orderId, args, auth, services, ctx) {
   const feeTerms = cleanText(input.feeTerms, 80);
   const risks = cleanText(input.risks, 500);
   if (!feeTerms) throw badRequest('请填写拆检费用约定（免费拆检写“本次不收费”）');
-  if (risks.length < 2) throw badRequest('请写明拆检可预见风险');
+  if (!risks) throw badRequest('请写明拆检可预见风险（没有可填“无”）');
   const confirmChannel = input.confirmChannel === 'staff_recorded' ? 'staff_recorded' : 'pending';
   const itemIds = Array.isArray(input.itemIds) && input.itemIds.length
     ? [...new Set(input.itemIds.map((id) => cleanText(id, 191)).filter(Boolean))]
@@ -297,7 +297,7 @@ async function publishTeardownReport(orderId, auth, services) {
   const link = latest ? ownerLinkOf(order, 'teardown', { reportId: latest.id }) : null;
   return {
     ok: true,
-    receipt: `拆检报告已发布（第 ${latest ? latest.version : 1} 版），可发给车主查看`,
+    receipt: `拆检报告已发布（第 ${latest ? latest.version : 1} 版）${link ? '，车主查看链接已生成，可复制路径发给车主' : '，但车主链接生成失败'}`,
     data: {
       reportId: latest ? latest.id : '',
       version: latest ? latest.version : 0,

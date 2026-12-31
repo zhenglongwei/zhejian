@@ -100,7 +100,7 @@
               <view wx:if="{{photo.shared && item.editable && !item.saving}}" class="work-photo__del" data-item-index="{{itemIndex}}" catchtap="clearSharedFinish">×</view>
             </view>
             <view wx:if="{{item.editable && !item.saving}}" class="work-add-photo" data-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="choosePhoto">
-              <view class="work-add-photo__inner"><text>＋</text><text>{{group.actionText}}</text></view>
+              <view class="work-add-photo__inner"><text>＋</text></view>
             </view>
           </view>
           <view wx:if="{{group.hiddenPhotoCount}}" class="evidence-more" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="toggleGroupPhotos">展开其余 {{group.hiddenPhotoCount}} 张</view>
@@ -149,6 +149,7 @@
     <view id="work-note-{{itemIndex}}" class="work-note-field {{fieldErrors['work_' + itemIndex + '_note'] ? 'form-field--error' : ''}} {{formErrorFocus === 'work-note-' + itemIndex ? 'form-field--focus' : ''}}">
       <textarea
         class="input input--area work-note {{fieldErrors['work_' + itemIndex + '_note'] ? 'input--error' : ''}}"
+        auto-height
         value="{{item.note}}"
         data-index="{{itemIndex}}"
         data-field="work_{{itemIndex}}_note"
@@ -198,7 +199,7 @@
               <view wx:if="{{photo.isNew && !photo.saved && item.editable && !item.saving}}" class="work-photo__del" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" data-photo-id="{{photo.clientId}}" catchtap="removePhoto">×</view>
             </view>
             <view wx:if="{{item.editable && !item.saving && !group.hiddenUpload}}" class="work-add-photo" data-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="choosePhoto">
-              <view class="work-add-photo__inner"><text>＋</text><text>上传</text></view>
+              <view class="work-add-photo__inner"><text>＋</text></view>
             </view>
           </view>
           <view wx:if="{{group.hiddenPhotoCount}}" class="evidence-more" data-item-index="{{itemIndex}}" data-kind="{{group.kind}}" bindtap="toggleGroupPhotos">展开其余 {{group.hiddenPhotoCount}} 张</view>

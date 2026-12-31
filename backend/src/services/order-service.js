@@ -21,6 +21,7 @@ const {
 const { recordAudit } = require('./audit-service');
 const { isPendingPhoto, committedPhotos } = require('../domain/photo-pending');
 const precheckPlan = require('./precheck-plan-service');
+const subscription = require('./subscription-service');
 const { adviceHashOf, isItemLockedByQuoteReport } = require('../domain/precheck-advice');
 const { VEHICLE_PRECHECK_SCHEMA_VERSION, VEHICLE_PLAN_SOURCE, normalizeFuelType } = require('../../../constants/vehicle-precheck');
 
@@ -100,7 +101,7 @@ const orderSummarySelect = {
       confirmedAt: true,
       rejectedAt: true,
       createdAt: true,
-      lines: { select: { decision: true, qty: true, priceCents: true } }
+      lines: { select: { kind: true, decision: true, qty: true, priceCents: true } }
     }
   },
   precheckReports: { select: { id: true, version: true, scope: true, publishedAt: true } },
@@ -219,7 +220,7 @@ async function overview(storeId) {
     truncated: rows.length >= ACTIVE_LIST_CAP,
     counts: {
       confirm: countIn(['quote_pending', 'supplement_pending']),
-      quote: countIn(['quote_ready']),
+      quote: countIn(['quote_ready', 'supplement_ready']),
       repair: countIn(['repairing', 'rework', 'quality_pending']),
       settlement: countIn(['completion_pending', 'settlement_pending', 'paid'])
     }
@@ -227,6 +228,8 @@ async function overview(storeId) {
 }
 
 async function createOrder(auth, transactionClient) {
+  // 门店订阅到期（试用 7 天 + 宽限 7 天都过）后禁止开新单；已有工单继续流转不受影响。
+  await subscription.assertCanCreateOrder(auth.storeId, transactionClient || prisma);
   const id = `o_${crypto.randomUUID()}`;
   const write = async (tx) => {
     const vehicle = await tx.vehicle.create({

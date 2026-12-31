@@ -3,14 +3,12 @@ const validation = require('../../utils/form-validation');
 
 Page({
   data: {
-    mode: 'register',
     isMock: false,
     loggedIn: false,
     submitting: false,
     loginError: '',
-    form: { name: '', address: '', ownerName: '', phone: '' },
-    employeeId: '',
-    bindCode: '',
+    form: { name: '', address: '', latitude: null, longitude: null, ownerName: '', phone: '' },
+    locationName: '',
     requestId: '',
     fieldErrors: {},
     formErrors: [],
@@ -20,15 +18,13 @@ Page({
     formErrorFocus: ''
   },
 
-  onLoad(options) {
+  onLoad() {
     const app = getApp();
     const user = app.globalData.user || {};
     this.setData({
       isMock: app.globalData.authMode === 'mock',
       loggedIn: app.globalData.authState === 'bound' && !!user.id,
-      mode: options.mode === 'join' ? 'join' : 'register',
       'form.ownerName': user.name || '',
-      employeeId: user.id && user.id.startsWith('u_') && app.globalData.authState !== 'bound' ? user.id : '',
       requestId: `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
     });
   },
@@ -37,25 +33,34 @@ Page({
     wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/mine/index' }) });
   },
 
-  switchMode(event) {
-    this.setData({ mode: event.currentTarget.dataset.mode, loginError: '' });
-    validation.closeErrors(this);
-  },
-
   onInput(event) {
     const field = event.currentTarget.dataset.field;
     this.setData({ [`form.${field}`]: event.detail.value });
     validation.clearOnInput(this, event);
   },
 
-  onEmployeeInput(event) {
-    this.setData({ employeeId: event.detail.value.trim() });
-    validation.clearFieldError(this, 'employeeId');
-  },
-
-  onBindCodeInput(event) {
-    this.setData({ bindCode: event.detail.value.trim() });
-    validation.clearFieldError(this, 'bindCode');
+  chooseLocation() {
+    if (this._choosing) return;
+    this._choosing = true;
+    wx.chooseLocation({
+      success: (result) => {
+        const name = String((result && result.name) || '').trim();
+        const address = String((result && result.address) || '').trim() || name;
+        this.setData({
+          'form.address': address,
+          'form.latitude': result.latitude,
+          'form.longitude': result.longitude,
+          locationName: name || address
+        });
+        validation.clearFieldError(this, 'address');
+      },
+      fail: (error) => {
+        if (error && error.errMsg && !/cancel/.test(error.errMsg)) {
+          wx.showToast({ title: '未能获取位置，请检查定位权限', icon: 'none' });
+        }
+      },
+      complete: () => setTimeout(() => { this._choosing = false; }, 200)
+    });
   },
 
   closeFormErrors() {
@@ -79,47 +84,40 @@ Page({
     const form = this.data.form;
     const result = validation.collectErrors([
       { key: 'name', label: '门店名称', target: 'onboarding-name' },
-      { key: 'address', label: '门店地址', target: 'onboarding-address' },
+      {
+        key: 'address',
+        label: '门店地址',
+        target: 'onboarding-address',
+        message: '请在地图上选择门店地址',
+        validate: (value, values) => !!String(value || '').trim()
+          && Number.isFinite(values.latitude) && Number.isFinite(values.longitude)
+      },
       { key: 'ownerName', label: '老板姓名', target: 'onboarding-owner' },
       { key: 'phone', label: '联系电话', target: 'onboarding-phone' }
     ], form);
     if (!result.valid) {
       return validation.showErrors(this, result.errors, { title: '门店资料待完善' });
     }
+    const payload = {
+      name: form.name,
+      address: form.address,
+      latitude: form.latitude,
+      longitude: form.longitude,
+      ownerName: form.ownerName,
+      phone: form.phone
+    };
     this.setData({ submitting: true, loginError: '' });
     try {
       if (this.data.loggedIn && !this.data.isMock) {
-        await auth.createStore({ ...form, requestId: this.data.requestId });
+        await auth.createStore({ ...payload, requestId: this.data.requestId });
       } else {
         await this.ensureBindTicket();
-        await auth.registerStore(form);
+        await auth.registerStore(payload);
       }
       wx.showToast({ title: '门店已开通', icon: 'success' });
       setTimeout(() => wx.reLaunch({ url: '/pages/workbench/index' }), 500);
     } catch (error) {
       this.setData({ loginError: error.message || '开通失败，请稍后重试' });
-    } finally {
-      this.setData({ submitting: false });
-    }
-  },
-
-  async submitJoin() {
-    if (this.data.submitting) return;
-    const result = validation.collectErrors([
-      { key: 'employeeId', label: '员工编号', target: 'onboarding-employee' },
-      { key: 'bindCode', label: '一次性绑定码', target: 'onboarding-bind-code' }
-    ], this.data);
-    if (!result.valid) {
-      return validation.showErrors(this, result.errors, { title: '员工加入资料待完善' });
-    }
-    this.setData({ submitting: true, loginError: '' });
-    try {
-      if (!this.data.loggedIn) await this.ensureBindTicket();
-      await auth.bindWechat(this.data.employeeId, this.data.bindCode, { loggedIn: this.data.loggedIn });
-      wx.showToast({ title: '已加入门店', icon: 'success' });
-      setTimeout(() => wx.reLaunch({ url: '/pages/workbench/index' }), 500);
-    } catch (error) {
-      this.setData({ loginError: error.message || '绑定失败，请检查员工编号和绑定码' });
     } finally {
       this.setData({ submitting: false });
     }

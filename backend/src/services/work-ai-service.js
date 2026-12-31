@@ -9,6 +9,7 @@ const {
   WORK_PHOTO_KINDS
 } = require('../domain/evidence');
 const storage = require('./storage-service');
+const { isPendingPhoto } = require('../domain/photo-pending');
 
 const KIND_LABELS = {
   before: '施工前',
@@ -89,10 +90,21 @@ function normalizeRequestedPhotos(order, payload, target) {
     if (seen.has(ref)) throw badRequest('照片标识重复，请刷新后重试');
     seen.add(ref);
 
+    const urlMatches = input.id ? [] : order.photos.filter((photo) => photo.url === input.url);
     const saved = input.id
       ? order.photos.find((photo) => photo.id === input.id)
-      : order.photos.find((photo) => photo.url === input.url);
-    if (input.saved || saved) {
+      : (urlMatches.find((photo) => !isPendingPhoto(photo) && photo.stage === 'repair'
+          && target.work && photo.workId === target.work.id)
+        || urlMatches.find((photo) => isPendingPhoto(photo) && photo.stage === 'repair'
+          && String(photo.pendingRef || '') === String(target.line.id || ''))
+        || urlMatches[0]);
+    if (saved && isPendingPhoto(saved)) {
+      // 当前项目刚上传但还没点保存的照片：允许 AI 先识图代写，保存施工留证时再转正式证据。
+      if (saved.orderId && saved.orderId !== order.id) throw badRequest('照片不属于本维修单');
+      if (saved.stage !== 'repair' || String(saved.pendingRef || '') !== String(target.line.id || '')) {
+        throw badRequest('只能检查当前施工项目已保存的照片，不能借用预检或其他项目图片');
+      }
+    } else if (input.saved || saved) {
       if (!saved) throw badRequest('照片不存在或不属于本维修单');
       if (saved.orderId && saved.orderId !== order.id) throw badRequest('照片不属于本维修单');
       if (saved.stage !== 'repair' || !work || saved.workId !== work.id) {
@@ -115,10 +127,16 @@ async function assertUnknownUrlsAvailable(photos, order, options = {}) {
     if (order.photos.some((entry) => entry.url === photo.url)) continue;
     const existing = await findByUrl({
       where: { url: photo.url, order: { storeId: order.storeId } },
-      select: { id: true, orderId: true, stage: true, workId: true }
+      select: { id: true, orderId: true, stage: true, workId: true, pendingRef: true }
     });
     if (!existing) continue;
     if (existing.orderId !== order.id) throw badRequest('不能使用其他维修单的图片，请重新上传');
+    if (isPendingPhoto(existing)) {
+      if (existing.stage !== 'repair' || String(existing.pendingRef || '') !== String(options.expectedQuoteLineId || '')) {
+        throw badRequest('只能检查当前施工项目的照片，不能借用其他节点或项目图片');
+      }
+      continue;
+    }
     if (existing.stage !== 'repair' || existing.workId !== options.expectedWorkId) {
       throw badRequest('只能检查当前施工项目的照片，不能借用其他节点或项目图片');
     }
@@ -208,7 +226,7 @@ async function recognizeWorkNote({ order, line, work, payload }, options = {}) {
   const target = { line, work };
   const photos = normalizeRequestedPhotos(order, payload, target);
   if (!photos.length) throw badRequest('请先上传施工照片，再使用 AI 识图');
-  await assertUnknownUrlsAvailable(photos, order, { ...options, expectedWorkId: work && work.id });
+  await assertUnknownUrlsAvailable(photos, order, { ...options, expectedWorkId: work && work.id, expectedQuoteLineId: line.id });
 
   const vision = options.visionConfig || config.photoCaption;
   if (!vision || vision.enabled === false || !vision.baseUrl || !vision.apiKey) {
@@ -414,7 +432,11 @@ async function handleWorkAi(orderId, payload, auth, options = {}) {
   }
 
   const photos = normalizeRequestedPhotos(order, payload, target);
-  await assertUnknownUrlsAvailable(photos, order, { ...options, expectedWorkId: target.work && target.work.id });
+  await assertUnknownUrlsAvailable(photos, order, {
+    ...options,
+    expectedWorkId: target.work && target.work.id,
+    expectedQuoteLineId: target.line.id
+  });
   const local = localEvidenceAudit(target.line, target.work, payload, photos, order);
   const vision = options.visionConfig || config.workVision;
   if (!vision.enabled || !vision.baseUrl || !photos.length) {

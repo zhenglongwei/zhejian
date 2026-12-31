@@ -2,6 +2,173 @@
   padding-bottom: calc(54px + env(safe-area-inset-bottom) + 16px);
 }
 
+/* 首次进入：品牌欢迎卡 */
+.mine-guest {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 12px;
+  padding: 24px 22px 22px;
+  border-radius: 12px;
+  color: #F8F5EB;
+  background-color: var(--color-ink-green);
+  background-image:
+    radial-gradient(circle at 88% 8%, rgba(248, 245, 235, .10), transparent 38%),
+    linear-gradient(135deg, #173F32 0%, #215642 100%);
+  box-shadow: 0 10px 24px rgba(23, 63, 50, .16);
+}
+
+.mine-guest__ring {
+  position: absolute;
+  right: -46px;
+  top: -62px;
+  width: 178px;
+  height: 178px;
+  border: 1px solid rgba(248, 245, 235, .14);
+  border-radius: 50%;
+}
+
+.mine-guest__ring::after {
+  content: '';
+  position: absolute;
+  inset: 24px;
+  border: 1px solid rgba(248, 245, 235, .08);
+  border-radius: 50%;
+}
+
+.mine-guest__seal {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(248, 245, 235, .3);
+  border-radius: 10px;
+  background: rgba(248, 245, 235, .08);
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+.mine-guest__word {
+  position: relative;
+  z-index: 1;
+  margin-top: 16px;
+  font-family: var(--font-serif);
+  font-size: 30px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+  letter-spacing: .12em;
+}
+
+.mine-guest__tagline {
+  position: relative;
+  z-index: 1;
+  margin-top: 7px;
+  font-size: 12px;
+  letter-spacing: .14em;
+  color: rgba(248, 245, 235, .6);
+}
+
+/* 首次进入：创建门店 / 员工绑定 */
+.mine-start {
+  padding: 18px 16px 14px;
+  border-radius: 12px;
+}
+
+.mine-start .card-title {
+  margin-bottom: 4px;
+}
+
+.mine-option {
+  display: flex;
+  align-items: center;
+  padding: 14px 2px;
+}
+
+.mine-option + .mine-option {
+  border-top: 1px solid var(--color-divider);
+}
+
+.mine-option__icon {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-right: 12px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: 10px;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+.mine-option__icon--primary {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: #FFFEFB;
+}
+
+.mine-option__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.mine-option__name {
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+  color: var(--color-text-primary);
+}
+
+.mine-option__desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-tertiary);
+}
+
+.mine-option__arrow {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--color-text-tertiary);
+  transition: transform var(--duration-base) var(--ease-out);
+}
+
+.mine-option__arrow.is-open {
+  transform: rotate(90deg);
+}
+
+.mine-bind {
+  margin-top: 2px;
+  padding: 16px 14px 14px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: 10px;
+  background: var(--color-primary-soft);
+}
+
+.mine-field + .mine-field {
+  margin-top: 12px;
+}
+
+.mine-field .input {
+  margin-top: 6px;
+  background: #FFFEFB;
+}
+
+.mine-bind__btn {
+  margin-top: 16px;
+}
+
 .mine-profile {
   position: relative;
   overflow: hidden;
@@ -241,3 +408,33 @@
   line-height: 1;
   color: var(--color-text-tertiary);
 }
+
+.mine-sub__right {
+  display: flex;
+  align-items: center;
+}
+
+.mine-sub__badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #e6efe9;
+  color: var(--color-primary);
+}
+
+.mine-sub__badge--trial {
+  background: #e3eefc;
+  color: #1f5fa8;
+}
+
+.mine-sub__badge--grace {
+  background: #fdf0d5;
+  color: #9a6200;
+}
+
+.mine-sub__badge--expired {
+  background: #fbe3e0;
+  color: #b3261e;
+}
+

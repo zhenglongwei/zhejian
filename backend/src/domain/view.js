@@ -99,6 +99,8 @@ function quoteView(quote) {
       partSource: line.partSource || '',
       partBrand: line.partBrand || '',
       partModel: line.partModel || '',
+      partTier: line.partTier || '',
+      partBasis: line.partBasis || '',
       warranty: line.warranty || '',
       partsFee: line.partsFeeCents === null || line.partsFeeCents === undefined ? null : line.partsFeeCents,
       laborFee: line.laborFeeCents === null || line.laborFeeCents === undefined ? null : line.laborFeeCents,
@@ -117,6 +119,8 @@ function quoteView(quote) {
         partSource: line.partSource || '',
         brand: line.partBrand || '',
         model: line.partModel || '',
+        tier: line.partTier || '',
+        basis: line.partBasis || '',
         warranty: line.warranty || ''
       },
       evidence: {
@@ -563,6 +567,8 @@ function caseAmountSummary(order) {
       partSource: line.partSource || '',
       partBrand: line.partBrand || '',
       partModel: line.partModel || '',
+      partTier: line.partTier || '',
+      partBasis: line.partBasis || '',
       warranty: line.warranty || '',
       feeSplit: [line.partsFeeCents, line.laborFeeCents, line.otherFeeCents].some((value) => value !== null && value !== undefined)
         ? {
@@ -976,6 +982,66 @@ function suggestedFaqForCaseItem(item, amounts) {
 
 // 内容质量按「AI 愿意引用」的六条打分：只提示，不拦发布。
 // 隐私与营销话术由图文检测一票否决，不在这里重复计分。
+const INSPECTION_CONSISTENCY_TERMS = [
+  '发动机', '正时', '链条', '张紧器', '机油', '冷车', '启动', '怠速', '异响', '哒哒',
+  '抖动', '顿挫', '熄火', '漏油', '漏水', '漏气', '异味', '冒烟', '故障灯', '打滑',
+  '跑偏', '刹车', '制动', '转向', '轮胎', '变速箱', '底盘', '悬挂', '空调'
+];
+
+function inspectionEntryState(entry) {
+  const state = String((entry && (entry.result || entry.state)) || '').trim().toLowerCase();
+  if (['abnormal', 'fail', '异常'].includes(state)) return 'abnormal';
+  if (['normal', 'pass', '正常'].includes(state)) return 'normal';
+  return '';
+}
+
+function inspectionTerms(text) {
+  const value = String(text || '');
+  const terms = new Set();
+  for (const term of INSPECTION_CONSISTENCY_TERMS) {
+    if (value.includes(term)) terms.add(term);
+  }
+  return terms;
+}
+
+// 非阻断提醒：异常项已把异响/漏油等现象归因到某部件，但听起来相关的检查项却标了正常。
+// 只在名称和故障上下文至少重合两个具体词时提示，避免仅因都含「异响」跨系统误报。
+function inspectionConsistencyWarnings(item, caseFacts, inspectionItems) {
+  const list = Array.isArray(inspectionItems) ? inspectionItems : [];
+  const abnormal = list.filter((entry) => inspectionEntryState(entry) === 'abnormal');
+  if (!abnormal.length) return [];
+  const context = [
+    item && item.symptom,
+    item && item.order && item.order.ownerRequest,
+    caseFacts && caseFacts.inspection && Array.isArray(caseFacts.inspection.abnormal)
+      ? caseFacts.inspection.abnormal.map((entry) => `${entry.name || ''} ${entry.note || ''}`).join(' ')
+      : '',
+    ...abnormal.map((entry) => `${entry.name || ''} ${entry.note || ''}`)
+  ].join(' ');
+  const contextTerms = inspectionTerms(context);
+  if (contextTerms.size < 2) return [];
+  // 正时/链条/张紧器/机油/冷车/启动/怠速都属于发动机系统，补上系统词后再看与通用听诊项的重合。
+  if (['正时', '链条', '张紧器', '机油', '冷车', '启动', '怠速'].some((term) => contextTerms.has(term))) {
+    contextTerms.add('发动机');
+  }
+  const warnings = [];
+  const seen = new Set();
+  list.forEach((entry, index) => {
+    if (inspectionEntryState(entry) !== 'normal') return;
+    const name = cleanText(entry.name);
+    if (!name || seen.has(name)) return;
+    const overlap = [...inspectionTerms(name)].filter((term) => contextTerms.has(term));
+    if (overlap.length < 2) return;
+    seen.add(name);
+    warnings.push({
+      key: `inspection_conflict_${index}`,
+      label: '检测记录需核对',
+      detail: `「${name}」标为正常，但本单故障描述或异常项也提到${overlap.slice(0, 2).join('、')}，请回工单核对是否漏标异常`
+    });
+  });
+  return warnings.slice(0, 3);
+}
+
 function caseGeoQuality(item) {
   const order = item.order || {};
   const amounts = item.amountSummary || {};
@@ -983,43 +1049,67 @@ function caseGeoQuality(item) {
   const sectionBody = (key) => cleanText((sections.find((section) => section.sectionKey === key) || {}).body);
   const images = (item.images || []).filter((image) => !image.excluded && image.publicKey);
   const imageSections = new Set(images.map((image) => image.sectionKey || 'repair'));
-  const inspectionItems = order.inspectionItems || [];
-  const checked = inspectionItems.filter((entry) => ['normal', 'abnormal'].includes(String(entry.result || '')));
-  const hasResult = (order.qualityChecks && Array.isArray(order.qualityChecks.projectResults)
-    && order.qualityChecks.projectResults.length) || (order.finalChecks && Array.isArray(order.finalChecks.projects)
-    && order.finalChecks.projects.length);
-  const parts = (amounts.projects || []).filter((project) => project.partBrand || project.partModel);
-  const feeSplit = (amounts.projects || []).some((project) => project.feeSplit);
+  const caseFacts = item.caseFacts && typeof item.caseFacts === 'object' ? item.caseFacts : {};
+  const factQuote = caseFacts.quote && typeof caseFacts.quote === 'object' ? caseFacts.quote : null;
+  const quoteItems = factQuote && Array.isArray(factQuote.items) && factQuote.items.length
+    ? factQuote.items : (amounts.projects || []);
+  const factInspection = caseFacts.inspection && typeof caseFacts.inspection === 'object' ? caseFacts.inspection : {};
+  const inspectionItems = Array.isArray(order.inspectionItems) && order.inspectionItems.length
+    ? order.inspectionItems : (Array.isArray(factInspection.all) ? factInspection.all : []);
+  const inspectionNotes = (Array.isArray(factInspection.abnormal) ? factInspection.abnormal : [])
+    .map((entry) => cleanText(entry && entry.note)).filter(Boolean);
+  const checked = inspectionItems.filter((entry) => ['normal', 'abnormal', 'pass', 'fail'].includes(String(entry && entry.result || ''))
+    || cleanText(entry && entry.result) === '异常' || cleanText(entry && entry.result) === '正常');
+  const hasInspection = Number(factInspection.total) > 0 || checked.length > 0;
+  const hasInspectionNote = inspectionNotes.length > 0
+    || inspectionItems.some((entry) => cleanText(entry && entry.note));
+  const hasResult = !!(caseFacts.quality && caseFacts.quality.passed)
+    || (order.qualityChecks && Array.isArray(order.qualityChecks.projectResults)
+      && order.qualityChecks.projectResults.length) || (order.finalChecks && Array.isArray(order.finalChecks.projects)
+      && order.finalChecks.projects.length);
+  const parts = quoteItems.filter((project) => project.partBrand || project.partModel);
+  const hasPartTier = quoteItems.some((project) => !!cleanText(project.partTier || project.partTierLabel));
+  const hasPartBasis = quoteItems.some((project) => !!cleanText(project.partBasis || project.partBasisLabel));
+  const feeSplit = quoteItems.some((project) => project.feeSplit);
   const repairBody = sectionBody('repair');
   const meta = parseCaseWorkMeta(repairBody);
+  const faqEntries = Array.isArray(item.faq) ? item.faq.filter((entry) => entry && cleanText(entry.question) && cleanText(entry.answer)) : [];
   const faqBody = sectionBody('faq');
-  const faqCount = (faqBody.match(/^问：/gm) || []).length;
-  const faqWithBasis = (faqBody.match(/^依据：(?!通用说明)/gm) || []).length;
-  const findingBody = sectionBody('finding');
+  const faqCount = faqEntries.length || (faqBody.match(/^问：/gm) || []).length;
+  const faqWithBasis = faqEntries.length
+    ? faqEntries.filter((entry) => /本单|本车|这辆车|本次|报价/.test(cleanText(entry.answer))).length
+    : (faqBody.match(/^依据：(?!通用说明)/gm) || []).length;
+  const findingBody = [sectionBody('finding'), sectionBody('inspect'), sectionBody('body')].filter(Boolean).join('\n');
+  const hasScopeNote = /没检查|不适用/.test(findingBody)
+    || (Array.isArray(factInspection.all) && factInspection.all.some((entry) => /没检查|未检查|不适用/.test(String(entry && (entry.result || entry.state) || ''))));
   const store = order.store || {};
   const items = [
-    { key: 'amount', group: '具体数字', label: '有明确金额', points: 10, ok: Number(amounts.totalCents || item.priceCents || 0) > 0, fix: '补齐报价金额' },
-    { key: 'mileage', group: '具体数字', label: '有接车里程', points: 5, ok: Number(item.mileageKm || 0) > 0, fix: '在工单补接车里程' },
-    { key: 'duration', group: '具体数字', label: '有施工时长', points: 5, ok: !!meta.durationText, fix: '工单缺开工或完工时间，时长算不出来' },
-    { key: 'parts', group: '具体数字', label: '有配件品牌型号', points: 5, ok: parts.length > 0, fix: '在报价行补配件品牌型号' },
-    { key: 'checked', group: '证据链', label: '检测项有记录', points: 10, ok: checked.length > 0, fix: '补预检记录' },
-    { key: 'images', group: '证据链', label: '检测、施工、检验各有照片', points: 10, ok: ['finding', 'repair', 'delivery'].every((key) => imageSections.has(key)), fix: '每个环节至少公开一张照片' },
-    { key: 'quality', group: '证据链', label: '有竣工检验结果', points: 5, ok: !!hasResult, fix: '补竣工检验记录' },
+    { key: 'amount', group: '具体数字', label: '有明确金额', points: 10, ok: Number((factQuote && factQuote.paidCents) || amounts.totalCents || item.priceCents || 0) > 0, fix: '补齐报价金额' },
+    { key: 'mileage', group: '具体数字', label: '有接车里程', points: 4, ok: Number(item.mileageKm || 0) > 0, fix: '在工单补接车里程' },
+    { key: 'duration', group: '具体数字', label: '有施工时长', points: 4, ok: !!cleanText(caseFacts.duration || meta.durationText || item.durationText), fix: '工单缺开工或完工时间，时长算不出来' },
+    { key: 'parts', group: '具体数字', label: '有配件品牌型号', points: 4, ok: parts.length > 0, fix: '在报价行补配件品牌型号' },
+    { key: 'partsTier', group: '信息增量', label: '标明配件类型', points: 6, ok: hasPartTier, fix: '在报价行选配件类型（原厂/同质品牌/车主自带等）' },
+    { key: 'partsBasis', group: '信息增量', label: '标明配件选择依据', points: 4, ok: hasPartBasis, fix: '在报价行补配件选择依据' },
+    { key: 'checked', group: '证据链', label: '检测项有记录和现象说明', points: 9, ok: hasInspection && hasInspectionNote, fix: '补预检记录和异常现象说明' },
+    { key: 'images', group: '证据链', label: '检测、施工、检验各有照片', points: 9, ok: (imageSections.has('finding') || imageSections.has('inspect')) && imageSections.has('repair') && imageSections.has('delivery'), fix: '每个环节至少公开一张照片' },
+    { key: 'quality', group: '证据链', label: '有竣工检验结果', points: 4, ok: !!hasResult, fix: '补竣工检验记录' },
     { key: 'store', group: '实体无歧义', label: '门店城市、地址、电话、营业时间齐全', points: 15, ok: ['city', 'address', 'phone', 'openingHours'].every((key) => cleanText(store[key])), fix: '在门店资料补齐城市、地址、电话、营业时间' },
     { key: 'faqCount', group: '可引用问答', label: '常见问法 3–6 条', points: 9, ok: faqCount >= 3 && faqCount <= 6, fix: '常见问法要 3–6 条' },
-    { key: 'faqBasis', group: '可引用问答', label: '有答案能在正文找到依据', points: 6, ok: faqWithBasis > 0, fix: '至少一条问答的答案要指向正文段落' },
-    { key: 'scope', group: '承认局限', label: '写明没检查或不适用项', points: 5, ok: /没检查|不适用/.test(findingBody), fix: '在检测发现里写明没检查和不适用项' },
-    { key: 'warranty', group: '承认局限', label: '登记了质保', points: 5, ok: /质保：(?!\s*没有登记)/.test(sectionBody('delivery')), fix: '在报价行登记质保' },
-    { key: 'increment', group: '信息增量', label: '费用构成有拆分', points: 10, ok: feeSplit || parts.length > 0, fix: '把打包价拆成配件、工时或其他费用' }
+    { key: 'faqBasis', group: '可引用问答', label: '有答案能在本单找到依据', points: 5, ok: faqWithBasis > 0, fix: '至少一条问答要落到本单事实' },
+    { key: 'scope', group: '承认局限', label: '写明没检查或不适用项', points: 4, ok: hasScopeNote, fix: '在检测发现里写明没检查和不适用项' },
+    { key: 'warranty', group: '承认局限', label: '登记了质保', points: 4, ok: /质保：(?!\s*没有登记)/.test(sectionBody('delivery')) || !!(caseFacts.delivery && cleanText(caseFacts.delivery.warrantyNote)) || !!(caseFacts.decisionChain && caseFacts.decisionChain.verification && cleanText(caseFacts.decisionChain.verification.warrantyNote)), fix: '在报价行登记质保' },
+    { key: 'increment', group: '信息增量', label: '费用构成有拆分', points: 9, ok: feeSplit || parts.length > 0, fix: '把打包价拆成配件、工时或其他费用' }
   ];
   const score = items.reduce((sum, entry) => sum + (entry.ok ? entry.points : 0), 0);
   const max = items.reduce((sum, entry) => sum + entry.points, 0);
+  const warnings = inspectionConsistencyWarnings(item, caseFacts, inspectionItems);
   return {
     score,
     max,
     threshold: CASE_QUALITY_THRESHOLD,
     passed: score >= CASE_QUALITY_THRESHOLD,
-    items: items.map((entry) => ({ ...entry, ok: entry.ok }))
+    items: items.map((entry) => ({ ...entry, ok: entry.ok })),
+    warnings
   };
 }
 

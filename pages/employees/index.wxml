@@ -29,8 +29,8 @@
       </view>
     </view>
     <view class="employee-actions">
-      <text class="employee-action" data-id="{{item.id}}" bindtap="openEdit">编辑角色</text>
-      <text class="employee-action" data-id="{{item.id}}" bindtap="createInvite">发绑定码</text>
+      <text class="employee-action" data-id="{{item.id}}" bindtap="openEdit">修改信息</text>
+      <text wx:if="{{!item.wechatBound}}" class="employee-action" data-id="{{item.id}}" bindtap="createInvite">绑定微信</text>
       <text wx:if="{{item.wechatBound}}" class="employee-action employee-action--warn" data-id="{{item.id}}" bindtap="unbind">解绑微信</text>
       <text class="employee-action {{item.status === 'active' ? 'employee-action--danger' : ''}}" data-id="{{item.id}}" bindtap="toggleStatus">{{item.status === 'active' ? '停用' : '启用'}}</text>
     </view>
@@ -41,7 +41,7 @@
 
 <view wx:if="{{showEditor}}" class="sheet-mask" bindtap="closePanels">
   <view class="employee-sheet" catchtap="noop">
-    <view class="sheet-title">{{editingId ? '编辑员工' : '新增员工'}}</view>
+    <view class="sheet-title">{{editingId ? '修改信息' : '新增员工'}}</view>
     <view class="sheet-sub">角色二选一，员工可完成全部门店业务动作。</view>
 
     <view id="employee-name" class="sheet-field {{fieldErrors.name ? 'form-field--error' : ''}} {{formErrorFocus === 'employee-name' ? 'form-field--focus' : ''}}">
@@ -89,15 +89,15 @@
 <view wx:if="{{invite}}" class="sheet-mask" bindtap="closeInvite">
   <view class="invite-dialog" catchtap="noop">
     <view class="invite-kicker">ONE-TIME BINDING CODE</view>
-    <view class="sheet-title">{{invite.employeeName}} · 绑定码</view>
-    <view class="sheet-sub">请把以下两项交给员工本人。明文只显示这一次，关闭后无法再次查看。</view>
+    <view class="sheet-title">{{invite.employeeName}} · 绑定微信</view>
+    <view class="sheet-sub">把员工编号和绑定码发给员工，让他在「我的」页输入即可。</view>
     <view class="invite-credential">
       <text class="invite-label">员工编号</text>
       <text class="invite-id">{{invite.employeeId}}</text>
       <text class="invite-label invite-label--code">一次性绑定码</text>
       <text class="invite-code">{{invite.bindCode}}</text>
     </view>
-    <view class="invite-note">24 小时内有效，绑定成功后立即失效；重新生成会使旧码作废。</view>
+    <view class="invite-note">24 小时内有效，绑定后立即失效。</view>
     <view class="btn btn--primary btn--block" bindtap="copyInvite">复制员工编号与绑定码</view>
     <view class="btn btn--ghost btn--block invite-close" bindtap="closeInvite">我已保存</view>
   </view>

@@ -179,6 +179,7 @@ test('拆检授权必须写明明确费用：上限授权与按实结算被拒�
   assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 20000, feeTerms: '费用上限 300 元，按实结算', risks: '可能损坏卡扣' }),
     (error) => error.code === 'TEARDOWN_OPEN_ENDED_FEE');
   assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 20000, feeTerms: '不修也要付', risks: '' }), /风险/);
+  assert.doesNotThrow(() => teardownDomain.assertAuthorizationTerms({ amount: 20000, feeTerms: '不修也要付', risks: '无' }));
   assert.doesNotThrow(() => teardownDomain.assertAuthorizationTerms({ amount: 0, feeTerms: '本次免费拆检不收费', risks: '可能损坏卡扣' }));
   assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: -100, feeTerms: '不修也要付', risks: '风险' }), /费用/);
   assert.throws(() => teardownDomain.assertAuthorizationTerms({ amount: 0, feeTerms: '', risks: '风险' }), /约定|费用/);
@@ -385,12 +386,50 @@ test('拆检报告只覆盖已确认授权的部位；未记录结果不能发�
   assert.equal(report.findings[0].part, '前刹车分泵');
   assert.equal(report.findings[0].resultLabel, '拆检发现异常');
   assert.equal(report.authorizations.length, 1, '待确认授权的部位不进报告');
+  assert.deepEqual(report.authorizations[0].items, [{
+    id: itemId,
+    part: '前刹车分泵',
+    reason: '预检发现刹车片磨损接近极限'
+  }], '授权快照带出每项拆检原因，供车主端授权记录展示');
   assert.equal(report.unchecked.length, 0);
 
   // 内容未变时重复发布不产生空版本。
   const again = await teardown.publishReport('o1', AUTH, { client: db });
   assert.equal(again.version, 1);
   assert.equal(db.state.order.teardownReports.length, 1);
+});
+
+test('拆检结果记全即自动生成报告快照，改结果更新版本，同内容不建空版本', async () => {
+  const db = createDb(baseOrder());
+  await addItem(db);
+  await createAuthOk(db, {
+    amount: 20000, feeTerms: '不修也要付', risks: '拆装可能损坏卡扣', confirmChannel: 'staff_recorded'
+  }, AUTH, { client: db });
+  const itemId = db.state.order.teardownItems.find((item) => item.part === '前刹车分泵').id;
+  assert.equal(db.state.order.teardownReports.length, 0, '没有结果时不生成报告');
+
+  const saved = await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'normal', finding: '' }]
+  }, AUTH, { client: db });
+  assert.equal(db.state.order.teardownReports.length, 1, '结果记全自动生成第 1 版报告');
+  assert.equal(saved.latestReport.version, 1);
+  assert.equal(saved.allResultsRecorded, true);
+  assert.equal(saved.hasAbnormalResult, false);
+  assert.equal(saved.hasConfirmedRepairItems, false, '没有已确认维修项时标记为 false');
+
+  // 同一结果重复保存不产生空版本。
+  await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'normal', finding: '' }]
+  }, AUTH, { client: db });
+  assert.equal(db.state.order.teardownReports.length, 1);
+
+  // 结果改成异常后版本递增。
+  const changed = await teardown.saveResults('o1', {
+    items: [{ id: itemId, result: 'abnormal', finding: '活塞卡滞', photos: [{ url: 'storage://p1.jpg', caption: '活塞卡滞' }] }]
+  }, AUTH, { client: db });
+  assert.equal(db.state.order.teardownReports.length, 2);
+  assert.equal(changed.latestReport.version, 2);
+  assert.equal(changed.hasAbnormalResult, true);
 });
 
 test('车主授权页能看到拆哪些部位、为什么必须拆、拆完看什么', async () => {
@@ -531,6 +570,23 @@ test('登记在前的未绑定部位单独发起授权：不借用旧报价授�
 
   // 已绑到当前授权的部位不可再次发起；令牌重放也不能绕过参数核销。
   await assert.rejects(() => teardown.createAuthorization('o1', Object.assign({}, payload, { semanticToken: token }), AUTH, { client: db }));
+});
+
+test('手工页面发起授权不弹拆检必要性确认框，直接生成待车主确认授权并写已确认依据', async () => {
+  const db = createDb(quoteBackedOrder({
+    teardownItems: [{
+      id: 'ti1', orderId: 'o1', part: '前刹车分泵', reason: '预检发现刹车片磨损接近极限',
+      inspectTarget: '分泵活塞是否卡滞', source: 'manual', sourceItemName: '',
+      authorizationId: '', result: '', finding: '', photoId: '', sortOrder: 0,
+      nonTeardownBasis: { doubt: '外侧刹车片偏磨', checks: [{ status: 'not_done', reasonCode: 'inconclusive_by_method', note: '' }] }
+    }]
+  }));
+  const view = await teardown.createAuthorization('o1', {
+    itemIds: ['ti1'], amount: 0, feeTerms: '本次免费拆检不收费', risks: '无', confirmChannel: 'pending'
+  }, AUTH, { client: db, manualBasisConfirmed: true });
+  assert.equal(view.authorizations[0].status, 'pending');
+  assert.ok(db.state.order.teardownItems[0].basisConfirmedHash, '手工确认后仍写 basisConfirmedHash');
+  assert.equal(db.state.order.teardownItems[0].authorizationId, view.authorizations[0].id);
 });
 
 test('历史数据自愈：已确认拆检授权没有绑定部位时，按报价备注补建拆检项且幂等', async () => {

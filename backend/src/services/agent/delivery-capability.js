@@ -5,7 +5,8 @@ const {
   serviceOf,
   orderServiceOf,
   loadOrderFor,
-  normalizeEvidencePhotos
+  normalizeEvidencePhotos,
+  ownerLinkOf
 } = require('./stage-helpers');
 const { badRequest } = require('../../lib/http-error');
 const pendingContext = require('./pending-photo-context');
@@ -122,19 +123,28 @@ async function handover(orderId, args, auth, services) {
   const updated = await resolved.delivery.handover(orderId, payload, auth);
   const caseDraftId = (updated && (updated.caseDraftId || ((updated.cases || [])[0] && updated.cases[0].id)))
     || order.caseDraftId || '';
+  let ownerLink = null;
+  try {
+    // 交车完成后可直接生成交车报告车主链接（工单归档 + 报告/确认页），由店员复制或微信转发。
+    const link = ownerLinkOf(Object.assign({}, order, { deliveredAt: order.deliveredAt || Date.now() }), 'report');
+    ownerLink = link ? { scope: link.scope, path: link.path, expiresIn: link.expiresIn } : null;
+  } catch (error) {
+    ownerLink = null;
+  }
   const receipt = ctx.diagnosisOnly
     ? `已记录车主现场提车确认，工单交车归档（${photos.length} 张交接照片）`
     : `交车完成（${photos.length} 张交接照片）${caseDraftId ? '，案例草稿已生成' : ''}`;
   return {
     ok: true,
-    receipt,
+    receipt: ownerLink ? `${receipt}，交车报告车主链接已生成` : receipt,
     data: {
       delivered: true,
       diagnosisOnly: ctx.diagnosisOnly,
       caseDraftId,
       oldParts,
       finalMileage: payload.finalMileage,
-      photos: photos.map((photo) => photo.url)
+      photos: photos.map((photo) => photo.url),
+      ownerLink
     },
     cues: [
       { type: 'delivered', stage: 'delivery' },

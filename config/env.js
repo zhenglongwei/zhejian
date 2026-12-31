@@ -8,7 +8,7 @@
  * 修改下面这一行后，在微信开发者工具中重新编译即可。
  * 真机预览/体验版选择 local 时会自动使用 staging；正式版只能使用 production。
  */
-const ACTIVE_ENV = 'staging';
+const ACTIVE_ENV = 'production';
 
 const ENVIRONMENTS = {
   local: {
@@ -36,10 +36,7 @@ const ENVIRONMENTS = {
     authMode: 'jwt',
     dataScope: '正式生产数据库。',
     devtoolsOnly: false,
-    // 当前生产仍是旧版服务，尚无 /merchant/auth/wechat-login 和 M0 工单接口。
-    // 完成生产后端迁移与发布后，将此值改为 true。
-    ready: false,
-    blockedReason: '生产门店端 API 尚未发布；请先部署生产后端，再启用 production.ready。'
+    ready: true
   }
 };
 

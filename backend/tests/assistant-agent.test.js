@@ -7,7 +7,7 @@ const { requestAgentModel } = require('../src/services/agent/model');
 const { signConfirmation, verifyConfirmation, signUndo, verifyUndo } = require('../src/services/agent/confirmation');
 const precheck = require('../src/services/agent/precheck-capability');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
-const { runAgent, confirmAgentTool, undoAgentAction } = require('../src/services/agent/agent-service');
+const { runAgent, confirmAgentTool, undoAgentAction, NOTICE_QUOTA_EXHAUSTED } = require('../src/services/agent/agent-service');
 
 const STORE = 's1';
 const AUTH = { storeId: STORE, employeeId: 'u1', actorName: '测试员工', roles: ['owner'] };
@@ -345,7 +345,7 @@ test('模型只调用只读工具后用长句声称已批量写入时仍要求�
       if (calls === 2) {
         return { content: '已将「远近光」、「转向灯」、「刹车灯」记录为正常。', toolCalls: [] };
       }
-      assert.ok(messages.some((message) => message.role === 'user' && /没有任何工具调用/.test(message.content)));
+      assert.ok(messages.some((message) => message.role === 'user' && /只读查询不算改动/.test(message.content)), '只读查询后谎称已写入时，重试提示应准确说明只读不算写入');
       if (calls === 3) {
         return {
           content: '',
@@ -1187,7 +1187,7 @@ test('runAgent 在非预检节点也能直接执行预检写工具', async () =>
   assert.equal(store.saved[1].payload.pendingActions, undefined);
 });
 
-test('页面诉求框已有文字即视为已登记并先同步工单，可直接批量标记全部正常', async () => {
+test('页面诉求框文字作为当前页面有效数据注入但不抢跑写服务端，可直接批量标记全部正常', async () => {
   const fake = statefulServices(baseOrder({ ownerRequest: '', liftDone: false, inspectionItems: [] }));
   const store = fakeDb();
   const seen = [];
@@ -1220,15 +1220,15 @@ test('页面诉求框已有文字即视为已登记并先同步工单，可直�
   assert.equal(result.aiUsed, true);
   assert.equal(result.changed, true);
   assert.equal(result.actions[0].ok, true);
-  assert.deepEqual(fake.calls.updateIntake[0].payload, { draft: true, demand: '刹车有异响' });
-  assert.equal(fake.state.order.ownerRequest, '刹车有异响');
+  assert.equal(fake.calls.updateIntake.length, 0, '页面文字不自动落库，只有模型调用写工具才写服务端');
+  assert.equal(fake.state.order.ownerRequest, '');
   assert.equal(fake.state.order.liftDone, true);
   const nonRoadCount = PRECHECK_CHECKLIST
     .filter((group) => group.group !== 'road')
     .flatMap((group) => group.items).length;
   assert.equal(fake.state.order.inspectionItems.length, nonRoadCount);
   const systemMessage = seen[0][0].content;
-  assert.match(systemMessage, /诉求：刹车有异响/);
+  assert.match(systemMessage, /车主诉求（页面输入框当前值）：刹车有异响/);
   assert.equal(systemMessage.includes('注意：车主诉求尚未登记'), false);
   assert.match(systemMessage, /不要反驳、训斥或直接拒绝店员的要求/);
 });
@@ -1418,7 +1418,7 @@ test('生成报价单先发布检查报告并清空草稿；主报价确认后�
   assert.equal(draftRows.size, 0, '发出后清空报价草稿');
   assert.equal(saved[0].auth.storeId, STORE);
 
-  // 主报价已确认：只能走补充报价，且需要增项原因与照片
+  // 主报价已确认：只能走补充报价，报价单不再强制填写增项原因
   const confirmedOrder = baseOrder({
     precheckCompletedAt: order.precheckCompletedAt,
     quotes: [{ id: 'q1', kind: 'main', status: 'confirmed', version: 1, totalCents: 48000, lines: [] }]
@@ -1451,14 +1451,6 @@ test('生成报价单先发布检查报告并清空草稿；主报价确认后�
   }, AUTH, services2);
   assert.equal(supplementDraft.ok, true);
   assert.equal(supplementDraft.data.kind, 'supplement', '主报价确认后默认改补充报价');
-  await assert.rejects(
-    () => quote.issueQuote('o1', {}, AUTH, Object.assign({}, services2, {
-      quoteService: { validateFeeSplits: realQuoteService.validateFeeSplits, saveAndIssue: async () => ({ quotes: [] }) },
-      precheckReports: { publish: async () => ({}) }
-    })),
-    /增项原因/
-  );
-  await quote.setQuoteMeta('o1', { changeReason: '拆检发现刹车盘磨损超限' }, AUTH, services2);
   const supplementIssued = await quote.issueQuote('o1', {}, AUTH, Object.assign({}, services2, {
     quoteService: { validateFeeSplits: realQuoteService.validateFeeSplits, saveAndIssue: async (orderId, payload) => ({ quotes: [{ id: 'q_s', kind: payload.kind, status: 'sent', version: 1 }] }) },
     precheckReports: { publish: async () => ({}) }
@@ -1557,7 +1549,7 @@ test('报价工具与提示词同步车主逐项决定和未发送文案', () =>
   assert.match(prompt, /status=confirmed 只代表整单已确认，不代表每项都同意/);
   assert.match(prompt, /只有 decision=agree 的项目才进入施工和结算/);
   assert.match(prompt, /“已写入、已记录、已保存、已发出、已设置、已生成”/);
-  assert.match(prompt, /补充报价必须至少关联一张有确认说明的检测或施工照片/);
+  assert.match(prompt, /补充报价可关联有确认说明的检测或施工照片（不是必填）/);
   assert.match(prompt, /本轮对话新上传、还没入库的照片传 photoUrl/);
   const workPrompt = buildSystemPrompt({
     summary: { plate: '浙A12345', workflowLabel: '施工中', demand: '刹车异响' },
@@ -1768,6 +1760,7 @@ test('runAgent 诊断场景：先出结构化诊断再出加查建议卡，诊�
   assert.equal(result.diagnosis.causes.length, 1);
   assert.equal(result.diagnosis.causes[0].ruleOut, DIAGNOSIS_ARGS.causes[0].ruleOut);
   assert.equal(result.diagnosis.steps.length, 2);
+  result.diagnosis.steps.forEach((step) => assert.ok(step.label, '诊断步骤展示文案由服务端统一给出，前端对话壳只渲染'));
   assert.equal(result.diagnosis.missingInfo, DIAGNOSIS_ARGS.missingInfo);
   assert.equal(result.confirmations.length, 1);
   assert.equal(result.confirmations[0].tool, 'add_precheck_suggestions');
@@ -1956,4 +1949,209 @@ test('没有诊断卡可提炼时，虚假「采用并加入清单」引导文�
     db: store.db, services: fake.services, callModel, confirmSecret: 'confirm-secret'
   });
   assert.equal(result.confirmations.length, 0);
+});
+
+test('店员明确要求把检查项写入页面时：运行时强制催模型补调建议卡工具，不能只复述检查项', async () => {
+  const fake = fakeServices(baseOrder({
+    ownerRequest: '启动时底盘有异响',
+    inspectionItems: [{ id: 'i1', name: '异响', checklistKey: 'road_noise', groupName: '路试', result: 'abnormal', note: '启动时有嗡嗡的异响' }]
+  }));
+  const store = fakeDb();
+  const injected = [];
+  let turn = 0;
+  const callModel = async ({ messages }) => {
+    turn += 1;
+    const last = messages[messages.length - 1];
+    if (last && last.role === 'user' && /明确要求把检查项写入页面/.test(String(last.content))) injected.push(String(last.content));
+    if (turn === 1) {
+      return { content: '', toolCalls: [{ id: 'call_1', function: { name: 'diagnose_precheck', arguments: JSON.stringify(DIAGNOSIS_ARGS) } }] };
+    }
+    if (turn === 2) {
+      return { content: '可以补这两项：1. 机脚胶检查 2. 排气管吊耳检查。要不要我生成建议卡？', toolCalls: [] };
+    }
+    if (turn === 3) {
+      return { content: '', toolCalls: [{ id: 'call_2', function: { name: 'add_precheck_suggestions', arguments: JSON.stringify(SUGGESTION_ARGS) } }] };
+    }
+    return { content: '已整理成建议卡，点下方「采用并加入清单」后才会加入预检清单。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, { orderId: 'o1', node: 'precheck', text: '你帮我把检查项写到页面中' }, {
+    db: store.db, services: fake.services, callModel, confirmSecret: 'sec'
+  });
+  assert.ok(injected.length >= 1, '明确写入意图必须触发补调工具，而不是停在复述检查项');
+  assert.equal(result.confirmations.length, 1);
+  assert.equal(result.confirmations[0].tool, 'add_precheck_suggestions');
+  assert.equal(result.changed, false, '确认卡未点击前不落库');
+});
+
+test('店员明确要求写入页面但模型反复只复述检查项时：服务端兜底补真实建议卡', async () => {
+  const fake = fakeServices(baseOrder({
+    ownerRequest: '启动时底盘有异响',
+    inspectionItems: [{ id: 'i1', name: '异响', checklistKey: 'road_noise', groupName: '路试', result: 'abnormal', note: '启动时有嗡嗡的异响' }]
+  }));
+  const store = fakeDb();
+  let turn = 0;
+  const callModel = async () => {
+    turn += 1;
+    if (turn === 1) {
+      return { content: '', toolCalls: [{ id: 'call_1', function: { name: 'diagnose_precheck', arguments: JSON.stringify(DIAGNOSIS_ARGS) } }] };
+    }
+    return { content: '要补的检查项是：发动机机脚胶检查、排气管吊耳检查。', toolCalls: [] };
+  };
+  const result = await runAgent(AUTH, { orderId: 'o1', node: 'precheck', text: '把刚才生成的检查项写入页面' }, {
+    db: store.db, services: fake.services, callModel, confirmSecret: 'sec'
+  });
+  assert.equal(result.confirmations.length, 1, '模型不调工具也必须出现真实建议卡');
+  assert.equal(result.confirmations[0].tool, 'add_precheck_suggestions');
+  assert.match(result.reply, /采用并加入清单/);
+  assert.ok(result.confirmations[0].args.checks.length >= 1);
+  assert.equal(result.changed, false);
+});
+
+test('通用明确改动意图守卫跨节点生效：报价节点只复述不调写工具也会被要求立即调用对应工具', async () => {
+  const { runToolLoop } = require('../src/services/agent/runtime');
+  const quoteTool = {
+    name: 'set_quote_meta',
+    title: '设置报价说明',
+    node: 'quote',
+    readOnly: false,
+    parameters: { type: 'object', properties: { changeReason: { type: 'string' } }, required: ['changeReason'], additionalProperties: false },
+    execute: async (args) => ({ ok: true, receipt: `已修改报价说明：${args.changeReason}` })
+  };
+  const injected = [];
+  let turn = 0;
+  const outcome = await runToolLoop({
+    messages: [{ role: 'user', content: '帮我把报价说明改成含工时费' }],
+    tools: [quoteTool],
+    advertisedTools: [quoteTool],
+    ctx: { node: 'quote', userText: '帮我把报价说明改成含工时费' },
+    callModel: async ({ messages }) => {
+      turn += 1;
+      const last = messages[messages.length - 1];
+      if (last && last.role === 'user' && /明确要求你实际改动/.test(String(last.content))) injected.push(String(last.content));
+      if (turn === 1) return { content: '报价说明可以写成含工时费，这样表达更清楚。', toolCalls: [] };
+      if (turn === 2) return { content: '', toolCalls: [{ id: 'c1', function: { name: 'set_quote_meta', arguments: JSON.stringify({ changeReason: '含工时费' }) } }] };
+      return { content: '已改好报价说明。', toolCalls: [] };
+    }
+  });
+  assert.ok(injected.length >= 1, '其他节点明确要求改动时必须催模型调用写工具');
+  assert.ok(injected[0].includes('set_quote_meta'));
+  assert.equal(outcome.events.length, 1);
+  assert.equal(outcome.events[0].ok, true);
+  assert.equal(outcome.events[0].readOnly, false);
+});
+
+test('对话入口不抢先把页面诉求写服务端；明确跨节点指令按需开放目标节点写工具', async () => {
+  const fake = fakeServices(baseOrder({ ownerRequest: '刹车异响' }));
+  const store = fakeDb();
+  let seenTools = [];
+  let seenPrompt = '';
+  const callModel = async ({ messages, tools }) => {
+    seenTools = (tools || []).map((tool) => tool.name);
+    seenPrompt = String((messages && messages[0] && messages[0].content) || '');
+    return { content: '好的，需要拆检授权时直接告诉我部位。', toolCalls: [] };
+  };
+  await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'precheck',
+    text: '帮我发起拆检授权，部位是启动机',
+    page: { node: 'precheck', fields: { demand: '底盘启动时有异响（页面还没保存）' } }
+  }, { db: store.db, services: fake.services, callModel, confirmSecret: 'sec' });
+
+  assert.equal(fake.calls.updateIntake.length, 0, '页面文字只作为上下文，不得在对话入口自动写服务端');
+  assert.ok(seenTools.includes('create_teardown_authorization'), '明确跨节点指令应临时开放拆检写工具');
+  assert.equal(seenTools.includes('add_quote_lines'), false, '只开放命中的目标业务域');
+  assert.match(seenPrompt, /本轮跨节点办理已临时开放写工具：拆检/);
+});
+
+test('跨节点纯咨询不扩域：报价页问要不要拆检，不开放拆检写工具', async () => {
+  const fake = fakeServices(baseOrder({
+    quotes: [{ id: 'q1', status: 'confirmed', totalYuan: 300, items: [] }]
+  }));
+  const store = fakeDb();
+  let seenTools = [];
+  const callModel = async ({ tools }) => {
+    seenTools = (tools || []).map((tool) => tool.name);
+    return { content: '先看现有非拆检依据，再决定要不要拆检。', toolCalls: [] };
+  };
+  await runAgent(AUTH, { orderId: 'o1', node: 'quote', text: '要不要拆检', page: { node: 'quote', summary: '报价页' } }, {
+    db: store.db, services: fake.services, callModel, confirmSecret: 'sec'
+  });
+  assert.equal(seenTools.includes('create_teardown_authorization'), false);
+});
+
+test('AI 助手达到门店当月轮数上限后直接拦截，不调模型也不落对话', async () => {
+  const fake = fakeServices();
+  const store = fakeDb();
+  const countCalls = [];
+  const db = Object.assign({}, store.db, {
+    assistantMessage: Object.assign({}, store.db.assistantMessage, {
+      count: async (args) => {
+        countCalls.push(args);
+        return 500;
+      }
+    })
+  });
+  let modelCalls = 0;
+  const result = await runAgent(AUTH, {
+    orderId: 'o1',
+    node: 'precheck',
+    text: '帮我看下这个故障'
+  }, {
+    db,
+    services: fake.services,
+    callModel: async () => { modelCalls += 1; return { content: '不该调用', toolCalls: [] }; },
+    now: new Date('2026-12-15T04:00:00.000Z')
+  });
+
+  assert.equal(result.aiUsed, false);
+  assert.equal(result.quotaExceeded, true);
+  assert.equal(result.notice, NOTICE_QUOTA_EXHAUSTED);
+  assert.equal(modelCalls, 0, '超限后不得调用模型');
+  assert.equal(store.saved.length, 0, '超限的请求不记入对话');
+  assert.equal(countCalls.length, 1);
+  assert.equal(countCalls[0].where.storeId, STORE);
+  assert.equal(countCalls[0].where.role, 'user');
+  assert.equal(countCalls[0].where.createdAt.gte.toISOString(), '2026-11-30T16:00:00.000Z');
+  assert.equal(countCalls[0].where.createdAt.lt.toISOString(), '2026-12-31T16:00:00.000Z');
+});
+
+test('AI 助手轮数按北京时间自然月统计：跨月清零，未达上限正常对话', async () => {
+  const fake = fakeServices();
+  const store = fakeDb();
+  const rows = [];
+  const db = Object.assign({}, store.db, {
+    assistantMessage: Object.assign({}, store.db.assistantMessage, {
+      count: async ({ where }) => rows.filter((row) => row.storeId === where.storeId
+        && row.role === where.role
+        && row.createdAt >= where.createdAt.gte
+        && row.createdAt < where.createdAt.lt).length
+    })
+  });
+  // 北京时间 2027-01-01 00:30，上月 12 月的 500 条不应计入新月份。
+  const now = new Date('2026-12-31T16:30:00.000Z');
+  for (let i = 0; i < 500; i += 1) {
+    rows.push({ storeId: STORE, role: 'user', createdAt: new Date('2026-12-20T04:00:00.000Z') });
+  }
+  const result = await runAgent(AUTH, { orderId: 'o1', node: 'precheck', text: '新月份第一轮' }, {
+    db,
+    services: fake.services,
+    callModel: async () => ({ content: '好的', toolCalls: [] }),
+    now
+  });
+  assert.equal(result.aiUsed, true);
+  assert.equal(store.saved.length, 2);
+
+  // 本月（北京时间 1 月）已经用满 500 轮则拦截。
+  for (let i = 0; i < 500; i += 1) {
+    rows.push({ storeId: STORE, role: 'user', createdAt: new Date('2027-01-05T04:00:00.000Z') });
+  }
+  const blocked = await runAgent(AUTH, { orderId: 'o1', node: 'precheck', text: '第五零一轮' }, {
+    db,
+    services: fake.services,
+    callModel: async () => ({ content: '不该调用', toolCalls: [] }),
+    now
+  });
+  assert.equal(blocked.aiUsed, false);
+  assert.equal(blocked.quotaExceeded, true);
+  assert.equal(blocked.notice, NOTICE_QUOTA_EXHAUSTED);
 });

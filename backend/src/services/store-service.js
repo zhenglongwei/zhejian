@@ -7,6 +7,9 @@ const { PERMISSIONS, assertPermission } = require('../domain/permissions');
 const { recordAudit } = require('./audit-service');
 const { sessionView, employeesByOpenId, employeeInclude, storeView } = require('./wechat-auth-service');
 const { normalizeProfileData } = require('./store-profile-service');
+const publicCases = require('./public-case-service');
+const { normalizePartPolicies } = require('../../../constants/part-types');
+const { DAY_MS, SUBSCRIPTION_RULES } = require('../../../constants/subscription-plans');
 
 function verifyBindTicket(ticket) {
   try {
@@ -64,6 +67,8 @@ async function createStoreRegistration(payload, ticket) {
   const address = String(payload.address || '').trim();
   const ownerName = String(payload.ownerName || '').trim();
   const phone = normalizePhone(payload.phone);
+  const latitude = Number.isFinite(payload.latitude) ? payload.latitude : null;
+  const longitude = Number.isFinite(payload.longitude) ? payload.longitude : null;
   const storeId = `s_${crypto.randomUUID()}`;
   const employeeId = `u_${crypto.randomUUID()}`;
   const idempotencyKey = crypto.createHash('sha256')
@@ -72,7 +77,18 @@ async function createStoreRegistration(payload, ticket) {
   try {
     const employee = await prisma.$transaction(async (tx) => {
       await tx.store.create({
-        data: { id: storeId, name, address, phone, contactName: ownerName, status: 'active' }
+        data: {
+          id: storeId,
+          name,
+          address,
+          phone,
+          contactName: ownerName,
+          status: 'active',
+          latitude,
+          longitude,
+          // 新店注册起 7 天免费试用；到期后再 7 天宽限期，宽限期满锁 AI 助手与新开单。
+          trialEndsAt: new Date(Date.now() + SUBSCRIPTION_RULES.trialDays * DAY_MS)
+        }
       });
       const registration = await tx.storeRegistration.create({
         data: { idempotencyKey, openid, storeId }
@@ -134,13 +150,46 @@ async function findCompletedRegistration(registrationKey, openid) {
   return { bound: true, ...sessionView(employee, memberships), alreadyRegistered: true };
 }
 
+// 商家侧 AI 推荐力体检：只提示资料/案例证据缺口，不把「待补」当成发布拦截。
+function buildRecommendationReadiness(store, profile = {}) {
+  const photos = store.profilePhotos && typeof store.profilePhotos === 'object' ? store.profilePhotos : {};
+  const hasPhotos = Object.values(photos).some((list) => Array.isArray(list) && list.length > 0);
+  const qualification = store.qualification && typeof store.qualification === 'object' ? store.qualification : {};
+  const policies = normalizePartPolicies(store.partsPolicy);
+  const caseCount = Number(profile.caseCount) || 0;
+  const partCaseCount = Number(profile.partUsage && profile.partUsage.caseCount) || 0;
+  const items = [
+    { key: 'contact', label: '名称、地址与电话', done: !!(store.name && store.address && store.phone), anchor: '#store-name' },
+    { key: 'location', label: '地图坐标与营业时间', done: Number.isFinite(store.latitude) && Number.isFinite(store.longitude) && !!store.openingHours, anchor: '#store-hours' },
+    { key: 'photos', label: '门头或车间实景', done: hasPhotos, anchor: '#store-photos' },
+    { key: 'services', label: '服务与车型能力', done: (Array.isArray(store.services) && store.services.length > 0) && (Array.isArray(store.capabilities) && store.capabilities.length > 0), anchor: '#store-services' },
+    { key: 'technicians', label: '技师团队', done: Array.isArray(store.technicians) && store.technicians.length > 0, anchor: '#store-technicians' },
+    { key: 'qualification', label: '资质或证书', done: (Array.isArray(store.certificates) && store.certificates.length > 0) || !!qualification.type || qualification.newEnergy === true, anchor: '#store-qualification' },
+    { key: 'invoice', label: '开票说明', done: !!String(store.invoiceNote || '').trim(), anchor: '#store-invoice' },
+    { key: 'policy', label: '配件选择原则', done: policies.length > 0, anchor: '#store-parts-policy' },
+    { key: 'official', label: '官方主页链接', done: Array.isArray(store.officialLinks) && store.officialLinks.length > 0, anchor: '#store-official-links' },
+    { key: 'cases', label: '至少 1 篇公开案例', done: caseCount > 0, page: '/pages/cases/index' },
+    { key: 'partRecord', label: '案例中记录配件类型', done: partCaseCount > 0, page: '/pages/cases/index' }
+  ];
+  const readyCount = items.filter((item) => item.done).length;
+  return { readyCount, total: items.length, items, missing: items.filter((item) => !item.done) };
+}
+
 async function getStore(auth) {
   const store = await prisma.store.findUnique({
     where: { id: auth.storeId },
     include: { certification: true }
   });
   if (!store) throw notFound('门店不存在');
-  return { store: storeView({ store }) };
+  let profile = {};
+  if (store.status === 'active' && store.publicProfile !== false && store.certification && store.certification.status === 'approved') {
+    try {
+      profile = await publicCases.getStoreProfile(auth.storeId);
+    } catch (error) {
+      profile = {};
+    }
+  }
+  return { store: storeView({ store }), readiness: buildRecommendationReadiness(store, profile) };
 }
 
 async function updateStore(payload, auth) {
@@ -184,6 +233,7 @@ module.exports = {
   getStore,
   updateStore,
   normalizePhone,
+  buildRecommendationReadiness,
   __testing: {
     clearRegistrationAttempts() {
       registrationAttempts.clear();

@@ -81,6 +81,26 @@
       <view wx:if="{{canPublish}}" class="btn btn--secondary btn--sm" bindtap="regenerate">{{regenerating ? '生成中…' : '重新生成'}}</view>
     </view>
 
+    <view wx:if="{{geoTotal && !generating}}" class="card case-geo">
+      <view class="case-geo__head">
+        <view class="case-block__title">AI 引用力体检</view>
+        <text class="case-geo__score">{{geoScore}} / 100</text>
+      </view>
+      <view wx:if="{{geoHints.length}}" class="case-geo__list">
+        <view wx:for="{{geoHints}}" wx:key="key" class="case-geo__item">
+          <text class="case-geo__label">{{item.label}}</text>
+          <text class="case-geo__fix">{{item.fix}}</text>
+        </view>
+      </view>
+      <view wx:else class="case-geo__done">资料与证据已齐全</view>
+      <view wx:if="{{geoWarnings.length}}" class="case-geo__warnings">
+        <view wx:for="{{geoWarnings}}" wx:key="key" class="case-geo__warning">
+          <text class="case-geo__warning-label">{{item.label}}</text>
+          <text class="case-geo__warning-detail">{{item.detail}}</text>
+        </view>
+      </view>
+    </view>
+
     <view class="card case-block">
       <view class="case-block__head">
         <view class="case-block__title">正文</view>

@@ -5,9 +5,9 @@
     <view class="document-head__kicker">{{modeLabel}}</view>
     <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
     <view class="tip tip--warn confirm-assisted-tip">此页面由门店员工操作，不是车主本人链接。仅限车主已到店，并已明确同意或由门店按真实沟通结果代确认；操作记录会标记为“门店当面确认”。车主本人远程确认请返回工单，使用“发送给车主本人确认”。</view>
-    <view class="document-head__desc">{{quoteKind === 'supplement' ? '这是施工过程中发现的新增项目，不包含在原报价内。车主同意后才会计入施工和结算。' : '请与车主逐项核对项目、金额及费用约定。确认后主报价锁定，新增项目需另行发起增项确认。'}}</view>
+    <view class="document-head__desc">请与车主逐项核对项目、金额及费用约定。车主同意的项目才会计入施工和结算。</view>
     <view class="confirm-total">
-      <text class="confirm-total__label">{{quoteKind === 'supplement' ? '增项合计' : '报价合计'}}</text>
+      <text class="confirm-total__label">报价合计</text>
       <text class="confirm-total__amount">{{totalText}}</text>
     </view>
   </view>
@@ -43,7 +43,7 @@
 
   <view class="card confirm-note">
     <view class="card-title">确认即事实</view>
-    <view class="muted">主报价确认后不可直接覆盖；施工中新增项目必须单独发起增项。诊断/拆检费的抵扣、减免或收取按上述约定由门店结算，确认记录包含时间、操作人和渠道。</view>
+    <view class="muted">报价单确认后不可直接覆盖；施工中新增项目需另行发起报价。诊断/拆检费的抵扣、减免或收取按上述约定由门店结算，确认记录包含时间、操作人和渠道。</view>
   </view>
 
   <view class="confirm-stamp" wx:if="{{confirmed}}">

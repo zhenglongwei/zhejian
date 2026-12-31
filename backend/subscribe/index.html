@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>门店套餐 · 辙见</title>
+  <link rel="stylesheet" href="/subscribe/subscribe.css">
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <div class="brand">辙见</div>
+      <h1>门店套餐</h1>
+      <p id="store-line" class="store-line">加载中…</p>
+    </header>
+
+    <section id="error-box" class="panel error-box is-hidden">
+      <p id="error-text"></p>
+    </section>
+
+    <div id="pay-view" class="is-hidden">
+      <section class="panel status-panel">
+        <div class="status-top">
+          <span class="status-label">当前状态</span>
+          <span id="state-badge" class="badge"></span>
+        </div>
+        <p id="status-detail" class="status-detail"></p>
+      </section>
+
+      <section id="plans-panel" class="panel">
+        <h2>选择套餐</h2>
+        <div id="plan-list" class="plan-list"></div>
+        <button id="pay-btn" class="pay-btn" type="button">微信扫码支付</button>
+        <p id="pay-error" class="pay-error"></p>
+      </section>
+
+      <section id="qr-panel" class="panel qr-panel is-hidden">
+        <h2>微信扫码支付</h2>
+        <p id="qr-summary" class="qr-summary"></p>
+        <img id="qr-img" class="qr-img" alt="微信支付二维码">
+        <p class="qr-tip">请用微信扫一扫完成支付</p>
+        <p id="qr-status" class="qr-status">等待支付…</p>
+        <button id="qr-reset" class="ghost-btn" type="button">重新选择套餐</button>
+      </section>
+
+      <section id="success-panel" class="panel success-panel is-hidden">
+        <h2>支付成功</h2>
+        <p id="success-text" class="success-text"></p>
+        <button id="success-again" class="ghost-btn" type="button">继续续费</button>
+      </section>
+    </div>
+  </main>
+  <script src="/subscribe/subscribe.js"></script>
+</body>
+</html>

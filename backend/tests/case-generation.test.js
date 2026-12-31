@@ -330,8 +330,9 @@ test('图片跟着具体项目：施工项、检查项各自挂自己的照片',
 
   const publicView = buildPublicCaseView(item, { fullContent: true });
   const html = render.renderCase({ site: { name: '辙见案例库' }, item: publicView, path: '/cases/c1' });
-  const workAt = html.indexOf('清理刹车片与轮胎间异物');
-  const nextWorkAt = html.indexOf('复检制动效果');
+  const articleAt = html.indexOf('<article');
+  const workAt = html.indexOf('清理刹车片与轮胎间异物', articleAt);
+  const nextWorkAt = html.indexOf('复检制动效果', workAt);
   assert.ok(workAt > -1 && nextWorkAt > workAt);
   const workBlock = html.slice(workAt, nextWorkAt);
   assert.match(workBlock, /case-images\/ci1/, '施工项 1 的图挂在这一项下面');
@@ -459,8 +460,9 @@ test('交车结果去模型化：模型多写的交车承诺不会进正文，�
             title: '大众 朗逸 2021 前刹车片更换',
             body: { delivery: '随车提供纸质保养记录，注明更换配件型号及质保期限。' },
             faq: [
-              { question: '前刹车片磨薄了还能继续开吗？', answer: '建议尽快更换，别跑高速或急刹。这辆车前刹车片厚度已经不足，换完再开更稳妥。' },
+              { question: '刹车片磨薄了还能继续开吗？', answer: '建议尽快更换，别跑高速或急刹。这辆车前刹车片厚度已经不足，换完再开更稳妥。' },
               { question: '刹车片为什么要成对换？', answer: '同一轴两侧磨损要一致，只换一边容易跑偏。这次前刹车片已按标准一起更换，并做了路试确认。' },
+              { question: '换前刹车片费用里都包含什么？', answer: '主要包括配件和工时。这辆车报价已把配件和工时分开列明，车主逐项确认后施工。' },
               { question: '换完刹车片需要磨合吗？', answer: '新片和旧盘需要一段时间贴合，头几百公里别急刹。这辆车换完路试正常，后续留意异响是否复发即可。' }
             ]
           })
@@ -490,6 +492,38 @@ test('送模提示词只要标题和 FAQ，不再让模型写交车结果，并�
   assert.doesNotMatch(prompt, /交车:/);
   assert.match(prompt, /不编造具体市场价区间/);
   assert.match(prompt, /保养周期/);
+  assert.match(prompt, /不要把整段定义抄进答案/);
+  assert.match(prompt, /至少 2 个本单可核对事实/);
+  assert.match(prompt, /每条答案都必须出现至少一个本单数字或具体部件\/配件\/质检结论/);
+  assert.match(prompt, /不要大段科普/);
+});
+
+test('送模事实包含配件型号，避免模型误写「型号未记录」', () => {
+  const { buildFacts, factsPrompt } = require('../src/services/case-generation-service');
+  const order = sampleOrder();
+  order.quotes[0].lines[0] = {
+    ...order.quotes[0].lines[0],
+    name: '前刹车片更换',
+    supplyType: 'parts',
+    partSource: 'store',
+    partBrand: '博世',
+    partModel: 'BP-1234',
+    partTier: 'brand',
+    partBasis: 'owner_budget',
+    priceCents: 52000,
+    feeSplit: { partsFeeCents: 40000, laborFeeCents: 12000, otherFeeCents: 0 }
+  };
+  const prompt = factsPrompt(buildFacts(order));
+  assert.match(prompt, /"配件品牌":"博世"/);
+  assert.match(prompt, /"配件型号":"BP-1234"/);
+});
+
+test('FAQ 禁止编造具体保养/检查周期，写明按保养手册执行', () => {
+  const { FAQ_FABRICATED_CYCLE } = require('../src/services/case-generation-service');
+  assert.equal(FAQ_FABRICATED_CYCLE.test('建议每1.5万公里检查一次正时系统张紧状态'), true);
+  assert.equal(FAQ_FABRICATED_CYCLE.test('每 5000 公里更换机油即可'), true);
+  assert.equal(FAQ_FABRICATED_CYCLE.test('质保 6 个月或 1 万公里，以先到为准'), false);
+  assert.equal(FAQ_FABRICATED_CYCLE.test('后续按保养手册定期检查正时系统状态'), false);
 });
 
 test('图注禁用无法核实的断言：全新、已更换、已换新、修好、施工完成一律丢弃', () => {

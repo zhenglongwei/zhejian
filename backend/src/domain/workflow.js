@@ -26,6 +26,15 @@ function confirmedSupplements(order) {
   return activeQuotes(order).filter((quote) => quote.kind === 'supplement' && quote.status === 'confirmed');
 }
 
+// 车主已同意、可以进入施工的项目（拆检费属检查项，不算施工项目）。
+function confirmedRepairLines(order) {
+  return activeQuotes(order)
+    .filter((quote) => quote.status === 'confirmed')
+    .reduce((result, quote) => result.concat((quote.lines || []).filter((line) => (
+      (line.kind || 'repair') === 'repair' && (line.decision || 'agree') === 'agree'
+    ))), []);
+}
+
 function quoteTotal(quote) {
   return quote ? quote.totalCents : 0;
 }
@@ -59,7 +68,7 @@ function settlementAmounts(order) {
 }
 
 // 拆检优先于正式维修：已有已确认拆检授权（含报价确认视同授权）但部位未登记、
-// 结果未记全或报告未发布时，开工前流程停在待拆检。
+// 结果未记全时，开工前流程停在待拆检。拆检报告在结果记全时由系统自动生成并随报价单附带，不再单独卡报告发布。
 function teardownPending(order) {
   const authorizations = order.diagnosticAuthorizations || [];
   const confirmedDisassembly = authorizations.filter((item) => item.status === 'confirmed' && item.kind === 'disassembly');
@@ -67,7 +76,7 @@ function teardownPending(order) {
   const items = order.teardownItems || [];
   const authorized = teardownDomain.authorizedItems(items, authorizations);
   const missing = teardownDomain.missingResultItems(items, authorizations);
-  return !authorized.length || missing.length > 0 || !(order.teardownReports || []).length;
+  return !authorized.length || missing.length > 0;
 }
 
 function workflowOf(order) {
@@ -103,7 +112,7 @@ function workflowOf(order) {
     return { status: 'quote_ready', label: '待报价', stage: 'quote' };
   }
 
-  if (!order.startedAt && !order.repairCompletedAt && teardownPending(order)) {
+  if (teardownPending(order) && !order.repairCompletedAt) {
     return { status: 'teardown_pending', label: '待拆检', stage: 'teardown' };
   }
 
@@ -121,6 +130,11 @@ function workflowOf(order) {
     }
   }
   if (order.qualityStatus === 'rework') return { status: 'rework', label: '返工中', stage: 'repair' };
+  // 主报价已确认但还没有任何可施工项目（例如只确认了拆检费）：
+  // 拆检完成后先回到报价节点，把真正的维修项目报价给车主确认，再进入派工/开工。
+  if (!confirmedRepairLines(order).length) {
+    return { status: 'supplement_ready', label: '待报价', stage: 'quote' };
+  }
   if (order.startedAt) return { status: 'repairing', label: '施工中', stage: 'repair' };
   if (!order.assignedToId) return { status: 'assignment_pending', label: '待派工', stage: 'repair' };
   return { status: 'ready_to_start', label: '待开工', stage: 'repair' };
@@ -133,6 +147,7 @@ module.exports = {
   confirmedMainQuote,
   pendingSupplement,
   confirmedSupplements,
+  confirmedRepairLines,
   settlementAmounts,
   quoteTotal
 };

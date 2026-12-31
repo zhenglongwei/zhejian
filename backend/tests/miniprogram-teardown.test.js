@@ -204,14 +204,41 @@ test('拆检页不再提供 AI 清单草稿；头部展示已授权内容并可�
   page.heroAction();
   assert.equal(page.data.activeTab, 'record');
 
-  // 全部部位已记录但报告未发布：头部动作指向报告页签。
+  // 全部部位已记录且未见异常：此前只有拆检项时头部动作直接去报价页新增项目重新报价（不再单独卡发布报告）。
   page.applyView(teardownView({
     items: [item({ authorizationId: 'da_1', authorizationStatus: 'confirmed', recordable: true, result: 'normal', resultLabel: '拆检未见异常' })],
     authorizations: [auth],
+    missingResultParts: [],
+    hasConfirmedRepairItems: false
+  }));
+  assert.equal(page.data.allResultsRecorded, true);
+  assert.equal(page.data.hasAbnormalResult, false);
+  assert.equal(page.data.hero.actionKind, 'quote');
+  assert.match(page.data.hero.actionLabel, /^去报价$/);
+
+  // 全部部位未见异常且已确认报价里已有施工项目：直接去工单安排施工。
+  page.applyView(teardownView({
+    items: [item({ authorizationId: 'da_1', authorizationStatus: 'confirmed', recordable: true, result: 'normal', resultLabel: '拆检未见异常' })],
+    authorizations: [auth],
+    missingResultParts: [],
+    hasConfirmedRepairItems: true
+  }));
+  assert.equal(page.data.hero.actionKind, 'order');
+  assert.match(page.data.hero.actionLabel, /去工单安排施工/);
+
+  // 全部部位已记录且有异常：头部动作去报价页带出增项。
+  page.applyView(teardownView({
+    items: [item({ authorizationId: 'da_1', authorizationStatus: 'confirmed', recordable: true, result: 'abnormal', resultLabel: '拆检发现异常', finding: '活塞卡滞' })],
+    authorizations: [auth],
     missingResultParts: []
   }));
-  assert.equal(page.data.hero.actionTab, 'report');
-  assert.match(page.data.hero.actionLabel, /去发布拆检报告/);
+  assert.equal(page.data.hasAbnormalResult, true);
+  assert.equal(page.data.hero.actionKind, 'quote');
+  assert.match(page.data.hero.actionLabel, /^去报价$/);
+  assert.equal(page.data.reportFindings.length, 1, '报告页签能直接预览拆检发现内容');
+  assert.equal(page.data.reportFindings[0].part, '前轮刹车卡钳');
+  assert.equal(page.data.reportFindings[0].reportDetailLabel, '拆检发现');
+  assert.equal(page.data.reportFindings[0].finding, '活塞卡滞');
 
   // 还没有授权时头部为空态，动作去发起授权。
   page.applyView(teardownView({ items: [], authorizations: [] }));
@@ -238,12 +265,12 @@ test('未授权项可手工登记与增删改', async () => {
     page.setData({ 'itemForm.part': '' });
     page.submitItemForm();
     await flush();
-    assert.equal(saved, null, '缺三要素不能保存');
+    assert.equal(saved, null, '缺必填项不能保存');
 
+    const mergedReason = '预检发现刹车片磨损接近极限，拆开看卡钳活塞是否发卡';
     page.setData({
       'itemForm.part': '前轮刹车卡钳',
-      'itemForm.reason': '预检发现刹车片磨损接近极限',
-      'itemForm.inspectTarget': '卡钳活塞是否发卡',
+      'itemForm.reason': mergedReason,
       'itemForm.sourceItemName': '刹车片厚度'
     });
     page.submitItemForm();
@@ -254,13 +281,13 @@ test('未授权项可手工登记与增删改', async () => {
         items: [{
           id: '',
           part: '前轮刹车卡钳',
-          reason: '预检发现刹车片磨损接近极限',
-          inspectTarget: '卡钳活塞是否发卡',
+          reason: mergedReason,
+          inspectTarget: mergedReason,
           source: 'manual',
           sourceItemName: '刹车片厚度',
           nonTeardownBasis: {
-            doubt: '前轮刹车卡钳：预检发现刹车片磨损接近极限',
-            checks: [{ status: 'not_done', reasonCode: 'cannot_observe_target' }]
+            doubt: `前轮刹车卡钳：${mergedReason}`,
+            checks: []
           }
         }]
       }
@@ -268,10 +295,48 @@ test('未授权项可手工登记与增删改', async () => {
     assert.equal(page.data.items.length, 1);
     assert.equal(page.data.authRows.length, 1, '未授权部位进入待授权列表');
     assert.equal(page.data.recordRows.length, 0, '未授权部位不能记录结果');
+
+    // 编辑已有部位：原已关联的已做检查与来源异常项不因隐藏字段而丢失。
+    page.applyView(teardownView({
+      items: [item({
+        id: 'ti_edit',
+        sourceItemName: '刹车片厚度异常',
+        nonTeardownBasis: {
+          doubt: '前轮刹车卡钳：预检发现刹车片磨损接近极限',
+          checks: [{ status: 'done', inspectionItemId: 'i1' }, { status: 'not_done', reasonCode: 'no_equipment' }]
+        }
+      })]
+    }));
+    page.openItemForm({ currentTarget: { dataset: { id: 'ti_edit' } } });
+    assert.deepEqual(page.data.itemForm.basisCheckIds, ['i1']);
+    assert.equal(page.data.itemForm.basisReasonCode, 'no_equipment');
+    assert.equal(page.data.itemForm.sourceItemName, '刹车片厚度异常');
+    assert.equal(page.data.itemForm.visible, true);
+    assert.match(page.data.itemForm.reason, /预检发现刹车片磨损接近极限/, '编辑时合并回显原因为与检查目标');
   } finally {
     api.saveTeardownItems = originalSave;
     delete global.wx;
   }
+
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/teardown/index.wxml'), 'utf8');
+  assert.match(wxml, /id="teardown-item-form"/);
+  assert.match(wxml, /activeTab !== 'record'/);
+  assert.match(wxml, /reportFindings/);
+  assert.match(wxml, /报告内容/);
+  assert.doesNotMatch(wxml, /去报价页/);
+  assert.match(wxml, /登记拆检部位/);
+  assert.match(wxml, /为什么拆、拆完看什么/);
+  assert.doesNotMatch(wxml, /id="teardown-item-target"/);
+  assert.doesNotMatch(wxml, /不做其他检查的原因/);
+  assert.doesNotMatch(wxml, /basisReasonOptions/);
+  assert.doesNotMatch(wxml, /chooseBasisReason/);
+  assert.doesNotMatch(wxml, /依据的预检异常项/);
+  assert.doesNotMatch(wxml, /已做检查（点选关联/);
+  assert.doesNotMatch(wxml, /basisCheckOptions/);
+  assert.doesNotMatch(wxml, /toggleBasisCheck/);
+  const formAt = wxml.indexOf('id="teardown-item-form"');
+  const listAt = wxml.indexOf('id="teardown-auth-items"');
+  assert.ok(formAt > 0 && listAt > formAt, '登记表单放到候选部位列表上方，打开即见');
 });
 
 test('授权必须写明明确费用：不做上限授权、不做按实结算', async () => {
@@ -289,8 +354,11 @@ test('授权必须写明明确费用：不做上限授权、不做按实结算',
   };
   try {
     page.applyView(teardownView({ items: [item()] }));
-    assert.deepEqual(page.data.channelLabels, ['车主小程序确认', '店员核对线下确认'], '门店不能代填车主链接确认');
-
+    assert.equal(page.data.channelLabels, undefined, '授权页不再让店员选确认方式，统一走车主小程序确认');
+    assert.equal(typeof page.onChannelChange, 'undefined');
+    const wxml = fs.readFileSync(path.join(ROOT, 'pages/teardown/index.wxml'), 'utf8');
+    assert.doesNotMatch(wxml, /确认方式/);
+    assert.doesNotMatch(wxml, /channelLabels/);
     page.createAuthorization();
     await flush();
     assert.equal(sent, null, '未填金额、约定、风险不能发起授权');
@@ -320,6 +388,36 @@ test('授权必须写明明确费用：不做上限授权、不做按实结算',
     });
     assert.equal(page.data.authRows.length, 0, '已发起授权的部位不再重复授权');
     assert.equal(page.data.recordRows.length, 0, '待车主确认的部位不能记录拆检结果');
+  } finally {
+    api.createTeardownAuthorization = original;
+    delete global.wx;
+  }
+});
+
+test('可预见风险没有时允许填“无”', async () => {
+  installWx();
+  const api = require('../../services/api');
+  const page = setupPage();
+  const original = api.createTeardownAuthorization;
+  let sent = null;
+  api.createTeardownAuthorization = async (orderId, payload) => {
+    sent = { orderId, payload };
+    return teardownView({
+      items: [item({ editable: false, authorizationId: 'da_1', authorizationStatus: 'pending' })],
+      authorizations: [{ id: 'da_1', status: 'pending', amount: 0, feeTerms: '本次免费拆检不收费', risks: '无', parts: ['前轮刹车卡钳'] }]
+    });
+  };
+  try {
+    page.applyView(teardownView({ items: [item()] }));
+    page.setData({
+      'authForm.amountYuan': '0',
+      'authForm.feeTerms': '本次免费拆检不收费',
+      'authForm.risks': '无'
+    });
+    page.createAuthorization();
+    await flush();
+    assert.ok(sent, '风险填“无”可以发起授权');
+    assert.equal(sent.payload.risks, '无');
   } finally {
     api.createTeardownAuthorization = original;
     delete global.wx;
@@ -437,9 +535,12 @@ test('车主端拆检报告页展示已拆情况、未拆部位与授权，告�
       vehicle: { plate: '浙A12345', brand: '大众', model: '朗逸', mileage: 68000 },
       demand: '刹车异响',
       authorizations: [{ id: 'da_1', amount: 20000, feeTerms: '拆检费 200 元', risks: '拆装风险', confirmedAt: '2026-12-18T01:00:00.000Z', parts: ['前轮刹车卡钳'] }],
-      findings: [{ id: 'ti_1', part: '前轮刹车卡钳', reason: '预检疑点', inspectTarget: '看卡钳', result: 'abnormal', resultLabel: '拆检发现异常', finding: '活塞发卡', photos: [{ id: 'p1', url: 'https://img/1.jpg', caption: '' }] }],
+      findings: [
+        { id: 'ti_1', part: '前轮刹车卡钳', reason: '预检疑点', inspectTarget: '看卡钳', result: 'abnormal', resultLabel: '拆检发现异常', finding: '活塞发卡', photos: [{ id: 'p1', url: 'https://img/1.jpg', caption: '' }] },
+        { id: 'ti_3', part: '右前轮', reason: '复检确认', inspectTarget: '看轴承', result: 'normal', resultLabel: '拆检未见异常', finding: '', photos: [] }
+      ],
       unchecked: [{ id: 'ti_2', part: '后轮刹车卡钳', reason: '车主暂不处理', inspectTarget: '看卡钳' }],
-      summary: { total: 2, abnormal: 1, normal: 0, unchecked: 1 },
+      summary: { total: 3, abnormal: 1, normal: 1, unchecked: 1 },
       notice: '本报告只记录本次已授权拆检范围内实际看到的情况。'
     },
     quote: { available: false, text: '维修方案和费用以门店另行提供的报价单为准。' }
@@ -450,12 +551,18 @@ test('车主端拆检报告页展示已拆情况、未拆部位与授权，告�
     page.load();
     await flush();
     const report = page.data.report;
-    assert.equal(report.findings.length, 1);
+    assert.equal(report.findings.length, 2);
     assert.equal(report.findings[0].photos.length, 1);
+    assert.deepEqual(report.abnormalFindings.map((item) => item.part), ['前轮刹车卡钳']);
+    assert.deepEqual(report.normalFindings.map((item) => item.part), ['右前轮']);
+    assert.equal(report.abnormalFindings[0].finding, '活塞发卡');
     assert.equal(report.unchecked.length, 1);
     assert.equal(report.authorizations[0].amountText, '¥200');
     assert.equal(report.authorizations[0].partsText, '前轮刹车卡钳');
+    assert.deepEqual(report.authorizations[0].items, [{ part: '前轮刹车卡钳', reason: '预检疑点' }],
+      '旧快照没有授权 items 时，用报告 findings 里的同部位拆检原因回填');
     assert.equal(report.vehicleText, '大众 朗逸');
+    assert.equal(report.noticeLines.length, 1, '注意事项按句拆成独立条目');
     assert.ok(report.publishedAtText);
   } finally {
     api.getOwnerTeardownReport = original;
@@ -463,10 +570,13 @@ test('车主端拆检报告页展示已拆情况、未拆部位与授权，告�
   }
 
   const ownerWxml = fs.readFileSync(path.join(ROOT, 'pages/owner/teardown/index.wxml'), 'utf8');
-  assert.match(ownerWxml, /report\.findings/);
+  assert.match(ownerWxml, /report\.abnormalFindings/);
+  assert.match(ownerWxml, /report\.normalFindings/);
   assert.match(ownerWxml, /report\.unchecked/);
   assert.match(ownerWxml, /report\.authorizations/);
-  assert.match(ownerWxml, /report\.notice/);
+  assert.match(ownerWxml, /report\.noticeLines/);
+  assert.match(ownerWxml, /拆检原因/);
+  assert.doesNotMatch(ownerWxml, /为什么拆|拆完看什么|请您留意/, '车主拆检报告不再重复授权时的口语化说明');
   const diagnosisWxml = fs.readFileSync(path.join(ROOT, 'pages/owner/diagnosis/index.wxml'), 'utf8');
   assert.match(diagnosisWxml, /detail\.items/);
   assert.match(diagnosisWxml, /为什么必须拆/);
@@ -503,7 +613,7 @@ test('拆检页接入悬浮对话；车主侧未拆检与未检查口径一致',
   assert.equal(json.usingComponents['agent-chat'], '/components/agent-chat/index');
 
   const ownerTeardown = fs.readFileSync(path.join(ROOT, 'pages/owner/teardown/index.wxml'), 'utf8');
-  assert.match(ownerTeardown, /以下部位本次没有拆检，不代表正常；如需补检请联系门店。/);
+  assert.match(ownerTeardown, /本次未拆检，不代表正常；如需补检请联系门店。/);
   assert.match(ownerTeardown, /item\.reason \|\| '本次未拆检'/);
   const ownerQuote = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
   assert.match(ownerQuote, /teardownReport\.unchecked\.length/);
@@ -894,7 +1004,7 @@ test('对话推进：先保存拆检结果，异常项带出增项进入补充�
       items: [{ id: 'ti_1', result: 'abnormal', finding: '活塞发卡', photos: [{ url: 'storage://p1', caption: '' }] }]
     });
     assert.equal(page.data.assistantApplied.advance.status, 'ready');
-    assert.equal(page.data.assistantApplied.advance.nextLabel, '去报价页带出增项');
+    assert.equal(page.data.assistantApplied.advance.nextLabel, '去报价');
     assert.match(page.data.assistantApplied.progressText, /异常项可以带到报价页作为检测发现/);
     assert.equal(page.data.abnormalResultItems.length, 1);
     assert.equal(page.data.abnormalResultItems[0].part, '前轮刹车卡钳');
@@ -905,7 +1015,7 @@ test('对话推进：先保存拆检结果，异常项带出增项进入补充�
     assert.equal(publishCount, 0, '有异常项时先带去报价，不发布报告');
     assert.equal(page.data.assistantApplied.advance.status, 'done');
     assert.equal(page.data.assistantApplied.advance.nextUrl, '/pages/quote/edit/index?id=o1&kind=supplement');
-    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '去报价页带出增项');
+    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '去报价');
     assert.match(page.data.assistantApplied.advance.hint, /已打开报价页/);
     assert.ok(wxCalls.navigate.includes('/pages/quote/edit/index?id=o1&kind=supplement'));
 
@@ -936,7 +1046,7 @@ test('对话推进：先保存拆检结果，异常项带出增项进入补充�
   }
 });
 
-test('对话推进：没有异常项时保存后直接发布拆检报告；继续只提示补齐', async () => {
+test('对话推进：没有异常项时保存后不再发布报告，按已确认报价分流去重新报价或直接施工；继续只提示补齐', async () => {
   const calls = installWx();
   const api = require('../../services/api');
   const page = setupPage();
@@ -949,17 +1059,15 @@ test('对话推进：没有异常项时保存后直接发布拆检报告；继�
     saveCount += 1;
     return teardownView({
       items: [item({ id: 'ti_1', editable: false, recordable: true, authorizationId: 'da_1', authorizationStatus: 'confirmed', result: 'normal', resultLabel: '拆检未见异常' })],
-      canPublish: true
+      canPublish: true,
+      hasConfirmedRepairItems: false,
+      latestReport: { id: 'tr_1', version: 1, summary: { total: 1, abnormal: 0, normal: 1, unchecked: 0 } }
     });
   };
   let publishCount = 0;
   api.publishTeardownReport = async () => {
     publishCount += 1;
-    return Object.assign(teardownView({
-      items: [item({ id: 'ti_1', editable: false, recordable: true, authorizationId: 'da_1', authorizationStatus: 'confirmed', result: 'normal', resultLabel: '拆检未见异常' })],
-      latestReport: { id: 'tr_1', version: 1, summary: { total: 1, abnormal: 0, normal: 1, unchecked: 0 } },
-      reports: [{ id: 'tr_1', version: 1 }]
-    }), { id: 'tr_1', version: 1 });
+    return teardownView({});
   };
   try {
     page.applyView(teardownView({
@@ -987,15 +1095,29 @@ test('对话推进：没有异常项时保存后直接发布拆检报告；继�
     await page.onAssistantAdvance({ detail: { messageId: 'm_2', action: 'next' } });
     assert.equal(saveCount, 1);
     assert.equal(page.data.assistantApplied.advance.status, 'ready');
-    assert.equal(page.data.assistantApplied.advance.nextLabel, '发布拆检报告');
+    assert.equal(page.data.assistantApplied.advance.nextLabel, '去报价');
     assert.equal(page.data.abnormalResultItems.length, 0);
 
+    // 拆检结果记全后报告已自动生成，推进时不再单独调用发布报告，直接带去报价页新增项目。
     await page.onAssistantAdvance({ detail: { messageId: 'm_2', action: 'next' } });
-    assert.equal(publishCount, 1);
+    assert.equal(publishCount, 0);
     assert.equal(page.data.assistantApplied.advance.status, 'done');
-    assert.match(page.data.assistantApplied.progressText, /拆检结果已保存，拆检报告已发布/);
-    assert.match(page.data.assistantApplied.advance.hint, /拆检报告已发布/);
-    assert.equal(calls.navigate.length, 0);
+    assert.match(page.data.assistantApplied.progressText, /拆检结果已保存且未见异常/);
+    assert.match(page.data.assistantApplied.advance.nextUrl, /pages\/quote\/edit\/index\?id=o1&kind=supplement/);
+    assert.match(calls.navigate[calls.navigate.length - 1], /pages\/quote\/edit\/index\?id=o1&kind=supplement/);
+
+    // 已有车主确认的施工项目时：未见异常保存后直接回工单安排施工，不进报价页。
+    page.applyView(teardownView({
+      items: [item({ id: 'ti_1', editable: false, recordable: true, authorizationId: 'da_1', authorizationStatus: 'confirmed', result: 'normal', resultLabel: '拆检未见异常' })],
+      hasConfirmedRepairItems: true,
+      latestReport: { id: 'tr_1', version: 1, summary: { total: 1, abnormal: 0, normal: 1, unchecked: 0 } }
+    }));
+    await page.onAssistantAdvance({ detail: { messageId: 'm_3', action: 'next' } });
+    assert.equal(publishCount, 0);
+    assert.equal(page.data.assistantApplied.advance.status, 'done');
+    assert.equal(page.data.assistantApplied.advance.nextUrlLabel, '去工单安排施工');
+    assert.match(page.data.assistantApplied.advance.nextUrl, /pages\/order\/detail\/index\?id=o1/);
+    assert.match(calls.navigate[calls.navigate.length - 1], /pages\/order\/detail\/index\?id=o1/);
   } finally {
     api.assistantTrace = originalTrace;
     api.saveTeardownResults = originalSave;

@@ -214,7 +214,7 @@ function buildFacts(order) {
     quotes: visibleQuotes.map((quote) => ({
       id: quote.id,
       kind: quote.kind === 'supplement' ? 'supplement' : 'main',
-      kindLabel: quote.kind === 'supplement' ? '增项报价' : '主报价',
+      kindLabel: '报价单',
       version: Number(quote.version) || 1,
       status: quote.status,
       statusLabel: QUOTE_STATUS_LABELS[quote.status] || quote.status,

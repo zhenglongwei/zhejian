@@ -149,7 +149,7 @@ test('shouldUseDraft 判定各分支', () => {
   assert.equal(orderDraft.shouldUseDraft(draft, { updatedAt: '2024-06-01T00:00:00Z' }, true), false, '锁定不采用');
   assert.equal(orderDraft.shouldUseDraft(draft, { updatedAt: 'x', deliveredAt: 'x' }, false), false, '已交车不采用');
   assert.equal(orderDraft.shouldUseDraft(draft, { updatedAt: 'x', cancelledAt: 'x' }, false), false, '已取消不采用');
-  assert.equal(orderDraft.shouldUseDraft(draft, { updatedAt: '2024-06-02T00:00:00Z' }, false), false, '服务端更新不采用');
+  assert.equal(orderDraft.shouldUseDraft(draft, { updatedAt: '2024-06-02T00:00:00Z' }, false), true, '服务端更新也应保留本地未保存草稿（页面草稿才是当前有效数据）');
   assert.equal(orderDraft.shouldUseDraft(draft, { updatedAt: '2024-05-31T00:00:00Z' }, false), true, '服务端更旧应采用');
   assert.equal(orderDraft.shouldUseDraft(null, { updatedAt: 'x' }, false), false, '无草稿不采用');
   assert.equal(orderDraft.shouldUseDraft(draft, null, false), false, '无工单不采用');
@@ -176,16 +176,16 @@ test('apply 把草稿 payload 覆盖回新页面实例的 data', () => {
   assert.equal(wx.writes, writesBefore, '恢复后签名同步，flush 不重写');
 });
 
-test('apply 在服务端已更新时不覆盖（防多端冲突）', () => {
+test('apply 保留本地未保存草稿（服务端 updatedAt 较新也不整份丢弃）', () => {
   setupWx();
   const page1 = makePage('o7', { note: 'old' });
   const d1 = orderDraft.create(page1, { node: 'quote', keys: ['note'], getOrder: () => ({ updatedAt: '2024-01-01T00:00:00Z' }), isLocked: () => false });
   d1.flush();
-  // 另一设备更新了工单，updatedAt 变新
+  // 另一处更新了工单，updatedAt 变新；本机仍有未保存页面草稿，应继续以页面草稿为准
   const page2 = makePage('o7', { note: 'server-new' });
   const d2 = orderDraft.create(page2, { node: 'quote', keys: ['note'], getOrder: () => ({ updatedAt: '2024-02-01T00:00:00Z' }), isLocked: () => false });
-  assert.equal(d2.apply(), false, '服务端更新时不应恢复旧草稿');
-  assert.equal(page2.data.note, 'server-new');
+  assert.equal(d2.apply(), true, '本地页面草稿应恢复');
+  assert.equal(page2.data.note, 'old');
 });
 
 test('customSnapshot 替代 keys 生成自定义载荷', () => {
@@ -299,6 +299,83 @@ test('施工凭证：applyDraftItems 恢复未保存照片后同步刷新可见�
   assert.equal(assembly.photos.length, 1);
   assert.equal(assembly.visiblePhotos.length, 1, '待上传照片恢复后也要进入可见列表');
   assert.equal(assembly.visiblePhotos[0].clientId, 'pend1');
+});
+
+test('施工凭证：已保存的基线内容不算草稿，保存单项后该项自动从草稿移除', () => {
+  setupWx();
+  const page = loadPage('../../pages/work-evidence/index.js');
+  page.draft = fakeDraft();
+  page.data.orderId = 'w4';
+  page.data.items = [
+    {
+      quoteLineId: 'L1', note: '换了机油', oldPartsStatus: 'take', oldPartsNote: '',
+      savedBaseline: { note: '换了机油', oldPartsStatus: 'take', oldPartsNote: '', oldPartPhotoIds: [], station: '' },
+      groups: [{ kind: 'old_part', photos: [{ clientId: 's1', url: 'http://x/a.jpg', saved: true, photoId: 'ph1' }] }]
+    },
+    {
+      quoteLineId: 'L2', note: '', oldPartsStatus: '', oldPartsNote: '',
+      savedBaseline: { note: '', oldPartsStatus: '', oldPartsNote: '', oldPartPhotoIds: [], station: '' },
+      groups: [{ kind: 'old_part', photos: [] }]
+    }
+  ];
+  assert.equal(page.serializeDraftItems().items.length, 0, '与已保存基线一致的内容不应生成草稿');
+  page.data.items[0].oldPartsStatus = 'keep';
+  const snap = page.serializeDraftItems();
+  assert.equal(snap.items.length, 1);
+  assert.equal(snap.items[0].oldPartsStatus, 'keep');
+  assert.equal(snap.items[0].quoteLineId, 'L1');
+});
+
+test('customSnapshot 为空时删除旧草稿（保存完成后清缓存）', () => {
+  setupWx();
+  let empty = false;
+  const page = makePage('o9', { items: [{ note: 'dirty' }] });
+  const draft = orderDraft.create(page, {
+    node: 'work',
+    getOrder: () => null,
+    isLocked: () => false,
+    customSnapshot: () => (empty ? { items: [] } : { items: [{ note: 'dirty' }] }),
+    isSnapshotEmpty: (snap) => !snap || !snap.items || !snap.items.length
+  });
+  draft.flush();
+  assert.ok(global.wx.getStorageSync('zj:order_draft_work_o9'), '有未保存内容时应有草稿');
+  empty = true;
+  draft.flush();
+  assert.equal(global.wx.getStorageSync('zj:order_draft_work_o9'), '', '保存后草稿应被清除');
+});
+
+test('拆检页：未保存结果/发现/草稿照片可序列化恢复，只保留有改动的行', () => {
+  setupWx();
+  const page = loadPage('../../pages/teardown/index.js');
+  let applied = 0;
+  page.draft = { read: () => ({ version: 2, payload: page._stored }), markApplied() { applied += 1; }, schedule() {}, flush() {}, clear() {} };
+  page.data.finished = false;
+  page.data.recordRows = [
+    {
+      id: 'r1', result: '', finding: '', photos: [],
+      draftResult: 'abnormal', draftFinding: '轴承异响',
+      draftPhotos: [{ clientId: 'p1', url: 'http://x/a.jpg', previewUrl: 'http://x/a.jpg' }]
+    },
+    { id: 'r2', result: 'normal', finding: '正常', photos: [{ url: 'http://x/b.jpg' }], draftResult: 'normal', draftFinding: '正常', draftPhotos: [] }
+  ];
+  const snap = page.serializeTeardownDraft();
+  assert.equal(snap.rows.length, 1, '未改动的行不进入草稿');
+  assert.equal(snap.rows[0].id, 'r1');
+  assert.equal(snap.rows[0].draftResult, 'abnormal');
+  assert.equal(snap.rows[0].draftFinding, '轴承异响');
+  assert.equal(snap.rows[0].draftPhotos[0].url, 'http://x/a.jpg');
+  page._stored = snap;
+  page.data.recordRows = [
+    { id: 'r1', result: '', finding: '', photos: [], draftResult: '', draftFinding: '', draftPhotos: [] },
+    { id: 'r2', result: 'normal', finding: '正常', photos: [{ url: 'http://x/b.jpg' }], draftResult: 'normal', draftFinding: '正常', draftPhotos: [] }
+  ];
+  const changed = page.restoreTeardownDraft();
+  assert.equal(changed, true);
+  assert.equal(applied, 1);
+  assert.equal(page.data.recordRows[0].draftResult, 'abnormal');
+  assert.equal(page.data.recordRows[0].draftFinding, '轴承异响');
+  assert.equal(page.data.recordRows[0].draftPhotos.length, 1);
+  assert.equal(page.data.recordRows[1].draftResult, 'normal');
 });
 
 test('交车：serializeDraftData 只序列化提交手写字段与未保存照片，不再存报告段落', () => {

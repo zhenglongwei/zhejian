@@ -171,7 +171,7 @@ const config = {
     ),
     baseUrl: envStr('OCR_VISION_BASE_URL', 'https://dashscope.aliyuncs.com/compatible-mode/v1').replace(/\/$/, ''),
     apiKey: envStr('OCR_VISION_API_KEY') || envStr('INSP_VISION_API_KEY') || envStr('GEO_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
-    model: envStr('OCR_VISION_MODEL') || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen-vl-plus'),
+    model: envStr('OCR_VISION_MODEL') || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen3-vl-plus'),
     timeoutMs: envNumber('OCR_VISION_TIMEOUT_MS', 20000)
   },
   assistant: {
@@ -187,7 +187,9 @@ const config = {
       || envStr('INSP_VISION_API_KEY') || envStr('GEO_VISION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
     model: envStr('ASSISTANT_VISION_MODEL') || envStr('OCR_VISION_MODEL')
       || envStr('INSP_VISION_MODEL') || envStr('GEO_VISION_MODEL', 'qwen-vl-plus'),
-    timeoutMs: envNumber('ASSISTANT_VISION_TIMEOUT_MS', 90000)
+    timeoutMs: envNumber('ASSISTANT_VISION_TIMEOUT_MS', 90000),
+    // 每个门店每个自然月的 AI 助手对话轮数上限（店员发一条消息算一轮）。
+    monthlyTurnLimit: Math.max(1, Math.floor(envNumber('ASSISTANT_MONTHLY_TURN_LIMIT', 500)))
   },
   photoCaption: {
     enabled: envBool(
@@ -348,6 +350,31 @@ const config = {
     apiKey: envStr('QUOTE_AI_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
     model: envStr('QUOTE_AI_MODEL') || envStr('WORK_AI_MODEL') || envStr('PHOTO_CAPTION_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('QUOTE_AI_TIMEOUT_MS', 12000)
+  },
+  // 微信支付 APIv3 商户配置：用于网页/电脑端 Native 扫码下单；小程序内订阅属于虚拟商品，不得使用普通微信支付。
+  wechatPay: {
+    mchId: envStr('WXPAY_MCH_ID'),
+    serialNo: envStr('WXPAY_MCH_SERIAL_NO'),
+    apiV3Key: envStr('WXPAY_API_V3_KEY'),
+    privateKey: envStr('WXPAY_PRIVATE_KEY').replace(/\\n/g, '\n'),
+    privateKeyPath: envStr('WXPAY_PRIVATE_KEY_PATH'),
+    platformPublicKey: envStr('WXPAY_PLATFORM_PUBLIC_KEY').replace(/\\n/g, '\n'),
+    platformPublicKeyPath: envStr('WXPAY_PLATFORM_PUBLIC_KEY_PATH'),
+    platformSerialNo: envStr('WXPAY_PLATFORM_SERIAL_NO'),
+    notifyUrl: envStr('WXPAY_NOTIFY_URL')
+      || (envStr('PUBLIC_BASE_URL') ? `${envStr('PUBLIC_BASE_URL').replace(/\/$/, '')}/api/v1/public/wxpay/notify` : ''),
+    description: envStr('WXPAY_DESCRIPTION', '辙见门店订阅'),
+    apiBase: envStr('WXPAY_API_BASE', 'https://api.mch.weixin.qq.com').replace(/\/$/, ''),
+    timeoutMs: envNumber('WXPAY_TIMEOUT_MS', 10000)
+  },
+  subscription: {
+    // 在线开通总开关：默认关闭。关闭时小程序全端不展示任何购买入口。
+    onlinePayEnabled: envBool('SUBSCRIPTION_ONLINE_PAY_ENABLED', false),
+    // 在线收款通道：目前尚未接入小程序虚拟支付，保持空串；接入后置为 'virtual'（iOS 由平台路由到 Apple IAP）。
+    paymentChannel: ''
+  },
+  ops: {
+    adminPassword: envStr('OPS_ADMIN_PASSWORD')
   }
 };
 

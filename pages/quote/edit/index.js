@@ -8,13 +8,14 @@ const storage = require('../../../utils/storage');
 const workPendingQuote = require('../../../utils/work-pending-quote');
 const validation = require('../../../utils/form-validation');
 const { createApplier, emptyUndo, rememberUndoLine, undoHasChanges, attachUndo, correctionReceipt, latestUndoable } = require('../../../utils/assistant-draft');
-const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
+const { uncheckedItemsFor, PRECHECK_CHECKLIST } = require('../../../constants/precheck-checklist');
 const { isInspectionQuoteName, inspectionQuoteLineError } = require('../../../constants/quote-draft');
 const { lineQty, isValidQty, lineAmountCents, formatQtyText, isValidPartModel } = require('../../../utils/quote-line');
+const { PART_TIER_OPTIONS, PART_BASIS_OPTIONS } = require('../../../constants/part-types');
 
 // 报价保存后还要店员手动分享给车主，面板顶部只说明已生成、尚未发给车主。
-function ownerLinkSheetCopy(isSupplement) {
-  const name = isSupplement ? '增项报价单' : '报价单';
+function ownerLinkSheetCopy() {
+  const name = '报价单';
   return {
     title: `${name}已生成，请车主本人确认`,
     tip: `${name}已保存，还没发给车主。请点下方「发送给微信车主」或复制页面路径发给车主本人逐项确认；链接 7 天内有效。车主就在店里时，也可选择下方“门店当面代确认”。`
@@ -118,26 +119,72 @@ function clearStaleAgentPhotoIds(lines, photos) {
 
 // 已获授权并记录为异常的拆检结论：与预检异常一起作为报价页可带出的检测发现。
 function teardownFindingsOf(order) {
-  return ((order && order.teardownFindings) || []).map((item) => ({
+  const listed = ((order && order.teardownFindings) || []).map((item) => ({
     id: item.id || '',
+    source: 'teardown',
     title: String(item.title || '').trim(),
     note: item.note || '',
     photoId: item.photoId || '',
     disposition: ''
   })).filter((item) => item.title);
+  if (listed.length) return listed;
+  // 兜底兼容旧接口/旧数据没有 teardownFindings 的情况，仍从拆检结果中带出异常部位。
+  const items = (order && order.teardown && Array.isArray(order.teardown.items))
+    ? order.teardown.items
+    : ((order && order.teardownItems) || []);
+  return items
+    .filter((item) => item && item.result === 'abnormal')
+    .map((item) => ({
+      id: item.id || '',
+      source: 'teardown',
+      title: String(item.part || item.name || '').trim(),
+      note: item.finding || item.note || '',
+      photoId: item.photoId || '',
+      disposition: ''
+    }))
+    .filter((item) => item.title);
 }
 
 function findingForLine(order, line) {
-  const name = String(line && line.name || '').trim();
-  if (!name) return null;
-  const findings = (order && order.findings) || [];
-  const matched = findings.find((finding) => String(finding.title || '').trim() === name);
+  const title = String((line && (line.findingTitle || line.name)) || '').trim();
+  if (!title && !(line && line.findingId)) return null;
+  const all = abnormalFindings(order);
+  const findingId = String((line && line.findingId) || '').trim();
+  const findingSource = String((line && line.findingSource) || '').trim();
+  if (findingId) {
+    const matched = all.find((finding) => String(finding.id || '') === findingId
+      && (!findingSource || finding.source === findingSource));
+    if (matched) return matched;
+  }
+  if (!title) return null;
+  const matched = all.find((finding) => String(finding.title || '').trim() === title);
   if (matched) return matched;
-  const teardown = teardownFindingsOf(order).find((finding) => finding.title === name);
-  if (teardown) return teardown;
   const items = (order && order.inspectionItems) || [];
-  const item = items.find((entry) => String(entry.name || '').trim() === name);
-  return item ? { id: item.id, title: item.name, photoId: item.photoId || '' } : null;
+  const item = items.find((entry) => String(entry.name || '').trim() === title);
+  return item ? { id: item.id, source: 'precheck', title: item.name, photoId: item.photoId || '' } : null;
+}
+
+// 路试等症状型记录只是复现车主症状，不是维修项目，不参与报价带出与漏项统计。
+const ROAD_SYMPTOM_KEYS = new Set();
+const ROAD_SYMPTOM_NAMES = new Set();
+(PRECHECK_CHECKLIST || []).forEach((group) => {
+  if (!group || (group.group !== 'road' && !group.symptomOnly)) return;
+  (group.items || []).forEach((entry) => {
+    if (entry && entry.key) ROAD_SYMPTOM_KEYS.add(entry.key);
+    if (entry && entry.name) ROAD_SYMPTOM_NAMES.add(entry.name);
+  });
+});
+
+function isSymptomOnlyFinding(item) {
+  if (!item) return false;
+  if (item.symptomOnly === true || item.planMethod === 'road' || item.method === 'road'
+    || item.group === 'road' || item.planGroup === 'road') return true;
+  const groupName = String(item.groupName || '').trim();
+  if (/^路试/.test(groupName)) return true;
+  const key = String(item.checklistKey || item.key || '').trim();
+  if (key && ROAD_SYMPTOM_KEYS.has(key)) return true;
+  const name = String(item.name || item.title || '').trim();
+  return !!name && ROAD_SYMPTOM_NAMES.has(name);
 }
 
 // 报价行来源：预检的全部异常项与已授权拆检异常结论，处理结论不影响是否带出，由店员决定是否删除。
@@ -145,22 +192,27 @@ function abnormalFindings(order) {
   const items = (order && order.inspectionItems) || [];
   const precheck = items.length
     ? items
+      .filter((item) => !isSymptomOnlyFinding(item))
       .filter((item) => item.result === 'abnormal'
         || (!item.result && (item.state === 'fix' || item.state === 'watch')))
       .map((item) => ({
         id: item.id,
+        source: 'precheck',
         title: item.name,
         note: item.note || '',
         photoId: item.photoId || '',
         disposition: item.disposition || ''
       }))
-    : ((order && order.findings) || []).map((finding) => ({
-      id: finding.id,
-      title: finding.title,
-      note: finding.note || finding.advice || '',
-      photoId: finding.photoId || '',
-      disposition: finding.disposition || ''
-    }));
+    : ((order && order.findings) || [])
+      .filter((finding) => !isSymptomOnlyFinding(finding))
+      .map((finding) => ({
+        id: finding.id,
+        source: 'precheck',
+        title: finding.title,
+        note: finding.note || finding.advice || '',
+        photoId: finding.photoId || '',
+        disposition: finding.disposition || ''
+      }));
   const names = new Set(precheck.map((item) => String(item.title || '').trim()));
   return precheck.concat(teardownFindingsOf(order).filter((item) => !names.has(item.title)));
 }
@@ -209,13 +261,37 @@ function maintenanceCandidateNames(order, lines) {
   return names.filter((name) => !existing.has(name));
 }
 
+function cleanFindingLabel(value, max) {
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  return text ? text.slice(0, max || 60) : '';
+}
+
+// 检测发现转报价项目名：预检异常按检查类规则过滤；拆检异常的部位名可能写成检查描述，
+// 这类名称不能直接当报价行（也会被检查类校验拒掉），优先改用拆检现象作项目名，再兜底成维修动作名。
+function findingQuoteName(finding) {
+  if (!finding) return '';
+  const title = cleanFindingLabel(finding.title, 60);
+  const note = cleanFindingLabel(finding.note, 60);
+  if (!title && !note) return '';
+  if (finding.source === 'teardown') {
+    if (title && !isInspectionQuoteName(title)) return title;
+    if (note && !isInspectionQuoteName(note)) return note;
+    if (title) return cleanFindingLabel(`维修${title}`, 60);
+    return note;
+  }
+  if (!title || isInspectionQuoteName(title)) return '';
+  return title;
+}
+
 // 检测发现平铺成报价行时记下来源标题，AI 草稿采纳后可原地合并而不是多出一条相似项。
 function quoteableFindings(findings) {
-  return (findings || []).filter((finding) => !isInspectionQuoteName(finding && finding.title));
+  return (findings || []).filter((finding) => !!findingQuoteName(finding));
 }
 
 function findingLine(finding) {
-  return Object.assign(blankLine(finding.title), {
+  return Object.assign(blankLine(findingQuoteName(finding)), {
+    findingId: finding.id || '',
+    findingSource: finding.source || '',
     findingTitle: String(finding.title || '').trim(),
     note: finding.note || '',
     photoId: finding.photoId || ''
@@ -343,6 +419,8 @@ function blankLine(name) {
     partSource: '',
     partBrand: '',
     partModel: '',
+    partTier: '',
+    partBasis: '',
     warranty: ''
   };
 }
@@ -397,6 +475,7 @@ function detectionPatchFromPart(source, part, isSupplement) {
     detectionPrice: 0,
     detectionPriceText: '',
     detectionNote: '',
+    detectionPart: '',
     detectionCustomOpen: false,
     detectionStandardChecked: false,
     detectionCustomTerms: '',
@@ -420,6 +499,9 @@ function detectionPatchFromPart(source, part, isSupplement) {
     detectionPrice: price,
     detectionPriceText: price ? (price / 100).toFixed(2) : '',
     detectionNote: note || (authorization ? String(authorization.scopeReason || '').trim() : ''),
+    detectionPart: String(inspection.scopePart
+      || (inspection.proposedScopeSnapshot && inspection.proposedScopeSnapshot.scopePart)
+      || '').trim(),
     detectionCustomOpen: !!termsState.detectionCustomTerms,
     ...termsState,
     lockedAuthorizationTerms: authorization ? String(authorization.feeTerms || '') : '',
@@ -445,6 +527,8 @@ function lineFromQuote(line) {
     partSource: line.partSource || '',
     partBrand: line.partBrand || '',
     partModel: line.partModel || '',
+    partTier: line.partTier || '',
+    partBasis: line.partBasis || '',
     warranty: normalizeWarranty(line.warranty)
   });
 }
@@ -468,6 +552,8 @@ function lineFromAgentDraft(line) {
     partSource: line.partSource || '',
     partBrand: line.partBrand || '',
     partModel: line.partModel || '',
+    partTier: line.partTier || '',
+    partBasis: line.partBasis || '',
     warranty: normalizeWarranty(line.warranty)
   });
 }
@@ -489,6 +575,7 @@ function serverLineSignature(line) {
   return JSON.stringify([
     line.name, Number(line.qty) || 1, Number(line.price) || 0,
     line.supplyType || '', line.partSource || '', line.partBrand || '', line.partModel || '',
+    line.partTier || '', line.partBasis || '',
     line.warranty || '', evidence.note || '', evidence.photoId || ''
   ]);
 }
@@ -567,7 +654,6 @@ Page({
     workKey: '',
     // 预检未完成时由对话框里的「仍然报价」带进来：发出报价时带上强行标记，服务端放行并留痕。
     forceWithoutPrecheck: false,
-    changeReason: '',
     order: null,
     alertPending: 0,
     alertLoading: false,
@@ -595,6 +681,7 @@ Page({
     canFollowUp: false,
     detectionEnabled: false,
     detectionNote: '',
+    detectionPart: '',
     detectionCustomOpen: false,
     detectionPriceText: '',
     detectionPrice: 0,
@@ -605,6 +692,8 @@ Page({
       { value: 'customer', label: '车主自带' },
       { value: 'other', label: '其他来源' }
     ],
+    partTierOptions: PART_TIER_OPTIONS,
+    partBasisOptions: PART_BASIS_OPTIONS,
     detectionCustomTerms: '',
     teardownScopeItems: [],
     selectedScopeItemIds: [],
@@ -638,8 +727,6 @@ Page({
     formErrorTitle: '',
     formErrorSummary: '',
     formErrorFocus: '',
-    supplementPhotoLineKey: '',
-    // 增项多次发版：最新一版已被车主确认时，本次是「新建增项」；带 quoteId 进来是「查看某一版」（只读）。
     supplementNew: false,
     viewQuoteId: '',
     viewQuoteVersion: 0,
@@ -658,11 +745,43 @@ Page({
       readOnly,
       accessDenied: !perm.quoteRead
     });
+    if (this.data.order) this.applyDeepRevokeFromPrecheck();
     this.applyDeepAdviceFromPrecheck();
     // 从预检页补录结论返回时，补检进度与未检查清单要跟着刷新，不改动正在编辑的报价行。
     if (this.data.orderId && this.data.order && !this.data.submitting) {
       api.getOrder(this.data.orderId).then((order) => this.applyUncheckedFollowUp(order)).catch(() => {});
     }
+  },
+
+  // 预检页把已选的「收费做」改成「免费做」时，清掉本页由该建议自动带出的深度诊断费与说明。
+  applyDeepRevokeFromPrecheck() {
+    if (!this.data.orderId || this.data.isSupplement || this.data.readOnly) return;
+    const key = `zj:zhejian_deep_advice_revoke_${this.data.orderId}`;
+    let payload = null;
+    try { payload = wx.getStorageSync(key); } catch (_) { return; }
+    if (!payload) return;
+    try { wx.removeStorageSync(key); } catch (_) { /* 忽略 */ }
+    const marker = String(payload.name || payload.note || '').slice(0, 18);
+    if (!marker) return;
+    const prev = String(this.data.detectionNote || '').trim();
+    if (prev.indexOf(marker) < 0) return;
+    const remaining = prev.split(/\n+/).map((line) => line.trim()).filter(Boolean)
+      .filter((line) => line.indexOf(marker) < 0).join('\n');
+    this.setData({
+      detectionNote: remaining,
+      detectionEnabled: false,
+      detectionPart: '',
+      detectionPrice: '',
+      detectionPriceText: '',
+      detectionStandardChecked: false,
+      detectionCustomTerms: '',
+      detectionCustomOpen: false,
+      selectedScopeItemIds: [],
+      detectionRisksText: ''
+    }, () => {
+      this.recalc();
+      if (this.draft) this.draft.schedule();
+    });
   },
 
   // 接收预检第 3 页「收费深度诊断」带过来的范围建议：只预填范围说明并开启深度诊断/拆检费，绝不预填金额。
@@ -774,19 +893,13 @@ Page({
       };
     }
     return {
-      title: '辙见维修报价',
+      title: '辙见报价单',
       path: '/pages/workbench/index'
     };
   },
 
   onUnload() {
     if (this.draft) this.draft.flush();
-  },
-
-  onChangeReasonInput(event) {
-    this.setData({ changeReason: event.detail.value });
-    validation.clearOnInput(this, event);
-    if (this.draft) this.draft.schedule();
   },
 
   onLoad(options) {
@@ -800,7 +913,6 @@ Page({
       workKey,
       viewQuoteId,
       forceWithoutPrecheck: options.force === '1',
-      changeReason: '',
       recentParts: readRecentParts()
     });
     this.loadRecentFeeTerms();
@@ -853,7 +965,7 @@ Page({
         node: isSupplement
           ? (viewQuote ? 'quote-supplement-view' : (supplementNew ? 'quote-supplement-new' : 'quote-supplement'))
           : 'quote',
-        keys: ['changeReason', 'lines', 'detectionEnabled', 'selectedAuthorizationId', 'detectionNote', 'detectionCustomOpen', 'detectionPrice', 'detectionPriceText', 'detectionStandardChecked', 'detectionCustomTerms', 'selectedScopeItemIds', 'detectionRisksText'],
+        keys: ['lines', 'detectionEnabled', 'selectedAuthorizationId', 'detectionNote', 'detectionPart', 'detectionCustomOpen', 'detectionPrice', 'detectionPriceText', 'detectionStandardChecked', 'detectionCustomTerms', 'selectedScopeItemIds', 'detectionRisksText'],
         getOrder: () => this.data.order,
         isLocked: () => this.data.readOnly || this.data.quoteLocked
       });
@@ -876,15 +988,15 @@ Page({
 
       if (isSupplement && !currentSupplement) {
         // 新增项报价不能回退复制主报价，否则会把已确认旧项目再次收费。
-        // 仅带入尚未形成施工/报价处理的新发现（含已授权拆检异常结论）；没有新发现时保持为空，由店员手工新增。
+        // 自动带入尚未形成施工/报价处理的检测发现（含已授权拆检异常结论）；没有新发现时保持为空，由店员手工新增。
         const seen = new Set();
-        const findings = (order.findings || []).filter((finding) => finding.disposition !== 'observe'
-          && finding.disposition !== 'quote' && finding.disposition !== 'repair')
-          .concat(teardownFindingsOf(order))
+        const findings = quoteableFindings(abnormal)
+          .filter((finding) => finding.disposition !== 'observe'
+            && finding.disposition !== 'quote' && finding.disposition !== 'repair')
           .filter((finding) => {
-            const title = String(finding.title || '').trim();
-            if (!title || isInspectionQuoteName(title) || seen.has(title)) return false;
-            seen.add(title);
+            const key = String(finding.title || '').trim() || findingQuoteName(finding);
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
             return true;
           });
         lines = findings.map(findingLine);
@@ -933,8 +1045,6 @@ Page({
       const maintenanceNames = isSupplement || readOnly ? [] : maintenanceCandidateNames(order, lines);
       this.setData({
         order,
-        changeReason: currentSupplement ? (currentSupplement.changeReason || '') : '',
-        changeReasonMissing: !!currentSupplement && !currentSupplement.changeReason,
         authorizations,
         selectedAuthorizationId: selectedAuthorization ? selectedAuthorization.id : '',
         detectionEnabled: !isSupplement && !!detection,
@@ -970,6 +1080,9 @@ Page({
         detectionPrice: detection ? detection.price : 0,
         detectionPriceText: detection ? (detection.price / 100).toFixed(2) : '',
         detectionNote: savedDetectionNote || (selectedAuthorization ? String(selectedAuthorization.scopeReason || '').trim() : ''),
+        detectionPart: detection
+          ? String(detection.scopePart || (detection.proposedScopeSnapshot && detection.proposedScopeSnapshot.scopePart) || '').trim()
+          : '',
         detectionCustomOpen: !!savedTermsState.detectionCustomTerms,
         detectionStandardChecked: savedTermsState.detectionStandardChecked,
         detectionCustomTerms: savedTermsState.detectionCustomTerms,
@@ -1005,6 +1118,7 @@ Page({
         }
         this.syncAgentScene();
         this.restoreAgentDraft(this.agentLocalDraftSavedAt || 0);
+        this.applyDeepRevokeFromPrecheck();
         this.applyDeepAdviceFromPrecheck();
       });
     }).catch((error) => {
@@ -1080,12 +1194,14 @@ Page({
       const findingTitle = String(line.findingTitle || '').trim();
       if (findingTitle) names.add(findingTitle);
     });
-    return abnormalFindings(this.data.order).filter((finding) => {
+    return quoteableFindings(abnormalFindings(this.data.order)).filter((finding) => {
       // 增项只补未处理的新发现，避免把已报价或已施工的项目再次收费。
       if (this.data.isSupplement && ['observe', 'quote', 'repair'].includes(finding.disposition)) return false;
       const title = String(finding.title || '').trim();
-      if (!title || isInspectionQuoteName(title)) return false;
-      return !names.has(title);
+      const quoteName = findingQuoteName(finding);
+      if (!quoteName) return false;
+      if (title && names.has(title)) return false;
+      return !names.has(quoteName);
     });
   },
 
@@ -1149,8 +1265,10 @@ Page({
       wx.showToast({ title: '单次报价最多选 8 个拆检部位', icon: 'none' });
       return;
     }
+    if (index < 0) validation.clearFieldError(this, 'detectionPart');
     this.setData({
       selectedScopeItemIds: ids,
+      ...(index < 0 && ids.length ? { detectionPart: '' } : {}),
       teardownScopeItems: this.data.teardownScopeItems.map((item) => Object.assign({}, item, { checked: ids.includes(item.id) }))
     }, () => this.recalc());
     validation.clearFieldError(this, 'detectionNote');
@@ -1167,61 +1285,13 @@ Page({
     validation.closeErrors(this);
   },
 
-  // 校验失败时把出错字段所在的「明细」同步展开，表单错误仍可同步读取。
-  detailOpenPatchForErrors(errors, photoLine) {
-    const list = (errors || []).filter(Boolean);
-    const lines = this.data.lines || [];
-    if (!list.length || !lines.length) return null;
-    const next = lines.map((line) => Object.assign({}, line));
-    let changed = false;
-    const openLine = (line) => {
-      if (!line || line.detailOpen) return;
-      line.detailOpen = true;
-      changed = true;
-    };
-    list.forEach((error) => {
-      if (error.key === 'supplementPhoto') {
-        const key = this.data.supplementPhotoLineKey;
-        const photoIndex = photoLine ? lines.indexOf(photoLine) : -1;
-        const target = (photoIndex >= 0 ? next[photoIndex] : null)
-          || (key ? next.find((item) => item.key === key) : null)
-          || next.find((line) => String(line.name || '').trim() || Number(line.price) > 0 || String(line.note || '').trim())
-          || next[0];
-        openLine(target);
-        return;
-      }
-      const targetId = String(error.target || '');
-      const line = next.find((item) => item.key && error.key && error.key.indexOf(lineErrorKey(item, '')) === 0)
-        || next.find((item) => item.key && targetId.indexOf(`quote-line-${item.key}-`) === 0);
-      if (!line) return;
-      let field = '';
-      if (line.key && error.key && error.key.indexOf(lineErrorKey(line, '')) === 0) {
-        field = error.key.slice(lineErrorKey(line, '').length);
-      } else if (line.key && targetId.indexOf(`quote-line-${line.key}-`) === 0) {
-        field = targetId.slice(`quote-line-${line.key}-`.length);
-      }
-      if (field !== 'supplementPhoto') return;
-      openLine(line);
-    });
-    return changed ? next : null;
-  },
-
   locateFormError(event) {
     const error = event.detail || event.currentTarget.dataset.error;
     if (!error) return;
-    if (error.key === 'supplementPhoto') {
-      const candidate = this.data.lines.find((line) => line.name.trim() || Number(line.price) > 0 || line.note.trim());
-      const targetLine = candidate || this.data.lines[0];
-      if (targetLine) {
-        error.target = lineErrorTarget(targetLine, 'photo');
-        this.setData({ supplementPhotoLineKey: targetLine.key });
-      }
-    } else if (error.target && error.target.indexOf('quote-line-') === 0) {
+    if (error.target && error.target.indexOf('quote-line-') === 0) {
       const lineExists = this.data.lines.some((line) => error.target.indexOf(`quote-line-${line.key}-`) === 0);
       if (!lineExists) error.target = 'quote-lines';
     }
-    const expandedLines = this.detailOpenPatchForErrors([error]);
-    if (expandedLines) this.setData({ lines: expandedLines });
     validation.locate(this, error);
   },
 
@@ -1229,6 +1299,19 @@ Page({
     if (this.data.readOnly) return;
     this.setData({ detectionNote: event.detail.value });
     validation.clearFieldError(this, 'detectionNote');
+    if (this.draft) this.draft.schedule();
+  },
+
+  onDetectionPartInput(event) {
+    if (this.data.readOnly || this.data.selectedAuthorizationId) return;
+    const value = event.detail.value;
+    const patch = { detectionPart: value };
+    if (String(value || '').trim()) {
+      patch.selectedScopeItemIds = [];
+      patch.teardownScopeItems = (this.data.teardownScopeItems || []).map((item) => Object.assign({}, item, { checked: false }));
+    }
+    this.setData(patch);
+    validation.clearFieldError(this, 'detectionPart');
     if (this.draft) this.draft.schedule();
   },
 
@@ -1341,7 +1424,6 @@ Page({
       const isCandidate = line.name.trim() || Number(line.price) > 0 || line.note.trim();
       if (['name', 'price', 'note'].includes(field) && isCandidate) {
         validation.clearFieldError(this, 'quoteEmpty');
-        if (line.photoId) validation.clearFieldError(this, 'supplementPhoto');
       }
       this.recalc();
       if (this.draft) this.draft.schedule();
@@ -1391,9 +1473,36 @@ Page({
     const partSource = event.currentTarget.dataset.value;
     const lines = this.data.lines.slice();
     if (!lines[index]) return;
-    lines[index] = Object.assign({}, lines[index], { partSource });
+    const line = lines[index];
+    // 车主自带时类型固定为「车主自带」；改回门店/其他来源时清掉自动带出的 customer，避免残留错误类型。
+    const partTier = partSource === 'customer'
+      ? 'customer'
+      : (line.partTier === 'customer' ? '' : (line.partTier || ''));
+    lines[index] = Object.assign({}, line, { partSource, partTier });
     this.setData({ lines });
     validation.clearFieldError(this, lineErrorKey(lines[index], 'partSource'));
+    if (this.draft) this.draft.schedule();
+  },
+
+  setPartTier(event) {
+    if (this.data.readOnly) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const partTier = event.currentTarget.dataset.value;
+    const lines = this.data.lines.slice();
+    if (!lines[index]) return;
+    lines[index] = Object.assign({}, lines[index], { partTier });
+    this.setData({ lines });
+    if (this.draft) this.draft.schedule();
+  },
+
+  setPartBasis(event) {
+    if (this.data.readOnly) return;
+    const index = Number(event.currentTarget.dataset.index);
+    const partBasis = event.currentTarget.dataset.value;
+    const lines = this.data.lines.slice();
+    if (!lines[index]) return;
+    lines[index] = Object.assign({}, lines[index], { partBasis });
+    this.setData({ lines });
     if (this.draft) this.draft.schedule();
   },
 
@@ -1585,32 +1694,7 @@ Page({
       return Object.assign(line, { photoId: autoPhotoIdForLine(this.data.order, line, photos) });
     });
     this.setData({ lines: this.data.lines.concat(appended), alertReviewMode: false }, () => this.recalc());
-    validation.clearFieldError(this, 'quoteEmpty');
-    if (appended.some((line) => line.photoId)) validation.clearFieldError(this, 'supplementPhoto');
     if (this.draft) this.draft.schedule();
-  },
-
-  selectPhoto(event) {
-    if (this.data.readOnly) return;
-    const index = Number(event.currentTarget.dataset.index);
-    const photoId = event.currentTarget.dataset.photoId;
-    const lines = this.data.lines.slice();
-    lines[index] = Object.assign({}, lines[index], { photoId });
-    this.setData({ lines });
-    const line = lines[index];
-    const isCandidate = line.name.trim() || Number(line.price) > 0 || line.note.trim();
-    if (photoId && isCandidate) validation.clearFieldError(this, 'supplementPhoto');
-    if (this.draft) this.draft.schedule();
-  },
-
-  previewEvidencePhoto(event) {
-    const photoId = event.currentTarget.dataset.photoId;
-    const photo = this.data.photos.find((item) => item.id === photoId);
-    if (photo && (photo.previewUrl || photo.url)) {
-      const url = photo.previewUrl || photo.url;
-      const urls = this.data.photos.map((item) => item.previewUrl || item.url).filter(Boolean);
-      wx.previewImage({ current: url, urls });
-    }
   },
 
   removeLine(event) {
@@ -1622,7 +1706,6 @@ Page({
     this.setData({ lines, alertReviewMode: false }, () => {
       const candidates = this.data.lines.filter((item) => item.name.trim() || Number(item.price) > 0 || item.note.trim());
       if (candidates.length) validation.clearFieldError(this, 'quoteEmpty');
-      if (candidates.some((item) => item.photoId)) validation.clearFieldError(this, 'supplementPhoto');
       this.recalc();
       if (this.draft) this.draft.schedule();
     });
@@ -1639,17 +1722,27 @@ Page({
       ? (lockedAuthorizationTerms || resolveFeeTerms(this.data.detectionStandardChecked, customTerms))
       : '';
     const detectionNote = detectionEnabled ? String(this.data.detectionNote || '').trim() : '';
+    const detectionPart = detectionEnabled && !(this.data.selectedScopeItemIds || []).length
+      ? String(this.data.detectionPart || '').trim()
+      : '';
 
     const repairCandidates = this.data.lines.filter((line) => {
       return line.name.trim() || Number(line.price) > 0 || line.note.trim();
     });
-    const changeReason = this.data.changeReason.trim();
-    const hasSupplementPhoto = repairCandidates.some((line) => line.photoId);
-    const photoLine = repairCandidates[0] || this.data.lines[0];
     const rules = [];
     const values = {};
 
     if (detectionEnabled) {
+      values.detectionPart = String(this.data.detectionPart || '');
+      rules.push({
+        key: 'detectionPart',
+        label: '拆检部位',
+        target: 'quote-detection-part',
+        message: '请填写拆检部位，或勾选已登记的拆检部位',
+        validate: () => !!this.data.selectedAuthorizationId
+          || (this.data.selectedScopeItemIds || []).length > 0
+          || detectionPart.length > 0
+      });
       values.detectionNote = detectionNote;
       rules.push({
         key: 'detectionNote',
@@ -1740,36 +1833,16 @@ Page({
       }
     });
 
-    if (this.data.isSupplement) {
-      values.changeReason = changeReason;
-      rules.push({
-        key: 'changeReason',
-        label: '增项原因',
-        target: 'quote-change-reason',
-        message: '请填写增项原因，便于车主核对',
-        validate: (value) => String(value || '').length >= 2
-      });
-      values.supplementPhoto = hasSupplementPhoto ? 'yes' : '';
-      rules.push({
-        key: 'supplementPhoto',
-        label: '增项现场照片',
-        target: photoLine ? lineErrorTarget(photoLine, 'photo') : 'quote-lines',
-        message: '请至少关联一张已确认说明的现场照片',
-        validate: (value) => value === 'yes'
-      });
-    }
-
     return {
       rules,
       values,
       detectionEnabled,
       detectionNote,
+      detectionPart,
       feeTerms,
       lockedAuthorizationTerms,
       customTerms,
-      changeReason,
-      repairCandidates,
-      photoLine
+      repairCandidates
     };
   },
 
@@ -1808,6 +1881,8 @@ Page({
         partSource: line.partSource || '',
         partBrand: String(line.partBrand || '').slice(0, 60),
         partModel: String(line.partModel || '').slice(0, 80),
+        partTier: line.partTier || '',
+        partBasis: line.partBasis || '',
         warranty: String(line.warranty || '').slice(0, 40),
         editable,
         recordable: editable
@@ -1840,6 +1915,8 @@ Page({
       partSource: line.partSource || '',
       partBrand: String(line.partBrand || '').slice(0, 60),
       partModel: String(line.partModel || '').slice(0, 80),
+      partTier: line.partTier || '',
+      partBasis: line.partBasis || '',
       warranty: String(line.warranty || '').slice(0, 40),
       photoId: line.photoId || '',
       findingTitle: String(line.findingTitle || '').slice(0, 100)
@@ -2178,6 +2255,8 @@ Page({
         partSource: String(snapshot.partSource || ''),
         partBrand: String(snapshot.partBrand || ''),
         partModel: String(snapshot.partModel || ''),
+        partTier: String(snapshot.partTier || ''),
+        partBasis: String(snapshot.partBasis || ''),
         warranty: normalizeWarranty(snapshot.warranty),
         photoId: String(snapshot.photoId || ''),
         findingTitle: String(snapshot.findingTitle || '')
@@ -2283,7 +2362,7 @@ Page({
   assistantProgress(counts) {
     const done = counts || {};
     const gaps = this.assistantGaps();
-    const sendLabel = this.data.isSupplement ? '发送增项' : '发送给车主确认';
+    const sendLabel = '发送给车主确认';
     const parts = [];
     if (counts) {
       const doneParts = [];
@@ -2352,7 +2431,7 @@ Page({
           ? {
             status: 'done',
             choices: [],
-            hint: this.data.isSupplement ? '增项报价单已生成，请把页面发给车主确认' : '报价单已生成，请把页面发给车主确认'
+            hint: '报价单已生成，请把页面发给车主确认'
           }
           : { status: 'blocked', choices: ['continue'], hint: '发送没成功：请按页面提示处理后重试' }
       });
@@ -2391,23 +2470,17 @@ Page({
       values,
       detectionEnabled,
       detectionNote,
+      detectionPart,
       feeTerms,
       lockedAuthorizationTerms,
       customTerms,
-      changeReason,
-      repairCandidates,
-      photoLine
+      repairCandidates
     } = this.buildQuoteValidation();
 
     const result = validation.collectErrors(rules, values);
     if (!result.valid) {
-      const invalidPatch = {};
-      if (photoLine) invalidPatch.supplementPhotoLineKey = photoLine.key;
-      const expandedLines = this.detailOpenPatchForErrors(result.errors, photoLine);
-      if (expandedLines) invalidPatch.lines = expandedLines;
       return validation.showErrors(this, result.errors, {
-        title: '报价单待完善',
-        invalidPatch
+        title: '报价单待完善'
       });
     }
 
@@ -2423,7 +2496,7 @@ Page({
         ...(scopeIds.length ? {
           itemIds: scopeIds,
           risks: String(this.data.detectionRisksText || '').trim() || undefined
-        } : {})
+        } : { scopePart: detectionPart })
       });
     }
 
@@ -2439,6 +2512,8 @@ Page({
         partSource: line.supplyType === 'parts' ? line.partSource : '',
         partBrand: line.supplyType === 'parts' ? String(line.partBrand || '').trim() : '',
         partModel: line.supplyType === 'parts' ? String(line.partModel || '').trim() : '',
+        partTier: line.supplyType === 'parts' ? String(line.partTier || '') : '',
+        partBasis: line.supplyType === 'parts' ? String(line.partBasis || '') : '',
         warranty: normalizeWarranty(line.warranty),
         partsFee: null,
         laborFee: null,
@@ -2465,7 +2540,7 @@ Page({
     const usedPendingKeys = usedPending.map((entry) => entry.clientId);
     const prepared = {
       lines, usedPending, usedPendingKeys, repairCandidates,
-      changeReason, feeTerms, lockedAuthorizationTerms, customTerms
+      feeTerms, lockedAuthorizationTerms, customTerms
     };
     const payload = this.buildAlertPayload();
     const reviewKey = this.alertReviewKeyOf(payload);
@@ -2521,7 +2596,7 @@ Page({
   performQuoteSubmit(prepared) {
     const {
       lines, usedPending, usedPendingKeys, repairCandidates,
-      changeReason, feeTerms, lockedAuthorizationTerms, customTerms
+      feeTerms, lockedAuthorizationTerms, customTerms
     } = prepared;
     this.alertApprovedKey = '';
     this.setData({ submitting: true, alertChecking: false, alertReviewMode: false });
@@ -2529,7 +2604,6 @@ Page({
     let reportMissing = false;
     api.saveQuote(this.data.orderId, lines, {
       kind: this.data.quoteKind,
-      changeReason,
       forceWithoutPrecheck: !!this.data.forceWithoutPrecheck,
       diagnosticAuthorizationId: this.data.detectionEnabled && this.data.selectedAuthorizationId ? this.data.selectedAuthorizationId : '',
       ...(prepared.semanticToken ? { semanticToken: prepared.semanticToken } : {}),
@@ -2627,14 +2701,13 @@ Page({
       return line.priceText ? `${name}（单价${line.priceText}元，数量${Number(line.qty) || 1}）` : `${name}（金额待填）`;
     });
     const detectionBrief = this.data.detectionEnabled
-      ? `已开启深度诊断/拆检费（金额：${this.data.detectionPriceText || '未填'}元；范围：${this.data.detectionNote || '未填'}）`
+      ? `已开启深度诊断/拆检费（金额：${this.data.detectionPriceText || '未填'}元；拆检部位：${this.data.detectionPart || (this.data.selectedScopeItemIds || []).map((id) => { const found = (this.data.teardownScopeItems || []).find((item) => item.id === id); return found ? found.part : ''; }).filter(Boolean).join('、') || '未填'}；范围：${this.data.detectionNote || '未填'}）`
       : '未开启深度诊断/拆检费';
     const summary = [
       `报价类型：${this.data.isSupplement ? '补充报价' : '主报价'}`,
       `当前页面报价行 ${lines.length} 项，页面合计 ${this.data.totalText || '¥0'}：${lineBriefs.length ? lineBriefs.join('；') : '（暂无）'}${lines.length > 15 ? '等' : ''}`,
       detectionBrief,
       order ? `检查报告${(order.precheckReports || []).length ? '已发布' : '未发布'}` : '',
-      this.data.changeReason ? `说明/增项原因：${this.data.changeReason}` : '',
       this.data.readOnly || this.data.quoteLocked ? '当前报价只读' : ''
     ].filter(Boolean).join('；');
     const allDetailText = joinLines(lines.map((line, index) => {
@@ -2648,12 +2721,12 @@ Page({
       summary,
       fields: Object.assign(vehicleFieldsOf(order || {}), nonEmptyFields({
         '报价合计': this.data.totalText,
-        '说明/增项原因（页面当前值）': this.data.changeReason,
         '关联检查报告标签': this.data.selectedReportLabel
       }), {
         '报价类型': this.data.isSupplement ? '补充报价' : '主报价',
         '深度诊断拆检费是否开启': yesNo(this.data.detectionEnabled, '已开启', '未开启'),
         '深度诊断/拆检费金额（元）': this.data.detectionEnabled ? (this.data.detectionPriceText || '未填') : '',
+        '深度诊断/拆检部位': this.data.detectionEnabled ? (this.data.detectionPart || '') : '',
         '深度诊断/拆检费范围说明': this.data.detectionNote || '未填写',
         '页面报价行全部明细（非仅前 15 项）': allDetailText || '（暂无报价行）',
         '报价页面是否只读': yesNo(this.data.readOnly || this.data.quoteLocked, '只读', '可编辑')
@@ -2700,8 +2773,7 @@ Page({
       }
       const hasVisibleLine = rawLines.some((line) => line && line.kind === 'inspection')
         || rawLines.some((line) => line && line.kind !== 'inspection' && !isInspectionQuoteName(line.name));
-      const hasContent = hasVisibleLine || (part.changeReason && String(part.changeReason).trim());
-      if (!hasContent) return;
+      if (!hasVisibleLine) return;
       this.applyAgentDraftPart(part, null);
     }).catch(() => {});
   },
@@ -2724,7 +2796,6 @@ Page({
       lines: nextLines,
       photos
     }, detectionPatch || {});
-    if (part && part.changeReason !== undefined && (part.changeReason || prevPart.changeReason)) patch.changeReason = part.changeReason || '';
     this.setData(patch, () => {
       this.recalc();
       if (this.draft) this.draft.markApplied();
@@ -2754,11 +2825,9 @@ Page({
       const issuedResult = okResults.find((result) => result.tool === 'issue_quote' && result.ok && result.data);
       const issuedData = issuedResult && issuedResult.data ? issuedResult.data : null;
       let lines = null;
-      let changeReason;
       let detectionPart = null;
       if (part && !issuedData) {
         lines = mergeServerDraftLines(this.data.lines, prevPart, part);
-        changeReason = part.changeReason || '';
         this.agentServerPart = part;
         detectionPart = part;
       } else if (freshOrder) {
@@ -2773,14 +2842,12 @@ Page({
           lines = latest.lines
             .filter((line) => line.kind !== 'inspection' && !isInspectionQuoteName(line.name))
             .map(lineFromQuote);
-          changeReason = latest.changeReason || '';
           detectionPart = {
             lines: latest.lines,
             diagnosticAuthorizationId: latest.diagnosticAuthorizationId || ''
           };
         } else {
           lines = this.data.lines.slice();
-          changeReason = this.data.changeReason;
         }
       }
       const photos = withAgentPendingPhotos(
@@ -2815,7 +2882,6 @@ Page({
         lines: nextLines,
         photos
       }, detectionPatch || {}, ownerPatch);
-      if (changeReason !== undefined) patch.changeReason = changeReason;
       this.setData(patch, () => {
         this.recalc();
         if (this.draft) this.draft.markApplied();
@@ -2832,7 +2898,7 @@ Page({
           this.consumeWorkPending(matchedKeys);
         }
         if (issuedData && !issuedData.ownerLink) {
-          const name = issuedData.kind === 'supplement' ? '增项报价单' : '报价单';
+          const name = '报价单';
           wx.showModal({
             title: `${name}已生成，分享入口未生成`,
             content: `${name}已保存，但车主分享入口暂时生成失败。车主还没收到这份报价，请返回工单详情，在“报价”区域点“发送车主本人确认”重试。`,

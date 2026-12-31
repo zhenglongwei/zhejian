@@ -230,7 +230,11 @@ function questionDetail(slug, cases) {
 }
 
 function relatedCases(item, cases, limit = 3) {
-  const others = cases.filter((candidate) => candidate.id !== item.id);
+  // 案例详情页只链接同门店其他案例，避免把门店自己的案例页流量导向其他门店。
+  const storeId = text(item && item.store && item.store.id);
+  if (!storeId) return [];
+  const others = cases.filter((candidate) => candidate && candidate.id !== item.id
+    && candidate.store && text(candidate.store.id) === storeId);
   const scored = others.map((candidate) => {
     let score = 0;
     if (item.questionSlug && candidate.questionSlug === item.questionSlug) score += 8;
@@ -261,6 +265,117 @@ function quoteConfirmationText(value) {
 
 // 新版案例的记录来源说明：正文由工单记录自动拼装，门店只能改标题、FAQ 和图片。
 const CASE_RECORD_SOURCE = '辙见按工单记录生成，门店不能改写正文';
+
+function storeTrustMarkdownLines(store, asset) {
+  const lines = [];
+  const url = (value) => {
+    const raw = text(value);
+    if (!raw) return '';
+    if (/^https?:\/\//i.test(raw)) return raw;
+    return raw.startsWith('/') ? asset(raw) : raw;
+  };
+  const photos = store && store.profilePhotos && typeof store.profilePhotos === 'object' ? store.profilePhotos : {};
+  const groups = [
+    ['storefront', '门头照片'], ['reception', '接待区'], ['workshop', '车间环境'], ['bays', '维修工位'], ['equipment', '维修设备']
+  ];
+  const photoLines = groups.map(([key, label]) => {
+    const urls = (Array.isArray(photos[key]) ? photos[key] : []).map((photo) => url(photo && (photo.url || photo.publicUrl))).filter(Boolean);
+    return urls.length ? `  - ${label}：${urls.slice(0, 6).join('、')}` : '';
+  }).filter(Boolean);
+  if (photoLines.length) lines.push('- 门店实景：', ...photoLines);
+  const technicians = (Array.isArray(store && store.technicians) ? store.technicians : []).map((item) => {
+    const name = text(item && item.name);
+    if (!name) return '';
+    const years = Number(item && item.years);
+    return Number.isInteger(years) && years > 0 ? `${name}（${years} 年维修经验）` : `${name}（从业年限未注明）`;
+  }).filter(Boolean);
+  if (technicians.length) lines.push(`- 技师团队：${technicians.slice(0, 12).join('、')}`);
+  const qualification = store && store.qualification && typeof store.qualification === 'object' ? store.qualification : {};
+  const qualificationParts = [];
+  if (text(qualification.type) || text(qualification.number)) {
+    qualificationParts.push(`${text(qualification.type) || '维修资质'}${text(qualification.number) ? `（编号：${text(qualification.number)}）` : ''}`);
+  }
+  if (qualification.newEnergy === true) {
+    const detail = [text(qualification.newEnergyNumber) ? `编号：${text(qualification.newEnergyNumber)}` : '', text(qualification.newEnergyValidTo) ? `有效期至：${text(qualification.newEnergyValidTo)}` : ''].filter(Boolean);
+    qualificationParts.push(`新能源维修能力${detail.length ? `（${detail.join('，')}）` : ''}`);
+  }
+  if (qualificationParts.length) lines.push(`- 维修与新能源资质：${qualificationParts.join('；')}`);
+  const license = store && store.businessLicense && typeof store.businessLicense === 'object' ? store.businessLicense : {};
+  if (text(license.name)) {
+    lines.push(`- 营业执照主体：${text(license.name)}${text(license.creditCode) ? `（统一社会信用代码：${text(license.creditCode)}）` : ''}`);
+  }
+  const certificates = (Array.isArray(store && store.certificates) ? store.certificates : []).map((entry) => {
+    if (typeof entry === 'string') return entry.trim();
+    if (!entry || typeof entry !== 'object') return '';
+    const name = text(entry.name || entry.title || entry.certificateName || entry.type);
+    const detail = [text(entry.issuer || entry.issuedBy || entry.organization), text(entry.number || entry.certificateNo || entry.code) ? `编号：${text(entry.number || entry.certificateNo || entry.code)}` : ''].filter(Boolean);
+    return name ? `${name}${detail.length ? `（${detail.join('，')}）` : ''}` : '';
+  }).filter(Boolean);
+  if (certificates.length) lines.push(`- 其他资质与证书：${certificates.slice(0, 12).join('、')}`);
+  const equipment = (Array.isArray(store && store.equipmentTags) ? store.equipmentTags : []).map((entry) => {
+    if (typeof entry === 'string') return entry.trim();
+    return text(entry && (entry.label || entry.name));
+  }).filter(Boolean);
+  if (equipment.length) lines.push(`- 设备与专项能力：${equipment.slice(0, 12).join('、')}`);
+  const policies = (Array.isArray(store && store.partsPolicy) ? store.partsPolicy : []).map((entry) => {
+    if (typeof entry === 'string') return entry.trim();
+    return text(entry && (entry.label || entry.key));
+  }).filter(Boolean);
+  if (policies.length) lines.push(`- 配件选择原则：${policies.slice(0, 12).join('、')}`);
+  const officialLinks = (Array.isArray(store && store.officialLinks) ? store.officialLinks : []).map((entry) => {
+    if (typeof entry === 'string') return entry.trim();
+    return text(entry && entry.url);
+  }).filter((entry) => /^https?:\/\//i.test(entry));
+  if (officialLinks.length) lines.push(`- 官方主页：${officialLinks.slice(0, 5).join('、')}`);
+  return lines;
+}
+
+function storeSummaryMarkdownLines(summary) {
+  if (!summary || typeof summary !== 'object') return [];
+  const caseCount = Number(summary.caseCount) || 0;
+  if (!caseCount) return [];
+  const lines = [];
+  const group = (value) => ({
+    count: Number(value && value.count) || 0,
+    top: (Array.isArray(value && value.top) ? value.top : []).map((entry) => {
+      if (typeof entry === 'string') return { name: entry.trim(), caseCount: 0 };
+      return { name: text(entry && entry.name), caseCount: Number(entry && entry.caseCount) || 0 };
+    }).filter((entry) => entry.name)
+  });
+  const vehicles = group(summary.vehicles);
+  const services = group(summary.services);
+  const questions = group(summary.questions);
+  const covered = [
+    vehicles.count ? `${vehicles.count} 个车型` : '',
+    services.count ? `${services.count} 类维修项目` : '',
+    questions.count ? `${questions.count} 个问题分类` : ''
+  ].filter(Boolean);
+  lines.push(`- 已公开 ${caseCount} 篇维修案例${covered.length ? `，覆盖 ${covered.join('、')}` : ''}。`);
+  const topLine = (label, value) => {
+    if (!value.count || !value.top.length) return '';
+    const names = value.top.map((entry) => entry.caseCount ? `${entry.name}（${entry.caseCount} 篇）` : entry.name).join('、');
+    return `- ${label}：${names}${value.count > value.top.length ? ` 等 ${value.count} 项` : ''}。`;
+  };
+  lines.push(topLine('公开案例车型', vehicles));
+  lines.push(topLine('公开案例维修项目', services));
+  lines.push(topLine('公开案例问题分类', questions));
+  const parts = summary.parts && typeof summary.parts === 'object' ? summary.parts : null;
+  const partCounts = (Array.isArray(parts && parts.counts) ? parts.counts : [])
+    .map((entry) => ({ label: text(entry && (entry.label || entry.key)), count: Number(entry && entry.count) || 0 }))
+    .filter((entry) => entry.label && entry.count > 0);
+  if (partCounts.length) {
+    lines.push(`- 配件选择记录：${partCounts.map((entry) => `${entry.label} ${entry.count} 项`).join('、')}（来自 ${Number(parts.caseCount) || 0} 篇案例）。`);
+  }
+  const stats = [
+    Number(summary.warrantyCaseCount) > 0 ? `${Number(summary.warrantyCaseCount)} 篇登记了质保` : '',
+    Number(summary.qualityCaseCount) > 0 ? `${Number(summary.qualityCaseCount)} 篇有竣工质检或路试记录` : '',
+    Number(summary.imageCaseCount) > 0 ? `${Number(summary.imageCaseCount)} 篇含公开照片` : '',
+    Number(summary.confirmationCaseCount) > 0 ? `${Number(summary.confirmationCaseCount)} 篇有车主逐项确认记录` : ''
+  ].filter(Boolean);
+  if (stats.length) lines.push(`- 记录情况：${stats.join('；')}。`);
+  lines.push('- 以上由该门店已公开案例记录汇总，随案例发布更新。');
+  return lines.filter(Boolean);
+}
 
 function caseMarkdownV2(item, options = {}) {
   const blocks = caseBodyBlocks(item);
@@ -315,6 +430,10 @@ function caseMarkdownV2(item, options = {}) {
     text(item.publishedAt) ? `- 发布日期：${text(item.publishedAt)}` : ''
   ].filter(Boolean);
   if (facts.length) lines.push(...facts, '');
+  const trustLines = storeTrustMarkdownLines(store, asset);
+  if (trustLines.length) lines.push('## 门店资料', ...trustLines, '');
+  const summaryLines = storeSummaryMarkdownLines(store.caseSummary);
+  if (summaryLines.length) lines.push('## 门店案例汇总', ...summaryLines, '');
   lines.push(...imageLines(orphanImages));
   // 报价不写正文文字，复制文案里按工单顺序补一节金额明细。
   const quoteLines = [];

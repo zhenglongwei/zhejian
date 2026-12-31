@@ -37,7 +37,7 @@ function handoverReadiness(order) {
     items = [
       {
         key: 'quote',
-        label: '车主已确认主报价',
+        label: '车主已确认报价单',
         done: quoteConfirmed,
         permission: quote && quote.status === 'sent' ? 'quoteRead' : 'quoteWrite',
         action: quote && quote.status === 'sent' ? 'ownerQuote' : 'quote',

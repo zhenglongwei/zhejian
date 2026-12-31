@@ -1068,6 +1068,97 @@ ${group.photos.map((photo, index) => `      <figure><a href="${escapeHtml(photo.
 </section>`;
 }
 
+function storeTrustEvidenceHtml(store, storeName) {
+  const photos = storePhotoGalleryHtml(store, storeName);
+  const technicians = techniciansHtml(store.technicians);
+  const certificates = certificateHtml(store.certificates, store);
+  const policies = uniqueStrings(asArray(store.partsPolicy).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    const item = asObject(entry);
+    return firstText(item.label, item.key);
+  }).filter(Boolean));
+  const equipment = uniqueStrings(asArray(store.equipmentTags).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    const item = asObject(entry);
+    return firstText(item.label, item.name);
+  }).filter(Boolean));
+  const tags = uniqueStrings(policies.concat(equipment));
+  const officialLinks = uniqueStrings(asArray(store.officialLinks)
+    .map((entry) => typeof entry === 'string' ? entry : firstText(asObject(entry).url))
+    .filter((entry) => /^https?:\/\//i.test(entry))).slice(0, 5);
+  const capability = tags.length ? `<section class="content-section" aria-labelledby="case-store-capability-heading">
+  <h2 id="case-store-capability-heading">${policies.length ? '配件原则与设备' : '设备与专项能力'}</h2>
+  <ul class="store-services">${tags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>
+</section>` : '';
+  const links = officialLinks.length ? `<section class="content-section" aria-labelledby="case-store-links-heading">
+  <h2 id="case-store-links-heading">官方主页</h2>
+  <ul class="store-links">${officialLinks.map((link) => `<li><a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(externalLinkLabel(link))}</a></li>`).join('')}</ul>
+</section>` : '';
+  if (!photos && !technicians && !certificates && !capability && !links) return '';
+  return `<div class="case-store-trust">
+${[photos, technicians, certificates, capability, links].filter(Boolean).join('\n')}
+</div>`;
+}
+
+function caseSummaryLines(summary) {
+  if (!summary || typeof summary !== 'object') return [];
+  const caseCount = Number(summary.caseCount) || 0;
+  if (!caseCount) return [];
+  const lines = [];
+  const pickGroup = (value) => ({
+    count: Number(value && value.count) || 0,
+    top: asArray(value && value.top)
+      .map((entry) => typeof entry === 'string' ? { name: entry, caseCount: 0 } : asObject(entry))
+      .map((entry) => ({ name: firstText(entry.name), caseCount: Number(entry.caseCount) || 0 }))
+      .filter((entry) => entry.name)
+  });
+  const vehicles = pickGroup(summary.vehicles);
+  const services = pickGroup(summary.services);
+  const questions = pickGroup(summary.questions);
+  const covered = [
+    vehicles.count ? `${vehicles.count} 个车型` : '',
+    services.count ? `${services.count} 类维修项目` : '',
+    questions.count ? `${questions.count} 个问题分类` : ''
+  ].filter(Boolean);
+  lines.push(`已公开 ${caseCount} 篇维修案例${covered.length ? `，覆盖 ${covered.join('、')}` : ''}。`);
+  const topLine = (label, group) => {
+    if (!group.count || !group.top.length) return '';
+    const names = group.top.map((entry) => entry.caseCount
+      ? `${entry.name}（${entry.caseCount} 篇）` : entry.name).join('、');
+    return `${label}：${names}${group.count > group.top.length ? ` 等 ${group.count} 项` : ''}。`;
+  };
+  lines.push(topLine('公开案例车型', vehicles));
+  lines.push(topLine('公开案例维修项目', services));
+  lines.push(topLine('公开案例问题分类', questions));
+  const parts = summary.parts && typeof summary.parts === 'object' ? summary.parts : null;
+  const partCounts = asArray(parts && parts.counts).map(asObject)
+    .map((entry) => ({ label: firstText(entry.label, entry.key), count: Number(entry.count) || 0 }))
+    .filter((entry) => entry.label && entry.count > 0);
+  if (partCounts.length) {
+    lines.push(`配件选择记录：${partCounts.map((entry) => `${entry.label} ${entry.count} 项`).join('、')}（来自 ${Number(parts.caseCount) || 0} 篇案例）。`);
+  }
+  const stats = [
+    Number(summary.warrantyCaseCount) > 0 ? `${Number(summary.warrantyCaseCount)} 篇登记了质保` : '',
+    Number(summary.qualityCaseCount) > 0 ? `${Number(summary.qualityCaseCount)} 篇有竣工质检或路试记录` : '',
+    Number(summary.imageCaseCount) > 0 ? `${Number(summary.imageCaseCount)} 篇含公开照片` : '',
+    Number(summary.confirmationCaseCount) > 0 ? `${Number(summary.confirmationCaseCount)} 篇有车主逐项确认记录` : ''
+  ].filter(Boolean);
+  if (stats.length) lines.push(`记录情况：${stats.join('；')}。`);
+  lines.push('以上由该门店已公开案例记录汇总，随案例发布更新。');
+  return lines;
+}
+
+function caseSummarySection(summary) {
+  const lines = caseSummaryLines(summary);
+  if (!lines.length) return '';
+  return `<section class="content-section case-store-summary" aria-labelledby="case-store-summary-heading">
+  <h2 id="case-store-summary-heading">门店案例汇总</h2>
+  <ul class="case-summary-list">
+${lines.map((line) => `    <li>${escapeHtml(line)}</li>`).join('\n')}
+  </ul>
+</section>`;
+}
+
 function techniciansHtml(technicians) {
   const entries = asArray(technicians).map((value) => {
     const item = asObject(value);
@@ -1133,6 +1224,15 @@ ${entries.map((entry) => `    <li><strong>${escapeHtml(entry.name)}</strong>${en
 </section>`;
 }
 
+function externalLinkLabel(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.hostname.replace(/^www\./, '') || url;
+  } catch (error) {
+    return url;
+  }
+}
+
 function storeReferenceSchema(site, store) {
   store = asObject(store);
   const name = firstText(store.name);
@@ -1143,6 +1243,13 @@ function storeReferenceSchema(site, store) {
   const hours = firstText(store.openingHours, store.businessHours);
   const address = firstText(store.address);
   const city = firstText(store.city);
+  const listNames = (value) => asArray(value).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    const item = asObject(entry);
+    return firstText(item.name, item.title, item.serviceName, item.capability);
+  }).filter(Boolean);
+  const services = uniqueStrings(listNames(store.services));
+  const knows = uniqueStrings(services.concat(listNames(store.capabilities)));
   const schema = {
     '@type': 'AutoRepair',
     ...(url ? { '@id': `${url}#store`, url } : {}),
@@ -1161,6 +1268,75 @@ function storeReferenceSchema(site, store) {
   if (Number.isFinite(store.latitude) && Number.isFinite(store.longitude)) {
     schema.geo = { '@type': 'GeoCoordinates', latitude: store.latitude, longitude: store.longitude };
   }
+  const intro = firstText(store.intro, store.description);
+  if (intro) schema.description = clip(intro, 300);
+  if (city) schema.areaServed = { '@type': 'City', name: city };
+  if (knows.length) schema.knowsAbout = knows;
+  if (services.length) {
+    schema.makesOffer = services.slice(0, 12).map((serviceName) => ({
+      '@type': 'Offer',
+      itemOffered: {
+        '@type': 'Service',
+        name: serviceName,
+        ...(url ? { provider: { '@id': `${url}#store` } } : {})
+      }
+    }));
+  }
+  const storePhotos = uniqueStrings(storePhotoEntries(store)
+    .flatMap((group) => group.photos.map((photo) => absoluteUrl(site, photo.url)))
+    .filter(Boolean)).slice(0, 8);
+  if (storePhotos.length === 1) schema.image = storePhotos[0];
+  else if (storePhotos.length > 1) schema.image = storePhotos;
+  const license = asObject(store.businessLicense);
+  const creditCode = firstText(license.creditCode);
+  if (creditCode) schema.identifier = creditCode;
+  const qualification = asObject(store.qualification);
+  const credentials = [];
+  if (firstText(qualification.type, qualification.number)) {
+    credentials.push({
+      '@type': 'EducationalOccupationalCredential',
+      name: firstText(qualification.type, '维修资质'),
+      ...(firstText(qualification.number) ? { identifier: firstText(qualification.number) } : {}),
+      ...(firstText(qualification.validTo) ? { validThrough: firstText(qualification.validTo) } : {})
+    });
+  }
+  if (qualification.newEnergy === true) {
+    credentials.push({
+      '@type': 'EducationalOccupationalCredential',
+      name: '新能源维修能力',
+      ...(firstText(qualification.newEnergyNumber) ? { identifier: firstText(qualification.newEnergyNumber) } : {}),
+      ...(firstText(qualification.newEnergyValidTo) ? { validThrough: firstText(qualification.newEnergyValidTo) } : {})
+    });
+  }
+  for (const certificate of asArray(store.certificates)) {
+    const value = typeof certificate === 'string' ? { name: certificate } : asObject(certificate);
+    const name = firstText(value.name, value.title, value.certificateName, value.type);
+    if (!name || credentials.some((entry) => entry.name === name)) continue;
+    credentials.push({
+      '@type': 'EducationalOccupationalCredential',
+      name,
+      ...(firstText(value.number, value.certificateNo, value.code) ? { identifier: firstText(value.number, value.certificateNo, value.code) } : {})
+    });
+  }
+  if (credentials.length) schema.hasCredential = credentials;
+  const employees = asArray(store.technicians).map((value) => {
+    const item = asObject(value);
+    const name = firstText(item.name);
+    if (!name) return null;
+    const years = Number(item.years);
+    return {
+      '@type': 'Person',
+      name,
+      jobTitle: '维修技师',
+      ...(Number.isInteger(years) && years > 0 ? { description: `${years} 年维修经验` } : {})
+    };
+  }).filter(Boolean);
+  if (employees.length) schema.employee = employees;
+  const sameAs = uniqueStrings(asArray(store.officialLinks).concat(asArray(store.sameAs))
+    .map((entry) => typeof entry === 'string' ? entry : firstText(asObject(entry).url))
+    .filter((entry) => /^https?:\/\//i.test(entry)))
+    .slice(0, 5);
+  if (sameAs.length) schema.sameAs = sameAs;
   return schema;
 }
 
@@ -1267,6 +1443,16 @@ function renderStore(input = {}) {
     '@graph': [baseWebPageJsonLd(site, page), entitySchema, breadcrumb, storeListSchema].filter(Boolean)
   };
   const count = formatCount(store.caseCount !== undefined ? store.caseCount : storeCases.length);
+  const partUsage = asObject(store.partUsage);
+  const partCounts = asArray(partUsage.counts).filter((entry) => Number(asObject(entry).count) > 0);
+  const partExamples = asArray(partUsage.examples).filter(isObject);
+  const partPolicies = uniqueStrings(asArray(store.partsPolicy).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    return firstText(asObject(entry).label, asObject(entry).key);
+  }).filter(Boolean));
+  const officialLinks = uniqueStrings(asArray(store.officialLinks)
+    .map((entry) => typeof entry === 'string' ? entry : firstText(asObject(entry).url))
+    .filter((entry) => /^https?:\/\//i.test(entry))).slice(0, 5);
 
   const contactRows = [
     city ? ['城市', city] : '',
@@ -1298,11 +1484,36 @@ ${contactRows.map((row) => `      <tr><th scope="row">${row[0]}</th><td>${row[2]
     <div class="prose">${escapeHtml(intro)}</div>
   </section>` : ''}
 
+  ${caseSummarySection(store.caseSummary)}
+
   ${namedList('服务项目', store.services, { id: 'store-services' })}
   ${namedList('维修能力', store.capabilities, { id: 'store-capabilities' })}
   ${namedList('设备与专项能力', store.equipmentTags, { id: 'store-equipment' })}
+  ${officialLinks.length ? `<section class="content-section" aria-labelledby="store-links-heading">
+    <div class="section-heading"><div><p class="record-label">外部主页</p><h2 id="store-links-heading">官方主页</h2></div></div>
+    <ul class="store-links">
+${officialLinks.map((link) => `      <li><a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(externalLinkLabel(link))}</a></li>`).join('\n')}
+    </ul>
+  </section>` : ''}
   ${techniciansHtml(store.technicians)}
   ${certificateHtml(store.certificates, store)}
+
+  ${(partCounts.length || partPolicies.length) ? `<section class="content-section" aria-labelledby="store-parts-heading">
+    <div class="section-heading">
+      <div><p class="record-label">配件与质保</p><h2 id="store-parts-heading">配件选择记录</h2></div>
+    </div>
+    ${partPolicies.length ? `<div class="store-policy">
+      <p class="record-label">门店自述</p>
+      <ul class="store-services">${partPolicies.map((policy) => `<li>${escapeHtml(policy)}</li>`).join('')}</ul>
+    </div>` : ''}
+    ${partCounts.length ? `<div class="store-policy">
+      <p class="record-label">公开案例统计</p>
+      <ul class="store-parts">
+${partCounts.map((entry) => `        <li><span>${escapeHtml(firstText(entry.label, entry.key))}</span><strong>${escapeHtml(formatCount(entry.count) || String(entry.count))} 项</strong></li>`).join('\n')}
+      </ul>
+      ${partExamples.map((example) => `<p class="store-part-example"><a href="${escapeHtml(casePath({ id: example.caseId, canonicalPath: `/cases/${encodedId(example.caseId)}` }))}">${escapeHtml(firstText(example.title, '查看案例'))}</a>：${escapeHtml(asArray(example.items).map((item) => `${firstText(item.name)}${firstText(item.tierLabel) ? `（${firstText(item.tierLabel)}）` : ''}`).join('、'))}</p>`).join('\n')}
+    </div>` : ''}
+  </section>` : ''}
 
   <section class="content-section" aria-labelledby="store-cases-heading">
     <div class="section-heading">
@@ -1567,6 +1778,10 @@ function caseV2JsonLd(site, item, page, images, faq) {
   const vehicle = firstText(item.vehicle);
   const service = firstText(item.serviceName);
   const questionTitle = firstText(item.questionTitle);
+  const storeName = firstText(store.name);
+  const storeCity = firstText(store.city);
+  const workNames = asArray(asObject(item.caseFacts).works).map((work) => firstText(asObject(work).name));
+  const storeEntity = storeReferenceSchema(site, store);
   const paidCents = Number(quote.paidCents) || Number(quote.totalCents) || 0;
   const props = [
     vehicle ? { '@type': 'PropertyValue', name: '车型', value: vehicle } : null,
@@ -1589,11 +1804,18 @@ function caseV2JsonLd(site, item, page, images, faq) {
     image: images.length ? images.map((image) => image.url) : undefined,
     disclaimer: firstText(item.factBoundary, item.limitation) || undefined,
     articleSection: firstText(questionTitle, service) || undefined,
-    keywords: uniqueStrings([vehicle, service, questionTitle]).slice(0, 8).join(',') || undefined,
+    keywords: uniqueStrings([vehicle, service, questionTitle, storeCity, storeName].concat(workNames)).slice(0, 10).join(',') || undefined,
     additionalProperty: props.length ? props : undefined,
     mainEntityOfPage: url ? { '@type': 'WebPage', '@id': url } : undefined
   };
-  const storeEntity = storeReferenceSchema(site, store);
+  if (service) {
+    schema.about = {
+      '@type': 'Service',
+      name: service,
+      ...(storeEntity ? { provider: storeEntity } : {}),
+      ...(vehicle ? { audience: { '@type': 'Audience', audienceType: `${vehicle} 车主` } } : {})
+    };
+  }
   if (storeEntity) {
     schema.contentLocation = storeEntity;
     schema.author = storeEntity;
@@ -1727,6 +1949,8 @@ ${works.map((work) => {
         const qtyText = String(Math.round(qty * 100) / 100);
         parts.push(`${qtyText}${unit ? ` ${unit}` : ''} × ${money(entry.priceCents)}`);
       }
+      if (firstText(entry.partTierLabel)) parts.push(firstText(entry.partTierLabel));
+      if (firstText(entry.partBasisLabel)) parts.push(`选择依据 ${firstText(entry.partBasisLabel)}`);
       const split = entry.feeSplit;
       if (split) {
         const fees = [];
@@ -1779,6 +2003,12 @@ ${list.map((image, index) => `      <figure class="case-figure">
   const phoneHtml = storePhone
     ? `<a href="tel:${escapeHtml(storePhone.replace(/[^\d+]/g, ''))}" data-lead-action="phone" ${storeId ? leadAttrs : ''}>${escapeHtml(storePhone)}</a>`
     : '';
+  const storeTags = uniqueStrings(asArray(store.services).concat(asArray(store.capabilities)).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    const item = asObject(entry);
+    return firstText(item.name, item.title, item.serviceName, item.capability);
+  }).filter(Boolean)).slice(0, 6);
+  const storeCaseCount = formatCount(store.caseCount);
   const storeLinkHtml = storeName
     ? (storeHref ? `<a href="${escapeHtml(storeHref)}">${escapeHtml(storeName)}</a>` : escapeHtml(storeName))
     : '';
@@ -1830,8 +2060,14 @@ ${list.map((image, index) => `      <figure class="case-figure">
   ${factRows.some(Boolean) ? `<section class="facts-card" aria-labelledby="case-facts-heading">
     <h2 id="case-facts-heading">案例事实与维修门店</h2>
     ${factsHtml(factRows)}
+    ${(storeCaseCount || storeTags.length) ? `<div class="store-evidence">
+      ${storeCaseCount ? `<p class="store-evidence__count">已公开 ${escapeHtml(storeCaseCount)} 篇维修案例</p>` : ''}
+      ${storeTags.length ? `<ul class="store-services">${storeTags.map((tag) => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>` : ''}
+    </div>` : ''}
     ${storeHref ? `<p class="store-profile-link"><a class="text-link" href="${escapeHtml(storeHref)}">查看门店档案与全部案例</a></p>` : ''}
   </section>` : ''}
+
+  ${storeTrustEvidenceHtml(store, storeName)}
 
   ${item.factBoundary ? `<aside class="notice case-fact-boundary"><p>${escapeHtml(item.factBoundary)}</p></aside>` : ''}
 
@@ -1851,6 +2087,8 @@ ${blocks.map((block, index) => `    <div class="text-block">
   </section>` : ''}
 
   ${faqHtml(faq, 2, '常见问法')}
+
+  ${caseSummarySection(store.caseSummary)}
 
   <section class="content-section limitations" aria-labelledby="limitations-heading">
     <h2 id="limitations-heading">适用边界与局限</h2>

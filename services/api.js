@@ -46,7 +46,7 @@ function normalizeOrder(order) {
     else order.workflowStatus = 'prechecking';
   }
   const labels = {
-    prechecking: '预检中', quote_ready: '待报价', quote_pending: '报价待车主确认',
+    prechecking: '预检中', quote_ready: '待报价', supplement_ready: '待报价', quote_pending: '报价待车主确认',
     quote_rejected: '报价未接受', assignment_pending: '待派工', ready_to_start: '待开工',
     repairing: '施工中', supplement_pending: '增项待确认', quality_pending: '待竣工检验',
     rework: '返工中', completion_pending: '待竣工检验', settlement_pending: '待结算', paid: '已收款，待交车',
@@ -186,7 +186,7 @@ function getOverview() {
       truncated: false,
       counts: {
         confirm: countIn(['quote_pending', 'supplement_pending']),
-        quote: countIn(['quote_ready']),
+        quote: countIn(['quote_ready', 'supplement_ready']),
         repair: countIn(['repairing', 'rework', 'quality_pending']),
         settlement: countIn(['completion_pending', 'settlement_pending', 'paid'])
       }
@@ -626,7 +626,7 @@ function generateVehicleDetection(orderId, payload) {
       timeout: 180000
     });
   }
-  return delay(120).then(() => ({ id: '', status: 'pending', items: [], review: { status: 'skipped', label: '演示环境未调用模型' } }));
+  return delay(120).then(() => ({ id: '', status: 'accepted', items: [], excludedNames: [], review: { status: 'skipped', label: '演示环境未调用模型' } }));
 }
 
 function adoptVehicleDetection(orderId, payload) {
@@ -649,6 +649,17 @@ function rejectVehicleDetection(orderId, payload) {
     });
   }
   return delay(60).then(() => null);
+}
+
+function excludeVehicleDetection(orderId, payload) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/vehicle-detection/exclude',
+      method: 'POST',
+      data: payload || {}
+    });
+  }
+  return delay(40).then(() => ({ excludedNames: (payload && payload.names) || [] }));
 }
 
 function removePrecheckPlanItem(orderId, judgmentId) {
@@ -778,7 +789,7 @@ function saveQuote(orderId, lines, options) {
     const order = findOrder(orderId);
     if (!order) throw new Error('维修单不存在');
     if (order.deliveredAt || order.report) throw new Error('本单已交车，报价不能再修改');
-    if (order.mainQuote && order.mainQuote.status === 'confirmed') throw new Error('车主已确认的主报价不能修改；新增项目请走补充报价');
+    if (order.mainQuote && order.mainQuote.status === 'confirmed') throw new Error('车主已确认的报价单不能修改；新增项目请重新发起报价');
     const total = sumLines(lines);
     const quote = {
       id: extra.kind === 'supplement' ? 'qs_' + Date.now() : (order.mainQuote ? order.mainQuote.id : 'q_' + Date.now()),
@@ -1550,6 +1561,52 @@ function updateStore(payload) {
   return Promise.reject(new Error('本地 mock 不支持修改门店资料'));
 }
 
+function mockSubscriptionPayload() {
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  const periodEnd = now + 5 * day;
+  return clone({
+    subscription: {
+      state: 'trial',
+      allowed: true,
+      trialEndsAt: new Date(periodEnd).toISOString(),
+      paidThroughAt: null,
+      periodEndsAt: new Date(periodEnd).toISOString(),
+      graceEndsAt: new Date(periodEnd + 7 * day).toISOString(),
+      daysLeft: 5,
+      rules: { trialDays: 7, graceDays: 7 }
+    },
+    plans: [
+      { key: 'monthly', name: '月付', amount: 9900, days: 30, priceText: '99元/月', periodText: '30天' },
+      { key: 'yearly', name: '年付', amount: 99900, days: 365, priceText: '999元/年', periodText: '365天' }
+    ],
+    payable: false,
+    orders: []
+  });
+}
+
+function getSubscription() {
+  if (!useMock()) return request({ url: '/merchant/subscription' });
+  return delay(40).then(() => mockSubscriptionPayload());
+}
+
+function createSubscriptionOrder(plan) {
+  if (!useMock()) return request({ url: '/merchant/subscription/orders', method: 'POST', data: { plan }, timeout: 20000 });
+  return Promise.reject(new Error('本地 mock 不支持在线支付'));
+}
+
+function syncSubscriptionOrder(orderId) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/subscription/orders/' + encodeURIComponent(orderId) + '/sync',
+      method: 'POST',
+      data: {},
+      allowAuthRetry: true
+    });
+  }
+  return Promise.reject(new Error('本地 mock 不支持在线支付'));
+}
+
 function getRecentFeeTerms() {
   if (!useMock()) return request({ url: '/merchant/fee-terms' });
   return Promise.resolve({ terms: [] });
@@ -1912,6 +1969,7 @@ module.exports = {
   generateVehicleDetection,
   adoptVehicleDetection,
   rejectVehicleDetection,
+  excludeVehicleDetection,
   getTeardown,
   generateTeardownPlan,
   decideTeardownPlanItem,
@@ -1928,6 +1986,9 @@ module.exports = {
   arriveAppointment,
   getStore,
   updateStore,
+  getSubscription,
+  createSubscriptionOrder,
+  syncSubscriptionOrder,
   getRecentFeeTerms,
   saveRecentFeeTerm,
   getCommonParts,

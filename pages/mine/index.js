@@ -1,7 +1,9 @@
 const { syncTabBar } = require('../../utils/tabbar');
 const auth = require('../../services/auth');
+const api = require('../../services/api');
 const { refreshPermissions } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
+const { subscriptionSummary } = require('../../utils/subscription-view');
 
 Page({
   data: {
@@ -14,13 +16,17 @@ Page({
     roleLabel: '',
     isMock: true,
     authState: 'mock',
+    hasIdentity: true,
+    showBindPanel: false,
     envName: 'local',
     envLabel: '本地数据库',
     envNotice: '',
     dataScope: '',
+    // 仅非生产环境展示环境/会话/关于等开发调试信息，正式环境不渲染。
+    showDevInfo: false,
     environmentBlocked: false,
     loginError: '',
-    employeeId: 'u_001',
+    employeeId: '',
     bindCode: '',
     binding: false,
     canManageEmployees: false,
@@ -28,6 +34,11 @@ Page({
     certificationStatus: 'none',
     storeCount: 0,
     currentRoles: [],
+    subscription: null,
+    subTitle: '门店套餐',
+    subDetail: '',
+    subBadge: '',
+    subTone: 'none',
     fieldErrors: {},
     formErrors: [],
     formErrorVisible: false,
@@ -39,30 +50,70 @@ Page({
   onShow() {
     syncTabBar(3);
     this.refreshView();
+    this.refreshSubscription();
+  },
+
+  refreshSubscription() {
+    const app = getApp();
+    const cached = app && app.globalData && app.globalData.store ? app.globalData.store.subscription : null;
+    if (cached) this.applySubscription(cached, false);
+    api.getSubscription().then((result) => {
+      if (result && result.subscription) this.applySubscription(result.subscription, true);
+    }).catch(() => {});
+  },
+
+  applySubscription(subscription, persist) {
+    const summary = subscriptionSummary(subscription);
+    this.setData({
+      subscription,
+      subTitle: summary.title,
+      subDetail: summary.detail,
+      subBadge: summary.badge,
+      subTone: summary.tone
+    });
+    if (!persist) return;
+    const app = getApp();
+    if (app && app.globalData && app.globalData.store && typeof app.setStore === 'function') {
+      app.setStore(Object.assign({}, app.globalData.store, { subscription }));
+    }
+  },
+
+  goSubscription() {
+    wx.navigateTo({ url: '/pages/subscription/index' });
   },
 
   refreshView() {
     const app = getApp();
     const state = app.globalData.authState || 'mock';
+    const isMock = app.globalData.authMode === 'mock';
+    const user = app.globalData.user || {};
+    const store = app.globalData.store || {};
+    const stores = app.globalData.stores || [];
     const perm = refreshPermissions(this);
     this.setData({
-      user: app.globalData.user || {},
-      store: app.globalData.store || {},
+      user,
+      store,
       roleLabel: perm.roleLabel,
       currentRoles: perm.roles,
       canManageEmployees: perm.employeeManage,
       canManageStore: perm.employeeManage,
-      certificationStatus: (app.globalData.store && app.globalData.store.certificationStatus) || 'none',
-      storeCount: (app.globalData.stores || []).length || 1,
-      isMock: app.globalData.authMode === 'mock',
+      certificationStatus: store.certificationStatus || 'none',
+      storeCount: Math.max(stores.length, store.id ? 1 : 0),
+      isMock,
+      hasIdentity: state === 'bound' || isMock,
       authState: state,
       envName: app.globalData.envName,
       envLabel: app.globalData.envLabel,
       envNotice: app.globalData.envNotice || '',
       dataScope: app.globalData.dataScope || '',
+      showDevInfo: app.globalData.envName !== 'production',
       environmentBlocked: !!app.globalData.environmentBlocked,
       loginError: app.globalData.authError || ''
     });
+  },
+
+  toggleBindPanel() {
+    this.setData({ showBindPanel: !this.data.showBindPanel });
   },
 
   goStoreProfile() {

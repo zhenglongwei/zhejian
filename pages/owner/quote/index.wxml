@@ -19,7 +19,7 @@
           <text class="owner-hero__total-value">{{detail.quote.status === 'confirmed' ? agreedText : totalText}}</text>
         </view>
         <view class="owner-hero__side">
-          <text class="owner-hero__kind">{{detail.quote.kind === 'supplement' ? '增项报价 V' + detail.quote.version : '维修报价 V' + detail.quote.version}}</text>
+          <text class="owner-hero__kind">报价单 V{{detail.quote.version}}</text>
           <text class="owner-status owner-status--{{detail.quote.status}}">{{detail.quote.status === 'confirmed' ? '已确认' : (detail.quote.status === 'rejected' ? '未接受' : '待确认')}}</text>
         </view>
       </view>
@@ -53,10 +53,13 @@
           <text class="quote-fee-terms__label">费用约定</text>
           <text class="quote-fee-terms__text">{{item.feeTerms}}</text>
         </view>
-        <view wx:if="{{item.kind === 'inspection' && item.scopeItems.length}}" class="quote-scope">
+        <view wx:if="{{item.kind === 'inspection' && (item.scopePart || item.scopeItems.length)}}" class="quote-scope">
+          <view wx:if="{{item.scopePart}}" class="quote-scope__row">
+            <text class="quote-scope__part">拆检部位：{{item.scopePart}}</text>
+          </view>
           <view wx:for="{{item.scopeItems}}" wx:for-item="partItem" wx:key="part" class="quote-scope__row">
             <text class="quote-scope__part">{{partItem.part}}</text>
-            <text class="quote-scope__target">看：{{partItem.inspectTarget}}</text>
+            <text wx:if="{{partItem.inspectTarget && partItem.inspectTarget !== partItem.reason}}" class="quote-scope__target">看：{{partItem.inspectTarget}}</text>
           </view>
           <text wx:if="{{item.scopeRisks}}" class="quote-scope__risk">可预见风险：{{item.scopeRisks}}</text>
         </view>
@@ -150,7 +153,7 @@
             <text class="quote-teardown__result {{finding.result === 'abnormal' ? 'pcr-tone-danger' : 'pcr-tone-neutral'}}">{{finding.resultLabel}}</text>
           </view>
           <view class="quote-line__evidence">拆检原因：{{finding.reason}}</view>
-          <view class="quote-line__evidence">检查目标：{{finding.inspectTarget}}</view>
+          <view wx:if="{{finding.inspectTarget && finding.inspectTarget !== finding.reason}}" class="quote-line__evidence">检查目标：{{finding.inspectTarget}}</view>
           <view wx:if="{{finding.finding}}" class="quote-line__evidence">拆检现象：{{finding.finding}}</view>
           <view wx:if="{{finding.photos.length}}" class="quote-teardown__photos">
             <image wx:for="{{finding.photos}}" wx:for-item="photo" wx:key="id" src="{{photo.url}}" mode="aspectFill" data-url="{{photo.url}}" bindtap="previewTeardownPhoto" />

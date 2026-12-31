@@ -110,17 +110,25 @@ function setupV2Page() {
   return page;
 }
 
+function markAllChecklistNormal(page) {
+  page.data.checklist.forEach((group) => {
+    group.items.forEach((item) => { item.result = 'normal'; });
+  });
+  page.data.extras.forEach((item) => { item.result = 'normal'; });
+}
+
 function mockSession(overrides = {}) {
   return {
-    id: 'aj_s1', status: 'pending', mode: 'fault', analysis: '从冷车抖动出发，优先排查点火与进气系统，再结合里程检查机脚胶。', summary: '凯美瑞冷车抖动定向',
+    id: 'aj_s1', status: 'accepted', mode: 'fault', analysis: '从冷车抖动出发，优先排查点火与进气系统，再结合里程检查机脚胶。', summary: '凯美瑞冷车抖动定向',
     facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞', mileage: 80000, demand: '冷车抖动' },
     review: { applied: true, label: '异模型交叉复核已完成' },
+    excludedNames: [],
     deepSuggestions: [
       { key: 'deep1', name: '缸内内窥镜观察', part: '气缸', method: 'instrument', methodLabel: '仪器检测', guideText: '内窥镜经火花塞孔观察缸壁', purpose: '评估积碳与拉缸风险', estimatedTime: '30分钟' }
     ],
     items: [
-      { key: 'vp_k1', name: '点火线圈外观与插头', part: '点火线圈', group: 'engine_bay', groupName: '机舱检查', method: 'visual', methodLabel: '目视', angle: 'safety', angleLabel: '安全', guideText: '目视胶套有无裂纹与漏电痕迹', purpose: '排除缺火抖动', reason: '冷车抖动指向点火', core: true, selected: true },
-      { key: 'vp_k2', name: '下摆臂衬套举升外观', part: '下摆臂衬套', group: 'lift', groupName: '举升底盘', method: 'lift', methodLabel: '举升检查', angle: 'life', angleLabel: '寿命', guideText: '举升后目视胶套有无开裂', reason: '8万公里橡胶件老化高发', core: false, selected: true }
+      { key: 'vp_k1', name: '点火线圈外观与插头', part: '点火线圈', group: 'engine_bay', groupName: '机舱检查', method: 'visual', methodLabel: '目视', angle: 'safety', angleLabel: '安全', guideText: '目视胶套有无裂纹与漏电痕迹', purpose: '排除缺火抖动', reason: '冷车抖动指向点火', core: true, selected: true, result: '', handling: '' },
+      { key: 'vp_k2', name: '下摆臂衬套举升外观', part: '下摆臂衬套', group: 'lift', groupName: '举升底盘', method: 'lift', methodLabel: '举升检查', angle: 'life', angleLabel: '寿命', guideText: '举升后目视胶套有无开裂', reason: '8万公里橡胶件老化高发', core: false, selected: true, result: '', handling: '' }
     ],
     ...overrides
   };
@@ -132,13 +140,17 @@ test('三页 WXML 契约：步骤条、三页按钮、无“环车接车”字�
   assert.match(wxml, /bindtap="goV2Step"/);
   assert.match(wxml, /bindtap="nextFromStep1"/);
   assert.match(wxml, /bindtap="nextFromStep2"/);
-  assert.match(wxml, /bindtap="adoptVehicleSession"/);
+  assert.ok(!wxml.includes('adoptVehicleSession'), '不再有候选卡「采用清单」按钮');
+  assert.ok(!wxml.includes('rejectVehicleSession'), '不再有候选卡「不采用」按钮');
+  assert.ok(!wxml.includes('vehicleCandidates') && !wxml.includes('vehicleBaselineList') && !wxml.includes('vehicleAiList'), '候选清单数据源移除');
   assert.match(wxml, /bindtap="manualGenerateVehicleDetection"/);
   assert.match(wxml, /bindtap="addFreeDeepSuggestion"/);
   assert.match(wxml, /bindtap="chargeDeepSuggestion"/);
   assert.match(wxml, /bindtap="markRingAllNormal"/);
   assert.match(wxml, /data-kind="dashboard"/);
   assert.match(wxml, /(bindtap|catchtap)="toggleVehicleItemRequired"/);
+  assert.match(wxml, /(bindtap|catchtap)="toggleVehicleItemGuide"/, '怎么查/依据默认收起，点名称展开');
+  assert.match(wxml, /item\.guideExpanded/, '依据展开态由 guideExpanded 控制（默认收起）');
 
   // 第 1 页 v2 块：车牌/VIN/里程/油量电量均为「拍照格 + 手填框」双通道；里程/油量共用一张仪表照；症状描述排最后
   const v2FormStart = wxml.indexOf('第 1 页：车牌 / 车架号 / 里程 / 油量电量均为');
@@ -169,13 +181,17 @@ test('三页 WXML 契约：步骤条、三页按钮、无“环车接车”字�
 
   const page = setupV2Page();
   ['goV2Step', 'goStep1', 'goStep2', 'goStep3', 'nextFromStep1', 'nextFromStep2', 'enterVehicleStep3',
-    'switchWorkspace', 'adoptVehicleSession', 'manualGenerateVehicleDetection', 'chooseFuelType',
-    'toggleVehicleCandidateSelect', 'toggleVehicleCandidateCore', 'rejectVehicleSession', 'markRingAllNormal',
+    'switchWorkspace', 'manualGenerateVehicleDetection', 'applyGeneratedVehicleGroups', 'chooseFuelType',
+    'toggleVehicleItemGuide', 'markRingAllNormal',
     'addFreeDeepSuggestion', 'chargeDeepSuggestion',
     'toggleVehicleItemRequired', 'removeVehiclePlanItem', 'addIntakeEvidencePhoto',
     'onFieldPhotoTap', 'captureFieldPhoto', 'previewSlotPhotos', 'ingestVehiclePhoto'].forEach((name) => {
     assert.equal(typeof page[name], 'function', `${name} 必须在 Page 实例上存在`);
   });
+  assert.equal(typeof page.adoptVehicleSession, 'undefined', '候选卡采用的旧处理方法已移除');
+  assert.equal(typeof page.rejectVehicleSession, 'undefined', '候选卡不采用的旧处理方法已移除');
+  assert.equal(typeof page.toggleVehicleCandidateSelect, 'undefined');
+  assert.equal(typeof page.toggleVehicleCandidateCore, 'undefined');
 });
 
 test('v1 buildChecklist 保持 40 项不变；v2 只有一个环检留证组（3 项）+ 4 个空车辆组（step=3）', () => {
@@ -228,7 +244,10 @@ test('第 3 页前置校验：能源类型 unknown 不拦（交给 AI 推断并�
     assert.equal(page.data.vehicleGenerating, false);
     assert.equal(page.data.vehicleSession.mode, 'fault');
     assert.match(page.data.vehicleSession.analysis, /冷车抖动/);
-    assert.equal(page.data.vehicleCandidates.length, 2);
+    const builtVehicleItems = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items);
+    assert.equal(builtVehicleItems.length, 2, '生成结果直接落入四分组正式清单，无需勾选采用');
+    assert.equal(page.data.vehicleItemCount, 2);
+    assert.equal(builtVehicleItems.every((it) => it.guideExpanded === false), true, '怎么查/依据默认收起');
     assert.equal(page.data.vehicleDeepList.length, 1);
     assert.equal(genCalls, 2, '补全信息后再次进入第 3 页触发第 2 次模型生成');
   } finally {
@@ -329,7 +348,7 @@ test('翻页前先落库（A 口径）：下一步先 updateOrder 草稿落库�
   }
 });
 
-test('AI 页留证文案精确到缺哪张；采纳后正式清单仍在；步骤条可直接回看 AI 页不重跑', async () => {
+test('AI 页留证文案精确到缺哪张；生成直写后正式清单仍在；步骤条可直接回看 AI 页不重跑', async () => {
   const page = setupV2Page();
   // 只拍里程表，油量未拍但交叉识别填了油量文字：精确提示油量表未拍，而非笼统“仪表照片未拍”
   page.setData({ photos: [{ id: 'pm', url: 'u.jpg', uploading: false, uploadError: false, stage: 'intake', evidenceKind: 'odometer' }], fuelLevel: '半箱油' });
@@ -340,15 +359,12 @@ test('AI 页留证文案精确到缺哪张；采纳后正式清单仍在；步�
   page.refreshGroupSummaries();
   assert.equal(page.data.meterEvidenceText, '仪表照片已留证');
 
-  // 采纳后正式清单数据仍在（vehicleItemCount>0），候选清空
+  // 生成直写后正式清单数据仍在（vehicleItemCount>0），不再有候选待采用清单
   const session = mockSession();
   page.applyVehicleSession(session);
-  const origAdopt = api.adoptVehicleDetection;
-  api.adoptVehicleDetection = async () => ({ adoptedCount: 2, deletedCount: 0, session: { ...session, status: 'accepted', items: session.items.map((it) => ({ ...it, result: '', handling: '' })) } });
-  page.saveAll = async () => ({});
-  try { await page.adoptVehicleSession(); } finally { api.adoptVehicleDetection = origAdopt; }
-  assert.ok(page.data.vehicleItemCount > 0, '采纳后正式车辆清单仍在页面数据中，不会消失');
-  assert.equal(page.data.vehicleCandidates.length, 0);
+  page.applyGeneratedVehicleGroups(session);
+  assert.ok(page.data.vehicleItemCount > 0, '生成直写后正式车辆清单在页面数据中，不会消失');
+  assert.equal(Object.prototype.hasOwnProperty.call(page.data, 'vehicleCandidates'), false, '不再维护候选清单数据');
 
   // 步骤条直接回看 AI 页：已有结果时即时切页，不触发落库/重跑
   page.setData({ v2Step: 1 });
@@ -364,61 +380,63 @@ test('AI 页留证文案精确到缺哪张；采纳后正式清单仍在；步�
   } finally { api.generateVehicleDetection = origGen; }
 });
 
-test('adoptVehicleSession 只写勾选选中项、保留环检本地勾选、举升项不可设核心；载荷通过后端 Zod', async () => {
+test('生成直出四分组正式清单：保留环检本地勾选、按组合并、怎么查/依据默认收起点名称展开、载荷带上排除名单并通过后端 Zod', async () => {
   const page = setupV2Page();
   const ringFirstGi = page.data.checklist.findIndex((g) => g.isRingGroup);
   page.setData({
     [`checklist[${ringFirstGi}].items[0].result`]: 'abnormal',
     [`checklist[${ringFirstGi}].items[0].handling`]: 'now',
     [`checklist[${ringFirstGi}].items[0].bodyPart`]: '右前翼子板',
-    [`checklist[${ringFirstGi}].items[0].note`]: '约8cm划痕'
+    [`checklist[${ringFirstGi}].items[0].note`]: '约8cm划痕',
+    vehicleExcludedNames: ['已删项']
   });
 
-  const session = mockSession();
-  page.applyVehicleSession(session);
-  // 取消勾选第 2 项，只采用第 1 项；同时把第 1 项 core 切掉再测 coreKeys
-  page.toggleVehicleCandidateSelect({ currentTarget: { dataset: { key: 'vp_k2' } } });
-  assert.equal(page.data.vehicleCandidateSelectedCount, 1);
-  page.toggleVehicleCandidateCore({ currentTarget: { dataset: { key: 'vp_k1' } } });
-  assert.equal(page.data.vehicleCandidates[0].core, false);
-  page.toggleVehicleCandidateCore({ currentTarget: { dataset: { key: 'vp_k2' } } });
-  assert.equal(page.data.vehicleSession.items[1].core, false, '举升项禁止设为必查核心');
-
-  let adoptCall = null;
-  const origAdopt = api.adoptVehicleDetection;
-  const origGen = api.generatePrecheckPlan;
-  api.adoptVehicleDetection = async (orderId, payload) => {
-    adoptCall = { orderId, payload };
-    return {
-      adoptedCount: 1, deletedCount: 0,
-      session: {
-        ...session, status: 'accepted',
-        items: session.items.slice(0, 1).map((it) => ({ ...it, core: false, planRequired: false, planGuide: it.guideText, planReason: it.reason, result: '', handling: '' }))
-      }
-    };
-  };
+  const session = mockSession({
+    excludedNames: ['已删项', '旧项'],
+    items: [
+      { key: 'vb_lights', name: '外部灯光（远近光/转向/刹车/倒车）与喇叭', part: '灯光', group: 'cabin', groupName: '车内与功能', method: 'function', methodLabel: '功能操作', angle: 'safety', angleLabel: '安全', guideText: '依次打开各灯并鸣笛', reason: '年检必备', core: true, baseline: true, result: '', handling: '' },
+      { key: 'vp_k1', name: '点火线圈外观与插头', part: '点火线圈', group: 'engine_bay', groupName: '机舱检查', method: 'visual', methodLabel: '目视', angle: 'safety', angleLabel: '安全', guideText: '目视胶套有无裂纹与漏电痕迹', reason: '冷车抖动指向点火', core: true, result: '', handling: '' },
+      { key: 'vp_k2', name: '下摆臂衬套举升外观', part: '下摆臂衬套', group: 'lift', groupName: '举升底盘', method: 'lift', methodLabel: '举升检查', angle: 'life', angleLabel: '寿命', guideText: '举升后目视胶套有无开裂', reason: '8万公里橡胶件老化高发', core: false, result: '', handling: '' }
+    ]
+  });
+  let genPayload = null;
+  const origGen = api.generateVehicleDetection;
+  const origPlan = api.generatePrecheckPlan;
+  api.generateVehicleDetection = async (orderId, payload) => { genPayload = { orderId, payload }; return session; };
   api.generatePrecheckPlan = async () => { throw new Error('v2 不应调用旧清单计划'); };
-  page.saveAll = async () => ({});
-
   try {
-    await page.adoptVehicleSession();
+    await page.runVehicleDetectionGenerate({ force: false, manual: true });
   } finally {
-    api.adoptVehicleDetection = origAdopt;
-    api.generatePrecheckPlan = origGen;
+    api.generateVehicleDetection = origGen;
+    api.generatePrecheckPlan = origPlan;
   }
 
-  assert.ok(adoptCall);
-  assert.deepEqual(adoptCall.payload.items.map((i) => i.key), ['vp_k1']);
-  assert.deepEqual(adoptCall.payload.coreKeys, []);
+  assert.deepEqual(genPayload.payload.excludedNames, ['已删项'], '生成请求携带本地排除名单');
+  const { vehicleDetectionGenerateSchema } = require('../src/schemas/order');
+  assert.doesNotThrow(() => vehicleDetectionGenerateSchema.parse(genPayload.payload), '生成载荷通过后端 Zod（不丢 excludedNames）');
 
   const ringFirst = page.data.checklist.find((g) => g.isRingGroup).items[0];
-  assert.equal(ringFirst.result, 'abnormal', '采用 AI 清单不能覆盖环检本地已选结果');
+  assert.equal(ringFirst.result, 'abnormal', '生成直写不能覆盖环检本地已选结果');
   assert.equal(ringFirst.note, '约8cm划痕');
 
-  const adoptedItems = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items);
-  assert.equal(adoptedItems.length, 1);
-  assert.equal(adoptedItems[0].planRequired, false);
-  assert.equal(page.data.vehicleCandidates.length, 0, '全部候选已采用后不重复出现在待采用列表');
+  const groups = page.data.checklist.filter((g) => g.workspace === 'vehicle');
+  const byGroup = (key) => groups.find((g) => g.group === key).items;
+  assert.equal(byGroup('engine_bay').length, 1, 'AI 增补落机舱检查组');
+  assert.equal(byGroup('cabin').length, 1, '标准项落车内与功能组');
+  assert.equal(byGroup('lift').length, 1, '举升项落举升底盘组');
+  assert.equal(byGroup('cabin')[0].isBaseline, true, 'vb_ 基线识别为标准项');
+  assert.equal(byGroup('cabin')[0].seq, '01');
+  const allVehicle = groups.flatMap((g) => g.items);
+  assert.equal(allVehicle.every((it) => it.guideExpanded === false), true, '怎么查/依据默认收起');
+  // 点名称展开 / 再点收起
+  const firstKey = allVehicle[0].key;
+  page.toggleVehicleItemGuide({ currentTarget: { dataset: { itemKey: firstKey } } });
+  const findItem = (key) => page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items).find((it) => it.key === key);
+  assert.equal(findItem(firstKey).guideExpanded, true, '点名称展开怎么查/依据');
+  page.toggleVehicleItemGuide({ currentTarget: { dataset: { itemKey: firstKey } } });
+  assert.equal(findItem(firstKey).guideExpanded, false, '再点收起');
+  assert.deepEqual(page.data.vehicleExcludedNames, ['已删项', '旧项'], '会话排除名单与本地合并');
+  assert.equal(page.data.vehicleItemCount, 3);
 
   const itemsPayload = page.inspectionItemsPayload();
   const intakePayload = page.intakePayload();
@@ -460,9 +478,14 @@ test('非拆件深度诊断：免费直接调 adopt appendOnly 加入且不清�
   const names = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items).map((it) => it.name);
   assert.ok(names.includes('点火线圈外观与插头') && names.includes('缸内内窥镜观察'));
 
-  // 收费做：写入本地一次性缓存并跳报价
+  // 收费做：预检未完成但已满足完成条件时，先按「完成预检」口径校验并落库，再写入本地一次性缓存并跳报价
   page.setData({ vehicleDeepList: session.deepSuggestions });
-  page.chargeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
+  markAllChecklistNormal(page);
+  page.setData({ photos: [{ id: 'p_dash', evidenceKind: 'dashboard', url: 'https://cdn.example.com/dash.jpg' }] });
+  await page.chargeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
+  const completeCall = page._updateCalls.find((c) => c.payload && c.payload.complete === true);
+  assert.ok(completeCall, '预检未完成时，收费做必须先走完成预检落库，避免发报价时被服务端拦下');
+  assert.equal(page.data.precheckCompleted, true);
   const cached = global.wx.getStorageSync('zj:zhejian_deep_advice_o_v2');
   assert.ok(cached && /内窥镜/.test(cached.note));
   assert.equal(global.wx._calls.navigations[0].url, '/pages/quote/edit/index?id=o_v2');
@@ -474,6 +497,19 @@ test('非拆件深度诊断：免费直接调 adopt appendOnly 加入且不清�
   assert.equal(quotePage.data.detectionEnabled, true);
   assert.ok(quotePage.data.detectionNote.includes('内窥镜'));
   assert.equal(quotePage.data.detectionPriceText, '', '金额必须留给门店填写，不得由 AI 或前端预填');
+});
+
+test('收费做在预检未完成时入口即拦截：不写缓存、不跳报价页、定位待完善项', async () => {
+  const page = setupV2Page();
+  const session = mockSession({ items: [] });
+  page.applyVehicleSession(session);
+  page.setData({ vehicleDeepList: session.deepSuggestions });
+  await page.chargeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
+  assert.equal(global.wx.getStorageSync('zj:zhejian_deep_advice_o_v2'), '', '预检未完成不写深度诊断缓存');
+  assert.equal(global.wx._calls.navigations.length, 0, '预检未完成不得进入报价授权页');
+  assert.equal(page.data.precheckCompleted, false);
+  assert.equal(page._updateCalls.length, 0, '校验不通过不落库');
+  assert.ok(page.data.formErrorVisible, '按完成预检口径展示缺口面板并定位');
 });
 
 test('v2 仪表留证改在第 1 页确认时精确拦截；validateCompletion 不再卡仪表照；强行报价缺双照仍拦截', async () => {
@@ -722,69 +758,77 @@ test('已识别出里程后再上传油量表照：只识别缺的油量、只�
   }
 });
 
-test('深度诊断免费做（appendOnly）：主候选未采用时不消失，已采用时正式清单只增不减', async () => {
-  // 场景A：主候选尚未采用就点「免费做」——候选卡不得整张消失，深度项落入正式清单
-  {
-    const page = setupV2Page();
-    const session = mockSession();
-    page.applyVehicleSession(session);
-    assert.equal(page.data.vehicleCandidates.length, 2, '采用前有两项主候选');
-    const origAdopt = api.adoptVehicleDetection, origGetOrder = api.getOrder;
-    api.adoptVehicleDetection = async () => ({ adoptedCount: 1, deletedCount: 0, session: { ...session, status: 'accepted', items: session.items.concat([{ key: 'deep1', name: '缸内内窥镜观察', group: 'cabin', groupName: '深度诊断', method: 'instrument', core: true }]) } });
-    api.getOrder = async () => ({ id: 'o_v2', inspectionItems: [{ id: 'ii_d', name: '缸内内窥镜观察', checklistKey: 'deep1', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' }] });
-    try { await page.addFreeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } }); }
-    finally { api.adoptVehicleDetection = origAdopt; api.getOrder = origGetOrder; }
-    assert.equal(page.data.vehicleCandidates.length, 2, '免费做后主候选仍保留，可继续采用');
-    const namesA = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items).map((it) => it.name);
-    assert.ok(namesA.includes('缸内内窥镜观察'), '深度项已落入正式清单');
-  }
-  // 场景B：先采用主候选再「免费做」——正式清单只增不减
-  {
-    const page = setupV2Page();
-    const session = mockSession();
-    page.applyVehicleSession(session);
-    const origAdopt = api.adoptVehicleDetection, origGetOrder = api.getOrder;
-    api.adoptVehicleDetection = async (oid, payload) => {
-      if (payload.appendOnly) return { adoptedCount: 1, deletedCount: 0, session: { ...session, status: 'accepted', items: session.items.concat([{ key: 'deep1', name: '缸内内窥镜观察', group: 'cabin', groupName: '深度诊断', method: 'instrument', core: true }]) } };
-      return { adoptedCount: 2, deletedCount: 0, session: { ...session, status: 'accepted', items: session.items } };
-    };
-    api.getOrder = async () => ({ id: 'o_v2', inspectionItems: [
-      { id: 'ii_1', name: '点火线圈外观与插头', checklistKey: 'vp_k1', groupName: '机舱检查', planSource: 'ai_vehicle', planRequired: true, planMethod: 'visual', result: '' },
-      { id: 'ii_2', name: '下摆臂衬套举升外观', checklistKey: 'vp_k2', groupName: '举升底盘', planSource: 'ai_vehicle', planRequired: false, planMethod: 'lift', result: '' },
-      { id: 'ii_d', name: '缸内内窥镜观察', checklistKey: 'deep1', groupName: '深度诊断', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' }
-    ] });
-    try {
-      await page.adoptVehicleSession();
-      await page.addFreeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
-    } finally { api.adoptVehicleDetection = origAdopt; api.getOrder = origGetOrder; }
-    assert.equal(page.data.vehicleItemCount, 3, '正式清单 = 2 主项 + 1 深度项');
-    const namesB = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items).map((it) => it.name);
-    assert.ok(namesB.includes('点火线圈外观与插头') && namesB.includes('下摆臂衬套举升外观') && namesB.includes('缸内内窥镜观察'), '原有主项不丢失');
-    assert.equal(page.data.vehicleCandidates.length, 0, '主候选已全部采用，候选卡清空');
-  }
+test('深度诊断免费做（appendOnly）：直写后的正式清单只增不减，深度项落入正式清单', async () => {
+  const page = setupV2Page();
+  const session = mockSession();
+  page.applyVehicleSession(session);
+  page.applyGeneratedVehicleGroups(session);
+  assert.equal(page.data.vehicleItemCount, 2, '直写后已有 2 项正式检查项');
+  let adoptPayload = null;
+  const origAdopt = api.adoptVehicleDetection, origGetOrder = api.getOrder;
+  api.adoptVehicleDetection = async (oid, payload) => {
+    adoptPayload = payload;
+    return { adoptedCount: 1, deletedCount: 0, session: { ...session, status: 'accepted', items: session.items.concat([{ key: 'deep1', name: '缸内内窥镜观察', group: 'cabin', groupName: '深度诊断', method: 'instrument', core: true }]) } };
+  };
+  api.getOrder = async () => ({ id: 'o_v2', inspectionItems: [
+    { id: 'ii_1', name: '点火线圈外观与插头', checklistKey: 'vp_k1', groupName: '机舱检查', planSource: 'ai_vehicle', planRequired: true, planMethod: 'visual', result: '' },
+    { id: 'ii_2', name: '下摆臂衬套举升外观', checklistKey: 'vp_k2', groupName: '举升底盘', planSource: 'ai_vehicle', planRequired: false, planMethod: 'lift', result: '' },
+    { id: 'ii_d', name: '缸内内窥镜观察', checklistKey: 'deep1', groupName: '深度诊断', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' }
+  ] });
+  try {
+    let scrolled = false;
+    global.wx.pageScrollTo = () => { scrolled = true; };
+    await page.addFreeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
+    await new Promise((r) => setTimeout(r, 160));
+    assert.equal(scrolled, false, '免费加入深度项后保持原滚动位置，不滚回清单顶部');
+  } finally { api.adoptVehicleDetection = origAdopt; api.getOrder = origGetOrder; }
+  assert.equal(adoptPayload.appendOnly, true);
+  assert.deepEqual(adoptPayload.items, []);
+  assert.equal(adoptPayload.sessionId, 'aj_s1');
+  assert.equal(page.data.vehicleItemCount, 3, '正式清单 = 2 主项 + 1 深度项');
+  const names = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items).map((it) => it.name);
+  assert.ok(names.includes('点火线圈外观与插头') && names.includes('下摆臂衬套举升外观') && names.includes('缸内内窥镜观察'), '原有主项不丢失');
+  const vehicleGroups = page.data.checklist.filter((g) => g.workspace === 'vehicle');
+  assert.equal(vehicleGroups[vehicleGroups.length - 1].groupName, '深度诊断', 'AI 深度诊断项落到整个检查列表最下方分组');
+  assert.deepEqual(vehicleGroups[vehicleGroups.length - 1].items.map((it) => it.name), ['缸内内窥镜观察']);
 });
 
-test('采用 AI 后追加的深度项落入各自分组，分组内序号连续不跳号（重载与采用后构建两条路径）', () => {
+test('采用 AI 后追加的深度项统一落到最下方「深度诊断」分组，分组内序号连续不跳号（重载与采用后构建两条路径）', () => {
   const page = setupV2Page();
   const saved = [
     { name: '车身划痕、漆面与外观件', checklistKey: 'body_parts', groupName: '环检留证', planSource: '', result: 'abnormal' },
     { name: '点火线圈外观与插头', checklistKey: 'vp_k1', groupName: '机舱检查', planSource: 'ai_vehicle', planRequired: true, planMethod: 'visual', result: '' },
     { name: '灯光与喇叭功能检查', checklistKey: 'vp_k9', groupName: '车内与功能', planSource: 'ai_vehicle', planRequired: true, planMethod: 'function', result: '' },
     { name: '轮胎磨损与老化检查', checklistKey: 'vp_l1', groupName: '举升底盘', planSource: 'ai_vehicle', planRequired: false, planMethod: 'lift', result: '' },
-    // 深度诊断「免费做」后追加在末尾、但按 planGroup 落进前面的分组
-    { name: '冷却系统打压测试', checklistKey: 'vp_d1', groupName: '车内与功能', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' },
-    { name: '四轮定位仪测量', checklistKey: 'vp_d2', groupName: '举升底盘', planSource: 'ai_vehicle', planRequired: false, planMethod: 'lift', result: '' }
+    // 深度诊断「免费做」落库统一标记 groupName=深度诊断，重载后不与常规项混排
+    { name: '冷却系统打压测试', checklistKey: 'vp_d1', groupName: '深度诊断', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' },
+    { name: '四轮定位仪测量', checklistKey: 'vp_d2', groupName: '深度诊断', planSource: 'ai_vehicle', planRequired: false, planMethod: 'lift', result: '' }
   ];
   const seqOf = (groups) => groups.filter((g) => g.workspace === 'vehicle' && g.items.length)
     .map((g) => g.groupName + ':' + g.items.map((it) => it.seq).join(','));
   const reloaded = page.buildChecklist(saved, false, false, false, 2).checklist;
-  assert.deepEqual(seqOf(reloaded), ['机舱检查:01', '车内与功能:01,02', '举升底盘:01,02']);
+  assert.deepEqual(seqOf(reloaded), ['机舱检查:01', '车内与功能:01', '举升底盘:01', '深度诊断:01,02']);
+  assert.equal(reloaded[reloaded.length - 1].group, 'deep', '深度诊断组排在车辆检查清单最下方');
   page.setData({ checklist: reloaded, liftDone: false });
   const afterAdopt = page.buildVehicleGroupsFromSaved(saved.filter((it) => it.planSource === 'ai_vehicle'));
-  assert.deepEqual(seqOf(afterAdopt), ['机舱检查:01', '车内与功能:01,02', '举升底盘:01,02']);
+  assert.deepEqual(seqOf(afterAdopt), ['机舱检查:01', '车内与功能:01', '举升底盘:01', '深度诊断:01,02']);
 });
 
-test('移除某项后同组序号重排连续', () => {
+test('旧数据深度项未带分组标记时，加载会话后按深度建议名自动归入最底部「深度诊断」组', () => {
+  const page = setupV2Page();
+  const built = page.buildChecklist([
+    { name: '点火线圈外观与插头', checklistKey: 'vp_k1', groupName: '机舱检查', planSource: 'ai_vehicle', planRequired: true, planMethod: 'visual', result: '' },
+    { name: '缸内内窥镜观察', checklistKey: 'deep1', groupName: '车内与功能', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' }
+  ], false, false, false, 2);
+  page.setData({ checklist: built.checklist, extras: built.extras });
+  page.applyVehicleSession(mockSession());
+  const vehicleGroups = page.data.checklist.filter((g) => g.workspace === 'vehicle');
+  assert.equal(vehicleGroups[vehicleGroups.length - 1].groupName, '深度诊断');
+  assert.deepEqual(vehicleGroups[vehicleGroups.length - 1].items.map((it) => it.name), ['缸内内窥镜观察']);
+  assert.ok(!vehicleGroups.slice(0, -1).some((g) => g.items.some((it) => it.name === '缸内内窥镜观察')), '不再混在常规四分组中');
+});
+
+test('移除某项后同组序号重排连续，并记入排除名单通知最近会话', async () => {
   const page = setupV2Page();
   const saved = [
     { name: '冷却系统打压测试', checklistKey: 'vp_d1', groupName: '车内与功能', planSource: 'ai_vehicle', planRequired: true, planMethod: 'instrument', result: '' },
@@ -795,46 +839,163 @@ test('移除某项后同组序号重排连续', () => {
   page.setData({ checklist: built.checklist, liftDone: false });
   const gi = page.data.checklist.findIndex((g) => g.group === 'lift' && g.workspace === 'vehicle');
   const target = page.data.checklist[gi].items[0];
-  page.removeVehiclePlanItem({ currentTarget: { dataset: { itemKey: target.key } } });
+  const origExclude = api.excludeVehicleDetection;
+  let excludeCall = null;
+  api.excludeVehicleDetection = async (orderId, payload) => {
+    excludeCall = { orderId, payload };
+    return { excludedNames: payload.names };
+  };
+  try {
+    page.removeVehiclePlanItem({ currentTarget: { dataset: { itemKey: target.key } } });
+    await new Promise((r) => setTimeout(r, 0));
+  } finally {
+    api.excludeVehicleDetection = origExclude;
+  }
   assert.deepEqual(page.data.checklist[gi].items.map((it) => it.seq), ['01']);
+  assert.deepEqual(excludeCall, { orderId: 'o_v2', payload: { names: [target.name] } }, '移除项名同步给最近会话');
+  assert.deepEqual(page.data.vehicleExcludedNames, [target.name], '排除名单记入页面数据（随下次生成上送）');
 });
 
-test('固定基线：候选卡分「标准检查项」与「本车增补」，基线默认勾选但归门店决策可取消/改核心；正式清单带标准项标记', () => {
+test('重新分析重建四分组：新结果按分组落位，未包含但已录结论的旧项原样保留，无结论旧项被替换', () => {
   const page = setupV2Page();
-  const base = mockSession();
+  const first = mockSession();
+  page.applyVehicleSession(first);
+  page.applyGeneratedVehicleGroups(first);
+  // 店员给「点火线圈外观与插头」录了异常结论
+  const engineGroup = page.data.checklist.find((g) => g.group === 'engine_bay');
+  Object.assign(engineGroup.items[0], { result: 'abnormal', note: '插头松动', handling: 'suggest', bodyPart: '点火线圈' });
+
+  // 第二轮分析不再出「点火线圈外观与插头」「下摆臂衬套举升外观」，改出车内功能项
+  const second = mockSession({
+    id: 'aj_s2',
+    items: [
+      { key: 'vb_lights', name: '外部灯光与喇叭', part: '灯光', group: 'cabin', groupName: '车内与功能', method: 'function', methodLabel: '功能操作', angle: 'safety', angleLabel: '安全', guideText: '依次开灯鸣笛', reason: '年检必备', core: true, baseline: true, result: '', handling: '' },
+      { key: 'vp_seat', name: '副驾座椅调节功能', part: '副驾座椅', group: 'cabin', groupName: '车内与功能', method: 'function', methodLabel: '功能操作', angle: 'comfort', angleLabel: '舒适', guideText: '前后调节试操作', reason: '电动车常见卡滞', core: false, result: '', handling: '' }
+    ]
+  });
+  page.applyVehicleSession(second);
+  page.applyGeneratedVehicleGroups(second);
+  const groups = page.data.checklist.filter((g) => g.workspace === 'vehicle');
+  const engine = groups.find((g) => g.group === 'engine_bay');
+  const cabin = groups.find((g) => g.group === 'cabin');
+  const lift = groups.find((g) => g.group === 'lift');
+  assert.equal(engine.items.length, 1, '已录结论的旧项留在原分组');
+  assert.equal(engine.items[0].name, '点火线圈外观与插头');
+  assert.equal(engine.items[0].result, 'abnormal', '已录结论与说明不被新结果冲掉');
+  assert.equal(engine.items[0].note, '插头松动');
+  assert.equal(engine.items[0].seq, '01');
+  assert.deepEqual(cabin.items.map((it) => it.name), ['外部灯光与喇叭', '副驾座椅调节功能']);
+  assert.deepEqual(cabin.items.map((it) => it.seq), ['01', '02'], '新结果按分组落位且序号连续');
+  assert.equal(lift.items.length, 0, '无结论的旧 AI 项被新结果替换掉');
+  assert.equal(page.data.vehicleItemCount, 3);
+});
+
+test('旧版本 pending 待采用会话不再当作可用结果：进第 3 页自动重跑生成直出', async () => {
+  const page = setupV2Page();
+  page.applyVehicleSession({ ...mockSession(), status: 'pending' });
+  let calls = 0;
+  const origGen = api.generateVehicleDetection;
+  api.generateVehicleDetection = async () => { calls += 1; return mockSession(); };
+  try {
+    await page.checkVehicleRerunOnEnter();
+  } finally {
+    api.generateVehicleDetection = origGen;
+  }
+  assert.equal(calls, 1, '旧 pending 会话触发重新生成，避免去掉候选卡后正式清单为空');
+});
+
+test('车辆检测项选了状态后仍可移除，方便纠正误点，并清洗绑定照片', () => {
+  const page = setupV2Page();
+  const saved = [
+    { name: '机油液位与品质', checklistKey: 'vp_oil', groupName: '机舱检查', planSource: 'ai_vehicle', planRequired: true, planMethod: 'visual', result: 'normal' },
+    { name: '冷却液液位与冰点', checklistKey: 'vp_cool', groupName: '机舱检查', planSource: 'ai_vehicle', planRequired: false, planMethod: 'visual', result: 'abnormal' }
+  ];
+  const built = page.buildChecklist(saved, false, false, false, 2);
+  page.setData({
+    checklist: built.checklist,
+    photos: [
+      { id: 'p1', key: '', url: 'storage://merchant-photos/s1/a.jpg', stage: 'inspect', itemKey: built.checklist.find((g) => g.workspace === 'vehicle' && g.items.length).items[1].key, isNew: false, locked: false, previewUrl: '' }
+    ]
+  });
+  const group = page.data.checklist.find((g) => g.workspace === 'vehicle' && g.items.length);
+  const target = group.items.find((it) => it.name === '冷却液液位与冰点');
+  const origExclude = api.excludeVehicleDetection;
+  api.excludeVehicleDetection = async () => ({ excludedNames: [target.name] });
+  try {
+    page.removeVehiclePlanItem({ currentTarget: { dataset: { itemKey: target.key } } });
+  } finally {
+    api.excludeVehicleDetection = origExclude;
+  }
+  const nextGroup = page.data.checklist.find((g) => g.index === group.index) || page.data.checklist.find((g) => g.workspace === 'vehicle' && g.items.length);
+  assert.equal(nextGroup.items.some((it) => it.key === target.key), false, '已选异常状态的项也能移除');
+  assert.equal(page.data.photos.length, 0, '删除项后其绑定的未锁定检查照片一并清掉');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.ok(!wxml.includes('vehiclePlanItem && !item.locked && !item.result'), '不再因已选状态隐藏移除入口');
+  assert.match(wxml, /catchtap="removeVehiclePlanItem">×</);
+  assert.ok(!wxml.includes('catchtap="removeVehiclePlanItem">移除'), '移除入口使用 × 图标而非文字');
+});
+
+test('手动添加的检查项选了状态后也能删除，组内序号保持连续', () => {
+  const page = setupV2Page();
+  const built = page.buildChecklist([
+    { id: 'i1', name: '右减震器渗油', groupName: '其他发现', result: 'abnormal' },
+    { id: 'i2', name: '左前轮异响', groupName: '其他发现', result: 'normal' }
+  ], false, false, false, 2);
+  page.setData({ extras: built.extras, photos: [{ id: 'p_extra', key: '', url: 'storage://merchant-photos/s1/e.jpg', stage: 'inspect', itemKey: built.extras[0].key, isNew: false, locked: false, previewUrl: '' }] });
+  assert.equal(built.extras.length, 2);
+  page.removeExtraItem({ currentTarget: { dataset: { itemKey: built.extras[0].key } } });
+  assert.deepEqual(page.data.extras.map((it) => it.name), ['左前轮异响']);
+  assert.equal(page.data.extras[0].seq, '+01', '删除后序号连续');
+  assert.equal(page.data.photos.length, 0, '手动项绑定的检查照片一并清掉');
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.match(wxml, /catchtap="removeExtraItem">×</);
+  assert.ok(!wxml.includes('catchtap="removeExtraItem">删除'), '删除入口使用 × 图标而非文字');
+  assert.match(wxml, /list === 'extras' && !item\.vehiclePlanItem && !item\.aiJudgmentId && !item\.aiAssistant/);
+});
+
+test('步骤条第 3 页及下一步按钮改称「车辆检测」', () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.match(wxml, /<text class="v2-step__label">车辆检测<\/text>/);
+  assert.match(wxml, /下一步：车辆检测/);
+  assert.ok(!wxml.includes('>AI 检测<') && !wxml.includes('下一步：AI 检测'), '页面不再使用 AI 检测作为步骤名');
+  const page = setupV2Page();
+  page.setData({ v2Step: 3 });
+  assert.equal(page.buildAgentScene().fields['预检当前页'], '车辆检测');
+});
+
+test('固定基线：正式清单按四组展示并保留「标准项」徽标，可改重点必查/可移除；怎么查与依据默认收起', () => {
+  const page = setupV2Page();
   const session = mockSession({
     items: [
-      { key: 'vb_lights', name: '灯光与喇叭功能', group: 'cabin', groupName: '车内与功能', method: 'function', methodLabel: '功能操作', angle: 'safety', angleLabel: '安全', guideText: '依次打开各灯并鸣笛', purpose: '排查失效', reason: '年检必备', core: true, baseline: true },
-      { key: 'vb_tires', name: '轮胎磨损与胎压', group: 'lift', groupName: '举升底盘', method: 'lift', methodLabel: '举升检查', angle: 'safety', angleLabel: '安全', guideText: '看胎压胎纹', purpose: '排查爆胎', reason: '安全底线', core: false, baseline: true }
-    ].concat(base.items)
+      { key: 'vb_lights', name: '外部灯光（远近光/转向/刹车/倒车）与喇叭', part: '灯光', group: 'cabin', groupName: '车内与功能', method: 'function', methodLabel: '功能操作', angle: 'safety', angleLabel: '安全', guideText: '依次打开各灯并鸣笛', purpose: '排查失效', reason: '年检必备', core: true, baseline: true, result: '', handling: '' },
+      { key: 'vb_tires', name: '轮胎磨损与胎压', part: '轮胎', group: 'lift', groupName: '举升底盘', method: 'lift', methodLabel: '举升检查', angle: 'safety', angleLabel: '安全', guideText: '看胎压胎纹', purpose: '排查爆胎', reason: '安全底线', core: false, baseline: true, result: '', handling: '' }
+    ]
   });
   page.applyVehicleSession(session);
-  assert.equal(page.data.vehicleBaselineList.length, 2, '基线单独成组');
-  assert.equal(page.data.vehicleAiList.length, 2, 'AI 增补单独成组');
-  assert.equal(page.data.vehicleCandidates.length, 4, '合并候选仍包含全部');
-  // 基线默认勾选，但门店可取消勾选、可切换重点必查（举升项仍不可标核心）
-  page.toggleVehicleCandidateSelect({ currentTarget: { dataset: { key: 'vb_lights' } } });
-  assert.equal(page.data.vehicleSession.items.find((i) => i.key === 'vb_lights').selected, false, '基线可取消勾选');
-  assert.equal(page.data.vehicleCandidateSelectedCount, 3, '取消勾选后采用计数同步');
-  page.toggleVehicleCandidateCore({ currentTarget: { dataset: { key: 'vb_lights' } } });
-  assert.equal(page.data.vehicleSession.items.find((i) => i.key === 'vb_lights').core, false, '基线核心可手改');
-  page.toggleVehicleCandidateCore({ currentTarget: { dataset: { key: 'vb_tires' } } });
-  assert.equal(page.data.vehicleSession.items.find((i) => i.key === 'vb_tires').core, false, '举升基线仍不可标重点必查');
-  // 正式清单视图带 isBaseline
-  const built = page.buildChecklist([
-    { name: '轮胎磨损与胎压', checklistKey: 'vb_tires', groupName: '举升底盘', planSource: 'ai_vehicle', planRequired: false, planMethod: 'lift', baseline: true, result: '' }
-  ], false, false, false, 2);
-  const lift = built.checklist.find((g) => g.group === 'lift' && g.workspace === 'vehicle');
-  assert.equal(lift.items[0].isBaseline, true);
-  assert.equal(lift.items[0].seq, '01');
-  // WXML/WXSS 有对应结构与样式
+  page.applyGeneratedVehicleGroups(session);
+  const vehicleItems = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items);
+  assert.equal(vehicleItems.length, 2, '基线直接进正式清单，不再有候选清单');
+  const cabin = page.data.checklist.find((g) => g.group === 'cabin');
+  assert.equal(cabin.items[0].isBaseline, true, '基线保留标准项标记（isBaseline）');
+  assert.equal(cabin.items[0].planRequired, true);
+  assert.equal(cabin.items[0].guideExpanded, false, '怎么查/依据默认收起');
+  // 正式清单里门店可切换重点必查（举升项仍不可标核心）
+  const lightKey = cabin.items[0].key;
+  page.toggleVehicleItemRequired({ currentTarget: { dataset: { itemKey: lightKey } } });
+  assert.equal(cabin.items[0].planRequired, false, '基线可取消重点必查');
+  const liftGroup = page.data.checklist.find((g) => g.group === 'lift');
+  const tireKey = liftGroup.items[0].key;
+  page.toggleVehicleItemRequired({ currentTarget: { dataset: { itemKey: tireKey } } });
+  assert.equal(liftGroup.items[0].planRequired, false, '举升基线仍不可标重点必查');
+
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
   const wxss = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxss'), 'utf8');
-  assert.match(wxml, /vehicleBaselineList/);
-  assert.match(wxml, /vehicleAiList/);
+  assert.ok(!wxml.includes('vehicleBaselineList') && !wxml.includes('vehicleAiList'), '不再有标准/增补两段候选卡');
   assert.match(wxml, /check-badge--base/);
-  assert.match(wxss, /\.v2-cand-sec/);
+  assert.match(wxml, /vehicle-guide-arrow/);
+  assert.ok(!wxss.includes('.v2-cand-sec') && !wxss.includes('.v2-cand-adopt'), '候选卡旧样式已清理');
   assert.match(wxss, /\.check-badge--base/);
+  assert.match(wxss, /\.vehicle-guide-arrow/);
   // 环检仪表故障灯取证照片格带「通电后拍」提示
   assert.match(wxml, /checklistKey === 'fault_light'[\s\S]{0,80}通电后拍/);
   assert.match(wxss, /\.check-field__hint/);
@@ -885,3 +1046,84 @@ test('AI 检测页顶部摘要里程单位只显示一次：不带单位补 km�
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
   assert.equal(/\{\{intake\.mileage\}\}\s*km/.test(wxml), false, '摘要不再硬拼 km');
 });
+
+test('深度诊断免费/收费选择可来回修改：预检完成后按钮仍可操作，已选态高亮，切回免费会撤销报价页自动带入的深度诊断费', async () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  const actionsStart = wxml.indexOf('class="v2-deep-actions"');
+  assert.ok(actionsStart > 0);
+  const actionsSlice = wxml.slice(actionsStart - 100, actionsStart + 700);
+  assert.ok(!actionsSlice.includes('precheckCompleted'), '预检完成后深度建议操作按钮不再被隐藏');
+  assert.match(wxml, /✓ 已选免费做/);
+  assert.match(wxml, /改为收费做 · 去报价授权/);
+  assert.match(wxml, /✓ 已选收费做/);
+  assert.match(wxml, /改为免费做 · 加入检查/);
+
+  const page = setupV2Page();
+  const session = mockSession({ items: [] });
+  page.setData({ precheckCompleted: true });
+  page.applyVehicleSession(session);
+  assert.equal(page.data.vehicleDeepList[0].choice, '', '初始未选');
+
+  const origAdopt = api.adoptVehicleDetection;
+  const origGetOrder = api.getOrder;
+  let orderItems = [
+    { id: 'ii_existing', name: '点火线圈外观与插头', checklistKey: 'vp_k1', planSource: 'ai_vehicle', planRequired: true, result: 'normal' }
+  ];
+  api.adoptVehicleDetection = async (orderId, payload) => {
+    if (payload.appendOnly) {
+      orderItems = orderItems.concat([{
+        id: 'ii_deep', name: '缸内内窥镜观察', checklistKey: 'deep_key_1', planSource: 'ai_vehicle', planRequired: true,
+        planMethod: 'instrument', planGuide: '内窥镜经火花塞孔观察缸壁', planReason: '评估积碳与拉缸风险', result: ''
+      }]);
+    }
+    return { adoptedCount: 1, deletedCount: 0, session: { ...session, status: 'accepted', items: [] } };
+  };
+  api.getOrder = async () => ({ id: 'o_v2', inspectionItems: orderItems });
+  page.saveAll = async () => { page._saveCount = (page._saveCount || 0) + 1; };
+  try {
+    // 收费选完后返回预检页，改回免费：不受 precheckCompleted 拦截
+    page.setData({ precheckCompleted: true });
+    await page.chargeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
+    assert.equal(page.data.vehicleDeepList[0].choice, 'paid', '收费做后建议卡显示已选收费');
+    assert.equal(global.wx._store['zj:zhejian_deep_choice_o_v2']['缸内内窥镜观察'].mode, 'paid');
+
+    const quotePage = loadPage('pages/quote/edit/index.js');
+    quotePage.recalc = () => {};
+    quotePage.draft = { schedule() {} };
+    quotePage.setData({
+      orderId: 'o_v2', isSupplement: false, readOnly: false, precheckCompleted: true,
+      detectionEnabled: false, detectionNote: '', detectionPriceText: '', detectionPrice: 0,
+      detectionPart: '', detectionStandardChecked: false, detectionCustomTerms: '', detectionCustomOpen: false,
+      selectedScopeItemIds: [], detectionRisksText: ''
+    });
+    quotePage.applyDeepAdviceFromPrecheck();
+    assert.equal(quotePage.data.detectionEnabled, true);
+    assert.ok(quotePage.data.detectionNote.includes('内窥镜'));
+
+    await page.addFreeDeepSuggestion({ currentTarget: { dataset: { name: '缸内内窥镜观察' } } });
+    assert.equal(page.data.precheckCompleted, true, '切回免费不改预检完成状态');
+    assert.equal(page.data.vehicleDeepList[0].choice, 'free', '切回免费后建议卡显示已选免费');
+    assert.equal(global.wx._store['zj:zhejian_deep_advice_o_v2'], undefined, '待用范围缓存已清除');
+    assert.deepEqual(global.wx._store['zj:zhejian_deep_choice_o_v2'] || {}, {}, '收费选择已清除');
+    assert.equal(global.wx._store['zj:zhejian_deep_advice_revoke_o_v2'].name, '缸内内窥镜观察');
+    const names = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items).map((it) => it.name);
+    assert.ok(names.includes('缸内内窥镜观察'), '免费做把深度项重新加回检查清单');
+
+    quotePage.applyDeepRevokeFromPrecheck();
+    assert.equal(quotePage.data.detectionEnabled, false, '报价页撤销自动开启的深度诊断费');
+    assert.equal(quotePage.data.detectionNote, '', '报价页撤销自动带入的深度诊断说明');
+    assert.equal(quotePage.data.detectionPriceText, '');
+    assert.equal(global.wx._store['zj:zhejian_deep_advice_revoke_o_v2'], undefined, '撤销缓存消费后清除');
+
+    // 免费项从清单删除 = 撤销免费做，不拉黑建议，卡片回到未选态，可再选收费
+    const deepItem = page.data.checklist.filter((g) => g.workspace === 'vehicle').flatMap((g) => g.items)
+      .find((it) => it.name === '缸内内窥镜观察');
+    page.removeVehiclePlanItem({ currentTarget: { dataset: { itemKey: deepItem.key } } });
+    assert.equal(page.data.vehicleDeepList[0].choice, '', '删除免费深度项后建议卡恢复可选');
+    assert.ok(!(page.data.vehicleExcludedNames || []).includes('缸内内窥镜观察'), '深度建议不进入排除名单');
+  } finally {
+    api.adoptVehicleDetection = origAdopt;
+    api.getOrder = origGetOrder;
+  }
+});
+

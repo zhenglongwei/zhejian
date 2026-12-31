@@ -188,10 +188,10 @@ test('可见工具目录只收窄模型看到的工具，跨节点执行与 RBAC
   assert.match(deniedResult.events[0].error, /无报价修改权限/);
 });
 
-test('真实 40 工具目录：各节点可见工具与分层 prompt 固定开销显著下降且保留关键业务桥接', () => {
+test('真实 42 工具目录：各节点可见工具与分层 prompt 固定开销显著下降且保留关键业务桥接', () => {
   const tools = createWorkflowTools({ orderId: 'o1', auth: { storeId: 's1', roles: ['owner'] }, services: {} });
   const fullToolChars = JSON.stringify(toProviderTools(tools)).length;
-  assert.equal(tools.length, 40);
+  assert.equal(tools.length, 42);
 
   const expectedBridge = {
     precheck: ['update_precheck_item', 'diagnose_precheck', 'add_precheck_suggestions', 'read_quote_state'],
@@ -289,4 +289,73 @@ test('prompt 分层隔离与确认口径一致：节点之间不混读大段规�
   assert.equal(precheckPrompt.includes('必须先调 read_order 和 read_precheck_state'), false, '诊断不再被强制先串行读两次');
   assert.equal(precheckPrompt.includes('车主确认只走车主链接'), false, '移除与代录例外冲突的绝对句式');
   assert.match(deliveryPrompt, /ownerConfirmed=true/);
+});
+
+test('页面当前清单优先于服务端落库快照：页面已勾完但服务端还没保存时，不得照抄服务端未完成名单', () => {
+  const prompt = buildSystemPrompt({
+    node: 'precheck',
+    page: {
+      node: 'precheck',
+      summary: '预检模式：快速；举升：已举升；必检进度：23/23；异常 1 项：启动瞬间异响路试复现（建议处理）；未完成：无',
+      fields: { '页面检查清单全部项目当前值': '刹车油液位与状态：正常；启动瞬间异响路试复现：异常' }
+    },
+    summary: { plate: '浙A·TEST10', demand: '底盘启动时有异响', workflowLabel: '预检中' },
+    precheck: {
+      precheckCompleted: false,
+      liftDone: false,
+      recordedCount: 0,
+      requiredLeft: ['刹车油液位与状态', '外部灯光与喇叭'],
+      groups: [],
+      custom: []
+    }
+  });
+  assert.match(prompt, /「页面当前内容摘要」「页面当前各项信息」就是当前页面正在渲染的实时数据/);
+  assert.match(prompt, /它们与页面当前信息冲突时，一律以页面当前信息为准/);
+  assert.match(prompt, /服务端已落库预检快照（可能落后于页面未保存草稿/);
+  assert.match(prompt, /仅当页面没有提供检查清单时才作为/);
+  assert.match(prompt, /以页面为准，绝不能说页面已做的项没记录/);
+  assert.equal(prompt.includes('必检未完成（2 项，全名照抄）'), false, '不再要求模型无条件照抄服务端未完成名单');
+});
+
+test('状态回答不误伤：只读查询后回答“检测已全部完成/均已记录结果”不被当成假写入', async () => {
+  const readTool = defineTool({
+    name: 'read_precheck_state',
+    title: '查看预检状态',
+    node: 'precheck',
+    readOnly: true,
+    description: '读',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    execute: async () => ({ ok: true, data: { precheckCompleted: true, requiredLeft: [] } })
+  });
+  let calls = 0;
+  const answer = '现在检测已经齐全了，所有项目均已记录结果，预检已完成，可以进入报价。';
+  const result = await runToolLoop({
+    messages: [{ role: 'user', content: '你看看检测齐全没有' }],
+    tools: [readTool],
+    callModel: async () => {
+      calls += 1;
+      if (calls === 1) return { content: '', toolCalls: [{ id: 'r1', function: { name: 'read_precheck_state', arguments: '{}' } }] };
+      return { content: answer, toolCalls: [] };
+    }
+  });
+  assert.equal(calls, 2, '只读查询后的状态回答不应触发假写入重试');
+  assert.equal(result.reply, answer);
+  assert.equal(result.stopped, 'final');
+});
+
+test('假写入守卫保留动作性写入拦截：没有工具调用却称“已帮你记好/已写入/已发起”仍会被要求重试', async () => {
+  for (const content of ['已经记录好了。', '我已经帮你把这项记为正常了。', '已为拆检发起授权，等待车主确认。']) {
+    let calls = 0;
+    const result = await runToolLoop({
+      messages: [{ role: 'user', content: '处理一下' }],
+      tools: [makeConfirmTool('write_item', 'precheck', { requiresConfirmation: false })],
+      callModel: async () => {
+        calls += 1;
+        return { content, toolCalls: [] };
+      }
+    });
+    assert.equal(calls, 2, `应触发一次重试：${content}`);
+    assert.match(result.reply, /没有执行写入|没有改动|实际已完成/);
+    assert.equal(result.reply.includes(content), false);
+  }
 });

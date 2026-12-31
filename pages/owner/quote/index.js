@@ -86,6 +86,7 @@ Page({
             ].filter(Boolean).join(' · ')
             : '',
           scopeItems: line.kind === 'inspection' && scope && Array.isArray(scope.items) ? scope.items : [],
+          scopePart: line.kind === 'inspection' && scope ? String(scope.scopePart || '').trim() : '',
           scopeRisks: line.kind === 'inspection' && scope ? String(scope.risks || '').trim() : '',
           decision: line.decision || (quote.status === 'confirmed' ? 'agree' : ''),
           decisionLabel: DECISION_LABELS[line.decision] || '',
@@ -270,7 +271,7 @@ Page({
       }], { title: '请确认本次报价意向', toast: false });
     }
     const inspectionScopeNames = inspectionAccepted && !inspection.preauthorized
-      ? (inspection.scopeItems || []).map((part) => part.part).filter(Boolean).join('、')
+      ? (inspection.scopeItems || []).map((part) => part.part).concat(inspection.scopePart ? [inspection.scopePart] : []).filter(Boolean).join('、')
       : '';
     const authTip = inspectionAccepted
       ? (inspection.preauthorized

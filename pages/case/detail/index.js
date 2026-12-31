@@ -56,6 +56,8 @@ function quoteDetailText(entry) {
     const qtyText = String(Math.round(qty * 100) / 100);
     parts.push(`${qtyText}${unit ? ' ' + unit : ''} × ${yuan(entry.priceCents)}`);
   }
+  if (text(entry.partTierLabel).trim()) parts.push(text(entry.partTierLabel).trim());
+  if (text(entry.partBasisLabel).trim()) parts.push('选择依据 ' + text(entry.partBasisLabel).trim());
   const split = entry.feeSplit;
   if (split) {
     const fees = [];
@@ -154,6 +156,11 @@ Page({
     aiError: '',
     aiFallback: false,
     blockers: [],
+    geoScore: 0,
+    geoReady: 0,
+    geoTotal: 0,
+    geoHints: [],
+    geoWarnings: [],
     maskWarning: '',
     needsMaskCount: 0,
     selectedCount: 0,
@@ -269,7 +276,24 @@ Page({
     const perm = refreshPermissions(this);
     const store = (getApp().globalData && getApp().globalData.store) || {};
     const canEdit = item.status !== 'published';
+    const geo = item.geoQuality || {};
+    const geoItems = asArray(geo.items);
+    const geoHints = geoItems.filter((entry) => !entry.ok).map((entry) => ({
+      key: entry.key || entry.label,
+      label: entry.label || '',
+      fix: entry.fix || ''
+    }));
+    const geoWarnings = asArray(geo.warnings).map((entry, index) => ({
+      key: entry.key || `warning_${index}`,
+      label: entry.label || '',
+      detail: entry.detail || ''
+    }));
     this.setData({
+      geoScore: Number(geo.score) || 0,
+      geoTotal: geoItems.length,
+      geoReady: geoItems.filter((entry) => entry.ok).length,
+      geoHints,
+      geoWarnings,
       loading: false,
       loadError: '',
       item,

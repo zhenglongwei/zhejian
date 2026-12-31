@@ -268,7 +268,28 @@ function findDisassemblyAuthorization(order, authorizationId) {
   return authorization;
 }
 
-// 合并包：预检报告、拆检方案、拆检报价一起呈现，车主一次确认即完成拆检授权。
+function teardownHistoryFacts(order, currentAuthorizationId) {
+  const photos = committedPhotos(order.photos).map((photo) => Object.assign({}, photo, {
+    displayUrl: storage.displayUrl(photo.url, order.storeId)
+  }));
+  const resultLabels = { normal: '未见异常', abnormal: '发现异常', unchecked: '未拆检' };
+  return (order.teardownItems || [])
+    .filter((item) => item && item.result && item.part && item.authorizationId !== currentAuthorizationId)
+    .map((item) => ({
+      id: item.id,
+      part: item.part,
+      result: item.result,
+      resultLabel: resultLabels[item.result] || '已记录',
+      finding: item.result === 'normal' ? '' : (item.finding || ''),
+      photos: teardownDomain.itemPhotos(photos, item).map((photo) => ({
+        id: photo.id,
+        url: photo.displayUrl || '',
+        caption: photo.caption && photo.caption !== '待配文' ? photo.caption : ''
+      }))
+    }));
+}
+
+// 合并包：本次拆检授权放在最前，预检报告与历史拆检结果作为可展开参考信息附在后面。
 async function packageFacts(order, authorizationId, reportId = '') {
   const authorization = findDisassemblyAuthorization(order, authorizationId);
   const view = authorizationView(authorization);
@@ -296,6 +317,7 @@ async function packageFacts(order, authorizationId, reportId = '') {
     },
     items: teardown.authorizationItemViews(order, authorization.id),
     precheckReport: targetReportId ? await precheckReports.getReportForOwner(order, targetReportId) : null,
+    teardownHistory: teardownHistoryFacts(order, authorization.id),
     canConfirm: authorization.status === 'pending' && !order.deliveredAt && !order.cancelledAt,
     notice: '本次确认只针对上述检查报告、拆检范围、费用及可预见风险；后续维修项目和费用仍会另行报价，经您确认后才施工。',
     confirmationStatement: packageStatement(authorization)
@@ -760,7 +782,7 @@ function progressFacts(order) {
   const teardownReportLatest = (order.teardownReports || [])[0] || null;
   const teardownActive = teardownDomain.teardownScopeSummary(order).authorized > 0
     || teardownAuthorizations.some((item) => item.kind === 'disassembly' && item.status === 'confirmed');
-  const teardownDone = !!teardownReportLatest && !teardownMissing.length && teardownAuthorized.length > 0;
+  const teardownDone = !teardownMissing.length && teardownAuthorized.length > 0;
 
   const nodes = [
     { key: 'confirmed', label: '报价已确认', at: confirmedQuotes[0] && confirmedQuotes[0].confirmedAt || null, done: confirmedQuotes.some((quote) => !!quote.confirmedAt) },

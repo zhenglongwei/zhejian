@@ -61,8 +61,10 @@
                   class="agent-diagnosis__step"
                 >
                   <text class="agent-diagnosis__tag agent-diagnosis__tag--{{step.type}}">{{step.label}}</text>
-                  <text class="agent-diagnosis__line">{{step.text}}</text>
-                  <text wx:if="{{step.basisLabel}}" class="agent-diagnosis__basis-tag agent-diagnosis__basis-tag--{{step.basisState}}">{{step.basisLabel}}</text>
+                  <view class="agent-diagnosis__body">
+                    <text class="agent-diagnosis__line">{{step.text}}</text>
+                    <text wx:if="{{step.basisLabel}}" class="agent-diagnosis__basis-tag agent-diagnosis__basis-tag--{{step.basisState}}">{{step.basisLabel}}</text>
+                  </view>
                 </view>
               </view>
               <view wx:if="{{item.agent.diagnosis.missingInfo}}" class="agent-diagnosis__section agent-diagnosis__section--warn">
@@ -207,7 +209,6 @@
       <view wx:elif="{{!messages.length}}" class="agent-empty">
         <view class="agent-empty__avatar">AI</view>
         <view class="agent-empty__title">发照片，或点下面直接问</view>
-        <view class="agent-empty__hint">能帮你分析故障原因、列加查建议，也能记录检查、改接车信息</view>
         <view class="agent-quick-empty" wx:if="{{quickPrompts.length}}">
           <view class="agent-quick-empty__title">猜你想问 · 点一下直接发</view>
           <view class="agent-quick-grid">
@@ -241,15 +242,16 @@
         class="agent-bar__input"
         value="{{text}}"
         bindinput="onTextInput"
+        bindblur="onTextBlur"
         maxlength="500"
         auto-height
         show-confirm-bar="{{false}}"
-        placeholder="发照片或写一句话"
-        disabled="{{sending}}"
+        placeholder="{{subscriptionExpired ? '门店已到期，续费后可用' : (quotaExhausted ? '本月 AI 助手次数已用完' : '发照片或写一句话')}}"
+        disabled="{{sending || quotaExhausted || subscriptionExpired}}"
       ></textarea>
       <view class="agent-bar__tools">
         <view class="agent-bar__add" bindtap="choosePhotos">＋</view>
-        <view class="agent-bar__send {{sending ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send" aria-label="{{sending ? '发送中' : (queued ? '待发送' : '发送')}}">
+        <view class="agent-bar__send {{sending || quotaExhausted || subscriptionExpired ? 'is-disabled' : ''}} {{queued ? 'is-queued' : ''}}" bindtap="send" aria-label="{{sending ? '发送中' : (queued ? '待发送' : '发送')}}">
           <view wx:if="{{sending}}" class="agent-bar__spinner"></view>
           <view wx:else class="agent-bar__arrow"></view>
         </view>
@@ -275,6 +277,7 @@
           wx:key="node"
           class="agent-thread {{item.node === (scene.node || 'precheck') ? 'agent-thread--current' : ''}}"
           data-node="{{item.node}}"
+          data-label="{{item.label}}"
           bindtap="openThread"
         >
           <view class="agent-thread__main">

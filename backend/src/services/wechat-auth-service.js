@@ -7,6 +7,7 @@ const { normalizeRoles, roleLabels } = require('../domain/permissions');
 const { hashInviteCode } = require('./employee-service');
 const { recordAudit } = require('./audit-service');
 const { merchantProfileView } = require('./store-profile-service');
+const { subscriptionView } = require('../domain/subscription');
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const BIND_CODE_TTL_MS = 10 * 60 * 1000;
@@ -111,7 +112,9 @@ function storeView(employee) {
     certificationStatus: certification ? certification.status : 'none',
     // 认证通过后才有 creditCode（未通过时后端置空），老板可在门店资料查看自己的营业执照号。
     creditCode: certification && certification.creditCode ? certification.creditCode : '',
-    licenseName: certification && certification.licenseName ? certification.licenseName : ''
+    licenseName: certification && certification.licenseName ? certification.licenseName : '',
+    // 订阅状态（试用/使用中/宽限期/已到期）随会话下发，工作台与「我的」直接用，不再各自推算。
+    subscription: subscriptionView(employee.store)
   };
 }
 

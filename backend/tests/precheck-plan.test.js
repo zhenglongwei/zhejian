@@ -648,16 +648,14 @@ test('店员删除 AI 推荐项：清单去掉、留痕为否决，重新编排�
   assert.equal(next.checks.find((check) => check.name === SECOND_CHECK_NAME).deleted, true);
 });
 
-test('已记录结果的项、已随授权发出的拆检部位不能删除；路试判断不能单独删除', async () => {
+test('已选结果的普通检查项允许删除以便纠正误点；已随授权发出的拆检部位不能删除；路试判断不能单独删除', async () => {
   const client = makeClient();
   await generatePlan('o1', AUTH, {}, { client, aiConfig: AI, fetchImpl: aiReply(planReply(SYMPTOM_CHECKS, ROAD_NEEDED)) });
 
   client.items[0].result = 'normal';
-  await assert.rejects(
-    () => removePlanItem('o1', judgmentOf(client, '启动机与发动机支架紧固').id, AUTH, { client }),
-    /已记录检查结果/
-  );
-  client.items[0].result = '';
+  const afterRemove = await removePlanItem('o1', judgmentOf(client, '启动机与发动机支架紧固').id, AUTH, { client });
+  assert.equal(client.items.some((item) => item.name === '启动机与发动机支架紧固'), false, '选了结果也能删掉误点项');
+  assert.equal(afterRemove.checks.find((check) => check.name === '启动机与发动机支架紧固').deleted, true);
 
   client.teardownItems[0].authorizationId = 'da_1';
   await assert.rejects(

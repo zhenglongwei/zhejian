@@ -1,4 +1,4 @@
-<nav-bar title="{{viewQuoteId ? '增项详情' : (isSupplement ? '增项报价' : '报价单')}}" show-back="{{true}}" bind:back="onBack">
+<nav-bar title="报价单" show-back="{{true}}" bind:back="onBack">
   <view slot="right" class="ai-alert-entry {{alertPending > 0 ? 'is-active' : ''}} {{alertError ? 'is-error' : ''}} {{alertNudge ? 'is-nudge' : ''}}" hover-class="ai-alert-entry--hover" bindtap="openAiAlerts" aria-label="{{alertPending > 0 ? 'AI预警，' + alertPending + '条待处理' : 'AI预警'}}">
     <view class="ai-alert-entry__icon">!</view>
     <text class="ai-alert-entry__label">预警</text>
@@ -9,33 +9,22 @@
 
 <view class="page quote-edit" wx:if="{{order}}">
   <view class="document-head quote-head">
-    <view class="document-head__kicker">{{isSupplement ? '增项确认' : '维修报价'}}</view>
+    <view class="document-head__kicker">报价单</view>
     <view class="document-head__title">{{order.plate}} · {{order.model}}</view>
     <view class="quote-head__request" wx:if="{{order.demand}}">{{order.demand}}</view>
   </view>
 
-  <view wx:if="{{isSupplement}}" id="quote-change-reason" class="card supplement-reason-card {{fieldErrors.changeReason ? 'form-field--error' : ''}} {{formErrorFocus === 'quote-change-reason' ? 'form-field--focus' : ''}}">
-    <view class="card-title">为什么需要增项<text class="form-required">必填，至少 2 字</text></view>
-    <view wx:if="{{changeReasonMissing && readOnly}}" class="supplement-reason-missing">历史单据未留存增项原因，请结合下方项目依据与车主沟通记录核对。</view>
-    <view wx:else class="tiny supplement-reason-tip">写清拆检或施工中发现的新问题、不处理的影响；至少关联一张已确认说明的现场照片，车主才能核对。</view>
-    <textarea class="input supplement-reason-input {{fieldErrors.changeReason ? 'input--error' : ''}}" value="{{changeReason}}" data-field="changeReason" bindinput="onChangeReasonInput" maxlength="500" disabled="{{readOnly}}" placeholder="如：拆下刹车片后发现刹车盘磨损超差，建议同步更换，避免异响和制动抖动" />
-    <text wx:if="{{fieldErrors.changeReason}}" class="field-error-text">{{fieldErrors.changeReason}}</text>
-    <view class="supplement-reason-count">{{changeReason.length}}/500</view>
-  </view>
-
-  <view wx:if="{{isSupplement && !viewQuoteId}}" class="tip quote-supplement-tip">主报价保持不变；这里的新项目经车主同意后，才计入施工和结算。</view>
-
   <view wx:if="{{isSupplement && supplementNew}}" class="tip quote-supplement-tip quote-supplement-new-tip">
-    本单已有 {{confirmedSupplements.length}} 个车主已同意的增项（合计 {{confirmedSupplementTotalText}}）。本次是新增项：已同意的增项不会被改动，结算只累计车主同意的项目。
+    本单已有 {{confirmedSupplements.length}} 张车主已同意的报价单（合计 {{confirmedSupplementTotalText}}）。本次新增项目不会改动已确认内容，结算只累计车主同意的项目。
     <view wx:if="{{confirmedSupplements.length}}" class="quote-supplement-links">
-      <text wx:for="{{confirmedSupplements}}" wx:key="id" class="quote-supplement-link" data-quote-id="{{item.id}}" bindtap="openSupplementView">查看增项 v{{item.version}}</text>
+      <text wx:for="{{confirmedSupplements}}" wx:key="id" class="quote-supplement-link" data-quote-id="{{item.id}}" bindtap="openSupplementView">查看报价单 v{{item.version}}</text>
     </view>
   </view>
 
   <view wx:if="{{isSupplement && viewQuoteId}}" class="tip quote-supplement-tip quote-supplement-view-tip">
-    正在查看增项 v{{viewQuoteVersion}}（只读，不能修改）。
+    正在查看报价单 v{{viewQuoteVersion}}（只读，不能修改）。
     <view class="quote-supplement-links">
-      <text class="quote-supplement-link" data-action="new" bindtap="startNewSupplement">新建增项</text>
+      <text class="quote-supplement-link" data-action="new" bindtap="startNewSupplement">新建报价单</text>
     </view>
   </view>
 
@@ -101,7 +90,7 @@
       <text class="section-title quote-section-title">报价项目</text>
       <view wx:if="{{!readOnly && canWrite}}" class="quote-lines-head__actions">
         <text wx:if="{{maintenanceNames.length}}" class="quote-tool" bindtap="useMaintenance">带出保养项目</text>
-        <text class="quote-tool" bindtap="useFindings">带出检测发现</text>
+        <text wx:if="{{!isSupplement}}" class="quote-tool" bindtap="useFindings">带出检测发现</text>
       </view>
     </view>
 
@@ -110,16 +99,19 @@
       <text class="quote-missing__btn" bindtap="useFindings">带入 ›</text>
     </view>
     <text wx:if="{{fieldErrors.quoteEmpty}}" class="field-error-text">{{fieldErrors.quoteEmpty}}</text>
-    <view wx:if="{{!lines.length}}" class="lines-empty">{{missingFindingsCount > 0 ? '检测发现尚未带入，可点「带出检测发现」手工添加' : linesEmptyHint}}</view>
+    <view wx:if="{{!lines.length}}" class="lines-empty">{{missingFindingsCount > 0 ? '检测发现尚未带入，点上方「带入」补回' : linesEmptyHint}}</view>
 
     <view wx:for="{{lines}}" wx:key="key" class="line">
       <view class="between line__head">
-        <text class="label">项目 {{index + 1}}</text>
-        <text wx:if="{{!readOnly}}" class="line__remove" data-index="{{index}}" bindtap="removeLine">删除</text>
+        <view class="line__tag"><view class="line__tag-dot"></view><text class="label">项目 {{index + 1}}</text></view>
+        <view wx:if="{{!readOnly}}" class="line__remove" hover-class="line__remove--hover" data-index="{{index}}" bindtap="removeLine" aria-label="删除项目">
+          <text class="line__remove-icon">×</text>
+        </view>
       </view>
       <input
         id="quote-line-{{item.key}}-name"
         class="input line__name {{fieldErrors['line_' + item.key + '_name'] || (fieldErrors.quoteEmpty && index === 0) ? 'input--error' : ''}} {{formErrorFocus === 'quote-line-' + item.key + '-name' ? 'form-field--focus' : ''}}"
+        placeholder-class="line__name-ph"
         value="{{item.name}}"
         data-index="{{index}}"
         data-field="name"
@@ -140,6 +132,7 @@
           <input
             id="quote-line-{{item.key}}-price"
             class="line__price"
+            placeholder-class="line__price-ph"
             type="digit"
             value="{{item.priceText}}"
             data-index="{{index}}"
@@ -157,18 +150,36 @@
 
       <view wx:if="{{item.supplyType === 'parts'}}" id="quote-line-{{item.key}}-partSource" class="part-source {{fieldErrors['line_' + item.key + '_partSource'] ? 'form-field--error' : ''}} {{formErrorFocus === 'quote-line-' + item.key + '-partSource' ? 'form-field--focus' : ''}}">
         <text class="part-field-label">配件来源<text class="form-required">必填</text></text>
-        <view
-          wx:for="{{partSourceOptions}}"
-          wx:for-item="source"
-          wx:for-index="sourceIndex"
-          wx:key="value"
-          class="source-option {{item.partSource === source.value ? 'is-on' : ''}}"
-          data-index="{{index}}"
-          data-value="{{source.value}}"
-          bindtap="setPartSource"
-        >{{source.label}}</view>
+        <view class="option-grid option-grid--source">
+          <view
+            wx:for="{{partSourceOptions}}"
+            wx:for-item="source"
+            wx:for-index="sourceIndex"
+            wx:key="value"
+            class="source-option {{item.partSource === source.value ? 'is-on' : ''}}"
+            data-index="{{index}}"
+            data-value="{{source.value}}"
+            bindtap="setPartSource"
+          >{{source.label}}</view>
+        </view>
       </view>
       <text wx:if="{{item.supplyType === 'parts' && fieldErrors['line_' + item.key + '_partSource']}}" class="field-error-text">{{fieldErrors['line_' + item.key + '_partSource']}}</text>
+
+      <view wx:if="{{item.supplyType === 'parts'}}" id="quote-line-{{item.key}}-partTier" class="part-source">
+        <text class="part-field-label">配件类型</text>
+        <view class="option-grid option-grid--tier">
+          <view
+            wx:for="{{partTierOptions}}"
+            wx:for-item="tier"
+            wx:for-index="tierIndex"
+            wx:key="value"
+            class="source-option {{item.partTier === tier.value ? 'is-on' : ''}}"
+            data-index="{{index}}"
+            data-value="{{tier.value}}"
+            bindtap="setPartTier"
+          >{{tier.label}}</view>
+        </view>
+      </view>
 
       <view class="line__meta">
         <view class="line__qty-wrap">
@@ -190,7 +201,6 @@
           <text class="line__amount">{{item.amountText}}</text>
         </view>
         <view class="line__meta-tail">
-          <text wx:if="{{fieldErrors.supplementPhoto && supplementPhotoLineKey === item.key}}" class="line__detail-error">明细必填未填</text>
           <text class="line__detail-toggle" data-index="{{index}}" bindtap="toggleLineDetail">{{item.detailOpen ? '收起明细' : '明细 ▾'}}</text>
         </view>
       </view>
@@ -225,6 +235,21 @@
               <input class="input" value="{{item.partModel}}" data-index="{{index}}" data-field="partModel" bindinput="onLineInput" placeholder="如：0986AB1195" maxlength="120" disabled="{{readOnly}}" />
             </view>
           </view>
+          <view id="quote-line-{{item.key}}-partBasis" class="part-source part-basis">
+            <text class="part-field-label">选择依据</text>
+            <view class="option-grid option-grid--basis">
+              <view
+                wx:for="{{partBasisOptions}}"
+                wx:for-item="basis"
+                wx:for-index="basisIndex"
+                wx:key="value"
+                class="source-option {{item.partBasis === basis.value ? 'is-on' : ''}}"
+                data-index="{{index}}"
+                data-value="{{basis.value}}"
+                bindtap="setPartBasis"
+              >{{basis.label}}</view>
+            </view>
+          </view>
         </block>
 
         <view class="line-warranty">
@@ -232,7 +257,7 @@
           <input id="quote-line-{{item.key}}-warranty" class="input" value="{{item.warranty}}" data-index="{{index}}" data-field="warranty" bindinput="onLineInput" placeholder="如：3个月 / 5000公里" maxlength="120" disabled="{{readOnly}}" />
         </view>
 
-        <view id="quote-line-{{item.key}}-photo" class="line__evidence {{fieldErrors.supplementPhoto && supplementPhotoLineKey === item.key ? 'form-field--error' : ''}} {{formErrorFocus === 'quote-line-' + item.key + '-photo' ? 'form-field--focus' : ''}}">
+        <view id="quote-line-{{item.key}}-photo" class="line__evidence">
           <text class="form-label">说明</text>
           <input
             class="input line__note"
@@ -243,27 +268,6 @@
             placeholder="补充情况或施工说明"
             disabled="{{readOnly}}"
           />
-          <block wx:if="{{isSupplement}}">
-            <text class="line__evidence-label">增项现场照片<text class="form-required">至少关联一张已确认照片</text></text>
-            <text wx:if="{{fieldErrors.supplementPhoto && supplementPhotoLineKey === item.key}}" class="field-error-text">{{fieldErrors.supplementPhoto}}</text>
-            <scroll-view wx:if="{{photos.length}}" scroll-x class="evidence-photos" enhanced show-scrollbar="{{false}}">
-              <view class="evidence-photos__inner">
-                <view
-                  wx:for="{{photos}}"
-                  wx:for-item="photo"
-                  wx:for-index="photoIndex"
-                  wx:key="id"
-                  class="evidence-photo {{item.photoId === photo.id ? 'evidence-photo--on' : ''}}"
-                  bindtap="selectPhoto"
-                  data-index="{{index}}"
-                  data-photo-id="{{photo.id}}"
-                >
-                  <image wx:if="{{photo.previewUrl || photo.url}}" src="{{photo.previewUrl || photo.url}}" mode="aspectFill" />
-                  <text>{{photo.caption}}</text>
-                </view>
-              </view>
-            </scroll-view>
-          </block>
         </view>
       </view>
     </view>
@@ -289,12 +293,20 @@
       </view>
 
       <view wx:if="{{detectionEnabled}}" class="detection-fee__body">
-        <view wx:if="{{!selectedAuthorizationId}}" class="fee-field">
-          <text class="form-label">本次拆检部位<text class="form-label__optional">选填，最多 8 个</text></text>
+        <view wx:if="{{!selectedAuthorizationId}}" id="quote-detection-part" class="fee-field {{fieldErrors.detectionPart ? 'form-field--error' : ''}}">
+          <text class="form-label">拆检部位<text wx:if="{{!selectedScopeItemIds.length}}" class="form-required">必填</text></text>
+          <input
+            class="input {{fieldErrors.detectionPart ? 'input--error' : ''}}"
+            value="{{detectionPart}}"
+            bindinput="onDetectionPartInput"
+            disabled="{{readOnly}}"
+            maxlength="60"
+            placeholder="如：发动机机舱"
+          />
+          <text wx:if="{{fieldErrors.detectionPart}}" class="field-error-text">{{fieldErrors.detectionPart}}</text>
           <view wx:if="{{teardownScopeItems.length}}" class="scope-chips">
             <text wx:for="{{teardownScopeItems}}" wx:key="id" class="scope-chip {{item.checked ? 'is-on' : ''}}" data-id="{{item.id}}" bindtap="toggleScopeItem">{{item.checked ? '✓ ' : ''}}{{item.part}}</text>
           </view>
-          <text wx:else class="tiny">拆检清单暂无未绑定部位，可在拆检页先登记</text>
         </view>
         <view wx:if="{{!selectedAuthorizationId && selectedScopeItemIds.length}}" class="fee-field">
           <text class="form-label">可预见风险<text class="form-label__optional">选填</text></text>
@@ -374,10 +386,10 @@
         <text class="quote-bar-total__label">合计</text>
         <text class="quote-bar-total__amount">{{totalText}}</text>
       </view>
-      <view class="btn quote-submit {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{alertChecking ? 'AI检查中…' : (submitting ? '发送中…' : (isSupplement ? '发送增项给车主确认' : '发给车主确认'))}}</view>
+      <view class="btn quote-submit {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{alertChecking ? 'AI检查中…' : (submitting ? '发送中…' : '发给车主确认')}}</view>
     </view>
   </view>
-  <view wx:else class="quote-readonly">{{canWrite === false && !quoteLocked ? '当前角色仅可查看报价与施工依据。' : (viewQuoteId ? '正在查看已生成的增项，仅可查看。需要新增项目请点上方「新建增项」。' : '报价单已生成或已确认，仅可查看。需要调整时，请返回维修单重新报价。')}}</view>
+  <view wx:else class="quote-readonly">{{canWrite === false && !quoteLocked ? '当前角色仅可查看报价与施工依据。' : (viewQuoteId ? '正在查看已生成的报价单，仅可查看。需要新增项目请点上方「新建报价单」。' : '报价单已生成或已确认，仅可查看。需要调整时，请返回维修单重新报价。')}}</view>
 
   <view wx:if="{{quoteOwnerLink}}" class="sheet-mask" bindtap="closeQuoteOwnerLink">
     <view class="action-sheet owner-link-sheet" catchtap="noop">
@@ -398,7 +410,7 @@
   </view>
 </view>
 
-<ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{readOnly}}" wx:if="{{order}}" review-mode="{{alertReviewMode}}" proceed-text="{{isSupplement ? '仍要发送增项' : '仍要发给车主'}}" bind:rescan="onAlertsRescan" bind:alertstate="onAlertState" bind:marketscan="onMarketScan" bind:proceed="onAlertReviewProceed"></ai-alerts>
+<ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{readOnly}}" wx:if="{{order}}" review-mode="{{alertReviewMode}}" proceed-text="仍要发给车主" bind:rescan="onAlertsRescan" bind:alertstate="onAlertState" bind:marketscan="onMarketScan" bind:proceed="onAlertReviewProceed"></ai-alerts>
 
 <agent-chat
   id="agent-chat"

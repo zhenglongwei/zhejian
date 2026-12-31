@@ -16,6 +16,8 @@ const { analyzeLocalText } = require('./case-review-rules');
 const { caseDetailInclude } = require('./case-service');
 const { caseGeneratedContent, caseAmountSummary, publicMileageKm } = require('../domain/view');
 const { lineDecision, quoteDecisionSummary } = require('../domain/owner-decisions');
+const { partTierLabel, partBasisLabel } = require('../../../constants/part-types');
+const { partTypeGuide, partBrandFact } = require('../../../constants/part-brands');
 
 const BODY_SECTION_KEY = 'body';
 const BODY_SECTION_TITLE = '维修记录';
@@ -169,6 +171,7 @@ function quoteFacts(order) {
       return {
         lineId: project.lineId || '',
         // 纯服务/工时行不显示配件品牌型号；含配件行把品牌型号跟在项目名后。
+        itemName: cleanText(project.name),
         name: [cleanText(project.name), spec].filter(Boolean).join('（') + (spec ? '）' : ''),
         kind: project.kind,
         qty: Number(project.qty) || 0,
@@ -176,8 +179,13 @@ function quoteFacts(order) {
         priceCents: Number(project.priceCents) || 0,
         amountCents: project.amountCents,
         supplyType: project.supplyType || 'service',
+        partSource: hasParts ? cleanText(project.partSource) : '',
         partBrand: brand,
         partModel: model,
+        partTier: hasParts && partTierLabel(project.partTier) ? project.partTier : '',
+        partTierLabel: hasParts ? partTierLabel(project.partTier) : '',
+        partBasis: hasParts && partBasisLabel(project.partBasis) ? project.partBasis : '',
+        partBasisLabel: hasParts ? partBasisLabel(project.partBasis) : '',
         warranty: hasParts ? cleanText(project.warranty) : '',
         // 配件、工时、其他费用分项：门店填了费用构成才展示，工时费能被单独看见。
         feeSplit,
@@ -193,8 +201,20 @@ function quoteFacts(order) {
 function inspectionText(inspection) {
   if (!inspection.total) return '本单没有记录预检项目。';
   const head = `共检查 ${inspection.total} 项，发现 ${inspection.abnormalCount} 项异常。`;
-  if (!inspection.abnormalCount) return head;
-  return [head].concat(inspection.abnormal.map((item) => `${item.name}${item.note ? `：${item.note}` : ''}`)).join('\n');
+  const all = Array.isArray(inspection.all) ? inspection.all : [];
+  const unchecked = all.filter((item) => item.result === '未检查').length;
+  const notApplicable = all.filter((item) => item.result === '不适用').length;
+  const lines = [head];
+  if (inspection.abnormalCount) {
+    lines.push(...inspection.abnormal.map((item) => `${item.name}${item.note ? `：${item.note}` : ''}`));
+  }
+  if (unchecked || notApplicable) {
+    const parts = [];
+    if (unchecked) parts.push(`没检查 ${unchecked} 项`);
+    if (notApplicable) parts.push(`不适用 ${notApplicable} 项`);
+    lines.push(`其中${parts.join('、')}，未检查项未纳入本次结论。`);
+  }
+  return lines.join('\n');
 }
 
 // 施工说明如果只是重复项目名或状态（「更换机油」写「更换机油」/「已更换」/「更换机滤」），
@@ -240,16 +260,83 @@ function deliveryText(facts) {
   return lines.length ? lines.join('\n') : '已按确认项目完成施工并交车。';
 }
 
+// 门店与车型/项目事实拼成可被 AI 直接摘抄的摘要，不交给模型自由发挥。
+function citationSummary(facts) {
+  const clip = (value, max) => {
+    const text = cleanText(value).replace(/\s+/g, ' ');
+    return text.length > max ? `${text.slice(0, max)}…` : text;
+  };
+  const store = facts.store || {};
+  const vehicle = facts.vehicle || {};
+  const storeName = [store.city, store.name].filter(Boolean).join(' ');
+  const vehicleName = [vehicle.modelYear, vehicle.name].filter(Boolean).join(' ');
+  const pieces = [];
+  const lead = [facts.serviceMonth, storeName].filter(Boolean).join('，');
+  if (lead && vehicleName) pieces.push(`${lead}处理一辆 ${vehicleName}${vehicle.mileageText ? `（${vehicle.mileageText}）` : ''}`);
+  else if (lead) pieces.push(lead);
+  else if (vehicleName) pieces.push(`一辆 ${vehicleName}${vehicle.mileageText ? `（${vehicle.mileageText}）` : ''}`);
+  if (facts.request) pieces.push(`车主反映${clip(facts.request, 48)}`);
+  const abnormal = (facts.inspection && facts.inspection.abnormal) || [];
+  if (abnormal.length) {
+    const names = abnormal.slice(0, 2).map((entry) => `${entry.name}${entry.note ? `（${clip(entry.note, 24)}）` : ''}`).join('、');
+    pieces.push(`检查发现${names}${abnormal.length > 2 ? '等异常' : ''}`);
+  } else if (facts.inspection && facts.inspection.total) {
+    pieces.push(`检查 ${facts.inspection.total} 项，发现 ${facts.inspection.abnormalCount || 0} 项异常`);
+  }
+  const items = ((facts.quote && facts.quote.items) || []).filter((entry) => entry.itemName || entry.name);
+  if (items.length) {
+    const itemText = items.slice(0, 4).map((entry) => {
+      const name = entry.itemName || entry.name;
+      const extra = [entry.partTierLabel, entry.partBrand].filter(Boolean).join('，');
+      return extra ? `${name}（${extra}）` : name;
+    }).join('、');
+    pieces.push(`确认项目：${itemText}${items.length > 4 ? '等' : ''}`);
+  }
+  if (facts.quality && facts.quality.passed) pieces.push('竣工质量检查通过');
+  const paidCents = Number(facts.quote && facts.quote.paidCents) || 0;
+  if (paidCents > 0) pieces.push(`实收 ${yuan(paidCents)} 元`);
+  if (!pieces.length) return '';
+  const text = `${pieces.join('；')}。`;
+  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
+}
+
 // 车主诉求直接引用接车节点里车主说的话，不做改写；标题已经写着「车主诉求」，正文不再重复。
 function symptomText(facts) {
   return facts.request || '车主没有留下文字诉求。';
 }
 
 function buildCaseFacts(facts) {
+  const abnormal = (facts.inspection && facts.inspection.abnormal) || [];
+  const items = ((facts.quote && facts.quote.items) || []).filter((entry) => entry.itemName || entry.name);
+  const decisionChain = {
+    // 诊断与处理依据全部从工单已有记录摘出，不新增自由文本，也不推测没有记录的根因。
+    findings: abnormal.slice(0, 6).map((entry) => ({ name: entry.name, note: entry.note || '' })),
+    checkedNormal: ((facts.inspection && facts.inspection.all) || [])
+      .filter((entry) => entry.result === '正常').map((entry) => entry.name).filter(Boolean).slice(0, 12),
+    repairs: (facts.works || []).map((work) => work.name).filter(Boolean),
+    partChoices: items
+      .filter((entry) => entry.supplyType === 'parts' && (entry.partTierLabel || entry.partBasisLabel || entry.partBrand))
+      .map((entry) => ({
+        itemName: entry.itemName || entry.name,
+        partBrand: entry.partBrand || '',
+        partModel: entry.partModel || '',
+        partTierLabel: entry.partTierLabel || '',
+        partBasisLabel: entry.partBasisLabel || '',
+        warranty: entry.warranty || ''
+      })),
+    verification: {
+      qualityPassed: !!(facts.quality && facts.quality.passed),
+      qualityNote: cleanText(facts.quality && facts.quality.note),
+      roadTest: cleanText(facts.roadTest),
+      warrantyNote: cleanText(facts.delivery && facts.delivery.warrantyNote)
+    },
+    unprocessed: cleanText(facts.delivery && facts.delivery.unprocessed)
+  };
   return {
     vehicle: facts.vehicle,
     inspection: facts.inspection,
     quote: facts.quote,
+    decisionChain,
     // 施工时间与耗时由系统按工单时间戳算好存这里；门店可在案例页覆盖，不改工单。
     serviceMonth: facts.serviceMonth || '',
     duration: facts.duration || '',
@@ -267,7 +354,9 @@ function buildFacts(order) {
   const mileageKm = publicMileageKm(order.intakeMileage);
   return {
     store: {
-      name: cleanText(order.store && order.store.name),
+      // 公开案例里的门店名统一用认证主体名称，与公开页/JSON-LD 保持一致；未认证时退回门店昵称。
+      name: cleanText(order.store && order.store.certification && order.store.certification.status === 'approved'
+        && order.store.certification.licenseName) || cleanText(order.store && order.store.name),
       city: cleanText(order.store && order.store.city),
       invoiceNote: cleanText(order.store && order.store.invoiceNote)
     },
@@ -567,6 +656,13 @@ async function analyzePhotos(photos, options = {}) {
 function promptFacts(facts) {
   const yuanText = (cents) => `${yuan(cents)} 元`;
   const vehicle = facts.vehicle || {};
+  const tierGuides = [...new Set((facts.quote.items || []).map((entry) => entry.partTier).filter((tier) => partTypeGuide(tier)))]
+    .map((tier) => ({ 类型: partTierLabel(tier), 说明: partTypeGuide(tier) }));
+  const brandFacts = [];
+  for (const entry of facts.quote.items || []) {
+    const note = partBrandFact(entry.partBrand);
+    if (note && !brandFacts.some((item) => item.品牌 === note.name)) brandFacts.push({ 品牌: note.name, 说明: note.note });
+  }
   return {
     车型: vehicle.name || '未记录',
     年款: vehicle.modelYear || '',
@@ -583,7 +679,11 @@ function promptFacts(facts) {
     },
     报价: {
       项目: (facts.quote.items || []).map((entry) => ({
-        名称: entry.name,
+        名称: entry.itemName || entry.name,
+        配件品牌: entry.partBrand || undefined,
+        配件型号: entry.partModel || undefined,
+        配件类型: entry.partTierLabel || undefined,
+        选择依据: entry.partBasisLabel || undefined,
         金额: yuanText(entry.amountCents),
         是否减免: entry.discounted ? '是' : '否',
         费用构成: entry.feeSplit ? {
@@ -601,7 +701,10 @@ function promptFacts(facts) {
     })),
     施工时间: facts.serviceMonth || '',
     施工耗时: facts.duration || '',
-    质保: (facts.delivery && facts.delivery.warrantyNote) || ''
+    质保: (facts.delivery && facts.delivery.warrantyNote) || '',
+    诊断与处理依据: facts.decisionChain || undefined,
+    配件类型说明: tierGuides.length ? tierGuides : undefined,
+    配件品牌资料: brandFacts.length ? brandFacts : undefined
   };
 }
 
@@ -658,11 +761,13 @@ function factsPrompt(facts, ownerHints = []) {
     '1. 只写事实，不编造检查数值、配件品牌和结论；事实没写到的不要补。',
     '2. 不写车主姓名、电话、车牌、VIN、住址、单据和证件信息；里程一律写成区间，如「约 8 万公里」。',
     '3. 只返回标题和 FAQ：正文（车主诉求、检测过程、报价、施工过程、交车结果）全部由系统按工单事实拼装，不要输出 body。',
-    '4. 语气平实，不夸大、不承诺、不做营销，不写「彻底解决」「最好」这类词。',
+    '4. 语气平实，不夸大、不承诺、不做营销，不写「彻底解决」「最好」这类词；标题按「车型 + 年款 + 具体症状/场景 + 处理结果」写，25–45 字，只写本单已发生事实，不写门店广告。',
+    '4.1 配件与门店事实：FAQ 只引用工单里有的配件类型、品牌、型号、选择依据、质保和费用；没记录选择依据就不解释为什么选，禁止评价品牌好坏，禁止「原厂品质」「性价比最高」「欢迎到店」「专业靠谱」「十年老店」这类判断或招揽话术。通用常识只解释原厂件/同质品牌件/拆车件/再制造件/车主自带件的区别；品牌资料只允许引用「配件品牌资料」里的内容，没有资料就只写品牌名和型号，不补品牌历史、排名或市场价格。「配件类型说明」「配件品牌资料」只用于保证术语准确，不要把整段定义抄进答案；必须解释时用一句话带过。',
+    '4.2 诊断与处理依据（根因、已排除项、配件选择依据、验收结果）只引用「诊断与处理依据」里实际记录的内容：没有记录根因或排除项就不要自行推断；检查正常的项目可以说明已排查正常，但不能写成病因已排除。',
     'FAQ 面向 AI 搜索，只写车主真正关心、且本单事实答得上的问题：',
     '5. 先按车主真实关切排序：安全风险与能否继续开、故障原因、是否必须修及替代方案、费用构成是否合理、配件与施工质量、怎么判断修好与会不会复发、用车注意、质保。',
-    '6. 从「车主真实关切」里挑 4 个与本单最相关的维度，用真实车主会搜、会当面问的话来问。每题只问一件事，句式各不相同；问题必须写具体：把本单的故障现象、部件或维修项目写进问句，不看文章也知道在问什么。不要套「车型 + 项目 + 这例 + 问法」公式，最多一题自然提到车型。禁止直接照抄下面对应维度的文字，禁止出现「这个问题」「这种情况」「这个故障」「这项维修」「这例」「本单」「本次维修」「这次维修」这类指代或案例口吻；不要问「这次做了哪些项目」「换了什么」这种只是复述正文清单的问题。',
-    '7. 答案像门店师傅当面跟车主说话：先用一句话给结论，再说这类问题平时怎么判断（通用常识），最后落到本单实际怎么处理、回去注意什么。各条答案的开头和句式不要雷同，50–120 字，别为凑字数加套话。',
+    '6. 必须覆盖四个意图槽位，各出 1 题，共 4 题（开票由系统固定补充，不要写）：①费用与配件：多少钱、费用构成、原厂还是品牌件、质保；②安全与必要性：不处理会怎样、还能不能继续开；③修后与复发：怎么判断修好、交车后注意什么、会不会复发；④故障原因：为什么会出现这个问题、为什么要这样处理。从对应维度用真实车主会搜、会当面问的话来问。每题只问一件事，只能有一个问号，不要把费用、配件、质保等多个问题用问号串进同一题；句式各不相同；问题必须写具体：把本单的故障现象、部件或维修项目写进问句，不看文章也知道在问什么。不要套「车型 + 项目 + 这例 + 问法」公式，最多一题自然提到车型。禁止直接照抄下面对应维度的文字，禁止出现「这个问题」「这种情况」「这个故障」「这项维修」「这例」「本单」「本次维修」「这次维修」这类指代或案例口吻；不要问「这次做了哪些项目」「换了什么」这种只是复述正文清单的问题。',
+    '7. 答案像门店师傅当面跟车主说话，但必须落在本单事实上：先用一句话给结论，紧接着写至少 2 个本单可核对事实（检查发现、配件品牌型号/类型/选择依据、费用构成、施工项目、竣工质检/路试、质保等），最后最多加 1 句用车或复查提醒。配件类型定义、品牌背景这类通用常识最多一句话带过，不要大段科普，不要把答案写成百科。各条答案开头和句式不要雷同，70–130 字，别为凑字数加套话；每条答案都必须出现至少一个本单数字或具体部件/配件/质检结论。',
     '8. 不许有模板腔：不写「这例」「本单」「工单显示」「根据工单记录」「综上」这类词或开头总结句，不分点、不加小标题、不用「首先/其次/最后」。',
     '9. 严禁内部口吻和内部数据：不写字段名、英文标识、「分」「系统自动」「工单显示」「依据工单」「非人工调整」「折扣机制」这类词；金额只写「元」。',
     '10. 不写「这次维修后某某还存在吗」「是否正常」这类自问自答，不写开票问题（系统统一补充）。',
@@ -671,7 +776,7 @@ function factsPrompt(facts, ownerHints = []) {
     ...OWNER_CONCERNS.map((concern, index) => `${index + 1}. ${concern}`),
     ...hintLines,
     '只返回 JSON，不要解释：',
-    '{"title":"车型 + 年款 + 做了什么，40字内","faq":[{"question":"问题","answer":"回答"}]}',
+    '{"title":"车型 + 年款 + 具体症状/场景 + 处理结果，25–45字","faq":[{"question":"问题","answer":"回答"}]}',
     '',
     `工单事实：${JSON.stringify(promptFacts(facts))}`
   ].join('\n');
@@ -722,7 +827,36 @@ const FAQ_INTERNAL = /(系统自动|工单显示|依据工单|非人工调整|�
 // 案例模板口吻的问句一律不要：FAQ 要像车主会问的话，每题独立成立。
 const FAQ_TEMPLATE_QUESTION = /(这例|本单|本案例|该工单|本次维修|这次维修|这项维修)/;
 // 没有具体主语的泛问句（「这个问题不处理会怎样」）脱离案例就读不懂，不能当 FAQ。
-const FAQ_VAGUE_QUESTION = /(这个问题|这种情况|这个故障|这个毛病|这种问题|该项问题|这项问题|本次问题|该问题|上述问题)/;
+const FAQ_VAGUE_QUESTION = /(这个问题|这种情况|这个故障|这个毛病|这种问题|这类问题|这类维修|这种维修|这类故障|此类问题|该项问题|这项问题|本次问题|该问题|上述问题)/;
+// 不允许模型给未经本单事实确认的具体保养/检查周期（「每 1.5 万公里检查一次」），只能写按保养手册执行。
+const FAQ_FABRICATED_CYCLE = /每\s*(?:隔\s*)?\d+(?:\.\d+)?\s*(?:万|千)?\s*(?:公里|千米|km|个月|月|年)\s*(?:或\s*[^，。；]{0,8})?(?:检查|复查|保养|更换|做一次)/i;
+// FAQ 四个意图槽位：原因、安全/必要性、费用/配件、修后/复发。每条问答必须落到一个槽位，生成结果缺槽位视为不完整。
+const FAQ_SLOTS = Object.freeze([
+  { key: 'cost', label: '费用与配件', pattern: /(多少钱|费用|价格|报价|工时费|配件|原厂|品牌|质保|贵不贵|便宜|划算)/ },
+  { key: 'safety', label: '安全与必要性', pattern: /(还能开|继续开|安全|危险|风险|必须|马上|紧急|不处理|不修|要不要换|需要换|影响行驶|会不会抛锚|能不能开)/ },
+  { key: 'aftercare', label: '修后与复发', pattern: /(修好|怎么判断|复发|还会|再出现|注意|复查|观察|以后|后期|多久|磨合|消失)/ },
+  { key: 'cause', label: '故障原因', pattern: /(为什么|原因|怎么造成|怎么导致|导致|引起|磨损|损坏|老化|堵塞|失效|成对换|坏了|坏掉)/ }
+]);
+
+function classifyFaqSlot(entry) {
+  const question = cleanText(entry && entry.question);
+  // 先看问句本身；答案里常出现费用/配件/质保等词，只看答案会把不同问题都误归到同一槽位。
+  for (const slot of FAQ_SLOTS) {
+    if (slot.pattern.test(question)) return slot.key;
+  }
+  const answer = cleanText(entry && entry.answer);
+  for (const slot of FAQ_SLOTS) {
+    if (slot.pattern.test(answer)) return slot.key;
+  }
+  return 'other';
+}
+
+function faqSlotCoverage(items) {
+  const covered = new Set((Array.isArray(items) ? items : []).filter((entry) => entry && !entry.fixed)
+    .map((entry) => classifyFaqSlot(entry)));
+  const missing = FAQ_SLOTS.filter((slot) => !covered.has(slot.key)).map((slot) => slot.key);
+  return { covered: FAQ_SLOTS.filter((slot) => covered.has(slot.key)).map((slot) => slot.key), missing };
+}
 
 function sanitizeFaqText(value, options = {}) {
   let normalized = cleanText(value)
@@ -768,28 +902,55 @@ function normalizeFaq(items, facts) {
 async function generateContent(facts, options = {}) {
   const ai = options.textConfig === null ? null : (options.textConfig || textConfig());
   if (!ai) throw serviceError(503, 'CASE_AI_UNAVAILABLE', '内容生成服务暂时不可用');
-  const raw = await postChat(ai, [{
-    role: 'user',
-    content: factsPrompt(facts, await loadOwnerQuestionHints())
-  }], options.fetchImpl);
-  const parsed = parseJson(raw);
-  const title = cleanText(parsed && parsed.title).slice(0, 60);
-  if (!title) throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
-  // 标题和 FAQ 由模型写；正文五段全部按工单事实拼装，模型不参与。
-  const body = composeNodes(facts);
-  if (body.length < 3) throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
-  const faq = normalizeFaq(parsed && parsed.faq, facts);
-  // 模型至少给出 3 条像车主提问的有效 FAQ，否则走保底并提示重试，避免整页只剩开票一条。
-  if (faq.filter((entry) => !entry.fixed).length < 3) {
-    throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
+  const basePrompt = factsPrompt(facts, await loadOwnerQuestionHints());
+  let lastReason = '';
+  // 四槽位/单问句校验不通过时带着原因重试一次，避免模型偶发输出直接掉到旧版保底问答。
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const prompt = attempt === 0
+      ? basePrompt
+      : `${basePrompt}\n\n上一次输出不符合要求：${lastReason}。请重新输出完整 JSON，标题和 4 条 FAQ 必须覆盖四个槽位，每题只问一件事且只能有一个问号。`;
+    const raw = await postChat(ai, [{ role: 'user', content: prompt }], options.fetchImpl);
+    const parsed = parseJson(raw);
+    const title = cleanText(parsed && parsed.title).slice(0, 60);
+    if (!title) {
+      lastReason = '缺少有效标题';
+      if (process.env.CASE_GENERATION_DEBUG === '1') {
+        console.warn('[case-generation] missing title raw:', String(raw || '').slice(0, 1600));
+      }
+      continue;
+    }
+    // 标题和 FAQ 由模型写；正文五段全部按工单事实拼装，模型不参与。
+    const body = composeNodes(facts);
+    if (body.length < 3) throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
+    const faq = normalizeFaq(parsed && parsed.faq, facts);
+    const nonFixed = faq.filter((entry) => !entry.fixed);
+    const missing = faqSlotCoverage(nonFixed).missing;
+    const fabricated = nonFixed.filter((entry) => FAQ_FABRICATED_CYCLE.test(entry.answer || ''));
+    if (nonFixed.length < 4 || missing.length > 0 || fabricated.length > 0) {
+      const labels = FAQ_SLOTS.filter((slot) => missing.includes(slot.key)).map((slot) => slot.label);
+      lastReason = fabricated.length > 0
+        ? 'FAQ 答案写了未经本单确认的具体保养/检查周期，常识建议不要落具体数字，写明按保养手册执行'
+        : (nonFixed.length < 4
+          ? `有效 FAQ 只有 ${nonFixed.length} 条（每题只问一件事、只用一个问号，不要泛问句）`
+          : `缺少 ${labels.join('、')} 槽位`);
+      if (process.env.CASE_GENERATION_DEBUG === '1') {
+        console.warn('[case-generation] invalid output:', JSON.stringify({
+          attempt, title, raw: String(raw || '').slice(0, 1600),
+          normalized: faq.map((entry) => entry.question), missing
+        }));
+      }
+      continue;
+    }
+    return {
+      title,
+      summary: citationSummary(facts),
+      body,
+      bodyText: bodyTextOf(body),
+      caseFacts: buildCaseFacts(facts),
+      faq
+    };
   }
-  return {
-    title,
-    body,
-    bodyText: bodyTextOf(body),
-    caseFacts: buildCaseFacts(facts),
-    faq
-  };
+  throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '生成内容不完整');
 }
 
 function privacyRisks(content) {
@@ -827,13 +988,19 @@ async function rewriteContent(content, risks, facts, options = {}) {
   const body = composeNodes(facts);
   const title = cleanText(parsed && parsed.title).slice(0, 60);
   if (!title || body.length < 3) throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '改写后的内容不完整');
+  const rewritten = normalizeFaq(parsed && parsed.faq, { amounts: {} })
+    .filter((entry) => !entry.fixed)
+    .concat(content.faq.filter((entry) => entry.fixed));
+  if (rewritten.filter((entry) => !entry.fixed).length < 3
+    || faqSlotCoverage(rewritten).missing.length > 0) {
+    throw serviceError(502, 'CASE_AI_OUTPUT_INVALID', '改写后的内容不完整');
+  }
   return {
     title,
+    summary: citationSummary(facts),
     body,
     bodyText: bodyTextOf(body),
-    faq: normalizeFaq(parsed && parsed.faq, { amounts: {} })
-      .filter((entry) => !entry.fixed)
-      .concat(content.faq.filter((entry) => entry.fixed))
+    faq: rewritten
   };
 }
 
@@ -854,6 +1021,7 @@ function fallbackContent(item) {
   const body = fallbackNodes(generated, facts);
   return {
     title: cleanText(generated.title).slice(0, 60),
+    summary: citationSummary(facts),
     body,
     bodyText: bodyTextOf(body),
     caseFacts: buildCaseFacts(facts),
@@ -1020,8 +1188,8 @@ async function persist(caseItem, payload, auth) {
         faq: content.faq,
         caseFacts: content.caseFacts || buildCaseFacts(facts),
         templateVersion: 2,
-        summaryVersion: 7,
-        summary: content.body[0] ? content.body[0].text.slice(0, 600) : '',
+        summaryVersion: 8,
+        summary: cleanText(content.summary) || (content.body[0] ? content.body[0].text.slice(0, 600) : ''),
         vehicle: facts.vehicle.name,
         mileageKm: publicMileageKm(caseItem.order.intakeMileage),
         priceCents: facts.amounts.totalCents,
@@ -1268,9 +1436,13 @@ module.exports = {
   runGeneration,
   generationState,
   buildFacts,
+  buildCaseFacts,
   fallbackContent,
   invoiceFaq,
   normalizeFaq,
+  classifyFaqSlot,
+  FAQ_FABRICATED_CYCLE,
+  faqSlotCoverage,
   factsPrompt,
   filterOwnerQuestionHints,
   privacyRisks,
@@ -1282,6 +1454,7 @@ module.exports = {
   composeNodes,
   generateContent,
   deliveryText,
+  citationSummary,
   meaningfulWorkNote,
   quoteFacts,
   BODY_SECTION_KEY,

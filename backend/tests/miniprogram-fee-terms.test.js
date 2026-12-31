@@ -117,6 +117,7 @@ test('勾选标准约定或填写自定义才可提交，自定义优先于标�
   try {
     const { page } = loadQuoteEditPage();
     readyForSubmit(page);
+    page.setData({ detectionPart: '发动机机舱' });
     assert.equal(page.data.detectionCustomOpen, false, '自定义约定默认收起');
 
     page.setData({ detectionNote: '' });
@@ -217,7 +218,7 @@ test('最近用过改为门店级接口：加载读取、点击填入、提交�
     assert.equal(page.data.detectionCustomTerms, '旧约定B');
     assert.equal(page.data.detectionCustomOpen, true);
 
-    page.setData({ detectionEnabled: true, detectionNote: '检查异响来源', detectionPrice: 10000, submitting: false });
+    page.setData({ detectionEnabled: true, detectionNote: '检查异响来源', detectionPart: '发动机机舱', detectionPrice: 10000, submitting: false });
     page.submit();
     await flush();
     assert.deepEqual(savedTerms, ['旧约定B'], '实际使用自定义约定时才调用保存接口');

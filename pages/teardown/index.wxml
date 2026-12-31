@@ -36,7 +36,7 @@
       </view>
       <view wx:else class="auth-hero__empty">{{hero.emptyText}}</view>
 
-      <view wx:if="{{!finished}}" class="auth-hero__actions">
+      <view wx:if="{{!finished && activeTab !== 'record'}}" class="auth-hero__actions">
         <view id="teardown-hero-action" class="btn btn--block" bindtap="heroAction">{{hero.actionLabel}}</view>
       </view>
     </view>
@@ -90,83 +90,60 @@
       <view class="card" wx:if="{{!finished}}">
         <view class="between">
           <view class="card-title">发起拆检授权</view>
-          <text wx:if="{{canEditItems}}" class="tiny teardown-link" bindtap="openItemForm">+ 登记新部位</text>
+          <text wx:if="{{canEditItems && !itemForm.visible}}" class="tiny teardown-link" bindtap="openItemForm">+ 登记新部位</text>
         </view>
 
-        <view id="teardown-auth-items" class="teardown-auth-items">
-          <view wx:if="{{!authRows.length}}" class="emptynote">没有待授权的部位；先登记新部位，再发起授权</view>
-          <view wx:for="{{authRows}}" wx:key="id" class="teardown-check {{item.selected ? 'is-on' : ''}}" data-index="{{index}}" bindtap="toggleAuthItem">
-            <view class="teardown-check__box">{{item.selected ? '✓' : ''}}</view>
-            <view class="teardown-check__main">
-              <text class="teardown-check__part">{{item.part}}</text>
-              <text class="tiny">{{item.reason}}</text>
-            </view>
-            <view wx:if="{{!finished}}" class="teardown-check__ops">
-              <text class="tiny teardown-link" data-id="{{item.id}}" catchtap="openItemForm">修改</text>
-              <text class="tiny teardown-link" data-id="{{item.id}}" catchtap="removeItem">删除</text>
-            </view>
-          </view>
-        </view>
-
-        <block wx:if="{{authRows.length}}">
-          <view class="form-row">
-            <text class="form-label">拆检费用（元）<text class="form-required">必填</text><text class="free-auth-link" bindtap="applyFreeAuthPreset">免费拆检填 0</text></text>
-            <input id="teardown-auth-amount" class="input {{fieldErrors.amountYuan ? 'input--error' : ''}}" type="digit" value="{{authForm.amountYuan}}" data-field="amountYuan" bindinput="onAuthInput" placeholder="免费拆检填 0" />
-          </view>
-          <view class="form-row">
-            <text class="form-label">费用约定<text class="form-required">必填</text></text>
-            <input id="teardown-auth-terms" class="input {{fieldErrors.feeTerms ? 'input--error' : ''}}" value="{{authForm.feeTerms}}" data-field="feeTerms" bindinput="onAuthInput" placeholder="如：拆检费 200 元，维修时抵扣" />
-          </view>
-          <view class="form-row">
-            <text class="form-label">可预见风险<text class="form-required">必填</text></text>
-            <textarea id="teardown-auth-risks" class="input input--area {{fieldErrors.risks ? 'input--error' : ''}}" value="{{authForm.risks}}" data-field="risks" bindinput="onAuthInput" placeholder="拆装可能带来的风险"></textarea>
-          </view>
-          <view class="form-row">
-            <text class="form-label">确认方式</text>
-            <picker mode="selector" range="{{channelLabels}}" value="{{channelIndex}}" bindchange="onChannelChange">
-              <view class="input teardown-picker">{{channelLabels[channelIndex]}} ▾</view>
-            </picker>
-          </view>
-          <view class="btn btn--block {{(authorizing || !authRows.length) ? 'btn--disabled' : ''}}" bindtap="createAuthorization">{{authorizing ? '提交中…' : '发起授权'}}</view>
-        </block>
-
-        <view wx:if="{{itemForm.visible}}" class="teardown-form">
+        <view wx:if="{{itemForm.visible}}" id="teardown-item-form" class="teardown-form teardown-form--top">
+          <view class="teardown-form__title">{{itemForm.id ? '修改拆检部位' : '登记拆检部位'}}</view>
           <view class="form-row">
             <text class="form-label">拆检部位<text class="form-required">必填</text></text>
             <input id="teardown-item-part" class="input {{fieldErrors.part ? 'input--error' : ''}}" value="{{itemForm.part}}" data-field="part" bindinput="onItemInput" placeholder="如：前轮刹车卡钳" />
           </view>
           <view class="form-row">
-            <text class="form-label">为什么必须拆<text class="form-required">必填</text></text>
-            <textarea id="teardown-item-reason" class="input input--area {{fieldErrors.reason ? 'input--error' : ''}}" value="{{itemForm.reason}}" data-field="reason" bindinput="onItemInput" placeholder="对应预检里的哪个疑点"></textarea>
-          </view>
-          <view class="form-row">
-            <text class="form-label">拆完看什么<text class="form-required">必填</text></text>
-            <textarea id="teardown-item-target" class="input input--area {{fieldErrors.inspectTarget ? 'input--error' : ''}}" value="{{itemForm.inspectTarget}}" data-field="inspectTarget" bindinput="onItemInput" placeholder="拆开后要确认的情况"></textarea>
-          </view>
-          <view class="form-row">
-            <text class="form-label">依据的预检异常项<text class="form-label__optional">选填</text></text>
-            <input class="input" value="{{itemForm.sourceItemName}}" data-field="sourceItemName" bindinput="onItemInput" placeholder="预检异常项名称" />
-          </view>
-          <view class="form-row">
-            <text class="form-label">拆检原因</text>
-            <view class="basis-chips">
-              <text wx:for="{{basisReasonOptions}}" wx:key="value" class="basis-chip {{itemForm.basisReasonCode === item.value ? 'is-on' : ''}}" data-value="{{item.value}}" bindtap="chooseBasisReason">{{item.label}}</text>
-            </view>
-          </view>
-          <view wx:if="{{basisCheckOptions.length}}" class="form-row">
-            <text class="form-label">已做检查（点选关联，选填）</text>
-            <view class="basis-chips">
-              <text wx:for="{{basisCheckOptions}}" wx:key="id" class="basis-chip {{item.checked ? 'is-on' : ''}}" data-id="{{item.id}}" bindtap="toggleBasisCheck">{{item.name}}·{{item.resultLabel}}</text>
-            </view>
+            <text class="form-label">为什么拆、拆完看什么<text class="form-required">必填</text></text>
+            <textarea id="teardown-item-reason" class="input input--area {{fieldErrors.reason ? 'input--error' : ''}}" value="{{itemForm.reason}}" maxlength="300" data-field="reason" bindinput="onItemInput" placeholder="为什么必须拆，拆开后要确认什么"></textarea>
           </view>
           <view class="btns">
             <view class="btn btn--ghost" bindtap="closeItemForm">取消</view>
             <view class="btn {{savingItems ? 'btn--disabled' : ''}}" bindtap="submitItemForm">{{savingItems ? '保存中…' : '保存到清单'}}</view>
           </view>
         </view>
+
+        <block wx:else>
+          <view id="teardown-auth-items" class="teardown-auth-items">
+            <view wx:if="{{!authRows.length && !authorizations.length}}" class="emptynote">没有待授权的部位；先登记新部位，再发起授权</view>
+            <view wx:for="{{authRows}}" wx:key="id" id="teardown-auth-item-{{item.id}}" class="teardown-check {{item.selected ? 'is-on' : ''}} {{highlightItemId === item.id ? 'is-new' : ''}}" data-index="{{index}}" bindtap="toggleAuthItem">
+              <view class="teardown-check__box">{{item.selected ? '✓' : ''}}</view>
+              <view class="teardown-check__main">
+                <text class="teardown-check__part">{{item.part}}</text>
+                <text class="tiny">{{item.reason}}</text>
+              </view>
+              <view wx:if="{{!finished}}" class="teardown-check__ops">
+                <text class="tiny teardown-link" data-id="{{item.id}}" catchtap="openItemForm">修改</text>
+                <text class="tiny teardown-link" data-id="{{item.id}}" catchtap="removeItem">删除</text>
+              </view>
+            </view>
+          </view>
+
+          <block wx:if="{{authRows.length}}">
+            <view class="form-row">
+              <text class="form-label">拆检费用（元）<text class="form-required">必填</text><text class="free-auth-link" bindtap="applyFreeAuthPreset">免费拆检填 0</text></text>
+              <input id="teardown-auth-amount" class="input {{fieldErrors.amountYuan ? 'input--error' : ''}}" type="digit" value="{{authForm.amountYuan}}" data-field="amountYuan" bindinput="onAuthInput" placeholder="免费拆检填 0" />
+            </view>
+            <view class="form-row">
+              <text class="form-label">费用约定<text class="form-required">必填</text></text>
+              <input id="teardown-auth-terms" class="input {{fieldErrors.feeTerms ? 'input--error' : ''}}" value="{{authForm.feeTerms}}" data-field="feeTerms" bindinput="onAuthInput" placeholder="如：拆检费 200 元，维修时抵扣" />
+            </view>
+            <view class="form-row">
+              <text class="form-label">可预见风险<text class="form-required">必填</text></text>
+              <textarea id="teardown-auth-risks" class="input input--area {{fieldErrors.risks ? 'input--error' : ''}}" value="{{authForm.risks}}" data-field="risks" bindinput="onAuthInput" placeholder="如：拆装可能损坏卡扣；没有可填“无”"></textarea>
+            </view>
+            <view class="btn btn--block {{(authorizing || !authRows.length) ? 'btn--disabled' : ''}}" bindtap="createAuthorization">{{authorizing ? '提交中…' : '发起授权'}}</view>
+          </block>
+        </block>
       </view>
 
-      <view class="card" wx:if="{{authorizations.length}}">
+      <view class="card" wx:if="{{authorizations.length}}" id="teardown-auth-records">
         <view class="card-title">授权记录</view>
         <view wx:for="{{authorizations}}" wx:key="id" class="teardown-item">
           <view class="between">
@@ -253,7 +230,7 @@
         </view>
       </view>
 
-      <!-- 拆检发现异常：保存后到报价页带出增项 -->
+      <!-- 拆检发现异常：所有已授权部位记全后到报价页带出增项（拆检报告随补充报价一起发车主） -->
       <view class="card" wx:if="{{abnormalResultItems.length && !finished}}">
         <view class="between">
           <view class="card-title">拆检发现异常</view>
@@ -266,7 +243,17 @@
           </view>
           <view wx:if="{{item.finding}}" class="teardown-item__line"><text class="label">现象</text>{{item.finding}}</view>
         </view>
-        <view class="btn btn--block" bindtap="goSupplementQuote">去报价页带出增项</view>
+        <view wx:if="{{allResultsRecorded}}" class="btn btn--block" bindtap="goSupplementQuote">去报价</view>
+      </view>
+
+      <!-- 拆检未见异常：已有确认施工项目直接去工单安排施工；只有拆检项则去报价重新报价 -->
+      <view class="card" wx:if="{{allResultsRecorded && !hasAbnormalResult && !finished}}">
+        <view class="between">
+          <view class="card-title">拆检未见异常</view>
+          <text class="pill pill--success">{{items.length}} 项</text>
+        </view>
+        <view wx:if="{{hasConfirmedRepairItems}}" class="btn btn--block" bindtap="goOrder">去工单安排施工</view>
+        <view wx:else class="btn btn--block" bindtap="goSupplementQuote">去报价</view>
       </view>
     </block>
 
@@ -275,7 +262,7 @@
       <view class="card" wx:if="{{view.counts.authorized || latestReport}}">
         <view class="between">
           <view class="card-title">拆检报告</view>
-          <text wx:if="{{latestReport}}" class="pill pill--success">已发布 · 第 {{latestReport.version}} 版</text>
+          <text wx:if="{{latestReport}}" class="pill pill--success">已生成 · 第 {{latestReport.version}} 版</text>
         </view>
         <view wx:if="{{missingResultParts.length}}" class="teardown-block teardown-block--warn">
           <text class="teardown-block__title">还有 {{missingResultParts.length}} 个部位没有记录结果</text>
@@ -286,6 +273,21 @@
           <view class="teardown-report-summary__cell is-warn"><text class="teardown-report-summary__num">{{latestReport.summary.abnormal}}</text><text class="tiny">发现异常</text></view>
           <view class="teardown-report-summary__cell is-ok"><text class="teardown-report-summary__num">{{latestReport.summary.normal}}</text><text class="tiny">未见异常</text></view>
           <view class="teardown-report-summary__cell"><text class="teardown-report-summary__num">{{latestReport.summary.unchecked}}</text><text class="tiny">未拆检</text></view>
+        </view>
+        <view wx:if="{{reportFindings.length}}" class="teardown-report-body">
+          <view class="teardown-report-body__title">报告内容</view>
+          <view wx:for="{{reportFindings}}" wx:key="id" class="teardown-report-finding">
+            <view class="between">
+              <text class="teardown-item__part">{{item.part}}</text>
+              <text class="pill {{item.resultStateClass}}">{{item.resultText}}</text>
+            </view>
+            <view wx:if="{{item.finding}}" class="teardown-item__line"><text class="label">{{item.reportDetailLabel}}</text>{{item.finding}}</view>
+            <view wx:if="{{item.photos.length}}" class="photo-grid teardown-report-photos">
+              <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="photo-item">
+                <image src="{{photo.url}}" mode="aspectFill" data-url="{{photo.url}}" bindtap="previewPhoto" />
+              </view>
+            </view>
+          </view>
         </view>
         <view wx:if="{{!finished}}" class="btns">
           <view class="btn {{(!canPublish || publishing) ? 'btn--disabled' : ''}}" bindtap="publishReport">{{publishing ? '发布中…' : (latestReport ? '重新发布' : '发布拆检报告')}}</view>

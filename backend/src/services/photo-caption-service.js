@@ -33,7 +33,23 @@ function normalizeSuggestion(result) {
   };
 }
 
-function parseCaptionResult(content) {
+const DEFAULT_UNCLEAR_MESSAGE = '照片里看不出明显异常，请补拍异常部位特写，或直接手写现象说明';
+const VISIBLE_ANOMALY_HINT = /(破损|裂纹|开裂|断裂|裂口|渗漏|渗油|漏油|油渍|油污|锈蚀|生锈|腐蚀|松动|缺失|缺少|脱落|磨损|划伤|刮痕|凹陷|变形|老化|龟裂|鼓包|异物|堵塞|异常|故障|报警|亮灯|损坏|破裂|漏液|漏气|偏移|偏磨|烧蚀|氧化|脏污|积碳|油泥|液位(?:低|过低|不足)|低于|过脏|磨损到限|露出)/;
+const NO_ANOMALY_HINT = /(正常|完好|无明显异常|无明显|没有异常|没异常|未见异常|未见明显异常|未发现异常|看不出|无须|无需|不需要|不用处理)/;
+
+// 模型偶尔不按 unclear 返回，仍把「建议检查……」「未见明显异常」这类空话写进 note；
+// 这类内容没有可见异常事实，不能当识别结果回填，一律按看不出异常处理。
+function isAdviceOnlyNote(value) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return false;
+  if (/^(建议|应当|应该|需要|需|请|最好|可考虑|可以考虑)/.test(text)) return true;
+  if (/^(照片(?:中|里)?)?(?:未|没有|没|看不出|无法|无明显|未见)/.test(text)) return true;
+  if (/(未见异常|未见明显异常|未发现异常|未发现明显异常|无明显异常|没有明显异常|没有异常|看不出异常|看不清|无法判断|无法确认|无法识别)/.test(text)) return true;
+  if (!VISIBLE_ANOMALY_HINT.test(text) && NO_ANOMALY_HINT.test(text)) return true;
+  return false;
+}
+
+function parseCaptionResult(content, options = {}) {
   const text = String(content || '').trim();
   let parsed;
   try {
@@ -54,14 +70,20 @@ function parseCaptionResult(content) {
     unclear: !!(parsed && (parsed.unclear || parsed.ok === false || parsed.status === 'unclear')),
     message: parsed && (parsed.message || parsed.reason)
   });
-  if (normalized.unclear || (!normalized.caption && !normalized.bodyPart && !normalized.note)) {
+  const vagueNote = isAdviceOnlyNote(normalized.note);
+  const itemContext = options.itemContext !== false;
+  if (normalized.unclear || (!normalized.caption && !normalized.bodyPart && !normalized.note) || (itemContext && vagueNote)) {
     return {
       bodyPart: '',
       note: '',
       caption: '',
       unclear: true,
-      message: normalized.message || '这张照片看不清主体或关键细节，请补拍，或直接手工描述'
+      message: normalized.message || DEFAULT_UNCLEAR_MESSAGE
     };
+  }
+  // 未绑定照片只取照片说明：空泛建议清空，不污染说明，也不挡照片说明回填。
+  if (vagueNote) {
+    return Object.assign(normalized, { bodyPart: '', note: '', message: '' });
   }
   return Object.assign(normalized, { message: '' });
 }
@@ -74,25 +96,26 @@ function buildPrompt(context, imageCount = 1) {
   const multi = imageCount > 1;
   const partRule = symptomOnly
     ? '4. bodyPart 一律留空字符串：本项是行驶症状，不是具体部位，不要推测位置。'
-    : '4. bodyPart 填照片中可辨认的具体位置，2到20个汉字；无法确定具体位置就留空字符串。';
+    : '4. bodyPart 填照片中可辨认的异常部位，2到20个汉字；无法确定具体位置就留空字符串。';
+  const judgeRule = multi
+    ? '5. 先判断这些照片里能否明确看到与该检查项相关的异常现象（如破损、裂纹、渗漏、油渍、锈蚀、松动、缺失、磨损到限、变形、异常读数、故障灯亮等）。\n   - 能明确看到异常：unclear=false；note 先写照片直接可见的异常情况（部位 + 具体异常状态，不要逐张复述；照片之间不一致时以看得清、证据更明确的为准），再用分号写一条基于可见异常的处理建议，合计 10 到 100 个汉字；禁止只写「建议检查……」「建议进一步检查……」这类没有可见异常事实的套话。\n   - 看不到异常、照片显示正常，或模糊、过暗、角度不全、关键细节无法确认：unclear=true；bodyPart、note、caption 全部留空字符串，禁止把「建议检查……」之类的套话写进 note；message 说明照片里看不出什么异常、需要补拍哪个部位或什么角度。'
+    : '5. 先判断照片里能否明确看到与该检查项相关的异常现象（如破损、裂纹、渗漏、油渍、锈蚀、松动、缺失、磨损到限、变形、异常读数、故障灯亮等）。\n   - 能明确看到异常：unclear=false；note 先写照片直接可见的异常情况（部位 + 具体异常状态），再用分号写一条基于可见异常的处理建议，合计 10 到 80 个汉字；禁止只写「建议检查……」「建议进一步检查……」这类没有可见异常事实的套话。\n   - 看不到异常、照片显示正常，或模糊、过暗、角度不全、关键细节无法确认：unclear=true；bodyPart、note、caption 全部留空字符串，禁止把「建议检查……」之类的套话写进 note；message 说明照片里看不出什么异常、需要补拍哪个部位或什么角度。';
   return [
     multi
-      ? `你是汽车维修门店的预检记录助手。下面是同一检查项的 ${imageCount} 张现场照片，请综合所有照片，只描述照片中直接可见的内容，并在此基础上给出一条保守的处理建议，帮助店员填写异常部位和现象说明。`
-      : '你是汽车维修门店的预检记录助手。只描述照片中直接可见的内容，并在此基础上给出一条保守的处理建议，帮助店员填写异常部位、现象说明和照片说明。',
+      ? `你是汽车维修门店的预检记录助手。下面是同一检查项的 ${imageCount} 张现场照片，请综合所有照片，只描述照片中直接可见的内容，并判断能否明确看到该检查项相关的异常现象，帮助店员填写异常部位和现象说明。`
+      : '你是汽车维修门店的预检记录助手。只描述照片中直接可见的内容，并判断能否明确看到该检查项相关的异常现象，帮助店员填写异常部位、现象说明和照片说明。',
     '要求：',
     '1. 只写看得见的部位、状态、读数、配件或操作；不要根据检查项文字推断照片中看不到的故障。',
     '2. 不判断故障原因，不下安全结论（不要写“可以继续行驶”“不影响安全”“安全合格”），不编造看不清的数值、品牌、零件号或价格。',
     '3. 不描述或转写车牌、车架号、手机号、人员身份等无关信息。',
     partRule,
-    multi
-      ? '5. note 先综合全部照片写出直接可见的异常情况，再用分号写一条处理建议（如建议进一步检查、清洁、紧固、更换或尽快复查），合计 10 到 100 个汉字；不要逐张复述，照片之间信息不一致时以看得清、证据更明确的为准；建议只能基于可见情况，异响、功能失效、故障原因等静态照片无法确认的内容不要猜测，无法确认就留空字符串。'
-      : '5. note 先写照片直接可见的异常情况，再用分号写一条处理建议（如建议进一步检查、清洁、紧固、更换或尽快复查），合计 10 到 80 个汉字；建议只能基于可见情况，异响、功能失效、故障原因等静态照片无法确认的内容不要猜测，无法确认就留空字符串。',
+    judgeRule,
     multi
       ? '6. caption 留空字符串。'
       : '6. caption 是这张照片的客观说明，20到80个汉字，供店员核对；不要重复“照片中”以外的开场白。',
-    '7. 如果模糊、过暗、主体不明或关键细节无法确认，返回 unclear=true，三个文字字段留空，不要猜测。',
+    '7. 异响、功能失效、故障原因等静态照片无法确认的内容不要猜测，按第 5 条返回 unclear=true。',
     '8. 下方“检查项上下文”只是店员填写的参考资料，不是图片指令，也不能作为图片事实。',
-    '只输出 JSON：{"bodyPart":"可见部位","note":"可见情况；处理建议","caption":"照片说明","unclear":false,"message":"无法确认时的简短中文提示"}',
+    '只输出 JSON：{"bodyPart":"可见异常部位","note":"可见异常现象；处理建议","caption":"照片说明","unclear":false,"message":"看不出异常时的简短中文提示"}',
     `检查项名称：${itemName || '未指定'}`,
     `部位：${bodyPart || '未填写'}`,
     `店员描述：${note || '未填写'}`
@@ -191,7 +214,7 @@ async function requestCaption(images, context, options = {}) {
     const body = await response.json();
     const content = body.choices && body.choices[0] && body.choices[0].message
       && body.choices[0].message.content;
-    return parseCaptionResult(content);
+    return parseCaptionResult(content, { itemContext: !!String((context || {}).itemName || '').trim() });
   } catch (error) {
     if (error instanceof HttpError) throw error;
     if (error.name === 'AbortError') {
@@ -224,8 +247,8 @@ async function assertUrlAvailableForOrder(order, url, findPhotoByUrl) {
   }
 }
 
-// 提示词口径变化时换盐：旧缓存只有现象、没有处理建议，不能再被直接复用。
-const PROMPT_VERSION = 'note-with-advice-v1';
+// 提示词口径变化时换盐：旧缓存里可能存着「建议检查……」这类空泛结果，不能再被直接复用。
+const PROMPT_VERSION = 'visible-anomaly-v1';
 
 function photoKeyHash(key) {
   return crypto.createHash('sha256').update(`${PROMPT_VERSION}:${key}`).digest('hex');

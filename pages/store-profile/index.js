@@ -1,6 +1,7 @@
 const api = require('../../services/api');
 const { refreshPermissions } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
+const { PART_POLICY_OPTIONS } = require('../../constants/part-types');
 
 const PHOTO_GROUPS = [
   { key: 'storefront', label: '门头照片', hint: '清楚展示店名与沿街入口，最多 3 张', max: 3 },
@@ -33,6 +34,21 @@ function splitList(value) {
     .map((item) => item.trim()).filter(Boolean))].slice(0, 30);
 }
 
+function normalizeReadiness(source) {
+  const items = source && Array.isArray(source.items) ? source.items : [];
+  const missing = items.filter((item) => !item.done);
+  return {
+    readyCount: Number(source && source.readyCount) || items.length - missing.length,
+    total: items.length,
+    missing
+  };
+}
+
+function splitLinks(value) {
+  return [...new Set(String(value || '').split(/\n+/)
+    .map((item) => item.trim()).filter(Boolean))].slice(0, 5);
+}
+
 function weekdayText(days) {
   const labels = ['', '一', '二', '三', '四', '五', '六', '日'];
   const ranges = [];
@@ -59,6 +75,7 @@ Page({
     previewMode: false,
     store: {},
     completion: { percent: 0, completed: 0, total: 8, missing: [], style: 'width: 0%' },
+    readiness: { readyCount: 0, total: 0, missing: [] },
     form: {},
     businessHours: {},
     weekOptions: [],
@@ -66,12 +83,17 @@ Page({
     technicians: [],
     qualification: {},
     preview: {},
+    partPolicyOptions: PART_POLICY_OPTIONS.map((option) => ({ ...option, selected: false })),
     fieldErrors: {},
     formErrors: [],
     formErrorVisible: false,
     formErrorTitle: '',
     formErrorSummary: '',
     formErrorFocus: ''
+  },
+
+  onBack() {
+    wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/mine/index' }) });
   },
 
   onShow() {
@@ -106,6 +128,7 @@ Page({
       const result = await api.getStore();
       if (!this.isCurrentScope(scope)) return;
       this.applyStore(result.store || {});
+      this.setData({ readiness: normalizeReadiness(result.readiness) });
       this._loaded = true;
     } catch (error) {
       if (this.isCurrentScope(scope)) wx.showToast({ title: error.message || '门店资料加载失败', icon: 'none' });
@@ -145,6 +168,8 @@ Page({
         name: store.name || '', address: store.address || '', contactName: store.contactName || '',
         phone: store.phone || '', city: store.city || '', intro: store.intro || '',
         invoiceNote: store.invoiceNote || '',
+        partsPolicy: Array.isArray(store.partsPolicy) ? store.partsPolicy : [],
+        officialLinksText: (Array.isArray(store.officialLinks) ? store.officialLinks : []).join('\n'),
         servicesText: (store.services || []).join('、'),
         capabilitiesText: (store.capabilities || []).join('、'),
         certificatesText: (store.certificates || []).join('、'),
@@ -159,6 +184,10 @@ Page({
       photoGroups,
       technicians,
       qualification,
+      partPolicyOptions: PART_POLICY_OPTIONS.map((option) => ({
+        ...option,
+        selected: (Array.isArray(store.partsPolicy) ? store.partsPolicy : []).includes(option.value)
+      })),
       locationLabel: store.address || '尚未选择地图位置'
     });
   },
@@ -176,6 +205,27 @@ Page({
 
   onSwitch(event) {
     this.setData({ [`form.${event.currentTarget.dataset.field}`]: event.detail.value });
+  },
+
+  togglePartPolicy(event) {
+    const value = event.currentTarget.dataset.value;
+    const current = Array.isArray(this.data.form.partsPolicy) ? this.data.form.partsPolicy : [];
+    const partsPolicy = current.includes(value) ? current.filter((entry) => entry !== value) : current.concat(value);
+    this.setData({
+      'form.partsPolicy': partsPolicy,
+      partPolicyOptions: PART_POLICY_OPTIONS.map((option) => ({
+        ...option, selected: partsPolicy.includes(option.value)
+      }))
+    });
+  },
+
+  jumpReadiness(event) {
+    const { anchor, page } = event.currentTarget.dataset || {};
+    if (page) {
+      wx.navigateTo({ url: page });
+      return;
+    }
+    if (anchor) wx.pageScrollTo({ selector: anchor, duration: 250 });
   },
 
   onHoursInput(event) {
@@ -454,6 +504,8 @@ Page({
         phone: String(form.phone || '').trim(), city: String(form.city || '').trim(),
         intro: String(form.intro || '').trim(),
         invoiceNote: String(form.invoiceNote || '').trim(),
+        partsPolicy: Array.isArray(form.partsPolicy) ? form.partsPolicy : [],
+        officialLinks: splitLinks(form.officialLinksText),
         services: splitList(form.servicesText), capabilities: splitList(form.capabilitiesText),
         certificates: splitList(form.certificatesText), equipmentTags: splitList(form.equipmentText),
         businessHours: this.data.businessHours,
@@ -484,6 +536,14 @@ Page({
         ? Object.assign({}, item, { store: Object.assign({}, item.store, result.store) }) : item);
       this.applyStore(updated);
       wx.showToast({ title: '门店信息已保存', icon: 'success' });
+      try {
+        const refreshed = await api.getStore();
+        if (!this.isCurrentScope(scope)) return;
+        this.applyStore(refreshed.store || updated);
+        this.setData({ readiness: normalizeReadiness(refreshed.readiness) });
+      } catch (error) {
+        // 保存已成功；体检结果可下次进入门店资料时刷新。
+      }
     } catch (error) {
       if (this.isCurrentScope(scope)) wx.showModal({ title: '保存失败', content: error.message || '请稍后重试', showCancel: false });
     } finally {

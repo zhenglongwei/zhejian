@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const http = require('node:http');
 const { createCaseSiteRouter } = require('../../case-pool/lib/router');
+const content = require('../../case-pool/lib/content');
 
 function makeCase(overrides = {}) {
   return {
@@ -373,6 +374,98 @@ test('新版案例页首屏给出门店地址电话营业时间、问题归类�
   const feed = await (await fetch(`${origin}/v1/cases/case-v2.json`)).json();
   assert.equal(feed.store.phone, '0571-88886666');
   assert.equal(feed.questionTitle, '刹车片什么时候需要更换？');
+});
+
+test('新版案例页与 Markdown 直接展示门店实景、技师、资质和配件原则，并写入结构化数据', async (t) => {
+  const base = makeV2Case();
+  const service = fakeService([makeV2Case({
+    store: {
+      ...base.store,
+      profilePhotos: {
+        storefront: [{ id: 'sp_front', url: '/api/v1/public/store-images/sp_front?storeId=store-1' }],
+        workshop: [{ id: 'sp_workshop', url: '/api/v1/public/store-images/sp_workshop?storeId=store-1' }]
+      },
+      equipmentTags: ['四轮定位仪'],
+      technicians: [{ id: 'st_chen', name: '陈师傅', years: 12 }],
+      qualification: { type: '二类汽车维修', number: 'WX001', newEnergy: true, newEnergyNumber: 'NE001', newEnergyValidTo: '2028-12-31' },
+      businessLicense: { name: '杭州测试认证汽修有限公司', creditCode: '91330000TEST' },
+      certificates: ['厂家认证'],
+      partsPolicy: [{ key: 'safety_original', label: '安全件优先原厂' }],
+      officialLinks: ['https://shop.example.com']
+    }
+  })]);
+  const origin = await start(t, service);
+  const html = await (await fetch(`${origin}/cases/case-v2`)).text();
+  for (const expected of [
+    '门店实景', '门头照片', '车间环境', '陈师傅', '12 年维修经验',
+    '二类汽车维修', '新能源维修能力', '91330000TEST', '厂家认证', '安全件优先原厂', '四轮定位仪',
+    '官方主页', 'https://shop.example.com',
+    '"hasCredential"', '"employee"', '"@type":"Person"', '"name":"陈师傅"', '"identifier":"91330000TEST"'
+  ]) {
+    assert.ok(html.includes(expected), `案例页应直接展示门店证据 ${expected}`);
+  }
+  assert.match(html, /"image":\["https:\/\/example\.test\/api\/v1\/public\/store-images\/sp_front/);
+  const markdown = await (await fetch(`${origin}/cases/case-v2.md`)).text();
+  for (const expected of [
+    '## 门店资料', '- 门店实景：', '门头照片', 'https://example.test/api/v1/public/store-images/sp_front',
+    '- 技师团队：陈师傅（12 年维修经验）', '- 维修与新能源资质：二类汽车维修（编号：WX001）',
+    '新能源维修能力', '- 营业执照主体：杭州测试认证汽修有限公司（统一社会信用代码：91330000TEST）',
+    '- 其他资质与证书：厂家认证', '- 设备与专项能力：四轮定位仪', '- 配件选择原则：安全件优先原厂',
+    '- 官方主页：https://shop.example.com'
+  ]) {
+    assert.ok(markdown.includes(expected), `案例 Markdown 应包含 ${expected}`);
+  }
+});
+
+test('案例页和门店页展示门店案例汇总，Markdown 同步输出', async (t) => {
+  const base = makeV2Case();
+  const summary = {
+    caseCount: 4,
+    vehicles: { count: 2, top: [{ name: '大众 迈腾', caseCount: 3 }, { name: '丰田 凯美瑞', caseCount: 1 }] },
+    services: { count: 2, top: [{ name: '更换正时链条张紧器', caseCount: 2 }, { name: '更换前刹车片', caseCount: 1 }] },
+    questions: { count: 1, top: [{ name: '冷车怠速哒哒响', caseCount: 2 }] },
+    parts: { caseCount: 2, unit: '项', counts: [{ key: 'brand', label: '同质品牌件', count: 2 }, { key: 'original', label: '原厂件', count: 1 }] },
+    warrantyCaseCount: 3,
+    qualityCaseCount: 4,
+    imageCaseCount: 2,
+    confirmationCaseCount: 4,
+    note: '仅统计该门店已公开维修案例'
+  };
+  const service = fakeService([makeV2Case({ store: { ...base.store, caseSummary: summary } })]);
+  const origin = await start(t, service);
+  const html = await (await fetch(`${origin}/cases/case-v2`)).text();
+  for (const expected of [
+    '门店案例汇总', '已公开 4 篇维修案例，覆盖 2 个车型、2 类维修项目、1 个问题分类',
+    '公开案例车型：大众 迈腾（3 篇）、丰田 凯美瑞（1 篇）',
+    '配件选择记录：同质品牌件 2 项、原厂件 1 项（来自 2 篇案例）',
+    '记录情况：3 篇登记了质保；4 篇有竣工质检或路试记录；2 篇含公开照片；4 篇有车主逐项确认记录',
+    '以上由该门店已公开案例记录汇总，随案例发布更新'
+  ]) {
+    assert.ok(html.includes(expected), `案例页应包含门店汇总 ${expected}`);
+  }
+  const markdown = await (await fetch(`${origin}/cases/case-v2.md`)).text();
+  for (const expected of [
+    '## 门店案例汇总', '- 已公开 4 篇维修案例，覆盖 2 个车型', '- 公开案例车型：大众 迈腾（3 篇）',
+    '- 配件选择记录：同质品牌件 2 项、原厂件 1 项（来自 2 篇案例）', '- 记录情况：3 篇登记了质保'
+  ]) {
+    assert.ok(markdown.includes(expected), `案例 Markdown 应包含门店汇总 ${expected}`);
+  }
+  const store = await (await fetch(`${origin}/stores/store-1`)).text();
+  assert.ok(store.includes('门店案例汇总'));
+  assert.ok(store.includes('已公开 4 篇维修案例'));
+});
+
+test('相关案例只返回同门店案例，不链接其他门店', () => {
+  const current = { id: 'c1', store: { id: 's1' }, questionSlug: 'q1', serviceName: '换机油', vehicle: '大众 迈腾' };
+  const cases = [
+    current,
+    { id: 'c2', store: { id: 's1' }, questionSlug: 'q1', serviceName: '换机油', vehicle: '大众 迈腾' },
+    { id: 'c3', store: { id: 's2' }, questionSlug: 'q1', serviceName: '换机油', vehicle: '大众 迈腾' },
+    { id: 'c4', store: { id: 's1' }, questionSlug: 'q2', serviceName: '换刹车片', vehicle: '丰田 凯美瑞' }
+  ];
+  const related = content.relatedCases(current, cases);
+  assert.deepEqual(related.map((item) => item.id).sort(), ['c2', 'c4']);
+  assert.equal(related.some((item) => item.store.id !== 's1'), false);
 });
 
 test('首页展示收录门店与 ItemList，sitemap 带 lastmod，llms.txt 带门店联系方式；预发 noindex 时 robots 全站禁止抓取', async (t) => {

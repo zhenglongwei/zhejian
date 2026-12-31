@@ -293,10 +293,9 @@ test('校验失败写入错误面板与字段提示；核心字段出错时不�
   }
 });
 
-test('增项缺照片时自动展开对应行的明细；面板定位不再展开已删除的明细字段', async () => {
+test('增项报价不要求现场照片：无照片也能通过校验，定位错误不展开已删除的明细字段', () => {
   installWx();
   installApp();
-  const api = withDraftApi();
   const page = loadPage('pages/quote/edit/index.js');
   try {
     page.data.orderId = 'o_redesign';
@@ -305,7 +304,6 @@ test('增项缺照片时自动展开对应行的明细；面板定位不再展�
     page.data.isSupplement = true;
     page.data.changeReason = '施工复核发现灯罩发黄';
     page.data.order = order();
-    page.draft = { schedule() {}, clear() {} };
     const line = Object.assign({}, page.data.lines[0], {
       key: 'l_redesign_photo',
       name: '左前大灯灯罩抛光修复',
@@ -320,12 +318,10 @@ test('增项缺照片时自动展开对应行的明细；面板定位不再展�
     });
     page.setData({ lines: [line] });
 
-    assert.equal(page.submit(), false);
-    assert.equal(page.data.supplementPhotoLineKey, line.key);
-    assert.equal(page.data.lines[0].detailOpen, true, '缺增项照片时自动展开照片所在明细');
-    assert.ok(page.data.fieldErrors.supplementPhoto);
+    const state = page.buildQuoteValidation();
+    assert.equal(state.rules.some((rule) => rule.key === 'supplementPhoto'), false, '增项报价不再要求关联现场照片');
+    assert.equal(page.data.lines[0].detailOpen, false);
 
-    page.setData({ lines: [Object.assign({}, line, { detailOpen: false })], formErrorVisible: false });
     page.locateFormError({
       detail: {
         key: `line_${line.key}_partSource`,
@@ -341,9 +337,45 @@ test('增项缺照片时自动展开对应行的明细；面板定位不再展�
       }
     });
     assert.equal(page.data.lines[0].detailOpen, false, '费用组成已从报价行移除，不存在可定位字段');
-    await new Promise((resolve) => setTimeout(resolve, 120));
   } finally {
-    api.restore();
+    cleanup();
+  }
+});
+
+test('补充报价任何情况都不要求关联增项现场照片', () => {
+  installWx();
+  installApp();
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.data.orderId = 'o_redesign';
+    page.data.readOnly = false;
+    page.data.canWrite = true;
+    page.data.isSupplement = true;
+    page.data.changeReason = '拆检发现异常，按需新增项目';
+    page.data.order = order({
+      inspectionItems: [],
+      findings: [],
+      diagnosticAuthorizations: [{ id: 'da_q', kind: 'disassembly', status: 'confirmed' }],
+      teardownItems: [{ id: 't1', authorizationId: 'da_q', result: 'abnormal', finding: '活塞卡滞' }]
+    });
+    const line = Object.assign({}, page.data.lines[0], {
+      key: 'l_redesign_clean',
+      name: '更换刹车油',
+      qty: 1,
+      price: 12000,
+      priceText: '120',
+      supplyType: 'service',
+      partSource: 'store',
+      note: '',
+      photoId: '',
+      detailOpen: false
+    });
+    page.setData({ lines: [line] });
+
+    const state = page.buildQuoteValidation();
+    assert.equal(state.values.supplementPhoto, undefined);
+    assert.equal(state.rules.some((rule) => rule.key === 'supplementPhoto'), false, '有异常项时也不要求关联照片');
+  } finally {
     cleanup();
   }
 });
@@ -367,6 +399,25 @@ test('配件品牌、型号规格与质保均为选填；新行不再预填“�
   assert.match(wxml, /质保<text class="form-label__optional">选填<\/text>/);
   assert.doesNotMatch(wxml, /无品牌填/);
   assert.doesNotMatch(wxml, /按门店质保政策执行/);
+});
+
+test('拆检部位手填与已登记部位勾选互斥，避免两套范围同时生效', () => {
+  const page = loadPage('pages/quote/edit/index.js');
+  page.recalc = () => {};
+  page.setData({
+    teardownScopeItems: [{ id: 'ti1', part: '前刹车分泵', checked: true }],
+    selectedScopeItemIds: ['ti1'],
+    detectionPart: ''
+  });
+  page.onDetectionPartInput({ detail: { value: '发动机机舱' } });
+  assert.equal(page.data.detectionPart, '发动机机舱');
+  assert.deepEqual(page.data.selectedScopeItemIds, []);
+  assert.equal(page.data.teardownScopeItems[0].checked, false);
+
+  page.toggleScopeItem({ currentTarget: { dataset: { id: 'ti1' } } });
+  assert.deepEqual(page.data.selectedScopeItemIds, ['ti1']);
+  assert.equal(page.data.detectionPart, '');
+  assert.equal(page.data.teardownScopeItems[0].checked, true);
 });
 
 test('报价页按操作顺序排版：报价项目手工维护（无内嵌 AI 推荐），附加费用在内，底部固定合计与发送', () => {
@@ -395,25 +446,22 @@ test('报价页按操作顺序排版：报价项目手工维护（无内嵌 AI �
   assert.match(wxss, /\.line__price-box\b/, '金额输入自成一组，作为行内主数字');
   assert.match(wxml, /附加费用/);
   assert.match(wxml, /bindinput="onDetectionNoteInput"/);
+  assert.match(wxml, /bindinput="onDetectionPartInput"/);
+  assert.match(wxml, /value="\{\{detectionPart\}\}"/);
+  assert.match(wxml, /id="quote-detection-part"/);
   assert.match(wxml, /bindtap="openDetectionCustom"/);
+  const detectionPartAt = wxml.indexOf('id="quote-detection-part"');
   const detectionNoteAt = wxml.indexOf('id="quote-detection-note"');
   const detectionPriceAt = wxml.indexOf('id="quote-detection-price"');
   const feeTermsAt = wxml.indexOf('id="quote-fee-terms"');
-  assert.ok(detectionNoteAt > 0 && detectionNoteAt < detectionPriceAt && detectionPriceAt < feeTermsAt, '拆检说明、金额、约定按顺序排列');
+  assert.ok(detectionPartAt > 0 && detectionPartAt < detectionNoteAt && detectionNoteAt < detectionPriceAt && detectionPriceAt < feeTermsAt, '拆检部位、拆检说明、金额、约定按顺序排列');
   assert.match(wxml, /class="quote-bar-total"/);
   assert.match(wxml, /发给车主确认/);
-  assert.match(wxml, /发送增项给车主确认/);
+  assert.doesNotMatch(wxml, /发送增项给车主确认/);
 
-  const evidenceAt = wxml.indexOf('id="quote-line-{{item.key}}-photo"');
-  const evidenceBlock = wxml.slice(evidenceAt, wxml.indexOf('class="add-line"', evidenceAt));
-  assert.ok(evidenceAt > 0);
   assert.doesNotMatch(wxml, /依据照片/, '主报价不再展示依据照片选择');
-  assert.match(evidenceBlock, /<block wx:if="\{\{isSupplement\}\}">/);
-  assert.ok(
-    evidenceBlock.indexOf('<block wx:if="{{isSupplement}}">') < evidenceBlock.indexOf('class="evidence-photos"'),
-    '增项现场照片仍只在增项明细里要求选择'
-  );
-  assert.match(evidenceBlock, /增项现场照片/);
+  assert.doesNotMatch(wxml, /增项现场照片|evidence-photos/, '增项报价也不再展示或要求增项现场照片');
+  assert.match(wxml, /<text class="form-label">说明<\/text>/, '只保留项目说明输入');
 
   assert.doesNotMatch(wxml, /新建事前告知|先让车主确认拆检范围与费用|auth-form/, '不再在报价页单独发起拆检事前告知');
   assert.doesNotMatch(wxml, /AI 建议/);
@@ -519,7 +567,7 @@ test('报价行名称校验：检测/检查类不能作为正式项目，增项�
     assert.equal(page.submit(), false);
     assert.equal(
       page.data.fieldErrors[`line_${supplementLine.key}_name`],
-      '「检查是否需要更换刹车片」属于检测/检查项目，不能作为正式报价项目；增项报价不能新增「深度诊断/拆检费」'
+      '「检查是否需要更换刹车片」属于检测/检查项目，不能作为正式报价项目；新增报价不能包含「深度诊断/拆检费」'
     );
     assert.equal(api.calls.saves.length, 0, '增项检测项同样拦在提交前');
   } finally {

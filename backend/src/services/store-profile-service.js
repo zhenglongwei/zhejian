@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const storage = require('./storage-service');
 const { badRequest } = require('../lib/http-error');
+const { normalizePartPolicies, partPolicyLabel } = require('../../../constants/part-types');
 
 const PHOTO_GROUPS = Object.freeze(['storefront', 'reception', 'workshop', 'bays', 'equipment']);
 const QUALIFICATION_IMAGE_IDS = Object.freeze({ photo: 'sq_repair', newEnergyPhoto: 'sq_new_energy' });
@@ -15,6 +16,36 @@ function text(value, max = 200) {
 function uniqueList(value) {
   return [...new Set((Array.isArray(value) ? value : [])
     .map((entry) => text(entry, 80)).filter(Boolean))].slice(0, 30);
+}
+
+function normalizeOfficialLinks(value) {
+  const list = Array.isArray(value) ? value : [];
+  const result = [];
+  for (const raw of list) {
+    const input = text(raw, 300);
+    if (!input) continue;
+    let parsed;
+    try {
+      parsed = new URL(input);
+    } catch (error) {
+      throw badRequest('官方主页链接格式不正确，请填写 http:// 或 https:// 开头的完整链接');
+    }
+    if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) {
+      throw badRequest('官方主页链接只支持 http:// 或 https:// 开头的公开链接');
+    }
+    parsed.hash = '';
+    const href = parsed.toString().replace(/\/$/, '');
+    if (!result.includes(href)) result.push(href);
+  }
+  return result.slice(0, 5);
+}
+
+function storedOfficialLinks(value) {
+  try {
+    return normalizeOfficialLinks(value);
+  } catch (error) {
+    return [];
+  }
 }
 
 function normalizeStoredKey(value, storeId, verifyOwnership) {
@@ -122,6 +153,8 @@ function normalizeProfileData(payload, storeId) {
     data.openingHours = formatBusinessHours(data.businessHours);
   }
   if (payload.invoiceNote !== undefined) data.invoiceNote = text(payload.invoiceNote, 160);
+  if (payload.partsPolicy !== undefined) data.partsPolicy = normalizePartPolicies(payload.partsPolicy);
+  if (payload.officialLinks !== undefined) data.officialLinks = normalizeOfficialLinks(payload.officialLinks);
   if (payload.equipmentTags !== undefined) data.equipmentTags = uniqueList(payload.equipmentTags);
   if (payload.technicians !== undefined) data.technicians = normalizeTechnicians(payload.technicians, storeId, true);
   if (payload.qualification !== undefined) data.qualification = normalizeQualification(payload.qualification, storeId, true);
@@ -176,6 +209,8 @@ function merchantProfileView(store) {
   return {
     profilePhotos: photos,
     invoiceNote: text(store.invoiceNote, 160),
+    partsPolicy: normalizePartPolicies(store.partsPolicy),
+    officialLinks: storedOfficialLinks(store.officialLinks),
     businessHours: normalizeBusinessHours(store.businessHours),
     equipmentTags: uniqueList(store.equipmentTags),
     technicians: technicians.map((item) => ({ ...item, avatarPreviewUrl: signedPhoto(item.avatar, storeId) })),
@@ -220,6 +255,8 @@ function publicProfileView(store, options = {}) {
   return {
     profilePhotos,
     businessHours: normalizeBusinessHours(store.businessHours),
+    partsPolicy: normalizePartPolicies(store.partsPolicy).map((key) => ({ key, label: partPolicyLabel(key) })),
+    officialLinks: storedOfficialLinks(store.officialLinks),
     equipmentTags: uniqueList(store.equipmentTags),
     technicians,
     qualification,

@@ -1,4 +1,5 @@
 const api = require('../../services/api');
+const orderDraft = require('../../utils/order-draft');
 const { mergePhotos } = require('../../utils/pending-photos');
 const validation = require('../../utils/form-validation');
 const { nonEmptyFields, sameAgentFields, joinLines } = require('../../utils/agent-scene');
@@ -29,16 +30,6 @@ function teardownRecordText(status, note) {
 }
 
 const RESULT_OPTIONS = TEARDOWN_RESULTS.map((value) => ({ value, label: TEARDOWN_RESULT_LABELS[value] }));
-const CONFIRM_CHANNELS = [
-  { value: 'pending', label: '车主小程序确认' },
-  { value: 'staff_recorded', label: '店员核对线下确认' }
-];
-const BASIS_REASON_OPTIONS = [
-  { value: 'cannot_observe_target', label: '现有检查看不到内部' },
-  { value: 'inconclusive_by_method', label: '仪器/外观无法定性内部情况' },
-  { value: 'no_equipment', label: '缺对应非拆检仪器' },
-  { value: 'cost_or_risk_disproportionate', label: '非拆检成本或风险更高' }
-];
 const FREE_AUTH_TERMS = '本次免费拆检，不收取拆检费用';
 
 function authorizationStatusLabel(status) {
@@ -121,14 +112,11 @@ Page({
     authorizations: [],
     reports: [],
     latestReport: null,
+    reportFindings: [],
+    highlightItemId: '',
     resultOptions: RESULT_OPTIONS,
-    channelLabels: CONFIRM_CHANNELS.map((channel) => channel.label),
-    itemForm: { visible: false, id: '', part: '', reason: '', inspectTarget: '', source: 'manual', sourceItemName: '', basisReasonCode: 'cannot_observe_target', basisCheckIds: [] },
-    basisReasonOptions: BASIS_REASON_OPTIONS,
-    inspectionChecks: [],
-    basisCheckOptions: [],
-    authForm: { amountYuan: '', feeTerms: '', risks: '', confirmChannel: 'pending' },
-    channelIndex: 0,
+    itemForm: { visible: false, id: '', part: '', reason: '', inspectTarget: '', source: 'manual', sourceItemName: '', basisReasonCode: '', basisCheckIds: [] },
+    authForm: { amountYuan: '', feeTerms: '', risks: '' },
     authorizing: false,
     savingItems: false,
     savingResults: false,
@@ -151,7 +139,78 @@ Page({
   },
 
   onLoad(options = {}) {
-    this.setData({ orderId: options.id || '' });
+    this.setData({ orderId: options.id || '' }, () => {
+      this.draft = orderDraft.create(this, {
+        node: 'teardown',
+        getOrder: () => this.data.view || null,
+        isLocked: () => !this.data.view || !!this.data.finished,
+        customSnapshot: () => this.serializeTeardownDraft(),
+        isSnapshotEmpty: (snap) => !snap || !Array.isArray(snap.rows) || !snap.rows.length
+      });
+    });
+  },
+
+  onUnload() {
+    if (this.draft) this.draft.flush();
+  },
+
+  // 只缓存拆检页未保存的结果选择、发现描述和草稿照片；保存成功后清掉对应草稿，再输入会重新生成。
+  serializeTeardownDraft() {
+    if (this.data.finished || !Array.isArray(this.data.recordRows)) return { rows: [] };
+    const rows = [];
+    this.data.recordRows.forEach((row) => {
+      if (!row || !row.id) return;
+      const baseResult = row.result || '';
+      const baseFinding = row.finding || '';
+      const baseUrls = new Set((row.photos || []).map((photo) => photo && photo.url).filter(Boolean));
+      const draftPhotos = (row.draftPhotos || []).filter((photo) => photo && (photo.url || photo.previewUrl));
+      const photoDirty = draftPhotos.some((photo) => photo.url && !baseUrls.has(photo.url));
+      const dirty = String(row.draftResult || '') !== baseResult
+        || String(row.draftFinding || '') !== baseFinding
+        || photoDirty;
+      if (!dirty) return;
+      rows.push({
+        id: row.id,
+        draftResult: row.draftResult || '',
+        draftFinding: row.draftFinding || '',
+        draftPhotos: draftPhotos.map((photo) => ({
+          id: photo.id || '',
+          photoId: photo.photoId || '',
+          url: photo.url || '',
+          previewUrl: photo.previewUrl || photo.url || '',
+          caption: photo.caption || ''
+        }))
+      });
+    });
+    return { rows };
+  },
+
+  restoreTeardownDraft() {
+    if (!this.draft || this.data.finished) return false;
+    const draft = this.draft.read();
+    const rows = draft && draft.payload && Array.isArray(draft.payload.rows) ? draft.payload.rows : [];
+    if (!rows.length) return false;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    let changed = false;
+    const recordRows = this.data.recordRows.map((row) => {
+      const saved = byId.get(row && row.id);
+      if (!saved) return row;
+      changed = true;
+      const next = Object.assign({}, row);
+      if (saved.draftResult !== undefined) next.draftResult = saved.draftResult;
+      if (saved.draftFinding !== undefined) next.draftFinding = saved.draftFinding;
+      if (Array.isArray(saved.draftPhotos)) next.draftPhotos = mergePhotos(next.draftPhotos || [], saved.draftPhotos);
+      return next;
+    });
+    if (!changed) return false;
+    this.setData({ recordRows }, () => {
+      if (this.draft) this.draft.markApplied();
+    });
+    return true;
+  },
+
+  scheduleTeardownDraft() {
+    if (this.draft) this.draft.schedule();
   },
 
   onShow() {
@@ -204,6 +263,13 @@ Page({
     const authorizations = decorateAuthorizations(view.authorizations);
     const latestReport = view.latestReport || null;
     const missingResultParts = view.missingResultParts || [];
+    const reportOrder = { abnormal: 0, normal: 1, unchecked: 2 };
+    const reportFindings = items
+      .filter((item) => item.result)
+      .map((item) => Object.assign({}, item, {
+        reportDetailLabel: item.result === 'abnormal' ? '拆检发现' : (item.result === 'unchecked' ? '未拆检原因' : '')
+      }))
+      .sort((a, b) => (reportOrder[a.result] ?? 3) - (reportOrder[b.result] ?? 3));
     const recordRows = items.filter((item) => item.recordable).map((item) => {
       const old = oldRows[item.id];
       const savedIds = new Set((item.photos || []).map((photo) => photo.id));
@@ -226,15 +292,19 @@ Page({
       });
     });
     const pendingAuthCount = authorizations.filter((row) => row.status === 'pending').length;
+    const allResultsRecorded = recordRows.length > 0 && recordRows.every((row) => !!row.result) && missingResultParts.length === 0;
+    const hasAbnormalResult = items.some((item) => item.result === 'abnormal');
     const hero = this.buildHero(items, {
       missingCount: missingResultParts.length,
       pendingAuthCount,
-      latestReport
+      latestReport,
+      hasAbnormalResult,
+      hasConfirmedRepairItems: !!view.hasConfirmedRepairItems
     });
     const tabs = [
       { key: 'auth', label: '授权', badge: pendingAuthCount ? String(pendingAuthCount) : '' },
       { key: 'record', label: '拆检', badge: (items.length && missingResultParts.length) ? String(missingResultParts.length) : '' },
-      { key: 'report', label: '报告', badge: latestReport ? '已发布' : '' }
+      { key: 'report', label: '报告', badge: latestReport ? '已生成' : '' }
     ];
     let activeTab = this.data.activeTab || 'auth';
     if (!this._tabInitialized && !options.keepTab) {
@@ -255,11 +325,10 @@ Page({
       activeTab,
       tabs,
       hero,
-      inspectionChecks: view.inspectionChecks || [],
-      basisCheckOptions: (view.inspectionChecks || []).map((entry) => Object.assign({}, entry, {
-        checked: ((this.data.itemForm && this.data.itemForm.basisCheckIds) || []).includes(entry.id)
-      })),
       counts: view.counts || { total: 0, unbound: 0, authorized: 0, pending: 0, missingResult: 0 },
+      allResultsRecorded,
+      hasAbnormalResult,
+      hasConfirmedRepairItems: !!view.hasConfirmedRepairItems,
       missingResultParts,
       missingResultText: missingResultParts.join('、'),
       abnormalItems: view.abnormalItems || [],
@@ -278,7 +347,16 @@ Page({
       })),
       authorizations,
       reports: view.reports || [],
-      latestReport
+      latestReport,
+      reportFindings,
+      highlightItemId: ''
+    }, () => {
+      if (options.skipDraftRestore) return;
+      if (view.finished) {
+        if (this.draft) this.draft.clear();
+        return;
+      }
+      this.restoreTeardownDraft();
     });
     this.syncAgentScene(Object.assign({}, view, { items }));
   },
@@ -286,29 +364,44 @@ Page({
   buildHero(items, meta) {
     const authorizedCount = items.length;
     const recordedCount = items.filter((item) => item.result).length;
-    const latestReport = meta.latestReport;
     const pendingAuthCount = meta.pendingAuthCount || 0;
     const missingCount = meta.missingCount || 0;
+    const abnormalCount = items.filter((item) => item.result === 'abnormal').length;
     let actionLabel = '去发起授权';
     let actionTab = 'auth';
+    let actionKind = 'tab';
     if (authorizedCount) {
       if (missingCount > 0 || recordedCount === 0) {
         actionLabel = recordedCount === 0 ? '进入拆检记录' : '继续记录拆检';
         actionTab = 'record';
-      } else if (!latestReport) {
-        actionLabel = '去发布拆检报告';
-        actionTab = 'report';
-      } else {
-        actionLabel = '查看拆检记录';
+      } else if (meta.hasAbnormalResult || abnormalCount > 0) {
+        // 拆检发现异常：报告随补充报价一起发车主确认。
+        actionLabel = '去报价';
         actionTab = 'record';
+        actionKind = 'quote';
+      } else if (meta.hasConfirmedRepairItems) {
+        // 拆检未见异常且已确认报价里有施工项目：直接去工单安排施工。
+        actionLabel = '去工单安排施工';
+        actionTab = 'record';
+        actionKind = 'order';
+      } else {
+        // 拆检未见异常且此前只有拆检项：去报价页新增项目重新报价。
+        actionLabel = '去报价';
+        actionTab = 'record';
+        actionKind = 'quote';
       }
     } else if (pendingAuthCount) {
       actionLabel = '查看授权记录';
       actionTab = 'auth';
     }
-    const progressText = authorizedCount
-      ? `已记录 ${recordedCount}/${authorizedCount} 项 · ${latestReport ? '拆检报告已发布' : '拆检报告未发布'}`
-      : '';
+    let progressText = '';
+    if (authorizedCount) {
+      progressText = missingCount > 0 || recordedCount < authorizedCount
+        ? `已记录 ${recordedCount}/${authorizedCount} 项`
+        : (abnormalCount > 0
+            ? `已记录 ${recordedCount}/${authorizedCount} 项 · 发现异常 ${abnormalCount} 项`
+            : `已记录 ${recordedCount}/${authorizedCount} 项 · 未见异常`);
+    }
     const emptyText = pendingAuthCount
       ? `有 ${pendingAuthCount} 项拆检授权等待车主确认`
       : '车主同意报价中的拆检费或拆检授权后，会显示在这里';
@@ -320,7 +413,8 @@ Page({
       progressText,
       emptyText,
       actionLabel,
-      actionTab
+      actionTab,
+      actionKind
     };
   },
 
@@ -332,7 +426,16 @@ Page({
   },
 
   heroAction() {
-    const tab = (this.data.hero && this.data.hero.actionTab) || 'auth';
+    const hero = this.data.hero || {};
+    if (hero.actionKind === 'quote') {
+      this.goSupplementQuote();
+      return;
+    }
+    if (hero.actionKind === 'order') {
+      this.goOrder();
+      return;
+    }
+    const tab = hero.actionTab || 'auth';
     if (tab !== this.data.activeTab) this.setData({ activeTab: tab });
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
   },
@@ -345,19 +448,26 @@ Page({
     const summary = [
       items.length ? `车主已同意 ${items.length} 个拆检部位（${names}${items.length > 4 ? '等' : ''}）` : '暂无车主已同意的拆检部位',
       `已授权 ${counts.authorized || 0}，待车主确认 ${counts.pending || 0}，缺结果 ${(source.missingResultParts || []).length}`,
-      source.latestReport ? '拆检报告已发布' : '拆检报告未发布',
+      source.latestReport ? '拆检报告已生成' : '拆检报告未生成',
+      this.data.allResultsRecorded
+        ? (this.data.hasAbnormalResult
+            ? '拆检已完成，发现异常，可去报价'
+            : (this.data.hasConfirmedRepairItems ? '拆检已完成且未见异常，已有确认施工项目可直接安排施工' : '拆检已完成且未见异常，只有拆检项，需去报价重新报价'))
+        : '',
       this.data.finished ? '工单已结束' : ''
     ].filter(Boolean).join('；');
     const statusLabel = (s) => ({ confirmed: '已授权', sent: '待车主确认', pending: '待车主确认', draft: '草稿', rejected: '已拒绝', expired: '已失效' })[s] || s || '未关联授权';
     const itemsDetail = joinLines(items.map((it) => `${it.part || it.name || ''}：${statusLabel(it.authorizationStatus)}${it.result ? `，结果：${TEARDOWN_RESULT_LABELS[it.result] || it.result}` : ''}${it.finding ? `，检查发现：${it.finding}` : ''}${it.reason ? `，原因：${it.reason}` : ''}${it.inspectTarget ? `，检查目标：${it.inspectTarget}` : ''}`));
     const abnormalText = joinLines((this.data.abnormalItems || []).map((it) => `${it.name || it.part || ''}${it.note ? `：${it.note}` : ''}`));
+    const activeTabMeta = (this.data.tabs || []).find((tab) => tab && tab.key === this.data.activeTab);
     const fields = nonEmptyFields({
+      '拆检当前页签': activeTabMeta ? activeTabMeta.label : ({ auth: '授权', record: '拆检', report: '报告' }[this.data.activeTab] || ''),
       '拆检部位明细（全部，非仅前 4 项）': itemsDetail,
       '预检异常项明细': abnormalText,
       '缺结果的已授权部位': (source.missingResultParts || []).join('、')
     });
     if (this.data.itemForm && this.data.itemForm.visible) {
-      fields['页面新部位表单未保存输入'] = `部位：${this.data.itemForm.part || '未填'}，原因：${this.data.itemForm.reason || '未填'}，检查目标：${this.data.itemForm.inspectTarget || '未填'}`;
+      fields['页面新部位表单未保存输入'] = `部位：${this.data.itemForm.part || '未填'}，为什么拆与拆完看什么：${this.data.itemForm.reason || '未填'}`;
     }
     if (this.data.authForm) {
       fields['当前授权书费用表单填写值'] = `金额：${this.data.authForm.amountYuan || '未填'}，费用约定：${this.data.authForm.feeTerms || '未填'}，风险说明：${this.data.authForm.risks || '未填'}`;
@@ -416,20 +526,24 @@ Page({
       .filter((c) => c.status === 'done').map((c) => c.inspectionItemId);
     const notDoneCheck = item && item.nonTeardownBasis && item.nonTeardownBasis.checks
       ? item.nonTeardownBasis.checks.find((c) => c.status === 'not_done') : null;
+    const reasonParts = item
+      ? [item.reason, item.inspectTarget].filter((text, index, list) => text && list.indexOf(text) === index)
+      : [];
     this.setData({
-      basisCheckOptions: (this.data.inspectionChecks || []).map((entry) => Object.assign({}, entry, {
-        checked: basisIds.includes(entry.id)
-      })),
       itemForm: {
         visible: true,
         id: item ? item.id : '',
         part: item ? item.part : '',
-        reason: item ? item.reason : '',
-        inspectTarget: item ? item.inspectTarget : '',
+        reason: reasonParts.join('\n').slice(0, 300),
+        inspectTarget: '',
         source: item ? item.source : 'manual',
         sourceItemName: item ? item.sourceItemName : '',
-        basisReasonCode: (notDoneCheck && notDoneCheck.reasonCode) || 'cannot_observe_target',
+        basisReasonCode: (notDoneCheck && notDoneCheck.reasonCode) || '',
         basisCheckIds: basisIds
+      }
+    }, () => {
+      if (wx && typeof wx.pageScrollTo === 'function') {
+        wx.pageScrollTo({ selector: '#teardown-item-form', duration: 200 });
       }
     });
   },
@@ -445,56 +559,46 @@ Page({
     validation.clearFieldError(this, field);
   },
 
-  chooseBasisReason(event) {
-    const value = event.currentTarget.dataset.value;
-    if (value) this.setData({ 'itemForm.basisReasonCode': value });
-  },
-
-  toggleBasisCheck(event) {
-    const id = event.currentTarget.dataset.id;
-    if (!id) return;
-    const ids = (this.data.itemForm.basisCheckIds || []).slice();
-    const index = ids.indexOf(id);
-    if (index >= 0) ids.splice(index, 1);
-    else if (ids.length < 8) ids.push(id);
-    this.setData({
-      'itemForm.basisCheckIds': ids,
-      basisCheckOptions: (this.data.inspectionChecks || []).map((entry) => Object.assign({}, entry, { checked: ids.includes(entry.id) }))
-    });
-  },
-
   submitItemForm() {
     if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
     if (this.data.savingItems) return;
     const form = this.data.itemForm;
+    const combined = String(form.reason || '').trim();
     const errors = validation.collectErrors([
       { key: 'part', label: '拆检部位', target: 'teardown-item-part', message: '请填写拆检部位' },
-      { key: 'reason', label: '为什么必须拆', target: 'teardown-item-reason', message: '请写明为什么必须拆' },
-      { key: 'inspectTarget', label: '拆完看什么', target: 'teardown-item-target', message: '请写明拆完看什么' }
-    ], form).errors;
+      { key: 'reason', label: '为什么拆、拆完看什么', target: 'teardown-item-reason', message: '请写明为什么拆、拆完看什么' }
+    ], { part: form.part, reason: combined }).errors;
     if (errors.length) {
       return validation.showErrors(this, errors, { title: '登记还差几项', toast: false });
     }
     this.setData({ savingItems: true });
     const formChecks = (form.basisCheckIds || []).map((id) => ({ status: 'done', inspectionItemId: id }));
-    formChecks.push({ status: 'not_done', reasonCode: form.basisReasonCode || 'cannot_observe_target' });
+    if (form.basisReasonCode) formChecks.push({ status: 'not_done', reasonCode: form.basisReasonCode });
     api.saveTeardownItems(this.data.orderId, {
       items: [{
         id: form.id,
         part: form.part,
-        reason: form.reason,
-        inspectTarget: form.inspectTarget,
+        reason: combined,
+        inspectTarget: combined,
         source: form.source || 'manual',
         sourceItemName: form.sourceItemName || '',
         nonTeardownBasis: {
-          doubt: `${String(form.part).trim()}：${String(form.reason).trim()}`.slice(0, 200),
+          doubt: `${String(form.part).trim()}：${combined}`.slice(0, 200),
           checks: formChecks
         }
       }]
     }).then((view) => {
+      const savedPart = String(form.part || '').trim();
+      const saved = (view.candidateItems || view.items || [])
+        .find((item) => (form.id && item.id === form.id) || String(item.part || '').trim() === savedPart);
+      const highlightItemId = saved ? saved.id : (form.id || '');
       this.applyView(view);
-      this.setData({ 'itemForm.visible': false });
-      wx.showToast({ title: '清单已更新', icon: 'success' });
+      this.setData({ 'itemForm.visible': false, highlightItemId }, () => {
+        if (wx && typeof wx.pageScrollTo === 'function') {
+          wx.pageScrollTo({ selector: '#teardown-auth-items', duration: 200 });
+        }
+      });
+      wx.showToast({ title: '已保存到待授权清单', icon: 'success' });
     }).catch((error) => {
       wx.showToast({ title: error.message || '清单保存失败', icon: 'none', duration: 2800 });
     }).finally(() => this.setData({ savingItems: false }));
@@ -535,12 +639,6 @@ Page({
     this.setData({ 'authForm.amountYuan': '0', 'authForm.feeTerms': FREE_AUTH_TERMS });
   },
 
-  onChannelChange(event) {
-    const index = Number(event.detail.value) || 0;
-    const channel = CONFIRM_CHANNELS[index] || CONFIRM_CHANNELS[0];
-    this.setData({ channelIndex: index, 'authForm.confirmChannel': channel.value });
-  },
-
   createAuthorization() {
     if (!ensurePermission(this, PERMISSIONS.DIAGNOSTIC_AUTHORIZE)) return;
     if (this.data.authorizing) return;
@@ -562,8 +660,8 @@ Page({
     } else if (hasOpenEndedFeeTerms(feeTerms)) {
       errors.push({ key: 'feeTerms', label: '费用约定', target: 'teardown-auth-terms', message: '拆检授权必须写明明确费用，不做上限授权，也不做按实结算' });
     }
-    if (String(form.risks || '').trim().length < 2) {
-      errors.push({ key: 'risks', label: '可预见风险', target: 'teardown-auth-risks', message: '请写明拆检可预见风险' });
+    if (!String(form.risks || '').trim()) {
+      errors.push({ key: 'risks', label: '可预见风险', target: 'teardown-auth-risks', message: '请填写可预见风险，没有可填“无”' });
     }
     if (errors.length) {
       return validation.showErrors(this, errors, { title: '发起授权前还差几项', toast: false });
@@ -574,31 +672,22 @@ Page({
       feeTerms,
       risks: String(form.risks).trim(),
       itemIds,
-      confirmChannel: form.confirmChannel
+      confirmChannel: 'pending'
     };
-    const send = (extra) => api.createTeardownAuthorization(this.data.orderId, Object.assign({}, payload, extra || {}))
+    return api.createTeardownAuthorization(this.data.orderId, payload)
       .then((view) => {
         this.applyView(view);
-        this.setData({ authForm: { amountYuan: '', feeTerms: '', risks: '', confirmChannel: 'pending' }, channelIndex: 0 });
-        wx.showToast({ title: form.confirmChannel === 'pending' ? '已发起，等待车主确认' : '已记录车主确认', icon: 'success' });
+        this.setData({ authForm: { amountYuan: '', feeTerms: '', risks: '' } }, () => {
+          if (wx && typeof wx.pageScrollTo === 'function') {
+            wx.pageScrollTo({ selector: '#teardown-auth-records', duration: 200 });
+          }
+        });
+        wx.showToast({ title: '已发起，等待车主确认', icon: 'success' });
       })
       .catch((error) => {
-        if (error && error.code === 'SOFT_BASIS_CONFIRM_REQUIRED' && error.data && error.data.token) {
-          const tips = (error.data.warnings || [error.message]).filter(Boolean).join('\n');
-          return new Promise((resolve) => {
-            wx.showModal({
-              title: '确认拆检必要性',
-              content: `${tips}\n\n确认仍要对所选部位发起拆检授权吗？`,
-              confirmText: '仍要发起',
-              cancelText: '返回补充',
-              success: (res) => resolve(res && res.confirm ? send({ semanticToken: error.data.token }) : null)
-            });
-          });
-        }
         wx.showToast({ title: (error && error.message) || '授权发起失败', icon: 'none', duration: 2800 });
-        return null;
-      });
-    return send().finally(() => this.setData({ authorizing: false }));
+      })
+      .finally(() => this.setData({ authorizing: false }));
   },
 
   // 合并发送：预检报告、拆检方案、拆检报价一个链接发给车主，一次确认。
@@ -625,13 +714,13 @@ Page({
     const index = Number(event.currentTarget.dataset.index);
     const result = event.currentTarget.dataset.result;
     if (!Number.isInteger(index) || !this.data.recordRows[index] || !result) return;
-    this.setData({ [`recordRows[${index}].draftResult`]: result });
+    this.setData({ [`recordRows[${index}].draftResult`]: result }, () => this.scheduleTeardownDraft());
   },
 
   onFindingInput(event) {
     const index = Number(event.currentTarget.dataset.index);
     if (!Number.isInteger(index) || !this.data.recordRows[index]) return;
-    this.setData({ [`recordRows[${index}].draftFinding`]: event.detail.value });
+    this.setData({ [`recordRows[${index}].draftFinding`]: event.detail.value }, () => this.scheduleTeardownDraft());
   },
 
   choosePhoto(event) {
@@ -662,7 +751,7 @@ Page({
             previewUrl: uploaded.previewUrl || uploaded.url,
             caption: ''
           }]);
-          this.setData({ [`recordRows[${liveIndex}].draftPhotos`]: photos });
+          this.setData({ [`recordRows[${liveIndex}].draftPhotos`]: photos }, () => this.scheduleTeardownDraft());
         }).catch((error) => {
           wx.showToast({ title: error.message || '照片上传失败', icon: 'none' });
         }).finally(() => {
@@ -684,7 +773,7 @@ Page({
       if (!liveRow) return;
       const liveIndex = this.data.recordRows.indexOf(liveRow);
       const photos = (liveRow.draftPhotos || []).filter((item) => item !== target && !(target && target.url && item.url === target.url));
-      this.setData({ [`recordRows[${liveIndex}].draftPhotos`]: photos });
+      this.setData({ [`recordRows[${liveIndex}].draftPhotos`]: photos }, () => this.scheduleTeardownDraft());
     };
     if (target && target.photoId) {
       api.deletePendingPhoto(this.data.orderId, target.photoId)
@@ -698,9 +787,13 @@ Page({
   previewPhoto(event) {
     const url = event.currentTarget.dataset.url;
     if (!url) return;
-    const urls = this.data.recordRows.reduce((list, row) => {
+    const fromRows = this.data.recordRows.reduce((list, row) => {
       return list.concat((row.photos || []).map((photo) => photo.url), (row.draftPhotos || []).map((photo) => photo.previewUrl));
-    }, []).filter(Boolean);
+    }, []);
+    const fromReport = (this.data.reportFindings || []).reduce((list, item) => {
+      return list.concat((item.photos || []).map((photo) => photo.url));
+    }, []);
+    const urls = fromRows.concat(fromReport).filter(Boolean);
     wx.previewImage({ current: url, urls: urls.length ? urls : [url] });
   },
 
@@ -747,6 +840,7 @@ Page({
     }
     this.setData({ savingResults: true });
     return api.saveTeardownResults(this.data.orderId, { items: payload }).then((view) => {
+      if (this.draft) this.draft.clear();
       this.applyView(view);
       wx.showToast({ title: '拆检结果已保存', icon: 'success' });
       return true;
@@ -1092,16 +1186,21 @@ Page({
       advance = {
         status: 'ready',
         choices: ['next'],
-        nextLabel: '去报价页带出增项',
+        nextLabel: '去报价',
         hint: '拆检结果已保存：异常项会带到报价页作检测发现，逐项确认后再报价'
       };
     } else if (rows.length) {
-      parts.push('拆检结果已全部保存，可以发布拆检报告');
+      const hasConfirmedRepair = !!this.data.hasConfirmedRepairItems;
+      parts.push(hasConfirmedRepair
+        ? '拆检结果已全部保存且未见异常，可以直接安排施工'
+        : '拆检结果已全部保存且未见异常，可以到报价页新增项目重新报价');
       advance = {
         status: 'ready',
         choices: ['next'],
-        nextLabel: '发布拆检报告',
-        hint: '拆检结果已全部保存，可以发布拆检报告'
+        nextLabel: hasConfirmedRepair ? '去工单安排施工' : '去报价',
+        hint: hasConfirmedRepair
+          ? '拆检未见异常，已有车主确认的施工项目，可直接回工单安排施工'
+          : '拆检未见异常，此前只有拆检项，到报价页新增项目后重新发给车主确认'
       };
     } else {
       advance = { status: 'blocked', choices: ['continue'], hint: '先补齐拆检清单并拿到车主授权' };
@@ -1128,6 +1227,11 @@ Page({
   goSupplementQuote() {
     if (this.data.finished) return;
     wx.navigateTo({ url: this.supplementQuoteUrl() });
+  },
+
+  goOrder() {
+    if (!this.data.orderId) return;
+    wx.navigateTo({ url: '/pages/order/detail/index?id=' + encodeURIComponent(this.data.orderId) });
   },
 
   // 店员在对话框里点推进：按当前盘点先保存草稿，再带异常去报价或发布报告。
@@ -1171,19 +1275,37 @@ Page({
             choices: [],
             hint: '已打开报价页：把拆检异常带出为增项，逐项确认后再报价',
             nextUrl: this.supplementQuoteUrl(),
-            nextUrlLabel: '去报价页带出增项'
+            nextUrlLabel: '去报价'
           }
         });
         this.goSupplementQuote();
         return;
       }
-      const published = await this.publishReport();
+      if (this.data.hasConfirmedRepairItems) {
+        this.pushAssistantApplied(messageId, {
+          progressText: '拆检结果已保存且未见异常，可以直接安排施工',
+          advance: {
+            status: 'done',
+            choices: [],
+            hint: '已打开工单：按车主已确认的施工项目安排派工施工',
+            nextUrl: '/pages/order/detail/index?id=' + encodeURIComponent(this.data.orderId),
+            nextUrlLabel: '去工单安排施工'
+          }
+        });
+        this.goOrder();
+        return;
+      }
       this.pushAssistantApplied(messageId, {
-        progressText: published ? '拆检结果已保存，拆检报告已发布' : this.assistantProgress().text,
-        advance: published
-          ? { status: 'done', choices: [], hint: '拆检报告已发布，可以发送给车主查看' }
-          : { status: 'blocked', choices: ['continue'], hint: '发布没成功：请按页面提示处理后重试' }
+        progressText: '拆检结果已保存且未见异常，可以到报价页新增项目重新报价',
+        advance: {
+          status: 'done',
+          choices: [],
+          hint: '已打开报价页：新增项目后重新发给车主确认',
+          nextUrl: this.supplementQuoteUrl(),
+          nextUrlLabel: '去报价'
+        }
       });
+      this.goSupplementQuote();
     } finally {
       this._assistantAdvancing = false;
     }

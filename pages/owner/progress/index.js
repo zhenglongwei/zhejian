@@ -81,7 +81,7 @@ Page({
           amountText: formatMoney(line.amount)
         }))
       }));
-      // 报价节点的内容：主报价＋历次增项逐行展示，与商家总览同口径。
+      // 报价节点的内容：历次报价单逐行展示，与商家总览同口径。
       const mapLines = (lines) => (lines || []).map((line) => ({
         ...line,
         amountText: formatMoney(line.amount),
@@ -104,7 +104,7 @@ Page({
       supplements.forEach((quote) => {
         quoteBlocks.push({
           ...quote,
-          blockTitle: `第 ${quote.changeNo} 次增项`,
+          blockTitle: `报价单 ${quote.changeNo}`,
           lines: mapLines(quote.lines)
         });
       });
@@ -148,7 +148,7 @@ Page({
       } : null;
       // 收起的节点只留一行摘要，展开才看全文，避免进度页整屏密排。
       const summaryFor = (node) => {
-        if (node.key === 'confirmed') return quoteBlocks.length ? `${quoteBlocks.length} 张单据 · 主报价 ${quoteBlocks[0].totalText}` : '';
+        if (node.key === 'confirmed') return quoteBlocks.length ? `${quoteBlocks.length} 张单据 · 报价单 ${quoteBlocks[0].totalText}` : '';
         if (node.key === 'teardown') {
           if (teardownReport) return `拆检报告 · 发现异常 ${(teardownReport.summary || {}).abnormal || 0} 项`;
           return progress.teardownPending ? '拆检进行中' : '';
@@ -247,15 +247,15 @@ Page({
     if (!hasAgreed) {
       return validation.showErrors(this, [{
         key: 'pendingAgree',
-        label: '增项选择',
+        label: '报价单选择',
         message: '请至少同意一项；都不处理可点下方“暂不处理”',
         target: 'owner-progress-pending'
-      }], { title: '请选择同意的增项', toast: false });
+      }], { title: '请选择同意的项目', toast: false });
     }
     wx.showModal({
-      title: '同意本次增项？',
+      title: '同意本次报价单？',
       content: `本次同意金额 ${this.data.pendingTotalText}。确认后，仅同意项目进入施工和结算。`,
-      confirmText: '同意增项',
+      confirmText: '同意',
       success: (result) => {
         if (!result.confirm) return;
         this.submitDecision(pending, {
@@ -275,7 +275,7 @@ Page({
     if (!pending || this.data.submitting) return;
     wx.showModal({
       title: '本次暂不处理？',
-      content: '整张增项将标记为暂不处理，不进入施工和结算；之后需要时可联系门店重新报价。',
+      content: '整张报价单将标记为暂不处理，不进入施工和结算；之后需要时可联系门店重新报价。',
       editable: true,
       placeholderText: '可填写原因（选填）',
       confirmText: '暂不处理',
@@ -289,7 +289,7 @@ Page({
   submitDecision(pending, payload) {
     this.setData({ submitting: true });
     api.decideOwnerSupplement(this.data.token, pending.id, payload).then(() => {
-      wx.showToast({ title: payload.action === 'confirm' ? '增项已确认' : '已记录暂不处理', icon: 'success' });
+      wx.showToast({ title: payload.action === 'confirm' ? '已同意' : '已记录暂不处理', icon: 'success' });
       this.load(true);
     }).catch((error) => wx.showToast({ title: error.message || '提交失败', icon: 'none', duration: 2600 }))
       .finally(() => this.setData({ submitting: false }));

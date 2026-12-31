@@ -8,7 +8,9 @@ const { badRequest, notFound } = require('../../lib/http-error');
 const precheckCapability = require('./precheck-capability');
 const { createWorkflowTools, orderSummary } = require('./workflow-tools');
 const { buildSystemPrompt, NODE_LABELS } = require('./prompt');
-const { runToolLoop, publicActions, MISSING_CONFIRM_BUTTON_RE } = require('./runtime');
+const { resolveNode } = require('./node-profiles');
+const { detectCrossNodeTargets } = require('./cross-node-router');
+const { runToolLoop, publicActions, MISSING_CONFIRM_BUTTON_RE, explicitPrecheckWriteIntent } = require('./runtime');
 const { createModelCaller } = require('./model');
 const { findTool, validateArguments, selectToolsForNode } = require('./registry');
 const { can } = require('../../domain/permissions');
@@ -18,8 +20,12 @@ const { createSemanticGrant } = require('../semantic-grant');
 const draftStore = require('./draft-store');
 const quoteCapability = require('./quote-capability');
 const pendingPhotoContext = require('./pending-photo-context');
+const subscription = require('../subscription-service');
 
 const NOTICE_UNAVAILABLE = 'AI 暂不可用，请手工填写';
+const NOTICE_QUOTA_EXHAUSTED = '本月 AI 助手次数已用完，下月 1 日恢复';
+const NOTICE_SUBSCRIPTION_EXPIRED = '门店服务已到期，续费后可继续使用 AI 助手';
+const DEFAULT_MONTHLY_TURN_LIMIT = 500;
 const HISTORY_TURNS = 8;
 const REPLY_FALLBACK = '没太听明白，能再说具体一点吗？';
 
@@ -166,6 +172,8 @@ function fallbackSuggestionChecks(diagnosis) {
   for (const cause of causes) {
     const part = stripSuffix(cause && cause.title);
     if (!part || seen.has(part)) continue;
+    // 只能拆检确认的原因不转成普通加查项，拆检必须单独走授权。
+    if (/(拆检|拆下|拆解|解体)/.test(String(cause && cause.confirm || '')) && !/(不拆|无需拆)/.test(String(cause && cause.confirm || ''))) continue;
     seen.add(part);
     const matchedStep = steps.find((step) => step.text.includes(part.slice(0, Math.min(4, part.length))));
     const haystack = `${(matchedStep && stepText(matchedStep)) || ''} ${cause.confirm || ''}`;
@@ -181,6 +189,20 @@ function fallbackSuggestionChecks(diagnosis) {
 
 function stepText(step) {
   return step ? String(step.text || '') : '';
+}
+
+// 当前轮没出诊断卡时，从最近一条 AI 消息里取上次诊断，兜底生成加查建议卡。
+function latestDiagnosisFromHistory(rows) {
+  for (let i = (rows || []).length - 1; i >= 0; i -= 1) {
+    const payload = rows[i] && rows[i].payload;
+    if (!payload) continue;
+    let obj = payload;
+    if (typeof payload === 'string') {
+      try { obj = JSON.parse(payload); } catch (error) { obj = null; }
+    }
+    if (obj && obj.diagnosis && typeof obj.diagnosis === 'object') return obj.diagnosis;
+  }
+  return null;
 }
 
 function cleanFalseButtonGuide(text) {
@@ -264,19 +286,63 @@ function unavailableResult(node, extra) {
   }, extra || {});
 }
 
+// 自然月按北京时间划界：每月 1 日 00:00（UTC+8）恢复额度。
+function shanghaiMonthRange(now) {
+  const offsetMs = 8 * 60 * 60 * 1000;
+  const at = now instanceof Date ? now.getTime() : Date.now();
+  const local = new Date(at + offsetMs);
+  const startMs = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - offsetMs;
+  const endMs = Date.UTC(local.getUTCFullYear(), local.getUTCMonth() + 1, 1) - offsetMs;
+  return { gte: new Date(startMs), lt: new Date(endMs) };
+}
+
+// 轮次按助手对话表里店员发出的消息计数：一次发送算一轮，工具调用与确认卡不另计。
+// 统计能力缺失或查询失败时放行，不因计数故障卡住门店正常使用。
+async function monthlyTurnCount(db, storeId, now) {
+  if (!db || !db.assistantMessage || typeof db.assistantMessage.count !== 'function') return null;
+  try {
+    return await db.assistantMessage.count({
+      where: {
+        storeId,
+        role: 'user',
+        createdAt: shanghaiMonthRange(now)
+      }
+    });
+  } catch (error) {
+    console.warn('[agent] quota count unavailable', error.code || error.name);
+    return null;
+  }
+}
+
 async function runAgent(auth, payload, options = {}) {
   const db = options.db || prisma;
   const services = Object.assign({}, options.services || {}, { db });
-  const node = (payload.page && payload.page.node) || payload.node || 'precheck';
+  const node = resolveNode((payload.page && payload.page.node) || payload.node || 'precheck');
   const orderId = payload.orderId;
   const text = cleanText(payload.text, 500);
   const images = resolveImages(payload, auth.storeId);
   if (!images.length && !text) throw badRequest('请先选择照片或输入文字');
 
+  // 门店订阅到期（宽限期满）：先于 AI 轮次判断拦截，提示续费而不是「次数用完」。
+  const subscriptionState = await subscription.loadStoreSubscription(db, auth.storeId, options.now || new Date());
+  if (subscriptionState && !subscriptionState.allowed) {
+    return unavailableResult(node, { subscriptionExpired: true, notice: NOTICE_SUBSCRIPTION_EXPIRED });
+  }
+
   const aiConfig = options.config || config.assistant;
   const useDefaultModel = typeof options.callModel !== 'function';
   if (useDefaultModel && (!aiConfig || !aiConfig.enabled || !aiConfig.apiKey)) {
     return unavailableResult(node);
+  }
+  const limitRaw = options.monthlyTurnLimit !== undefined
+    ? Number(options.monthlyTurnLimit)
+    : Number(aiConfig && aiConfig.monthlyTurnLimit);
+  const monthlyTurnLimit = Number.isFinite(limitRaw) && limitRaw >= 1
+    ? Math.floor(limitRaw)
+    : DEFAULT_MONTHLY_TURN_LIMIT;
+  const usedTurns = await monthlyTurnCount(db, auth.storeId, options.now || new Date());
+  if (usedTurns !== null && usedTurns >= monthlyTurnLimit) {
+    return unavailableResult(node, { quotaExceeded: true, notice: NOTICE_QUOTA_EXHAUSTED });
   }
 
   const order = await (services.orderService || orderService).loadOrder(orderId, auth.storeId, db);
@@ -302,19 +368,12 @@ async function runAgent(auth, payload, options = {}) {
     summary: keepText(pageInput.summary, 8000),
     fields: normalizePageFields(pageFields)
   };
-  const visibleDemand = cleanText(pageFields.demand, 500);
-  let contextOrder = order;
-  if (visibleDemand && String(order.ownerRequest || '').trim() !== visibleDemand) {
-    try {
-      await precheckCapability.updateIntake(orderId, { demand: visibleDemand }, auth, services);
-    } catch (error) {
-      console.warn('[agent] page demand sync failed');
-    }
-    contextOrder = Object.assign({}, order, { ownerRequest: visibleDemand });
-  }
+  // 页面文字只作为本轮上下文交给模型；是否写入服务端必须由模型调用写工具并成功返回，不能在这里抢跑落库。
+  const contextOrder = order;
+  const crossNode = detectCrossNodeTargets(text, node);
   let precheckState = null;
   try {
-    precheckState = await precheckCapability.readPrecheckState(orderId, auth, services);
+    precheckState = await precheckCapability.readPrecheckState(orderId, auth, services, page);
   } catch (error) {
     precheckState = null;
   }
@@ -333,7 +392,9 @@ async function runAgent(auth, payload, options = {}) {
         .slice(0, 20)
         .map((item) => ({ id: item.id, name: item.name || '', result: item.result })),
       photos: images.map((image, index) => ({ index: index + 1, url: image.url })),
-      pendingVision: { total: pendingVision.total, loadedCount: pendingVision.loaded.length }
+      pendingVision: { total: pendingVision.total, loadedCount: pendingVision.loaded.length },
+      expandedNodes: crossNode.nodes,
+      expandedLabels: crossNode.labels
     })
   }];
   historyRows.forEach((row) => {
@@ -343,11 +404,20 @@ async function runAgent(auth, payload, options = {}) {
     const speaker = row.node && row.node !== node ? `【${NODE_LABELS[row.node] || row.node}】` : '';
     messages.push({ role: row.role === 'ai' ? 'assistant' : 'user', content: `${speaker}${content}` });
   });
+  // 历史里的 AI 旧回答（如“还有5项没做/未举升”）容易压过系统提示；把本轮最新页面摘要和清单紧贴当前问题再喂一次，
+  // 让模型优先按当前页面事实回答，而不是复述过期历史。
+  const latestPageLines = [];
+  if (page.summary) latestPageLines.push(`页面摘要：${keepText(page.summary, 800)}`);
+  const latestChecklist = String((page.fields && page.fields['页面检查清单全部项目当前值']) || '').trim();
+  if (latestChecklist) latestPageLines.push(`页面检查清单全部项目当前值：\n${keepText(latestChecklist, 2000)}`);
+  const pageTruthPrefix = latestPageLines.length
+    ? `【本轮最新页面状态（最高优先级；与历史对话冲突时一律以这里为准，不得复述历史旧缺项/旧状态）】\n${latestPageLines.join('\n')}\n【店员本轮问题】\n`
+    : '';
   if (loadedImages.length) {
     messages.push({
       role: 'user',
       content: [
-        { type: 'text', text: text || '请看照片' },
+        { type: 'text', text: `${pageTruthPrefix}${text || '请看照片'}` },
         ...loadedImages.map((image) => ({
           type: 'image_url',
           image_url: { url: `data:${image.contentType || 'image/jpeg'};base64,${image.buffer.toString('base64')}` }
@@ -355,7 +425,7 @@ async function runAgent(auth, payload, options = {}) {
       ]
     });
   } else {
-    messages.push({ role: 'user', content: text });
+    messages.push({ role: 'user', content: `${pageTruthPrefix}${text}` });
   }
   // 工具回执只有 JSON 文本，模型看不到 URL 背后的像素；这里把当前节点最近未保存压缩图真正塞进用户消息。
   messages[messages.length - 1] = pendingPhotoContext.appendToUserMessage(messages[messages.length - 1], pendingVision);
@@ -409,7 +479,7 @@ async function runAgent(auth, payload, options = {}) {
     outcome = await runToolLoop({
       messages,
       tools,
-      advertisedTools: selectToolsForNode(tools, node),
+      advertisedTools: selectToolsForNode(tools, node, { expandNodes: crossNode.nodes }),
       callModel,
       maxSteps: options.maxSteps || 8,
       ctx: {
@@ -418,6 +488,7 @@ async function runAgent(auth, payload, options = {}) {
         services,
         node,
         page,
+        userText: text,
         confirmSecret: options.confirmSecret,
         authorizeTool: (tool) => toolDenied(auth, tool),
         createConfirmation
@@ -437,18 +508,21 @@ async function runAgent(auth, payload, options = {}) {
     const receipts = actions.filter((action) => action.ok && action.receipt).map((action) => action.receipt);
     reply = receipts.length ? receipts.slice(0, 4).join('；') : REPLY_FALLBACK;
   }
-  // 终极兜底：正文引导了「采用并加入清单」但界面没有确认卡时，自动补一张待确认卡（不直接落库）；无诊断可提炼时改写掉假按钮指引。
-  if (node === 'precheck' && MISSING_CONFIRM_BUTTON_RE.test(reply)) {
+  // 终极兜底：正文引导了「采用并加入清单」或店员明确要求写入页面，但界面没有确认卡时，自动补一张待确认卡（不直接落库）；无诊断可提炼时改写掉假按钮指引。
+  const wantsPrecheckWrite = node === 'precheck' && explicitPrecheckWriteIntent(text);
+  if (node === 'precheck' && (MISSING_CONFIRM_BUTTON_RE.test(reply) || wantsPrecheckWrite)) {
     const hasSuggestionCard = outcome.confirmations.some((item) => item && item.tool === 'add_precheck_suggestions');
     if (!hasSuggestionCard) {
       const suggestionTool = findTool(tools, 'add_precheck_suggestions');
-      const checks = fallbackSuggestionChecks(diagnosis);
+      const checks = fallbackSuggestionChecks(diagnosis || latestDiagnosisFromHistory(historyRows));
       if (suggestionTool && checks.length && !toolDenied(auth, suggestionTool)) {
         const args = { checks };
         const created = await createConfirmation(suggestionTool, args);
         outcome.confirmations.push(Object.assign({ title: suggestionTool.title, args: created.args || args }, created));
-        reply = '结合上面的诊断分析，建议补充以下检查项。点下方「采用并加入清单」后才会加入预检清单，不用就点「不用」。';
-      } else {
+        reply = wantsPrecheckWrite
+          ? '已整理成加查建议卡，点下方「采用并加入清单」后才会加入预检清单，不用就点「不用」。'
+          : '结合上面的诊断分析，建议补充以下检查项。点下方「采用并加入清单」后才会加入预检清单，不用就点「不用」。';
+      } else if (MISSING_CONFIRM_BUTTON_RE.test(reply)) {
         reply = cleanFalseButtonGuide(reply);
       }
     }
@@ -639,5 +713,6 @@ module.exports = {
   undoAgentAction,
   getAgentDraft,
   sanitizeAssistantReply,
-  NOTICE_UNAVAILABLE
+  NOTICE_UNAVAILABLE,
+  NOTICE_QUOTA_EXHAUSTED
 };

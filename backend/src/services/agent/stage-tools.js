@@ -12,18 +12,10 @@ const legalCase = require('./case-capability');
 
 const EMPTY_PARAMS = { type: 'object', properties: {}, additionalProperties: false };
 
-function photoArray(max, evidenceKinds, extraProperties) {
-  const properties = {
-    id: { type: 'string', maxLength: 80, description: '未保存照片编号（照抄只读工具 pendingPhotos 或本轮附图标注的 id）；传入后按原照片记录就地转正绑定，不新建第二条。本轮对话框新图不填' },
-    url: { type: 'string', minLength: 1, maxLength: 2000, description: '照片地址（storage://...）：对话框照片照抄本轮附带地址，未保存照片照抄 pendingPhotos 或附图标注的 url' },
-    caption: { type: 'string', maxLength: 200, description: '照片说明，写画面实际反映的情况，不要填“待配文”' }
-  };
-  if (evidenceKinds) {
-    properties.evidenceKind = { type: 'string', enum: evidenceKinds, description: '照片用途（旧件/新件/装配过程/扭矩/完工）' };
-  }
-  Object.assign(properties, extraProperties || {});
-  const item = { type: 'object', properties, required: ['url', ...(evidenceKinds ? ['evidenceKind'] : [])], additionalProperties: false };
-  return { type: 'array', maxItems: max, items: item };
+const { photoArraySchema } = require('./photo-schema');
+
+function photoArray(max, evidenceKinds, extraProperties, options = {}) {
+  return photoArraySchema(Object.assign({ max, evidenceKinds, extraProperties }, options));
 }
 
 const partsArray = {
@@ -194,7 +186,7 @@ function createStageTools(options = {}) {
       node: 'teardown',
       requiresConfirmation: true,
       permission: PERMISSIONS.PRECHECK_WRITE,
-      description: '把已完成的拆检结果发布为拆检报告，并返回车主查看链接。所有已授权部位都记录结果后才能发布。',
+      description: '补发/重发拆检报告并返回车主查看链接（拆检结果记全后系统已自动生成报告并随报价单发车主，一般只在店员要求单独补发报告链接时使用）。所有已授权部位都记录结果后才能发布。',
       parameters: EMPTY_PARAMS,
       preview: () => '发布拆检报告并生成车主查看链接',
       execute: async (args, ctx) => teardown.publishTeardownReport(ctx.orderId, ctx.auth, ctx.services)

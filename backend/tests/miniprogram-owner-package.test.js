@@ -106,6 +106,10 @@ function packageDetail(overrides = {}) {
       unchecked: [],
       notice: '本报告记录本次到店检查所能看到的情况。'
     },
+    teardownHistory: [{
+      id: 'ti0', part: '发动机', result: 'abnormal', resultLabel: '发现异常',
+      finding: '皮带弹力不足老化', photos: [{ id: 'p_hist', url: 'https://img/hist.jpg', caption: '发动机皮带' }]
+    }],
     canConfirm: true,
     notice: '本次确认只针对上述检查报告、拆检范围、费用及可预见风险。',
     confirmationStatement: '我已阅读本次车辆检查报告、拆检方案与拆检费用，明确同意按上述内容拆检，并按上述费用约定承担 200.00 元费用。'
@@ -130,11 +134,18 @@ test('合并包页面已注册，接口已导出，门店端拆检页发送的�
   assert.match(teardownPage, /\/pages\/owner\/package\/index\?token=/);
 
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/owner/package/index.wxml'), 'utf8');
-  assert.match(wxml, /车辆检查报告/);
-  assert.match(wxml, /本次要拆的部位/);
-  assert.match(wxml, /拆检费用怎么收/);
+  assert.match(wxml, /本次拆检范围/);
+  assert.match(wxml, /预检结果/);
+  assert.match(wxml, /历史拆检结果/);
   assert.match(wxml, /detail\.confirmationStatement/);
   assert.match(wxml, /<form-error-panel/);
+  assert.match(wxml, /确认授权 · \{\{amountText\}\}/);
+  const formAt = wxml.indexOf('本次拆检范围');
+  const precheckTagAt = wxml.indexOf('>预检结果<');
+  const historyTagAt = wxml.indexOf('历史拆检结果 {{teardownHistory.length}}');
+  assert.ok(formAt > 0 && precheckTagAt > formAt && historyTagAt > precheckTagAt, '当前授权表单位于最前，预检与历史结果标签排在其后');
+  assert.doesNotMatch(wxml, /package-hero/);
+  assert.doesNotMatch(wxml, /请您留意/);
 });
 
 test('车主端合并包一次呈现报告、拆检方案与拆检报价；未勾选不能确认', async () => {
@@ -169,6 +180,13 @@ test('车主端合并包一次呈现报告、拆检方案与拆检报价；未�
     assert.equal(page.data.precheckReport.issues.length, 1);
     assert.equal(page.data.precheckReport.scopeLabel, '预检报告');
     assert.equal(page.data.detail.items.length, 1);
+    assert.equal(page.data.teardownHistory.length, 1);
+    assert.equal(page.data.reportExpanded, false, '预检结果默认收起');
+    assert.equal(page.data.historyExpanded, false, '历史拆检结果默认收起');
+    page.toggleHistory();
+    assert.equal(page.data.historyExpanded, true);
+    page.toggleReport();
+    assert.equal(page.data.reportExpanded, true);
 
     // 没有勾选确认声明：不能提交。
     page.confirm();
@@ -182,8 +200,7 @@ test('车主端合并包一次呈现报告、拆检方案与拆检报价；未�
     page.confirm();
     await flush();
     assert.deepEqual(confirmed, [{ token: 'tk_package', payload: { confirmed: true } }]);
-    assert.equal(calls.modals.length, 1);
-    assert.match(calls.modals[0].content, /确认后门店才会拆检/);
+    assert.equal(calls.modals.length, 0, '勾选并点按钮后直接提交，不再二次弹窗');
     assert.equal(loads, 2, '确认后重新读取合并包');
     assert.equal(page.data.detail.authorization.status, 'confirmed');
     assert.equal(page.data.agreed, false, '确认后勾选状态复位');
@@ -258,6 +275,7 @@ test('车主端存在深度诊断/拆检费时提示本次只是预报价，没�
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxml'), 'utf8');
   const wxss = fs.readFileSync(path.join(ROOT, 'pages/owner/quote/index.wxss'), 'utf8');
   assert.match(wxml, /wx:if="\{\{hasInspection\}\}" class="owner-prequote">同意拆检费仅授权该行明确列出的部位；未列出的部位不在本次授权内，可先向门店确认拆检部位。/);
+  assert.match(wxml, /\{\{item\.scopePart\}\}/);
   assert.match(wxss, /\.owner-prequote\b/);
 
   api.getOwnerQuote = async () => ({
@@ -265,7 +283,8 @@ test('车主端存在深度诊断/拆检费时提示本次只是预报价，没�
       id: 'q_prequote', kind: 'main', status: 'sent', version: 1, total: 10000,
       lines: [{
         id: 'l_diag', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, price: 10000, amount: 10000,
-        feeTerms: '检测费可抵扣后续维修费', evidenceNote: '拆检异响来源'
+        feeTerms: '检测费可抵扣后续维修费', evidenceNote: '拆检异响来源',
+        proposedScopeSnapshot: { items: [], scopePart: '发动机机舱、底盘', risks: '拆装风险' }
       }]
     },
     canDecide: true,
@@ -277,6 +296,7 @@ test('车主端存在深度诊断/拆检费时提示本次只是预报价，没�
     withInspection.load();
     await flush();
     assert.equal(withInspection.data.hasInspection, true);
+    assert.equal(withInspection.data.lines[0].scopePart, '发动机机舱、底盘');
 
     api.getOwnerQuote = async () => ({
       quote: {

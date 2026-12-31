@@ -11,6 +11,7 @@ const { precheckGaps } = require('../domain/precheck');
 const { committedPhotos } = require('../domain/photo-pending');
 const { missingIntakeEvidencePhotos } = require('../../../constants/vehicle-precheck');
 const { loadOrder } = require('./order-service');
+const teardownService = require('./teardown-service');
 const { recordAudit } = require('./audit-service');
 const storeKnowledge = require('./store-knowledge-service');
 const storage = require('./storage-service');
@@ -19,6 +20,7 @@ const { findAuthorization, quoteInspectionAuthorization, authorizationScopeSnaps
 const { pickReportForQuote } = require('../../../utils/quote-report');
 const { lineAmountCents } = require('../../../utils/quote-line');
 const { uncheckedItemsFor } = require('../../../constants/precheck-checklist');
+const { PART_TIER_VALUES, PART_BASIS_VALUES } = require('../../../constants/part-types');
 const {
   uncheckedItemsOfQuote,
   uncheckedProgressOf,
@@ -260,22 +262,23 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
     // 结算只累计车主已同意的增项（见 domain/workflow.js settlementAmounts）。
     // 同一时刻仍只允许一个待确认增项：上一版还在待确认时会被作废重发（见下方 void 分支）。
     if (kind === 'main' && previous && previous.status === 'confirmed') {
-      throw conflict('车主已确认的主报价不能修改；新增项目请走补充报价');
+      throw conflict('车主已确认的报价单不能修改；新增项目请重新发起报价');
     }
     if (kind === 'supplement' && !confirmedMainQuote(order)) {
-      throw conflict('主报价确认后才能发起增项报价');
+      throw conflict('车主确认报价单后才能新增报价');
     }
     if (kind === 'supplement' && order.qualityStatus === 'passed') {
       throw conflict('竣工检验已通过；如确需新增项目，请由主管记录返工并重新开工后再发起增项');
     }
-    // 二次报价随拆检报告一起发车主确认：已授权拆检没记全结果或没发布报告前不许发增项。
+    // 二次报价随拆检结果一起发车主确认：已授权拆检没记全结果前不许发增项；记全后拆检报告已由系统自动生成，不再要求单独发布。
     if (kind === 'supplement') {
       const teardownAuthorizations = order.diagnosticAuthorizations || [];
       const authorized = teardownDomain.authorizedItems(order.teardownItems || [], teardownAuthorizations);
       const missing = teardownDomain.missingResultItems(order.teardownItems || [], teardownAuthorizations);
-      if (authorized.length && (missing.length || !(order.teardownReports || []).length)) {
-        throw conflict('拆检尚未完成：请先记录全部已授权部位的拆检结果并发布拆检报告；补充报价会连同拆检报告一起发车主确认', 'TEARDOWN_REPORT_REQUIRED');
+      if (authorized.length && missing.length) {
+        throw conflict('拆检尚未完成：请先记录全部已授权部位的拆检结果；后续报价单会连同拆检结果一起发车主确认', 'TEARDOWN_RESULTS_REQUIRED');
       }
+      if (authorized.length) await teardownService.ensureReportSnapshot(tx, order, auth, { auto: true });
     }
     // 预检未完成时默认拦住；店员本人选择「仍然报价」时放行，并把「预检未完成强行报价」与当时缺哪些项留在报价单和审计里。
     // v2 的接车油量/电量文字与仪表双照是必留证，强行报价不能绕过；增项报价不重复卡。
@@ -299,15 +302,10 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
     const quoteChangeReason = forcedMark
       ? (changeReason ? `${changeReason}｜${forcedMark}` : forcedMark).slice(0, 500)
       : changeReason;
-    if (kind === 'supplement') {
-      if (changeReason.length < 2) throw badRequest('请填写增项原因，便于车主核对');
-      const hasEvidence = lines.some((line) => line.evidence && line.evidence.photoId);
-      if (!hasEvidence) throw badRequest('增项请至少关联一张已确认说明的检测或施工照片');
-    }
 
     const hasInspectionFee = lines.some((line) => line.kind === 'inspection');
     if (kind === 'supplement' && hasInspectionFee) {
-      throw badRequest('增项报价不能新增深度诊断/拆检费；该费用须在施工前单独授权');
+      throw badRequest('新增报价不能包含「深度诊断/拆检费」；该费用须在施工前单独授权');
     }
     const authorization = hasInspectionFee
       ? resolveInspectionAuthorization(order, lines, payload.diagnosticAuthorizationId)
@@ -330,13 +328,14 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
       }
     }
     const inspectionRisksForCreate = String((inspectionLine && inspectionLine.risks) || '').trim().slice(0, 500) || DEFAULT_SCOPE_RISKS;
+    const manualScopePart = inspectionLine ? String(inspectionLine.scopePart || '').trim().slice(0, 60) : '';
     const scopeSnapshot = inspectionLine
-      ? basisRules.buildScopeSnapshot(scopeItems, {
+      ? Object.assign(basisRules.buildScopeSnapshot(scopeItems, {
         amountCents: Number(inspectionLine.price || 0) * Number(inspectionLine.qty || 1),
         feeTerms: inspectionLine.feeTerms || '',
         risks: inspectionRisksForCreate,
         inspectionItems: order.inspectionItems || []
-      })
+      }), manualScopePart && !scopeItems.length ? { scopePart: manualScopePart } : {})
       : null;
     const softWarnings = inspectionLine && !authorization
       ? basisRules.unconfirmedBasisWarnings(scopeItems, order.inspectionItems || [])
@@ -373,7 +372,7 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
         auth,
         orderId,
         action: 'quote.voided',
-        text: `${kind === 'supplement' ? '补充报价' : '主报价'} v${previous.version} 已作废，重新编辑`
+        text: `报价单 v${previous.version} 已作废，重新编辑`
       });
     }
 
@@ -417,6 +416,13 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
             partSource: line.kind === 'repair' && line.supplyType === 'parts' ? line.partSource : '',
             partBrand: line.kind === 'repair' && line.supplyType === 'parts' ? String(line.partBrand || '').trim() : '',
             partModel: line.kind === 'repair' && line.supplyType === 'parts' ? String(line.partModel || '').trim() : '',
+            // 配件类型/选择依据只对含配件行保存；车主自带的类型固定为 customer，不猜门店偏好。
+            partTier: line.kind === 'repair' && line.supplyType === 'parts'
+              ? (line.partSource === 'customer' ? 'customer'
+                : (PART_TIER_VALUES.includes(line.partTier) && line.partTier !== 'customer' ? line.partTier : ''))
+              : '',
+            partBasis: line.kind === 'repair' && line.supplyType === 'parts'
+              && PART_BASIS_VALUES.includes(line.partBasis) ? line.partBasis : '',
             warranty: line.kind === 'repair' && line.supplyType === 'parts' ? String(line.warranty || '').trim() : '',
             partsFeeCents: line.kind === 'repair' && [line.partsFee, line.laborFee, line.otherFee].some((value) => value !== undefined && value !== null)
               ? (line.partsFee ?? 0) : null,
@@ -441,14 +447,14 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
       auth,
       orderId,
       action: kind === 'supplement' ? 'quote.supplement_issued' : 'quote.issued',
-      text: `${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已生成，等待发给车主确认${scopeItems.length ? `；拆检范围限定：${scopeItems.map((item) => item.part).join('、')}` : ''}`
+      text: `报价单 v${version} 已生成，等待发给车主确认${scopeItems.length ? `；拆检范围限定：${scopeItems.map((item) => item.part).join('、')}` : ''}`
     });
     if (forcedMark) {
       await recordAudit(tx, {
         auth,
         orderId,
         action: 'quote.forced_without_precheck',
-        text: `${forcedMark}；${kind === 'supplement' ? '增项报价' : '报价'} v${version} 已生成，等待发给车主确认`
+        text: `${forcedMark}；报价单 v${version} 已生成，等待发给车主确认`
       });
     }
   });
@@ -685,8 +691,8 @@ async function confirmQuoteById(orderId, quoteId, auth, options = {}) {
       orderId,
       action: quote.kind === 'supplement' ? 'quote.supplement_confirmed' : 'quote.confirmed',
       text: channel === 'owner_link'
-        ? `车主通过专属链接逐项确认${quote.kind === 'supplement' ? '追加项目及补充报价' : '报价'}；仅同意项目进入施工与结算${preauthorizedAuthorization ? `；诊断/拆检费沿用已匹配的事前确认 ${preauthorizedAuthorization.id}` : ''}${inspectionAudit}`
-        : `店员${actorName}当面记录车主逐项确认${quote.kind === 'supplement' ? '追加项目及补充报价' : '报价'}${preauthorizedAuthorization ? `；诊断/拆检费沿用已匹配的事前确认 ${preauthorizedAuthorization.id}` : ''}${inspectionAudit}`,
+        ? `车主通过专属链接逐项确认${quote.kind === 'supplement' ? '后续报价单项目' : '报价单'}；仅同意项目进入施工与结算${preauthorizedAuthorization ? `；诊断/拆检费沿用已匹配的事前确认 ${preauthorizedAuthorization.id}` : ''}${inspectionAudit}`
+        : `店员${actorName}当面记录车主逐项确认${quote.kind === 'supplement' ? '后续报价单项目' : '报价单'}${preauthorizedAuthorization ? `；诊断/拆检费沿用已匹配的事前确认 ${preauthorizedAuthorization.id}` : ''}${inspectionAudit}`,
       channel: channel === 'owner_link' ? 'owner_link' : 'merchant_proxy'
     });
   });

@@ -34,6 +34,13 @@ model Store {
   certificateNoteDefault String @default("") @db.VarChar(200)
   // 门店开票口径（票种/税率/开票所需信息）：写进案例固定 FAQ 的「能不能开票」，供车主和 AI 直接引用。
   invoiceNote    String   @default("") @db.VarChar(160)
+  // 门店自选的配件选择原则；只展示已选规则，不推断门店偏好。
+  partsPolicy    Json?
+  // 门店官方主页（官网/公众号/头条/地图等）链接，用作结构化数据 sameAs。
+  officialLinks  Json?
+  // 门店订阅：试用截止（注册起 7 天）与付费/线下开通截止；状态由两字段派生，不单独存状态列。
+  trialEndsAt    DateTime?
+  paidThroughAt  DateTime?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -47,6 +54,30 @@ model Store {
   appointments  Appointment[]
   feeTerms      StoreFeeTerm[]
   parts         StorePart[]
+  subscriptionOrders SubscriptionOrder[]
+}
+
+// 门店订阅订单：微信支付（wechat）与线下收款后台开通（offline）共用一张表。
+model SubscriptionOrder {
+  id            String    @id @default(cuid())
+  outTradeNo    String    @unique @db.VarChar(40)
+  storeId       String
+  plan          String    @db.VarChar(20)
+  amount        Int
+  days          Int
+  channel       String    @db.VarChar(20)
+  status        String    @default("pending") @db.VarChar(20)
+  transactionId String    @default("") @db.VarChar(64)
+  operatorName  String    @default("") @db.VarChar(40)
+  note          String    @default("") @db.VarChar(200)
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, createdAt])
+  @@index([storeId, status])
 }
 
 model StoreRegistration {
@@ -616,6 +647,9 @@ model QuoteLine {
   partBrand             String    @default("") @db.VarChar(80)
   partModel             String    @default("") @db.VarChar(120)
   partSource            String    @default("") @db.VarChar(30)
+  // 配件类型与选择依据：只记录真实选择，公开案例/门店页据此展示，不推断门店偏好。
+  partTier              String    @default("") @db.VarChar(30)
+  partBasis             String    @default("") @db.VarChar(30)
   warranty              String    @default("") @db.VarChar(120)
   // 可选费用拆分，单位为整个报价项目；NULL 表示打包价未拆分，0 是已确认的明确金额。
   partsFeeCents         Int?
@@ -950,6 +984,7 @@ model AssistantMessage {
   order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, node, createdAt])
+  @@index([storeId, role, createdAt])
 }
 
 // 阶段草稿：按工单 + 节点保存服务端草稿与撤回历史，换设备或重新打开都能接着做。

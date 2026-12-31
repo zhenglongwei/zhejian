@@ -450,14 +450,14 @@ test('AI 直接应用：空白字段与检查项全部填入，留证与安全�
   assert.ok(page.data.photos.some((photo) => photo.itemKey === tire.key && photo.url === 'storage://a'));
 });
 
-test('已锁定与未举升的项目不改；已有结论不一致时交给店员选择', async () => {
+test('已锁定项目不改；举升组项目不再受举升限制；已有结论不一致时交给店员选择', async () => {
   const page = setupPage();
   const light = findItem(page, 'light_low_high');
   const turn = findItem(page, 'light_turn');
   const brake = findItem(page, 'brake_thickness');
   light.result = 'normal';
   turn.locked = true;
-  brake.liftBlocked = true;
+  assert.equal(brake.liftBlocked, false);
   const applied = await page.applyAssistantDraft({
     vehicle: {},
     decoded: null,
@@ -467,10 +467,10 @@ test('已锁定与未举升的项目不改；已有结论不一致时交给店�
   }, []);
   assert.equal(light.result, 'normal');
   assert.equal(turn.result, '');
-  assert.equal(brake.result, 'unchecked', '未举升的举升组自动记为未检');
-  assert.deepEqual(applied.items, []);
+  assert.equal(brake.result, 'abnormal', '举升组项目可直接按 AI 识别记录');
+  assert.deepEqual(applied.items, [brake.name]);
   assert.match(applied.summary.skippedText, /转向灯（已锁定）/);
-  assert.match(applied.summary.skippedText, /刹车片\/刹车盘厚度（未举升）/);
+  assert.doesNotMatch(applied.summary.skippedText, /未举升/);
   assert.equal(applied.conflicts.length, 1);
   assert.equal(applied.conflicts[0].kind, 'item');
   assert.equal(applied.conflicts[0].label, '远近光');
@@ -480,83 +480,14 @@ test('已锁定与未举升的项目不改；已有结论不一致时交给店�
   assert.equal(applied.conflicts[0].nextText, '按照您上传的照片分析，结论是「异常」，部位「部位」，说明「现象」');
 });
 
-test('举升联动：说出举升组项目的发现时自动勾选举升并记录，回执告知且可撤回', async () => {
+test('取消举升开关：底盘项直接可记录，口述没举升不再回退或锁定任何项目', async () => {
   const page = setupPage();
   const suspension = findItem(page, 'suspension');
   const brake = findItem(page, 'brake_thickness');
-  assert.equal(page.data.liftDone, false);
-  assert.equal(suspension.liftBlocked, true);
-  assert.equal(suspension.result, 'unchecked');
-  assert.equal(suspension.autoUnchecked, true);
-
-  const applied = await page.applyAssistantDraft({
-    vehicle: {},
-    decoded: null,
-    liftState: 'lifted',
-    checked: [{
-      checklistKey: 'suspension',
-      name: suspension.name,
-      result: 'abnormal',
-      bodyPart: '前摆臂胶套',
-      note: '胶套有些松动',
-      confidence: 'high',
-      sourceIndex: 0
-    }]
-  }, []);
-
   assert.equal(page.data.liftDone, true);
   assert.equal(suspension.liftBlocked, false);
+  assert.equal(suspension.result, '');
   assert.equal(suspension.autoUnchecked, false);
-  assert.equal(suspension.result, 'abnormal');
-  assert.equal(suspension.bodyPart, '前摆臂胶套');
-  assert.equal(suspension.note, '胶套有些松动');
-  // 其他举升组项目一并解除阻断，等待逐项检查。
-  assert.equal(brake.liftBlocked, false);
-  assert.equal(brake.autoUnchecked, false);
-  assert.equal(brake.result, '');
-  assert.deepEqual(applied.items, [suspension.name]);
-  assert.equal(applied.summary.liftText, '已勾选举升');
-  assert.equal(applied.summary.undo.lift.value, false);
-  assert.equal(applied.summary.undoable, true);
-  // 进度里不再出现举升待做，给出明确下一步。
-  assert.match(applied.summary.progressText, /还不能完成预检/);
-  assert.match(applied.summary.progressText, /下一步：先检查「远近光」/);
-  assert.doesNotMatch(applied.summary.progressText, /需举升|举升组未举升/);
-
-  // 撤回后举升与检查项都回到原样。
-  const undone = await page.undoAssistantApply('');
-  assert.equal(undone.done, true);
-  assert.ok(undone.names.includes('举升'));
-  assert.equal(page.data.liftDone, false);
-  assert.equal(suspension.result, 'unchecked');
-  assert.equal(suspension.liftBlocked, true);
-  assert.equal(suspension.bodyPart, '');
-  assert.equal(suspension.note, '');
-  assert.equal(brake.result, 'unchecked');
-  assert.equal(brake.liftBlocked, true);
-});
-
-test('举升联动：明确说没举升时取消举升，举升组已记结论回退未检查并告知', async () => {
-  const page = setupPage();
-  const built = page.buildChecklist([], true, false, false);
-  page.data.checklist = built.checklist;
-  page.data.extras = built.extras;
-  page.data.liftDone = true;
-  const suspension = findItem(page, 'suspension');
-  Object.assign(suspension, {
-    result: 'abnormal',
-    handling: 'suggest',
-    handlingLabel: '建议处理',
-    bodyPart: '前摆臂胶套',
-    note: '胶套有些松动',
-    aiApplied: true,
-    aiReview: 'both',
-    autoUnchecked: false
-  });
-  const brake = findItem(page, 'brake_thickness');
-  brake.result = 'normal';
-  const oilPan = findItem(page, 'oil_pan');
-  assert.equal(oilPan.result, '');
 
   const applied = await page.applyAssistantDraft({
     vehicle: {},
@@ -573,41 +504,18 @@ test('举升联动：明确说没举升时取消举升，举升组已记结论�
     }]
   }, []);
 
-  assert.equal(page.data.liftDone, false);
-  assert.equal(suspension.result, 'unchecked');
-  assert.equal(suspension.autoUnchecked, true);
-  assert.equal(suspension.liftBlocked, true);
-  assert.equal(suspension.handling, '');
-  assert.equal(suspension.bodyPart, '');
-  assert.equal(suspension.note, '');
-  assert.equal(suspension.aiApplied, false);
-  assert.equal(brake.result, 'unchecked');
-  assert.equal(brake.autoUnchecked, true);
-  assert.equal(brake.liftBlocked, true);
-  assert.equal(oilPan.result, 'unchecked');
-  assert.equal(oilPan.liftBlocked, true);
-  assert.deepEqual(applied.items, []);
-  assert.equal(applied.summary.skippedText, '');
-  assert.match(applied.summary.liftText, /已取消举升/);
-  assert.match(applied.summary.liftText, /悬挂、球头、摆臂胶套.*已改回未检查/);
-  assert.equal(applied.summary.undo.lift.value, true);
-  assert.equal(applied.summary.undoable, true);
-
-  // 撤回恢复举升状态与原来的结论。
-  const undone = await page.undoAssistantApply('');
-  assert.equal(undone.done, true);
-  assert.ok(undone.names.includes('举升'));
-  assert.match(undone.names.join('、'), /悬挂、球头、摆臂胶套/);
   assert.equal(page.data.liftDone, true);
-  assert.equal(suspension.result, 'abnormal');
   assert.equal(suspension.liftBlocked, false);
+  assert.equal(suspension.result, 'abnormal');
   assert.equal(suspension.bodyPart, '前摆臂胶套');
   assert.equal(suspension.note, '胶套有些松动');
-  assert.equal(brake.result, 'normal');
-  assert.equal(oilPan.result, '');
+  assert.equal(brake.liftBlocked, false);
+  assert.equal(brake.result, '');
+  assert.deepEqual(applied.items, [suspension.name]);
+  assert.equal(applied.summary.liftText, '');
 });
 
-test('举升联动：举升状态没变化时不产生举升回执，也不占撤回快照', async () => {
+test('口述举升状态不再产生举升回执，也不占撤回快照', async () => {
   const page = setupPage();
   const applied = await page.applyAssistantDraft({
     vehicle: {},
@@ -615,7 +523,7 @@ test('举升联动：举升状态没变化时不产生举升回执，也不占�
     liftState: 'not_lifted',
     checked: []
   }, []);
-  assert.equal(page.data.liftDone, false);
+  assert.equal(page.data.liftDone, true);
   assert.equal(applied.summary.liftText, '');
   assert.equal(applied.summary.undo, undefined);
   assert.equal(applied.summary.undoable, undefined);
@@ -1098,7 +1006,7 @@ test('打开助手时带上当前清单上下文', () => {
   assert.equal(wiper.safety, false);
   assert.equal(wiper.checklistKey, 'wiper');
   assert.equal(wiper.liftRequired, false);
-  assert.equal(page.data.assistantContext.liftDone, false);
+  assert.equal(page.data.assistantContext.liftDone, true);
   const suspension = items.find((item) => item.checklistKey === 'suspension');
   assert.equal(suspension.liftRequired, true);
 });
@@ -1253,7 +1161,7 @@ test('每次应用后盘点进度：这次做了什么、还缺什么、为什�
   assert.match(asked.summary.progressText, /必检项未完成/);
   assert.match(asked.summary.progressText, /异常项证据不全/);
   assert.match(asked.summary.progressText, /需拆检的项未获车主授权/);
-  assert.match(asked.summary.progressText, /举升组未举升/);
+  assert.doesNotMatch(asked.summary.progressText, /举升组未举升/);
   assert.match(asked.summary.progressText, /车主诉求未填/);
   assert.match(asked.summary.progressText, /还不能完成预检/);
   assert.match(asked.summary.advance.hint, /预检还没满足完成条件/);
@@ -1712,7 +1620,7 @@ test('交车页：按本页交车校验列缺口，补齐后确认交车并给�
       items: [
         { key: 'quality', label: '竣工检验已完成', done: false },
         { key: 'settlement', label: '维修结算已结清', done: false },
-        { key: 'quote', label: '车主已确认主报价', done: true }
+        { key: 'quote', label: '车主已确认报价单', done: true }
       ]
     };
     assert.deepEqual(page.assistantGaps().map((gap) => gap.text), [
@@ -1904,9 +1812,9 @@ test('店员说「全部好了」：未记录必检项按口述记正常并标�
       claimComplete: { claimed: true, reason: '店员说其他全部正常' }
     }, [], 'm_all');
 
-    // 未记录的非举升必检项按口述记为正常，已有异常结论不覆盖，未举升项目不代记。
+    // 未记录的必检项（含底盘举升组）按口述记为正常，已有异常结论不覆盖。
     const oralItems = page.allItems().filter((item) => item.oral);
-    assert.equal(oralItems.length, 11);
+    assert.equal(oralItems.length, 12);
     assert.ok(oralItems.every((item) => item.result === 'normal'));
     assert.equal(turn.result, 'normal');
     assert.equal(turn.oral, true);
@@ -1914,10 +1822,10 @@ test('店员说「全部好了」：未记录必检项按口述记正常并标�
     assert.equal(turn.aiReview, '');
     assert.equal(body.result, 'abnormal');
     assert.equal(body.oral, false);
-    assert.equal(lift.result, 'unchecked');
-    assert.equal(lift.oral, false);
-    assert.match(applied.summary.oralText, /^其余 11 项按您说的记为正常：/);
-    assert.match(applied.summary.oralText, /含 6 项安全项/);
+    assert.equal(lift.result, 'normal');
+    assert.equal(lift.oral, true);
+    assert.match(applied.summary.oralText, /^其余 12 项按您说的记为正常：/);
+    assert.match(applied.summary.oralText, /含 7 项安全项/);
     assert.deepEqual(applied.summary.gaps, []);
     // 口述来源跟着本地草稿一起保存，重新进入页面仍是「按口述记正常」。
     const draft = page.serializeDraft();
@@ -1960,8 +1868,8 @@ test('口述全部正常不覆盖 AI 已要求补拍的项目，其余未记录�
     assert.equal(turn.result, 'normal');
     assert.equal(turn.oral, true);
     const oralItems = page.allItems().filter((item) => item.oral);
-    assert.equal(oralItems.length, 11);
-    assert.match(applied.summary.oralText, /^其余 11 项按您说的记为正常：/);
+    assert.equal(oralItems.length, 12);
+    assert.match(applied.summary.oralText, /^其余 12 项按您说的记为正常：/);
   } finally {
     trace.restore();
   }

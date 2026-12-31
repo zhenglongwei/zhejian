@@ -588,32 +588,29 @@ test('预检已完成或锁单时 planReadOnly 为 true，requestPlan 不发起�
   }
 });
 
-test('未举升时举升组整组自动记为未检，不再阻塞完成预检', () => {
+test('已移除车辆已举升开关：举升组不按举升锁定，项目直接可记录', () => {
   installWx();
   const page = setupPage();
   const liftGroup = page.data.checklist.find((group) => group.liftRequired);
   assert.ok(liftGroup.items.length > 0);
   liftGroup.items.forEach((item) => {
-    assert.equal(item.result, 'unchecked');
-    assert.equal(item.autoUnchecked, true);
-    assert.equal(item.liftBlocked, true);
+    assert.equal(item.liftBlocked, false);
+    assert.equal(item.autoUnchecked, false);
   });
-  const blocking = page.allItems().filter((item) => page.isRequiredNow(item) && !item.result);
-  assert.ok(!blocking.some((item) => item.liftRequired), '举升组必检项不再阻塞完成预检');
+  const brake = findItem(page, 'brake_thickness');
+  assert.equal(brake.result, '', '不再自动记未检');
+  const liftGi = page.data.checklist.findIndex((group) => group.liftRequired);
+  const brakeIi = page.data.checklist[liftGi].items.indexOf(brake);
+  page.setResult({ currentTarget: { dataset: { list: 'checklist', gi: liftGi, ii: brakeIi, result: 'normal' } } });
+  assert.equal(brake.result, 'normal', '举升组项目可直接记录正常');
 
-  // 举升后自动记的未检恢复为待检查，由店员逐项填写。
-  page.onLiftChange({ detail: { value: true } });
-  assert.equal(findItem(page, 'brake_thickness').result, '');
-  assert.equal(findItem(page, 'brake_thickness').autoUnchecked, false);
-
-  // 再关掉举升：整组重新记为未检。
-  page.onLiftChange({ detail: { value: false } });
-  assert.equal(findItem(page, 'brake_thickness').result, 'unchecked');
-  assert.equal(findItem(page, 'brake_thickness').autoUnchecked, true);
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.doesNotMatch(wxml, /车辆已举升|lift-row|onLiftChange|onLiftTap/);
+  assert.doesNotMatch(wxml, /举升项需先举升/);
   delete global.wx;
 });
 
-test('店员手动填过的举升项不被举升开关覆盖', () => {
+test('店员手动填过的举升项不被任何举升状态调用覆盖', () => {
   installWx();
   const page = setupPage();
   const liftGi = page.data.checklist.findIndex((group) => group.liftRequired);
@@ -623,7 +620,7 @@ test('店员手动填过的举升项不被举升开关覆盖', () => {
   assert.equal(page.data.checklist[liftGi].items[0].autoUnchecked, false);
 
   page.onLiftChange({ detail: { value: true } });
-  assert.equal(page.data.checklist[liftGi].items[0].result, 'na', '手动填的不适用不因举升被清空');
+  assert.equal(page.data.checklist[liftGi].items[0].result, 'na', '手动填的不适用保持不变');
   delete global.wx;
 });
 

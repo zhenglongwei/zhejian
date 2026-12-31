@@ -316,6 +316,108 @@ test('AI 只用于减少误报：名称对不上但 AI 认定同一件事时不�
   assert.equal(fabricated.confirmedMissingFindings.size, 0, '编造的项目名整行丢弃，不算 AI 确认漏项');
 });
 
+test('路试复现等症状型项不催报价：拆检根因覆盖后不再提示症状漏项；真正漏掉的拆检异常仍提醒', async () => {
+  const symptomOrder = baseOrder({
+    ownerRequest: '车辆启动时听到异响',
+    inspectionItems: [
+      {
+        id: 'i_road', name: '启动工况路试复现', planMethod: 'road', result: 'abnormal',
+        handling: 'now', bodyPart: '', note: '启动时有叽叽声', photoId: ''
+      }
+    ],
+    teardownItems: [
+      {
+        id: 't_belt', part: '外表和仪器检测都没', result: 'unchecked',
+        finding: '皮带弹力不足，老化', authorizationId: 'da1'
+      },
+      { id: 't_engine', part: '发动机', result: 'abnormal', finding: '火花塞老化，需更换', authorizationId: 'da1' }
+    ]
+  });
+  const findings = aiAlerts.findingsOf(symptomOrder);
+  assert.equal(findings[0].symptomOnly, true, '预检路试项标记为症状记录，不是维修项目');
+  assert.equal(findings[1].basisOnly, true, '留下实际记录的未拆检项只作报价依据参考，不当作已确认异常');
+  assert.equal(findings[2].symptomOnly, false, '拆检异常仍是需要核对的检测发现');
+  assert.equal(findings[2].basisOnly, false);
+
+  const prompt = aiAlerts.buildCoveragePrompt({
+    demand: '车辆启动时听到异响',
+    findings: findings.map((item) => ({
+      name: item.name,
+      note: item.note,
+      symptomOnly: item.symptomOnly,
+      basisOnly: item.basisOnly
+    })),
+    lines: [{ name: '更换火花塞' }, { name: '更换附件皮带' }]
+  });
+  assert.match(prompt, /车主主诉：车辆启动时听到异响/);
+  assert.match(prompt, /\[症状记录\] 【启动工况路试复现】说明：启动时有叽叽声（症状记录/);
+  assert.match(prompt, /\[参考记录\] 【外表和仪器检测都没】说明：皮带弹力不足，老化/);
+  assert.match(prompt, /【发动机】说明：火花塞老化，需更换/);
+  assert.match(prompt, /不是需要单独报价的维修项目/);
+  assert.match(prompt, /只照抄【】内的名称/);
+  assert.match(prompt, /不能因为它们没有单独报价而判漏项/);
+
+  // 模型有时会把整行说明一起抄回 finding / line，按清单原名识别前缀，不能整行丢掉导致全部对不上。
+  const echoed = aiAlerts.parseCoverage(JSON.stringify({
+    coverage: [
+      { finding: '[症状记录] 启动工况路试复现：启动时有叽叽声（症状记录，不是需要单独报价的维修项目）', line: '更换附件皮带' },
+      { finding: '发动机：火花塞老化，需更换', line: '更换火花塞' }
+    ],
+    unbasedLines: []
+  }), {
+    findings: [{ name: '启动工况路试复现' }, { name: '发动机' }],
+    lines: [{ name: '更换附件皮带' }, { name: '更换火花塞' }]
+  });
+  assert.equal(echoed.covered.size, 2);
+  assert.equal(echoed.basedLines.size, 2);
+  assert.equal(echoed.confirmedMissingFindings.size, 0);
+
+  const payload = {
+    quote: {
+      kind: 'supplement',
+      lines: [
+        { name: '更换火花塞', price: 35000, supplyType: 'parts' },
+        { name: '更换附件皮带', price: 18000, supplyType: 'parts' }
+      ]
+    }
+  };
+  const covered = await aiAlerts.scanAlerts('o1', payload, AUTH, {
+    client: createDb(symptomOrder),
+    aiConfig: AI_CONFIG,
+    fetchImpl: aiReply({
+      coverage: [
+        { finding: '启动工况路试复现', line: '更换火花塞' },
+        { finding: '外表和仪器检测都没', line: '更换附件皮带' },
+        { finding: '发动机', line: '更换火花塞' }
+      ],
+      unbasedLines: []
+    })
+  });
+  assert.equal(
+    covered.alerts.some((item) => item.type === 'missing_item'),
+    false,
+    '路试症状已由皮带与火花塞维修项目覆盖，不再提示「叽叽声没有报价」'
+  );
+  assert.equal(covered.alerts.some((item) => item.type === 'no_basis'), false);
+
+  const onlyBelt = await aiAlerts.scanAlerts('o1', {
+    quote: { kind: 'supplement', lines: [{ name: '更换附件皮带', price: 18000, supplyType: 'parts' }] }
+  }, AUTH, {
+    client: createDb(symptomOrder),
+    aiConfig: AI_CONFIG,
+    fetchImpl: aiReply({
+      coverage: [
+        { finding: '启动工况路试复现', line: '更换附件皮带' },
+        { finding: '外表和仪器检测都没', line: '更换附件皮带' },
+        { finding: '发动机', line: '' }
+      ],
+      unbasedLines: []
+    })
+  });
+  const missing = onlyBelt.alerts.filter((item) => item.type === 'missing_item');
+  assert.deepEqual(missing.map((item) => item.targetName), ['发动机'], '只提醒真正未覆盖的拆检异常，不提醒路试症状项');
+});
+
 test('预警可见、可否决、可留痕：否决后同一输入不再重试，批量确认拦截涉及价格的预警', async () => {
   priceRows = [priceRow('空调滤芯更换', 12000), priceRow('空调滤芯更换', 12000, new Date('2026-12-10T00:00:00Z'))];
   const order = baseOrder({

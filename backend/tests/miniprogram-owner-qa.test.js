@@ -343,7 +343,7 @@ test('车主进度页：问答移入悬浮组件，节点内容默认只展开�
     assert.equal(page.data.openNodes.confirmed, false);
     assert.equal(page.data.openNodes.repair, true, '默认只展开当前节点');
     assert.equal(page.data.openNodes.settled, false);
-    assert.equal(page.data.nodes[0].summary, '1 张单据 · 主报价 ¥220');
+    assert.equal(page.data.nodes[0].summary, '1 张单据 · 报价单 ¥220');
     assert.equal(page.data.nodes[1].summary, '1/2 项已完成');
 
     page.toggleNode({ currentTarget: { dataset: { key: 'confirmed' } } });

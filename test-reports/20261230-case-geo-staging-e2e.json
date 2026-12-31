@@ -1,0 +1,3129 @@
+{
+  "startedAt": "2026-12-30T15:38:55.542Z",
+  "api": "https://staging.zhejian.simplewin.cn/m0-api/api/v1",
+  "storeId": "s_db4a7275-5b76-4868-97f1-1994e431ace0",
+  "caseId": "c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c",
+  "orderId": "o_e3646eae-0a7a-41bd-ac27-137c767ad844",
+  "checks": [
+    {
+      "name": "商家读取门店资料成功",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "门店配件原则与官方主页保存成功",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "keys": [
+          "id",
+          "name",
+          "address",
+          "phone",
+          "contactName",
+          "city",
+          "openingHours",
+          "intro",
+          "services",
+          "capabilities",
+          "certificates",
+          "profilePhotos",
+          "invoiceNote",
+          "partsPolicy",
+          "officialLinks",
+          "businessHours",
+          "equipmentTags",
+          "technicians",
+          "qualification",
+          "latitude",
+          "longitude",
+          "showLicense",
+          "showQualification",
+          "profileCompletion",
+          "publicProfile",
+          "certificationStatus",
+          "creditCode",
+          "licenseName"
+        ]
+      }
+    },
+    {
+      "name": "门店推荐力体检返回 11 项且配件原则/官方主页已就绪",
+      "ok": true,
+      "detail": {
+        "readyCount": 5,
+        "total": 11,
+        "items": [
+          {
+            "key": "contact",
+            "label": "名称、地址与电话",
+            "done": true,
+            "anchor": "#store-name"
+          },
+          {
+            "key": "location",
+            "label": "地图坐标与营业时间",
+            "done": false,
+            "anchor": "#store-hours"
+          },
+          {
+            "key": "photos",
+            "label": "门头或车间实景",
+            "done": false,
+            "anchor": "#store-photos"
+          },
+          {
+            "key": "services",
+            "label": "服务与车型能力",
+            "done": true,
+            "anchor": "#store-services"
+          },
+          {
+            "key": "technicians",
+            "label": "技师团队",
+            "done": false,
+            "anchor": "#store-technicians"
+          },
+          {
+            "key": "qualification",
+            "label": "资质或证书",
+            "done": false,
+            "anchor": "#store-qualification"
+          },
+          {
+            "key": "invoice",
+            "label": "开票说明",
+            "done": false,
+            "anchor": "#store-invoice"
+          },
+          {
+            "key": "policy",
+            "label": "配件选择原则",
+            "done": true,
+            "anchor": "#store-parts-policy"
+          },
+          {
+            "key": "official",
+            "label": "官方主页链接",
+            "done": true,
+            "anchor": "#store-official-links"
+          },
+          {
+            "key": "cases",
+            "label": "至少 1 篇公开案例",
+            "done": true,
+            "page": "/pages/cases/index"
+          },
+          {
+            "key": "partRecord",
+            "label": "案例中记录配件类型",
+            "done": false,
+            "page": "/pages/cases/index"
+          }
+        ],
+        "missing": [
+          {
+            "key": "location",
+            "label": "地图坐标与营业时间",
+            "done": false,
+            "anchor": "#store-hours"
+          },
+          {
+            "key": "photos",
+            "label": "门头或车间实景",
+            "done": false,
+            "anchor": "#store-photos"
+          },
+          {
+            "key": "technicians",
+            "label": "技师团队",
+            "done": false,
+            "anchor": "#store-technicians"
+          },
+          {
+            "key": "qualification",
+            "label": "资质或证书",
+            "done": false,
+            "anchor": "#store-qualification"
+          },
+          {
+            "key": "invoice",
+            "label": "开票说明",
+            "done": false,
+            "anchor": "#store-invoice"
+          },
+          {
+            "key": "partRecord",
+            "label": "案例中记录配件类型",
+            "done": false,
+            "page": "/pages/cases/index"
+          }
+        ]
+      }
+    },
+    {
+      "name": "触发案例 AI 生成成功",
+      "ok": true,
+      "detail": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "id": "c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c",
+          "aiStatus": "running",
+          "aiStep": "整理工单事实",
+          "aiError": null,
+          "aiFallback": false,
+          "aiGeneratedAt": "2026-12-30T15:38:32.539Z",
+          "templateVersion": 2,
+          "contentVersion": 17
+        },
+        "request_id": "req_1de0cc2f-1353-4bbb-8274-5e9a9f7807b3"
+      }
+    },
+    {
+      "name": "AI 生成完成且非保底降级",
+      "ok": true,
+      "detail": {
+        "aiStatus": "ready",
+        "aiFallback": false,
+        "aiError": ""
+      }
+    },
+    {
+      "name": "FAQ 4 条问答 + 1 条固定开票",
+      "ok": true,
+      "detail": {
+        "total": 5,
+        "normalCount": 4,
+        "fixedCount": 1,
+        "slots": {
+          "covered": [
+            {
+              "key": "cost",
+              "count": 1
+            },
+            {
+              "key": "safety",
+              "count": 1
+            },
+            {
+              "key": "cause",
+              "count": 1
+            },
+            {
+              "key": "aftercare",
+              "count": 1
+            }
+          ],
+          "missing": []
+        }
+      }
+    },
+    {
+      "name": "FAQ 覆盖四个车主意图槽位",
+      "ok": true,
+      "detail": {
+        "covered": [
+          {
+            "key": "cost",
+            "count": 1
+          },
+          {
+            "key": "safety",
+            "count": 1
+          },
+          {
+            "key": "cause",
+            "count": 1
+          },
+          {
+            "key": "aftercare",
+            "count": 1
+          }
+        ],
+        "missing": []
+      }
+    },
+    {
+      "name": "FAQ 无模板腔与指代问句",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "FAQ 无内部字段口吻",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "每条 FAQ 答案都落到本单可核对事实",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "标题不是模板占位",
+      "ok": true,
+      "detail": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失"
+    },
+    {
+      "name": "系统摘要包含城市门店、配件类型与竣工结果",
+      "ok": true,
+      "detail": "2026 年 12 月，杭州市 预发案例验收测试店（非真实企业）处理一辆 2021款 大众 迈腾（约 3 万公里）；车主反映发动机怠速有哒哒异响，冷车更明显，要求拆开检查；检查发现发动机异响听诊定位（听诊定位异响来自发动机前部正时链条区域）、冷车启动异响观察（冷车启动怠速时听到哒哒异响）等异常；确认项目：深度诊断/拆检费、正时链条张紧器更换（同质品牌件，爱信）；竣工质量检查通过；实收 900.00 元。"
+    },
+    {
+      "name": "公开事实保留配件类型/品牌/选择依据/费用构成",
+      "ok": true,
+      "detail": {
+        "lineId": "l_6eaafe75-9adb-4af8-83fd-24b81a3f7bdd",
+        "itemName": "正时链条张紧器更换",
+        "name": "正时链条张紧器更换（爱信 / TC-1001）",
+        "kind": "supplement",
+        "qty": 1,
+        "unit": "",
+        "priceCents": 80000,
+        "amountCents": 80000,
+        "supplyType": "parts",
+        "partSource": "store",
+        "partBrand": "爱信",
+        "partModel": "TC-1001",
+        "partTier": "brand",
+        "partTierLabel": "同质品牌件",
+        "partBasis": "owner_budget",
+        "partBasisLabel": "车主预算",
+        "warranty": "6 个月或 1 万公里",
+        "feeSplit": {
+          "partsFeeCents": 52000,
+          "laborFeeCents": 28000,
+          "otherFeeCents": 0,
+          "note": ""
+        },
+        "discounted": false
+      }
+    },
+    {
+      "name": "诊断决策链含检查异常、正常项、施工、配件选择依据与验收结果",
+      "ok": true,
+      "detail": {
+        "findings": [
+          {
+            "name": "发动机异响听诊定位",
+            "note": "听诊定位异响来自发动机前部正时链条区域"
+          },
+          {
+            "name": "冷车启动异响观察",
+            "note": "冷车启动怠速时听到哒哒异响"
+          },
+          {
+            "name": "正时链条张紧器状态读取",
+            "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+          }
+        ],
+        "checkedNormal": [
+          "车身划痕、漆面与外观件",
+          "玻璃裂痕与外观",
+          "仪表故障灯",
+          "刹车油液位与状态",
+          "机油压力与油位复核",
+          "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+          "诊断电脑故障码读取"
+        ],
+        "repairs": [
+          "正时链条张紧器更换"
+        ],
+        "partChoices": [
+          {
+            "itemName": "正时链条张紧器更换",
+            "partBrand": "爱信",
+            "partModel": "TC-1001",
+            "partTierLabel": "同质品牌件",
+            "partBasisLabel": "车主预算",
+            "warranty": "6 个月或 1 万公里"
+          }
+        ],
+        "verification": {
+          "qualityPassed": true,
+          "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+          "roadTest": "路试 5 公里：冷车怠速与加速均无异响",
+          "warrantyNote": "正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。"
+        },
+        "unprocessed": ""
+      }
+    },
+    {
+      "name": "案例引用力体检返回满分制评分与待补项",
+      "ok": true,
+      "detail": {
+        "score": 91,
+        "max": 100,
+        "passed": true,
+        "warnings": [],
+        "failed": [
+          {
+            "key": "images",
+            "label": "检测、施工、检验各有照片",
+            "fix": "每个环节至少公开一张照片"
+          }
+        ]
+      }
+    },
+    {
+      "name": "引用力体检识别一致时无检测结论矛盾提醒",
+      "ok": true,
+      "detail": []
+    },
+    {
+      "name": "引用力体检通过（>=70）",
+      "ok": true,
+      "detail": {
+        "score": 91,
+        "max": 100,
+        "passed": true,
+        "warnings": [],
+        "failed": [
+          {
+            "key": "images",
+            "label": "检测、施工、检验各有照片",
+            "fix": "每个环节至少公开一张照片"
+          }
+        ]
+      }
+    },
+    {
+      "name": "引用力体检配件类型/依据/费用拆分/门店/FAQ/范围/质保项均通过",
+      "ok": true,
+      "detail": {
+        "amount": true,
+        "mileage": true,
+        "duration": true,
+        "parts": true,
+        "partsTier": true,
+        "partsBasis": true,
+        "checked": true,
+        "images": false,
+        "quality": true,
+        "store": true,
+        "faqCount": true,
+        "faqBasis": true,
+        "scope": true,
+        "warranty": true,
+        "increment": true
+      }
+    },
+    {
+      "name": "商家公开预览返回完整内容版本",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "expectedVersion": 18,
+        "hasFaq": true,
+        "hasDecisionChain": true
+      }
+    },
+    {
+      "name": "确认公开说明成功",
+      "ok": true,
+      "detail": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "id": "c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c",
+          "orderId": "o_e3646eae-0a7a-41bd-ac27-137c767ad844",
+          "title": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失",
+          "vehicle": "大众 迈腾",
+          "modelYear": "2021款",
+          "mileageText": "约 3 万公里",
+          "summary": "2026 年 12 月，杭州市 预发案例验收测试店（非真实企业）处理一辆 2021款 大众 迈腾（约 3 万公里）；车主反映发动机怠速有哒哒异响，冷车更明显，要求拆开检查；检查发现发动机异响听诊定位（听诊定位异响来自发动机前部正时链条区域）、冷车启动异响观察（冷车启动怠速时听到哒哒异响）等异常；确认项目：深度诊断/拆检费、正时链条张紧器更换（同质品牌件，爱信）；竣工质量检查通过；实收 900.00 元。",
+          "questionSlug": "",
+          "questionTitle": "",
+          "serviceName": "正时链条张紧器更换",
+          "mileageKm": 33000,
+          "symptom": "没有记录异常项。",
+          "solution": "正时链条张紧器更换",
+          "price": 90000,
+          "status": "draft",
+          "displayStatus": "ready",
+          "templateVersion": 2,
+          "aiStatus": "ready",
+          "aiStep": "",
+          "aiError": "",
+          "aiFallback": false,
+          "aiGeneratedAt": 1798645165762,
+          "bodyText": "「车主诉求」\n发动机怠速有哒哒异响，冷车更明显，要求拆开检查\n\n「检测过程」\n共检查 23 项，发现 3 项异常。\n发动机异响听诊定位：听诊定位异响来自发动机前部正时链条区域\n冷车启动异响观察：冷车启动怠速时听到哒哒异响\n正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响\n其中没检查 13 项，未检查项未纳入本次结论。\n\n「施工过程」\n1. 正时链条张紧器更换：更换正时链条张紧器并复装，校正正时后路试，怠速异响消失\n\n「交车结果」\n竣工质量检查通过：复检冷车怠速异响消失，正时数据正常。\n路试：路试 5 公里：冷车怠速与加速均无异响。\n质保：正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。",
+          "bodyNodes": [
+            {
+              "key": "symptom",
+              "title": "车主诉求",
+              "text": "发动机怠速有哒哒异响，冷车更明显，要求拆开检查",
+              "images": []
+            },
+            {
+              "key": "inspect",
+              "title": "检测过程",
+              "text": "共检查 23 项，发现 3 项异常。\n发动机异响听诊定位：听诊定位异响来自发动机前部正时链条区域\n冷车启动异响观察：冷车启动怠速时听到哒哒异响\n正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响\n其中没检查 13 项，未检查项未纳入本次结论。",
+              "items": [
+                {
+                  "key": "i_5c264d9c-0ea3-44b1-842d-8d5c04b093e2",
+                  "name": "车身划痕、漆面与外观件",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "i_7dc4a97e-d93a-40ad-95f9-bcbfb173700b",
+                  "name": "玻璃裂痕与外观",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "i_0843771d-ece3-4c81-b3ab-d0614b0f6610",
+                  "name": "仪表故障灯",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3g009dizrv78m09y8b",
+                  "name": "机油液位与品质",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3l009fizrv19pzcvfq",
+                  "name": "冷却液液位与冰点",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3m009hizrvjrddc1b4",
+                  "name": "刹车油液位与状态",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3q009jizrvhyo8d57l",
+                  "name": "电瓶电压与状态",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3s009lizrv9zl1a405",
+                  "name": "空气滤芯与空调滤芯",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4300a1izrvkk0wchc7",
+                  "name": "发动机异响听诊定位",
+                  "result": "异常",
+                  "note": "听诊定位异响来自发动机前部正时链条区域",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4400a3izrvvmpz8t3z",
+                  "name": "冷车启动异响观察",
+                  "result": "异常",
+                  "note": "冷车启动怠速时听到哒哒异响",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4500a5izrv31h3a1t2",
+                  "name": "机油压力与油位复核",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4700a7izrvsgtqi6dq",
+                  "name": "正时链条张紧器状态读取",
+                  "result": "异常",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4800a9izrvcm12kffc",
+                  "name": "附件皮带与张紧轮检查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3t009nizrvayuvx8gv",
+                  "name": "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3v009pizrv9adfoahd",
+                  "name": "诊断电脑故障码读取",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3w009rizrv2ljrwj53",
+                  "name": "雨刮与玻璃水",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4a00abizrvlulx00me",
+                  "name": "怠速与加速路试听诊",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3y009tizrv8bm5aje0",
+                  "name": "轮胎磨损与胎压",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3z009vizrvgkk1xh01",
+                  "name": "制动片与制动盘厚度",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu40009xizrv5esg42d1",
+                  "name": "底盘渗漏检查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu42009zizrvz6sdt47e",
+                  "name": "悬挂与球头胶套",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4c00adizrvamm2aihy",
+                  "name": "发动机底部渗漏复查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4e00afizrvxqgurah3",
+                  "name": "发动机机脚胶状态检查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                }
+              ],
+              "images": []
+            },
+            {
+              "key": "quote",
+              "title": "报价",
+              "text": "",
+              "images": []
+            },
+            {
+              "key": "repair",
+              "title": "施工过程",
+              "text": "1. 正时链条张紧器更换：更换正时链条张紧器并复装，校正正时后路试，怠速异响消失",
+              "items": [
+                {
+                  "key": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+                  "name": "正时链条张紧器更换",
+                  "result": "",
+                  "note": "更换正时链条张紧器并复装，校正正时后路试，怠速异响消失",
+                  "images": []
+                }
+              ],
+              "images": []
+            },
+            {
+              "key": "delivery",
+              "title": "交车结果",
+              "text": "竣工质量检查通过：复检冷车怠速异响消失，正时数据正常。\n路试：路试 5 公里：冷车怠速与加速均无异响。\n质保：正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。",
+              "images": []
+            }
+          ],
+          "galleryImages": [],
+          "faq": [
+            {
+              "key": "faq_0",
+              "question": "迈腾2021款冷车怠速哒哒响，换爱信TC-1001张紧器花了900元，配件是原厂件吗？质保多久？",
+              "answer": "换的是爱信TC-1001同质品牌件，不是原厂件，配件费520元、工时费280元、诊断费100元，实收900元；爱信是日本汽车零部件制造商，该配件类型为第三方品牌生产的同质件；质保6个月或1万公里，非人为损坏免费检修；交车前已校正正时并路试确认怠速异响消失。",
+              "fixed": false
+            },
+            {
+              "key": "faq_1",
+              "question": "迈腾2021款冷车启动怠速有哒哒异响，不换张紧器还能继续开吗？有没有安全风险？",
+              "answer": "短期内可继续行驶，但存在正时链条跳齿风险，可能引发发动机运转异常甚至损伤；听诊定位异响明确来自正时链条区域，拆检确认张紧器已磨损松旷，冷车时张紧力不足导致链条拍击异响；施工后路试验证怠速异响消失，说明链条张紧功能已恢复。",
+              "fixed": false
+            },
+            {
+              "key": "faq_2",
+              "question": "迈腾2021款冷车哒哒响是因为正时链条张紧器磨损，那为什么3万公里就坏了？",
+              "answer": "拆检发现张紧器本身存在磨损松旷，直接导致冷车启动时链条张紧力不足而产生哒哒异响；工单未记录使用油品、保养记录或驾驶习惯等外部因素，也未说明是否存在早期异响被忽略情况；本次仅依据实拆所见磨损状态判断为故障部件，未做材料疲劳或批次问题分析。",
+              "fixed": false
+            },
+            {
+              "key": "faq_3",
+              "question": "迈腾2021款冷车怠速哒哒响，只换张紧器不换链条和导轨，修好后还会不会复发？",
+              "answer": "本次仅更换张紧器，未涉及链条及导轨，施工后路试确认怠速异响消失；张紧器更换后校正了正时，异响根源已消除；但若后续未按手册要求定期更换机油及滤清器，可能加速同类部件磨损；建议下次保养时复查张紧器工作状态，无需立即复检。",
+              "fixed": false
+            },
+            {
+              "key": "faq_4",
+              "question": "能不能开票？",
+              "answer": "可以开票。支持开具发票；能开普票还是专票、税率和需要提供什么开票信息，请提前跟门店确认。本单实收 900.00 元可开票。",
+              "fixed": true
+            }
+          ],
+          "caseFacts": {
+            "vehicle": {
+              "name": "大众 迈腾",
+              "modelYear": "2021款",
+              "mileageText": "约 3 万公里"
+            },
+            "inspection": {
+              "total": 23,
+              "abnormalCount": 3,
+              "abnormal": [
+                {
+                  "id": "cmy7mgu4300a1izrvkk0wchc7",
+                  "name": "发动机异响听诊定位",
+                  "note": "听诊定位异响来自发动机前部正时链条区域"
+                },
+                {
+                  "id": "cmy7mgu4400a3izrvvmpz8t3z",
+                  "name": "冷车启动异响观察",
+                  "note": "冷车启动怠速时听到哒哒异响"
+                },
+                {
+                  "id": "cmy7mgu4700a7izrvsgtqi6dq",
+                  "name": "正时链条张紧器状态读取",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+                }
+              ],
+              "all": [
+                {
+                  "id": "i_5c264d9c-0ea3-44b1-842d-8d5c04b093e2",
+                  "name": "车身划痕、漆面与外观件",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "i_7dc4a97e-d93a-40ad-95f9-bcbfb173700b",
+                  "name": "玻璃裂痕与外观",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "i_0843771d-ece3-4c81-b3ab-d0614b0f6610",
+                  "name": "仪表故障灯",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3g009dizrv78m09y8b",
+                  "name": "机油液位与品质",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3l009fizrv19pzcvfq",
+                  "name": "冷却液液位与冰点",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3m009hizrvjrddc1b4",
+                  "name": "刹车油液位与状态",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3q009jizrvhyo8d57l",
+                  "name": "电瓶电压与状态",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3s009lizrv9zl1a405",
+                  "name": "空气滤芯与空调滤芯",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4300a1izrvkk0wchc7",
+                  "name": "发动机异响听诊定位",
+                  "result": "异常",
+                  "note": "听诊定位异响来自发动机前部正时链条区域"
+                },
+                {
+                  "id": "cmy7mgu4400a3izrvvmpz8t3z",
+                  "name": "冷车启动异响观察",
+                  "result": "异常",
+                  "note": "冷车启动怠速时听到哒哒异响"
+                },
+                {
+                  "id": "cmy7mgu4500a5izrv31h3a1t2",
+                  "name": "机油压力与油位复核",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4700a7izrvsgtqi6dq",
+                  "name": "正时链条张紧器状态读取",
+                  "result": "异常",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+                },
+                {
+                  "id": "cmy7mgu4800a9izrvcm12kffc",
+                  "name": "附件皮带与张紧轮检查",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3t009nizrvayuvx8gv",
+                  "name": "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3v009pizrv9adfoahd",
+                  "name": "诊断电脑故障码读取",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3w009rizrv2ljrwj53",
+                  "name": "雨刮与玻璃水",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4a00abizrvlulx00me",
+                  "name": "怠速与加速路试听诊",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3y009tizrv8bm5aje0",
+                  "name": "轮胎磨损与胎压",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3z009vizrvgkk1xh01",
+                  "name": "制动片与制动盘厚度",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu40009xizrv5esg42d1",
+                  "name": "底盘渗漏检查",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu42009zizrvz6sdt47e",
+                  "name": "悬挂与球头胶套",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4c00adizrvamm2aihy",
+                  "name": "发动机底部渗漏复查",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4e00afizrvxqgurah3",
+                  "name": "发动机机脚胶状态检查",
+                  "result": "未检查",
+                  "note": ""
+                }
+              ]
+            },
+            "quote": {
+              "totalCents": 90000,
+              "inspectionDiscountCents": 0,
+              "otherDiscountCents": 0,
+              "discountCents": 0,
+              "paidCents": 90000,
+              "dueCents": 90000,
+              "confirmation": {
+                "agreed": 2,
+                "deferred": 0,
+                "rejected": 0,
+                "ownerLink": true
+              },
+              "items": [
+                {
+                  "lineId": "l_f1475b63-1b4d-46d9-8d9f-6fc64f332b20",
+                  "itemName": "深度诊断/拆检费",
+                  "name": "深度诊断/拆检费",
+                  "kind": "main",
+                  "qty": 1,
+                  "unit": "",
+                  "priceCents": 10000,
+                  "amountCents": 10000,
+                  "supplyType": "service",
+                  "partSource": "",
+                  "partBrand": "",
+                  "partModel": "",
+                  "partTier": "",
+                  "partTierLabel": "",
+                  "partBasis": "",
+                  "partBasisLabel": "",
+                  "warranty": "",
+                  "feeSplit": null,
+                  "discounted": false
+                },
+                {
+                  "lineId": "l_6eaafe75-9adb-4af8-83fd-24b81a3f7bdd",
+                  "itemName": "正时链条张紧器更换",
+                  "name": "正时链条张紧器更换（爱信 / TC-1001）",
+                  "kind": "supplement",
+                  "qty": 1,
+                  "unit": "",
+                  "priceCents": 80000,
+                  "amountCents": 80000,
+                  "supplyType": "parts",
+                  "partSource": "store",
+                  "partBrand": "爱信",
+                  "partModel": "TC-1001",
+                  "partTier": "brand",
+                  "partTierLabel": "同质品牌件",
+                  "partBasis": "owner_budget",
+                  "partBasisLabel": "车主预算",
+                  "warranty": "6 个月或 1 万公里",
+                  "feeSplit": {
+                    "partsFeeCents": 52000,
+                    "laborFeeCents": 28000,
+                    "otherFeeCents": 0,
+                    "note": ""
+                  },
+                  "discounted": false
+                }
+              ]
+            },
+            "decisionChain": {
+              "findings": [
+                {
+                  "name": "发动机异响听诊定位",
+                  "note": "听诊定位异响来自发动机前部正时链条区域"
+                },
+                {
+                  "name": "冷车启动异响观察",
+                  "note": "冷车启动怠速时听到哒哒异响"
+                },
+                {
+                  "name": "正时链条张紧器状态读取",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+                }
+              ],
+              "checkedNormal": [
+                "车身划痕、漆面与外观件",
+                "玻璃裂痕与外观",
+                "仪表故障灯",
+                "刹车油液位与状态",
+                "机油压力与油位复核",
+                "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+                "诊断电脑故障码读取"
+              ],
+              "repairs": [
+                "正时链条张紧器更换"
+              ],
+              "partChoices": [
+                {
+                  "itemName": "正时链条张紧器更换",
+                  "partBrand": "爱信",
+                  "partModel": "TC-1001",
+                  "partTierLabel": "同质品牌件",
+                  "partBasisLabel": "车主预算",
+                  "warranty": "6 个月或 1 万公里"
+                }
+              ],
+              "verification": {
+                "qualityPassed": true,
+                "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+                "roadTest": "路试 5 公里：冷车怠速与加速均无异响",
+                "warrantyNote": "正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。"
+              },
+              "unprocessed": ""
+            },
+            "serviceMonth": "2026 年 12 月",
+            "duration": "约 1 小时内",
+            "works": [
+              {
+                "id": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+                "name": "正时链条张紧器更换",
+                "note": "更换正时链条张紧器并复装，校正正时后路试，怠速异响消失"
+              }
+            ]
+          },
+          "needsMaskCount": 0,
+          "publishBlockers": [],
+          "reviewStatus": "unreviewed",
+          "reviewStatusText": "待检测",
+          "latestReviewBatchId": "",
+          "reviewedAt": null,
+          "contentVersion": 18,
+          "summaryVersion": 8,
+          "contentEdited": true,
+          "summarySaveRequired": false,
+          "editable": true,
+          "readOnly": false,
+          "qualityScore": 0,
+          "qualityThreshold": 70,
+          "qualityPassed": false,
+          "geoQuality": {
+            "score": 91,
+            "max": 100,
+            "threshold": 70,
+            "passed": true,
+            "items": [
+              {
+                "key": "amount",
+                "group": "具体数字",
+                "label": "有明确金额",
+                "points": 10,
+                "ok": true,
+                "fix": "补齐报价金额"
+              },
+              {
+                "key": "mileage",
+                "group": "具体数字",
+                "label": "有接车里程",
+                "points": 4,
+                "ok": true,
+                "fix": "在工单补接车里程"
+              },
+              {
+                "key": "duration",
+                "group": "具体数字",
+                "label": "有施工时长",
+                "points": 4,
+                "ok": true,
+                "fix": "工单缺开工或完工时间，时长算不出来"
+              },
+              {
+                "key": "parts",
+                "group": "具体数字",
+                "label": "有配件品牌型号",
+                "points": 4,
+                "ok": true,
+                "fix": "在报价行补配件品牌型号"
+              },
+              {
+                "key": "partsTier",
+                "group": "信息增量",
+                "label": "标明配件类型",
+                "points": 6,
+                "ok": true,
+                "fix": "在报价行选配件类型（原厂/同质品牌/车主自带等）"
+              },
+              {
+                "key": "partsBasis",
+                "group": "信息增量",
+                "label": "标明配件选择依据",
+                "points": 4,
+                "ok": true,
+                "fix": "在报价行补配件选择依据"
+              },
+              {
+                "key": "checked",
+                "group": "证据链",
+                "label": "检测项有记录和现象说明",
+                "points": 9,
+                "ok": true,
+                "fix": "补预检记录和异常现象说明"
+              },
+              {
+                "key": "images",
+                "group": "证据链",
+                "label": "检测、施工、检验各有照片",
+                "points": 9,
+                "ok": false,
+                "fix": "每个环节至少公开一张照片"
+              },
+              {
+                "key": "quality",
+                "group": "证据链",
+                "label": "有竣工检验结果",
+                "points": 4,
+                "ok": true,
+                "fix": "补竣工检验记录"
+              },
+              {
+                "key": "store",
+                "group": "实体无歧义",
+                "label": "门店城市、地址、电话、营业时间齐全",
+                "points": 15,
+                "ok": true,
+                "fix": "在门店资料补齐城市、地址、电话、营业时间"
+              },
+              {
+                "key": "faqCount",
+                "group": "可引用问答",
+                "label": "常见问法 3–6 条",
+                "points": 9,
+                "ok": true,
+                "fix": "常见问法要 3–6 条"
+              },
+              {
+                "key": "faqBasis",
+                "group": "可引用问答",
+                "label": "有答案能在本单找到依据",
+                "points": 5,
+                "ok": true,
+                "fix": "至少一条问答要落到本单事实"
+              },
+              {
+                "key": "scope",
+                "group": "承认局限",
+                "label": "写明没检查或不适用项",
+                "points": 4,
+                "ok": true,
+                "fix": "在检测发现里写明没检查和不适用项"
+              },
+              {
+                "key": "warranty",
+                "group": "承认局限",
+                "label": "登记了质保",
+                "points": 4,
+                "ok": true,
+                "fix": "在报价行登记质保"
+              },
+              {
+                "key": "increment",
+                "group": "信息增量",
+                "label": "费用构成有拆分",
+                "points": 9,
+                "ok": true,
+                "fix": "把打包价拆成配件、工时或其他费用"
+              }
+            ],
+            "warnings": []
+          },
+          "serviceMonth": "2026 年 12 月",
+          "durationText": "约 1 小时内",
+          "serviceMonthSystem": "2026 年 12 月",
+          "durationSystem": "约 1 小时内",
+          "serviceMonthOverridden": false,
+          "durationOverridden": false,
+          "storeProfile": {
+            "name": "自动化测试专属店-2026-12-12",
+            "city": "杭州市",
+            "address": "浙江省杭州市临平区自动化测试路 88 号",
+            "phone": "13800000000",
+            "openingHours": "09:00–18:00（测试资料）"
+          },
+          "privacyPassed": false,
+          "privacyBlockReasons": [],
+          "completenessTips": [
+            "部分项目只有检验结果，没有具体观察或测量说明"
+          ],
+          "amounts": {
+            "mainQuoteCents": 10000,
+            "supplementCents": 80000,
+            "totalCents": 90000,
+            "agreedItemCount": 2,
+            "repairItemCount": 1,
+            "currency": "CNY",
+            "scope": "confirmed_agreed_main_and_supplement",
+            "quotes": [
+              {
+                "quoteId": "q_b1329f3b-7c96-4238-86b5-2265dd3e5332",
+                "kind": "main",
+                "version": 1,
+                "totalCents": 10000
+              },
+              {
+                "quoteId": "q_be3540c0-643d-4fc5-9b5b-195a90058ea6",
+                "kind": "supplement",
+                "version": 1,
+                "totalCents": 80000
+              }
+            ],
+            "projects": [
+              {
+                "quoteId": "q_b1329f3b-7c96-4238-86b5-2265dd3e5332",
+                "lineId": "l_f1475b63-1b4d-46d9-8d9f-6fc64f332b20",
+                "kind": "main",
+                "name": "深度诊断/拆检费",
+                "quoteLineKind": "inspection",
+                "qty": 1,
+                "unit": "",
+                "priceCents": 10000,
+                "amountCents": 10000,
+                "supplyType": "service",
+                "partSource": "",
+                "partBrand": "",
+                "partModel": "",
+                "warranty": "",
+                "feeSplit": null
+              },
+              {
+                "quoteId": "q_be3540c0-643d-4fc5-9b5b-195a90058ea6",
+                "lineId": "l_6eaafe75-9adb-4af8-83fd-24b81a3f7bdd",
+                "kind": "supplement",
+                "name": "正时链条张紧器更换",
+                "quoteLineKind": "repair",
+                "qty": 1,
+                "unit": "",
+                "priceCents": 80000,
+                "amountCents": 80000,
+                "supplyType": "service",
+                "partSource": "",
+                "partBrand": "",
+                "partModel": "",
+                "warranty": "",
+                "feeSplit": null
+              }
+            ],
+            "priceNote": "报价合计，不含没同意的项目。",
+            "excluded": {
+              "pending": 0,
+              "defer": 0,
+              "reject": 0,
+              "otherQuoteStatus": 0,
+              "cents": 0
+            }
+          },
+          "mainQuoteCents": 10000,
+          "supplementCents": 80000,
+          "agreedItemCount": 2,
+          "priceNote": "报价合计，不含没同意的项目。",
+          "lastEditedAt": 1798645165762,
+          "lastEditedByName": "自动测试老板",
+          "publishConfirmed": true,
+          "publishConfirmedAt": 1798645166041,
+          "confirmedContentVersion": 18,
+          "publishedContentVersion": 17,
+          "publishedAt": 1798645115223,
+          "publishedByName": "自动测试老板",
+          "offlineAt": 1798589769000,
+          "withdrawnAt": 1798589769000,
+          "withdrawnByName": "平台运营（预发去重）",
+          "cover": "",
+          "publicImageCount": 0,
+          "images": [
+            {
+              "id": "a08e7df0-00cc-4b29-a750-83dbd5fc205c",
+              "sourcePhotoId": "p_7fa329a0-885c-47be-826a-bbb4033aba48",
+              "publicKey": "public-cases/s_db4a7275-5b76-4868-97f1-1994e431ace0/c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c/f478c196f557fec89fd64c320290a30ee6a8e4d438f789ce432cabfd2e4a6d07.jpg",
+              "publicUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/a08e7df0-00cc-4b29-a750-83dbd5fc205c",
+              "publicPreviewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/a08e7df0-00cc-4b29-a750-83dbd5fc205c",
+              "status": "selected",
+              "excluded": true,
+              "sortOrder": 0,
+              "caption": "",
+              "sectionKey": "repair",
+              "refType": "work",
+              "refKey": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+              "maskRegions": [],
+              "needsMask": false,
+              "reviewStatus": "unreviewed",
+              "contentVersion": 18,
+              "hasPublicCopy": true
+            },
+            {
+              "id": "c2ec9740-64c2-426d-a36f-7d023900f362",
+              "sourcePhotoId": "p_cf8f1b03-3350-448c-ab2f-acc11e33ed69",
+              "publicKey": "public-cases/s_db4a7275-5b76-4868-97f1-1994e431ace0/c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c/250cf2531dee33d48f3bcf0d1bab916c0d7e5cbcc5d24bbdabff8f9b4bd8b061.jpg",
+              "publicUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/c2ec9740-64c2-426d-a36f-7d023900f362",
+              "publicPreviewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/c2ec9740-64c2-426d-a36f-7d023900f362",
+              "status": "selected",
+              "excluded": true,
+              "sortOrder": 0,
+              "caption": "",
+              "sectionKey": "delivery",
+              "refType": "work",
+              "refKey": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+              "maskRegions": [],
+              "needsMask": false,
+              "reviewStatus": "unreviewed",
+              "contentVersion": 18,
+              "hasPublicCopy": true
+            }
+          ],
+          "sections": [
+            {
+              "id": "cmy7mtkvn00c0izrv87led91u",
+              "key": "body",
+              "title": "维修记录",
+              "body": "「车主诉求」\n发动机怠速有哒哒异响，冷车更明显，要求拆开检查\n\n「检测过程」\n共检查 23 项，发现 3 项异常。\n发动机异响听诊定位：听诊定位异响来自发动机前部正时链条区域\n冷车启动异响观察：冷车启动怠速时听到哒哒异响\n正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响\n其中没检查 13 项，未检查项未纳入本次结论。\n\n「施工过程」\n1. 正时链条张紧器更换：更换正时链条张紧器并复装，校正正时后路试，怠速异响消失\n\n「交车结果」\n竣工质量检查通过：复检冷车怠速异响消失，正时数据正常。\n路试：路试 5 公里：冷车怠速与加速均无异响。\n质保：正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。",
+              "sortOrder": 0,
+              "contentVersion": 18,
+              "source": "generated",
+              "reviewedAt": null,
+              "reviewedByName": "",
+              "editedByName": ""
+            }
+          ],
+          "evidenceGroups": [
+            {
+              "key": "repair",
+              "title": "施工留证",
+              "photos": [
+                {
+                  "id": "p_7fa329a0-885c-47be-826a-bbb4033aba48",
+                  "evidenceKind": "finish",
+                  "stage": "repair",
+                  "caption": "完工留证",
+                  "url": "storage://merchant-photos/s_db4a7275-5b76-4868-97f1-1994e431ace0/photos/7cce1f9aaf427ebcd745acee997f7454b4e25b73fc8cebaec751dd41aec81755.jpg",
+                  "previewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/files/image?key=merchant-photos%2Fs_db4a7275-5b76-4868-97f1-1994e431ace0%2Fphotos%2F7cce1f9aaf427ebcd745acee997f7454b4e25b73fc8cebaec751dd41aec81755.jpg&expires=1798646400&signature=c072912498d35a8bb3c8dd474a40540a7e16fc1722db8c179433ac21e99d83dc&v=27b85e89"
+                }
+              ]
+            },
+            {
+              "key": "quality",
+              "title": "竣工检验",
+              "photos": [
+                {
+                  "id": "p_cf8f1b03-3350-448c-ab2f-acc11e33ed69",
+                  "evidenceKind": "quality",
+                  "stage": "quality",
+                  "caption": "检验照片留证",
+                  "url": "storage://merchant-photos/s_db4a7275-5b76-4868-97f1-1994e431ace0/photos/152bc7bdf0521a52b7756434488a824e233ac96bfbc3a492a04438423f0ebdd6.jpg",
+                  "previewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/files/image?key=merchant-photos%2Fs_db4a7275-5b76-4868-97f1-1994e431ace0%2Fphotos%2F152bc7bdf0521a52b7756434488a824e233ac96bfbc3a492a04438423f0ebdd6.jpg&expires=1798646400&signature=19537e69b8067a77b3b504691fe8871964dc4ebb766d85b3f4caaa834526fe32&v=8de76c0e"
+                }
+              ]
+            },
+            {
+              "key": "delivery",
+              "title": "交车车况（内部）",
+              "photos": [
+                {
+                  "id": "p_fffcfa32-c864-4d6c-bbed-eb7422e4585f",
+                  "evidenceKind": "delivery",
+                  "stage": "delivery",
+                  "caption": "最终车况与交接留证",
+                  "url": "storage://merchant-photos/s_db4a7275-5b76-4868-97f1-1994e431ace0/photos/f8f783584e6510fe14f8229f059053fb4a43b4cdac66e1fece88bae3b7c19884.jpg",
+                  "previewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/files/image?key=merchant-photos%2Fs_db4a7275-5b76-4868-97f1-1994e431ace0%2Fphotos%2Ff8f783584e6510fe14f8229f059053fb4a43b4cdac66e1fece88bae3b7c19884.jpg&expires=1798646400&signature=a8da93fa31f78e13a8e14f6862cab3a77b761d8db7e9ad535154620128271dba&v=98edcf2b"
+                }
+              ]
+            }
+          ]
+        },
+        "request_id": "req_1ee471ec-67ad-4a29-a45a-460f77dabaa4"
+      }
+    },
+    {
+      "name": "发布案例成功",
+      "ok": true,
+      "detail": {
+        "code": 0,
+        "message": "success",
+        "data": {
+          "id": "c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c",
+          "orderId": "o_e3646eae-0a7a-41bd-ac27-137c767ad844",
+          "title": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失",
+          "vehicle": "大众 迈腾",
+          "modelYear": "2021款",
+          "mileageText": "约 3 万公里",
+          "summary": "2026 年 12 月，杭州市 预发案例验收测试店（非真实企业）处理一辆 2021款 大众 迈腾（约 3 万公里）；车主反映发动机怠速有哒哒异响，冷车更明显，要求拆开检查；检查发现发动机异响听诊定位（听诊定位异响来自发动机前部正时链条区域）、冷车启动异响观察（冷车启动怠速时听到哒哒异响）等异常；确认项目：深度诊断/拆检费、正时链条张紧器更换（同质品牌件，爱信）；竣工质量检查通过；实收 900.00 元。",
+          "questionSlug": "",
+          "questionTitle": "",
+          "serviceName": "正时链条张紧器更换",
+          "mileageKm": 33000,
+          "symptom": "没有记录异常项。",
+          "solution": "正时链条张紧器更换",
+          "price": 90000,
+          "status": "published",
+          "displayStatus": "published",
+          "templateVersion": 2,
+          "aiStatus": "ready",
+          "aiStep": "",
+          "aiError": "",
+          "aiFallback": false,
+          "aiGeneratedAt": 1798645165762,
+          "bodyText": "「车主诉求」\n发动机怠速有哒哒异响，冷车更明显，要求拆开检查\n\n「检测过程」\n共检查 23 项，发现 3 项异常。\n发动机异响听诊定位：听诊定位异响来自发动机前部正时链条区域\n冷车启动异响观察：冷车启动怠速时听到哒哒异响\n正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响\n其中没检查 13 项，未检查项未纳入本次结论。\n\n「施工过程」\n1. 正时链条张紧器更换：更换正时链条张紧器并复装，校正正时后路试，怠速异响消失\n\n「交车结果」\n竣工质量检查通过：复检冷车怠速异响消失，正时数据正常。\n路试：路试 5 公里：冷车怠速与加速均无异响。\n质保：正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。",
+          "bodyNodes": [
+            {
+              "key": "symptom",
+              "title": "车主诉求",
+              "text": "发动机怠速有哒哒异响，冷车更明显，要求拆开检查",
+              "images": []
+            },
+            {
+              "key": "inspect",
+              "title": "检测过程",
+              "text": "共检查 23 项，发现 3 项异常。\n发动机异响听诊定位：听诊定位异响来自发动机前部正时链条区域\n冷车启动异响观察：冷车启动怠速时听到哒哒异响\n正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响\n其中没检查 13 项，未检查项未纳入本次结论。",
+              "items": [
+                {
+                  "key": "i_5c264d9c-0ea3-44b1-842d-8d5c04b093e2",
+                  "name": "车身划痕、漆面与外观件",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "i_7dc4a97e-d93a-40ad-95f9-bcbfb173700b",
+                  "name": "玻璃裂痕与外观",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "i_0843771d-ece3-4c81-b3ab-d0614b0f6610",
+                  "name": "仪表故障灯",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3g009dizrv78m09y8b",
+                  "name": "机油液位与品质",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3l009fizrv19pzcvfq",
+                  "name": "冷却液液位与冰点",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3m009hizrvjrddc1b4",
+                  "name": "刹车油液位与状态",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3q009jizrvhyo8d57l",
+                  "name": "电瓶电压与状态",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3s009lizrv9zl1a405",
+                  "name": "空气滤芯与空调滤芯",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4300a1izrvkk0wchc7",
+                  "name": "发动机异响听诊定位",
+                  "result": "异常",
+                  "note": "听诊定位异响来自发动机前部正时链条区域",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4400a3izrvvmpz8t3z",
+                  "name": "冷车启动异响观察",
+                  "result": "异常",
+                  "note": "冷车启动怠速时听到哒哒异响",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4500a5izrv31h3a1t2",
+                  "name": "机油压力与油位复核",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4700a7izrvsgtqi6dq",
+                  "name": "正时链条张紧器状态读取",
+                  "result": "异常",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4800a9izrvcm12kffc",
+                  "name": "附件皮带与张紧轮检查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3t009nizrvayuvx8gv",
+                  "name": "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3v009pizrv9adfoahd",
+                  "name": "诊断电脑故障码读取",
+                  "result": "正常",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3w009rizrv2ljrwj53",
+                  "name": "雨刮与玻璃水",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4a00abizrvlulx00me",
+                  "name": "怠速与加速路试听诊",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3y009tizrv8bm5aje0",
+                  "name": "轮胎磨损与胎压",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu3z009vizrvgkk1xh01",
+                  "name": "制动片与制动盘厚度",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu40009xizrv5esg42d1",
+                  "name": "底盘渗漏检查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu42009zizrvz6sdt47e",
+                  "name": "悬挂与球头胶套",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4c00adizrvamm2aihy",
+                  "name": "发动机底部渗漏复查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                },
+                {
+                  "key": "cmy7mgu4e00afizrvxqgurah3",
+                  "name": "发动机机脚胶状态检查",
+                  "result": "未检查",
+                  "note": "",
+                  "images": []
+                }
+              ],
+              "images": []
+            },
+            {
+              "key": "quote",
+              "title": "报价",
+              "text": "",
+              "images": []
+            },
+            {
+              "key": "repair",
+              "title": "施工过程",
+              "text": "1. 正时链条张紧器更换：更换正时链条张紧器并复装，校正正时后路试，怠速异响消失",
+              "items": [
+                {
+                  "key": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+                  "name": "正时链条张紧器更换",
+                  "result": "",
+                  "note": "更换正时链条张紧器并复装，校正正时后路试，怠速异响消失",
+                  "images": []
+                }
+              ],
+              "images": []
+            },
+            {
+              "key": "delivery",
+              "title": "交车结果",
+              "text": "竣工质量检查通过：复检冷车怠速异响消失，正时数据正常。\n路试：路试 5 公里：冷车怠速与加速均无异响。\n质保：正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。",
+              "images": []
+            }
+          ],
+          "galleryImages": [],
+          "faq": [
+            {
+              "key": "faq_0",
+              "question": "迈腾2021款冷车怠速哒哒响，换爱信TC-1001张紧器花了900元，配件是原厂件吗？质保多久？",
+              "answer": "换的是爱信TC-1001同质品牌件，不是原厂件，配件费520元、工时费280元、诊断费100元，实收900元；爱信是日本汽车零部件制造商，该配件类型为第三方品牌生产的同质件；质保6个月或1万公里，非人为损坏免费检修；交车前已校正正时并路试确认怠速异响消失。",
+              "fixed": false
+            },
+            {
+              "key": "faq_1",
+              "question": "迈腾2021款冷车启动怠速有哒哒异响，不换张紧器还能继续开吗？有没有安全风险？",
+              "answer": "短期内可继续行驶，但存在正时链条跳齿风险，可能引发发动机运转异常甚至损伤；听诊定位异响明确来自正时链条区域，拆检确认张紧器已磨损松旷，冷车时张紧力不足导致链条拍击异响；施工后路试验证怠速异响消失，说明链条张紧功能已恢复。",
+              "fixed": false
+            },
+            {
+              "key": "faq_2",
+              "question": "迈腾2021款冷车哒哒响是因为正时链条张紧器磨损，那为什么3万公里就坏了？",
+              "answer": "拆检发现张紧器本身存在磨损松旷，直接导致冷车启动时链条张紧力不足而产生哒哒异响；工单未记录使用油品、保养记录或驾驶习惯等外部因素，也未说明是否存在早期异响被忽略情况；本次仅依据实拆所见磨损状态判断为故障部件，未做材料疲劳或批次问题分析。",
+              "fixed": false
+            },
+            {
+              "key": "faq_3",
+              "question": "迈腾2021款冷车怠速哒哒响，只换张紧器不换链条和导轨，修好后还会不会复发？",
+              "answer": "本次仅更换张紧器，未涉及链条及导轨，施工后路试确认怠速异响消失；张紧器更换后校正了正时，异响根源已消除；但若后续未按手册要求定期更换机油及滤清器，可能加速同类部件磨损；建议下次保养时复查张紧器工作状态，无需立即复检。",
+              "fixed": false
+            },
+            {
+              "key": "faq_4",
+              "question": "能不能开票？",
+              "answer": "可以开票。支持开具发票；能开普票还是专票、税率和需要提供什么开票信息，请提前跟门店确认。本单实收 900.00 元可开票。",
+              "fixed": true
+            }
+          ],
+          "caseFacts": {
+            "vehicle": {
+              "name": "大众 迈腾",
+              "modelYear": "2021款",
+              "mileageText": "约 3 万公里"
+            },
+            "inspection": {
+              "total": 23,
+              "abnormalCount": 3,
+              "abnormal": [
+                {
+                  "id": "cmy7mgu4300a1izrvkk0wchc7",
+                  "name": "发动机异响听诊定位",
+                  "note": "听诊定位异响来自发动机前部正时链条区域"
+                },
+                {
+                  "id": "cmy7mgu4400a3izrvvmpz8t3z",
+                  "name": "冷车启动异响观察",
+                  "note": "冷车启动怠速时听到哒哒异响"
+                },
+                {
+                  "id": "cmy7mgu4700a7izrvsgtqi6dq",
+                  "name": "正时链条张紧器状态读取",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+                }
+              ],
+              "all": [
+                {
+                  "id": "i_5c264d9c-0ea3-44b1-842d-8d5c04b093e2",
+                  "name": "车身划痕、漆面与外观件",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "i_7dc4a97e-d93a-40ad-95f9-bcbfb173700b",
+                  "name": "玻璃裂痕与外观",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "i_0843771d-ece3-4c81-b3ab-d0614b0f6610",
+                  "name": "仪表故障灯",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3g009dizrv78m09y8b",
+                  "name": "机油液位与品质",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3l009fizrv19pzcvfq",
+                  "name": "冷却液液位与冰点",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3m009hizrvjrddc1b4",
+                  "name": "刹车油液位与状态",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3q009jizrvhyo8d57l",
+                  "name": "电瓶电压与状态",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3s009lizrv9zl1a405",
+                  "name": "空气滤芯与空调滤芯",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4300a1izrvkk0wchc7",
+                  "name": "发动机异响听诊定位",
+                  "result": "异常",
+                  "note": "听诊定位异响来自发动机前部正时链条区域"
+                },
+                {
+                  "id": "cmy7mgu4400a3izrvvmpz8t3z",
+                  "name": "冷车启动异响观察",
+                  "result": "异常",
+                  "note": "冷车启动怠速时听到哒哒异响"
+                },
+                {
+                  "id": "cmy7mgu4500a5izrv31h3a1t2",
+                  "name": "机油压力与油位复核",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4700a7izrvsgtqi6dq",
+                  "name": "正时链条张紧器状态读取",
+                  "result": "异常",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+                },
+                {
+                  "id": "cmy7mgu4800a9izrvcm12kffc",
+                  "name": "附件皮带与张紧轮检查",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3t009nizrvayuvx8gv",
+                  "name": "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3v009pizrv9adfoahd",
+                  "name": "诊断电脑故障码读取",
+                  "result": "正常",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3w009rizrv2ljrwj53",
+                  "name": "雨刮与玻璃水",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4a00abizrvlulx00me",
+                  "name": "怠速与加速路试听诊",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3y009tizrv8bm5aje0",
+                  "name": "轮胎磨损与胎压",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu3z009vizrvgkk1xh01",
+                  "name": "制动片与制动盘厚度",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu40009xizrv5esg42d1",
+                  "name": "底盘渗漏检查",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu42009zizrvz6sdt47e",
+                  "name": "悬挂与球头胶套",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4c00adizrvamm2aihy",
+                  "name": "发动机底部渗漏复查",
+                  "result": "未检查",
+                  "note": ""
+                },
+                {
+                  "id": "cmy7mgu4e00afizrvxqgurah3",
+                  "name": "发动机机脚胶状态检查",
+                  "result": "未检查",
+                  "note": ""
+                }
+              ]
+            },
+            "quote": {
+              "totalCents": 90000,
+              "inspectionDiscountCents": 0,
+              "otherDiscountCents": 0,
+              "discountCents": 0,
+              "paidCents": 90000,
+              "dueCents": 90000,
+              "confirmation": {
+                "agreed": 2,
+                "deferred": 0,
+                "rejected": 0,
+                "ownerLink": true
+              },
+              "items": [
+                {
+                  "lineId": "l_f1475b63-1b4d-46d9-8d9f-6fc64f332b20",
+                  "itemName": "深度诊断/拆检费",
+                  "name": "深度诊断/拆检费",
+                  "kind": "main",
+                  "qty": 1,
+                  "unit": "",
+                  "priceCents": 10000,
+                  "amountCents": 10000,
+                  "supplyType": "service",
+                  "partSource": "",
+                  "partBrand": "",
+                  "partModel": "",
+                  "partTier": "",
+                  "partTierLabel": "",
+                  "partBasis": "",
+                  "partBasisLabel": "",
+                  "warranty": "",
+                  "feeSplit": null,
+                  "discounted": false
+                },
+                {
+                  "lineId": "l_6eaafe75-9adb-4af8-83fd-24b81a3f7bdd",
+                  "itemName": "正时链条张紧器更换",
+                  "name": "正时链条张紧器更换（爱信 / TC-1001）",
+                  "kind": "supplement",
+                  "qty": 1,
+                  "unit": "",
+                  "priceCents": 80000,
+                  "amountCents": 80000,
+                  "supplyType": "parts",
+                  "partSource": "store",
+                  "partBrand": "爱信",
+                  "partModel": "TC-1001",
+                  "partTier": "brand",
+                  "partTierLabel": "同质品牌件",
+                  "partBasis": "owner_budget",
+                  "partBasisLabel": "车主预算",
+                  "warranty": "6 个月或 1 万公里",
+                  "feeSplit": {
+                    "partsFeeCents": 52000,
+                    "laborFeeCents": 28000,
+                    "otherFeeCents": 0,
+                    "note": ""
+                  },
+                  "discounted": false
+                }
+              ]
+            },
+            "decisionChain": {
+              "findings": [
+                {
+                  "name": "发动机异响听诊定位",
+                  "note": "听诊定位异响来自发动机前部正时链条区域"
+                },
+                {
+                  "name": "冷车启动异响观察",
+                  "note": "冷车启动怠速时听到哒哒异响"
+                },
+                {
+                  "name": "正时链条张紧器状态读取",
+                  "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+                }
+              ],
+              "checkedNormal": [
+                "车身划痕、漆面与外观件",
+                "玻璃裂痕与外观",
+                "仪表故障灯",
+                "刹车油液位与状态",
+                "机油压力与油位复核",
+                "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+                "诊断电脑故障码读取"
+              ],
+              "repairs": [
+                "正时链条张紧器更换"
+              ],
+              "partChoices": [
+                {
+                  "itemName": "正时链条张紧器更换",
+                  "partBrand": "爱信",
+                  "partModel": "TC-1001",
+                  "partTierLabel": "同质品牌件",
+                  "partBasisLabel": "车主预算",
+                  "warranty": "6 个月或 1 万公里"
+                }
+              ],
+              "verification": {
+                "qualityPassed": true,
+                "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+                "roadTest": "路试 5 公里：冷车怠速与加速均无异响",
+                "warrantyNote": "正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。"
+              },
+              "unprocessed": ""
+            },
+            "serviceMonth": "2026 年 12 月",
+            "duration": "约 1 小时内",
+            "works": [
+              {
+                "id": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+                "name": "正时链条张紧器更换",
+                "note": "更换正时链条张紧器并复装，校正正时后路试，怠速异响消失"
+              }
+            ]
+          },
+          "needsMaskCount": 0,
+          "publishBlockers": [],
+          "reviewStatus": "passed",
+          "reviewStatusText": "检测通过",
+          "latestReviewBatchId": "",
+          "reviewedAt": null,
+          "contentVersion": 18,
+          "summaryVersion": 8,
+          "contentEdited": true,
+          "summarySaveRequired": false,
+          "editable": false,
+          "readOnly": true,
+          "qualityScore": 0,
+          "qualityThreshold": 70,
+          "qualityPassed": false,
+          "geoQuality": {
+            "score": 91,
+            "max": 100,
+            "threshold": 70,
+            "passed": true,
+            "items": [
+              {
+                "key": "amount",
+                "group": "具体数字",
+                "label": "有明确金额",
+                "points": 10,
+                "ok": true,
+                "fix": "补齐报价金额"
+              },
+              {
+                "key": "mileage",
+                "group": "具体数字",
+                "label": "有接车里程",
+                "points": 4,
+                "ok": true,
+                "fix": "在工单补接车里程"
+              },
+              {
+                "key": "duration",
+                "group": "具体数字",
+                "label": "有施工时长",
+                "points": 4,
+                "ok": true,
+                "fix": "工单缺开工或完工时间，时长算不出来"
+              },
+              {
+                "key": "parts",
+                "group": "具体数字",
+                "label": "有配件品牌型号",
+                "points": 4,
+                "ok": true,
+                "fix": "在报价行补配件品牌型号"
+              },
+              {
+                "key": "partsTier",
+                "group": "信息增量",
+                "label": "标明配件类型",
+                "points": 6,
+                "ok": true,
+                "fix": "在报价行选配件类型（原厂/同质品牌/车主自带等）"
+              },
+              {
+                "key": "partsBasis",
+                "group": "信息增量",
+                "label": "标明配件选择依据",
+                "points": 4,
+                "ok": true,
+                "fix": "在报价行补配件选择依据"
+              },
+              {
+                "key": "checked",
+                "group": "证据链",
+                "label": "检测项有记录和现象说明",
+                "points": 9,
+                "ok": true,
+                "fix": "补预检记录和异常现象说明"
+              },
+              {
+                "key": "images",
+                "group": "证据链",
+                "label": "检测、施工、检验各有照片",
+                "points": 9,
+                "ok": false,
+                "fix": "每个环节至少公开一张照片"
+              },
+              {
+                "key": "quality",
+                "group": "证据链",
+                "label": "有竣工检验结果",
+                "points": 4,
+                "ok": true,
+                "fix": "补竣工检验记录"
+              },
+              {
+                "key": "store",
+                "group": "实体无歧义",
+                "label": "门店城市、地址、电话、营业时间齐全",
+                "points": 15,
+                "ok": true,
+                "fix": "在门店资料补齐城市、地址、电话、营业时间"
+              },
+              {
+                "key": "faqCount",
+                "group": "可引用问答",
+                "label": "常见问法 3–6 条",
+                "points": 9,
+                "ok": true,
+                "fix": "常见问法要 3–6 条"
+              },
+              {
+                "key": "faqBasis",
+                "group": "可引用问答",
+                "label": "有答案能在本单找到依据",
+                "points": 5,
+                "ok": true,
+                "fix": "至少一条问答要落到本单事实"
+              },
+              {
+                "key": "scope",
+                "group": "承认局限",
+                "label": "写明没检查或不适用项",
+                "points": 4,
+                "ok": true,
+                "fix": "在检测发现里写明没检查和不适用项"
+              },
+              {
+                "key": "warranty",
+                "group": "承认局限",
+                "label": "登记了质保",
+                "points": 4,
+                "ok": true,
+                "fix": "在报价行登记质保"
+              },
+              {
+                "key": "increment",
+                "group": "信息增量",
+                "label": "费用构成有拆分",
+                "points": 9,
+                "ok": true,
+                "fix": "把打包价拆成配件、工时或其他费用"
+              }
+            ],
+            "warnings": []
+          },
+          "serviceMonth": "2026 年 12 月",
+          "durationText": "约 1 小时内",
+          "serviceMonthSystem": "2026 年 12 月",
+          "durationSystem": "约 1 小时内",
+          "serviceMonthOverridden": false,
+          "durationOverridden": false,
+          "storeProfile": {
+            "name": "自动化测试专属店-2026-12-12",
+            "city": "杭州市",
+            "address": "浙江省杭州市临平区自动化测试路 88 号",
+            "phone": "13800000000",
+            "openingHours": "09:00–18:00（测试资料）"
+          },
+          "privacyPassed": true,
+          "privacyBlockReasons": [],
+          "completenessTips": [],
+          "amounts": {
+            "mainQuoteCents": 10000,
+            "supplementCents": 80000,
+            "totalCents": 90000,
+            "agreedItemCount": 2,
+            "repairItemCount": 1,
+            "currency": "CNY",
+            "scope": "confirmed_agreed_main_and_supplement",
+            "quotes": [
+              {
+                "quoteId": "q_b1329f3b-7c96-4238-86b5-2265dd3e5332",
+                "kind": "main",
+                "version": 1,
+                "totalCents": 10000
+              },
+              {
+                "quoteId": "q_be3540c0-643d-4fc5-9b5b-195a90058ea6",
+                "kind": "supplement",
+                "version": 1,
+                "totalCents": 80000
+              }
+            ],
+            "projects": [
+              {
+                "quoteId": "q_b1329f3b-7c96-4238-86b5-2265dd3e5332",
+                "lineId": "l_f1475b63-1b4d-46d9-8d9f-6fc64f332b20",
+                "kind": "main",
+                "name": "深度诊断/拆检费",
+                "quoteLineKind": "inspection",
+                "qty": 1,
+                "unit": "",
+                "priceCents": 10000,
+                "amountCents": 10000,
+                "supplyType": "service",
+                "partSource": "",
+                "partBrand": "",
+                "partModel": "",
+                "warranty": "",
+                "feeSplit": null
+              },
+              {
+                "quoteId": "q_be3540c0-643d-4fc5-9b5b-195a90058ea6",
+                "lineId": "l_6eaafe75-9adb-4af8-83fd-24b81a3f7bdd",
+                "kind": "supplement",
+                "name": "正时链条张紧器更换",
+                "quoteLineKind": "repair",
+                "qty": 1,
+                "unit": "",
+                "priceCents": 80000,
+                "amountCents": 80000,
+                "supplyType": "service",
+                "partSource": "",
+                "partBrand": "",
+                "partModel": "",
+                "warranty": "",
+                "feeSplit": null
+              }
+            ],
+            "priceNote": "报价合计，不含没同意的项目。",
+            "excluded": {
+              "pending": 0,
+              "defer": 0,
+              "reject": 0,
+              "otherQuoteStatus": 0,
+              "cents": 0
+            }
+          },
+          "mainQuoteCents": 10000,
+          "supplementCents": 80000,
+          "agreedItemCount": 2,
+          "priceNote": "报价合计，不含没同意的项目。",
+          "lastEditedAt": 1798645165762,
+          "lastEditedByName": "自动测试老板",
+          "publishConfirmed": true,
+          "publishConfirmedAt": 1798645166041,
+          "confirmedContentVersion": 18,
+          "publishedContentVersion": 18,
+          "publishedAt": 1798645166080,
+          "publishedByName": "自动测试老板",
+          "offlineAt": 1798589769000,
+          "withdrawnAt": 1798589769000,
+          "withdrawnByName": "平台运营（预发去重）",
+          "cover": "",
+          "publicImageCount": 0,
+          "images": [
+            {
+              "id": "a08e7df0-00cc-4b29-a750-83dbd5fc205c",
+              "sourcePhotoId": "p_7fa329a0-885c-47be-826a-bbb4033aba48",
+              "publicKey": "public-cases/s_db4a7275-5b76-4868-97f1-1994e431ace0/c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c/f478c196f557fec89fd64c320290a30ee6a8e4d438f789ce432cabfd2e4a6d07.jpg",
+              "publicUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/a08e7df0-00cc-4b29-a750-83dbd5fc205c",
+              "publicPreviewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/a08e7df0-00cc-4b29-a750-83dbd5fc205c",
+              "status": "selected",
+              "excluded": true,
+              "sortOrder": 0,
+              "caption": "",
+              "sectionKey": "repair",
+              "refType": "work",
+              "refKey": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+              "maskRegions": [],
+              "needsMask": false,
+              "reviewStatus": "unreviewed",
+              "contentVersion": 18,
+              "hasPublicCopy": true
+            },
+            {
+              "id": "c2ec9740-64c2-426d-a36f-7d023900f362",
+              "sourcePhotoId": "p_cf8f1b03-3350-448c-ab2f-acc11e33ed69",
+              "publicKey": "public-cases/s_db4a7275-5b76-4868-97f1-1994e431ace0/c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c/250cf2531dee33d48f3bcf0d1bab916c0d7e5cbcc5d24bbdabff8f9b4bd8b061.jpg",
+              "publicUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/c2ec9740-64c2-426d-a36f-7d023900f362",
+              "publicPreviewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/public/case-images/c2ec9740-64c2-426d-a36f-7d023900f362",
+              "status": "selected",
+              "excluded": true,
+              "sortOrder": 0,
+              "caption": "",
+              "sectionKey": "delivery",
+              "refType": "work",
+              "refKey": "w_fa68ca96-dd95-41ad-a52f-45b483607597",
+              "maskRegions": [],
+              "needsMask": false,
+              "reviewStatus": "unreviewed",
+              "contentVersion": 18,
+              "hasPublicCopy": true
+            }
+          ],
+          "sections": [
+            {
+              "id": "cmy7mtkvn00c0izrv87led91u",
+              "key": "body",
+              "title": "维修记录",
+              "body": "「车主诉求」\n发动机怠速有哒哒异响，冷车更明显，要求拆开检查\n\n「检测过程」\n共检查 23 项，发现 3 项异常。\n发动机异响听诊定位：听诊定位异响来自发动机前部正时链条区域\n冷车启动异响观察：冷车启动怠速时听到哒哒异响\n正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响\n其中没检查 13 项，未检查项未纳入本次结论。\n\n「施工过程」\n1. 正时链条张紧器更换：更换正时链条张紧器并复装，校正正时后路试，怠速异响消失\n\n「交车结果」\n竣工质量检查通过：复检冷车怠速异响消失，正时数据正常。\n路试：路试 5 公里：冷车怠速与加速均无异响。\n质保：正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。",
+              "sortOrder": 0,
+              "contentVersion": 18,
+              "source": "generated",
+              "reviewedAt": null,
+              "reviewedByName": "",
+              "editedByName": ""
+            }
+          ],
+          "evidenceGroups": [
+            {
+              "key": "repair",
+              "title": "施工留证",
+              "photos": [
+                {
+                  "id": "p_7fa329a0-885c-47be-826a-bbb4033aba48",
+                  "evidenceKind": "finish",
+                  "stage": "repair",
+                  "caption": "完工留证",
+                  "url": "storage://merchant-photos/s_db4a7275-5b76-4868-97f1-1994e431ace0/photos/7cce1f9aaf427ebcd745acee997f7454b4e25b73fc8cebaec751dd41aec81755.jpg",
+                  "previewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/files/image?key=merchant-photos%2Fs_db4a7275-5b76-4868-97f1-1994e431ace0%2Fphotos%2F7cce1f9aaf427ebcd745acee997f7454b4e25b73fc8cebaec751dd41aec81755.jpg&expires=1798646400&signature=c072912498d35a8bb3c8dd474a40540a7e16fc1722db8c179433ac21e99d83dc&v=27b85e89"
+                }
+              ]
+            },
+            {
+              "key": "quality",
+              "title": "竣工检验",
+              "photos": [
+                {
+                  "id": "p_cf8f1b03-3350-448c-ab2f-acc11e33ed69",
+                  "evidenceKind": "quality",
+                  "stage": "quality",
+                  "caption": "检验照片留证",
+                  "url": "storage://merchant-photos/s_db4a7275-5b76-4868-97f1-1994e431ace0/photos/152bc7bdf0521a52b7756434488a824e233ac96bfbc3a492a04438423f0ebdd6.jpg",
+                  "previewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/files/image?key=merchant-photos%2Fs_db4a7275-5b76-4868-97f1-1994e431ace0%2Fphotos%2F152bc7bdf0521a52b7756434488a824e233ac96bfbc3a492a04438423f0ebdd6.jpg&expires=1798646400&signature=19537e69b8067a77b3b504691fe8871964dc4ebb766d85b3f4caaa834526fe32&v=8de76c0e"
+                }
+              ]
+            },
+            {
+              "key": "delivery",
+              "title": "交车车况（内部）",
+              "photos": [
+                {
+                  "id": "p_fffcfa32-c864-4d6c-bbed-eb7422e4585f",
+                  "evidenceKind": "delivery",
+                  "stage": "delivery",
+                  "caption": "最终车况与交接留证",
+                  "url": "storage://merchant-photos/s_db4a7275-5b76-4868-97f1-1994e431ace0/photos/f8f783584e6510fe14f8229f059053fb4a43b4cdac66e1fece88bae3b7c19884.jpg",
+                  "previewUrl": "https://staging.zhejian.simplewin.cn/m0-api/api/v1/files/image?key=merchant-photos%2Fs_db4a7275-5b76-4868-97f1-1994e431ace0%2Fphotos%2Ff8f783584e6510fe14f8229f059053fb4a43b4cdac66e1fece88bae3b7c19884.jpg&expires=1798646400&signature=a8da93fa31f78e13a8e14f6862cab3a77b761d8db7e9ad535154620128271dba&v=98edcf2b"
+                }
+              ]
+            }
+          ]
+        },
+        "request_id": "req_7ee4f343-f665-4113-89d8-e935310063db"
+      }
+    },
+    {
+      "name": "公开案例 API 返回 200",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "公开案例投影含 FAQ、诊断决策链与配件选择事实",
+      "ok": true,
+      "detail": {
+        "faq": 5,
+        "hasChain": true
+      }
+    },
+    {
+      "name": "公开门店页含配件选择原则与官方主页",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "policyCount": 3,
+        "officialLinks": [
+          "https://example.com/zhejian-test-store"
+        ],
+        "partsPolicy": [
+          {
+            "key": "safety_original",
+            "label": "安全关键件默认推荐原厂件"
+          },
+          {
+            "key": "offer_tiers",
+            "label": "非关键件提供原厂/品牌件方案"
+          },
+          {
+            "key": "warranty_written",
+            "label": "配件质保写入报价"
+          }
+        ]
+      }
+    },
+    {
+      "name": "公开门店页按公开案例统计配件记录",
+      "ok": true,
+      "detail": {
+        "caseCount": 1,
+        "unit": "项",
+        "basis": "仅统计明确记录配件类型的公开案例",
+        "counts": [
+          {
+            "key": "brand",
+            "label": "同质品牌件",
+            "count": 1
+          }
+        ],
+        "examples": [
+          {
+            "caseId": "c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c",
+            "title": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失",
+            "items": [
+              {
+                "name": "正时链条张紧器更换（爱信 / TC-1001）",
+                "tier": "brand",
+                "tierLabel": "同质品牌件",
+                "brand": "爱信",
+                "model": "TC-1001"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "公开案例 HTML 返回 200",
+      "ok": true,
+      "detail": 200
+    },
+    {
+      "name": "公开案例 HTML 展示配件类型/选择依据/品牌",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 22327,
+        "hasFaqQuestion": true,
+        "hasPartTier": true,
+        "hasPartBasis": true,
+        "hasPartBrand": true,
+        "hasSameAs": true,
+        "hasAutoRepair": true,
+        "hasArticleAboutStore": true,
+        "jsonLdTypes": [
+          null
+        ]
+      }
+    },
+    {
+      "name": "公开案例 HTML 输出门店 sameAs 与关联实体",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 22327,
+        "hasFaqQuestion": true,
+        "hasPartTier": true,
+        "hasPartBasis": true,
+        "hasPartBrand": true,
+        "hasSameAs": true,
+        "hasAutoRepair": true,
+        "hasArticleAboutStore": true,
+        "jsonLdTypes": [
+          null
+        ]
+      }
+    },
+    {
+      "name": "公开案例 HTML 展示至少一条真实 FAQ 问句",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "bytes": 22327,
+        "hasFaqQuestion": true,
+        "hasPartTier": true,
+        "hasPartBasis": true,
+        "hasPartBrand": true,
+        "hasSameAs": true,
+        "hasAutoRepair": true,
+        "hasArticleAboutStore": true,
+        "jsonLdTypes": [
+          null
+        ]
+      }
+    }
+  ],
+  "fixtures": {
+    "quoteLine": {
+      "name": "正时链条张紧器更换",
+      "supplyType": "parts",
+      "partBrand": "爱信",
+      "partModel": "TC-1001",
+      "partTier": "brand",
+      "partBasis": "owner_budget",
+      "warranty": "6 个月或 1 万公里",
+      "partsFeeCents": 52000,
+      "laborFeeCents": 28000
+    },
+    "abnormalInspection": "正时链条张紧器状态读取：拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响",
+    "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+    "roadTestResult": "路试 5 公里：冷车怠速与加速均无异响"
+  },
+  "generation": {
+    "aiStatus": "ready",
+    "aiStep": "",
+    "aiError": "",
+    "aiFallback": false,
+    "aiGeneratedAt": 1798645165762,
+    "contentVersion": 18,
+    "templateVersion": 2,
+    "title": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失",
+    "summary": "2026 年 12 月，杭州市 预发案例验收测试店（非真实企业）处理一辆 2021款 大众 迈腾（约 3 万公里）；车主反映发动机怠速有哒哒异响，冷车更明显，要求拆开检查；检查发现发动机异响听诊定位（听诊定位异响来自发动机前部正时链条区域）、冷车启动异响观察（冷车启动怠速时听到哒哒异响）等异常；确认项目：深度诊断/拆检费、正时链条张紧器更换（同质品牌件，爱信）；竣工质量检查通过；实收 900.00 元。",
+    "faq": [
+      {
+        "key": "faq_0",
+        "question": "迈腾2021款冷车怠速哒哒响，换爱信TC-1001张紧器花了900元，配件是原厂件吗？质保多久？",
+        "answer": "换的是爱信TC-1001同质品牌件，不是原厂件，配件费520元、工时费280元、诊断费100元，实收900元；爱信是日本汽车零部件制造商，该配件类型为第三方品牌生产的同质件；质保6个月或1万公里，非人为损坏免费检修；交车前已校正正时并路试确认怠速异响消失。",
+        "fixed": false
+      },
+      {
+        "key": "faq_1",
+        "question": "迈腾2021款冷车启动怠速有哒哒异响，不换张紧器还能继续开吗？有没有安全风险？",
+        "answer": "短期内可继续行驶，但存在正时链条跳齿风险，可能引发发动机运转异常甚至损伤；听诊定位异响明确来自正时链条区域，拆检确认张紧器已磨损松旷，冷车时张紧力不足导致链条拍击异响；施工后路试验证怠速异响消失，说明链条张紧功能已恢复。",
+        "fixed": false
+      },
+      {
+        "key": "faq_2",
+        "question": "迈腾2021款冷车哒哒响是因为正时链条张紧器磨损，那为什么3万公里就坏了？",
+        "answer": "拆检发现张紧器本身存在磨损松旷，直接导致冷车启动时链条张紧力不足而产生哒哒异响；工单未记录使用油品、保养记录或驾驶习惯等外部因素，也未说明是否存在早期异响被忽略情况；本次仅依据实拆所见磨损状态判断为故障部件，未做材料疲劳或批次问题分析。",
+        "fixed": false
+      },
+      {
+        "key": "faq_3",
+        "question": "迈腾2021款冷车怠速哒哒响，只换张紧器不换链条和导轨，修好后还会不会复发？",
+        "answer": "本次仅更换张紧器，未涉及链条及导轨，施工后路试确认怠速异响消失；张紧器更换后校正了正时，异响根源已消除；但若后续未按手册要求定期更换机油及滤清器，可能加速同类部件磨损；建议下次保养时复查张紧器工作状态，无需立即复检。",
+        "fixed": false
+      },
+      {
+        "key": "faq_4",
+        "question": "能不能开票？",
+        "answer": "可以开票。支持开具发票；能开普票还是专票、税率和需要提供什么开票信息，请提前跟门店确认。本单实收 900.00 元可开票。",
+        "fixed": true
+      }
+    ],
+    "geoQuality": {
+      "score": 91,
+      "max": 100,
+      "threshold": 70,
+      "passed": true,
+      "items": [
+        {
+          "key": "amount",
+          "group": "具体数字",
+          "label": "有明确金额",
+          "points": 10,
+          "ok": true,
+          "fix": "补齐报价金额"
+        },
+        {
+          "key": "mileage",
+          "group": "具体数字",
+          "label": "有接车里程",
+          "points": 4,
+          "ok": true,
+          "fix": "在工单补接车里程"
+        },
+        {
+          "key": "duration",
+          "group": "具体数字",
+          "label": "有施工时长",
+          "points": 4,
+          "ok": true,
+          "fix": "工单缺开工或完工时间，时长算不出来"
+        },
+        {
+          "key": "parts",
+          "group": "具体数字",
+          "label": "有配件品牌型号",
+          "points": 4,
+          "ok": true,
+          "fix": "在报价行补配件品牌型号"
+        },
+        {
+          "key": "partsTier",
+          "group": "信息增量",
+          "label": "标明配件类型",
+          "points": 6,
+          "ok": true,
+          "fix": "在报价行选配件类型（原厂/同质品牌/车主自带等）"
+        },
+        {
+          "key": "partsBasis",
+          "group": "信息增量",
+          "label": "标明配件选择依据",
+          "points": 4,
+          "ok": true,
+          "fix": "在报价行补配件选择依据"
+        },
+        {
+          "key": "checked",
+          "group": "证据链",
+          "label": "检测项有记录和现象说明",
+          "points": 9,
+          "ok": true,
+          "fix": "补预检记录和异常现象说明"
+        },
+        {
+          "key": "images",
+          "group": "证据链",
+          "label": "检测、施工、检验各有照片",
+          "points": 9,
+          "ok": false,
+          "fix": "每个环节至少公开一张照片"
+        },
+        {
+          "key": "quality",
+          "group": "证据链",
+          "label": "有竣工检验结果",
+          "points": 4,
+          "ok": true,
+          "fix": "补竣工检验记录"
+        },
+        {
+          "key": "store",
+          "group": "实体无歧义",
+          "label": "门店城市、地址、电话、营业时间齐全",
+          "points": 15,
+          "ok": true,
+          "fix": "在门店资料补齐城市、地址、电话、营业时间"
+        },
+        {
+          "key": "faqCount",
+          "group": "可引用问答",
+          "label": "常见问法 3–6 条",
+          "points": 9,
+          "ok": true,
+          "fix": "常见问法要 3–6 条"
+        },
+        {
+          "key": "faqBasis",
+          "group": "可引用问答",
+          "label": "有答案能在本单找到依据",
+          "points": 5,
+          "ok": true,
+          "fix": "至少一条问答要落到本单事实"
+        },
+        {
+          "key": "scope",
+          "group": "承认局限",
+          "label": "写明没检查或不适用项",
+          "points": 4,
+          "ok": true,
+          "fix": "在检测发现里写明没检查和不适用项"
+        },
+        {
+          "key": "warranty",
+          "group": "承认局限",
+          "label": "登记了质保",
+          "points": 4,
+          "ok": true,
+          "fix": "在报价行登记质保"
+        },
+        {
+          "key": "increment",
+          "group": "信息增量",
+          "label": "费用构成有拆分",
+          "points": 9,
+          "ok": true,
+          "fix": "把打包价拆成配件、工时或其他费用"
+        }
+      ],
+      "warnings": []
+    },
+    "decisionChain": {
+      "findings": [
+        {
+          "name": "发动机异响听诊定位",
+          "note": "听诊定位异响来自发动机前部正时链条区域"
+        },
+        {
+          "name": "冷车启动异响观察",
+          "note": "冷车启动怠速时听到哒哒异响"
+        },
+        {
+          "name": "正时链条张紧器状态读取",
+          "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+        }
+      ],
+      "checkedNormal": [
+        "车身划痕、漆面与外观件",
+        "玻璃裂痕与外观",
+        "仪表故障灯",
+        "刹车油液位与状态",
+        "机油压力与油位复核",
+        "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+        "诊断电脑故障码读取"
+      ],
+      "repairs": [
+        "正时链条张紧器更换"
+      ],
+      "partChoices": [
+        {
+          "itemName": "正时链条张紧器更换",
+          "partBrand": "爱信",
+          "partModel": "TC-1001",
+          "partTierLabel": "同质品牌件",
+          "partBasisLabel": "车主预算",
+          "warranty": "6 个月或 1 万公里"
+        }
+      ],
+      "verification": {
+        "qualityPassed": true,
+        "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+        "roadTest": "路试 5 公里：冷车怠速与加速均无异响",
+        "warrantyNote": "正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。"
+      },
+      "unprocessed": ""
+    }
+  },
+  "merchant": {},
+  "public": {
+    "status": 200,
+    "title": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失",
+    "faq": [
+      {
+        "question": "迈腾2021款冷车怠速哒哒响，换爱信TC-1001张紧器花了900元，配件是原厂件吗？质保多久？",
+        "answer": "换的是爱信TC-1001同质品牌件，不是原厂件，配件费520元、工时费280元、诊断费100元，实收900元；爱信是日本汽车零部件制造商，该配件类型为第三方品牌生产的同质件；质保6个月或1万公里，非人为损坏免费检修；交车前已校正正时并路试确认怠速异响消失。",
+        "basis": "",
+        "scope": "general_guidance",
+        "caseSpecificFacts": "答案中的金额与质保信息属于本单事实，其余为通用说明"
+      },
+      {
+        "question": "迈腾2021款冷车启动怠速有哒哒异响，不换张紧器还能继续开吗？有没有安全风险？",
+        "answer": "短期内可继续行驶，但存在正时链条跳齿风险，可能引发发动机运转异常甚至损伤；听诊定位异响明确来自正时链条区域，拆检确认张紧器已磨损松旷，冷车时张紧力不足导致链条拍击异响；施工后路试验证怠速异响消失，说明链条张紧功能已恢复。",
+        "basis": "",
+        "scope": "general_guidance",
+        "caseSpecificFacts": "答案中的金额与质保信息属于本单事实，其余为通用说明"
+      },
+      {
+        "question": "迈腾2021款冷车哒哒响是因为正时链条张紧器磨损，那为什么3万公里就坏了？",
+        "answer": "拆检发现张紧器本身存在磨损松旷，直接导致冷车启动时链条张紧力不足而产生哒哒异响；工单未记录使用油品、保养记录或驾驶习惯等外部因素，也未说明是否存在早期异响被忽略情况；本次仅依据实拆所见磨损状态判断为故障部件，未做材料疲劳或批次问题分析。",
+        "basis": "",
+        "scope": "general_guidance",
+        "caseSpecificFacts": "答案中的金额与质保信息属于本单事实，其余为通用说明"
+      },
+      {
+        "question": "迈腾2021款冷车怠速哒哒响，只换张紧器不换链条和导轨，修好后还会不会复发？",
+        "answer": "本次仅更换张紧器，未涉及链条及导轨，施工后路试确认怠速异响消失；张紧器更换后校正了正时，异响根源已消除；但若后续未按手册要求定期更换机油及滤清器，可能加速同类部件磨损；建议下次保养时复查张紧器工作状态，无需立即复检。",
+        "basis": "",
+        "scope": "general_guidance",
+        "caseSpecificFacts": "答案中的金额与质保信息属于本单事实，其余为通用说明"
+      },
+      {
+        "question": "能不能开票？",
+        "answer": "可以开票。支持开具发票；能开普票还是专票、税率和需要提供什么开票信息，请提前跟门店确认。本单实收 900.00 元可开票。",
+        "basis": "",
+        "scope": "general_guidance",
+        "caseSpecificFacts": "答案中的金额与质保信息属于本单事实，其余为通用说明"
+      }
+    ],
+    "decisionChain": {
+      "findings": [
+        {
+          "name": "发动机异响听诊定位",
+          "note": "听诊定位异响来自发动机前部正时链条区域"
+        },
+        {
+          "name": "冷车启动异响观察",
+          "note": "冷车启动怠速时听到哒哒异响"
+        },
+        {
+          "name": "正时链条张紧器状态读取",
+          "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+        }
+      ],
+      "checkedNormal": [
+        "车身划痕、漆面与外观件",
+        "玻璃裂痕与外观",
+        "仪表故障灯",
+        "刹车油液位与状态",
+        "机油压力与油位复核",
+        "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+        "诊断电脑故障码读取"
+      ],
+      "repairs": [
+        "正时链条张紧器更换"
+      ],
+      "partChoices": [
+        {
+          "itemName": "正时链条张紧器更换",
+          "partBrand": "爱信",
+          "partModel": "TC-1001",
+          "partTierLabel": "同质品牌件",
+          "partBasisLabel": "车主预算",
+          "warranty": "6 个月或 1 万公里"
+        }
+      ],
+      "verification": {
+        "qualityPassed": true,
+        "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+        "roadTest": "路试 5 公里：冷车怠速与加速均无异响",
+        "warrantyNote": "正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。"
+      },
+      "unprocessed": ""
+    },
+    "quoteItem": {
+      "name": "正时链条张紧器更换（爱信 / TC-1001）",
+      "amountCents": 80000,
+      "discounted": false,
+      "qty": 1,
+      "unit": "",
+      "priceCents": 80000,
+      "supplyType": "parts",
+      "partSource": "store",
+      "partBrand": "爱信",
+      "partModel": "TC-1001",
+      "partTier": "brand",
+      "partTierLabel": "同质品牌件",
+      "partBasis": "owner_budget",
+      "partBasisLabel": "车主预算",
+      "warranty": "6 个月或 1 万公里",
+      "feeSplit": {
+        "partsFeeCents": 52000,
+        "laborFeeCents": 28000,
+        "otherFeeCents": 0
+      }
+    },
+    "storeCaseCount": 4
+  },
+  "html": {
+    "status": 200,
+    "bytes": 22327,
+    "hasFaqQuestion": true,
+    "hasPartTier": true,
+    "hasPartBasis": true,
+    "hasPartBrand": true,
+    "hasSameAs": true,
+    "hasAutoRepair": true,
+    "hasArticleAboutStore": true,
+    "jsonLdTypes": [
+      null
+    ]
+  },
+  "errors": [],
+  "before": {
+    "contentVersion": 17,
+    "status": "published",
+    "aiStatus": "ready"
+  },
+  "store": {
+    "beforeReadiness": {
+      "readyCount": 5,
+      "total": 11,
+      "items": [
+        {
+          "key": "contact",
+          "label": "名称、地址与电话",
+          "done": true,
+          "anchor": "#store-name"
+        },
+        {
+          "key": "location",
+          "label": "地图坐标与营业时间",
+          "done": false,
+          "anchor": "#store-hours"
+        },
+        {
+          "key": "photos",
+          "label": "门头或车间实景",
+          "done": false,
+          "anchor": "#store-photos"
+        },
+        {
+          "key": "services",
+          "label": "服务与车型能力",
+          "done": true,
+          "anchor": "#store-services"
+        },
+        {
+          "key": "technicians",
+          "label": "技师团队",
+          "done": false,
+          "anchor": "#store-technicians"
+        },
+        {
+          "key": "qualification",
+          "label": "资质或证书",
+          "done": false,
+          "anchor": "#store-qualification"
+        },
+        {
+          "key": "invoice",
+          "label": "开票说明",
+          "done": false,
+          "anchor": "#store-invoice"
+        },
+        {
+          "key": "policy",
+          "label": "配件选择原则",
+          "done": true,
+          "anchor": "#store-parts-policy"
+        },
+        {
+          "key": "official",
+          "label": "官方主页链接",
+          "done": true,
+          "anchor": "#store-official-links"
+        },
+        {
+          "key": "cases",
+          "label": "至少 1 篇公开案例",
+          "done": true,
+          "page": "/pages/cases/index"
+        },
+        {
+          "key": "partRecord",
+          "label": "案例中记录配件类型",
+          "done": false,
+          "page": "/pages/cases/index"
+        }
+      ],
+      "missing": [
+        {
+          "key": "location",
+          "label": "地图坐标与营业时间",
+          "done": false,
+          "anchor": "#store-hours"
+        },
+        {
+          "key": "photos",
+          "label": "门头或车间实景",
+          "done": false,
+          "anchor": "#store-photos"
+        },
+        {
+          "key": "technicians",
+          "label": "技师团队",
+          "done": false,
+          "anchor": "#store-technicians"
+        },
+        {
+          "key": "qualification",
+          "label": "资质或证书",
+          "done": false,
+          "anchor": "#store-qualification"
+        },
+        {
+          "key": "invoice",
+          "label": "开票说明",
+          "done": false,
+          "anchor": "#store-invoice"
+        },
+        {
+          "key": "partRecord",
+          "label": "案例中记录配件类型",
+          "done": false,
+          "page": "/pages/cases/index"
+        }
+      ]
+    },
+    "patchStatus": 200,
+    "afterReadiness": {
+      "readyCount": 5,
+      "total": 11,
+      "items": [
+        {
+          "key": "contact",
+          "label": "名称、地址与电话",
+          "done": true,
+          "anchor": "#store-name"
+        },
+        {
+          "key": "location",
+          "label": "地图坐标与营业时间",
+          "done": false,
+          "anchor": "#store-hours"
+        },
+        {
+          "key": "photos",
+          "label": "门头或车间实景",
+          "done": false,
+          "anchor": "#store-photos"
+        },
+        {
+          "key": "services",
+          "label": "服务与车型能力",
+          "done": true,
+          "anchor": "#store-services"
+        },
+        {
+          "key": "technicians",
+          "label": "技师团队",
+          "done": false,
+          "anchor": "#store-technicians"
+        },
+        {
+          "key": "qualification",
+          "label": "资质或证书",
+          "done": false,
+          "anchor": "#store-qualification"
+        },
+        {
+          "key": "invoice",
+          "label": "开票说明",
+          "done": false,
+          "anchor": "#store-invoice"
+        },
+        {
+          "key": "policy",
+          "label": "配件选择原则",
+          "done": true,
+          "anchor": "#store-parts-policy"
+        },
+        {
+          "key": "official",
+          "label": "官方主页链接",
+          "done": true,
+          "anchor": "#store-official-links"
+        },
+        {
+          "key": "cases",
+          "label": "至少 1 篇公开案例",
+          "done": true,
+          "page": "/pages/cases/index"
+        },
+        {
+          "key": "partRecord",
+          "label": "案例中记录配件类型",
+          "done": false,
+          "page": "/pages/cases/index"
+        }
+      ],
+      "missing": [
+        {
+          "key": "location",
+          "label": "地图坐标与营业时间",
+          "done": false,
+          "anchor": "#store-hours"
+        },
+        {
+          "key": "photos",
+          "label": "门头或车间实景",
+          "done": false,
+          "anchor": "#store-photos"
+        },
+        {
+          "key": "technicians",
+          "label": "技师团队",
+          "done": false,
+          "anchor": "#store-technicians"
+        },
+        {
+          "key": "qualification",
+          "label": "资质或证书",
+          "done": false,
+          "anchor": "#store-qualification"
+        },
+        {
+          "key": "invoice",
+          "label": "开票说明",
+          "done": false,
+          "anchor": "#store-invoice"
+        },
+        {
+          "key": "partRecord",
+          "label": "案例中记录配件类型",
+          "done": false,
+          "page": "/pages/cases/index"
+        }
+      ]
+    },
+    "partsPolicy": [
+      "safety_original",
+      "offer_tiers",
+      "warranty_written"
+    ],
+    "officialLinks": [
+      "https://example.com/zhejian-test-store"
+    ]
+  },
+  "faqAnalysis": {
+    "total": 5,
+    "normalCount": 4,
+    "fixedCount": 1,
+    "slots": {
+      "covered": [
+        {
+          "key": "cost",
+          "count": 1
+        },
+        {
+          "key": "safety",
+          "count": 1
+        },
+        {
+          "key": "cause",
+          "count": 1
+        },
+        {
+          "key": "aftercare",
+          "count": 1
+        }
+      ],
+      "missing": []
+    }
+  },
+  "faqStyle": {
+    "forbiddenQuestions": [],
+    "internalAnswers": [],
+    "questions": [
+      "迈腾2021款冷车怠速哒哒响，换爱信TC-1001张紧器花了900元，配件是原厂件吗？质保多久？",
+      "迈腾2021款冷车启动怠速有哒哒异响，不换张紧器还能继续开吗？有没有安全风险？",
+      "迈腾2021款冷车哒哒响是因为正时链条张紧器磨损，那为什么3万公里就坏了？",
+      "迈腾2021款冷车怠速哒哒响，只换张紧器不换链条和导轨，修好后还会不会复发？"
+    ],
+    "answers": [
+      "换的是爱信TC-1001同质品牌件，不是原厂件，配件费520元、工时费280元、诊断费100元，实收900元；爱信是日本汽车零部件制造商，该配件类型为第三方品牌生产的同质件；质保6个月或1万公里，非人为损坏免费检修；交车前已校正正时并路试确认怠速异响消失。",
+      "短期内可继续行驶，但存在正时链条跳齿风险，可能引发发动机运转异常甚至损伤；听诊定位异响明确来自正时链条区域，拆检确认张紧器已磨损松旷，冷车时张紧力不足导致链条拍击异响；施工后路试验证怠速异响消失，说明链条张紧功能已恢复。",
+      "拆检发现张紧器本身存在磨损松旷，直接导致冷车启动时链条张紧力不足而产生哒哒异响；工单未记录使用油品、保养记录或驾驶习惯等外部因素，也未说明是否存在早期异响被忽略情况；本次仅依据实拆所见磨损状态判断为故障部件，未做材料疲劳或批次问题分析。",
+      "本次仅更换张紧器，未涉及链条及导轨，施工后路试确认怠速异响消失；张紧器更换后校正了正时，异响根源已消除；但若后续未按手册要求定期更换机油及滤清器，可能加速同类部件磨损；建议下次保养时复查张紧器工作状态，无需立即复检。"
+    ],
+    "weakAnswers": []
+  },
+  "quoteFacts": {
+    "lineId": "l_6eaafe75-9adb-4af8-83fd-24b81a3f7bdd",
+    "itemName": "正时链条张紧器更换",
+    "name": "正时链条张紧器更换（爱信 / TC-1001）",
+    "kind": "supplement",
+    "qty": 1,
+    "unit": "",
+    "priceCents": 80000,
+    "amountCents": 80000,
+    "supplyType": "parts",
+    "partSource": "store",
+    "partBrand": "爱信",
+    "partModel": "TC-1001",
+    "partTier": "brand",
+    "partTierLabel": "同质品牌件",
+    "partBasis": "owner_budget",
+    "partBasisLabel": "车主预算",
+    "warranty": "6 个月或 1 万公里",
+    "feeSplit": {
+      "partsFeeCents": 52000,
+      "laborFeeCents": 28000,
+      "otherFeeCents": 0,
+      "note": ""
+    },
+    "discounted": false
+  },
+  "decisionChain": {
+    "findings": [
+      {
+        "name": "发动机异响听诊定位",
+        "note": "听诊定位异响来自发动机前部正时链条区域"
+      },
+      {
+        "name": "冷车启动异响观察",
+        "note": "冷车启动怠速时听到哒哒异响"
+      },
+      {
+        "name": "正时链条张紧器状态读取",
+        "note": "拆检发现张紧器磨损松旷，冷车启动时链条张紧力不足产生哒哒异响"
+      }
+    ],
+    "checkedNormal": [
+      "车身划痕、漆面与外观件",
+      "玻璃裂痕与外观",
+      "仪表故障灯",
+      "刹车油液位与状态",
+      "机油压力与油位复核",
+      "外部灯光（远近光/转向/刹车/倒车）与喇叭",
+      "诊断电脑故障码读取"
+    ],
+    "repairs": [
+      "正时链条张紧器更换"
+    ],
+    "partChoices": [
+      {
+        "itemName": "正时链条张紧器更换",
+        "partBrand": "爱信",
+        "partModel": "TC-1001",
+        "partTierLabel": "同质品牌件",
+        "partBasisLabel": "车主预算",
+        "warranty": "6 个月或 1 万公里"
+      }
+    ],
+    "verification": {
+      "qualityPassed": true,
+      "qualityNote": "复检冷车怠速异响消失，正时数据正常",
+      "roadTest": "路试 5 公里：冷车怠速与加速均无异响",
+      "warrantyNote": "正时链条张紧器更换质保 6 个月或 1 万公里；质保期内非人为损坏免费检修。"
+    },
+    "unprocessed": ""
+  },
+  "geoQuality": {
+    "score": 91,
+    "max": 100,
+    "passed": true,
+    "warnings": [],
+    "failed": [
+      {
+        "key": "images",
+        "label": "检测、施工、检验各有照片",
+        "fix": "每个环节至少公开一张照片"
+      }
+    ]
+  },
+  "preview": {
+    "status": 200,
+    "expectedVersion": 18,
+    "hasFaq": true,
+    "hasDecisionChain": true
+  },
+  "publish": {
+    "status": 200,
+    "error": null
+  },
+  "publicStore": {
+    "status": 200,
+    "partsPolicy": [
+      {
+        "key": "safety_original",
+        "label": "安全关键件默认推荐原厂件"
+      },
+      {
+        "key": "offer_tiers",
+        "label": "非关键件提供原厂/品牌件方案"
+      },
+      {
+        "key": "warranty_written",
+        "label": "配件质保写入报价"
+      }
+    ],
+    "officialLinks": [
+      "https://example.com/zhejian-test-store"
+    ],
+    "partUsage": {
+      "caseCount": 1,
+      "unit": "项",
+      "basis": "仅统计明确记录配件类型的公开案例",
+      "counts": [
+        {
+          "key": "brand",
+          "label": "同质品牌件",
+          "count": 1
+        }
+      ],
+      "examples": [
+        {
+          "caseId": "c_2511ee27-7bbd-413b-8b0b-1ce8623ac99c",
+          "title": "2021款大众迈腾约3万公里冷车怠速哒哒异响，更换爱信TC-1001正时链条张紧器后异响消失",
+          "items": [
+            {
+              "name": "正时链条张紧器更换（爱信 / TC-1001）",
+              "tier": "brand",
+              "tierLabel": "同质品牌件",
+              "brand": "爱信",
+              "model": "TC-1001"
+            }
+          ]
+        }
+      ]
+    },
+    "caseCount": 4
+  },
+  "finishedAt": "2026-12-30T15:39:26.200Z",
+  "ok": true
+}

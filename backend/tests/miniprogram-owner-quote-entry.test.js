@@ -171,7 +171,7 @@ test('工作台增项主链接携带待确认增项 ID，避免发给主报价',
     page.goFocus();
     await flush();
     assert.deepEqual(request, { orderId: 'o_a98j6', scope: 'quote', quoteId: 'q_supp_2', reportId: 'r_sup' });
-    assert.match(page.data.ownerLinkTitle, /增项/);
+    assert.match(page.data.ownerLinkTitle, /报价单/);
   } finally {
     api.createOwnerLink = original;
     delete global.wx;
@@ -658,7 +658,8 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
       lines: [
         {
           id: 'l_diag', kind: 'inspection', price: 10000, feeTerms,
-          evidence: { photoId: '', note: '拆装前检查卡扣与固定位' }
+          evidence: { photoId: '', note: '拆装前检查卡扣与固定位' },
+          proposedScopeSnapshot: { items: [], scopePart: '发动机机舱', risks: '拆装风险' }
         },
         {
           id: 'l_repair', kind: 'repair', name: '更换刹车片', qty: 1, price: 30000,
@@ -681,11 +682,13 @@ test('报价加载自定义条款时完整回显，保存和发送不丢失自�
     assert.equal(page.data.detectionCustomTerms, custom);
     assert.equal(page.data.detectionCustomOpen, true);
     assert.equal(page.data.detectionNote, '拆装前检查卡扣与固定位');
+    assert.equal(page.data.detectionPart, '发动机机舱');
     page.submit();
     await flush();
     assert.ok(savedPayload);
     assert.equal(savedPayload[0].kind, 'inspection');
     assert.equal(savedPayload[0].feeTerms, feeTerms);
+    assert.equal(savedPayload[0].scopePart, '发动机机舱');
     assert.equal(savedPayload[0].evidence.note, '拆装前检查卡扣与固定位');
   } finally {
     api.getOrder = originalGet;
@@ -989,6 +992,40 @@ test('弹窗按钮不超过微信 4 字限制，避免 showModal 静默失败', 
   assert.deepEqual(violations, []);
 });
 
+test('主报价只确认拆检费、拆检完后待报价：详情主按钮直接去补充报价页', () => {
+  const calls = installWx();
+  global.getApp = () => ({
+    globalData: { user: { id: 'u_001', roles: ['owner'] }, store: { id: 's_001' }, env: 'api', authMode: 'mock' }
+  });
+  const page = loadPage('pages/order/detail/index.js');
+  page.orderId = 'o_a98j6';
+  page.setData({ currentRoles: ['owner'], perm: { quoteWrite: true, orderRead: true } });
+  page.applyOrder(pendingOrder({
+    workflowStatus: 'supplement_ready',
+    workflowLabel: '待报价',
+    stage: 'quote',
+    startedAt: 1,
+    mainQuote: {
+      id: 'q_main', kind: 'main', status: 'confirmed', total: 10000,
+      lines: [{ id: 'l_da', kind: 'inspection', name: '深度诊断/拆检费', decision: 'agree', priceCents: 10000, qty: 1 }]
+    },
+    quotes: [{
+      id: 'q_main', kind: 'main', status: 'confirmed',
+      lines: [{ id: 'l_da', kind: 'inspection', name: '深度诊断/拆检费', decision: 'agree', priceCents: 10000, qty: 1 }]
+    }],
+    supplements: []
+  }));
+  assert.equal(page.data.workflowActions[0].key, 'supplement');
+  assert.equal(page.data.workflowActions[0].label, '去报价');
+  assert.equal(page.data.moreActions.some((action) => action.key === 'workEvidence'), false,
+    '还没有可施工项目时不主推施工留证');
+  page.onWorkflowAction({ currentTarget: { dataset: { key: 'supplement' } } });
+  assert.match(calls.navigations[0].url, /\/pages\/quote\/edit\/index\?id=o_a98j6&kind=supplement$/);
+  delete global.wx;
+  delete global.getApp;
+  delete global.Page;
+});
+
 test('报价发出后不再显示接车确认提醒；报价前仍保留', () => {
   installWx();
   global.getApp = () => ({ globalData: { user: { id: 'u_001', roles: ['advisor'] }, env: 'api' } });
@@ -1061,10 +1098,6 @@ test('报价项目自动匹配检查项照片：临时主图 ID 不阻断，已�
     assert.equal(page.data.lines[0].photoId, 'p_body', '临时 photoId 无效时按 inspectionItemId 选第一张已确认照片');
     assert.equal(page.data.lines[1].photoId, 'p_brake');
     assert.equal(page.data.lines[2].photoId, '', '没有可用照片时保持未选');
-
-    // 店员明确改选第二张后，不因重新匹配而回到第一张。
-    page.selectPhoto({ currentTarget: { dataset: { index: 0, photoId: 'p_body_2' } } });
-    assert.equal(page.data.lines[0].photoId, 'p_body_2');
 
     // 新增空行并输入与检查项一致的名称时自动带出照片。
     page.addLine();

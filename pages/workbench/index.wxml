@@ -5,7 +5,10 @@
     <view class="wb-hero">
       <view class="wb-hero__top">
         <text class="wb-hero__eyebrow">今日工单</text>
-        <text class="wb-hero__date">{{dateText}}</text>
+        <view class="wb-hero__top-right">
+          <text wx:if="{{subBadge}}" class="wb-subpill wb-subpill--{{subTone}}" bindtap="goSubscription">{{subBadge}}</text>
+          <text class="wb-hero__date">{{dateText}}</text>
+        </view>
       </view>
       <view class="wb-hero__main">
         <text class="wb-hero__number">{{heroCount}}</text>
@@ -82,7 +85,7 @@
 
   <view class="sec sec--last">
     <view class="wb-actions">
-      <view wx:if="{{perm.orderCreate}}" class="btn btn--block wb-intake {{creatingOrder ? 'btn--disabled' : ''}}" bindtap="goNewOrder"><text class="wb-intake__plus">+</text> 直接到店</view>
+      <view wx:if="{{perm.orderCreate}}" class="btn btn--block wb-intake {{creatingOrder ? 'btn--disabled' : ''}} {{subState === 'expired' ? 'wb-intake--locked' : ''}}" bindtap="goNewOrder"><text class="wb-intake__plus">+</text> 直接到店</view>
       <view wx:if="{{perm.appointmentWrite}}" class="btn btn--secondary wb-appointment-btn" bindtap="goAppointments">预约</view>
     </view>
     <view class="emptynote wb-done"><text class="wb-done__check">✓</text> 今日已完成 {{doneCount}} 台</view>

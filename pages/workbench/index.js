@@ -1,5 +1,6 @@
 const api = require('../../services/api');
 const { formatDate } = require('../../utils/format');
+const { subscriptionSummary } = require('../../utils/subscription-view');
 const { syncTabBar } = require('../../utils/tabbar');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const { buildReportPicker } = require('../../utils/quote-report');
@@ -7,7 +8,7 @@ const { plateOf } = require('../../utils/intake-draft');
 
 const OWNER_LINK_TIPS = {
   quote: '车主打开后可逐项同意、暂缓或不做，并由本人确认。链接 7 天内有效。',
-  supplement: '车主可核对新增项目、照片和增项原因，并由本人确认。链接 7 天内有效。'
+  supplement: '车主可核对项目、原因和照片，并由本人确认。链接 7 天内有效。'
 };
 
 // 首页只渲染卡片和「下一步」按钮；报告与报价明细只在点「发车主确认」时用于配对报告版本。
@@ -43,7 +44,7 @@ function statusFor(order) {
   if (order.cancelledAt) return { text: '已结束', cls: 'pill--gray' };
   if (order.deliveredAt) return { text: '已交车', cls: 'pill--success' };
   if (order.workflowStatus === 'supplement_pending' || (order.supplements || []).some((q) => q.status === 'sent')) {
-    return { text: '增项待确认', cls: 'pill--warning' };
+    return { text: '报价单待确认', cls: 'pill--warning' };
   }
   if (order.workflowStatus === 'quote_pending') return { text: '报价待确认', cls: 'pill--danger' };
   if (order.workflowStatus === 'quality_pending') return { text: '待竣工检验', cls: 'pill--warning' };
@@ -55,6 +56,7 @@ function statusFor(order) {
   if (order.workflowStatus === 'assignment_pending') return { text: '待派工', cls: 'pill--warning' };
   if (order.workflowStatus === 'ready_to_start') return { text: '待开工', cls: 'pill--primary' };
   if (order.workflowStatus === 'repairing') return { text: '施工中', cls: 'pill--primary' };
+  if (order.workflowStatus === 'supplement_ready') return { text: '待报价', cls: 'pill--warning' };
   if (order.precheckCompletedAt) return { text: '待报价', cls: 'pill--warning' };
   return { text: '预检中', cls: 'pill--primary' };
 }
@@ -63,8 +65,9 @@ function statusFor(order) {
 const NEXT_ACTIONS = {
   quote_ready: '去报价',
   quote_rejected: '重新报价',
+  supplement_ready: '去报价',
   quote_pending: '发车主确认',
-  supplement_pending: '发增项确认',
+  supplement_pending: '发报价单',
   assignment_pending: '去派工',
   ready_to_start: '开始施工',
   repairing: '施工留证',
@@ -85,7 +88,7 @@ function descFor(order) {
   if (order.cancelledAt) return order.cancelReason || '工单已结束归档';
   if (order.deliveredAt) return '已交车归档';
   if (order.workflowStatus === 'quote_pending') return '报价单已生成，待发给车主确认';
-  if (order.workflowStatus === 'supplement_pending') return '增项报价已生成，待发给车主确认，不计入原报价';
+  if (order.workflowStatus === 'supplement_pending') return '报价单已生成，待发给车主确认，不计入已确认报价';
   if (order.workflowStatus === 'quality_pending') return '施工已完工，请完成竣工检验';
   if (order.workflowStatus === 'rework') return '竣工检验返工：' + (order.reworkReason || '待处理');
   if (order.workflowStatus === 'completion_pending') return '竣工检验已通过，待完善留档信息';
@@ -94,7 +97,8 @@ function descFor(order) {
   if (order.workflowStatus === 'diagnosis_delivery') return '诊断/拆检费已结清，请确认车辆复原后由车主提车';
   if (order.workflowStatus === 'assignment_pending') return '车主已确认，等待安排施工人员';
   if (order.workflowStatus === 'ready_to_start') return (order.assignedToName || '施工人员') + ' 待开始施工';
-  if (order.workflowStatus === 'repairing') return '施工中，可随时发起增项确认';
+  if (order.workflowStatus === 'repairing') return '施工中，可随时发起报价';
+  if (order.workflowStatus === 'supplement_ready') return '拆检已完成，请先报价给车主确认后再施工';
   if (order.precheckCompletedAt) return '预检已完成，可生成报价';
   return '车辆资料、环车检查与隐患记录统一在预检中完成';
 }
@@ -111,6 +115,10 @@ Page({
     doneCount: 0,
     loading: true,
     creatingOrder: false,
+    subscription: null,
+    subBadge: '',
+    subTone: 'none',
+    subState: '',
     ownerLink: null,
     ownerLinkTitle: '',
     ownerLinkTip: '',
@@ -139,11 +147,24 @@ Page({
   refresh() {
     refreshPermissions(this);
     this.setData({ loading: true });
-    Promise.all([api.listTodo(), api.getOverview(), api.listAppointments()]).then((result) => {
+    Promise.all([
+      api.listTodo(),
+      api.getOverview(),
+      api.listAppointments(),
+      api.getSubscription().catch(() => null)
+    ]).then((result) => {
       // 待办与统计都只走摘要接口：不再拉「已交车」全量历史回来自己数。
       const todoResult = result[0];
       const orders = Array.isArray(todoResult) ? todoResult : (todoResult.items || []);
       const overview = result[1] || {};
+      const subscription = (result[3] && result[3].subscription) || null;
+      const summary = subscriptionSummary(subscription);
+      if (subscription) {
+        const app = getApp();
+        if (app && app.globalData && app.globalData.store && typeof app.setStore === 'function') {
+          app.setStore(Object.assign({}, app.globalData.store, { subscription }));
+        }
+      }
       const appointmentResult = result[2];
       const appointments = (appointmentResult.appointments || appointmentResult || [])
         .filter((item) => item.status === 'booked')
@@ -153,7 +174,9 @@ Page({
           const pad = (n) => String(n).padStart(2, '0');
           return Object.assign({}, item, { timeText: `${pad(date.getHours())}:${pad(date.getMinutes())}` });
         });
-      const focusOrder = orders.find((order) => ['quote_pending', 'supplement_pending'].includes(order.workflowStatus)) || orders[0] || null;
+      const focusOrder = orders.find((order) => ['quote_pending', 'supplement_pending'].includes(order.workflowStatus))
+        || orders.find((order) => order.workflowStatus === 'supplement_ready')
+        || orders[0] || null;
       const todoOrders = orders.filter((order) => !focusOrder || order.id !== focusOrder.id).slice(0, 4);
 
       let focus = null;
@@ -183,7 +206,7 @@ Page({
       const doneToday = Number(overview.doneToday) || 0;
       const counts = overview.counts || {
         confirm: orders.filter((order) => ['quote_pending', 'supplement_pending'].includes(order.workflowStatus)).length,
-        quote: orders.filter((order) => order.workflowStatus === 'quote_ready').length,
+        quote: orders.filter((order) => ['quote_ready', 'supplement_ready'].includes(order.workflowStatus)).length,
         repair: orders.filter((order) => ['repairing', 'rework', 'quality_pending'].includes(order.workflowStatus)).length,
         settlement: orders.filter((order) => ['completion_pending', 'settlement_pending', 'paid'].includes(order.workflowStatus)).length
       };
@@ -211,13 +234,26 @@ Page({
           };
         }),
         doneCount: doneToday,
+        subscription,
+        subBadge: summary.badge,
+        subTone: summary.tone,
+        subState: summary.state,
         loading: false
       });
     }).catch(() => this.setData({ loading: false }));
   },
 
+  goSubscription() {
+    wx.navigateTo({ url: '/pages/subscription/index' });
+  },
+
   goNewOrder() {
     if (!ensurePermission(this, PERMISSIONS.ORDER_CREATE)) return;
+    if (this.data.subscription && this.data.subscription.state === 'expired') {
+      wx.showToast({ title: '门店服务已到期，续费后可开新单', icon: 'none', duration: 2600 });
+      this.goSubscription();
+      return;
+    }
     // 连点会叠出多个建单页，每个页面都会发一次建单请求：这里锁住，只放行第一次点击。
     if (this._creatingOrder) return;
     this._creatingOrder = true;
@@ -282,7 +318,7 @@ Page({
     api.createOwnerLink(orderId, 'quote', quoteId || '', '', reportId).then((link) => {
       this.setData(Object.assign({
         ownerLink: link,
-        ownerLinkTitle: isSupplement ? '发送增项给车主本人确认' : '发送报价给车主本人确认',
+        ownerLinkTitle: '发送报价单给车主本人确认',
         ownerLinkTip: OWNER_LINK_TIPS[isSupplement ? 'supplement' : 'quote'],
         ownerLinkOrderId: orderId,
         ownerLinkQuoteId: quoteId || '',

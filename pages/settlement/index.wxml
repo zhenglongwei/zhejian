@@ -4,7 +4,7 @@
   <view class="document-head">
     <view class="document-head__kicker">收款核对</view>
     <view class="document-head__title">{{order.plate}}</view>
-    <view class="document-head__desc">{{diagnosisOnly ? '车主不维修，仅结算已经报价或事前告知确认的深度诊断/拆检费。收款结清后工单结束。' : '应收来自已确认主报价和车主已同意的增项。报价合计不等于最终应付。'}}</view>
+    <view class="document-head__desc">{{diagnosisOnly ? '车主不维修，仅结算已经报价或事前告知确认的深度诊断/拆检费。收款结清后工单结束。' : '应收来自车主已同意的报价单项目。报价合计不等于最终应付。'}}</view>
   </view>
 
   <view wx:if="{{settlementBlocked}}" class="card owner-payment-alert">
@@ -39,7 +39,7 @@
       </view>
       <text wx:if="{{entry.reason}}" class="tiny">{{entry.reason}}</text>
     </view>
-    <view class="tiny">未检查不代表正常；结算只针对已确认的报价和增项，未检查项目不在此次收费范围。</view>
+    <view class="tiny">未检查不代表正常；结算只针对车主已同意的报价项目，未检查项目不在此次收费范围。</view>
   </view>
 
   <view id="settlement-card" class="card settlement-card">
@@ -47,7 +47,7 @@
       <text class="label">{{diagnosisOnly ? '诊断/拆检费用' : '已确认报价合计'}}</text>
       <text class="settlement-value">¥{{quoteTotalText}}</text>
     </view>
-    <view wx:if="{{!diagnosisOnly && order.amounts.supplementTotal}}" class="tiny settlement-supplement">其中已同意增项 ¥{{supplementTotalText}}</view>
+    <view wx:if="{{!diagnosisOnly && order.amounts.supplementTotal}}" class="tiny settlement-supplement">其中后续报价已同意 ¥{{supplementTotalText}}</view>
 
     <view id="settlement-discount" class="settlement-field {{fieldErrors.discountTotal ? 'form-field--error' : ''}} {{formErrorFocus === 'settlement-discount' ? 'form-field--focus' : ''}}">
       <text class="form-label">诊断费抵扣 / 免收<text class="form-label__optional">选填，无则为 0</text></text>

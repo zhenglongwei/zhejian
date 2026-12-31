@@ -36,11 +36,11 @@ test('正式版选择非生产环境会被阻断，不会写入预发库', () =>
   assert.match(result.blockedReason, /ACTIVE_ENV/);
 });
 
-test('生产环境保留正式域名，但后端未发布前阻止请求', () => {
+test('生产环境指向正式域名且已开放请求', () => {
   const result = env.resolveEnvironment(devtools, 'production');
   assert.equal(result.apiBase, 'https://zhejian.simplewin.cn/api/v1');
-  assert.equal(result.blocked, true);
-  assert.match(result.blockedReason, /尚未发布/);
+  assert.equal(result.blocked, false);
+  assert.equal(result.authMode, 'jwt');
 });
 
 test('非法环境名直接报错，不静默回退到其他数据库', () => {

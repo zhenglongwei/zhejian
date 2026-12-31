@@ -371,13 +371,12 @@ test('已确认的报价单不接受对话改动，也不能撤回', async () =>
   assert.match(outcome.reason, /已经不能改/);
 });
 
-test('增项报价的对话口径：发送按钮改叫发送增项，缺口按补充报价规则要求增项原因', async () => {
+test('增项报价的对话口径：发送按钮统一叫发送给车主确认，不再要求增项原因或现场照片', async () => {
   const page = quotePage({ isSupplement: true, quoteLocked: false, mainQuote: { id: 'q_1', status: 'confirmed' } });
   const progress = page.assistantProgress({ lines: 1, conflicts: 0, photos: 0 });
-  assert.equal(progress.advance.nextLabel, '发送增项');
-  assert.match(progress.text, /增项原因/);
-  assert.match(progress.text, /增项现场照片/);
-  assert.equal(progress.advance.status, 'blocked');
+  assert.equal(progress.advance.nextLabel, '发送给车主确认');
+  assert.doesNotMatch(progress.text, /增项原因|增项现场照片/);
+  assert.equal(progress.advance.status, 'ready');
 });
 
 // ---------- 结算对话 ----------

@@ -277,6 +277,38 @@ test('手动「带出检测发现」只带纯维修指向的异常项，不带�
   }
 });
 
+test('路试症状不是报价项目：带出检测发现排除路试/症状记录，复现定位类名称按检查项拦截', async () => {
+  installWx();
+  installApp();
+  const symptomOrder = order({
+    inspectionItems: [
+      { id: 'i_road', name: '路试异响复现与定位', planMethod: 'road', result: 'abnormal', handling: 'now', note: '启动时有叽叽声', photoId: '' },
+      { id: 'i_road_std', name: '异响', checklistKey: 'road_noise', result: 'abnormal', handling: 'suggest', note: '过减速带前部咯噔异响', photoId: '' },
+      { id: 'i_road_ai', name: '低速收油顿挫', groupName: '路试观察', result: 'abnormal', handling: 'suggest', note: '20-40km/h 收油顿挫', photoId: '' },
+      { id: 'i_brake', name: '右前刹车片磨损', result: 'abnormal', handling: 'now', note: '厚度不足 3mm', photoId: 'p1' }
+    ]
+  });
+  const mounted = mountApi({ order: symptomOrder });
+  const page = loadPage('pages/quote/edit/index.js');
+  try {
+    page.onLoad({ id: 'o_manual' });
+    await settle();
+    assert.equal(page.data.missingFindingsCount, 1, '路试症状不计入待带出检测发现');
+    assert.deepEqual(page.missingFindings().map((finding) => finding.title), ['右前刹车片磨损']);
+    page.useFindings();
+    assert.deepEqual(page.data.lines.map((line) => line.name), ['右前刹车片磨损'], '带出检测发现不把路试症状加成报价项');
+    assert.equal(page.data.missingFindingsCount, 0);
+
+    const { isInspectionQuoteName } = require('../../constants/quote-draft');
+    assert.equal(isInspectionQuoteName('路试异响复现与定位'), true, '症状复现与定位即使带“定位”二字也按检查项拦截');
+    assert.equal(isInspectionQuoteName('启动工况路试复现'), true);
+    assert.equal(isInspectionQuoteName('四轮定位（含道路测试）'), false, '正常四轮定位项目不能误伤');
+  } finally {
+    mounted.restore();
+    cleanup();
+  }
+});
+
 test('自动关联报价依据只带已确认说明的照片，未确认的检测照片不带入提交', async () => {
   installWx();
   installApp();

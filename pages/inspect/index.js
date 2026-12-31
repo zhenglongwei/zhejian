@@ -12,6 +12,7 @@ const { vehicleFieldsOf, nonEmptyFields, sameAgentFields, joinLines } = require(
 const {
   VEHICLE_PRECHECK_SCHEMA_VERSION,
   VEHICLE_PLAN_SOURCE,
+  VEHICLE_DEEP_GROUP_NAME,
   VEHICLE_GROUPS,
   VEHICLE_METHOD_LABELS,
   FUEL_TYPE_OPTIONS,
@@ -33,7 +34,31 @@ function formatMileageText(raw) {
   return base ? `${base} km` : text;
 }
 
+function isDeepPlanItem(saved) {
+  return !!(saved && (saved.planDeep === true || saved.isVehicleDeep === true || saved.groupName === VEHICLE_DEEP_GROUP_NAME));
+}
+
+// 深度诊断项置底单独成组：仅在实际存在深度项时加入检查清单。
+function makeVehicleDeepGroup() {
+  return {
+    group: 'deep',
+    groupName: VEHICLE_DEEP_GROUP_NAME,
+    code: '深',
+    step: 3,
+    liftRequired: false,
+    collapsed: false,
+    visibleCount: 0,
+    summary: '',
+    workspace: 'vehicle',
+    workspaceHidden: true,
+    isVehicleGroup: true,
+    isDeepGroup: true,
+    items: []
+  };
+}
+
 function vehicleGroupKeyOfPlan(item) {
+  if (isDeepPlanItem(item)) return 'deep';
   const byName = VEHICLE_GROUPS.find((g) => g.name === item.groupName);
   if (byName) return byName.key;
   if (item.planMethod === 'road' || item.method === 'road') return 'road';
@@ -43,8 +68,9 @@ function vehicleGroupKeyOfPlan(item) {
 
 function makeVehiclePlanItemView(saved, liftDone, readOnly, recordsLocked, seq) {
   const method = saved.planMethod || saved.method || 'visual';
-  const groupKey = vehicleGroupKeyOfPlan({ ...saved, planMethod: method });
-  const group = VEHICLE_GROUPS.find((g) => g.key === groupKey) || VEHICLE_GROUPS[1];
+  const deep = isDeepPlanItem(saved);
+  const groupKey = deep ? 'deep' : vehicleGroupKeyOfPlan({ ...saved, planMethod: method });
+  const group = deep ? { key: 'deep', name: VEHICLE_DEEP_GROUP_NAME } : (VEHICLE_GROUPS.find((g) => g.key === groupKey) || VEHICLE_GROUPS[1]);
   const checklistKey = saved.checklistKey || saved.key || '';
   const required = saved.planRequired !== undefined ? !!saved.planRequired : (saved.core !== undefined ? !!saved.core : false);
   const entry = {
@@ -79,8 +105,25 @@ function makeVehiclePlanItemView(saved, liftDone, readOnly, recordsLocked, seq) 
   view.vehiclePart = saved.part || '';
   view.methodLabel = VEHICLE_METHOD_LABELS[method] || '目视';
   view.planGroup = groupKey;
+  view.isVehicleDeep = deep;
   view.bodyPartPlaceholder = view.vehiclePart ? '如：' + view.vehiclePart : view.bodyPartPlaceholder;
+  // 「怎么查 / 依据」默认收起，点名称展开（传进的 saved 可带上次展开态）。
+  view.guideExpanded = !!saved.guideExpanded;
   return view;
+}
+
+// 店员在正式清单删掉的项名（排除名单）：规范化去重，重新分析时不再加回。
+function normalizeVehicleExcludedNames(list) {
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((raw) => {
+    const name = String(raw === undefined || raw === null ? '' : raw).trim().slice(0, 60);
+    const key = name.toLowerCase();
+    if (!name || !key || seen.has(key)) return;
+    seen.add(key);
+    out.push(name);
+  });
+  return out.slice(0, 60);
 }
 
 // 分组内序号必须连续：后追加的深度诊断项按 planGroup 落进各自分组，不能再沿用全局下标出现跳号。
@@ -145,14 +188,21 @@ function buildV2Checklist(savedItems, liftDone, readOnly, recordsLocked) {
     isVehicleGroup: true,
     items: []
   }));
+  const deepGroup = makeVehicleDeepGroup();
   const aiSaved = (savedItems || []).filter((item) =>
     item.planSource === VEHICLE_PLAN_SOURCE && !ringNames.has(String(item.name || '').trim())
   );
   aiSaved.forEach((saved) => {
     const item = makeVehiclePlanItemView(saved, liftDone, readOnly, recordsLocked, '');
-    const target = vehicleGroups.find((g) => g.group === item.planGroup) || vehicleGroups[1];
+    const target = item.planGroup === 'deep'
+      ? deepGroup
+      : (vehicleGroups.find((g) => g.group === item.planGroup) || vehicleGroups[1]);
     target.items.push(item);
   });
+  if (deepGroup.items.length) {
+    deepGroup.liftRequired = deepGroup.items.some((item) => item.liftRequired);
+    vehicleGroups.push(deepGroup);
+  }
   renumberVehicleGroupItems(vehicleGroups);
 
   const extras = (savedItems || [])
@@ -357,6 +407,30 @@ function inspectionPhotoView(photo, recordsLocked, readOnly) {
   });
 }
 
+// AI 写入后刷新页面数据时：服务端照片（含 AI 刚绑定的检查项照片）为准并更新绑定关系，
+// 同时保留页面里尚未上传完成的本地照片，避免刷新把正在上传的照片丢掉。
+function mergeServerAndLocalPhotos(serverPhotos, localPhotos) {
+  const result = Array.isArray(serverPhotos) ? serverPhotos.slice() : [];
+  const seenIds = new Set();
+  const seenUrls = new Set();
+  result.forEach((photo) => {
+    if (!photo) return;
+    const id = photo.photoId || photo.id;
+    if (id) seenIds.add(id);
+    if (photo.url) seenUrls.add(photo.url);
+  });
+  (Array.isArray(localPhotos) ? localPhotos : []).forEach((photo) => {
+    if (!photo) return;
+    const id = photo.photoId || photo.id;
+    if (id && seenIds.has(id)) return;
+    if (photo.url && seenUrls.has(photo.url)) return;
+    result.push(photo);
+    if (id) seenIds.add(id);
+    if (photo.url) seenUrls.add(photo.url);
+  });
+  return result;
+}
+
 function publicPhoto(photo) {
   const payload = {
     url: photo.url,
@@ -375,19 +449,14 @@ function publicPhoto(photo) {
 function makeItemView(options) {
   const saved = options.saved || {};
   const entry = options.entry || null;
-  const liftBlocked = !!(options.liftRequired && !options.liftDone);
+  // 已取消「车辆已举升」开关与举升锁定：所有检查项（含预检底盘、深度诊断/拆检）直接按实际检查结果记录。
+  const liftBlocked = false;
   const savedHandling = saved.handling
     || (saved.state === 'fix' ? 'now' : (saved.state === 'watch' ? 'suggest' : ''));
   let result = saved.result
     || (['fix', 'watch'].includes(saved.state) ? 'abnormal' : (saved.state === 'ok' ? 'normal' : ''));
   let handling = savedHandling;
-  // 未举升时举升组整组自动记为未检：不阻塞完成预检，举升后恢复为待检查。
-  let autoUnchecked = false;
-  if (liftBlocked && result !== 'unchecked' && result !== 'na') {
-    result = 'unchecked';
-    handling = '';
-    autoUnchecked = true;
-  }
+  const autoUnchecked = false;
   return {
     key: options.key,
     id: saved.id || '',
@@ -501,21 +570,17 @@ Page({
     vehicleProgressText: '',
     vehicleItemCount: 0,
     vehicleSession: null,
-    vehicleCandidateSelectedCount: 0,
-    vehicleCandidateCoreCount: 0,
+    vehicleExcludedNames: [],
     vehicleGenerating: false,
     vehicleAdopting: false,
     vehicleGenerateError: '',
     vehicleGenerateFocus: '',
-    vehicleCandidates: [],
-    vehicleBaselineList: [],
-    vehicleAiList: [],
     vehicleDeepList: [],
     vehicleAnalysisModeText: '',
     belongings: '',
     precheckCompleted: false,
     precheckMode: 'quick',
-    liftDone: false,
+    liftDone: true,
     // 本单 AI 开关：默认开启；关闭时只展示预置固定清单，不自动调 AI，手动「AI 识别」仍可用。
     aiAssistEnabled: true,
     planDiagnosisCollapsed: false,
@@ -625,6 +690,7 @@ Page({
       permissionReadOnly,
       readOnly: permissionReadOnly || this.data.orderLocked
     });
+    if (this.data.orderId && this.data.vehicleSession) this.syncVehicleDeepList();
   },
 
   onLoad(options) {
@@ -709,7 +775,8 @@ Page({
       }
       const precheckSchemaVersion = Number(order.precheckSchemaVersion) || 1;
       const isVehicleSchemaV2 = precheckSchemaVersion === VEHICLE_PRECHECK_SCHEMA_VERSION;
-      const liftDone = draftRestored ? !!draft.liftDone : !!order.liftDone;
+      // 页面已取消举升开关：兼容后端校验统一按已举升提交，底盘/深度诊断/拆检项均直接可记。
+      const liftDone = true;
       const built = this.buildChecklist(order.inspectionItems || [], liftDone, readOnly, recordsLocked, precheckSchemaVersion);
       const nextFuelType = draftRestored && draft.fuelType !== undefined ? draft.fuelType : (order.fuelType || '');
       if (draftRestored) {
@@ -803,6 +870,9 @@ Page({
         fuelType: nextFuelType,
         fuelTypeLabel: fuelTypeLabel(nextFuelType || 'unknown'),
         isVehicleSchemaV2,
+        vehicleExcludedNames: draftRestored && Array.isArray(draft.vehicleExcludedNames)
+          ? normalizeVehicleExcludedNames(draft.vehicleExcludedNames)
+          : (this.data.vehicleExcludedNames || []),
         belongings: order.belongings || '',
         belongingOptions: this.belongingOptionsFromText(order.belongings || ''),
         precheckCompleted: !!order.precheckCompletedAt,
@@ -812,8 +882,9 @@ Page({
         symptomCondition: order.symptomCondition || '',
         checklist: built.checklist,
         extras: built.extras,
-        // 加查合并刷新时保留当前页照片数组（含正在上传/待重传的本地照片），避免重复排队上传或丢图。
-        photos: keepLocalDraft ? this.data.photos : finalPhotos,
+        // 加查/AI 写入合并刷新：服务端已绑定照片（含本轮 AI 新挂到检查项的照片）并入页面，
+        // 同时保留页面里正在上传/待重传的本地照片，避免重复排队上传或丢图。
+        photos: keepLocalDraft ? mergeServerAndLocalPhotos(finalPhotos, this.data.photos) : finalPhotos,
         recordsLocked,
         intakeLocked,
         orderLocked,
@@ -1360,7 +1431,8 @@ Page({
       belongings: this.data.belongings || '',
       symptomCondition: this.data.symptomCondition || '',
       precheckMode: this.data.precheckMode,
-      liftDone: !!this.data.liftDone,
+      liftDone: true,
+      vehicleExcludedNames: normalizeVehicleExcludedNames(this.data.vehicleExcludedNames || []),
       // 没上传完的照片：保留本地临时路径，下次进来重新排队上传（上传成功后会改成服务端地址）。
       pendingPhotos: (this.data.photos || [])
         .filter((photo) => photo && photo.localPath && !photo.url)
@@ -1454,16 +1526,12 @@ Page({
     storage.set(this.draftKey(), draft);
   },
 
-  // 仅在未完成、未锁定且本地草稿不比服务端旧时才把草稿勾选全量回填到检查项（防止旧勾选盖掉服务端新结果）
+  // 未完成、未锁定且存在本地草稿时以页面草稿为准；服务端 updatedAt 更新不是丢弃本地未保存勾选的理由
   shouldUseDraft(draft, order) {
     if (!draft || !order) return false;
     if (this.data.readOnly || this.data.recordsLocked) return false;
     if (['done', 'normal'].includes(order.inspectState) || order.precheckCompletedAt
       || order.deliveredAt || order.cancelledAt) return false;
-    if (draft.orderUpdatedAt && order.updatedAt
-      && new Date(order.updatedAt).getTime() > new Date(draft.orderUpdatedAt).getTime()) {
-      return false;
-    }
     return true;
   },
 
@@ -1605,12 +1673,12 @@ Page({
       const handlingText = item.handling ? (handlingLabel(item.handling) || item.handling) : '';
       return `${item.name}${part ? `（${part}）` : ''}：${resultText(item.result)}${handlingText ? `，处理：${handlingText}` : ''}${item.note ? `，说明：${item.note}` : ''}`;
     }));
-    // demand 键供后端同步落库；其余为页面当前完整字段（含未保存的车架号解析结果），供 AI 读取。
+    // demand 键供 AI 读取当前页面诉求；是否写入工单由模型调用写工具决定，这里只上报页面实时数据。
     const fields = Object.assign({ demand }, vehicleFieldsOf(intake), nonEmptyFields({
       '故障出现时间与条件': this.data.symptomCondition,
       '油量/电量': this.data.fuelLevel,
       '能源类型': this.data.isVehicleSchemaV2 ? this.data.fuelTypeLabel : '',
-      '预检当前页': this.data.isVehicleSchemaV2 ? (['信息登记', '环检', 'AI 检测'][(this.data.v2Step || 1) - 1] || '') : '',
+      '预检当前页': this.data.isVehicleSchemaV2 ? (['信息登记', '环检', '车辆检测'][(this.data.v2Step || 1) - 1] || '') : '',
       '预检结构口径': this.data.isVehicleSchemaV2 ? '环车4项固定必检；车辆检测由AI按车型实时生成、采用后生效，未采用候选不算未检' : '',
       '随车物品': this.data.belongings
     }), {
@@ -1688,13 +1756,69 @@ Page({
       this.flushDraft();
       await this.loadOrder(this.data.orderId, { keepLocalDraft: true });
     } else {
-      // 其它工具（如 AI 改判检查项）回执：清掉本地旧勾选草稿以服务端结果为准，但保住本页未保存的车牌/车架号等非空输入。
-      const localIntake = Object.assign({}, this.data.intake || {});
-      this.clearDraft();
-      await this.loadOrder(this.data.orderId, { preserveIntake: localIntake });
+      // 其它工具（如 AI 改判检查项/举升）回执：保留本页未保存草稿，只把 AI 真正改到的服务端字段合并回页面，
+      // 避免整份 clearDraft 把店员其它未提交的勾选、备注、接车输入一起抹掉。
+      const prevOrder = this.data.order || {};
+      this._lastDraftSignature = null;
+      this.flushDraft();
+      await this.loadOrder(this.data.orderId, { keepLocalDraft: true });
+      if (this.data.precheckCompleted || this.data.readOnly || this.data.recordsLocked) {
+        this.clearDraft();
+      } else {
+        this.applyServerPrecheckChanges(prevOrder);
+      }
     }
     await this.ensurePlan();
     this.refreshGroupSummaries();
+  },
+
+  // 把本轮 AI 写工具在服务端真正改动的检查项结果/举升状态合并回当前页面变量，其余页面未保存内容原样保留。
+  applyServerPrecheckChanges(prevOrder) {
+    const prev = prevOrder || {};
+    const next = this.data.order || {};
+    const prevItems = Array.isArray(prev.inspectionItems) ? prev.inspectionItems : [];
+    const nextItems = Array.isArray(next.inspectionItems) ? next.inspectionItems : [];
+    const prevById = new Map(prevItems.filter((item) => item && item.id).map((item) => [item.id, item]));
+    const prevByName = new Map(prevItems.filter((item) => item && item.name).map((item) => [item.name, item]));
+    const changedById = new Map();
+    const changedByName = new Map();
+    const fields = ['result', 'handling', 'bodyPart', 'note'];
+    nextItems.forEach((item) => {
+      if (!item) return;
+      const before = (item.id && prevById.get(item.id)) || prevByName.get(item.name);
+      const changed = !before || fields.some((key) => String(before[key] || '') !== String(item[key] || ''));
+      if (!changed) return;
+      if (item.id) changedById.set(item.id, item);
+      if (item.name) changedByName.set(item.name, item);
+    });
+    const patch = {};
+    let changedAny = false;
+    const prevLift = !!prev.liftDone;
+    const nextLift = !!next.liftDone;
+    if (prevLift !== nextLift) {
+      patch.liftDone = nextLift;
+      changedAny = true;
+    }
+    this.itemRefs().forEach(({ item, path }) => {
+      const serverItem = (item.id && changedById.get(item.id)) || changedByName.get(item.name);
+      if (!serverItem) return;
+      fields.forEach((key) => {
+        const serverVal = serverItem[key] == null ? '' : serverItem[key];
+        if (String(item[key] || '') !== String(serverVal)) {
+          patch[`${path}.${key}`] = serverVal;
+          changedAny = true;
+        }
+      });
+    });
+    if (!changedAny) {
+      if (this._draftTimer) this.schedulePersistDraft();
+      return;
+    }
+    this.setData(patch, () => {
+      this.syncItemPhotos();
+      this.refreshGroupSummaries();
+      this.flushDraft();
+    });
   },
 
   allItems(options = {}) {
@@ -2243,21 +2367,40 @@ Page({
     if (Object.keys(patch).length) this.setData(patch);
   },
 
+  // 输入过程中不 setData 回写受控 value：长按删除连发 input 事件时，异步回写旧字符串会让文字删掉又恢复、来回跳动。
+  // 新值直接写进 this.data（草稿、校验、照片说明都读这里），依赖显示与统计由各自刷新 setData，外部整段刷新（AI 回填、加载）照常更新输入框。
+  setControlledValue(path, value) {
+    const tokens = String(path || '').replace(/\[(\d+)\]/g, '.$1').split('.').filter((part) => part !== '');
+    if (!tokens.length) return;
+    let target = this.data;
+    for (let i = 0; i < tokens.length - 1; i += 1) {
+      const key = tokens[i];
+      if (target[key] === undefined || target[key] === null) target[key] = {};
+      target = target[key];
+    }
+    target[tokens[tokens.length - 1]] = value;
+  },
+
   onFieldInput(event) {
     const field = event.currentTarget.dataset.field;
-    let value = event.detail.value;
+    const rawValue = event.detail.value;
+    let value = rawValue;
+    let replaceInputValue = null;
     if (field === 'intake.vin') {
-      value = normalizeVin(value).slice(0, 17);
-      if (value !== this.data.intake.vin) {
+      value = normalizeVin(rawValue).slice(0, 17);
+      if (value !== String((this.data.intake || {}).vin || '')) {
         this.vinRequestSeq = (this.vinRequestSeq || 0) + 1;
         this.vinDecodePromise = null;
         this.lastDecodedVin = '';
         if (this.data.vinDecoding) this.setData({ vinDecoding: false });
       }
+      // 大写/截断后的值与键盘刚输入的不一样时，用 bindinput 返回值直接替换输入框内容，避免 setData 回写引起光标和长按删除跳动。
+      if (value !== rawValue) replaceInputValue = value;
     }
-    const inputPatch = { [field]: value };
-    if (field === 'intake.mileage') inputPatch.mileageSummaryText = formatMileageText(value);
-    this.setData(inputPatch);
+    this.setControlledValue(field, value);
+    const summaryPatch = {};
+    if (field === 'intake.mileage') summaryPatch.mileageSummaryText = formatMileageText(value);
+    if (Object.keys(summaryPatch).length) this.setData(summaryPatch);
     this.rememberAgentFocus(null, AGENT_FIELD_LABELS[field] || field, { soon: true });
     if (field === 'intake.demand' || field === 'symptomCondition') this.scheduleAutoPlan();
     if (VEHICLE_MORE_FIELDS.some((key) => key === field)) this.refreshIntakeVehicleMoreSummary();
@@ -2268,9 +2411,14 @@ Page({
       'intake.vin': 'vin'
     });
     if (field === 'fuelLevel' && this.data.isVehicleSchemaV2) {
-      this.setData({ 'fieldErrors.fuelLevel': '' }, () => this.refreshGroupSummaries());
+      if (this.data.fieldErrors && this.data.fieldErrors.fuelLevel) {
+        this.setData({ 'fieldErrors.fuelLevel': '' }, () => this.refreshGroupSummaries());
+      } else {
+        this.refreshGroupSummaries();
+      }
     }
     this.schedulePersistDraft();
+    return replaceInputValue || undefined;
   },
 
   onFieldBlur() {
@@ -2738,7 +2886,8 @@ Page({
     const facts = this.currentVehicleFacts();
     const formalAiItems = this.allItems({ includeSwitchHidden: true }).filter((it) => it.vehiclePlanItem);
     const session = this.data.vehicleSession;
-    const sessionUsable = !!(session && session.status !== 'rejected' && session.items && session.items.length);
+    // 生成结果直接写正式清单（status 直接为 accepted）；旧版本 pending 待采用会话视为无可用结果，进页即重跑直出。
+    const sessionUsable = !!(session && session.status === 'accepted' && session.items && session.items.length);
     const hasUsableResult = sessionUsable || formalAiItems.length > 0;
     const prevSnap = this.readAnalysisSnapshot()
       || (session && session.facts ? buildVehicleRerunSnapshot(session.facts) : null);
@@ -2766,29 +2915,76 @@ Page({
   },
 
   applyVehicleSession(session, extraPatch = {}) {
-    const formalNames = new Set(
-      this.allItems({ includeSwitchHidden: true })
-        .filter((it) => it.vehiclePlanItem)
-        .map((it) => String(it.name || '').trim())
+    const deepList = this.buildVehicleDeepList(session);
+    const excludedNames = normalizeVehicleExcludedNames(
+      [].concat(this.data.vehicleExcludedNames || [], (session && session.excludedNames) || [])
     );
-    // 候选卡始终展示「会话中尚未进入正式清单」的项，不按 pending 一刀切：
-    // 深度诊断「免费做」是 appendOnly 局部采纳，会把会话置 accepted，但主候选可能尚未采用，
-    // 若按 accepted 清空候选卡，主候选会整张消失（只剩深度项）。改为按是否已落正式清单过滤。
-    const candidates = ((session && session.items) || []).filter((it) => !formalNames.has(String(it.name || '').trim()));
-    const baselineList = candidates.filter((it) => it.baseline === true);
-    const aiList = candidates.filter((it) => it.baseline !== true);
-    const deepList = ((session && session.deepSuggestions) || []).filter((d) => !formalNames.has(String(d.name || '').trim()));
     const patch = Object.assign({
       vehicleSession: session,
-      vehicleCandidates: candidates,
-      vehicleBaselineList: baselineList,
-      vehicleAiList: aiList,
       vehicleDeepList: deepList,
-      vehicleAnalysisModeText: session && session.mode === 'maintenance' ? '保养与隐患检查' : '故障排查分析',
-      vehicleCandidateSelectedCount: candidates.filter((it) => it.selected !== false).length,
-      vehicleCandidateCoreCount: candidates.filter((it) => it.selected !== false && it.core).length
+      vehicleExcludedNames: excludedNames,
+      vehicleAnalysisModeText: session && session.mode === 'maintenance' ? '保养与隐患检查' : '故障排查分析'
     }, extraPatch);
-    this.setData(patch);
+    // 兼容旧会话/旧库：深度诊断建议名已存在于正式清单但未带「深度诊断」分组标记时，就地归入底部深度诊断组。
+    const deepNames = new Set(((session && session.deepSuggestions) || []).map((d) => String(d.name || '').trim()).filter(Boolean));
+    const unmarkedDeep = deepNames.size && this.data.isVehicleSchemaV2 && this.data.checklist.some((group) =>
+      group.workspace === 'vehicle' && group.group !== 'deep' && (group.items || []).some((it) => it.vehiclePlanItem && deepNames.has(String(it.name || '').trim()))
+    );
+    if (unmarkedDeep) {
+      const ringGroups = this.data.checklist.filter((g) => g.workspace !== 'vehicle');
+      const vehicleItems = [];
+      this.data.checklist.filter((g) => g.workspace === 'vehicle').forEach((g) => {
+        (g.items || []).forEach((it) => vehicleItems.push(Object.assign({}, it, {
+          planDeep: !!(it.isVehicleDeep || deepNames.has(String(it.name || '').trim()))
+        })));
+      });
+      patch.checklist = ringGroups.concat(this.buildVehicleGroupsFromSaved(vehicleItems));
+    }
+    if (unmarkedDeep) {
+      this.setData(patch, () => {
+        this.syncItemPhotos();
+        this.refreshGroupSummaries();
+      });
+    } else {
+      this.setData(patch);
+    }
+  },
+
+  // 生成结果直写正式清单后，按四分组重建车辆检查项：新结果按分组落位，未包含但已录结论的旧项原样留在原分组。
+  applyGeneratedVehicleGroups(session) {
+    const items = session && Array.isArray(session.items) ? session.items : [];
+    const ringGroups = this.data.checklist.filter((g) => g.workspace !== 'vehicle');
+    const vehicleGroups = this.buildVehicleGroupsFromSaved(items);
+    const generatedKeys = new Set();
+    items.forEach((it) => {
+      if (it && it.name) generatedKeys.add(String(it.name).trim());
+      if (it && it.key) generatedKeys.add(String(it.key));
+    });
+    this.data.checklist.filter((g) => g.workspace === 'vehicle').forEach((g) => {
+      (g.items || []).forEach((it) => {
+        if (!it || !it.vehiclePlanItem) return;
+        if (generatedKeys.has(String(it.name || '').trim()) || generatedKeys.has(String(it.checklistKey || ''))) return;
+        if (!(it.result && it.result !== 'unchecked')) return;
+        const targetKey = it.planGroup || g.group;
+        let target = vehicleGroups.find((ng) => ng.group === targetKey);
+        if (!target && targetKey === 'deep') {
+          target = makeVehicleDeepGroup();
+          vehicleGroups.push(target);
+        }
+        if (!target) target = vehicleGroups.find((ng) => ng.group === g.group) || vehicleGroups[1];
+        target.items.push(it);
+      });
+    });
+    vehicleGroups.forEach((group) => {
+      if (group.group === 'deep') group.liftRequired = group.items.some((item) => item.liftRequired);
+    });
+    renumberVehicleGroupItems(vehicleGroups);
+    this.setData({ checklist: ringGroups.concat(vehicleGroups) }, () => {
+      this.syncItemPhotos();
+      this.refreshGroupSummaries();
+      this.schedulePersistDraft();
+      this.syncAgentScene();
+    });
   },
 
   async runVehicleDetectionGenerate(options) {
@@ -2810,7 +3006,8 @@ Page({
       const session = await api.generateVehicleDetection(this.data.orderId, {
         facts,
         force: !!opts.force,
-        manualFocus: opts.manualFocus !== undefined ? opts.manualFocus : (this.data.vehicleGenerateFocus || '')
+        manualFocus: opts.manualFocus !== undefined ? opts.manualFocus : (this.data.vehicleGenerateFocus || ''),
+        excludedNames: this.data.vehicleExcludedNames || []
       });
       if (this._aiUnloaded || seq !== this._vehicleGenSeq) return session;
       const decorated = decorateVehicleSession(session);
@@ -2826,8 +3023,9 @@ Page({
         : facts.fuelType;
       this.persistAnalysisSnapshot(buildVehicleRerunSnapshot(Object.assign({}, facts, { fuelType: snapshotFuel })));
       this.applyVehicleSession(decorated);
+      this.applyGeneratedVehicleGroups(decorated);
       if (!opts.auto) {
-        wx.showToast({ title: session && session.items && session.items.length ? '本车分析已完成' : '未生成有效候选，可重试或手动添加', icon: 'none' });
+        wx.showToast({ title: session && session.items && session.items.length ? '本车分析已完成' : '未生成有效检查项，可重试或手动添加', icon: 'none' });
       }
       return session;
     } catch (error) {
@@ -2849,33 +3047,6 @@ Page({
     this.setData({ vehicleGenerateFocus: (event.detail && event.detail.value) || '' });
   },
 
-  toggleVehicleCandidateSelect(event) {
-    const key = event.currentTarget.dataset.key;
-    const session = this.data.vehicleSession;
-    if (!session || session.status !== 'pending') return;
-    const index = session.items.findIndex((it) => it.key === key);
-    if (index < 0) return;
-    const items = session.items.slice();
-    items[index] = Object.assign({}, items[index], { selected: items[index].selected === false });
-    this.applyVehicleSession(Object.assign({}, session, { items }));
-  },
-
-  toggleVehicleCandidateCore(event) {
-    const key = event.currentTarget.dataset.key;
-    const session = this.data.vehicleSession;
-    if (!session || session.status !== 'pending' || this.vehicleGenerationLocked()) return;
-    const index = session.items.findIndex((it) => it.key === key);
-    if (index < 0) return;
-    const target = session.items[index];
-    if (target.method === 'lift') {
-      wx.showToast({ title: '举升项不设为重点必查，保持常规项即可', icon: 'none' });
-      return;
-    }
-    const items = session.items.slice();
-    items[index] = Object.assign({}, target, { core: !target.core });
-    this.applyVehicleSession(Object.assign({}, session, { items }));
-  },
-
   buildVehicleGroupsFromSaved(items) {
     const localItems = this.allItems({ includeSwitchHidden: true });
     const vehicleGroups = VEHICLE_GROUPS.map((g, index) => {
@@ -2891,6 +3062,7 @@ Page({
         items: []
       });
     });
+    const deepGroup = makeVehicleDeepGroup();
     (items || []).forEach((cand, idx) => {
       const prevLocal = localItems.find((it) => (it.checklistKey && it.checklistKey === cand.key) || (it.vehiclePlanItem && it.name === cand.name));
       const saved = Object.assign({}, cand, {
@@ -2899,12 +3071,20 @@ Page({
         result: (prevLocal && prevLocal.result) || cand.result || '',
         handling: (prevLocal && prevLocal.handling) || cand.handling || '',
         note: prevLocal && prevLocal.note !== undefined ? prevLocal.note : (cand.note || ''),
-        bodyPart: prevLocal && prevLocal.bodyPart ? prevLocal.bodyPart : (cand.bodyPart || cand.part || '')
+        bodyPart: prevLocal && prevLocal.bodyPart ? prevLocal.bodyPart : (cand.bodyPart || cand.part || ''),
+        guideExpanded: !!(prevLocal && prevLocal.guideExpanded),
+        planDeep: isDeepPlanItem(prevLocal) || isDeepPlanItem(cand)
       });
       const view = makeVehiclePlanItemView(saved, this.data.liftDone, this.data.readOnly, this.data.recordsLocked, '');
-      const target = vehicleGroups.find((g) => g.group === view.planGroup) || vehicleGroups[1];
+      const target = view.planGroup === 'deep'
+        ? deepGroup
+        : (vehicleGroups.find((g) => g.group === view.planGroup) || vehicleGroups[1]);
       target.items.push(view);
     });
+    if (deepGroup.items.length) {
+      deepGroup.liftRequired = deepGroup.items.some((item) => item.liftRequired);
+      vehicleGroups.push(deepGroup);
+    }
     renumberVehicleGroupItems(vehicleGroups);
     return vehicleGroups;
   },
@@ -2924,64 +3104,114 @@ Page({
     });
   },
 
-  async adoptVehicleSession() {
-    const session = this.data.vehicleSession;
-    if (!this.data.isVehicleSchemaV2 || !session || session.status !== 'pending') return;
-    if (this.vehicleGenerationLocked() || this.data.vehicleAdopting) return;
-    const candidates = this.data.vehicleCandidates && this.data.vehicleCandidates.length
-      ? this.data.vehicleCandidates
-      : session.items;
-    const selected = candidates.filter((it) => it.selected !== false);
-    if (!selected.length) {
-      wx.showToast({ title: '请至少勾选一项要采用的检查项', icon: 'none' });
-      return;
-    }
-    this.setData({ vehicleAdopting: true });
-    try {
-      const res = await api.adoptVehicleDetection(this.data.orderId, {
-        sessionId: session.id,
-        items: selected.map((it) => ({ key: it.key })),
-        coreKeys: selected.filter((it) => it.core).map((it) => it.key),
-        facts: this.currentVehicleFacts()
+  // 非拆件深度诊断的免费/收费选择允许在正式执行前来回修改：
+  // 免费做 = 已加入检查清单的深度项；收费做 = 本机记一笔待报价选择，返回预检页仍能看到已选状态并可改。
+  readDeepChoices() {
+    if (!this.data.orderId) return {};
+    const raw = storage.get(`zhejian_deep_choice_${this.data.orderId}`, null);
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  },
+
+  writeDeepChoices(map) {
+    if (!this.data.orderId) return;
+    const key = `zhejian_deep_choice_${this.data.orderId}`;
+    if (map && Object.keys(map).length) storage.set(key, map);
+    else storage.remove(key);
+  },
+
+  markDeepChoicePaid(name, note) {
+    if (!this.data.orderId || !name) return;
+    const choices = this.readDeepChoices();
+    choices[name] = { mode: 'paid', note: note || '' };
+    this.writeDeepChoices(choices);
+    storage.remove(`zhejian_deep_advice_revoke_${this.data.orderId}`);
+  },
+
+  clearDeepChoice(name) {
+    const choices = this.readDeepChoices();
+    if (!choices[name]) return null;
+    const prev = choices[name];
+    delete choices[name];
+    this.writeDeepChoices(choices);
+    return prev;
+  },
+
+  // 深度建议始终保留在底部卡片上：已加入检查清单的显示「已选免费做」，记过收费选择的显示「已选收费做」，
+  // 另一按钮变成「改为…」供修改；普通正式项与建议同名时仍隐藏建议避免重复。
+  buildVehicleDeepList(session) {
+    const choices = this.readDeepChoices();
+    const formalByName = new Map();
+    this.allItems({ includeSwitchHidden: true })
+      .filter((it) => it.vehiclePlanItem)
+      .forEach((it) => {
+        const n = String(it.name || '').trim();
+        if (n && !formalByName.has(n)) formalByName.set(n, it);
       });
-      const adopted = decorateVehicleSession((res && res.session) || Object.assign({}, session, {
-        status: 'accepted',
-        items: selected.map((it) => Object.assign({}, it, { core: selected.some((s) => s.key === it.key && it.core) }))
-      }));
-      adopted.status = 'accepted';
-      const ringGroups = this.data.checklist.filter((g) => g.workspace !== 'vehicle');
-      const vehicleGroups = this.buildVehicleGroupsFromSaved(adopted.items);
-      const nextFuelType = (adopted.facts && adopted.facts.fuelType) || this.data.fuelType;
-      this.setData({
-        checklist: ringGroups.concat(vehicleGroups),
-        fuelType: nextFuelType,
-        fuelTypeLabel: fuelTypeLabel(nextFuelType || 'unknown')
-      }, () => {
-        this.applyVehicleSession(adopted);
-        this.syncItemPhotos();
-        this.refreshGroupSummaries();
-        this.schedulePersistDraft();
-        this.syncAgentScene();
-      });
-      const intake = this.data.intake || {};
-      if (!this.data.intakeLocked && intake.plate && intake.mileage && intake.demand) {
-        try { await this.saveAll(); } catch (_) { /* 本地草稿已保存，稍后手动保存即可 */ }
+    return ((session && session.deepSuggestions) || []).map((d) => {
+      const n = String(d.name || '').trim();
+      const formal = formalByName.get(n);
+      if (formal && !isDeepPlanItem(formal)) return null;
+      const paid = !!(choices[n] && choices[n].mode === 'paid');
+      return Object.assign({}, d, { choice: formal ? 'free' : (paid ? 'paid' : '') });
+    }).filter(Boolean);
+  },
+
+  syncVehicleDeepList() {
+    if (!this.data.vehicleSession) return;
+    const next = this.buildVehicleDeepList(this.data.vehicleSession);
+    this.setData({ vehicleDeepList: next });
+  },
+
+  findDeepFreeItem(name) {
+    const target = String(name || '').trim();
+    if (!target) return null;
+    for (let gi = 0; gi < this.data.checklist.length; gi += 1) {
+      const group = this.data.checklist[gi];
+      if (!group || group.workspace !== 'vehicle') continue;
+      const items = group.items || [];
+      for (let ii = 0; ii < items.length; ii += 1) {
+        const item = items[ii];
+        if (item && item.vehiclePlanItem && isDeepPlanItem(item) && String(item.name || '').trim() === target) {
+          return { gi, ii, item, group };
+        }
       }
-      wx.showToast({ title: `已采用 ${adopted.items.length} 项`, icon: 'none' });
-      // 候选卡收起后正式清单可能不在视区，主动滚动定位，避免店员以为清单消失
-      setTimeout(() => this.scrollToVehicleChecklist(), 120);
-    } catch (error) {
-      wx.showToast({ title: (error && error.message) || '采用失败，请重试', icon: 'none', duration: 3000 });
-    } finally {
-      this.setData({ vehicleAdopting: false });
     }
+    return null;
+  },
+
+  // 免费改为收费：把未锁定深度检查项从清单移除，恢复为待选择状态；已填的结果随撤销一并移除。
+  dropDeepFreeSuggestion(name) {
+    const found = this.findDeepFreeItem(name);
+    if (!found) return true;
+    const { gi, item, group } = found;
+    if (item.locked) return false;
+    const items = (group.items || [])
+      .filter((entry) => entry.key !== item.key)
+      .map((entry, i) => Object.assign({}, entry, { seq: String(i + 1).padStart(2, '0') }));
+    const photos = this.photosWithoutItemInspect(this.data.photos, item.key);
+    const patch = { [`checklist[${gi}].items`]: items };
+    if (photos !== this.data.photos) patch.photos = photos;
+    this.setData(patch, () => {
+      this.syncItemPhotos();
+      this.refreshGroupSummaries();
+      this.syncVehicleDeepList();
+      this.schedulePersistDraft();
+    });
+    return true;
   },
 
   // 非拆件免费深度诊断：门店决定免费做，直接加入本次检查清单（无需车主授权）。
   async addFreeDeepSuggestion(event) {
     const session = this.data.vehicleSession;
     const name = String((event && event.currentTarget && event.currentTarget.dataset.name) || '').trim();
-    if (!session || !name || this.vehicleGenerationLocked() || this.data.vehicleAdopting) return;
+    if (!session || !name || this.data.readOnly || this.data.intakeLocked || this.data.recordsLocked || this.data.vehicleAdopting) return;
+    const currentEntry = (this.data.vehicleDeepList || []).find((d) => String(d.name || '').trim() === name);
+    if (currentEntry && currentEntry.choice === 'free') {
+      wx.showToast({ title: '当前已选免费做', icon: 'none' });
+      return;
+    }
+    const prevChoice = this.readDeepChoices()[name];
+    const wasPaid = !!(prevChoice && prevChoice.mode === 'paid');
     this.setData({ vehicleAdopting: true });
     try {
       const res = await api.adoptVehicleDetection(this.data.orderId, {
@@ -2996,6 +3226,15 @@ Page({
         wx.showToast({ title: '未加入，请重试', icon: 'none', duration: 3000 });
         return;
       }
+      this._deepRemovalPending = false;
+      if (wasPaid) {
+        this.clearDeepChoice(name);
+        const adviceKey = `zhejian_deep_advice_${this.data.orderId}`;
+        const pendingAdvice = storage.get(adviceKey, null);
+        if (pendingAdvice && String(pendingAdvice.name || '') === name) storage.remove(adviceKey);
+        const revokedNote = (prevChoice && prevChoice.note) || (pendingAdvice && pendingAdvice.note) || '';
+        storage.set(`zhejian_deep_advice_revoke_${this.data.orderId}`, { name, note: revokedNote });
+      }
       let formalSource = null;
       try {
         const freshOrder = await api.getOrder(this.data.orderId);
@@ -3009,6 +3248,11 @@ Page({
         });
         formalSource = Array.from(map.values());
       }
+      // 本次免费加入（及同会话其他）深度诊断项显式标为深度项，统一置底展示，不依赖后端分组名回传。
+      const deepNames = new Set(((nextSession && nextSession.deepSuggestions) || []).map((d) => String(d.name || '').trim()).filter(Boolean));
+      formalSource = (formalSource || []).map((it) => (deepNames.has(String(it.name || '').trim())
+        ? Object.assign({}, it, { planDeep: true })
+        : it));
       const ringGroups = this.data.checklist.filter((g) => g.workspace !== 'vehicle');
       const vehicleGroups = this.buildVehicleGroupsFromSaved(formalSource);
       this.setData({ checklist: ringGroups.concat(vehicleGroups) }, () => {
@@ -3017,8 +3261,8 @@ Page({
         this.refreshGroupSummaries();
         this.schedulePersistDraft();
       });
-      wx.showToast({ title: '已加入检查项', icon: 'none' });
-      setTimeout(() => this.scrollToVehicleChecklist(), 120);
+      // 加入后保持在当前滚动位置，不主动滚回检查清单顶部（深度建议卡在清单下方，滚走会让店员丢失操作位置）。
+      wx.showToast({ title: wasPaid ? '已改为免费做' : '已加入检查项', icon: 'none' });
     } catch (error) {
       wx.showToast({ title: (error && error.message) || '加入失败，请重试', icon: 'none', duration: 3000 });
     } finally {
@@ -3027,12 +3271,60 @@ Page({
   },
 
   // 非拆件收费深度诊断：范围说明带入报价首行「深度诊断/拆检费」，金额留空由门店填，车主确认报价后才授权执行。
-  chargeDeepSuggestion(event) {
+  // 收费授权随主报价发给车主确认，主报价要求预检已完成：点击时先按「完成预检」同一套口径校验并落库，
+  // 不满足就定位缺口拦住（不写缓存、不跳页），避免进了报价页到发送给车主时才被服务端打回。
+  async chargeDeepSuggestion(event) {
     const name = String((event && event.currentTarget && event.currentTarget.dataset.name) || '').trim();
     const found = (this.data.vehicleDeepList || []).find((d) => d.name === name);
     if (!found || !this.data.orderId) return;
+    if (this.data.saving || this._chargingDeep) return;
+    const wasFree = found.choice === 'free' || !!this.findDeepFreeItem(name);
+    if (wasFree && !this.dropDeepFreeSuggestion(name)) return;
+    if (wasFree) this._deepRemovalPending = true;
+    if (!this.data.precheckCompleted) {
+      this.syncLiftAutoUnchecked();
+      if (!this.validateIntake()) return;
+      if (this.data.isVehicleSchemaV2 && !this.validateIntakeEvidence()) return;
+      if (!this.validateCompletion()) return;
+      this._chargingDeep = true;
+      this.setData({ saving: true });
+      try {
+        const abnormalCount = this.allItems().filter((item) => item.result === 'abnormal').length;
+        await this.saveAll({
+          inspectState: 'done',
+          complete: true,
+          timelineText: abnormalCount ? ('预检完成，' + abnormalCount + ' 项异常需处理') : '预检完成'
+        });
+        this.clearDraft();
+        this._deepRemovalPending = false;
+        this.setData({ precheckCompleted: true, saving: false });
+      } catch (error) {
+        this._chargingDeep = false;
+        this.setData({ saving: false });
+        wx.showToast({ title: (error && error.message) || '保存失败，请重试', icon: 'none', duration: 3000 });
+        return;
+      }
+      this._chargingDeep = false;
+    } else if (this._deepRemovalPending) {
+      // 预检已完成时从免费改收费：先落库移除刚加的检查项，成功后才允许去报价。
+      this._chargingDeep = true;
+      this.setData({ saving: true });
+      try {
+        await this.saveAll();
+        this._deepRemovalPending = false;
+        this.setData({ saving: false });
+      } catch (error) {
+        this._chargingDeep = false;
+        this.setData({ saving: false });
+        wx.showToast({ title: (error && error.message) || '保存失败，请重试', icon: 'none', duration: 3000 });
+        return;
+      }
+      this._chargingDeep = false;
+    }
     const note = `非拆件深度诊断建议：${found.name}（${found.guideText}${found.purpose ? `；目的：${found.purpose}` : ''}${found.estimatedTime ? `；预计耗时：${found.estimatedTime}` : ''}）`;
     try { storage.set(`zhejian_deep_advice_${this.data.orderId}`, { note, name: found.name }); } catch (_) { /* 忽略 */ }
+    this.markDeepChoicePaid(found.name, note);
+    this.syncVehicleDeepList();
     wx.navigateTo({ url: '/pages/quote/edit/index?id=' + encodeURIComponent(this.data.orderId) });
   },
 
@@ -3062,28 +3354,6 @@ Page({
     wx.showToast({ title: '环检留证已标为正常，如有异常可再改', icon: 'none' });
   },
 
-  rejectVehicleSession() {
-    const session = this.data.vehicleSession;
-    if (!session || session.status !== 'pending' || this.vehicleGenerationLocked()) return;
-    wx.showModal({
-      title: '不采用这批候选？',
-      content: '候选不会写入正式检查项，后续可重新生成。',
-      confirmText: '不采用',
-      success: (res) => {
-        if (!res.confirm) return;
-        const req = typeof api.rejectVehicleDetection === 'function'
-          ? api.rejectVehicleDetection(this.data.orderId, { sessionId: session.id })
-          : Promise.resolve();
-        Promise.resolve(req).then(() => {
-          this._lastVehicleAutoSig = this.vehicleInputSignature();
-          this.applyVehicleSession(Object.assign({}, session, { status: 'rejected', items: [] }), { vehicleGenerateError: '' });
-        }).catch((error) => {
-          wx.showToast({ title: (error && error.message) || '操作失败', icon: 'none' });
-        });
-      }
-    });
-  },
-
   toggleVehicleItemRequired(event) {
     if (this.vehicleGenerationLocked()) return;
     const itemKey = event.currentTarget.dataset.itemKey;
@@ -3106,24 +3376,51 @@ Page({
     });
   },
 
+  // 正式车辆检查项「怎么查 / 依据」默认收起，点名称（或箭头）展开/收起。
+  toggleVehicleItemGuide(event) {
+    const itemKey = event.currentTarget.dataset.itemKey;
+    const pos = this.resolveItemPosition('checklist', 0, 0, itemKey);
+    const item = this.data.checklist[pos.gi] && this.data.checklist[pos.gi].items[pos.ii];
+    if (!item || !item.vehiclePlanItem) return;
+    if (!item.vehicleGuide && !item.vehicleReason) return;
+    this.setData({ [`checklist[${pos.gi}].items[${pos.ii}].guideExpanded`]: !item.guideExpanded });
+  },
+
   removeVehiclePlanItem(event) {
-    if (this.vehicleGenerationLocked()) return;
+    // 填了结果也能删，方便店员纠正误点；已锁定的报价后记录仍不可删。
+    if (this.data.readOnly || this.data.intakeLocked || this.data.recordsLocked) return;
     const itemKey = event.currentTarget.dataset.itemKey;
     const pos = this.resolveItemPosition('checklist', 0, 0, itemKey);
     const group = this.data.checklist[pos.gi];
     const item = group && group.items[pos.ii];
     if (!item || !item.vehiclePlanItem || item.locked) return;
-    if (item.result && item.result !== 'unchecked') {
-      wx.showToast({ title: '已填写结论的项请改为不适用，不能直接删除', icon: 'none' });
-      return;
-    }
+    const isDeep = isDeepPlanItem(item);
     const items = group.items
       .filter((entry) => entry.key !== item.key)
       .map((entry, i) => Object.assign({}, entry, { seq: String(i + 1).padStart(2, '0') }));
-    this.setData({ [`checklist[${pos.gi}].items`]: items }, () => {
+    // 记入排除名单：重新分析不再把被删项推荐回来（同时同步到最近会话，跨设备生效）。
+    // 深度诊断项被删只是撤销「免费做」，不能拉黑建议，否则无法改选收费做。
+    const nextExcluded = isDeep
+      ? normalizeVehicleExcludedNames(this.data.vehicleExcludedNames || [])
+      : normalizeVehicleExcludedNames([].concat(this.data.vehicleExcludedNames || [], [item.name]));
+    const photos = this.photosWithoutItemInspect(this.data.photos, item.key);
+    const patch = {
+      [`checklist[${pos.gi}].items`]: items,
+      vehicleExcludedNames: nextExcluded
+    };
+    if (photos !== this.data.photos) patch.photos = photos;
+    this.setData(patch, () => {
+      this.syncItemPhotos();
       this.refreshGroupSummaries();
+      if (isDeep) this.syncVehicleDeepList();
       this.schedulePersistDraft();
     });
+    if (isDeep) return;
+    try {
+      if (this.data.orderId && typeof api.excludeVehicleDetection === 'function') {
+        Promise.resolve(api.excludeVehicleDetection(this.data.orderId, { names: [item.name] })).catch(() => {});
+      }
+    } catch (_) { /* 同步失败不阻塞本地移除，下次生成请求仍会带上本地排除名单 */ }
   },
 
   onModeChange(event) {
@@ -3171,101 +3468,41 @@ Page({
     const options = this.data.belongingOptions.slice();
     if (!options[index]) return;
     options[index] = Object.assign({}, options[index], { selected: !options[index].selected });
-    const common = options.filter((option) => option.selected).map((option) => option.label);
+    // 前几项表示「车上有这个物品」，最后一项「贵重物品已带走」是独立状态；
+    // 不能和物品用顿号连在一起，否则读起来像「所有列出的物品均已带走」。
+    const statusLabel = '贵重物品已带走';
+    const items = options.filter((option) => option.selected && option.label !== statusLabel).map((option) => option.label);
+    const statusSelected = options.some((option) => option.label === statusLabel && option.selected);
     const custom = String(this.data.belongings || '')
       .split(/[、，,；;\n]/)
       .map((entry) => entry.trim())
-      .filter((entry) => entry && !this.data.belongingOptions.some((option) => option.label === entry));
+      .filter((entry) => entry && entry !== statusLabel && !this.data.belongingOptions.some((option) => option.label === entry));
+    const parts = [];
+    const itemText = items.concat(custom).join('、');
+    if (itemText) parts.push(itemText);
+    if (statusSelected) parts.push(statusLabel);
     this.setData({
       belongingOptions: options,
-      belongings: common.concat(custom).join('、')
+      belongings: parts.join('；')
     });
     this.schedulePersistDraft();
   },
 
   onBelongingsInput(event) {
-    this.setData({ belongings: event.detail.value });
+    this.setControlledValue('belongings', event.detail.value);
     this.rememberAgentFocus(null, AGENT_FIELD_LABELS.belongings);
     this.schedulePersistDraft();
   },
 
-  onLiftChange(event) {
-    // 报价发出后仍允许举升补检：举升只影响当前记录，车主看到的报价快照不变。
-    if (this.data.readOnly) return;
-    const liftDone = !!event.detail.value;
-    const patch = { liftDone };
-    const dropKeys = [];
-    this.data.checklist.forEach((group, gi) => {
-      if (!group.liftRequired) return;
-      group.items.forEach((item, ii) => {
-        const path = `checklist[${gi}].items[${ii}]`;
-        patch[path + '.liftBlocked'] = !liftDone;
-        if (liftDone) {
-          // 举升后自动记的未检恢复为待检查，由店员逐项填写。
-          if (item.autoUnchecked) {
-            patch[path + '.result'] = '';
-            patch[path + '.autoUnchecked'] = false;
-          }
-          return;
-        }
-        // 未举升：整组自动记为未检；店员手动填过的未检与不适用保持不变。
-        if (item.result === 'unchecked' || item.result === 'na') return;
-        if (item.result === 'normal' || item.result === 'abnormal') dropKeys.push(item.key);
-        patch[path + '.result'] = 'unchecked';
-        patch[path + '.handling'] = '';
-        patch[path + '.handlingLabel'] = '';
-        patch[path + '.handlingDescription'] = '';
-        patch[path + '.autoUnchecked'] = true;
-        patch[path + '.invalid'] = false;
-        patch[path + '.errorText'] = '';
-      });
-    });
-    if (dropKeys.length) {
-      const photos = this.photosWithoutItemInspect(this.data.photos, dropKeys);
-      if (photos !== this.data.photos) patch.photos = photos;
-    }
-    this.setData(patch, () => {
-      this._agentFocus = { focusItem: '', focusField: '举升' };
-      this.syncItemPhotos();
-      this.refreshGroupSummaries();
-      this.schedulePersistDraft();
-    });
+  onLiftChange() {
+    // 「车辆已举升」开关已移除：不再切换举升状态，也不再按举升状态锁定或回退检查项结论。
+    if (this.data.liftDone !== true) this.setData({ liftDone: true });
   },
 
-  // 兜底：未举升时把举升组里仍未表态的项补记为未检（草稿回填、编排变化后可能漏掉）。
-  syncLiftAutoUnchecked() {
-    if (this.data.liftDone || this.data.readOnly || this.data.recordsLocked) return;
-    const patch = {};
-    const dropKeys = [];
-    this.data.checklist.forEach((group, gi) => {
-      if (!group.liftRequired) return;
-      group.items.forEach((item, ii) => {
-        if (item.locked) return;
-        if (item.result === 'unchecked' || item.result === 'na') return;
-        const path = `checklist[${gi}].items[${ii}]`;
-        if (item.result === 'normal' || item.result === 'abnormal') dropKeys.push(item.key);
-        patch[path + '.result'] = 'unchecked';
-        patch[path + '.handling'] = '';
-        patch[path + '.handlingLabel'] = '';
-        patch[path + '.handlingDescription'] = '';
-        patch[path + '.autoUnchecked'] = true;
-        patch[path + '.invalid'] = false;
-        patch[path + '.errorText'] = '';
-      });
-    });
-    if (dropKeys.length) {
-      const photos = this.photosWithoutItemInspect(this.data.photos, dropKeys);
-      if (photos !== this.data.photos) patch.photos = photos;
-    }
-    if (Object.keys(patch).length) this.setData(patch, () => { this.syncItemPhotos(); });
-  },
+  // 举升开关已移除：保留空实现兼容旧调用。
+  syncLiftAutoUnchecked() {},
 
-  onLiftTap(event) {
-    if (this.data.readOnly) return;
-    const disabled = event.currentTarget.dataset.disabled;
-    if (disabled) return;
-    this.onLiftChange({ detail: { value: !this.data.liftDone } });
-  },
+  onLiftTap() {},
 
   setResult(event) {
     if (this.data.readOnly) return;
@@ -3334,7 +3571,8 @@ Page({
     const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
     if (item) this.rememberAgentFocus(item, 'note');
     const note = event.detail.value;
-    const patch = { [path + '.note']: note };
+    this.setControlledValue(path + '.note', note);
+    const patch = {};
     if (item && item.aiReview) patch[path + '.aiReview'] = '';
     if (item && item.result === 'abnormal') {
       const caption = [String(item.bodyPart || '').trim(), note.trim()].filter(Boolean).join(' · ');
@@ -3350,7 +3588,9 @@ Page({
       patch[path + '.invalid'] = false;
       patch[path + '.errorText'] = '';
     }
-    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); this.schedulePlanAfterFindingsChange(); });
+    const after = () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); this.schedulePlanAfterFindingsChange(); };
+    if (Object.keys(patch).length) this.setData(patch, after);
+    else after();
   },
 
   onItemBodyPartInput(event) {
@@ -3360,7 +3600,8 @@ Page({
     this.rememberAgentFocus(item, 'bodyPart');
     const value = event.detail.value;
     const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
-    const patch = { [path + '.bodyPart']: value };
+    this.setControlledValue(path + '.bodyPart', value);
+    const patch = {};
     if (item.aiReview) patch[path + '.aiReview'] = '';
     if (item.invalid) {
       patch[path + '.invalid'] = false;
@@ -3377,7 +3618,9 @@ Page({
         }
       }
     });
-    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+    const after = () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); };
+    if (Object.keys(patch).length) this.setData(patch, after);
+    else after();
   },
 
   goPrecheckReport() {
@@ -3772,11 +4015,18 @@ Page({
     const index = Number(event.currentTarget.dataset.index);
     const current = this.data.photos[index];
     if (!current || current.locked) return;
-    this.setData(this.captionDisplayPatch(index, {
-      caption: event.detail.value,
-      captionStatus: event.detail.value ? 'confirmed' : 'pending',
+    const caption = event.detail.value;
+    const next = {
+      caption,
+      hasCaption: !!caption,
+      captionStatus: caption ? 'confirmed' : 'pending',
       captionSource: 'manual'
-    }), () => this.schedulePersistDraft());
+    };
+    Object.assign(current, next);
+    (this.data.unboundPhotos || []).forEach((photo) => {
+      if (photo.photosIndex === index) Object.assign(photo, next);
+    });
+    this.schedulePersistDraft();
   },
 
   noop() {},
@@ -3893,9 +4143,11 @@ Page({
       const currentRef = this.itemRefByKey(ownerKey);
       if (!currentRef) return;
       if (!result || result.unclear) {
+        // 照片里看不出异常：只在 AI 卡片位置提示补拍或手写，不写入也不清空已填内容。
         this.updateItemAi(currentRef, {
-          aiState: 'error',
-          aiMessage: (result && result.message) || '看不清关键细节，请补拍或直接填写部位、现象说明'
+          aiState: 'notice',
+          aiMessage: (result && result.message) || '照片里看不出明显异常，请补拍异常部位特写，或直接手写现象说明',
+          aiProposal: null
         });
         return;
       }
@@ -3943,61 +4195,49 @@ Page({
   applyRecognitionResult(ref, result) {
     const item = ref.item;
     const patch = {};
-    const proposal = { bodyPart: '', note: '' };
-    const conflicts = [];
-    const nextBodyPart = String(item.bodyPart || '').trim();
-    let nextNote = String(item.note || '').trim();
-
-    const applyText = (field, value, label) => {
-      const suggestion = String(value || '').trim();
-      if (!suggestion) return;
-      const current = String(item[field] || '').trim();
-      if (!current) {
-        patch[ref.path + '.' + field] = suggestion;
-        if (field === 'bodyPart') proposal.bodyPart = suggestion;
-        if (field === 'note') nextNote = suggestion;
-      } else if (current !== suggestion) {
-        proposal[field] = suggestion;
-        conflicts.push(label);
-      }
-    };
+    const aiBodyPart = String(result.bodyPart || '').trim();
+    const aiNote = String(result.note || '').trim();
+    // 图片里能看清异常：直接把可见异常部位和现象描述写入输入框，不再让店员手动点采用建议。
     // 症状型项不填部位：AI 只识别并描述症状。
-    if (!item.symptomOnly) applyText('bodyPart', result.bodyPart, '部位');
-    applyText('note', result.note, '现象说明');
+    if (!item.symptomOnly && aiBodyPart) {
+      patch[ref.path + '.bodyPart'] = aiBodyPart;
+    }
+    if (aiNote) {
+      patch[ref.path + '.note'] = aiNote;
+    }
     const finalBodyPart = patch[ref.path + '.bodyPart'] !== undefined
       ? String(patch[ref.path + '.bodyPart'] || '')
-      : nextBodyPart;
+      : String(item.bodyPart || '').trim();
     const finalNote = patch[ref.path + '.note'] !== undefined
       ? String(patch[ref.path + '.note'] || '')
-      : nextNote;
+      : String(item.note || '').trim();
     this.withAutoPhotoCaption(patch, item.key, finalBodyPart, finalNote);
 
-    if ((result.bodyPart || result.note) && (item.invalid)) {
+    const hasFill = !!(aiBodyPart || aiNote);
+    if (hasFill && item.invalid) {
       patch[ref.path + '.invalid'] = false;
       patch[ref.path + '.errorText'] = '';
     }
 
-    if (!item.symptomOnly && result.bodyPart && !String(item.bodyPart || '').trim()) {
+    if (!item.symptomOnly && aiBodyPart) {
       this.data.photos.forEach((photo, index) => {
-        if (photo.itemKey === item.key) patch[`photos[${index}].bodyPart`] = result.bodyPart;
+        if (photo.itemKey === item.key) patch[`photos[${index}].bodyPart`] = aiBodyPart;
       });
     }
 
-    let message = result.cached ? '已使用上次识别结果，填入后请核对' : '已填入，请核对后提交';
-    if (conflicts.length) {
-      message = (result.cached ? '上次识别结果：' : '') + conflicts.join('、') + '已有内容，未覆盖；可采用建议';
-    } else if (!nextNote) {
+    let message = result.cached ? '已填入上次识别结果，请核对后提交' : '已填入，请核对后提交';
+    if (!hasFill) {
       message = item.symptomOnly ? '未识别出可填内容，请补充症状描述' : '未识别出可填内容，请补充具体部位和现象说明';
-    } else if (!item.symptomOnly && !nextBodyPart) {
+    } else if (!item.symptomOnly && !finalBodyPart) {
       message = '已填入现象说明，请补充具体部位';
-    } else if (!nextNote) {
+    } else if (!finalNote) {
       message = '已填入部位，请补充看到的情况和处理建议';
     }
 
     Object.assign(patch, {
-      [ref.path + '.aiState']: conflicts.length ? 'review' : 'success',
+      [ref.path + '.aiState']: hasFill ? 'success' : 'notice',
       [ref.path + '.aiMessage']: message,
-      [ref.path + '.aiProposal']: conflicts.length ? proposal : null,
+      [ref.path + '.aiProposal']: null,
       [ref.path + '.aiCached']: !!result.cached,
       [ref.path + '.aiApplied']: true
     });
@@ -4006,49 +4246,6 @@ Page({
       this.syncItemPhotos();
       this.schedulePersistDraft();
       this.schedulePlanAfterFindingsChange();
-    });
-  },
-
-  applyAiProposal(event) {
-    const ref = this.itemRefByKey(event.currentTarget.dataset.itemKey);
-    const proposal = ref && ref.item.aiProposal;
-    if (!ref || !proposal) return;
-    const patch = {};
-    ['bodyPart', 'note'].forEach((field) => {
-      if (ref.item.symptomOnly && field === 'bodyPart') return;
-      if (proposal[field]) patch[ref.path + '.' + field] = proposal[field];
-    });
-    if (!ref.item.symptomOnly && proposal.bodyPart) {
-      this.data.photos.forEach((photo, index) => {
-        if (photo.itemKey === ref.item.key) patch[`photos[${index}].bodyPart`] = proposal.bodyPart;
-      });
-    }
-    const finalBodyPart = patch[ref.path + '.bodyPart'] !== undefined
-      ? String(patch[ref.path + '.bodyPart'] || '')
-      : String(ref.item.bodyPart || '');
-    const finalNote = patch[ref.path + '.note'] !== undefined
-      ? String(patch[ref.path + '.note'] || '')
-      : String(ref.item.note || '');
-    this.withAutoPhotoCaption(patch, ref.item.key, finalBodyPart, finalNote);
-    patch[ref.path + '.aiProposal'] = null;
-    patch[ref.path + '.aiState'] = 'success';
-    patch[ref.path + '.aiMessage'] = '已采用 AI 建议，请核对';
-    patch[ref.path + '.invalid'] = false;
-    patch[ref.path + '.errorText'] = '';
-    this.setData(patch, () => {
-      this.refreshGroupSummaries();
-      this.syncItemPhotos();
-      this.schedulePersistDraft();
-    });
-  },
-
-  ignoreAiProposal(event) {
-    const ref = this.itemRefByKey(event.currentTarget.dataset.itemKey);
-    if (!ref) return;
-    this.updateItemAi(ref, {
-      aiState: 'success',
-      aiProposal: null,
-      aiMessage: '已保留原填写内容'
     });
   },
 
@@ -4424,6 +4621,27 @@ Page({
       locked: false
     });
     return true;
+  },
+
+  // 店员删除手动添加的检查项（含误点、已选状态的项）：清单里去掉、解绑照片，保存时同步后端。
+  removeExtraItem(event) {
+    if (this.data.readOnly || this.data.intakeLocked || this.data.recordsLocked) return;
+    const itemKey = event.currentTarget.dataset.itemKey;
+    const index = this.data.extras.findIndex((item) => item.key === itemKey);
+    if (index < 0) return;
+    const item = this.data.extras[index];
+    if (!item || item.vehiclePlanItem || item.aiJudgmentId || item.aiAssistant || item.locked) return;
+    const extras = this.data.extras
+      .filter((entry) => entry.key !== itemKey)
+      .map((entry, i) => Object.assign({}, entry, { seq: '+' + String(i + 1).padStart(2, '0') }));
+    const photos = this.photosWithoutItemInspect(this.data.photos, itemKey);
+    const patch = { extras };
+    if (photos !== this.data.photos) patch.photos = photos;
+    this.setData(patch, () => {
+      this.syncItemPhotos();
+      this.refreshGroupSummaries();
+      this.schedulePersistDraft();
+    });
   },
 
   // 店员删除对话框新建的 AI 推荐项：清单里去掉、照片解绑，本次不再加回。
@@ -5018,10 +5236,11 @@ Page({
         if (missing.length) abnormalGaps.push({ name: item.name, missing });
         return;
       }
-      if (item.result === 'na' && !String(item.note || '').trim()) {
-        naGaps.push(item.name);
-        return;
-      }
+      if (item.result === 'unchecked') return;
+    if (item.result === 'na' && !String(item.note || '').trim()) {
+      naGaps.push(item.name);
+      return;
+    }
       if (this.isRequiredNow(item) && !item.result) requiredLeft.push(item.name);
     });
 
@@ -5055,15 +5274,7 @@ Page({
         text: `不适用原因未填 ${naGaps.length} 项（${naGaps.join('、')}）`
       });
     }
-    if (liftConflicts.length) {
-      gaps.push({
-        blocking: true,
-        kind: 'lift',
-        count: liftConflicts.length,
-        names: liftConflicts,
-        text: `未举升却已记录结论（${liftConflicts.join('、')}），需改为未检查或不适用`
-      });
-    }
+    // 举升开关已移除，不再产生举升冲突或未举升缺口。
 
     // 需拆检的项未获车主授权前不能拆、不能记录结果：缺口照说，但不挡完成预检。
     const teardownItems = ((this.data.plan || {}).teardownItems) || [];
@@ -5077,15 +5288,6 @@ Page({
         text: `需拆检的项未获车主授权 ${unauthorized.length} 项（${unauthorized.map((item) => item.part).join('、')}），未获授权前不能拆、不能记录结果`
       });
     }
-    if (!this.data.liftDone && this.data.checklist.some((group) => group.liftRequired)) {
-      gaps.push({
-        blocking: false,
-        kind: 'lift_not_done',
-        count: 1,
-        text: '举升组未举升，底盘项只能记未检查，举升后需补查'
-      });
-    }
-
     if (!this.data.intakeLocked) {
       const intake = this.data.intake || {};
       const missingIntake = [];
@@ -5360,70 +5562,9 @@ Page({
     });
   },
 
-  // 举升联动：说「已举升」或举升组发现时自动勾选举升；明确说没举升时取消举升并回退举升组结论。
-  // record 为 false 用于撤回时恢复举升状态，不再写新的撤回快照。
-  async applyAssistantLiftState(liftState, undo, options) {
-    const opts = options || {};
-    const state = liftState === 'lifted' ? 'lifted' : (liftState === 'not_lifted' ? 'not_lifted' : '');
-    if (!state || this.data.readOnly) return { changed: false, text: '' };
-    const target = state === 'lifted';
-    if (target === !!this.data.liftDone) return { changed: false, text: '' };
-    if (opts.record !== false && undo && !undo.lift) undo.lift = { value: !!this.data.liftDone };
-    const patch = { liftDone: target };
-    const reverted = [];
-    const dropKeys = [];
-    this.data.checklist.forEach((group, gi) => {
-      if (!group.liftRequired) return;
-      group.items.forEach((item, ii) => {
-        const path = `checklist[${gi}].items[${ii}]`;
-        if (target) {
-          patch[path + '.liftBlocked'] = false;
-          // 举升后自动记的未检恢复为待检查，由店员逐项填写。
-          if (item.autoUnchecked) {
-            patch[path + '.result'] = '';
-            patch[path + '.autoUnchecked'] = false;
-            patch[path + '.handling'] = '';
-            patch[path + '.handlingLabel'] = '';
-            patch[path + '.handlingDescription'] = '';
-            patch[path + '.invalid'] = false;
-            patch[path + '.errorText'] = '';
-          }
-          return;
-        }
-        patch[path + '.liftBlocked'] = true;
-        const wasRecorded = item.result === 'normal' || item.result === 'abnormal';
-        if (wasRecorded && opts.record !== false && undo) {
-          this.recordAssistantUndoItem(undo, item);
-          reverted.push(item.name);
-        }
-        // 已手动记为未检查或不适用：保持原样，其余结论（含自动未检）一律回退为未检查。
-        if (item.result === 'unchecked' || item.result === 'na') return;
-        if (wasRecorded) dropKeys.push(item.key);
-        patch[path + '.result'] = 'unchecked';
-        patch[path + '.autoUnchecked'] = true;
-        patch[path + '.handling'] = '';
-        patch[path + '.handlingLabel'] = '';
-        patch[path + '.handlingDescription'] = '';
-        patch[path + '.invalid'] = false;
-        patch[path + '.errorText'] = '';
-        if (wasRecorded || String(item.note || '').trim() || String(item.bodyPart || '').trim()) {
-          patch[path + '.note'] = '';
-          patch[path + '.bodyPart'] = '';
-          patch[path + '.aiApplied'] = false;
-          patch[path + '.aiReview'] = '';
-          patch[path + '.oral'] = false;
-        }
-      });
-    });
-    const photos = this.photosWithoutItemInspect(this.data.photos, dropKeys);
-    if (photos !== this.data.photos) patch.photos = photos;
-    await new Promise((resolve) => this.setData(patch, resolve));
-    this.syncItemPhotos();
-    this.refreshGroupSummaries();
-    this.schedulePersistDraft();
-    if (target) return { changed: true, text: '已勾选举升' };
-    const names = reverted.slice(0, 3).join('、') + (reverted.length > 3 ? ` 等 ${reverted.length} 项` : '');
-    return { changed: true, text: names ? `已取消举升，${names}已改回未检查` : '已取消举升' };
+  // 举升开关已移除：口述已举升/没举升不再改变页面状态，也不再回退任何检查项结论。
+  async applyAssistantLiftState() {
+    return { changed: false, text: '' };
   },
 
   // 把一个检查项的结论、处理、部位与说明一次性写进页面数据。
@@ -6181,7 +6322,7 @@ Page({
       fuelLevel: this.data.fuelLevel,
       belongings: this.data.belongings,
       precheckMode: this.data.precheckMode,
-      liftDone: this.data.liftDone,
+      liftDone: true,
       symptomCondition: this.data.symptomCondition,
       manageIntakePhotos: true
     }, patch));
@@ -6205,7 +6346,7 @@ Page({
       fuelLevel: this.data.fuelLevel,
       belongings: this.data.belongings,
       precheckMode: this.data.precheckMode,
-      liftDone: this.data.liftDone,
+      liftDone: true,
       symptomCondition: this.data.symptomCondition,
       manageIntakePhotos: true
     });

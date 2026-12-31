@@ -3,11 +3,39 @@
 .onboarding-kicker { color: var(--color-accent); font-size: 10px; letter-spacing: 2px; }
 .onboarding-title { margin-top: 8px; font-family: var(--font-serif); font-size: 28px; line-height: 1.35; color: var(--color-ink); }
 .onboarding-desc { margin-top: 10px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.8; }
-.onboarding-tabs { display: flex; padding: 4px; margin-bottom: 14px; border-radius: 12px; background: #ede9df; }
-.onboarding-tab { flex: 1; padding: 10px 0; text-align: center; font-size: 13px; color: var(--color-text-secondary); border-radius: 9px; }
-.onboarding-tab.is-on { background: var(--color-paper); color: var(--color-primary); font-weight: 600; box-shadow: 0 2px 8px rgba(31, 45, 36, .06); }
 .onboarding-card { padding: 20px 18px; }
 .field { margin-bottom: 16px; }
 .onboarding-note { margin: 2px 0 18px; color: var(--color-text-tertiary); font-size: 11px; line-height: 1.7; }
 .onboarding-error { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: #f8e9e4; color: #9b3d2d; font-size: 12px; line-height: 1.6; }
 .onboarding-tip { margin-bottom: 14px; }
+
+.location-pick {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  min-height: var(--height-input);
+  padding: 18rpx 22rpx;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: 5px;
+  background: var(--color-paper);
+  box-sizing: border-box;
+}
+.location-pick--picked { border-color: var(--color-primary-border); background: var(--color-primary-soft); }
+.location-pick--error { border-color: #c85a4c; background: #fff9f8; }
+.location-pick__pin {
+  display: flex;
+  flex: 0 0 auto;
+  width: 56rpx;
+  height: 56rpx;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 20rpx;
+}
+.location-pick__main { flex: 1; min-width: 0; }
+.location-pick__name { color: var(--color-text-tertiary); font-size: 26rpx; line-height: 1.5; }
+.location-pick--picked .location-pick__name { color: var(--color-text-primary); font-weight: 600; word-break: break-all; }
+.location-pick__address { display: block; margin-top: 6rpx; color: var(--color-text-secondary); font-size: 22rpx; line-height: 1.5; word-break: break-all; }
+.location-pick__action { flex: 0 0 auto; color: var(--color-primary); font-size: 24rpx; }

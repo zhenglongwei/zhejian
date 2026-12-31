@@ -27,9 +27,12 @@ const agentRunSchema = z.object({
     focusItem: z.string().trim().max(100).optional().default(''),
     focusField: z.string().trim().max(40).optional().default(''),
     summary: z.string().trim().max(2000).optional().default(''),
-    fields: z.object({
-      demand: z.string().trim().max(500).optional().default('')
-    }).optional().default({})
+    // 页面所有可见字段（含预检清单实时状态、未保存草稿等中文键值）：必须原样透传，
+    // 不能只保留 demand，否则后端拿不到页面实时数据，AI 会误用服务端旧快照答非所问。
+    fields: z.record(
+      z.string().trim().min(1).max(60),
+      z.union([z.string().max(8000), z.number(), z.boolean()])
+    ).optional().default({})
   }).optional().default({}),
   userMessageId: messageIdSchema.optional(),
   replyMessageId: messageIdSchema.optional()

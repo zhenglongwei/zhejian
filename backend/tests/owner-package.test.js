@@ -156,6 +156,37 @@ test('合并包一次呈现预检报告、拆检方案与拆检报价', async ()
   assert.match(facts.notice, /后续维修项目和费用仍会另行报价/);
 });
 
+test('合并包带出历史拆检结果与照片，只包含其他授权的记录供折叠查看', async () => {
+  const facts = await ownerService.packageFacts(baseOrder({
+    precheckReports: [publishedReport()],
+    diagnosticAuthorizations: [
+      authorization({ id: 'da0', status: 'confirmed', confirmedAt: new Date('2026-12-18T02:00:00Z'), confirmChannel: 'owner_link' }),
+      authorization()
+    ],
+    teardownItems: [
+      teardownItem({
+        id: 'ti0', part: '发动机', authorizationId: 'da0', result: 'abnormal',
+        finding: '皮带弹力不足老化', photoId: 'p_hist'
+      }),
+      teardownItem({ id: 'ti_cur', part: '前刹车分泵', authorizationId: 'da1', result: 'abnormal', finding: '当前授权不混入历史' })
+    ],
+    photos: [{
+      id: 'p_hist', url: 'https://img/hist.jpg', teardownItemId: 'ti0', caption: '发动机皮带', pendingRef: ''
+    }]
+  }), 'da1', 'r_pre');
+
+  assert.equal(facts.items.length, 1);
+  assert.equal(facts.teardownHistory.length, 1);
+  assert.deepEqual(facts.teardownHistory[0], {
+    id: 'ti0',
+    part: '发动机',
+    result: 'abnormal',
+    resultLabel: '发现异常',
+    finding: '皮带弹力不足老化',
+    photos: [{ id: 'p_hist', url: 'https://img/hist.jpg', caption: '发动机皮带' }]
+  });
+});
+
 test('合并包只认拆检授权；报告不属于本单时不附带报告', async () => {
   await assert.rejects(
     () => ownerService.packageFacts(baseOrder({

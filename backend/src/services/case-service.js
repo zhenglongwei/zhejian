@@ -10,7 +10,7 @@ const { recordAudit } = require('./audit-service');
 
 const caseOrderInclude = {
   vehicle: true,
-  store: { select: { name: true, city: true, address: true, phone: true, openingHours: true } },
+  store: { select: { name: true, city: true, address: true, phone: true, openingHours: true, certification: { select: { status: true, licenseName: true } } } },
   inspectionItems: { orderBy: { sortOrder: 'asc' } },
   quotes: {
     orderBy: { createdAt: 'asc' },

@@ -123,7 +123,7 @@ Page({
     }
     wx.showModal({
       title: '确认接车资料？',
-      content: '确认仅代表已核对当前车况、里程油量、随车物品和已有费用授权；维修报价仍需另行确认。',
+      content: '确认仅代表已核对当前车况、里程油量、随车物品和已有费用授权；报价单仍需另行确认。',
       confirmText: '确认无误',
       success: (result) => {
         if (!result.confirm) return;

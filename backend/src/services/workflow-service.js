@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const prisma = require('../lib/prisma');
 const { badRequest, conflict } = require('../lib/http-error');
 const { toOrderView } = require('../domain/view');
-const { settlementAmounts } = require('../domain/workflow');
+const { settlementAmounts, confirmedRepairLines } = require('../domain/workflow');
 const {
   assertAllWorkEvidence,
   normalizeQualityChecks,
@@ -105,6 +105,9 @@ async function assign(orderId, payload, auth) {
     if (!order.quotes.some((quote) => quote.kind !== 'supplement' && quote.status === 'confirmed')) {
       throw conflict('主报价经车主确认后才能派工');
     }
+    if (!confirmedRepairLines(order).length) {
+      throw conflict('还没有车主已同意的维修项目，请先报价给车主确认');
+    }
     if (order.repairCompletedAt) throw conflict('工单已完工，不能重新派工');
     const employee = await tx.employee.findFirst({ where: { id: payload.assignedToId, storeId: auth.storeId, status: 'active' } });
     if (!employee) throw badRequest('施工人员不存在或已停用');
@@ -120,6 +123,9 @@ async function start(orderId, auth) {
     ensureActive(order);
     if (!order.assignedToId) throw conflict('请先选择施工人员');
     if (order.startedAt) return;
+    if (!confirmedRepairLines(order).length) {
+      throw conflict('还没有车主已同意的维修项目，请先报价给车主确认');
+    }
     await tx.repairOrder.update({ where: { id: orderId }, data: { startedAt: new Date() } });
     await recordAudit(tx, { auth, orderId, action: 'repair.started', text: '开始施工' });
   });

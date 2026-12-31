@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const workflow = require('../src/domain/workflow');
 const quotes = require('../src/services/quote-service');
+const teardownDomain = require('../src/domain/teardown');
 const ownerService = require('../src/services/owner-service');
 const prisma = require('../src/lib/prisma');
 
@@ -47,7 +48,7 @@ function confirmedMain(lines) {
   };
 }
 
-test('车主同意报价后流程停在待拆检；拆检完成出报告后才回到派工/开工', () => {
+test('车主同意报价后流程停在待拆检；结果记全后不再卡报告发布，回到派工/开工', () => {
   const order = baseOrder({
     quotes: [confirmedMain([inspectionLine({ decision: 'agree' }), repairLine('r1', '更换前刹车片', { decision: 'agree' })])],
     diagnosticAuthorizations: [disassembly()]
@@ -59,12 +60,8 @@ test('车主同意报价后流程停在待拆检；拆检完成出报告后才�
   order.teardownItems = [{ id: 'ti1', orderId: 'o1', part: '前刹车分泵', authorizationId: 'da_q', result: '' }];
   assert.equal(workflow.workflowOf(order).status, 'teardown_pending');
 
-  // 结果记全但报告未发布：仍待拆检。
+  // 结果记全后即可回到施工前置节点（拆检报告由系统在记全结果时自动生成，不再单独卡报告发布）。
   order.teardownItems[0].result = 'normal';
-  assert.equal(workflow.workflowOf(order).status, 'teardown_pending');
-
-  // 报告发布后回到施工前置节点。
-  order.teardownReports = [{ id: 'tr1', version: 1, publishedAt: new Date(), snapshot: {} }];
   assert.equal(workflow.teardownPending(order), false);
   assert.equal(workflow.workflowOf(order).status, 'assignment_pending');
   order.assignedToId = 'u_chen';
@@ -74,6 +71,62 @@ test('车主同意报价后流程停在待拆检；拆检完成出报告后才�
   order.startedAt = new Date();
   order.teardownReports = [];
   assert.equal(workflow.workflowOf(order).status, 'repairing');
+});
+
+test('主报价只确认拆检费时，拆检结果记全后回到待报价；补充报价确认维修项目后才进入施工', () => {
+  const order = baseOrder({
+    startedAt: new Date(),
+    assignedToId: 'u_chen',
+    quotes: [confirmedMain([inspectionLine({ decision: 'agree' })])],
+    diagnosticAuthorizations: [disassembly()],
+    teardownItems: [{ id: 'ti1', orderId: 'o1', part: '发动机', authorizationId: 'da_q', result: 'abnormal' }]
+  });
+  assert.deepEqual(workflow.workflowOf(order), { status: 'supplement_ready', label: '待报价', stage: 'quote' });
+
+  // 发出的补充报价待车主确认时，流程停在报价待确认。
+  order.quotes.push({
+    id: 'q2', kind: 'supplement', status: 'sent', version: 1,
+    lines: [repairLine('r2', '更换火花塞', { decision: '' })]
+  });
+  assert.equal(workflow.workflowOf(order).status, 'supplement_pending');
+
+  // 车主同意真正的维修项目后，才回到施工中。
+  order.quotes[1].status = 'confirmed';
+  order.quotes[1].lines[0].decision = 'agree';
+  assert.equal(workflow.workflowOf(order).status, 'repairing');
+});
+
+test('已开工后又新增拆检授权时，结果未记全仍停在待拆检', () => {
+  const order = baseOrder({
+    startedAt: new Date(),
+    assignedToId: 'u_chen',
+    quotes: [confirmedMain([repairLine('r1', '更换前刹车片', { decision: 'agree' })])],
+    diagnosticAuthorizations: [disassembly({ id: 'da_new' })],
+    teardownItems: []
+  });
+  assert.equal(workflow.teardownPending(order), true);
+  assert.equal(workflow.workflowOf(order).status, 'teardown_pending');
+  order.teardownItems = [{ id: 'ti_new', orderId: 'o1', part: '前刹车分泵', authorizationId: 'da_new', result: 'normal' }];
+  assert.equal(workflow.workflowOf(order).status, 'repairing');
+});
+
+test('只有拆检费报价、没有已同意维修项目时，后端拦截派工和开工', async (t) => {
+  const order = baseOrder({
+    assignedToId: 'u2',
+    quotes: [confirmedMain([inspectionLine({ decision: 'agree' })])],
+    diagnosticAuthorizations: [disassembly()],
+    teardownItems: [{ id: 'ti1', orderId: 'o1', part: '发动机', authorizationId: 'da_q', result: 'abnormal' }]
+  });
+  mockPersistence(t, order);
+  prisma.$transaction = async (callback) => callback({
+    $queryRaw: async () => [],
+    repairOrder: prisma.repairOrder,
+    auditTrail: { create: async ({ data }) => data }
+  });
+  const workflowService = require('../src/services/workflow-service');
+  const auth = { storeId: 's1', employeeId: 'u1', name: '店员' };
+  await assert.rejects(() => workflowService.assign('o1', { assignedToId: 'u2' }, auth), /还没有车主已同意的维修项目/);
+  await assert.rejects(() => workflowService.start('o1', auth), /还没有车主已同意的维修项目/);
 });
 
 test('没有拆检授权或只有深度诊断授权时，流程不出现待拆检', () => {
@@ -227,7 +280,7 @@ test('车主只同意维修项、拒绝拆检费时不生成拆检授权', async
   assert.equal(workflow.workflowOf(order).status, 'assignment_pending');
 });
 
-test('已授权拆检没记全结果或没发布报告前，补充报价不许发出；完成后放行', async (t) => {
+test('已授权拆检没记全结果前补充报价不许发出；记全后自动生成拆检报告随报价发并放行', async (t) => {
   const order = baseOrder({
     qualityStatus: 'repairing',
     quotes: [{ id: 'q_main', kind: 'main', version: 1, status: 'confirmed', issuedAt: new Date() }],
@@ -235,23 +288,36 @@ test('已授权拆检没记全结果或没发布报告前，补充报价不许�
     teardownItems: [{ id: 'ti1', orderId: 'o1', part: '前刹车分泵', authorizationId: 'da_q', result: '' }]
   });
   mockPersistence(t, order);
-  prisma.$transaction = async (callback) => callback({ $queryRaw: async () => [], repairOrder: prisma.repairOrder });
+  const createdReports = [];
+  const audits = [];
+  prisma.$transaction = async (callback) => callback({
+    $queryRaw: async () => [],
+    repairOrder: prisma.repairOrder,
+    teardownReport: {
+      create: async ({ data }) => {
+        const row = Object.assign({ publishedAt: new Date() }, data);
+        createdReports.push(row);
+        order.teardownReports.unshift(row);
+        return row;
+      }
+    },
+    auditTrail: { create: async ({ data }) => { audits.push(data); return data; } }
+  });
   const payload = {
     kind: 'supplement', changeReason: '拆检发现分泵卡滞',
     lines: [{ kind: 'repair', name: '更换分泵', qty: 1, price: 40000, supplyType: 'service', evidence: { photoId: 'p1', note: '依据' } }]
   };
 
   await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }),
-    (error) => error.code === 'TEARDOWN_REPORT_REQUIRED' && /拆检报告/.test(error.message));
+    (error) => error.code === 'TEARDOWN_RESULTS_REQUIRED' && /拆检结果/.test(error.message));
+  assert.equal(createdReports.length, 0);
 
-  // 结果记全但报告未发布：仍拦。
+  // 结果记全（未单独发布报告）：不再卡报告，自动生成拆检报告快照随报价一起发，随后按原有照片证据校验继续。
   order.teardownItems[0].result = 'abnormal';
-  await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }),
-    (error) => error.code === 'TEARDOWN_REPORT_REQUIRED');
-
-  // 报告发布后放行到后续证据校验（照片不存在）。
-  order.teardownReports = [{ id: 'tr1', version: 1, publishedAt: new Date(), snapshot: {} }];
   await assert.rejects(() => quotes.saveAndIssue('o1', payload, { storeId: 's1' }), /照片|依据|不存在/);
+  assert.equal(createdReports.length, 1, '发补充报价时自动生成拆检报告快照');
+  assert.equal(order.teardownReports.length, 1);
+  assert.ok(audits.some((audit) => audit.action === 'teardown.report_published' && /自动生成/.test(audit.text)));
 
   // 没有已授权部位时不受该门槛影响。
   order.teardownItems = [];
@@ -322,6 +388,74 @@ test('车主同意拆检费但报价没勾选部位：按报价备注生成拆�
   assert.equal(item.orderId, 'o1');
   const audit = audits.find((entry) => entry.action === 'teardown.authorization_from_quote');
   assert.match(audit.text, /按报价说明生成拆检项：发动机/);
+});
+
+test('车主同意拆检费时优先使用商家填写的拆检部位，旧备注视从实际拆检目标提取', async (t) => {
+  const note = '外表和仪器检测都没有查到问题，需对发动机机舱、底盘等进行必要拆检。';
+  // 新报价：报价行快照带商家单独填写的拆检部位，直接用该部位，不再从备注猜测。
+  const order = baseOrder({
+    quotes: [{
+      id: 'q1', kind: 'main', status: 'sent', version: 1, issuedAt: new Date(), diagnosticAuthorizationId: '',
+      lines: [inspectionLine({
+        evidenceNote: note,
+        feeTerms: '检测费可抵扣后续维修费',
+        proposedScopeSnapshot: {
+          items: [], amountCents: 20000, feeTerms: '检测费可抵扣后续维修费',
+          risks: '拆装风险', scopePart: '发动机机舱、底盘'
+        }
+      }), repairLine('r1', '更换机油')]
+    }]
+  });
+  const quote = order.quotes[0];
+  mockPersistence(t, order);
+  const tx = {
+    $queryRaw: async () => [],
+    repairOrder: prisma.repairOrder,
+    quoteLine: {
+      async update({ where, data }) {
+        const line = quote.lines.find((item) => item.id === where.id);
+        Object.assign(line, data);
+        return line;
+      }
+    },
+    diagnosticAuthorization: {
+      async create({ data }) {
+        order.diagnosticAuthorizations.unshift(data);
+        return data;
+      }
+    },
+    teardownItem: {
+      async aggregate() { return { _max: { sortOrder: null } }; },
+      async updateMany() { return { count: 0 }; },
+      async create({ data }) {
+        order.teardownItems.push(data);
+        return data;
+      }
+    },
+    repairQuote: {
+      async update({ where, data }) {
+        Object.assign(quote, data);
+        return quote;
+      }
+    },
+    auditTrail: { async create() { return {}; } }
+  };
+  prisma.$transaction = async (callback) => callback(tx);
+
+  await quotes.confirmQuoteById('o1', 'q1', { storeId: 's1', name: '车主' }, {
+    channel: 'owner_link',
+    decisions: [{ lineId: 'l_da', decision: 'agree' }, { lineId: 'r1', decision: 'agree' }]
+  });
+
+  assert.equal(order.teardownItems.length, 1);
+  assert.equal(order.teardownItems[0].part, '发动机机舱、底盘');
+  assert.equal(order.teardownItems[0].reason, note, '备注原文仍作为拆检原因保留');
+  assert.equal(order.diagnosticAuthorizations[0].scopeReason, note);
+
+  // 旧报价没有单独的拆检部位字段时兜底：从“需对……进行拆检”提取，不把“都没有”截成部位。
+  const legacy = teardownDomain.scopeItemDraftFromQuote(inspectionLine({ evidenceNote: note }));
+  assert.equal(legacy.part, '发动机机舱、底盘');
+  assert.equal(legacy.reason, note);
 });
 
 test('车主进度：施工项只列维修项目，拆检节点优先，结算明细随进度同步', () => {

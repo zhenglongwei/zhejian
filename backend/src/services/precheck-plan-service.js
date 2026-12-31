@@ -771,7 +771,7 @@ async function removePlanItem(orderId, judgmentId, auth, options = {}) {
   } else {
     const item = await db.inspectionItem.findFirst({ where: { orderId, name: check.name } });
     if (item) {
-      if (item.result) throw conflict(`「${check.name}」已记录检查结果，请先清空结果再删除`);
+      // 店员误点了结果也允许删除，删除后由本单重新检查或追加新项。
       await db.inspectionItem.delete({ where: { id: item.id } });
     }
   }

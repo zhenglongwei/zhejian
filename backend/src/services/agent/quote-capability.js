@@ -12,6 +12,7 @@ const { signUndo, UNDO_TTL_MS } = require('./confirmation');
 const { badRequest, conflict } = require('../../lib/http-error');
 const { lineDecision, agreedQuoteTotal, quoteDecisionSummary } = require('../../domain/owner-decisions');
 const { quoteInspectionAuthorization } = require('../../domain/diagnostic-authorization');
+const { isSymptomOnlyItem } = require('../../domain/precheck');
 const basisRules = require('../../domain/teardown-basis');
 const { isInspectionQuoteName, inspectionQuoteLineError } = require('../../../../constants/quote-draft');
 const { lineQty, isValidQty, lineAmountCents } = require('../../../../utils/quote-line');
@@ -289,6 +290,75 @@ function resolveKind(order, requested) {
   return defaultKindOf(order);
 }
 
+// 已发出待确认（或主报价被车主拒绝）的版本是店员最可能还要改的版本：
+// 草稿里没有该项目类型时，先把最新可修改版本逐行载入草稿，AI 才能只改指定行再重发，而不用凭空重抄整张报价。
+function editableCurrentQuote(order, kind) {
+  const allowed = kind === 'main' ? ['sent', 'rejected'] : ['sent'];
+  const list = ((order && order.quotes) || [])
+    .filter((quote) => (quote.kind || 'main') === kind && allowed.includes(quote.status))
+    .slice()
+    .sort((a, b) => (a.version || 0) - (b.version || 0));
+  return list[list.length - 1] || null;
+}
+
+function lineFromQuoteForDraft(line) {
+  if (!line) return null;
+  if (line.kind === 'inspection') {
+    const snapshot = line.proposedScopeSnapshot && typeof line.proposedScopeSnapshot === 'object'
+      ? line.proposedScopeSnapshot
+      : {};
+    const itemIds = (Array.isArray(snapshot.items) ? snapshot.items : [])
+      .map((item) => cleanText(item && item.itemId, 191))
+      .filter(Boolean);
+    return normalizeStoredLine({
+      id: line.id || 'dl_inspection_fee',
+      kind: 'inspection',
+      price: Math.round(Number(line.priceCents) || 0),
+      feeTerms: line.feeTerms || snapshot.feeTerms || '',
+      itemIds,
+      risks: snapshot.risks || '',
+      evidence: { note: line.evidenceNote || '' }
+    });
+  }
+  const hasSplit = [line.partsFeeCents, line.laborFeeCents, line.otherFeeCents].some((value) => value !== null && value !== undefined);
+  return normalizeStoredLine({
+    id: line.id,
+    kind: 'repair',
+    name: line.name,
+    qty: line.qty,
+    unit: line.unit || '',
+    price: Math.round(Number(line.priceCents) || 0),
+    supplyType: line.supplyType || 'service',
+    partSource: line.partSource || '',
+    partBrand: line.partBrand || '',
+    partModel: line.partModel || '',
+    warranty: line.warranty || '',
+    partsFee: hasSplit ? Math.round(Number(line.partsFeeCents) || 0) : null,
+    laborFee: hasSplit ? Math.round(Number(line.laborFeeCents) || 0) : null,
+    otherFee: hasSplit ? Math.round(Number(line.otherFeeCents) || 0) : null,
+    feeSplitNote: line.feeSplitNote || '',
+    includedInspectionParts: Array.isArray(line.includedInspectionParts) ? line.includedInspectionParts : undefined,
+    evidence: {
+      photoId: line.evidencePhotoId || '',
+      note: line.evidenceNote || ''
+    }
+  });
+}
+
+// 返回载入的版本号；草稿已有内容或没有可修改的已发版本时返回 0。
+function seedDraftFromEditableQuote(order, data, kind) {
+  const part = draftPart(data, kind);
+  if (part.lines.length) return 0;
+  const quote = editableCurrentQuote(order, kind);
+  if (!quote || !Array.isArray(quote.lines) || !quote.lines.length) return 0;
+  const lines = quote.lines.map(lineFromQuoteForDraft).filter(Boolean);
+  if (!lines.length) return 0;
+  part.lines = lines;
+  part.changeReason = quote.changeReason || '';
+  part.diagnosticAuthorizationId = quote.diagnosticAuthorizationId || '';
+  return Number(quote.version) || 1;
+}
+
 function assertKindWritable(order, kind) {
   if (order.deliveredAt) throw conflict('工单已交车，不能再修改报价');
   if (order.cancelledAt) throw conflict('工单已结束，不能再修改报价');
@@ -452,7 +522,7 @@ async function readQuoteState(orderId, auth, services) {
   const activeKind = defaultKindOf(order);
   const supplements = (order.quotes || []).filter((quote) => (quote.kind || 'main') === 'supplement');
   const abnormal = (order.inspectionItems || [])
-    .filter((item) => item.result === 'abnormal')
+    .filter((item) => item.result === 'abnormal' && !isSymptomOnlyItem(item))
     .map((item) => ({
       name: item.name,
       handling: item.handling || '',
@@ -471,6 +541,25 @@ async function readQuoteState(orderId, auth, services) {
       status: authorization.status,
       confirmedAt: authorization.confirmedAt || null
     }));
+  const teardownById = new Map((order.teardownItems || []).map((item) => [item.id, item]));
+  const teardownAbnormalFindings = ((order.teardownFindings || []).length
+    ? order.teardownFindings
+    : (order.teardownItems || [])
+      .filter((item) => item && item.result === 'abnormal' && item.authorizationId)
+      .map((item) => ({ id: item.id, title: item.part || '', note: item.finding || '', photoId: item.photoId || '' })))
+    .map((finding) => {
+      const item = teardownById.get(finding.id) || {};
+      const photos = Array.isArray(item.photos) ? item.photos : [];
+      const primary = finding.photoId || (photos[0] && photos[0].id) || '';
+      return {
+        id: finding.id || '',
+        part: finding.title || item.part || '',
+        finding: finding.note || item.finding || '',
+        photoId: primary,
+        photoUrl: (photos[0] && (photos[0].url || photos[0].previewUrl)) || '',
+        photoCount: photos.length
+      };
+    });
   const teardownScopeItems = (order.teardownItems || [])
     .filter((item) => !item.authorizationId)
     .map((item) => ({
@@ -497,15 +586,17 @@ async function readQuoteState(orderId, auth, services) {
     mainQuote,
     supplements: supplements.slice(-4).map((quote) => quoteBrief(quote, order)),
     abnormalItems: abnormal,
+    teardownAbnormalFindings,
     teardownScopeItems,
     teardownScopeNote: '这是工单中尚未绑定授权的候选部位池，不是报价行已关联部位清单；报价行实际关联范围看 quoteReview.formalInspectionFee 或 mainQuote 行内 scopeParts/note。',
+    teardownFindingNote: 'teardownAbnormalFindings 是拆检已授权且结论为异常的部位：可直接据此生成补充报价草稿，依据照片用对应 photoId（没有 photoId 时用 photoUrl+photoCaption）。',
     confirmedAuthorizations,
     drafts,
     quoteReview,
     draftRevision: stored.revision,
     hint: activeKind === 'supplement'
-      ? '主报价已确认：新增项目走补充报价（kind=supplement），生成前必须有增项原因并至少一项关联已确认照片（工单已有照片传 photoId，本轮对话新上传的照片传 photoUrl + photoCaption）；补充报价不能新增深度诊断/拆检费，增项新待查项建议走拆检授权。生成报价单后还没发给车主，需店员在页面分享；车主逐项决定看 mainQuote.lines[].decision、decisionSummary，已同意金额看 agreedTotalYuan，不能只看 status=confirmed 就当全部同意。判断拆检费是否合理先看 quoteReview.formalInspectionFee 里的行内范围与 scopeReview 重叠证据。'
-      : '分析报价单问题先看 mainQuote 与 quoteReview.formalInspectionFee（正式报价行真实金额、条款与范围说明）；drafts 只是对话草稿，teardownScopeItems 只是未绑定候选池。预检已确诊维修项用 add_quote_lines 写纯动作名称；预检做不完的检查只用 set_detection_fee 并传真实 itemIds（见 teardownScopeItems），不单独加检查行或“视情况更换”行。金额与约定只认店员明确给出的内容；未关联已确认授权的拆检费车主可选择同意、暂缓或不做。生成报价单需店员确认，生成后还没发给车主，需店员在页面分享；读取车主确认结果以 mainQuote.lines[].decision、decisionSummary、agreedTotalYuan 为准，不能只看 status=confirmed 就当作每项都同意。'
+      ? '主报价已确认：新增项目走补充报价（kind=supplement），生成前至少一项关联已确认照片（工单已有照片传 photoId，本轮对话新上传的照片传 photoUrl + photoCaption；拆检已完成且未见异常时例外，门店可直接新增项目重新报价，不强制照片）；拆检异常直接做增项时看 teardownAbnormalFindings 的部位、发现和依据照片 photoId。草稿里没有该项目类型时会自动载入最新已发出待确认版本，可直接改行后 issue_quote 重发（上一版待确认自动作废，生成新版链接）；但主报价已确认后的新增项必须走 supplement。补充报价不能新增深度诊断/拆检费，增项新待查项建议走拆检授权。生成报价单后还没发给车主，需店员在页面分享；车主逐项决定看 mainQuote.lines[].decision、decisionSummary，已同意金额看 agreedTotalYuan，不能只看 status=confirmed 就当全部同意。判断拆检费是否合理先看 quoteReview.formalInspectionFee 里的行内范围与 scopeReview 重叠证据。'
+      : '分析报价单问题先看 mainQuote 与 quoteReview.formalInspectionFee（正式报价行真实金额、条款与范围说明）；drafts 只是对话草稿，teardownScopeItems 只是未绑定候选池。预检已确诊维修项用 add_quote_lines 写纯动作名称；预检做不完的检查只用 set_detection_fee 并传真实 itemIds（见 teardownScopeItems），不单独加检查行或“视情况更换”行。已发出待确认（sent）或车主拒绝的主报价可直接用报价工具修改：草稿为空时会自动载入最新已发版本，改完 issue_quote 重发会作废旧版并生成新版确认链接（发出前需确认）。金额与约定只认店员明确给出的内容；未关联已确认授权的拆检费车主可选择同意、暂缓或不做。生成报价单需店员确认，生成后还没发给车主，需店员在页面分享；读取车主确认结果以 mainQuote.lines[].decision、decisionSummary、agreedTotalYuan 为准，不能只看 status=confirmed 就当作每项都同意。'
   };
 }
 
@@ -649,6 +740,7 @@ async function addQuoteLines(orderId, input, auth, services, options) {
   assertKindWritable(order, kind);
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
+  const seededVersion = seedDraftFromEditableQuote(order, stored.data, kind);
   if (part.lines.length >= MAX_LINES) throw conflict(`报价项目已达上限 ${MAX_LINES} 项`);
   const additions = parseLineInputs(args.lines).map((line) => cleanLineFields(line, null, {
     supplement: kind === 'supplement',
@@ -663,8 +755,8 @@ async function addQuoteLines(orderId, input, auth, services, options) {
   const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
   return {
     ok: true,
-    receipt: `报价草稿已加入 ${additions.length} 项，草稿共 ${part.lines.length} 项、合计 ${yuan(total)} 元`,
-    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    receipt: `${seededVersion ? `已将已发出的第 ${seededVersion} 版报价载入草稿并` : ''}报价草稿已加入 ${additions.length} 项，草稿共 ${part.lines.length} 项、合计 ${yuan(total)} 元`,
+    data: Object.assign({ kind, revision: saved.revision, seededFromQuoteVersion: seededVersion || 0 }, draftView(stored.data, kind, kind)),
     cues: [
       { type: 'fill', stage: 'quote', fields: ['lines'], kind },
       { type: 'refresh', stage: 'quote' }
@@ -680,10 +772,11 @@ async function setDetectionFee(orderId, input, auth, services, options) {
   const kind = resolveKind(order, args.kind);
   assertKindWritable(order, kind);
   if (kind !== 'main') {
-    throw badRequest('增项报价不能新增深度诊断/拆检费；该费用只能列入主报价');
+    throw badRequest('新增报价不能包含「深度诊断/拆检费」；该费用须随首次报价处理');
   }
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
+  seedDraftFromEditableQuote(order, stored.data, kind);
   const prior = part.lines.find((line) => line.kind === 'inspection') || null;
   const authorizationId = cleanText(args.authorizationId, 80);
   let price;
@@ -803,6 +896,7 @@ async function updateQuoteLine(orderId, input, auth, services, options) {
   assertKindWritable(order, kind);
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
+  const seededVersion = seedDraftFromEditableQuote(order, stored.data, kind);
   const index = findLineIndex(part.lines, args.target);
   if (index < 0) throw badRequest(`草稿里没有找到「${cleanText(args.target, 120)}」这一项；请先查看报价草稿的项目名或序号`);
   const before = part.lines[index];
@@ -819,8 +913,8 @@ async function updateQuoteLine(orderId, input, auth, services, options) {
   const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
   return {
     ok: true,
-    receipt: `已修改「${next.name}」：数量 ${next.qty}、单价 ${yuan(next.price)} 元；草稿合计 ${yuan(total)} 元`,
-    data: Object.assign({ kind, revision: saved.revision }, draftView(stored.data, kind, kind)),
+    receipt: `${seededVersion ? `已载入第 ${seededVersion} 版已发报价并` : ''}已修改「${next.name}」：数量 ${next.qty}、单价 ${yuan(next.price)} 元；草稿合计 ${yuan(total)} 元`,
+    data: Object.assign({ kind, revision: saved.revision, seededFromQuoteVersion: seededVersion || 0 }, draftView(stored.data, kind, kind)),
     cues: [
       { type: 'focus', stage: 'quote', item: next.name, field: 'line' },
       { type: 'refresh', stage: 'quote' }
@@ -837,6 +931,7 @@ async function removeQuoteLine(orderId, input, auth, services, options) {
   assertKindWritable(order, kind);
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
+  seedDraftFromEditableQuote(order, stored.data, kind);
   const index = findLineIndex(part.lines, args.target);
   if (index < 0) throw badRequest(`草稿里没有找到「${cleanText(args.target, 120)}」这一项；请先查看报价草稿的项目名或序号`);
   const [removed] = part.lines.splice(index, 1);
@@ -863,6 +958,7 @@ async function setQuoteMeta(orderId, input, auth, services, options) {
   assertKindWritable(order, kind);
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
+  seedDraftFromEditableQuote(order, stored.data, kind);
   if (args.changeReason !== undefined) part.changeReason = cleanText(args.changeReason, 500);
   const label = kind === 'supplement' ? '更新增项原因' : '更新报价说明';
   const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
@@ -931,6 +1027,7 @@ async function issueQuote(orderId, input, auth, services, options = {}) {
   assertKindWritable(order, kind);
   const stored = await readDraftData(resolved, orderId, auth);
   const part = draftPart(stored.data, kind);
+  const seededVersion = seedDraftFromEditableQuote(order, stored.data, kind);
   if (!part.lines.length) {
     throw badRequest('报价草稿里还没有项目，请先添加报价项目再发出');
   }
@@ -939,19 +1036,13 @@ async function issueQuote(orderId, input, auth, services, options = {}) {
     : part.changeReason;
   const inspectionLine = part.lines.find((line) => line.kind === 'inspection') || null;
   if (inspectionLine && kind === 'supplement') {
-    throw badRequest('增项报价不能新增深度诊断/拆检费；该费用须在主报价施工前单独取得授权');
+    throw badRequest('新增报价不能包含「深度诊断/拆检费」；该费用须在主报价施工前单独取得授权');
   }
   if (inspectionLine && !(inspectionLine.price > 0)) {
     throw badRequest('「深度诊断/拆检费」金额还未填写（须大于 0），请在报价页填好金额再发出报价');
   }
   if (inspectionLine && !cleanText(inspectionLine.feeTerms, 80)) {
     throw badRequest('「深度诊断/拆检费」还未勾选或填写收取约定，请在报价页确认约定再发出报价');
-  }
-  if (kind === 'supplement' && changeReason.length < 2) {
-    throw badRequest('补充报价需要填写增项原因（至少 2 个字），便于车主核对');
-  }
-  if (kind === 'supplement' && !part.lines.some((line) => line.evidence.photoId)) {
-    throw badRequest('补充报价请至少关联一张已确认说明的检测或施工照片（工单已有照片传 photoId，本轮对话上传的照片传 photoUrl 和 photoCaption）');
   }
   if (kind === 'main' && !order.precheckCompletedAt && !args.forceWithoutPrecheck) {
     throw conflict('请先完成预检再发出报价；如店员坚持先报价，需明确传 forceWithoutPrecheck=true');
@@ -1002,6 +1093,11 @@ async function issueQuote(orderId, input, auth, services, options = {}) {
     .slice(-1)[0] || null;
   const totalCents = totalCentsOf(part.lines);
   const title = kind === 'supplement' ? '补充报价' : '检测报价单';
+  const replacingQuote = ((order.quotes || [])
+    .filter((quote) => (quote.kind || 'main') === kind && quote.status === 'sent')
+    .slice()
+    .sort((a, b) => (b.version || 0) - (a.version || 0))[0]) || null;
+  const reissuedFromVersion = seededVersion || (replacingQuote ? (Number(replacingQuote.version) || 0) : 0);
   let ownerLink = null;
   if (issued && resolved.ownerAccess && typeof resolved.ownerAccess.createOwnerToken === 'function') {
     try {
@@ -1023,12 +1119,83 @@ async function issueQuote(orderId, input, auth, services, options = {}) {
       version: issued ? issued.version : 0,
       totalYuan: Number(yuan(totalCents)),
       ownerConfirmRequired: true,
-      ownerLink
+      ownerLink,
+      reissuedFromVersion
     },
     cues: [
       { type: 'newQuote', stage: 'quote', kind },
       { type: 'refresh', stage: 'quote' }
     ]
+  };
+}
+
+function findTeardownFinding(order, target) {
+  const raw = cleanText(target, 120);
+  if (!raw) return null;
+  const items = order.teardownItems || [];
+  const findings = (order.teardownFindings || []).length
+    ? order.teardownFindings
+    : items
+      .filter((item) => item && item.result === 'abnormal' && item.authorizationId)
+      .map((item) => ({ id: item.id, source: 'teardown', title: item.part || '', note: item.finding || '', photoId: item.photoId || '' }));
+  const matched = findings.find((finding) => finding.id === raw)
+    || findings.find((finding) => String(finding.title || '').includes(raw) || raw.includes(String(finding.title || '')));
+  if (!matched) return null;
+  const item = items.find((row) => row.id === matched.id) || {};
+  const photos = Array.isArray(item.photos) ? item.photos : [];
+  return {
+    id: matched.id || '',
+    part: matched.title || item.part || raw,
+    finding: matched.note || item.finding || '',
+    photoId: matched.photoId || (photos[0] && photos[0].id) || '',
+    photoUrl: (photos[0] && (photos[0].url || photos[0].previewUrl)) || ''
+  };
+}
+
+// 拆检异常一步转补充报价草稿：自动引用异常部位与拆检依据照片，只认店员给出的项目名称和价格。
+async function createSupplementFromTeardown(orderId, input, auth, services, options) {
+  const args = input || {};
+  const resolved = servicesOf(services);
+  const order = await loadOrderOrThrow(orderId, auth, resolved);
+  assertKindWritable(order, 'supplement');
+  const finding = findTeardownFinding(order, args.finding);
+  if (!finding) throw badRequest('本单没有找到对应的拆检异常部位；请先查看 read_quote_state.teardownAbnormalFindings 或 read_teardown_state');
+  const stored = await readDraftData(resolved, orderId, auth);
+  const part = draftPart(stored.data, 'supplement');
+  seedDraftFromEditableQuote(order, stored.data, 'supplement');
+  const changeReason = cleanText(args.changeReason, 500);
+  const photoId = cleanText(args.photoId, 80) || finding.photoId || '';
+  const photoUrl = cleanText(args.photoUrl, 2000);
+  if (!photoId && !photoUrl) {
+    throw badRequest('该拆检异常没有关联拆检照片，补充报价需要至少一张已确认说明的依据照片；请补传依据照片（photoUrl+photoCaption）后再生成');
+  }
+  const line = cleanLineFields({
+    name: args.name,
+    priceYuan: args.priceYuan,
+    qty: args.qty,
+    unit: args.unit,
+    note: args.note !== undefined ? args.note : finding.finding,
+    photoId: photoUrl ? undefined : photoId,
+    photoUrl: photoUrl || undefined,
+    photoCaption: args.photoCaption
+  }, null, { supplement: true, storeId: auth.storeId });
+  if (!line.evidence.photoId) {
+    throw badRequest('补充报价必须关联一张已确认说明的照片');
+  }
+  part.changeReason = changeReason;
+  part.lines = part.lines.concat([line]);
+  const total = totalCentsOf(part.lines);
+  const label = `拆检异常转增项「${line.name}」`;
+  const saved = await commitDraft(resolved, orderId, auth, stored.data, label, options);
+  return {
+    ok: true,
+    receipt: `已把拆检异常「${finding.part}」生成补充报价草稿：${line.name} ${yuan(line.price)} 元；草稿合计 ${yuan(total)} 元，发出前还需店员确认`,
+    data: Object.assign({ kind: 'supplement', revision: saved.revision, findingId: finding.id }, draftView(stored.data, 'supplement', 'supplement')),
+    cues: [
+      { type: 'fill', stage: 'quote', fields: ['lines'], kind: 'supplement' },
+      { type: 'refresh', stage: 'quote' }
+    ],
+    undo: saved.undo
   };
 }
 
@@ -1045,6 +1212,7 @@ module.exports = {
   updateQuoteLine,
   removeQuoteLine,
   setQuoteMeta,
+  createSupplementFromTeardown,
   issueQuote,
   findLineIndex
 };

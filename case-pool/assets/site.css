@@ -370,3 +370,20 @@ code { padding: 2px 5px; border: 1px solid var(--line-soft); border-radius: 3px;
 .store-card .case-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 0; }
 .case-store a { color: var(--primary); }
 .case-fact-boundary { max-width: 860px; margin: 20px 0; }
+
+/* 案例页门店证据块与门店页配件记录 */
+.store-evidence { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line-soft); }
+.store-evidence__count { margin: 0 0 8px; color: var(--ink); font-size: 14px; font-weight: 600; }
+.store-evidence .store-services { margin: 0; }
+.store-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.store-policy { margin-top: 12px; }
+.store-policy .record-label { margin-bottom: 8px; }
+.store-links { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 12px 0 0; padding: 0; list-style: none; }
+.store-links a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.store-parts li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 4px; font-size: 14px; }
+.store-parts strong { color: var(--primary); }
+.store-part-example { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.store-part-example a { color: var(--primary); }
+
+.case-store-trust { display: grid; gap: 18px; }
+.case-store-summary .case-summary-list { margin: 12px 0 0; padding-left: 20px; display: grid; gap: 8px; line-height: 1.7; }

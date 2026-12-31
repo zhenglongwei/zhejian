@@ -143,15 +143,33 @@ Page({
     this.setData({ saving: true });
     try {
       const payload = { name, phone: String(this.data.form.phone || '').trim(), roles };
-      if (this.data.editingId) await api.updateEmployee(this.data.editingId, payload);
-      else await api.createEmployee(payload);
-      wx.showToast({ title: this.data.editingId ? '资料已更新' : '员工已新增', icon: 'success' });
+      if (this.data.editingId) {
+        await api.updateEmployee(this.data.editingId, payload);
+        wx.showToast({ title: '资料已更新', icon: 'success' });
+        this.setData({ showEditor: false, saving: false });
+        await this.loadEmployees();
+        return;
+      }
+      const created = await api.createEmployee(payload);
+      wx.showToast({ title: '员工已新增', icon: 'success' });
       this.setData({ showEditor: false, saving: false });
       await this.loadEmployees();
+      const employee = (created && created.employee) || { name };
+      const loaded = this.data.employees.find((item) => item.id === employee.id) || employee;
+      try {
+        await this.openInvite(loaded);
+      } catch (error) {
+        wx.showModal({ title: '绑定码未生成', content: '员工已保存，请在卡片上点「绑定微信」重试。', showCancel: false });
+      }
     } catch (error) {
       this.setData({ saving: false });
       wx.showModal({ title: '保存未完成', content: error.message || '请稍后重试', showCancel: false });
     }
+  },
+
+  async openInvite(employee) {
+    const result = await api.createEmployeeInvite(employee.id);
+    this.setData({ invite: Object.assign({}, result.invite, { employeeName: employee.name }) });
   },
 
   toggleStatus(event) {
@@ -186,7 +204,7 @@ Page({
     if (!employee) return;
     wx.showModal({
       title: '解除微信绑定？',
-      content: `解除后 ${employee.name} 需要重新使用一次性绑定码绑定；历史记录不受影响。`,
+      content: `解除后 ${employee.name} 将无法用微信登录，需要重新绑定；历史记录不受影响。`,
       confirmText: '确认解绑',
       success: async (res) => {
         if (!res.confirm) return;
@@ -206,16 +224,14 @@ Page({
     const id = event.currentTarget.dataset.id;
     const employee = this.data.employees.find((item) => item.id === id);
     if (!employee) return;
-    const hasBound = employee.wechatBound;
     wx.showModal({
-      title: hasBound ? '重新生成绑定码？' : '生成一次性绑定码？',
-      content: hasBound ? '新码会使旧的未使用邀请码失效；不会解除当前微信绑定。' : '绑定码 24 小时内有效，仅可使用一次。',
+      title: '绑定微信？',
+      content: `为 ${employee.name} 生成员工编号和绑定码，发给员工本人即可绑定。`,
       confirmText: '生成',
       success: async (res) => {
         if (!res.confirm) return;
         try {
-          const result = await api.createEmployeeInvite(id);
-          this.setData({ invite: Object.assign({}, result.invite, { employeeName: employee.name }) });
+          await this.openInvite(employee);
           this.loadEmployees();
         } catch (error) {
           wx.showModal({ title: '生成失败', content: error.message || '请稍后重试', showCancel: false });
