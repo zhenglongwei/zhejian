@@ -178,6 +178,60 @@ test('云市场响应兼容嵌套车系字段，车型由车系和年款组成�
   assert.equal(fromName.model, '3系 2022款');
 });
 
+test('生产云市场真实返回（data.info 全小写键 enginemodel/fueltype/yeartype/typename）能解析出车型配置', () => {
+  // 截取 2027-01-01 生产配置直调接口的真实结构（节省篇幅只保留相关字段）
+  const mapped = mapAliyunVinResult({
+    code: '0',
+    msg: '成功',
+    data: {
+      result: 1,
+      info: {
+        vin: 'LFV5A24G6H3016521',
+        brand: '奥迪',
+        typename: '奥迪A6L',
+        yeartype: '2017',
+        enginemodel: 'CLX',
+        chassis: null,
+        displacement: '2.5L',
+        gearbox: 'CVT无级变速(模拟8挡)',
+        geartype: '无级变速箱(CVT)',
+        fueltype: '汽油',
+        engine: '',
+        name: '奥迪A6L 2017款 30 FSI 舒适型'
+      }
+    }
+  });
+  assert.equal(mapped.brand, '奥迪');
+  assert.equal(mapped.series, '奥迪A6L');
+  assert.equal(mapped.modelYear, '2017');
+  assert.equal(mapped.engineModel, 'CLX');
+  assert.equal(mapped.displacement, '2.5L');
+  assert.equal(mapped.gearbox, 'CVT无级变速(模拟8挡)');
+  assert.equal(mapped.fuelType, 'petrol');
+});
+
+test('云市场返回 engineNumber/classis 等别名键也能映射出发动机与车系', () => {
+  const mapped = mapAliyunVinResult({
+    code: '0',
+    data: {
+      info: {
+        brand: '奔驰',
+        classis: 'E级',
+        yearType: '2022',
+        engineNumber: '264 920',
+        gearBox: '9AT',
+        displacement: '2.0T'
+      }
+    }
+  });
+  assert.equal(mapped.brand, '奔驰');
+  assert.equal(mapped.series, 'E级');
+  assert.equal(mapped.modelYear, '2022');
+  assert.equal(mapped.engineModel, '264 920');
+  assert.equal(mapped.gearbox, '9AT');
+  assert.equal(mapped.displacement, '2.0T');
+});
+
 test('本店同 VIN 完整档案优先，不调用云市场', async () => {
   let queryCalled = false;
   const db = {

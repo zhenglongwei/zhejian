@@ -9,11 +9,24 @@ const MSG_EMPTY = '未解析到车型，请手工填写品牌与车型';
 const MSG_NOT_CONFIGURED = '车型解析服务尚未配置，请手工填写品牌与车型';
 const MSG_UNAVAILABLE = '车型解析服务暂时不可用，请稍后重试或手工填写品牌与车型';
 
+// 云市场字段命名不统一（本家返回 enginemodel / fueltype 全小写，文档示例是 engine_model / fuel_type），
+// 比对键名时统一忽略大小写与下划线/连字符，避免换一种写法就整列漏解析。
+function normalizeKey(key) {
+  return String(key == null ? '' : key).toLowerCase().replace(/[_\-\s]/g, '');
+}
+
 function pickFirst(object, keys) {
-  for (const key of keys) {
-    const value = object && object[key];
-    if (value != null && typeof value !== 'object' && String(value).trim()) {
-      return String(value).trim();
+  if (!isPlainObject(object)) return '';
+  const ownKeys = Object.keys(object);
+  const normalizedOwn = ownKeys.map((own) => ({ key: own, norm: normalizeKey(own) }));
+  for (const wanted of keys) {
+    const target = normalizeKey(wanted);
+    for (const entry of normalizedOwn) {
+      if (entry.norm !== target) continue;
+      const value = object[entry.key];
+      if (value != null && typeof value !== 'object' && String(value).trim()) {
+        return String(value).trim();
+      }
     }
   }
   return '';
@@ -76,12 +89,12 @@ function mapAliyunVinResult(raw) {
   const nodes = collectCandidateNodes(raw || {});
   const fields = {
     brand: ['brand', 'Brand', 'brand_name', 'brandName', 'carBrand', 'car_brand', '品牌'],
-    series: ['series', 'Series', 'series_name', 'seriesName', 'carSeries', 'car_series', '车系', 'typename', 'typeName', 'groupname', 'groupName', 'group_name', 'vehicleName', 'carType', 'car_type', '车型'],
+    series: ['series', 'Series', 'series_name', 'seriesName', 'carSeries', 'car_series', 'classis', '车系', 'typename', 'typeName', 'groupname', 'groupName', 'group_name', 'vehicleName', 'carType', 'car_type', '车型'],
     modelYear: ['modelYear', 'model_year', 'year', 'Year', 'yeartype', 'yearType', 'year_type', '年份', '年款', 'produceYear', 'produce_year'],
-    engineModel: ['engineModel', 'engine_model', 'engineType', 'engine_type', 'engineCode', 'engine_code', '发动机型号', '发动机'],
-    chassisCode: ['chassisCode', 'chassis_code', 'chassisModel', 'chassis_model', '底盘型号', '底盘代号'],
+    engineModel: ['engineModel', 'engine_model', 'enginemodel', 'engineNumber', 'engineNo', 'engineName', 'engineType', 'engine_type', 'engineCode', 'engine_code', '发动机型号', '发动机'],
+    chassisCode: ['chassisCode', 'chassis_code', 'chassisModel', 'chassis_model', 'chassis', '底盘型号', '底盘代号'],
     displacement: ['displacement', 'Displacement', 'displacementText', 'capacity', '排量'],
-    gearbox: ['gearbox', 'gearBox', 'gearbox_type', 'transmission', 'gearboxType', 'transmissionType', '变速箱', '变速箱类型'],
+    gearbox: ['gearbox', 'gearBox', 'gearbox_type', 'gearType', 'gear_type', 'transmission', 'gearboxType', 'transmissionType', '变速箱', '变速箱类型'],
     fuelType: ['fuelType', 'energyType', 'fuel_type', 'energy_type', 'fuelTypeName', 'energyTypeName', 'fuel', '能源类型', '燃料类型', '燃油类型'],
     fullName: ['name', 'Name', 'carName', 'car_name', 'title', '车型名称', 'modelName', 'model_name']
   };
