@@ -135,12 +135,14 @@ Page({
 
   async loadRecipients() {
     let list = [];
-    try {
-      const result = await api.listReminderRecipients();
-      list = (result && result.recipients) || [];
-    } catch (error) {
-      list = [];
+    const [recipientResult, digestResult] = await Promise.all([
+      api.listReminderRecipients().catch(() => null),
+      api.getReminderDigest().catch(() => null)
+    ]);
+    if (recipientResult && Array.isArray(recipientResult.recipients)) {
+      list = recipientResult.recipients;
     }
+    this._digest = digestResult || {};
     const app = getApp();
     const user = (app && app.globalData && app.globalData.user) || {};
     if (user.id && !list.some((item) => item.id === user.id)) {
@@ -235,13 +237,53 @@ Page({
     const selected = options.find((item) => item.selected) || null;
     let recipientHint = '';
     if (selected && selected.statusText) {
-      recipientHint = selected.statusText === '未绑定'
-        ? '对方需先在「我的 → 提醒接收人」绑定微信'
-        : '对方需先在「我的 → 提醒接收人」开启微信提醒';
+      if (selected.isSelf) {
+        recipientHint = selected.statusText === '未绑定'
+          ? '当前微信未绑定门店账号'
+          : '保存时微信会提示订阅授权';
+      } else {
+        recipientHint = selected.statusText === '未绑定'
+          ? '对方需先在「我的 → 提醒接收人」绑定微信'
+          : '对方需先在「我的 → 提醒接收人」开启微信提醒';
+      }
     }
     this.setData({
       recipientOptions: options,
       'editing.recipientHint': recipientHint
+    });
+  },
+
+  // 给本人保存提醒时，若尚未开启微信提醒，直接在这次点击里拉起订阅授权；
+  // 拒绝或授权失败不阻塞提醒保存。
+  maybeSubscribeForSelf(editing) {
+    const digest = this._digest || {};
+    const recipients = this._recipients || [];
+    const selected = recipients.find((item) => item.id === editing.recipientEmployeeId);
+    const isSelf = !!(selected && selected.isSelf);
+    const templateId = digest.templateId || '';
+    const needsAuth = isSelf && digest.configured && templateId && digest.bound
+      && (!digest.enabled || !(Number(digest.quota) > 0));
+    if (!needsAuth) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      wx.requestSubscribeMessage({
+        tmplIds: [templateId],
+        success: (res) => {
+          if (!res || res[templateId] !== 'accept') {
+            resolve(false);
+            return;
+          }
+          api.subscribeReminderDigest(1)
+            .then((result) => {
+              this._digest = Object.assign({}, digest, {
+                enabled: true,
+                quota: Number(result && result.quota) || (Number(digest.quota) || 0) + 1
+              });
+              resolve(true);
+            })
+            .catch(() => resolve(false));
+        },
+        fail: () => resolve(false)
+      });
     });
   },
 
@@ -304,6 +346,7 @@ Page({
       wx.showToast({ title: '请选择提前提醒天数', icon: 'none' });
       return;
     }
+    const subscribePromise = this.maybeSubscribeForSelf(editing);
     this.setData({ saving: true });
     const payload = {
       dueAt: editing.date,
@@ -311,6 +354,7 @@ Page({
       recipientEmployeeId: editing.recipientEmployeeId || ''
     };
     try {
+      await subscribePromise;
       if (editing.existingId) await api.updateReminder(editing.existingId, payload);
       else await api.createReminder(Object.assign({ type: editing.key, vehicleId: this.data.vehicleId }, payload));
       wx.showToast({ title: '提醒已保存', icon: 'success' });
