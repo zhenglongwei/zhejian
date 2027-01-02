@@ -90,6 +90,31 @@ function normalizeVehicleForm(input, saved) {
   };
 }
 
+function buildWorkCover(vehicleForm, record) {
+  const vehicle = vehicleForm || {};
+  const source = record || {};
+  const modelLine = [vehicle.brand, vehicle.model, vehicle.modelYear]
+    .map((part) => cleanText(part || '', 40).trim())
+    .filter(Boolean)
+    .join(' ');
+  const ownerLine = [vehicle.ownerName, vehicle.ownerPhone]
+    .map((part) => cleanText(part || '', 40).trim())
+    .filter(Boolean)
+    .join(' · ');
+  const mileage = cleanText(vehicle.mileage || '', 20).trim();
+  return {
+    plate: cleanText(vehicle.plate || '', 20).trim() || '待登记车辆',
+    modelLine,
+    ownerLine,
+    mileageText: mileage ? `${mileage} km` : '',
+    progress: WORK_ORDER_STAGES.map((stage) => ({
+      key: stage.key,
+      label: stage.label,
+      filled: stage.fields.some((field) => cleanText(source[field.key] || '', 3000).trim().length > 0)
+    }))
+  };
+}
+
 function emptyPhotos() {
   return { intake: [], inspection: [], work: [], quote: [], warranty: [], chat: [] };
 }
@@ -213,6 +238,7 @@ Page({
     caseSections: CASE_SECTIONS,
     workStages: WORK_ORDER_STAGES,
     workSections: WORK_SECTIONS,
+    workCover: buildWorkCover(normalizeVehicleForm({}), normalizeRecord({}, normalizeArticle({}))),
     dirty: false,
     saving: false,
     savedText: '',
@@ -304,6 +330,7 @@ Page({
       article,
       record,
       vehicleForm,
+      workCover: buildWorkCover(vehicleForm, record),
       diagnosis,
       geo,
       geoMissing: deriveGeoMissing(geo, diagnosis),
@@ -339,6 +366,7 @@ Page({
       article,
       record,
       vehicleForm,
+      workCover: buildWorkCover(vehicleForm, record),
       diagnosis,
       geo,
       geoMissing: deriveGeoMissing(geo, diagnosis),
@@ -386,13 +414,25 @@ Page({
   onRecordInput(event) {
     const key = event.currentTarget.dataset.key;
     if (!key) return;
-    this.setData({ [`record.${key}`]: event.detail.value, dirty: true, savedText: '' });
+    const nextRecord = Object.assign({}, this.data.record, { [key]: event.detail.value });
+    this.setData({
+      [`record.${key}`]: event.detail.value,
+      workCover: buildWorkCover(this.data.vehicleForm, nextRecord),
+      dirty: true,
+      savedText: ''
+    });
   },
 
   onVehicleInput(event) {
     const field = event.currentTarget.dataset.field;
     if (!field) return;
-    this.setData({ [`vehicleForm.${field}`]: event.detail.value, dirty: true, savedText: '' });
+    const nextForm = Object.assign({}, this.data.vehicleForm, { [field]: event.detail.value });
+    this.setData({
+      [`vehicleForm.${field}`]: event.detail.value,
+      workCover: buildWorkCover(nextForm, this.data.record),
+      dirty: true,
+      savedText: ''
+    });
   },
 
   onFaqInput(event) {

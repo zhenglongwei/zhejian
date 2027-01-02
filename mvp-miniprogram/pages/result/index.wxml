@@ -105,8 +105,26 @@
     </block>
 
     <block wx:else>
+      <view class="work-cover">
+        <view class="wc-eyebrow">辙见 · 维修工单</view>
+        <view class="wc-plate">{{workCover.plate}}</view>
+        <view class="wc-model" wx:if="{{workCover.modelLine}}">{{workCover.modelLine}}</view>
+        <view class="wc-tags" wx:if="{{workCover.ownerLine || workCover.mileageText}}">
+          <text class="wc-tag" wx:if="{{workCover.ownerLine}}">{{workCover.ownerLine}}</text>
+          <text class="wc-tag" wx:if="{{workCover.mileageText}}">{{workCover.mileageText}}</text>
+        </view>
+        <view class="wc-flow">
+          <view class="wc-node {{node.filled ? 'is-filled' : ''}}" wx:for="{{workCover.progress}}" wx:for-item="node" wx:key="key">
+            <view class="wc-node-line" wx:if="{{index > 0}}"></view>
+            <view class="wc-node-dot"></view>
+            <view class="wc-node-label">{{node.label}}</view>
+          </view>
+        </view>
+      </view>
+
       <view class="card saved-card" wx:if="{{workOrderSaved}}" bindtap="openWorkOrderCustomer">
-        <view>
+        <view class="saved-mark">✓</view>
+        <view class="saved-main">
           <view class="saved-title">工单已存入客户管理</view>
           <view class="saved-meta">{{workOrderSaved.plateText}} · {{workOrderSaved.dateText}}</view>
         </view>
@@ -114,67 +132,70 @@
       </view>
       <view class="card error-card" wx:elif="{{workOrderError}}">{{workOrderError}}</view>
 
-      <view class="section-head">
-        <text class="section-title">接车</text>
-        <text class="section-meta">车辆与车主</text>
-      </view>
-      <view class="card form-card">
-        <view class="form-grid">
-          <view class="form-item">
-            <view class="field-label">车牌</view>
-            <input class="edit-input" value="{{vehicleForm.plate}}" maxlength="20" data-field="plate" bindinput="onVehicleInput" placeholder="车牌号" placeholder-class="ph" />
-          </view>
-          <view class="form-item">
-            <view class="field-label">里程</view>
-            <input class="edit-input" type="number" value="{{vehicleForm.mileage}}" maxlength="20" data-field="mileage" bindinput="onVehicleInput" placeholder="公里" placeholder-class="ph" />
-          </view>
-          <view class="form-item form-item-wide">
-            <view class="field-label">车架号</view>
-            <input class="edit-input" value="{{vehicleForm.vin}}" maxlength="17" data-field="vin" bindinput="onVehicleInput" placeholder="17 位车架号" placeholder-class="ph" />
-          </view>
-          <view class="form-item">
-            <view class="field-label">品牌</view>
-            <input class="edit-input" value="{{vehicleForm.brand}}" maxlength="40" data-field="brand" bindinput="onVehicleInput" placeholder="品牌" placeholder-class="ph" />
-          </view>
-          <view class="form-item">
-            <view class="field-label">年款</view>
-            <input class="edit-input" value="{{vehicleForm.modelYear}}" maxlength="20" data-field="modelYear" bindinput="onVehicleInput" placeholder="年款" placeholder-class="ph" />
-          </view>
-          <view class="form-item form-item-wide">
-            <view class="field-label">车型</view>
-            <input class="edit-input" value="{{vehicleForm.model}}" maxlength="80" data-field="model" bindinput="onVehicleInput" placeholder="车型" placeholder-class="ph" />
-          </view>
-          <view class="form-item">
-            <view class="field-label">车主</view>
-            <input class="edit-input" value="{{vehicleForm.ownerName}}" maxlength="40" data-field="ownerName" bindinput="onVehicleInput" placeholder="车主姓名" placeholder-class="ph" />
-          </view>
-          <view class="form-item">
-            <view class="field-label">电话</view>
-            <input class="edit-input" value="{{vehicleForm.ownerPhone}}" maxlength="30" data-field="ownerPhone" bindinput="onVehicleInput" placeholder="手机号" placeholder-class="ph" />
-          </view>
-        </view>
-        <view class="section-block stage-field">
-          <view class="field-label">{{workStages[0].fields[0].label}}</view>
-          <textarea class="edit-textarea" value="{{record.symptom}}" maxlength="{{workStages[0].fields[0].max}}" data-key="symptom" bindinput="onRecordInput" placeholder="{{workStages[0].fields[0].placeholder}}" placeholder-class="ph" auto-height></textarea>
-        </view>
-      </view>
-
       <block wx:for="{{workStages}}" wx:for-item="stage" wx:for-index="stageIndex" wx:key="key">
-        <block wx:if="{{stageIndex > 0}}">
-          <view class="section-head">
-            <text class="section-title">{{stage.label}}</text>
-            <text class="section-meta">{{stage.hint}}</text>
+        <view class="stage-head">
+          <view class="stage-no stage-no-{{stage.key}}">0{{stageIndex + 1}}</view>
+          <view class="stage-head-main">
+            <view class="stage-title">{{stage.label}}</view>
+            <view class="stage-hint">{{stage.hint}}</view>
           </view>
-          <view class="card article-card">
-            <view class="section-block" wx:for="{{stage.fields}}" wx:for-item="field" wx:key="key">
-              <view class="field-label">{{field.label}}</view>
-              <textarea class="edit-textarea" value="{{record[field.key]}}" maxlength="{{field.max}}" data-key="{{field.key}}" bindinput="onRecordInput" placeholder="{{field.placeholder}}" placeholder-class="ph" auto-height></textarea>
+        </view>
+
+        <view class="stage-card stage-card-{{stage.key}}" wx:if="{{stageIndex === 0}}">
+          <view class="stage-sub">车辆信息</view>
+          <view class="form-grid">
+            <view class="form-item">
+              <view class="field-label">车牌</view>
+              <input class="work-input" value="{{vehicleForm.plate}}" maxlength="20" data-field="plate" bindinput="onVehicleInput" placeholder="车牌号" placeholder-class="ph" />
+            </view>
+            <view class="form-item">
+              <view class="field-label">里程</view>
+              <input class="work-input" type="number" value="{{vehicleForm.mileage}}" maxlength="20" data-field="mileage" bindinput="onVehicleInput" placeholder="公里" placeholder-class="ph" />
+            </view>
+            <view class="form-item form-item-wide">
+              <view class="field-label">车架号</view>
+              <input class="work-input" value="{{vehicleForm.vin}}" maxlength="17" data-field="vin" bindinput="onVehicleInput" placeholder="17 位车架号" placeholder-class="ph" />
+            </view>
+            <view class="form-item">
+              <view class="field-label">品牌</view>
+              <input class="work-input" value="{{vehicleForm.brand}}" maxlength="40" data-field="brand" bindinput="onVehicleInput" placeholder="品牌" placeholder-class="ph" />
+            </view>
+            <view class="form-item">
+              <view class="field-label">年款</view>
+              <input class="work-input" value="{{vehicleForm.modelYear}}" maxlength="20" data-field="modelYear" bindinput="onVehicleInput" placeholder="年款" placeholder-class="ph" />
+            </view>
+            <view class="form-item form-item-wide">
+              <view class="field-label">车型</view>
+              <input class="work-input" value="{{vehicleForm.model}}" maxlength="80" data-field="model" bindinput="onVehicleInput" placeholder="车型" placeholder-class="ph" />
+            </view>
+            <view class="form-item">
+              <view class="field-label">车主</view>
+              <input class="work-input" value="{{vehicleForm.ownerName}}" maxlength="40" data-field="ownerName" bindinput="onVehicleInput" placeholder="车主姓名" placeholder-class="ph" />
+            </view>
+            <view class="form-item">
+              <view class="field-label">电话</view>
+              <input class="work-input" value="{{vehicleForm.ownerPhone}}" maxlength="30" data-field="ownerPhone" bindinput="onVehicleInput" placeholder="手机号" placeholder-class="ph" />
             </view>
           </view>
-        </block>
+          <view class="stage-divider"></view>
+          <view class="stage-field">
+            <view class="field-label">{{workStages[0].fields[0].label}}</view>
+            <textarea class="work-textarea" value="{{record.symptom}}" maxlength="{{workStages[0].fields[0].max}}" data-key="symptom" bindinput="onRecordInput" placeholder="{{workStages[0].fields[0].placeholder}}" placeholder-class="ph"></textarea>
+          </view>
+        </view>
+
+        <view class="stage-card stage-card-{{stage.key}}" wx:else>
+          <view class="stage-field" wx:for="{{stage.fields}}" wx:for-item="field" wx:for-index="fieldIndex" wx:key="key">
+            <view class="field-label">
+              <text class="field-order">{{stageIndex + 1}}.{{fieldIndex + 1}}</text>
+              <text>{{field.label}}</text>
+            </view>
+            <textarea class="work-textarea" value="{{record[field.key]}}" maxlength="{{field.max}}" data-key="{{field.key}}" bindinput="onRecordInput" placeholder="{{field.placeholder}}" placeholder-class="ph"></textarea>
+          </view>
+        </view>
       </block>
 
-      <view class="section-head">
+      <view class="section-head photo-section-head">
         <text class="section-title">工单图片</text>
         <text class="section-meta">{{photoTotal}}/{{maxPhotos}}</text>
       </view>

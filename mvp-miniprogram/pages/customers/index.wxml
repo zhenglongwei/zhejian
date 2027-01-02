@@ -1,24 +1,31 @@
 <view class="page">
-  <view class="top-bar">
-    <view class="search-box">
-      <text class="search-icon">⌕</text>
-      <input
-        class="search-input"
-        value="{{keyword}}"
-        placeholder="车牌 / 车主 / 手机号"
-        placeholder-class="ph"
-        confirm-type="search"
-        bindinput="onSearchInput"
-        bindconfirm="retry"
-      />
-      <view class="search-clear" wx:if="{{keyword}}" bindtap="clearSearch">×</view>
+  <view class="cust-hero">
+    <view class="cust-hero-top">
+      <view>
+        <view class="cust-eyebrow">辙见 · 客户档案</view>
+        <view class="cust-hero-title">车辆档案</view>
+      </view>
+      <view class="cust-count">
+        <text class="cust-count-num">{{total}}</text>
+        <text class="cust-count-label">台车</text>
+      </view>
     </view>
-    <view class="scan-btn {{scanning ? 'scan-btn-busy' : ''}}" bindtap="scanVehicle">{{scanning ? '识别中' : '扫行驶证'}}</view>
-  </view>
-
-  <view class="summary" wx:if="{{!loading && !error}}">
-    <text class="summary-count">{{total}}</text>
-    <text class="summary-label">台车</text>
+    <view class="cust-toolbar">
+      <view class="search-box">
+        <text class="search-icon">⌕</text>
+        <input
+          class="search-input"
+          value="{{keyword}}"
+          placeholder="车牌 / 车主 / 手机号"
+          placeholder-class="search-ph"
+          confirm-type="search"
+          bindinput="onSearchInput"
+          bindconfirm="retry"
+        />
+        <view class="search-clear" wx:if="{{keyword}}" bindtap="clearSearch">×</view>
+      </view>
+      <view class="scan-btn {{scanning ? 'scan-btn-busy' : ''}}" bindtap="scanVehicle">{{scanning ? '识别中' : '扫行驶证'}}</view>
+    </view>
   </view>
 
   <view wx:if="{{loading}}" class="state-card card">加载中…</view>
@@ -27,32 +34,59 @@
     <view class="state-action" bindtap="retry">重试</view>
   </view>
   <view wx:elif="{{!items.length}}" class="state-card card">
+    <view class="state-icon">车</view>
     <view class="state-text">{{keyword ? '没有找到匹配的车辆' : '还没有客户车辆'}}</view>
     <view class="state-action" wx:if="{{!keyword}}" bindtap="scanVehicle">扫行驶证建档</view>
   </view>
 
   <view wx:else class="list">
-    <view class="card customer-card" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="openCustomer">
-      <view class="customer-head">
-        <view class="plate">{{item.plateText}}</view>
-        <view class="customer-visit">{{item.visitText}}</view>
-      </view>
-      <view class="model">{{item.modelText}}</view>
-      <view class="owner">{{item.ownerText}}</view>
-      <view class="last-work" wx:if="{{item.lastOrderRows.length}}">
-        <view class="last-work-head">
-          <text class="last-work-title">上次工单</text>
-          <text class="last-work-date">{{item.lastOrderDate}}</text>
+    <view class="customer-card" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="openCustomer">
+      <view class="customer-top">
+        <view class="customer-main">
+          <view class="plate">{{item.plateText}}</view>
+          <view class="model">{{item.modelText}}</view>
+          <view class="owner">{{item.ownerText}}</view>
         </view>
-        <view class="last-work-row" wx:for="{{item.lastOrderRows}}" wx:for-item="row" wx:key="key">
-          <text class="last-work-label">{{row.label}}</text>
-          <text class="last-work-text">{{row.text}}</text>
+        <view class="customer-visit">
+          <view class="visit-count">{{item.orderCount}} 次进店</view>
+          <view class="visit-date" wx:if="{{item.lastVisitText}}">最近 {{item.lastVisitText}}</view>
         </view>
       </view>
-      <view class="due-list">
-        <view class="due-row" wx:for="{{item.dueRows}}" wx:for-item="due" wx:key="key">
-          <text class="due-label">{{due.label}}</text>
-          <text class="due-value due-{{due.tone}}">{{due.text}}</text>
+
+      <view class="last-work" wx:if="{{item.lastOrder}}">
+        <view class="lw-head">
+          <text class="lw-head-title">上次工单</text>
+          <text class="lw-head-date">{{item.lastOrder.dateText}}</text>
+        </view>
+        <view class="lw-grid">
+          <view class="lw-cell lw-demand">
+            <text class="lw-label">诉求</text>
+            <text class="lw-text">{{item.lastOrder.demand}}</text>
+          </view>
+          <view class="lw-pair">
+            <view class="lw-cell lw-done">
+              <text class="lw-label">做了什么</text>
+              <text class="lw-text">{{item.lastOrder.done}}</text>
+            </view>
+            <view class="lw-cell lw-notdone">
+              <text class="lw-label">没做什么</text>
+              <text class="lw-text">{{item.lastOrder.notDone}}</text>
+            </view>
+          </view>
+          <view class="lw-cell lw-warranty">
+            <text class="lw-label">质保</text>
+            <text class="lw-text">{{item.lastOrder.warranty}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="due-grid">
+        <view class="due-tile {{item.has ? 'has-due' : ''}}" wx:for="{{item.dueRows}}" wx:for-item="due" wx:key="key">
+          <view class="due-tile-head">
+            <text class="due-label">{{due.label}}</text>
+            <text class="due-dot due-dot-{{due.tone}}" wx:if="{{due.has}}"></text>
+          </view>
+          <view class="due-value due-{{due.tone}}">{{due.text}}</view>
         </view>
       </view>
     </view>

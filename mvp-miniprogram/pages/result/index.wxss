@@ -596,3 +596,373 @@
   padding-top: 22rpx;
   border-top: 1rpx solid #E8EEE9;
 }
+
+/* ===== 维修工单视觉 ===== */
+.work-cover {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 20rpx;
+  padding: 30rpx 28rpx 24rpx;
+  border-radius: 36rpx;
+  background: linear-gradient(135deg, #173D30 0%, #1F4E3D 58%, #2F6C57 100%);
+  box-shadow: 0 18rpx 38rpx rgba(31, 78, 61, 0.2);
+}
+
+.work-cover::after {
+  content: "";
+  position: absolute;
+  right: -90rpx;
+  top: -130rpx;
+  width: 300rpx;
+  height: 300rpx;
+  border-radius: 50%;
+  background: rgba(232, 192, 125, 0.12);
+}
+
+.wc-eyebrow {
+  position: relative;
+  z-index: 1;
+  font-size: 21rpx;
+  font-weight: 600;
+  letter-spacing: 3rpx;
+  color: #E8C07D;
+}
+
+.wc-plate {
+  position: relative;
+  z-index: 1;
+  margin-top: 12rpx;
+  font-size: 50rpx;
+  line-height: 1.18;
+  font-weight: 700;
+  color: #FFFFFF;
+  letter-spacing: 1rpx;
+}
+
+.wc-model {
+  position: relative;
+  z-index: 1;
+  margin-top: 8rpx;
+  font-size: 25rpx;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.wc-tags {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 16rpx;
+}
+
+.wc-tag {
+  padding: 7rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.11);
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.wc-flow {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  margin-top: 26rpx;
+  padding: 18rpx 6rpx 14rpx;
+  border-radius: 22rpx;
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.wc-node {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.wc-node-line {
+  position: absolute;
+  top: 11rpx;
+  left: -50%;
+  width: 100%;
+  height: 2rpx;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.wc-node-dot {
+  position: relative;
+  z-index: 1;
+  width: 24rpx;
+  height: 24rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.18);
+  border: 4rpx solid rgba(255, 255, 255, 0.28);
+  box-sizing: border-box;
+}
+
+.wc-node.is-filled .wc-node-dot {
+  background: #E8C07D;
+  border-color: #F6E0B8;
+  box-shadow: 0 0 0 7rpx rgba(232, 192, 125, 0.16);
+}
+
+.wc-node-label {
+  margin-top: 10rpx;
+  font-size: 21rpx;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.wc-node.is-filled .wc-node-label {
+  color: #FFFFFF;
+}
+
+.saved-card {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 24rpx;
+  background: #FFFFFF;
+  border: 1rpx solid #DCE8E1;
+  box-shadow: 0 10rpx 26rpx rgba(48, 38, 22, 0.05);
+}
+
+.saved-mark {
+  flex-shrink: 0;
+  width: 46rpx;
+  height: 46rpx;
+  border-radius: 999rpx;
+  background: #1F4E3D;
+  color: #FFFFFF;
+  font-size: 25rpx;
+  font-weight: 700;
+  line-height: 46rpx;
+  text-align: center;
+}
+
+.saved-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.saved-title {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #18352B;
+}
+
+.saved-meta {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #78867F;
+}
+
+.saved-link {
+  flex-shrink: 0;
+  height: 52rpx;
+  padding: 0 18rpx;
+  border-radius: 999rpx;
+  background: #E7F0EC;
+  color: #1F4E3D;
+  font-size: 23rpx;
+  font-weight: 700;
+  line-height: 52rpx;
+}
+
+.stage-head {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 30rpx 4rpx 14rpx;
+}
+
+.stage-no {
+  flex-shrink: 0;
+  width: 58rpx;
+  height: 58rpx;
+  border-radius: 18rpx;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 28rpx;
+  font-weight: 700;
+  line-height: 58rpx;
+  text-align: center;
+  background: #E7F0EC;
+  color: #1F4E3D;
+}
+
+.stage-no-inspection {
+  background: #FBF1DE;
+  color: #8C5E0E;
+}
+
+.stage-no-work {
+  background: #F8E6DE;
+  color: #8D3F28;
+}
+
+.stage-no-delivery {
+  background: #E8EEF7;
+  color: #35597F;
+}
+
+.stage-head-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.stage-title {
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #18352B;
+  letter-spacing: 1rpx;
+}
+
+.stage-hint {
+  margin-top: 5rpx;
+  font-size: 22rpx;
+  color: #8A978F;
+}
+
+.stage-card {
+  margin-bottom: 18rpx;
+  padding: 24rpx 24rpx 22rpx;
+  border-radius: 28rpx;
+  background: #FFFFFF;
+  border: 1rpx solid rgba(31, 78, 61, 0.07);
+  box-shadow: 0 12rpx 30rpx rgba(48, 38, 22, 0.055);
+}
+
+.stage-card-intake {
+  border-top: 6rpx solid #1F4E3D;
+}
+
+.stage-card-inspection {
+  border-top: 6rpx solid #D9A441;
+}
+
+.stage-card-work {
+  border-top: 6rpx solid #C96B4D;
+}
+
+.stage-card-delivery {
+  border-top: 6rpx solid #5D7EA8;
+}
+
+.stage-sub {
+  margin-bottom: 16rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  color: #4F6359;
+}
+
+.stage-card .form-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.stage-card .form-item {
+  width: 48%;
+  margin-bottom: 16rpx;
+}
+
+.stage-card .form-item-wide {
+  width: 100%;
+}
+
+.stage-card .field-label {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin-bottom: 10rpx;
+  font-size: 23rpx;
+  font-weight: 700;
+  color: #43584D;
+  letter-spacing: 0;
+}
+
+.work-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 78rpx;
+  padding: 0 18rpx;
+  border-radius: 18rpx;
+  background: #F6F9F7;
+  border: 1rpx solid #E2EBE6;
+  font-size: 27rpx;
+  color: #1E2A24;
+}
+
+.stage-divider {
+  height: 1rpx;
+  margin: 4rpx 0 22rpx;
+  background: #E8EEE9;
+}
+
+.stage-field + .stage-field {
+  margin-top: 24rpx;
+  padding-top: 24rpx;
+  border-top: 1rpx dashed #E2EBE6;
+}
+
+.field-order {
+  padding: 2rpx 10rpx;
+  border-radius: 8rpx;
+  background: #E7F0EC;
+  color: #1F4E3D;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+
+.stage-card-inspection .field-order {
+  background: #FBF1DE;
+  color: #8C5E0E;
+}
+
+.stage-card-work .field-order {
+  background: #F8E6DE;
+  color: #8D3F28;
+}
+
+.stage-card-delivery .field-order {
+  background: #E8EEF7;
+  color: #35597F;
+}
+
+.work-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  height: 220rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 20rpx;
+  background: #F7FAF8;
+  border: 1rpx solid #E2EBE6;
+  font-size: 27rpx;
+  line-height: 1.62;
+  color: #1E2A24;
+}
+
+.stage-card-intake .stage-field {
+  padding-left: 16rpx;
+  border-left: 6rpx solid #3E8A69;
+}
+
+.stage-card-intake .stage-field .field-label {
+  color: #1F4E3D;
+}
+
+.stage-card-intake .stage-field .work-textarea {
+  background: #F4FAF7;
+  border-color: #D8E9E0;
+}
+
+.photo-section-head {
+  margin-top: 14rpx;
+}

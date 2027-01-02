@@ -50,7 +50,17 @@ function decorate(item) {
     visitText: item.orderCount
       ? `${item.orderCount} 次进店 · 最近 ${formatDate(item.lastVisitAt)}`
       : '暂无工单',
+    lastVisitText: item.lastVisitAt ? formatDate(item.lastVisitAt) : '',
     lastOrderDate: last ? formatDate(last.createdAt) : '',
+    lastOrder: last
+      ? {
+        dateText: formatDate(last.createdAt),
+        demand: String(last.demand || '').trim() || '未填写',
+        done: String(last.done || '').trim() || '未填写',
+        notDone: String(last.notDone || '').trim() || '未填写',
+        warranty: String(last.warranty || '').trim() || '未填写'
+      }
+      : null,
     lastOrderRows: last
       ? HIGHLIGHT_FIELDS.map((field) => ({
         key: field.key,
@@ -60,7 +70,7 @@ function decorate(item) {
       : [],
     dueRows: DUE_TYPES.map((type) => {
       const value = due[type.key];
-      return { key: type.key, label: type.label, text: dueText(value), tone: dueTone(value) };
+      return { key: type.key, label: type.label, text: dueText(value), tone: dueTone(value), has: !!value };
     })
   });
 }

@@ -7,6 +7,7 @@
 
   <block wx:elif="{{detail}}">
     <view class="vehicle-hero">
+      <view class="vh-eyebrow">车辆档案</view>
       <view class="vh-top">
         <view class="vh-plate">{{detail.vehicle.plateText}}</view>
         <view class="vh-model">{{detail.vehicle.modelText}}</view>
@@ -16,35 +17,42 @@
       <view class="vh-vin" wx:if="{{detail.vehicle.vin}}">VIN {{detail.vehicle.vin}}</view>
     </view>
 
-    <view class="card last-order-card" wx:if="{{detail.lastOrder}}">
-      <view class="last-order-head">
-        <view class="last-order-head-left">
-          <text class="last-order-title">上次工单</text>
-          <text class="last-order-date">{{detail.lastOrder.dateText}}</text>
+    <view class="last-order-card" wx:if="{{detail.lastOrder}}">
+      <view class="lo-head">
+        <view class="lo-head-left">
+          <view class="lo-eyebrow">上次工单</view>
+          <view class="lo-date">{{detail.lastOrder.dateText}}</view>
         </view>
-        <view class="last-order-link" wx:if="{{detail.lastOrder.orderId}}" data-id="{{detail.lastOrder.orderId}}" bindtap="openOrderEdit">查看 ›</view>
+        <view class="lo-link" wx:if="{{detail.lastOrder.orderId}}" data-id="{{detail.lastOrder.orderId}}" bindtap="openOrderEdit">查看 ›</view>
       </view>
-      <view class="highlight-row" wx:for="{{detail.lastOrder.highlights}}" wx:for-item="row" wx:key="key">
-        <text class="highlight-label">{{row.label}}</text>
-        <text class="highlight-text" user-select>{{row.text}}</text>
+      <view class="hl-list">
+        <view class="hl-row hl-{{row.key}}" wx:for="{{detail.lastOrder.highlights}}" wx:for-item="row" wx:key="key">
+          <text class="hl-label">{{row.label}}</text>
+          <text class="hl-text" user-select>{{row.text}}</text>
+        </view>
       </view>
     </view>
 
     <view class="section-head">
       <view class="section-title">到期提醒</view>
+      <view class="section-count">{{detail.dueCards.length}}</view>
     </view>
-    <view class="card due-card">
-      <view class="due-item" wx:for="{{detail.dueCards}}" wx:key="key">
-        <view class="due-main">
-          <view class="due-label">{{item.label}}</view>
-          <view class="due-date" wx:if="{{item.has}}">{{item.dueDate}}</view>
-          <view class="due-empty" wx:else>未设置</view>
-        </view>
-        <view class="due-side">
-          <view class="due-status due-{{item.tone}}" wx:if="{{item.has}}">{{item.statusText}}</view>
-          <view class="due-notify" wx:if="{{item.notifyText}}">{{item.notifyText}}</view>
+    <view class="due-grid">
+      <view class="due-tile due-tile-{{item.key}} {{item.has ? 'is-set' : 'is-empty'}}" wx:for="{{detail.dueCards}}" wx:key="key">
+        <view class="due-tile-top">
+          <text class="due-label">{{item.label}}</text>
           <view class="due-action" data-key="{{item.key}}" bindtap="openEdit">{{item.actionText}}</view>
         </view>
+        <block wx:if="{{item.has}}">
+          <view class="due-date">{{item.dueDate}}</view>
+          <view class="due-meta">
+            <text class="due-status due-{{item.tone}}">{{item.statusText}}</text>
+            <text class="due-notify" wx:if="{{item.notifyText}}">{{item.notifyText}}</text>
+          </view>
+        </block>
+        <block wx:else>
+          <view class="due-empty">未设置</view>
+        </block>
       </view>
     </view>
 
@@ -54,7 +62,7 @@
     </view>
     <view wx:if="{{!detail.orders.length}}" class="card empty-card">暂无工单</view>
     <view wx:else class="order-list">
-      <view class="card order-card" wx:for="{{detail.orders}}" wx:for-item="order" wx:key="id">
+      <view class="order-card" wx:for="{{detail.orders}}" wx:for-item="order" wx:key="id">
         <view class="order-head">
           <view class="order-date">{{order.dateText}}</view>
           <view class="order-head-right">
@@ -62,10 +70,10 @@
             <view class="order-edit" data-id="{{order.id}}" catchtap="openOrderEdit">编辑 ›</view>
           </view>
         </view>
-        <view class="order-highlights">
-          <view class="highlight-row" wx:for="{{order.highlights}}" wx:for-item="row" wx:key="key">
-            <text class="highlight-label">{{row.label}}</text>
-            <text class="highlight-text" user-select>{{row.text}}</text>
+        <view class="hl-list order-highlights">
+          <view class="hl-row hl-{{row.key}}" wx:for="{{order.highlights}}" wx:for-item="row" wx:key="key">
+            <text class="hl-label">{{row.label}}</text>
+            <text class="hl-text" user-select>{{row.text}}</text>
           </view>
         </view>
         <view class="order-record" wx:if="{{order.recordLines.length}}">
@@ -90,7 +98,7 @@
         <view class="order-works" wx:if="{{order.works.length}}">
           <view class="work-tag" wx:for="{{order.works}}" wx:for-item="work" wx:key="*this">{{work}}</view>
         </view>
-        <view class="order-foot">
+        <view class="order-foot" wx:if="{{order.mileageText || order.totalText}}">
           <text class="order-mileage" wx:if="{{order.mileageText}}">{{order.mileageText}}</text>
           <text class="order-total" wx:if="{{order.totalText}}">¥{{order.totalText}}</text>
         </view>
