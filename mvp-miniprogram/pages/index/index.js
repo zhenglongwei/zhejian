@@ -414,8 +414,13 @@ Page({
           wx.showToast({ title: '剪贴板里没有文字', icon: 'none' });
           return;
         }
+        const current = String(this.data.chatText || '').trim();
+        if (current && (current === text || current.endsWith(`\n${text}`))) {
+          wx.showToast({ title: '这条已粘贴，复制下一条再点', icon: 'none', duration: 2200 });
+          return;
+        }
         this.setData({ chatText: this.appendChatText(text) });
-        wx.showToast({ title: '已粘贴聊天文字', icon: 'success' });
+        wx.showToast({ title: '已粘贴，可继续复制下一条', icon: 'none', duration: 1800 });
       },
       fail: () => {
         wx.showToast({ title: '读取剪贴板失败，请长按输入框粘贴', icon: 'none', duration: 2400 });

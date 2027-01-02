@@ -40,13 +40,13 @@
       class="chat-textarea"
       value="{{chatText}}"
       maxlength="{{maxChatText}}"
-      placeholder="在微信聊天里全选复制，粘贴到这里"
+      placeholder="逐条复制微信消息，点「读取剪贴板」追加"
       placeholder-class="ph"
       bindinput="onChatTextInput"
       auto-height
     ></textarea>
     <view class="chat-actions">
-      <view class="chat-action chat-action-primary" bindtap="readChatClipboard">读取剪贴板</view>
+      <view class="chat-action chat-action-primary" bindtap="readChatClipboard">{{chatText ? '继续粘贴' : '读取剪贴板'}}</view>
       <view class="chat-action {{chatRecording ? 'chat-action-recording' : ''}} {{chatTranscribing ? 'chat-action-busy' : ''}}" bindtap="toggleChatRecording">{{chatTranscribing ? '转文字中…' : chatRecordButtonText}}</view>
       <view class="chat-action" wx:if="{{chatText}}" bindtap="clearChatText">清空</view>
     </view>
