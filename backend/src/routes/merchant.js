@@ -214,7 +214,8 @@ router.get('/ai-visibility', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(asyn
   let billing = await mvpBilling.getBillingOverview(req.auth);
   // 已开通且本周尚未监测：打开看板即自动启动本周一轮（失败不扣周配额，可手动重试）。
   if (
-    billing.visibility.active
+    req.query.autoStart !== '0'
+    && billing.visibility.active
     && billing.visibility.remaining > 0
     && overview.status === 'ready'
     && !(overview.run && overview.run.status === 'running')

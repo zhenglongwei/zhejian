@@ -1,0 +1,86 @@
+<view class="page">
+  <view class="sample-cover">
+    <view class="cover-badge">案例示例</view>
+    <view class="cover-title">丰田雷凌过减速带底盘异响，更换前平衡杆胶套后消失</view>
+    <view class="cover-meta">丰田雷凌 2014款 1.8L · 8.2 万公里</view>
+    <view class="cover-tag">底盘异响检修</view>
+  </view>
+
+  <view class="sample-summary">
+    车主反馈过减速带和坑洼路面时底盘传来“咯噔”声，检查为前平衡杆胶套老化开裂，更换原厂胶套后路试异响消失。
+  </view>
+
+  <view class="sample-card">
+    <view class="sample-section">
+      <view class="section-kicker">01</view>
+      <view class="section-title">客户需求</view>
+      <view class="section-text">最近一个月过减速带、地库坡道或坑洼路面时，车头下方会传来“咯噔”一声，低速打方向偶尔也能听到。平时上下班代步，希望先查清楚原因，不想盲目换件。</view>
+    </view>
+
+    <view class="sample-section">
+      <view class="section-head">
+        <view class="section-kicker">02</view>
+        <view class="section-title">处理思路</view>
+      </view>
+      <view class="section-text">车辆举升后检查前悬架连接件，发现前平衡杆胶套橡胶老化、开裂，固定位置有松量；减震器、下摆臂球头和控制臂衬套未见明显旷量。结合异响出现的路况，判断为平衡杆胶套老化导致间隙变大，先更换胶套再路试确认。</view>
+    </view>
+
+    <view class="sample-section">
+      <view class="section-head">
+        <view class="section-kicker">03</view>
+        <view class="section-title">处理过程</view>
+      </view>
+      <view class="step-row">
+        <view class="step-label">检测</view>
+        <view class="step-text">前平衡杆胶套开裂、压扁，两侧均有老化痕迹；减震器无渗油，下摆臂球头、方向机拉杆球头无旷量。</view>
+      </view>
+      <view class="step-row">
+        <view class="step-label">报价</view>
+        <view class="step-text">原厂前平衡杆胶套一对，含工时合计 380 元；车主确认后施工。</view>
+      </view>
+      <view class="step-row">
+        <view class="step-label">施工</view>
+        <view class="step-text">举升车辆，拆下前副车架连接螺丝，更换前平衡杆胶套并按规定扭矩复装，检查相关螺栓到位。</view>
+      </view>
+    </view>
+
+    <view class="sample-section">
+      <view class="section-head">
+        <view class="section-kicker">04</view>
+        <view class="section-title">修后结果</view>
+      </view>
+      <view class="section-text">路试减速带、地库坡道及坑洼路面，底盘“咯噔”异响消失；低速打方向无异响，车辆举升复检无松动。</view>
+    </view>
+
+    <view class="sample-section">
+      <view class="section-head">
+        <view class="section-kicker">05</view>
+        <view class="section-title">费用与质保</view>
+      </view>
+      <view class="step-row">
+        <view class="step-label">费用</view>
+        <view class="step-text">原厂前平衡杆胶套一对 + 工时，合计 380 元。</view>
+      </view>
+      <view class="step-row">
+        <view class="step-label">质保</view>
+        <view class="step-text">更换胶套质保 1 年或 2 万公里（以先到为准），人为损坏及外部撞击不在质保范围。</view>
+      </view>
+    </view>
+
+    <view class="sample-section sample-section-last">
+      <view class="section-head">
+        <view class="section-kicker">06</view>
+        <view class="section-title">常见问题</view>
+      </view>
+      <view class="faq-q">底盘异响一定要换总成吗？</view>
+      <view class="faq-a">不一定。这个案例只是平衡杆胶套老化，单独更换胶套即可解决，先检查再决定。</view>
+    </view>
+  </view>
+
+  <view class="sample-note">以上为示例内容，实际案例由门店真实维修记录生成</view>
+  <view class="sample-cta-space"></view>
+</view>
+
+<view class="sample-cta-bar">
+  <view class="sample-cta" bindtap="goWrite">用微信聊天写一篇案例</view>
+</view>

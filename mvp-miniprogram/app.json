@@ -1,7 +1,9 @@
 {
   "pages": [
+    "pages/home/index",
     "pages/index/index",
     "pages/mine/index",
+    "pages/sample/index",
     "pages/customers/index",
     "pages/customer-detail/index",
     "pages/result/index",
@@ -24,6 +26,7 @@
     "backgroundColor": "#FFFFFF",
     "borderStyle": "white",
     "list": [
+      { "pagePath": "pages/home/index", "text": "首页" },
       { "pagePath": "pages/index/index", "text": "案例" },
       { "pagePath": "pages/mine/index", "text": "我的" }
     ]

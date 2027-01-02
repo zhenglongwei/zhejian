@@ -43,7 +43,7 @@ function request(path, options = {}) {
           auth.clearSession();
           auth.loginWithWechat()
             .then((result) => {
-              wx.reLaunch({ url: result && result.bound ? '/pages/index/index' : '/pages/bind/index' });
+              wx.reLaunch({ url: result && result.bound ? '/pages/home/index' : '/pages/bind/index' });
             })
             .catch(() => {
               try { wx.reLaunch({ url: '/pages/bind/index' }); } catch (error) { /* ignore */ }
@@ -196,8 +196,8 @@ function mockPayMvpOrder(id) {
   });
 }
 
-function getAiVisibility() {
-  return request('/merchant/ai-visibility', {
+function getAiVisibility(options) {
+  return request(`/merchant/ai-visibility${options && options.autoStart === false ? '?autoStart=0' : ''}`, {
     method: 'GET',
     timeout: 20000
   });

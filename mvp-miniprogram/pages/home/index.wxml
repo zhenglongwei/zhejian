@@ -1,0 +1,89 @@
+<view class="page">
+  <view class="home-hero">
+    <view class="hero-glow"></view>
+    <view class="hero-top">
+      <view class="hero-eyebrow">辙见 · 汽修门店 AI 案例</view>
+      <view class="hero-store" wx:if="{{bound}}" bindtap="goMine">{{storeName}}</view>
+      <view class="hero-bind" wx:else bindtap="goBind">绑定门店</view>
+    </view>
+    <view class="hero-title">把修车过程</view>
+    <view class="hero-title hero-title-gold">变成 AI 愿意引用的案例</view>
+    <view class="hero-flow">
+      <view class="hero-flow-item">
+        <view class="hero-flow-icon">聊</view>
+        <text class="hero-flow-label">微信聊天</text>
+      </view>
+      <view class="hero-flow-arrow">›</view>
+      <view class="hero-flow-item">
+        <view class="hero-flow-icon">AI</view>
+        <text class="hero-flow-label">自动整理</text>
+      </view>
+      <view class="hero-flow-arrow">›</view>
+      <view class="hero-flow-item">
+        <view class="hero-flow-icon">案</view>
+        <text class="hero-flow-label">案例 + 工单</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="continue-card" wx:if="{{hasResult}}" bindtap="openCachedResult">
+    <view class="continue-main">
+      <view class="continue-kicker">继续上次处理</view>
+      <view class="continue-title">{{resultTitle}}</view>
+      <view class="continue-meta" wx:if="{{resultMeta}}">{{resultMeta}}</view>
+    </view>
+    <view class="continue-go">继续 ›</view>
+  </view>
+
+  <view class="write-card">
+    <view class="write-top">
+      <view class="write-main">
+        <view class="write-kicker">写一篇案例</view>
+        <view class="write-title">从一段微信聊天开始</view>
+        <view class="write-desc">上传聊天长截图，自动整理成公开案例，同时存进客户工单</view>
+      </view>
+      <view class="write-art">
+        <view class="write-art-node write-art-chat">聊</view>
+        <view class="write-art-link"></view>
+        <view class="write-art-node write-art-doc">案</view>
+      </view>
+    </view>
+    <view class="write-actions">
+      <view class="write-primary" bindtap="goCompose">开始写案例</view>
+      <view class="write-sample" bindtap="openSample">先看示例 ›</view>
+    </view>
+    <view class="write-stats" wx:if="{{bound && casesReady && caseStats.published}}">
+      <text class="write-stats-strong">{{caseStats.published}}</text> 篇已发布 · 累计浏览 {{caseStats.views}} 次
+    </view>
+  </view>
+
+  <view class="section-head">
+    <view class="section-title">门店经营</view>
+  </view>
+
+  <view class="tool-grid">
+    <view class="tool-card" bindtap="goCustomers">
+      <view class="tool-top">
+        <view class="tool-icon tool-icon-cust">客</view>
+        <view class="tool-arrow">›</view>
+      </view>
+      <view class="tool-name">客户管理</view>
+      <view class="tool-value" wx:if="{{bound && customersReady}}">{{customerCount}}<text class="tool-unit"> 台车</text></view>
+      <view class="tool-value tool-value-text" wx:else>{{bound ? '—' : '按车建档'}}</view>
+      <view class="tool-meta" wx:if="{{bound && customersReady}}">{{dueSoonCount ? dueSoonCount + ' 条 30 天内到期' : '暂无临期提醒'}}</view>
+      <view class="tool-meta" wx:else>历次工单 · 到期提醒</view>
+    </view>
+
+    <view class="tool-card" bindtap="goDashboard">
+      <view class="tool-top">
+        <view class="tool-icon tool-icon-ai">见</view>
+        <view class="tool-arrow">›</view>
+      </view>
+      <view class="tool-name">AI 可见度</view>
+      <view class="tool-value" wx:if="{{bound && visibilityReady}}">{{visibilityValue}}</view>
+      <view class="tool-value tool-value-text" wx:else>{{bound ? '—' : 'AI 找店'}}</view>
+      <view class="tool-meta" wx:if="{{bound && visibilityReady}}">{{visibilityMeta}}</view>
+      <view class="tool-meta" wx:else>看门店在 AI 中的推荐</view>
+    </view>
+  </view>
+</view>
