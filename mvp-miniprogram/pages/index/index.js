@@ -3,7 +3,6 @@ const api = require('../../services/api');
 const MAX_PHOTOS = 18;
 const MAX_PICK_PER_TIME = 9;
 const MAX_CHAT_IMAGES = 9;
-const MAX_CHAT_TEXT = 12000;
 const VALID_VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
 const NARRATIVE_KEYS = ['symptom', 'inspection', 'repair', 'result', 'costNote', 'warranty'];
 // 文案里的“处理思路/处理过程”是生成结果，不回写到工单的检测/施工输入框。
@@ -225,16 +224,9 @@ Page({
     publishImages: [],
     billing: null,
     billingText: '',
-    chatText: '',
-    maxChatText: MAX_CHAT_TEXT,
     chatImages: [],
     maxChatImages: MAX_CHAT_IMAGES,
     chatUploading: false,
-    chatRecording: false,
-    chatRecordSeconds: 0,
-    chatRecordTimeText: '00:00',
-    chatRecordButtonText: '录音转文字',
-    chatTranscribing: false,
     chatAnalyzing: false
   },
 
@@ -251,7 +243,6 @@ Page({
     }
     const store = app.globalData.store || {};
     this.setData({ storeName: store.name || '' });
-    this.setupChatRecorder();
     this.loadHistory();
     this.loadBilling();
   },
@@ -276,19 +267,8 @@ Page({
     this.syncCachedResult();
   },
 
-  onHide() {
-    this._chatPageHidden = true;
-    this.stopChatRecord();
-  },
-
-  onUnload() {
-    this._unloadedChat = true;
-    this._chatPageHidden = true;
-    this.stopChatTimer();
-    if (this._chatRecorder && this.data.chatRecording) {
-      try { this._chatRecorder.stop(); } catch (error) { /* ignore */ }
-    }
-  },
+  onHide() {},
+  onUnload() {},
 
   applyCasePrefill(prefill) {
     const source = prefill || {};
@@ -330,153 +310,6 @@ Page({
     patch.hasContent = this.computeHasContent(patch);
     this.setData(patch);
     wx.pageScrollTo({ scrollTop: 0, duration: 0 });
-  },
-
-  setupChatRecorder() {
-    if (this._chatRecorder) return;
-    if (typeof wx.getRecorderManager !== 'function') return;
-    const recorder = wx.getRecorderManager();
-    recorder.onStart(() => {
-      if (this._unloadedChat || this._chatPageHidden) return;
-      this.setData({
-        chatRecording: true,
-        chatRecordSeconds: 0,
-        chatRecordTimeText: '00:00',
-        chatRecordButtonText: '录音中 00:00 · 点按结束'
-      });
-      this.startChatTimer();
-    });
-    recorder.onStop((res) => {
-      this.stopChatTimer();
-      if (this._unloadedChat || this._chatPageHidden) return;
-      this.setData({ chatRecording: false, chatRecordButtonText: '录音转文字' });
-      const filePath = res && res.tempFilePath;
-      const duration = Number(res && res.duration) || 0;
-      if (!filePath) return;
-      if (duration && duration < 600) {
-        wx.showToast({ title: '说话时间太短，请重试', icon: 'none' });
-        return;
-      }
-      this.transcribeChat(filePath);
-    });
-    recorder.onError(() => {
-      this.stopChatTimer();
-      if (this._unloadedChat || this._chatPageHidden) return;
-      this.setData({ chatRecording: false, chatTranscribing: false, chatRecordButtonText: '录音转文字' });
-      wx.showToast({ title: '录音失败，请检查麦克风权限', icon: 'none', duration: 2600 });
-    });
-    this._chatRecorder = recorder;
-  },
-
-  startChatTimer() {
-    this.stopChatTimer();
-    this._chatTimer = setInterval(() => {
-      const seconds = this.data.chatRecordSeconds + 1;
-      const text = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-      this.setData({
-        chatRecordSeconds: seconds,
-        chatRecordTimeText: text,
-        chatRecordButtonText: `录音中 ${text} · 点按结束`
-      });
-    }, 1000);
-  },
-
-  stopChatTimer() {
-    if (this._chatTimer) {
-      clearInterval(this._chatTimer);
-      this._chatTimer = null;
-    }
-  },
-
-  stopChatRecord() {
-    this.stopChatTimer();
-    if (this._chatRecorder && this.data.chatRecording) {
-      try { this._chatRecorder.stop(); } catch (error) { /* ignore */ }
-    }
-    if (this.data.chatRecording) {
-      this.setData({ chatRecording: false, chatRecordButtonText: '录音转文字' });
-    }
-  },
-
-  appendChatText(text) {
-    const extra = String(text || '').trim();
-    if (!extra) return this.data.chatText || '';
-    const current = String(this.data.chatText || '').trim();
-    return (current ? `${current}\n${extra}` : extra).slice(0, MAX_CHAT_TEXT);
-  },
-
-  readChatClipboard() {
-    if (this.data.chatAnalyzing) return;
-    wx.getClipboardData({
-      success: (res) => {
-        const text = String((res && res.data) || '').trim();
-        if (!text) {
-          wx.showToast({ title: '剪贴板里没有文字', icon: 'none' });
-          return;
-        }
-        const current = String(this.data.chatText || '').trim();
-        if (current && (current === text || current.endsWith(`\n${text}`))) {
-          wx.showToast({ title: '这条已粘贴，复制下一条再点', icon: 'none', duration: 2200 });
-          return;
-        }
-        this.setData({ chatText: this.appendChatText(text) });
-        wx.showToast({ title: '已粘贴，可继续复制下一条', icon: 'none', duration: 1800 });
-      },
-      fail: () => {
-        wx.showToast({ title: '读取剪贴板失败，请长按输入框粘贴', icon: 'none', duration: 2400 });
-      }
-    });
-  },
-
-  onChatTextInput(event) {
-    this.setData({ chatText: event.detail.value || '' });
-  },
-
-  clearChatText() {
-    if (this.data.chatAnalyzing || this.data.chatRecording || this.data.chatTranscribing) return;
-    this.setData({ chatText: '' });
-  },
-
-  toggleChatRecording() {
-    if (this.data.chatTranscribing || this.data.chatAnalyzing) return;
-    if (!this._chatRecorder) {
-      wx.showToast({ title: '当前环境不支持录音', icon: 'none' });
-      return;
-    }
-    if (this.data.chatRecording) {
-      try { this._chatRecorder.stop(); } catch (error) { /* ignore */ }
-      return;
-    }
-    try {
-      this._chatRecorder.start({
-        duration: 60000,
-        format: 'mp3',
-        sampleRate: 16000,
-        numberOfChannels: 1,
-        encodeBitRate: 48000
-      });
-    } catch (error) {
-      wx.showToast({ title: '录音启动失败，请重试', icon: 'none' });
-    }
-  },
-
-  async transcribeChat(filePath) {
-    if (this.data.chatTranscribing) return;
-    this.setData({ chatTranscribing: true });
-    try {
-      const result = await api.transcribeChatAudio(filePath);
-      const text = String((result && result.text) || '').trim();
-      if (!text) {
-        wx.showToast({ title: '没有听清录音，请重试', icon: 'none' });
-        return;
-      }
-      this.setData({ chatText: this.appendChatText(text) });
-      wx.showToast({ title: '语音已转成文字', icon: 'success' });
-    } catch (error) {
-      wx.showToast({ title: error.message || '语音识别失败，请直接粘贴文字', icon: 'none', duration: 2800 });
-    } finally {
-      this.setData({ chatTranscribing: false });
-    }
   },
 
   applyChatFields(rawFields) {
@@ -545,8 +378,7 @@ Page({
   },
 
   async analyzeChat() {
-    if (this.data.chatAnalyzing || this.data.chatTranscribing || this.data.chatRecording) return;
-    const text = String(this.data.chatText || '').trim();
+    if (this.data.chatAnalyzing) return;
     if (this.data.chatUploading) {
       wx.showToast({ title: '聊天截图上传中，请稍候', icon: 'none' });
       return;
@@ -554,13 +386,13 @@ Page({
     const images = (this.data.chatImages || [])
       .filter((item) => item.key && !item.uploading)
       .map((item) => ({ key: item.key }));
-    if (!text && !images.length) {
-      wx.showToast({ title: '请先粘贴聊天文字或添加聊天截图', icon: 'none' });
+    if (!images.length) {
+      wx.showToast({ title: '请先上传聊天长截图', icon: 'none' });
       return;
     }
     this.setData({ chatAnalyzing: true });
     try {
-      const result = await api.analyzeChat({ text, images });
+      const result = await api.analyzeChat({ text: '', images });
       const fields = (result && result.fields) || {};
       const hasAny = NARRATIVE_KEYS.some((key) => String(fields[key] || '').trim())
         || fields.vin || fields.vehicle || fields.brand || fields.model || fields.mileage;
@@ -1153,8 +985,7 @@ Page({
     const details = this.data.vehicleDetails || {};
     const saved = this.data.workOrderSaved || null;
     const hasChat = Boolean(
-      String(this.data.chatText || '').trim()
-      || (this.data.chatImages || []).length
+      (this.data.chatImages || []).length
       || meta.plate || meta.ownerName || meta.ownerPhone
       || meta.maintenanceDueAt || meta.insuranceDueAt || meta.inspectionDueAt
     );

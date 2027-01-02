@@ -263,10 +263,6 @@ function uploadChatImage(filePath) {
   return uploadFile('/merchant/mvp/chat-import/images', filePath, {}, 60000, '聊天截图上传失败，请重试');
 }
 
-function transcribeChatAudio(filePath) {
-  return uploadFile('/merchant/mvp/chat-import/transcribe', filePath, {}, 90000, '语音识别失败，请直接粘贴文字', 'audio');
-}
-
 function analyzeChat(payload) {
   return request('/merchant/mvp/chat-import/analyze', {
     method: 'POST',
@@ -356,7 +352,6 @@ module.exports = {
   uploadImage,
   uploadStoreImage,
   uploadChatImage,
-  transcribeChatAudio,
   recognizeVehicleImage,
   getStore,
   updateStore,

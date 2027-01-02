@@ -32,41 +32,41 @@
     <view class="chat-head">
       <view class="chat-head-left">
         <view class="chat-badge">聊</view>
-        <text class="chat-title">微信聊天</text>
+        <text class="chat-title">微信聊天长截图</text>
       </view>
-      <text class="chat-count" wx:if="{{chatText}}">{{chatText.length}}/{{maxChatText}}</text>
+      <text class="chat-count">{{chatImages.length}}/{{maxChatImages}}</text>
     </view>
-    <textarea
-      class="chat-textarea"
-      value="{{chatText}}"
-      maxlength="{{maxChatText}}"
-      placeholder="粘贴聊天文字，或上传聊天截图识别"
-      placeholder-class="ph"
-      bindinput="onChatTextInput"
-      auto-height
-    ></textarea>
-    <view class="chat-actions">
-      <view class="chat-action chat-action-primary" bindtap="readChatClipboard">读取剪贴板</view>
-      <view class="chat-action {{chatRecording ? 'chat-action-recording' : ''}} {{chatTranscribing ? 'chat-action-busy' : ''}}" bindtap="toggleChatRecording">{{chatTranscribing ? '转文字中…' : chatRecordButtonText}}</view>
-      <view class="chat-action" wx:if="{{chatText}}" bindtap="clearChatText">清空</view>
-    </view>
-    <view class="chat-analyze {{chatAnalyzing || chatUploading ? 'is-busy' : ''}}" bindtap="analyzeChat">{{chatAnalyzing ? '识别中…' : (chatUploading ? '截图上传中…' : '识别并填入')}}</view>
-    <view class="chat-archive">
-      <view class="chat-archive-head">
-        <text class="chat-archive-title">聊天截图</text>
-        <text class="chat-archive-count">{{chatImages.length}}/{{maxChatImages}}</text>
+    <view class="chat-long-tip">
+      <view class="chat-tip-title">截长屏方法</view>
+      <view class="chat-tip-step">
+        <text class="chat-tip-num">1</text>
+        <text class="chat-tip-text">在微信聊天页按手机截屏键截屏</text>
       </view>
-      <view class="chat-shot-grid">
-        <view class="chat-shot-item" wx:for="{{chatImages}}" wx:key="id">
-          <image class="chat-shot-img" src="{{item.localPath || item.previewUrl}}" mode="aspectFill" data-index="{{index}}" bindtap="previewChatImage" />
-          <view class="chat-shot-remove" data-id="{{item.id}}" catchtap="removeChatImage">×</view>
-          <view class="chat-shot-uploading" wx:if="{{item.uploading}}">上传中</view>
-        </view>
-        <view class="chat-shot-add" wx:if="{{chatImages.length < maxChatImages && photoTotal + chatImages.length < maxPhotos}}" bindtap="chooseChatImages">
-          <text class="chat-shot-add-plus">＋</text>
-        </view>
+      <view class="chat-tip-step">
+        <text class="chat-tip-num">2</text>
+        <text class="chat-tip-text">点「截长屏 / 滚动截屏」，手机会自动滚到最下方</text>
+      </view>
+      <view class="chat-tip-step">
+        <text class="chat-tip-num">3</text>
+        <text class="chat-tip-text">点下方上传长截图，AI 识别成工单和案例</text>
       </view>
     </view>
+    <view class="chat-upload-empty" wx:if="{{!chatImages.length}}" bindtap="chooseChatImages">
+      <text class="chat-upload-plus">＋</text>
+      <text class="chat-upload-text">上传聊天长截图</text>
+    </view>
+    <view class="chat-shot-grid" wx:else>
+      <view class="chat-shot-item" wx:for="{{chatImages}}" wx:key="id">
+        <image class="chat-shot-img" src="{{item.localPath || item.previewUrl}}" mode="aspectFill" data-index="{{index}}" bindtap="previewChatImage" />
+        <view class="chat-shot-remove" data-id="{{item.id}}" catchtap="removeChatImage">×</view>
+        <view class="chat-shot-uploading" wx:if="{{item.uploading}}">上传中</view>
+      </view>
+      <view class="chat-shot-add" wx:if="{{chatImages.length < maxChatImages && photoTotal + chatImages.length < maxPhotos}}" bindtap="chooseChatImages">
+        <text class="chat-shot-add-plus">＋</text>
+        <text class="chat-shot-add-text">继续添加</text>
+      </view>
+    </view>
+    <view class="chat-analyze {{chatAnalyzing || chatUploading || !chatImages.length ? 'is-busy' : ''}}" bindtap="analyzeChat">{{chatAnalyzing ? '识别中…' : (chatUploading ? '截图上传中…' : '识别并填入')}}</view>
   </view>
 
   <view class="card info-card">
