@@ -1,12 +1,11 @@
-// 每日售后提醒汇总：员工自愿订阅（一次性订阅授权一次 = 可发一条），每天一条把该店「已过期 / 待跟进」提醒汇总推给员工微信；
-// 提醒可指定接收人（只发给该员工），未指定的历史提醒仍按门店全员发送。
+// 每日售后提醒汇总：员工自愿订阅（一次性订阅授权一次 = 可发一条），每天一条把该店「已过期 / 待跟进」提醒汇总推给员工微信。
+// 不再指定接收人：每个员工用自己的微信授权，谁开启且还有可发条数就只发给谁；同一门店的到期提醒会分别推给已授权的员工。
 // 定时触发：POST /api/ops/reminders/digest/run（运营后台口令换取的短时 JWT）或 scripts/reminder-digest-cron.js（服务器 crontab）。
 
 const prisma = require('../lib/prisma');
 const config = require('../config');
 const { notFound, badRequest } = require('../lib/http-error');
 const { reminderStage, reminderView, sortReminderViews } = require('../domain/reminder');
-const { normalizeRoles } = require('../domain/permissions');
 const { getAccessToken, sendSubscribeMessage } = require('./wechat-subscribe-service');
 
 const QUOTA_MAX = 30;
@@ -105,43 +104,7 @@ async function recordDigestSubscribe(auth, payload = {}, options = {}) {
   };
 }
 
-// 门店端读取可选接收人 + 每个人是否已绑定微信、开启提醒、剩余条数。
-async function listReminderRecipients(auth, options = {}) {
-  const db = options.db || prisma;
-  const employees = await db.employee.findMany({
-    where: { storeId: auth.storeId, status: 'active' },
-    select: {
-      id: true,
-      name: true,
-      roles: true,
-      wechatOpenId: true,
-      reminderDigestEnabled: true,
-      reminderDigestQuota: true
-    },
-    orderBy: { createdAt: 'asc' }
-  });
-  const selfId = String((auth && auth.employeeId) || '').trim();
-  const recipients = (employees || []).map((employee) => {
-    const roles = normalizeRoles(employee.roles);
-    const wechatBound = Boolean(employee.wechatOpenId);
-    const digestEnabled = Boolean(employee.reminderDigestEnabled);
-    const quota = Number(employee.reminderDigestQuota) || 0;
-    return {
-      id: employee.id,
-      name: employee.name || '未命名',
-      roles,
-      owner: roles.includes('owner'),
-      isSelf: employee.id === selfId,
-      wechatBound,
-      digestEnabled,
-      quota,
-      ready: wechatBound && digestEnabled && quota > 0
-    };
-  });
-  return { recipients };
-}
-
-// 每日汇总：找出所有门店进入「待跟进 / 已过期」的提醒，给指定接收人或（历史未指定时）已开启且还有可发条数的员工各发一条订阅消息。
+// 每日汇总：找出所有门店进入「待跟进 / 已过期」的提醒，给该店已开启且还有可发条数的员工各发一条订阅消息。
 // 发送成功扣 1 条；微信返回 43101（用户拒收）则关闭该员工开关，避免每天无效调用。
 async function runDailyDigest(options = {}) {
   const db = options.db || prisma;
@@ -155,18 +118,8 @@ async function runDailyDigest(options = {}) {
   (rows || []).forEach((row) => {
     const stage = reminderStage(row, now);
     if (stage !== 'due' && stage !== 'overdue') return;
-    if (!byStore.has(row.storeId)) {
-      byStore.set(row.storeId, { legacy: [], byRecipient: new Map() });
-    }
-    const bucket = byStore.get(row.storeId);
-    const view = reminderView(row, now);
-    const recipientId = String(row.recipientEmployeeId || '').trim();
-    if (!recipientId) {
-      bucket.legacy.push(view);
-    } else {
-      if (!bucket.byRecipient.has(recipientId)) bucket.byRecipient.set(recipientId, []);
-      bucket.byRecipient.get(recipientId).push(view);
-    }
+    if (!byStore.has(row.storeId)) byStore.set(row.storeId, []);
+    byStore.get(row.storeId).push(reminderView(row, now));
   });
   const storeIds = [...byStore.keys()];
   const summary = { ok: true, stores: storeIds.length, sent: 0, failed: 0, skipped: 0, reason: '' };
@@ -190,11 +143,8 @@ async function runDailyDigest(options = {}) {
   let token = '';
   let tokenError = '';
   for (const employee of employees || []) {
-    const bucket = byStore.get(employee.storeId);
-    if (!bucket) continue;
-    const own = bucket.byRecipient.get(employee.id) || [];
-    const items = bucket.legacy.concat(own);
-    if (!items.length) continue;
+    const items = byStore.get(employee.storeId);
+    if (!items || !items.length) continue;
     if (!employee.wechatOpenId) {
       summary.skipped += 1;
       continue;
@@ -251,6 +201,5 @@ module.exports = {
   buildDigestMessage,
   getDigestStatus,
   recordDigestSubscribe,
-  listReminderRecipients,
   runDailyDigest
 };

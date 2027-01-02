@@ -137,12 +137,6 @@
   color: #A7B3AC;
 }
 
-.due-recipient {
-  margin-top: 6rpx;
-  font-size: 21rpx;
-  color: #78867F;
-}
-
 .due-side {
   display: flex;
   align-items: center;
@@ -393,47 +387,6 @@
   color: #1F4E3D;
   border-color: #1F4E3D;
   font-weight: 700;
-}
-
-.recipient-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14rpx;
-  margin-top: 18rpx;
-}
-
-.recipient-chip {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  min-height: 64rpx;
-  padding: 0 22rpx;
-  border-radius: 999rpx;
-  background: #F4F6F4;
-  color: #5F6F67;
-  font-size: 25rpx;
-  border: 1rpx solid transparent;
-  box-sizing: border-box;
-}
-
-.recipient-chip-on {
-  background: #E7F0EC;
-  color: #1F4E3D;
-  border-color: #1F4E3D;
-  font-weight: 700;
-}
-
-.recipient-chip-state {
-  font-size: 20rpx;
-  color: #B23A2A;
-  font-weight: 500;
-}
-
-.recipient-hint {
-  margin-top: 14rpx;
-  font-size: 22rpx;
-  line-height: 1.5;
-  color: #A56A16;
 }
 
 .modal-actions {

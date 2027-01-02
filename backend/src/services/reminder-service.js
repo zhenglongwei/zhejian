@@ -34,29 +34,6 @@ function actorIdOf(auth) {
   return String((auth && (auth.actorId || auth.employeeId || auth.userId || auth.id)) || '').slice(0, 191);
 }
 
-// 提醒接收人：必须选择同店在职员工；未指定时默认当前操作员工（老板自己）。
-async function resolveRecipient(db, auth, input) {
-  const selfId = actorIdOf(auth);
-  const requested = String(input === undefined || input === null ? '' : input).trim().slice(0, 191);
-  const targetId = requested || selfId;
-  if (!targetId) return { recipientEmployeeId: '', recipientName: '' };
-  if (targetId === selfId) {
-    return { recipientEmployeeId: selfId, recipientName: actorNameOf(auth) };
-  }
-  if (!db || !db.employee || typeof db.employee.findFirst !== 'function') {
-    throw badRequest('提醒接收人不存在或已停用');
-  }
-  const employee = await db.employee.findFirst({
-    where: { id: targetId, storeId: auth.storeId, status: 'active' },
-    select: { id: true, name: true }
-  });
-  if (!employee) throw badRequest('提醒接收人不存在或已停用');
-  return {
-    recipientEmployeeId: String(employee.id || targetId),
-    recipientName: String(employee.name || '').trim().slice(0, 40)
-  };
-}
-
 function parseDueAt(value) {
   if (value === undefined || value === null || value === '') return null;
   const date = toDate(value);
@@ -147,7 +124,6 @@ async function createReminder(auth, payload = {}, options = {}) {
   const note = String(payload.note || '').trim().slice(0, NOTE_MAX);
   const titleInput = String(payload.title || '').trim().slice(0, TITLE_MAX);
   const notifyBefore = normalizeNotifyDays(type, payload.notifyBefore);
-  const recipient = await resolveRecipient(db, auth, payload.recipientEmployeeId);
 
   if (DEDUPE_TYPES.includes(type) && (vehicleId || plateNumber)) {
     const existingWhere = { storeId: auth.storeId, type, status: { in: OPEN_STATUSES } };
@@ -166,8 +142,6 @@ async function createReminder(auth, payload = {}, options = {}) {
           dueMileage,
           notifyBefore,
           note: note || existing.note || '',
-          recipientEmployeeId: recipient.recipientEmployeeId,
-          recipientName: recipient.recipientName,
           updatedAt: now
         }
       });
@@ -192,8 +166,6 @@ async function createReminder(auth, payload = {}, options = {}) {
     resultNote: '',
     handledById: '',
     handledByName: '',
-    recipientEmployeeId: recipient.recipientEmployeeId,
-    recipientName: recipient.recipientName,
     handledAt: null,
     notifiedAt: null,
     createdAt: now,
@@ -223,11 +195,6 @@ async function updateReminder(auth, id, payload = {}, options = {}) {
   if (payload.title !== undefined) {
     const title = String(payload.title || '').trim().slice(0, TITLE_MAX);
     data.title = title || defaultTitle(existing.type, nextDueAt, '');
-  }
-  if (payload.recipientEmployeeId !== undefined) {
-    const recipient = await resolveRecipient(db, auth, payload.recipientEmployeeId);
-    data.recipientEmployeeId = recipient.recipientEmployeeId;
-    data.recipientName = recipient.recipientName;
   }
   const updated = await db.reminder.update({ where: { id }, data });
   return reminderView({ ...updated, vehicle: existing.vehicle || null }, now);

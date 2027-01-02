@@ -385,7 +385,7 @@ const config = {
     // 每日售后提醒汇总（微信订阅消息）：小程序后台「订阅消息」里的「增项待确认通知」模板（维修保养 / 待办提醒场景，模板编号 77931），
     // 字段固定为 car_number1（车牌号）、thing2（维修项目）、thing4（备注）。留空则只保留小程序内提醒，不发微信通知。
     templateId: envStr('WX_REMINDER_TEMPLATE_ID'),
-    page: envStr('WX_REMINDER_PAGE', 'pages/recipients/index'),
+    page: envStr('WX_REMINDER_PAGE', 'pages/customers/index'),
     miniprogramState: envStr('WX_REMINDER_MINIPROGRAM_STATE', 'formal'),
     apiBase: envStr('WX_API_BASE', 'https://api.weixin.qq.com').replace(/\/$/, ''),
     timeoutMs: envNumber('WX_REMINDER_TIMEOUT_MS', 8000)

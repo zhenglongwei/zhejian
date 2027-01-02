@@ -14,8 +14,7 @@ const createReminderSchema = z.object({
   dueMileage: mileageField,
   notifyBefore: notifyField,
   note: z.string().trim().max(NOTE_MAX, `备注不能超过 ${NOTE_MAX} 个字`).optional().default(''),
-  title: z.string().trim().max(TITLE_MAX, `标题不能超过 ${TITLE_MAX} 个字`).optional().default(''),
-  recipientEmployeeId: z.string().trim().max(191).optional()
+  title: z.string().trim().max(TITLE_MAX, `标题不能超过 ${TITLE_MAX} 个字`).optional().default('')
 });
 
 const updateReminderSchema = z.object({
@@ -23,8 +22,7 @@ const updateReminderSchema = z.object({
   dueMileage: mileageField,
   notifyBefore: notifyField,
   note: z.string().trim().max(NOTE_MAX, `备注不能超过 ${NOTE_MAX} 个字`).optional(),
-  title: z.string().trim().max(TITLE_MAX, `标题不能超过 ${TITLE_MAX} 个字`).optional(),
-  recipientEmployeeId: z.string().trim().max(191).optional()
+  title: z.string().trim().max(TITLE_MAX, `标题不能超过 ${TITLE_MAX} 个字`).optional()
 });
 
 const completeReminderSchema = z.object({

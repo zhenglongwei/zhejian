@@ -80,7 +80,6 @@ function decorateDetail(result) {
       statusText: dueStatusText(item),
       tone: dueTone(item),
       notifyText: notifyBefore.length ? `提前 ${notifyBefore.join(' / ')} 天` : '',
-      recipientText: item && item.recipientName ? `微信发给 ${item.recipientName}` : '',
       actionText: item ? '修改' : '设置'
     };
   });
@@ -119,7 +118,6 @@ Page({
     detail: null,
     editing: null,
     leadOptions: LEAD_OPTIONS.map((days) => ({ days, selected: false })),
-    recipientOptions: [],
     saving: false
   },
 
@@ -133,31 +131,9 @@ Page({
     this.load();
   },
 
-  async loadRecipients() {
-    let list = [];
-    const [recipientResult, digestResult] = await Promise.all([
-      api.listReminderRecipients().catch(() => null),
-      api.getReminderDigest().catch(() => null)
-    ]);
-    if (recipientResult && Array.isArray(recipientResult.recipients)) {
-      list = recipientResult.recipients;
-    }
+  async loadDigest() {
+    const digestResult = await api.getReminderDigest().catch(() => null);
     this._digest = digestResult || {};
-    const app = getApp();
-    const user = (app && app.globalData && app.globalData.user) || {};
-    if (user.id && !list.some((item) => item.id === user.id)) {
-      list = [{
-        id: user.id,
-        name: user.name || '我',
-        isSelf: true,
-        owner: (user.roles || []).includes('owner'),
-        wechatBound: false,
-        digestEnabled: false,
-        quota: 0,
-        ready: false
-      }].concat(list);
-    }
-    this._recipients = list;
   },
 
   async load() {
@@ -165,7 +141,7 @@ Page({
     try {
       const [result] = await Promise.all([
         api.getCustomer(this.data.vehicleId),
-        this.loadRecipients()
+        this.loadDigest()
       ]);
       this._dueByKey = (result && (result.due || (result.vehicle && result.vehicle.due))) || {};
       this.setData({ detail: decorateDetail(result), loading: false, error: '' });
@@ -199,69 +175,24 @@ Page({
     if (card.has && existing && Array.isArray(existing.notifyBefore) && existing.notifyBefore.length) {
       editDays = existing.notifyBefore.slice();
     }
-    const recipients = this._recipients || [];
-    const self = recipients.find((item) => item.isSelf) || recipients[0] || null;
-    const recipientId = (existing && existing.recipientEmployeeId) || (self && self.id) || '';
     this.setData({
       editing: {
         key,
         label: card.label,
         existingId: card.id || '',
         date: card.dueDate || editDate,
-        notifyDays: editDays,
-        recipientEmployeeId: recipientId,
-        recipientHint: ''
+        notifyDays: editDays
       }
     });
     this.syncLeadOptions(editDays);
-    this.syncRecipientOptions(recipientId);
   },
 
-  syncRecipientOptions(selectedId) {
-    const id = selectedId || '';
-    const recipients = this._recipients || [];
-    const options = recipients.map((item) => {
-      let statusText = '';
-      if (!item.ready) {
-        if (!item.wechatBound) statusText = '未绑定';
-        else if (!item.digestEnabled || !(Number(item.quota) > 0)) statusText = '未开启';
-      }
-      return {
-        id: item.id,
-        name: item.name || '未命名',
-        isSelf: !!item.isSelf,
-        selected: item.id === id,
-        statusText
-      };
-    });
-    const selected = options.find((item) => item.selected) || null;
-    let recipientHint = '';
-    if (selected && selected.statusText) {
-      if (selected.isSelf) {
-        recipientHint = selected.statusText === '未绑定'
-          ? '当前微信未绑定门店账号'
-          : '保存时微信会提示订阅授权';
-      } else {
-        recipientHint = selected.statusText === '未绑定'
-          ? '对方需先在「我的 → 提醒接收人」绑定微信'
-          : '对方需先在「我的 → 提醒接收人」开启微信提醒';
-      }
-    }
-    this.setData({
-      recipientOptions: options,
-      'editing.recipientHint': recipientHint
-    });
-  },
-
-  // 给本人保存提醒时，若尚未开启微信提醒，直接在这次点击里拉起订阅授权；
-  // 拒绝或授权失败不阻塞提醒保存。
-  maybeSubscribeForSelf(editing) {
+  // 保存提醒时，若当前微信尚未开启提醒（或可发条数用完），在这次点击里拉起订阅授权；
+  // 谁授权就只提醒谁，拒绝或授权失败不阻塞提醒保存。
+  maybeSubscribe() {
     const digest = this._digest || {};
-    const recipients = this._recipients || [];
-    const selected = recipients.find((item) => item.id === editing.recipientEmployeeId);
-    const isSelf = !!(selected && selected.isSelf);
     const templateId = digest.templateId || '';
-    const needsAuth = isSelf && digest.configured && templateId && digest.bound
+    const needsAuth = digest.configured && templateId && digest.bound
       && (!digest.enabled || !(Number(digest.quota) > 0));
     if (!needsAuth) return Promise.resolve(false);
     return new Promise((resolve) => {
@@ -285,14 +216,6 @@ Page({
         fail: () => resolve(false)
       });
     });
-  },
-
-  selectRecipient(event) {
-    if (!this.data.editing) return;
-    const id = event.currentTarget.dataset.id || '';
-    if (!id) return;
-    this.setData({ 'editing.recipientEmployeeId': id });
-    this.syncRecipientOptions(id);
   },
 
   syncLeadOptions(selectedDays) {
@@ -346,12 +269,11 @@ Page({
       wx.showToast({ title: '请选择提前提醒天数', icon: 'none' });
       return;
     }
-    const subscribePromise = this.maybeSubscribeForSelf(editing);
+    const subscribePromise = this.maybeSubscribe();
     this.setData({ saving: true });
     const payload = {
       dueAt: editing.date,
-      notifyBefore: editing.notifyDays.slice().sort((a, b) => a - b),
-      recipientEmployeeId: editing.recipientEmployeeId || ''
+      notifyBefore: editing.notifyDays.slice().sort((a, b) => a - b)
     };
     try {
       await subscribePromise;

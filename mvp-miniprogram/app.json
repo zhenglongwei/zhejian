@@ -9,8 +9,7 @@
     "pages/questions/index",
     "pages/subscribe/index",
     "pages/company/index",
-    "pages/bind/index",
-    "pages/recipients/index"
+    "pages/bind/index"
   ],
   "window": {
     "navigationBarTitleText": "辙见案例",

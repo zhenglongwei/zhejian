@@ -530,10 +530,6 @@ router.get('/reminders/digest', permit(PERMISSIONS.ORDER_READ), asyncHandler(asy
   sendData(res, await reminderDigest.getDigestStatus(req.auth));
 }));
 
-router.get('/reminders/recipients', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await reminderDigest.listReminderRecipients(req.auth));
-}));
-
 router.post('/reminders/digest/subscribe', permit(PERMISSIONS.APPOINTMENT_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await reminderDigest.recordDigestSubscribe(req.auth, req.body || {}));
 }));

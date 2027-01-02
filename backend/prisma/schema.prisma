@@ -1110,7 +1110,7 @@ model Reminder {
   resultNote    String    @default("") @db.Text
   handledById   String    @default("") @db.VarChar(191)
   handledByName  String    @default("") @db.VarChar(40)
-  // 每日微信提醒的指定接收人（同店员工）；空串表示历史数据，按门店全员发送。
+  // 历史「指定接收人」字段，已停用：不再读写，仅保留列避免线上迁移回滚风险。
   recipientEmployeeId String @default("") @db.VarChar(191)
   recipientName  String    @default("") @db.VarChar(40)
   handledAt      DateTime?

@@ -336,36 +336,10 @@ test('runDailyDigest: 取凭据失败 → ok=false, reason=token_failed，一条
   subscribe.resetTokenCache();
 });
 
-test('listReminderRecipients: 同店在职员工，标明自己/老板/绑定/开启/可用状态', async () => {
-  const { db } = makeDb({
-    employees: [
-      { id: 'e1', storeId: 's1', name: '郑龙炜', roles: ['owner'], status: 'active', wechatOpenId: 'openid-1', reminderDigestEnabled: true, reminderDigestQuota: 2 },
-      { id: 'e2', storeId: 's1', name: '老三', roles: ['staff'], status: 'active', wechatOpenId: '', reminderDigestEnabled: false, reminderDigestQuota: 0 },
-      { id: 'e3', storeId: 's1', name: '未开启', roles: 'staff', status: 'active', wechatOpenId: 'openid-3', reminderDigestEnabled: false, reminderDigestQuota: 3 },
-      { id: 'e4', storeId: 's1', name: '已离职', roles: ['staff'], status: 'disabled', wechatOpenId: 'openid-4', reminderDigestEnabled: true, reminderDigestQuota: 3 },
-      { id: 'e9', storeId: 's2', name: '别家', roles: ['owner'], status: 'active', wechatOpenId: 'openid-9', reminderDigestEnabled: true, reminderDigestQuota: 3 }
-    ]
-  });
-  const result = await digest.listReminderRecipients(AUTH, { db });
-  assert.deepEqual(result.recipients.map((row) => row.id), ['e1', 'e2', 'e3']);
-  assert.equal(result.recipients[0].isSelf, true);
-  assert.equal(result.recipients[0].owner, true);
-  assert.equal(result.recipients[0].ready, true);
-  assert.equal(result.recipients[1].isSelf, false);
-  assert.equal(result.recipients[1].wechatBound, false);
-  assert.equal(result.recipients[1].ready, false);
-  assert.equal(result.recipients[2].wechatBound, true);
-  assert.equal(result.recipients[2].digestEnabled, false);
-  assert.equal(result.recipients[2].ready, false);
-});
-
-test('runDailyDigest: 指定接收人时各收各的，不把别人的提醒推给我', async () => {
+test('runDailyDigest: 谁授权谁收到——同店两个员工都开启时各收到一条，各扣各的配额，历史接收人字段不再限制发送', async () => {
   subscribe.resetTokenCache();
   const { db, state } = makeDb({
-    reminders: [
-      reminder({ id: 'remA', plateNumber: '浙A11111', recipientEmployeeId: 'e1', recipientName: '郑龙炜' }),
-      reminder({ id: 'remB', plateNumber: '浙B22222', recipientEmployeeId: 'e2', recipientName: '老三' })
-    ],
+    reminders: [reminder({ recipientEmployeeId: 'e1', recipientName: '郑龙炜' })],
     stores: [{ id: 's1', name: '辙见' }],
     employees: [
       { id: 'e1', storeId: 's1', status: 'active', wechatOpenId: 'openid-1', reminderDigestEnabled: true, reminderDigestQuota: 2 },
@@ -378,8 +352,8 @@ test('runDailyDigest: 指定接收人时各收各的，不把别人的提醒推�
   const sendCalls = calls.filter((call) => call.url.includes('/message/subscribe/send'));
   assert.equal(sendCalls.length, 2);
   const byOpenid = new Map(sendCalls.map((call) => [call.body.touser, call.body]));
-  assert.equal(byOpenid.get('openid-1').data.car_number1.value, '浙A11111');
-  assert.equal(byOpenid.get('openid-2').data.car_number1.value, '浙B22222');
+  assert.equal(byOpenid.get('openid-1').data.car_number1.value, '浙A12345');
+  assert.equal(byOpenid.get('openid-2').data.car_number1.value, '浙A12345');
   assert.equal(byOpenid.get('openid-1').data.thing2.value, '售后提醒 1 条待跟进');
   assert.equal(byOpenid.get('openid-2').data.thing2.value, '售后提醒 1 条待跟进');
   assert.equal(state.employees.find((row) => row.id === 'e1').reminderDigestQuota, 1);
@@ -387,43 +361,54 @@ test('runDailyDigest: 指定接收人时各收各的，不把别人的提醒推�
   subscribe.resetTokenCache();
 });
 
-test('runDailyDigest: 指定接收人未开启提醒/未绑定时不发，也不扩散给其他员工', async () => {
+test('runDailyDigest: 只有一个员工授权时只发给他，不因为历史接收人字段扩散给未开启/未绑定的员工', async () => {
   subscribe.resetTokenCache();
-  const { db } = makeDb({
-    reminders: [reminder({ recipientEmployeeId: 'e2', recipientName: '老三' })],
+  const { db, state } = makeDb({
+    reminders: [reminder({ recipientEmployeeId: 'e1', recipientName: '郑龙炜' })],
     stores: [{ id: 's1', name: '辙见' }],
     employees: [
-      { id: 'e1', storeId: 's1', status: 'active', wechatOpenId: 'openid-1', reminderDigestEnabled: true, reminderDigestQuota: 2 },
-      { id: 'e2', storeId: 's1', status: 'active', wechatOpenId: '', reminderDigestEnabled: false, reminderDigestQuota: 0 }
+      { id: 'e1', storeId: 's1', status: 'active', wechatOpenId: 'openid-1', reminderDigestEnabled: false, reminderDigestQuota: 0 },
+      { id: 'e2', storeId: 's1', status: 'active', wechatOpenId: 'openid-2', reminderDigestEnabled: true, reminderDigestQuota: 2 },
+      { id: 'e3', storeId: 's1', status: 'active', wechatOpenId: '', reminderDigestEnabled: false, reminderDigestQuota: 0 }
     ]
   });
   const { fetchImpl, calls } = makeFetch();
   const result = await digest.runDailyDigest({ db, config: CFG, now: NOW, fetch: fetchImpl });
-  assert.equal(result.sent, 0);
+  assert.equal(result.sent, 1);
   assert.equal(result.failed, 0);
-  assert.equal(calls.length, 0);
+  const sendCalls = calls.filter((call) => call.url.includes('/message/subscribe/send'));
+  assert.equal(sendCalls.length, 1);
+  assert.equal(sendCalls[0].body.touser, 'openid-2');
+  assert.equal(state.employees.find((row) => row.id === 'e1').reminderDigestQuota, 0);
+  assert.equal(state.employees.find((row) => row.id === 'e2').reminderDigestQuota, 1);
   subscribe.resetTokenCache();
 });
 
-test('静态接线：路由、迁移与配置样例均已登记', () => {
+test('静态接线：路由、迁移与配置样例均已登记，接收人选择入口已移除', () => {
   const backend = path.resolve(__dirname, '..');
   const merchant = fs.readFileSync(path.join(backend, 'src/routes/merchant.js'), 'utf8');
   assert.match(merchant, /router\.get\('\/reminders\/digest'/);
-  assert.match(merchant, /router\.get\('\/reminders\/recipients'/);
+  assert.doesNotMatch(merchant, /router\.get\('\/reminders\/recipients'/);
   assert.match(merchant, /router\.post\('\/reminders\/digest\/subscribe'/);
   const ops = fs.readFileSync(path.join(backend, 'src/routes/ops.js'), 'utf8');
   assert.match(ops, /router\.post\('\/reminders\/digest\/run', requireOps/);
+  const digestService = fs.readFileSync(path.join(backend, 'src/services/reminder-digest-service.js'), 'utf8');
+  assert.doesNotMatch(digestService, /listReminderRecipients/);
+  assert.doesNotMatch(digestService, /recipientEmployeeId/);
+  const reminderService = fs.readFileSync(path.join(backend, 'src/services/reminder-service.js'), 'utf8');
+  assert.doesNotMatch(reminderService, /resolveRecipient|recipientEmployeeId|recipientName/);
   const config = fs.readFileSync(path.join(backend, 'src/config.js'), 'utf8');
   assert.match(config, /reminderDigest/);
   assert.match(config, /WX_REMINDER_TEMPLATE_ID/);
+  assert.match(config, /pages\/customers\/index/);
+  assert.doesNotMatch(config, /pages\/recipients\/index/);
   assert.ok(fs.existsSync(path.join(backend, 'prisma/migrations/20270101130000_reminder_digest_subscription/migration.sql')));
   assert.ok(fs.existsSync(path.join(backend, 'prisma/migrations/20270102230000_reminder_recipient/migration.sql')));
   const schema = fs.readFileSync(path.join(backend, 'prisma/schema.prisma'), 'utf8');
-  assert.match(schema, /recipientEmployeeId/);
-  assert.match(schema, /recipientName/);
+  assert.match(schema, /历史「指定接收人」字段/);
   assert.match(schema, /reminderDigestEnabled/);
   assert.match(schema, /reminderDigestQuota/);
   assert.match(schema, /reminderDigestLastAt/);
   const envExample = fs.readFileSync(path.join(backend, '.env.example'), 'utf8');
-  assert.match(envExample, /WX_REMINDER_PAGE/);
+  assert.match(envExample, /WX_REMINDER_PAGE=pages\/customers\/index/);
 });

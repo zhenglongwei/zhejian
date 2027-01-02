@@ -190,8 +190,6 @@ function reminderView(reminder, now) {
     note: reminder.note || '',
     resultNote: reminder.resultNote || '',
     source: reminder.source || 'manual',
-    recipientEmployeeId: reminder.recipientEmployeeId || '',
-    recipientName: reminder.recipientName || '',
     handledByName: reminder.handledByName || '',
     handledAt: millis(reminder.handledAt),
     createdAt: millis(reminder.createdAt),

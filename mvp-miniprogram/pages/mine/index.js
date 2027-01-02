@@ -36,9 +36,5 @@ Page({
 
   goCompany() {
     wx.navigateTo({ url: '/pages/company/index' });
-  },
-
-  goRecipients() {
-    wx.navigateTo({ url: '/pages/recipients/index' });
   }
 });

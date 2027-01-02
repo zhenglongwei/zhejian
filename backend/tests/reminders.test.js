@@ -338,45 +338,38 @@ test('交车自动落回访 + 保养：幂等不重复，诊断单只落回访�
   assert.deepEqual(skipped, []);
 });
 
-test('提醒接收人：默认当前员工，可指定同店在职员工，跨店/停用拒绝，修改可换人', async () => {
+test('提醒不再支持指定接收人：入参里的 recipientEmployeeId 被忽略，返回也不再带接收人字段', async () => {
   const { db } = makeDb({
     vehicles: [{ id: 'v1', storeId: 's1', plateNumber: '浙A12345', brand: '宝马', model: '3系' }],
     employees: [
       { id: 'e1', storeId: 's1', name: '王师傅', status: 'active' },
-      { id: 'e2', storeId: 's1', name: '张三', status: 'active' },
-      { id: 'e3', storeId: 's1', name: '已离职', status: 'disabled' },
-      { id: 'e9', storeId: 's2', name: '别家', status: 'active' }
+      { id: 'e2', storeId: 's1', name: '张三', status: 'active' }
     ]
   });
-  const own = await reminders.createReminder(AUTH, { type: 'insurance', vehicleId: 'v1', dueAt: '2027-03-01T00:00:00.000Z' }, { db, now: NOW });
-  assert.equal(own.recipientEmployeeId, 'e1');
-  assert.equal(own.recipientName, '王师傅');
-
-  const assigned = await reminders.createReminder(AUTH, {
-    type: 'inspection', vehicleId: 'v1', dueAt: '2027-04-01T00:00:00.000Z', recipientEmployeeId: 'e2'
+  const created = await reminders.createReminder(AUTH, {
+    type: 'insurance', vehicleId: 'v1', dueAt: '2027-03-01T00:00:00.000Z', recipientEmployeeId: 'e2'
   }, { db, now: NOW });
-  assert.equal(assigned.recipientEmployeeId, 'e2');
-  assert.equal(assigned.recipientName, '张三');
+  assert.equal(created.recipientEmployeeId, undefined);
+  assert.equal(created.recipientName, undefined);
 
-  await assert.rejects(() => reminders.createReminder(AUTH, {
-    type: 'warranty', vehicleId: 'v1', dueAt: '2027-05-01T00:00:00.000Z', recipientEmployeeId: 'e3'
-  }, { db, now: NOW }), (error) => error.status === 400 && /接收人/.test(error.message));
-  await assert.rejects(() => reminders.createReminder(AUTH, {
-    type: 'warranty', vehicleId: 'v1', dueAt: '2027-05-01T00:00:00.000Z', recipientEmployeeId: 'e9'
-  }, { db, now: NOW }), (error) => error.status === 400 && /接收人/.test(error.message));
+  const updated = await reminders.updateReminder(AUTH, created.id, {
+    dueAt: '2027-03-10T00:00:00.000Z', recipientEmployeeId: 'e2'
+  }, { db, now: NOW });
+  assert.equal(updated.recipientEmployeeId, undefined);
+  assert.equal(updated.recipientName, undefined);
+  assert.equal(updated.dueDate, '2027-03-10');
 
-  const switched = await reminders.updateReminder(AUTH, assigned.id, { recipientEmployeeId: 'e1' }, { db, now: NOW });
-  assert.equal(switched.recipientEmployeeId, 'e1');
-  assert.equal(switched.recipientName, '王师傅');
-
-  const schemaOk = zodParse(updateReminderSchema, { recipientEmployeeId: 'e2' });
-  assert.equal(schemaOk.recipientEmployeeId, 'e2');
+  const createdSchema = zodParse(createReminderSchema, {
+    type: 'insurance', vehicleId: 'v1', dueAt: '2027-03-01T00:00:00.000Z', recipientEmployeeId: 'e2'
+  });
+  assert.equal(createdSchema.recipientEmployeeId, undefined);
+  const updateSchema = zodParse(updateReminderSchema, { recipientEmployeeId: 'e2', dueAt: '2027-03-10T00:00:00.000Z' });
+  assert.equal(updateSchema.recipientEmployeeId, undefined);
 });
 
 test('校验器：新建 / 修改 / 完成 / 忽略的入参在路由层就会被拦截', () => {
-  const created = zodParse(createReminderSchema, { type: 'insurance', vehicleId: 'v1', dueAt: '2027-03-01T00:00:00.000Z', recipientEmployeeId: 'e2' });
+  const created = zodParse(createReminderSchema, { type: 'insurance', vehicleId: 'v1', dueAt: '2027-03-01T00:00:00.000Z' });
   assert.equal(created.type, 'insurance');
-  assert.equal(created.recipientEmployeeId, 'e2');
   assert.equal(createReminderSchema.safeParse({ type: 'bad' }).success, false);
   assert.equal(createReminderSchema.safeParse({ type: 'insurance', note: 'x'.repeat(domain.NOTE_MAX + 1) }).success, false);
 

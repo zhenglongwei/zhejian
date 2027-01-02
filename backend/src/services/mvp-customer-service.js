@@ -254,9 +254,7 @@ function dueViewOf(reminder) {
     stage: reminder.stage,
     stageLabel: reminder.stageLabel,
     daysLeft: reminder.daysLeft,
-    status: reminder.status,
-    recipientEmployeeId: reminder.recipientEmployeeId || '',
-    recipientName: reminder.recipientName || ''
+    status: reminder.status
   };
 }
 

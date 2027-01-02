@@ -336,13 +336,6 @@ function updateReminder(id, payload) {
   });
 }
 
-function listReminderRecipients() {
-  return request('/merchant/reminders/recipients', {
-    method: 'GET',
-    timeout: 20000
-  });
-}
-
 function getReminderDigest() {
   return request('/merchant/reminders/digest', {
     method: 'GET',
@@ -354,29 +347,6 @@ function subscribeReminderDigest(count) {
   return request('/merchant/reminders/digest/subscribe', {
     method: 'POST',
     data: { count: count || 1 },
-    timeout: 20000
-  });
-}
-
-function listEmployeesManage() {
-  return request('/merchant/employees/manage', {
-    method: 'GET',
-    timeout: 20000
-  });
-}
-
-function createEmployee(payload) {
-  return request('/merchant/employees', {
-    method: 'POST',
-    data: payload || {},
-    timeout: 20000
-  });
-}
-
-function createEmployeeInvite(id) {
-  return request(`/merchant/employees/${encodeURIComponent(id)}/invites`, {
-    method: 'POST',
-    data: {},
     timeout: 20000
   });
 }
@@ -416,10 +386,6 @@ module.exports = {
   scanCustomerVehicle,
   createReminder,
   updateReminder,
-  listReminderRecipients,
   getReminderDigest,
-  subscribeReminderDigest,
-  listEmployeesManage,
-  createEmployee,
-  createEmployeeInvite
+  subscribeReminderDigest
 };

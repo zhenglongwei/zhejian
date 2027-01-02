@@ -17,12 +17,6 @@
       <view class="menu-arrow">›</view>
     </view>
     <view class="menu-divider"></view>
-    <view class="menu-item" bindtap="goRecipients">
-      <view class="menu-badge">提</view>
-      <view class="menu-label">提醒接收人</view>
-      <view class="menu-arrow">›</view>
-    </view>
-    <view class="menu-divider"></view>
     <view class="menu-item" bindtap="goCompany">
       <view class="menu-badge">企</view>
       <view class="menu-label">企业信息</view>

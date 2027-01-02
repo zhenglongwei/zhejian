@@ -25,7 +25,6 @@
           <view class="due-label">{{item.label}}</view>
           <view class="due-date" wx:if="{{item.has}}">{{item.dueDate}}</view>
           <view class="due-empty" wx:else>未设置</view>
-          <view class="due-recipient" wx:if="{{item.recipientText}}">{{item.recipientText}}</view>
         </view>
         <view class="due-side">
           <view class="due-status due-{{item.tone}}" wx:if="{{item.has}}">{{item.statusText}}</view>
@@ -81,14 +80,6 @@
     <view class="lead-options">
       <view class="lead-chip {{item.selected ? 'lead-chip-on' : ''}}" wx:for="{{leadOptions}}" wx:key="days" data-days="{{item.days}}" bindtap="toggleLead">{{item.days}} 天</view>
     </view>
-    <view class="modal-label modal-label-block">微信提醒发给</view>
-    <view class="recipient-options">
-      <view class="recipient-chip {{item.selected ? 'recipient-chip-on' : ''}}" wx:for="{{recipientOptions}}" wx:key="id" data-id="{{item.id}}" bindtap="selectRecipient">
-        <text>{{item.name}}{{item.isSelf ? '（我）' : ''}}</text>
-        <text class="recipient-chip-state" wx:if="{{item.statusText}}">{{item.statusText}}</text>
-      </view>
-    </view>
-    <view class="recipient-hint" wx:if="{{editing.recipientHint}}">{{editing.recipientHint}}</view>
     <view class="modal-actions">
       <view class="modal-btn modal-btn-ghost" bindtap="closeEdit">取消</view>
       <view class="modal-btn modal-btn-primary {{saving ? 'modal-btn-busy' : ''}}" bindtap="saveReminder">{{saving ? '保存中' : '保存'}}</view>
