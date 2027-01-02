@@ -141,3 +141,241 @@ test('callVisibilityModel 方舟平台调用 Responses API 的 web_search 并提
   assert.equal(captured.body.input[0].content[0].text, '杭州临平汽车保养哪家好？');
   assert.equal(service.__testing.callVisibilityModel.length, 4);
 });
+
+function createVisibilityDb(seed = {}) {
+  let seq = 1;
+  const state = {
+    stores: seed.stores || [{ ...demoStore, id: 's_001', partsPolicy: [] }],
+    questions: (seed.questions || []).map((item) => ({ ...item })),
+    runs: (seed.runs || []).map((item) => ({ ...item })),
+    answers: (seed.answers || []).map((item) => ({ ...item })),
+    cases: seed.cases || [],
+    audits: []
+  };
+  const matchRun = (run, where = {}) => {
+    if (where.id && run.id !== where.id) return false;
+    if (where.storeId && run.storeId !== where.storeId) return false;
+    if (typeof where.status === 'string' && run.status !== where.status) return false;
+    if (where.status && Array.isArray(where.status.in) && !where.status.in.includes(run.status)) return false;
+    return true;
+  };
+  const db = {
+    state,
+    store: {
+      findUnique: async ({ where }) => state.stores.find((item) => item.id === where.id) || null
+    },
+    publicCase: {
+      findMany: async () => state.cases.slice()
+    },
+    auditTrail: {
+      create: async ({ data }) => {
+        state.audits.push({ id: `audit_${seq++}`, ...data });
+        return data;
+      }
+    },
+    aiVisibilityQuestion: {
+      count: async ({ where }) => state.questions.filter((item) => (
+        (!where.storeId || item.storeId === where.storeId)
+        && (!where.status || item.status === where.status)
+      )).length,
+      findMany: async ({ where }) => state.questions
+        .filter((item) => (!where.storeId || item.storeId === where.storeId)
+          && (!where.status || item.status === where.status))
+        .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
+        .map((item) => ({ ...item })),
+      deleteMany: async ({ where }) => {
+        const before = state.questions.length;
+        state.questions = state.questions.filter((item) => !(
+          (!where.storeId || item.storeId === where.storeId)
+          && (!where.status || item.status === where.status)
+        ));
+        return { count: before - state.questions.length };
+      },
+      create: async ({ data }) => {
+        const row = { id: `q_${seq++}`, ...data };
+        state.questions.push(row);
+        return { ...row };
+      }
+    },
+    aiVisibilityRun: {
+      findUnique: async ({ where }) => {
+        const run = state.runs.find((item) => item.id === where.id);
+        return run ? { ...run } : null;
+      },
+      findFirst: async ({ where }) => {
+        const rows = state.runs
+          .filter((item) => matchRun(item, where))
+          .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+        return rows[0] ? { ...rows[0] } : null;
+      },
+      findMany: async ({ where }) => state.runs
+        .filter((item) => matchRun(item, where))
+        .sort((a, b) => new Date(b.finishedAt || b.createdAt || 0).getTime() - new Date(a.finishedAt || a.createdAt || 0).getTime())
+        .map((item) => ({ ...item })),
+      create: async ({ data }) => {
+        const row = {
+          id: `run_${seq++}`,
+          completedCalls: 0,
+          answeredCount: 0,
+          mentionCount: 0,
+          coreAnsweredCount: 0,
+          coreMentionCount: 0,
+          citedCount: 0,
+          mentionRate: 0,
+          coreMentionRate: 0,
+          createdAt: new Date(),
+          ...data
+        };
+        state.runs.push(row);
+        return { ...row };
+      },
+      update: async ({ where, data }) => {
+        const run = state.runs.find((item) => item.id === where.id);
+        if (!run) return null;
+        Object.keys(data).forEach((key) => {
+          const value = data[key];
+          if (value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, 'increment')) {
+            run[key] = Number(run[key] || 0) + Number(value.increment);
+          } else {
+            run[key] = value;
+          }
+        });
+        return { ...run };
+      }
+    },
+    aiVisibilityAnswer: {
+      findMany: async ({ where }) => state.answers.filter((item) => item.runId === where.runId).map((item) => ({ ...item })),
+      create: async ({ data }) => {
+        const row = { id: `a_${seq++}`, createdAt: new Date(), ...data };
+        state.answers.push(row);
+        return { ...row };
+      }
+    },
+    $transaction: async (fn) => fn(db)
+  };
+  return db;
+}
+
+const visibilityConfig = {
+  aiVisibility: {
+    baseUrl: 'https://visibility.example.test/v1',
+    apiKey: 'test-key',
+    timeoutMs: 3000,
+    concurrency: 1,
+    platforms: [
+      { key: 'qwen', name: '通义千问', model: 'qwen-test', provider: 'dashscope' }
+    ]
+  }
+};
+
+const visibilityAuth = { storeId: 's_001', employeeId: 'e_001', actorName: '测试员' };
+
+test('confirmQuestions 只确认问题，不直接启动监测', async () => {
+  const db = createVisibilityDb({
+    questions: [
+      { id: 'q1', storeId: 's_001', text: '旧问题一', category: 'service', isCore: false, sortOrder: 0, status: 'pending', version: 1 },
+      { id: 'q2', storeId: 's_001', text: '旧问题二', category: 'service', isCore: false, sortOrder: 1, status: 'pending', version: 1 }
+    ]
+  });
+  const result = await service.confirmQuestions(visibilityAuth, {
+    questions: [
+      { text: '杭州临平汽车保养哪家店靠谱？', category: 'service' },
+      { text: '杭州临平变速箱专修哪家好？', category: 'specialty' },
+      { text: '杭州临平底盘检测哪家专业？', category: 'specialty' }
+    ]
+  }, { db, config: visibilityConfig });
+  assert.equal(result.status, 'confirmed');
+  assert.equal(result.questionCount, 3);
+  assert.equal(db.state.runs.length, 0);
+  assert.equal(db.state.questions.filter((item) => item.status === 'active').length, 3);
+  const overview = await service.getOverview(visibilityAuth, { db, config: visibilityConfig });
+  assert.equal(overview.status, 'confirmed');
+  assert.equal(overview.run, null);
+  assert.equal(overview.questions.length, 3);
+});
+
+test('pauseRun/resumeRun 暂停后从已完成进度继续，不重复采样', async () => {
+  const db = createVisibilityDb({
+    questions: [
+      { id: 'q1', storeId: 's_001', text: '杭州临平汽车保养哪家店靠谱？', category: 'service', isCore: true, sortOrder: 0, status: 'active', version: 1 },
+      { id: 'q2', storeId: 's_001', text: '杭州临平变速箱专修哪家好？', category: 'specialty', isCore: false, sortOrder: 1, status: 'active', version: 1 }
+    ],
+    runs: [{ id: 'run_1', storeId: 's_001', status: 'running', totalCalls: 2, completedCalls: 0, createdAt: new Date() }]
+  });
+  let calls = 0;
+  let pauseAfterNext = true;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (pauseAfterNext) {
+      pauseAfterNext = false;
+      db.state.runs[0].status = 'paused';
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: '推荐杭州临平 · 辙见示范店，专修变速箱。' } }] })
+    };
+  };
+  await service.executeRun('run_1', { db, config: visibilityConfig, fetchImpl });
+  assert.equal(calls, 1);
+  assert.equal(db.state.runs[0].status, 'paused');
+  assert.equal(db.state.runs[0].completedCalls, 1);
+  assert.equal(db.state.answers.length, 1);
+  const overviewPaused = await service.getOverview(visibilityAuth, { db, config: visibilityConfig });
+  assert.equal(overviewPaused.status, 'paused');
+  assert.equal(overviewPaused.run.progressPercent, 50);
+  assert.equal(overviewPaused.run.platforms[0].completed, 1);
+
+  await assert.rejects(
+    () => service.startRun(visibilityAuth, { db, config: visibilityConfig }),
+    (error) => error.code === 'AI_VISIBILITY_PAUSED'
+  );
+
+  const resumed = await service.resumeRun(visibilityAuth, 'run_1', { db, config: visibilityConfig, autoStart: false });
+  assert.equal(resumed.status, 'running');
+  await service.executeRun('run_1', { db, config: visibilityConfig, fetchImpl });
+  assert.equal(calls, 2);
+  assert.equal(db.state.answers.length, 2);
+  assert.equal(new Set(db.state.answers.map((item) => `${item.questionId}:${item.platform}`)).size, 2);
+  assert.equal(db.state.runs[0].status, 'completed');
+  assert.equal(db.state.runs[0].completedCalls, 2);
+  assert.equal(db.state.runs[0].mentionRate, 100);
+  const overviewReady = await service.getOverview(visibilityAuth, { db, config: visibilityConfig });
+  assert.equal(overviewReady.status, 'ready');
+  assert.equal(overviewReady.run.progressPercent, 100);
+});
+
+test('cancelRun 取消后当前采样不落库，状态为 cancelled 并记录结束时间', async () => {
+  const db = createVisibilityDb({
+    questions: [
+      { id: 'q1', storeId: 's_001', text: '杭州临平汽车保养哪家店靠谱？', category: 'service', isCore: true, sortOrder: 0, status: 'active', version: 1 },
+      { id: 'q2', storeId: 's_001', text: '杭州临平变速箱专修哪家好？', category: 'specialty', isCore: false, sortOrder: 1, status: 'active', version: 1 }
+    ],
+    runs: [{ id: 'run_2', storeId: 's_001', status: 'running', totalCalls: 2, completedCalls: 0, createdAt: new Date() }]
+  });
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    await service.cancelRun(visibilityAuth, 'run_2', { db });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: '推荐杭州临平 · 辙见示范店。' } }] })
+    };
+  };
+  await service.executeRun('run_2', { db, config: visibilityConfig, fetchImpl });
+  assert.equal(calls, 1);
+  assert.equal(db.state.runs[0].status, 'cancelled');
+  assert.ok(db.state.runs[0].finishedAt);
+  assert.equal(db.state.answers.length, 0);
+  const overview = await service.getOverview(visibilityAuth, { db, config: visibilityConfig });
+  assert.equal(overview.status, 'cancelled');
+  await assert.rejects(
+    () => service.resumeRun(visibilityAuth, 'run_2', { db }),
+    (error) => error.code === 'AI_VISIBILITY_NOT_PAUSED'
+  );
+  await assert.rejects(
+    () => service.pauseRun(visibilityAuth, 'run_2', { db }),
+    (error) => error.code === 'AI_VISIBILITY_NOT_RUNNING'
+  );
+});

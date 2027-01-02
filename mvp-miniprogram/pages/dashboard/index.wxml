@@ -39,11 +39,53 @@
       </view>
     </view>
 
+    <view class="run-card {{status}}" wx:if="{{showRunCard}}">
+      <view class="run-glow"></view>
+      <view class="run-head">
+        <view class="run-head-main">
+          <view class="run-eyebrow">AI 可见度 · 监测进度</view>
+          <view class="run-state">{{runStateTitle}}</view>
+        </view>
+        <view class="run-badge">{{runStateBadge}}</view>
+      </view>
+
+      <block wx:if="{{runHasProgress}}">
+        <view class="run-progress-row">
+          <view class="run-fraction">
+            <text class="run-done">{{runCompleted}}</text>
+            <text class="run-total">/ {{runTotal}}</text>
+          </view>
+          <view class="run-percent">{{runPercent}}%</view>
+        </view>
+        <view class="run-bar">
+          <view class="run-bar-fill {{running ? 'is-moving' : ''}}" style="width: {{runPercent}}%;"></view>
+        </view>
+        <view class="run-platforms" wx:if="{{runPlatforms.length}}">
+          <view class="run-platform" wx:for="{{runPlatforms}}" wx:key="key">
+            <view class="rp-name">{{item.name}}</view>
+            <view class="rp-track">
+              <view class="rp-fill" style="width: {{item.percent}}%;"></view>
+            </view>
+            <view class="rp-value">{{item.completed}}/{{item.total}}</view>
+          </view>
+        </view>
+      </block>
+
+      <view class="run-note" wx:if="{{runNote}}">{{runNote}}</view>
+
+      <view class="run-actions" wx:if="{{runActive || status === 'confirmed' || status === 'cancelled' || status === 'failed' || (status === 'ready' && visibilityRemaining > 0)}}">
+        <view class="run-btn pause" wx:if="{{running}}" bindtap="pauseRun">{{runActionLoading ? '处理中' : '暂停'}}</view>
+        <view class="run-btn resume" wx:if="{{paused}}" bindtap="resumeRun">{{runActionLoading ? '处理中' : '继续监测'}}</view>
+        <view class="run-btn cancel" wx:if="{{runActive}}" bindtap="cancelRun">取消</view>
+        <view class="run-btn primary" wx:if="{{status === 'confirmed' || status === 'cancelled' || status === 'failed' || (status === 'ready' && visibilityRemaining > 0)}}" bindtap="startRun">{{runActionLoading ? '处理中' : '开始监测'}}</view>
+      </view>
+    </view>
+
     <view class="card panel">
       <view class="panel-head">
         <text class="panel-title">各 AI 平台表现</text>
-        <text class="panel-action" wx:if="{{status === 'ready'}}" bindtap="startRun">{{!visibilityActive ? '开通监测' : (visibilityRemaining > 0 ? '重新监测' : '本周已监测')}}</text>
-        <text class="panel-meta" wx:elif="{{running}}">监测中 {{runProgressText}}</text>
+        <text class="panel-meta" wx:if="{{running}}">监测中 {{runProgressText}}</text>
+        <text class="panel-meta" wx:elif="{{paused}}">已暂停</text>
         <text class="panel-meta" wx:else>{{lastRunLabel ? lastRunLabel + ' 更新' : '待监测'}}</text>
       </view>
       <view class="ai-row" wx:for="{{platforms}}" wx:key="key">

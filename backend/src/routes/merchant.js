@@ -238,13 +238,24 @@ router.post('/ai-visibility/questions/generate', permit(PERMISSIONS.CASE_PUBLISH
 
 router.post('/ai-visibility/questions/confirm', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
   const payload = parse(aiVisibilityConfirmSchema, req.body || {});
-  await mvpBilling.assertVisibilityCanRun(req.auth);
   sendData(res, await aiVisibility.confirmQuestions(req.auth, payload), 201);
 }));
 
 router.post('/ai-visibility/run', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
   await mvpBilling.assertVisibilityCanRun(req.auth);
   sendData(res, await aiVisibility.startRun(req.auth), 201);
+}));
+
+router.post('/ai-visibility/runs/:runId/pause', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await aiVisibility.pauseRun(req.auth, req.params.runId));
+}));
+
+router.post('/ai-visibility/runs/:runId/resume', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await aiVisibility.resumeRun(req.auth, req.params.runId));
+}));
+
+router.post('/ai-visibility/runs/:runId/cancel', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await aiVisibility.cancelRun(req.auth, req.params.runId));
 }));
 
 // 极简案例小程序 · 微信聊天识别：文字 + 聊天截图 + 小程序录音，统一转成工单与案例预填字段。

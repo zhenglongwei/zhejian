@@ -471,6 +471,38 @@ async function mapPool(items, limit, worker) {
   }));
 }
 
+async function loadRunStatus(db, runId) {
+  const current = await db.aiVisibilityRun.findUnique({ where: { id: runId } });
+  return current ? current.status : '';
+}
+
+async function finalizeRun(db, runId, questions) {
+  const allAnswers = await db.aiVisibilityAnswer.findMany({ where: { runId } });
+  const coreByQuestion = new Map(questions.map((question) => [question.id, question.isCore === true]));
+  const answered = allAnswers.filter((item) => item && !item.error && item.answerText);
+  const mentionCount = answered.filter((item) => item.mentioned).length;
+  const coreAnswered = answered.filter((item) => coreByQuestion.get(item.questionId) === true);
+  const coreMentionCount = coreAnswered.filter((item) => item.mentioned).length;
+  const citedCount = answered.filter((item) => item.cited).length;
+  const completed = answered.length > 0;
+  await db.aiVisibilityRun.update({
+    where: { id: runId },
+    data: {
+      status: completed ? 'completed' : 'failed',
+      completedCalls: allAnswers.length,
+      answeredCount: answered.length,
+      mentionCount,
+      coreAnsweredCount: coreAnswered.length,
+      coreMentionCount,
+      citedCount,
+      mentionRate: platformRate(mentionCount, answered.length),
+      coreMentionRate: platformRate(coreMentionCount, coreAnswered.length),
+      error: completed ? null : '本轮采样全部失败，请检查模型配置',
+      finishedAt: new Date()
+    }
+  });
+}
+
 async function executeRun(runId, options = {}) {
   const ai = (options.config && options.config.aiVisibility) || config.aiVisibility;
   const fetchImpl = options.fetchImpl || fetch;
@@ -499,22 +531,26 @@ async function executeRun(runId, options = {}) {
     select: { id: true }
   });
   const caseIds = published.map((item) => item.id).filter(Boolean);
-  const tasks = [];
+  const allTasks = [];
   questions.forEach((question) => {
-    platforms.forEach((platform) => tasks.push({ question, platform }));
+    platforms.forEach((platform) => allTasks.push({ question, platform }));
   });
-  const results = new Array(tasks.length);
+  const existingAnswers = await db.aiVisibilityAnswer.findMany({ where: { runId } });
+  const doneKeys = new Set(existingAnswers.map((item) => `${item.questionId}:${item.platform}`));
+  const tasks = allTasks.filter((task) => !doneKeys.has(`${task.question.id}:${task.platform.key}`));
   await db.aiVisibilityRun.update({
     where: { id: runId },
     data: {
       platformCount: platforms.length,
       questionCount: questions.length,
-      totalCalls: tasks.length,
-      completedCalls: 0
+      totalCalls: allTasks.length,
+      completedCalls: existingAnswers.length
     }
   });
 
-  await mapPool(tasks, ai.concurrency || 3, async (task, index) => {
+  await mapPool(tasks, ai.concurrency || 3, async (task) => {
+    const statusBefore = await loadRunStatus(db, runId);
+    if (statusBefore !== 'running') return;
     const base = {
       runId,
       storeId: run.storeId,
@@ -545,7 +581,8 @@ async function executeRun(runId, options = {}) {
         error: cleanText(error && error.message ? error.message : '采样失败', 280)
       };
     }
-    results[index] = { ...answer, isCore: task.question.isCore === true };
+    const statusAfter = await loadRunStatus(db, runId);
+    if (!statusAfter || statusAfter === 'cancelled') return;
     await db.aiVisibilityAnswer.create({ data: { ...base, ...answer } });
     await db.aiVisibilityRun.update({
       where: { id: runId },
@@ -553,28 +590,9 @@ async function executeRun(runId, options = {}) {
     });
   });
 
-  const answered = results.filter((item) => item && !item.error && item.answerText);
-  const mentionCount = answered.filter((item) => item.mentioned).length;
-  const coreAnswered = answered.filter((item) => item.isCore);
-  const coreMentionCount = coreAnswered.filter((item) => item.mentioned).length;
-  const citedCount = answered.filter((item) => item.cited).length;
-  const completed = answered.length > 0;
-  await db.aiVisibilityRun.update({
-    where: { id: runId },
-    data: {
-      status: completed ? 'completed' : 'failed',
-      completedCalls: results.length,
-      answeredCount: answered.length,
-      mentionCount,
-      coreAnsweredCount: coreAnswered.length,
-      coreMentionCount,
-      citedCount,
-      mentionRate: platformRate(mentionCount, answered.length),
-      coreMentionRate: platformRate(coreMentionCount, coreAnswered.length),
-      error: completed ? null : '本轮采样全部失败，请检查模型配置',
-      finishedAt: new Date()
-    }
-  });
+  const finalStatus = await loadRunStatus(db, runId);
+  if (finalStatus !== 'running') return;
+  await finalizeRun(db, runId, questions);
 }
 
 function scheduleRun(runId, options = {}) {
@@ -651,9 +669,7 @@ async function confirmQuestions(auth, payload, options = {}) {
   });
   if (activeCount > 0) throw conflict('监测问题已确认', 'AI_VISIBILITY_ALREADY_CONFIRMED');
   const questions = normalizeQuestionPayload(payload && payload.questions);
-  const platforms = configuredPlatforms(options);
   const now = new Date();
-  let createdRun;
   await db.$transaction(async (tx) => {
     await tx.aiVisibilityQuestion.deleteMany({ where: { storeId: auth.storeId, status: 'pending' } });
     for (let index = 0; index < questions.length; index += 1) {
@@ -672,29 +688,15 @@ async function confirmQuestions(auth, payload, options = {}) {
         }
       });
     }
-    createdRun = await tx.aiVisibilityRun.create({
-      data: {
-        storeId: auth.storeId,
-        questionVersion: 1,
-        status: 'running',
-        trigger: 'initial',
-        platformCount: platforms.length,
-        questionCount: questions.length,
-        totalCalls: questions.length * platforms.length,
-        startedAt: now
-      }
-    });
     await recordAudit(tx, {
       auth,
       action: 'ai_visibility.questions_confirmed',
-      text: `确认 ${questions.length} 个 AI 可见度监测问题并开始首轮采样`
+      text: `确认 ${questions.length} 个 AI 可见度监测问题`
     });
   });
-  scheduleRun(createdRun.id, options);
   return {
-    runId: createdRun.id,
-    status: 'running',
-    totalCalls: createdRun.totalCalls
+    status: 'confirmed',
+    questionCount: questions.length
   };
 }
 
@@ -705,11 +707,14 @@ async function startRun(auth, options = {}) {
     orderBy: { sortOrder: 'asc' }
   });
   if (!questions.length) throw badRequest('请先确认监测问题', 'AI_VISIBILITY_QUESTIONS_REQUIRED');
-  const running = await db.aiVisibilityRun.findFirst({
-    where: { storeId: auth.storeId, status: 'running' },
+  const activeRun = await db.aiVisibilityRun.findFirst({
+    where: { storeId: auth.storeId, status: { in: ['running', 'paused'] } },
     orderBy: { createdAt: 'desc' }
   });
-  if (running) throw conflict('本轮监测还在进行中', 'AI_VISIBILITY_RUNNING');
+  if (activeRun) {
+    if (activeRun.status === 'paused') throw conflict('本轮监测已暂停，请继续监测', 'AI_VISIBILITY_PAUSED');
+    throw conflict('本轮监测还在进行中', 'AI_VISIBILITY_RUNNING');
+  }
   const platforms = configuredPlatforms(options);
   const run = await db.aiVisibilityRun.create({
     data: {
@@ -725,6 +730,63 @@ async function startRun(auth, options = {}) {
   });
   scheduleRun(run.id, options);
   return { runId: run.id, status: 'running', totalCalls: run.totalCalls };
+}
+
+async function findOwnRun(db, auth, runId) {
+  const run = await db.aiVisibilityRun.findUnique({ where: { id: String(runId || '') } });
+  if (!run || run.storeId !== auth.storeId) throw notFound('监测记录不存在');
+  return run;
+}
+
+async function pauseRun(auth, runId, options = {}) {
+  const db = options.db || prisma;
+  const run = await findOwnRun(db, auth, runId);
+  if (run.status !== 'running') throw conflict('当前没有进行中的监测', 'AI_VISIBILITY_NOT_RUNNING');
+  const updated = await db.aiVisibilityRun.update({
+    where: { id: run.id },
+    data: { status: 'paused' }
+  });
+  return {
+    runId: updated.id,
+    status: 'paused',
+    completedCalls: updated.completedCalls,
+    totalCalls: updated.totalCalls
+  };
+}
+
+async function resumeRun(auth, runId, options = {}) {
+  const db = options.db || prisma;
+  const run = await findOwnRun(db, auth, runId);
+  if (run.status !== 'paused') throw conflict('当前没有已暂停的监测', 'AI_VISIBILITY_NOT_PAUSED');
+  const updated = await db.aiVisibilityRun.update({
+    where: { id: run.id },
+    data: { status: 'running' }
+  });
+  scheduleRun(updated.id, options);
+  return {
+    runId: updated.id,
+    status: 'running',
+    completedCalls: updated.completedCalls,
+    totalCalls: updated.totalCalls
+  };
+}
+
+async function cancelRun(auth, runId, options = {}) {
+  const db = options.db || prisma;
+  const run = await findOwnRun(db, auth, runId);
+  if (run.status !== 'running' && run.status !== 'paused') {
+    throw conflict('当前没有可取消的监测', 'AI_VISIBILITY_NOT_CANCELLABLE');
+  }
+  const updated = await db.aiVisibilityRun.update({
+    where: { id: run.id },
+    data: { status: 'cancelled', finishedAt: new Date() }
+  });
+  return {
+    runId: updated.id,
+    status: 'cancelled',
+    completedCalls: updated.completedCalls,
+    totalCalls: updated.totalCalls
+  };
 }
 
 async function getOverview(auth, options = {}) {
@@ -750,6 +812,9 @@ async function getOverview(auth, options = {}) {
   });
   const completedAnswers = latestCompleted
     ? await db.aiVisibilityAnswer.findMany({ where: { runId: latestCompleted.id } })
+    : [];
+  const latestRunAnswers = latestRun
+    ? await db.aiVisibilityAnswer.findMany({ where: { runId: latestRun.id } })
     : [];
   const platforms = configuredPlatforms(options);
   const answersByQuestion = new Map();
@@ -866,14 +931,33 @@ async function getOverview(auth, options = {}) {
 
   let status = 'empty';
   if (active.length) {
-    if (latestRun && latestRun.status === 'running') status = 'running';
-    else if (latestRun && latestRun.status === 'failed'
+    if (!latestRun) status = 'confirmed';
+    else if (latestRun.status === 'running') status = 'running';
+    else if (latestRun.status === 'paused') status = 'paused';
+    else if (latestRun.status === 'cancelled'
+      && (!latestCompleted || new Date(latestRun.createdAt) > new Date(latestCompleted.finishedAt || 0))) status = 'cancelled';
+    else if (latestRun.status === 'failed'
       && (!latestCompleted || new Date(latestRun.createdAt) > new Date(latestCompleted.finishedAt || 0))) status = 'failed';
     else if (latestCompleted) status = 'ready';
     else status = 'failed';
   } else if (pending.length) {
     status = 'pending_confirmation';
   }
+
+  const runPlatforms = platforms.map((platform) => {
+    const completed = latestRunAnswers.filter((item) => item.platform === platform.key).length;
+    const total = questions.length;
+    return {
+      key: platform.key,
+      name: platform.name,
+      completed,
+      total,
+      percent: total ? Math.min(100, Math.round(completed / total * 100)) : 0
+    };
+  });
+  const runTotal = latestRun ? Number(latestRun.totalCalls) || 0 : 0;
+  const runCompleted = latestRun ? Number(latestRun.completedCalls) || 0 : 0;
+  const runProgressPercent = runTotal ? Math.min(100, Math.max(0, Math.round(runCompleted / runTotal * 100))) : 0;
 
   return {
     storeName: store.name,
@@ -887,8 +971,10 @@ async function getOverview(auth, options = {}) {
       id: latestRun.id,
       status: latestRun.status,
       trigger: latestRun.trigger,
-      completedCalls: latestRun.completedCalls,
-      totalCalls: latestRun.totalCalls,
+      completedCalls: runCompleted,
+      totalCalls: runTotal,
+      progressPercent: runProgressPercent,
+      platforms: runPlatforms,
       startedAt: latestRun.startedAt,
       finishedAt: latestRun.finishedAt
     } : null,
@@ -911,6 +997,9 @@ module.exports = {
   generateQuestions,
   confirmQuestions,
   startRun,
+  pauseRun,
+  resumeRun,
+  cancelRun,
   executeRun,
   getOverview,
   __testing: {

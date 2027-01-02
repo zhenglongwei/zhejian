@@ -177,7 +177,7 @@ async function getBillingOverview(auth, deps = {}) {
   const monthStart = startOfMonthCst(now);
   const weekStart = startOfWeekCst(now);
   const weekEnd = addDays(weekStart, 7);
-  const weekRuns = await db.aiVisibilityRun.count({ where: { storeId, createdAt: { gte: weekStart }, status: { in: ['running', 'completed'] } } });
+  const weekRuns = await db.aiVisibilityRun.count({ where: { storeId, createdAt: { gte: weekStart }, status: { in: ['running', 'paused', 'completed'] } } });
   const weekUsed = Number(weekRuns) || 0;
   const weeklyLimit = MVP_PLANS.visibility.weeklyQuota;
 

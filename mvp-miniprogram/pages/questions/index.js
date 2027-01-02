@@ -21,9 +21,7 @@ Page({
     runProgressText: '',
     lastRunLabel: '',
     questions: [],
-    skeletonRows: [1, 2, 3],
-    visibilityActive: false,
-    visibilityRemaining: 0
+    skeletonRows: [1, 2, 3]
   },
 
   async onLoad() {
@@ -97,35 +95,25 @@ Page({
       questionMeta = `${questions.length} 个 · 待确认`;
     } else if (status === 'empty') {
       questionMeta = `${questions.length} 个 · 待生成`;
-    } else if (running) {
-      questionMeta = `${questions.length} 个 · 监测中${runProgressText ? ' ' + runProgressText : ''}`;
-    } else if (status === 'failed') {
-      questionMeta = `${questions.length} 个 · 监测失败`;
+    } else if (status === 'ready') {
+      questionMeta = `${questions.length} 个 · ${lastRunLabel ? lastRunLabel + ' 采样' : '已更新'}`;
     } else {
-      questionMeta = `${questions.length} 个 · ${lastRunLabel ? lastRunLabel + ' 采样' : '待监测'}`;
+      questionMeta = `${questions.length} 个 · 已确认`;
     }
     let statusText = '待生成';
-    if (status === 'running') statusText = '监测中';
-    else if (status === 'ready') statusText = '已更新';
-    else if (status === 'failed') statusText = '监测失败';
+    if (status === 'ready') statusText = '已更新';
     else if (status === 'pending_confirmation') statusText = '待确认';
-    const billing = source.billing || this.data.billing || null;
-    const visBilling = (billing && billing.visibility) || {};
-    this._billing = billing;
+    else if (status !== 'empty') statusText = '已确认';
     this.setData({
       loading: false,
       loadError: '',
       status,
       statusText: this.data.generating ? '生成中' : statusText,
       questionMeta,
-      statusRunning: running,
       running,
       runProgressText,
       lastRunLabel,
-      questions,
-      billing,
-      visibilityActive: visBilling.active === true,
-      visibilityRemaining: Number(visBilling.remaining) || 0
+      questions
     }, () => {
       if (running) this.schedulePoll();
       else this.clearPoll();
@@ -222,12 +210,13 @@ Page({
     this.setData({ confirming: true });
     try {
       await api.confirmAiVisibilityQuestions(questions);
-      wx.showToast({ title: '已开始首轮监测', icon: 'none' });
       this.setData({ confirming: false });
-      await this.loadQuestions();
+      wx.showToast({ title: '问题已确认', icon: 'none' });
+      const pages = getCurrentPages();
+      if (pages.length > 1) wx.navigateBack({ delta: 1 });
+      else wx.reLaunch({ url: '/pages/dashboard/index' });
     } catch (error) {
       this.setData({ confirming: false });
-      if (await this.handleBillingError(error)) return;
       wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
     }
   },
@@ -243,52 +232,5 @@ Page({
     const target = questions.find((item) => item.id === id);
     if (target) this._expanded[id] = !!target.expanded;
     this.setData({ questions });
-  },
-
-  async startRun() {
-    if (this.data.running || this.data.statusRunning) return;
-    if (!this.data.visibilityActive) {
-      this.goSubscribe('开通 AI 可见度后开始监测');
-      return;
-    }
-    if (this.data.visibilityRemaining <= 0 && this.data.status === 'ready') {
-      wx.showToast({ title: '本周已监测，下周一自动更新', icon: 'none' });
-      return;
-    }
-    try {
-      await api.startAiVisibilityRun();
-      wx.showToast({ title: '已开始监测', icon: 'none' });
-      await this.loadQuestions();
-    } catch (error) {
-      if (await this.handleBillingError(error)) return;
-      wx.showToast({ title: (error && error.message) || '启动失败，请重试', icon: 'none' });
-    }
-  },
-
-  async handleBillingError(error) {
-    const code = error && error.code;
-    if (code === 'MVP_VISIBILITY_WEEKLY_LIMIT') {
-      wx.showToast({ title: '本周已监测，下周一自动更新', icon: 'none' });
-      await this.loadQuestions();
-      return true;
-    }
-    if (code === 'MVP_VISIBILITY_PAY_REQUIRED' || (error && error.statusCode === 402)) {
-      this.goSubscribe((error && error.message) || '开通 AI 可见度后开始监测');
-      return true;
-    }
-    return false;
-  },
-
-  goSubscribe(tip) {
-    const content = typeof tip === 'string' && tip ? tip : '100元/月，每周自动监测 1 轮';
-    wx.showModal({
-      title: '开通 AI 可见度',
-      content,
-      confirmText: '去开通',
-      cancelText: '暂不',
-      success: (res) => {
-        if (res.confirm) wx.navigateTo({ url: '/pages/subscribe/index' });
-      }
-    });
   }
 });

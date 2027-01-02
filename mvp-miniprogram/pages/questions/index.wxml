@@ -27,7 +27,7 @@
           <view class="question-status">生成中</view>
         </view>
       </view>
-      <view class="q-empty-action" wx:elif="{{status === 'empty' && !questions.length}}" bindtap="generateQuestions">{{generateError ? '重新生成问题' : '生成监测问题'}}</view>
+      <view class="q-empty-action" wx:elif="{{status === 'empty' && !questions.length}}" bindtap="generateQuestions">{{generateError ? '重新生成问题' : '生成问题'}}</view>
       <block wx:else>
         <view class="q-edit-item" wx:for="{{questions}}" wx:key="key">
           <view class="q-edit-head">
@@ -38,7 +38,7 @@
           <input class="q-input" value="{{item.text}}" data-index="{{index}}" bindinput="onQuestionInput" maxlength="60" placeholder="" />
         </view>
         <view class="q-add" wx:if="{{questions.length < 20}}" bindtap="addQuestion">+ 添加问题</view>
-        <button class="q-confirm-btn" loading="{{confirming}}" disabled="{{confirming}}" bindtap="confirmQuestions">确认并开始监测</button>
+        <button class="q-confirm-btn" loading="{{confirming}}" disabled="{{confirming}}" bindtap="confirmQuestions">确认问题</button>
       </block>
     </block>
 
@@ -70,7 +70,6 @@
           </view>
         </view>
       </view>
-      <view class="q-retry-main" wx:if="{{status === 'failed'}}" bindtap="startRun">重新监测</view>
     </block>
   </view>
 </view>

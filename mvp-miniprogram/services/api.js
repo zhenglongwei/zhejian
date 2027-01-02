@@ -227,6 +227,30 @@ function startAiVisibilityRun() {
   });
 }
 
+function pauseAiVisibilityRun(runId) {
+  return request(`/merchant/ai-visibility/runs/${encodeURIComponent(runId)}/pause`, {
+    method: 'POST',
+    data: {},
+    timeout: 15000
+  });
+}
+
+function resumeAiVisibilityRun(runId) {
+  return request(`/merchant/ai-visibility/runs/${encodeURIComponent(runId)}/resume`, {
+    method: 'POST',
+    data: {},
+    timeout: 15000
+  });
+}
+
+function cancelAiVisibilityRun(runId) {
+  return request(`/merchant/ai-visibility/runs/${encodeURIComponent(runId)}/cancel`, {
+    method: 'POST',
+    data: {},
+    timeout: 15000
+  });
+}
+
 function exportDocx(article) {
   return request('/merchant/mvp/docx', {
     method: 'POST',
@@ -379,6 +403,9 @@ module.exports = {
   generateAiVisibilityQuestions,
   confirmAiVisibilityQuestions,
   startAiVisibilityRun,
+  pauseAiVisibilityRun,
+  resumeAiVisibilityRun,
+  cancelAiVisibilityRun,
   exportDocx,
   analyzeChat,
   applyChat,

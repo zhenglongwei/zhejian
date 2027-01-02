@@ -45,6 +45,19 @@ Page({
     generateError: false,
     confirming: false,
     running: false,
+    paused: false,
+    runActionLoading: false,
+    runId: '',
+    runActive: false,
+    runHasProgress: false,
+    runCompleted: 0,
+    runTotal: 0,
+    runPercent: 0,
+    runPlatforms: [],
+    runStateTitle: '',
+    runStateBadge: '',
+    runNote: '',
+    showRunCard: false,
     runProgressText: '',
     lastRunLabel: '',
     questionMeta: '',
@@ -121,7 +134,9 @@ Page({
   applyOverview(result) {
     const source = result || {};
     const status = source.status || 'empty';
-    const running = status === 'running' || !!(source.run && source.run.status === 'running');
+    const run = source.run || {};
+    const running = status === 'running' || run.status === 'running';
+    const paused = status === 'paused' || run.status === 'paused';
     const lastRunLabel = formatDateLabel(source.lastRunAt);
     const metricsSource = source.metrics || {};
     const questions = (Array.isArray(source.questions) ? source.questions : []).map((item) => ({
@@ -151,9 +166,20 @@ Page({
     let statusValue = '—';
     if (status === 'running') {
       statusText = '监测中';
-      statusValue = source.run && source.run.totalCalls
-        ? `${source.run.completedCalls || 0}/${source.run.totalCalls}`
+      statusValue = run.totalCalls
+        ? `${run.completedCalls || 0}/${run.totalCalls}`
         : '监测中';
+    } else if (status === 'paused') {
+      statusText = '已暂停';
+      statusValue = run.totalCalls
+        ? `${run.completedCalls || 0}/${run.totalCalls}`
+        : '已暂停';
+    } else if (status === 'cancelled') {
+      statusText = '已取消';
+      statusValue = '待重新监测';
+    } else if (status === 'confirmed') {
+      statusText = '待监测';
+      statusValue = `${questions.length} 个问题`;
     } else if (status === 'ready') {
       statusText = '已更新';
       statusValue = lastRunLabel || '已更新';
@@ -167,8 +193,7 @@ Page({
       statusText = '生成中';
       statusValue = '生成问题';
     }
-    const run = source.run || {};
-    const runProgressText = running ? `${run.completedCalls || 0}/${run.totalCalls || 0}` : '';
+    const runProgressText = (running || paused) ? `${run.completedCalls || 0}/${run.totalCalls || 0}` : '';
     let questionMeta = '';
     if (this.data.generating) {
       questionMeta = '生成中';
@@ -176,8 +201,14 @@ Page({
       questionMeta = '生成失败，点击重试';
     } else if (status === 'pending_confirmation' || status === 'empty') {
       questionMeta = `${questions.length} 个 · 待确认`;
+    } else if (status === 'confirmed') {
+      questionMeta = `${questions.length} 个 · 待监测`;
     } else if (running) {
       questionMeta = `${questions.length} 个 · 监测中${runProgressText ? ' ' + runProgressText : ''}`;
+    } else if (paused) {
+      questionMeta = `${questions.length} 个 · 已暂停`;
+    } else if (status === 'cancelled') {
+      questionMeta = `${questions.length} 个 · 已取消`;
     } else if (status === 'failed') {
       questionMeta = `${questions.length} 个 · 监测失败`;
     } else {
@@ -187,10 +218,58 @@ Page({
     const sectionRange = lastRunLabel ? `${lastRunLabel} 更新` : '待首轮监测';
     const billing = source.billing || this.data.billing || null;
     const visBilling = (billing && billing.visibility) || {};
-    if (status !== 'running' && visBilling.active === false) {
+    const visibilityRemaining = Number(visBilling.remaining) || 0;
+    if (status !== 'running' && status !== 'paused' && visBilling.active === false) {
       statusText = '未开通';
       statusValue = '待开通';
     }
+    const runTotal = Number(run.totalCalls) || 0;
+    const runCompleted = Number(run.completedCalls) || 0;
+    const runPercent = runTotal
+      ? Math.max(0, Math.min(100, Number(run.progressPercent) || Math.round(runCompleted / runTotal * 100)))
+      : 0;
+    const runPlatforms = (Array.isArray(run.platforms) ? run.platforms : []).map((item) => ({
+      ...item,
+      completed: Number(item.completed) || 0,
+      total: Number(item.total) || 0,
+      percent: Math.max(0, Math.min(100, Number(item.percent) || 0))
+    }));
+    const runActive = running || paused;
+    const runHasProgress = ['running', 'paused', 'cancelled', 'failed'].includes(status) && runTotal > 0;
+    let runStateTitle = '';
+    let runStateBadge = '';
+    let runNote = '';
+    if (status === 'confirmed') {
+      runStateTitle = '准备开始监测';
+      runStateBadge = '待监测';
+      runNote = `${questions.length} 个问题已确认`;
+    } else if (status === 'running') {
+      runStateTitle = '正在监测';
+      runStateBadge = '进行中';
+      runNote = runPlatforms.length ? '' : '正在等待模型回答';
+    } else if (status === 'paused') {
+      runStateTitle = '监测已暂停';
+      runStateBadge = '已暂停';
+      runNote = '可继续或取消本轮';
+    } else if (status === 'cancelled') {
+      runStateTitle = '本轮已取消';
+      runStateBadge = '已取消';
+      runNote = runTotal ? `已完成 ${runCompleted}/${runTotal} 次采样` : '';
+    } else if (status === 'failed') {
+      runStateTitle = '本轮监测失败';
+      runStateBadge = '未完成';
+      runNote = runTotal ? `已完成 ${runCompleted}/${runTotal} 次采样` : '';
+    } else if (status === 'ready') {
+      runStateTitle = '本轮已完成';
+      runStateBadge = lastRunLabel || '已完成';
+      runNote = runTotal ? `共 ${runTotal} 次采样` : '';
+    }
+    const showRunCard = status === 'confirmed'
+      || status === 'running'
+      || status === 'paused'
+      || status === 'cancelled'
+      || status === 'failed'
+      || status === 'ready';
     const nextData = {
       loading: false,
       status,
@@ -199,7 +278,19 @@ Page({
       sectionRange,
       statusRunning: running,
       running,
+      paused,
       runProgressText,
+      runId: run.id || '',
+      runActive,
+      runHasProgress,
+      runCompleted,
+      runTotal,
+      runPercent,
+      runPlatforms,
+      runStateTitle,
+      runStateBadge,
+      runNote,
+      showRunCard,
       lastRunLabel,
       questionMeta,
       coreQuestionCount,
@@ -209,7 +300,7 @@ Page({
       trend,
       billing,
       visibilityActive: visBilling.active === true,
-      visibilityRemaining: Number(visBilling.remaining) || 0,
+      visibilityRemaining,
       visibilityQuotaText: visBilling.quotaText || ''
     };
     this._questions = questions;
@@ -258,15 +349,16 @@ Page({
   },
 
   async startRun() {
-    if (this.data.running || this.data.statusRunning) return;
+    if (this.data.running || this.data.paused || this.data.statusRunning || this.data.runActionLoading) return;
     if (!this.data.visibilityActive) {
       this.goSubscribe('开通 AI 可见度后开始监测');
       return;
     }
-    if (this.data.visibilityRemaining <= 0 && this.data.status === 'ready') {
+    if (this.data.visibilityRemaining <= 0 && (this.data.status === 'ready' || this.data.status === 'confirmed')) {
       wx.showToast({ title: '本周已监测，下周一自动更新', icon: 'none' });
       return;
     }
+    this.setData({ runActionLoading: true });
     try {
       await api.startAiVisibilityRun();
       wx.showToast({ title: '已开始监测', icon: 'none' });
@@ -274,6 +366,75 @@ Page({
     } catch (error) {
       if (await this.handleBillingError(error)) return;
       wx.showToast({ title: (error && error.message) || '启动失败，请重试', icon: 'none' });
+    } finally {
+      this.setData({ runActionLoading: false });
+    }
+  },
+
+  async pauseRun() {
+    if (this.data.runActionLoading) return;
+    const runId = this.data.runId;
+    if (!runId) return;
+    this.setData({ runActionLoading: true });
+    try {
+      await api.pauseAiVisibilityRun(runId);
+      wx.showToast({ title: '已暂停', icon: 'none' });
+      await this.loadOverview(false);
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '暂停失败，请重试', icon: 'none' });
+      await this.loadOverview(false);
+    } finally {
+      this.setData({ runActionLoading: false });
+    }
+  },
+
+  async resumeRun() {
+    if (this.data.runActionLoading) return;
+    const runId = this.data.runId;
+    if (!runId) return;
+    this.setData({ runActionLoading: true });
+    try {
+      await api.resumeAiVisibilityRun(runId);
+      wx.showToast({ title: '已继续监测', icon: 'none' });
+      await this.loadOverview(false);
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '继续失败，请重试', icon: 'none' });
+      await this.loadOverview(false);
+    } finally {
+      this.setData({ runActionLoading: false });
+    }
+  },
+
+  cancelRun() {
+    if (this.data.runActionLoading) return;
+    const runId = this.data.runId;
+    if (!runId) return;
+    wx.showModal({
+      title: '取消本轮监测',
+      content: '取消后本轮采样将停止',
+      confirmText: '取消监测',
+      cancelText: '暂不取消',
+      confirmColor: '#B4533A',
+      success: (res) => {
+        if (res.confirm) this.doCancelRun();
+      }
+    });
+  },
+
+  async doCancelRun() {
+    if (this.data.runActionLoading) return;
+    const runId = this.data.runId;
+    if (!runId) return;
+    this.setData({ runActionLoading: true });
+    try {
+      await api.cancelAiVisibilityRun(runId);
+      wx.showToast({ title: '已取消本轮监测', icon: 'none' });
+      await this.loadOverview(false);
+    } catch (error) {
+      wx.showToast({ title: (error && error.message) || '取消失败，请重试', icon: 'none' });
+      await this.loadOverview(false);
+    } finally {
+      this.setData({ runActionLoading: false });
     }
   },
 
