@@ -401,6 +401,10 @@ Page({
         wx.showToast({ title: '没有识别到可填入的信息', icon: 'none' });
         return;
       }
+      const recognizedVin = normalizeVin(fields.vin || '');
+      if (VALID_VIN.test(recognizedVin) && this.data.decodedVin !== recognizedVin) {
+        await this.decodeVinFor(recognizedVin);
+      }
       wx.showToast({ title: '已识别并填入', icon: 'success' });
       setTimeout(() => {
         wx.pageScrollTo({ selector: '.info-card', duration: 250, fail: () => {} });
@@ -719,6 +723,8 @@ Page({
     this._decodeSeq = seq;
     const task = (async () => {
       this.setData({ decodingVehicle: true, vinNote: '' });
+      const hasExistingVehicle = Boolean(String(this.data.vehicle || '').trim());
+      const emptyVehiclePatch = hasExistingVehicle ? {} : { vehicle: '', vehicleDetails: {}, vehicleSpecText: '' };
       try {
         const decoded = await api.decodeVin(vin);
         if (seq !== this._decodeSeq || normalizeVin(this.data.vin) !== vin) return;
@@ -728,7 +734,7 @@ Page({
         ].filter(Boolean).join(' ');
         const vehicle = [decoded.brand, model].filter(Boolean).join(' ').trim();
         if (!vehicle) {
-          this.setData({ vehicle: '', decodedVin: '', vehicleDetails: {}, vehicleSpecText: '', vinNote: '未解析到车型，可直接生成' });
+          this.setData(Object.assign({ decodedVin: '', vinNote: '未解析到车型，可直接生成' }, emptyVehiclePatch));
           return;
         }
         const details = pickVehicleDetails(decoded);
@@ -742,7 +748,7 @@ Page({
         });
       } catch (error) {
         if (seq === this._decodeSeq && normalizeVin(this.data.vin) === vin) {
-          this.setData({ vehicle: '', decodedVin: '', vehicleDetails: {}, vehicleSpecText: '', vinNote: error.message || '车型解析失败，可直接生成' });
+          this.setData(Object.assign({ decodedVin: '', vinNote: error.message || '车型解析失败，可直接生成' }, emptyVehiclePatch));
         }
       } finally {
         if (seq === this._decodeSeq) this.setData({ decodingVehicle: false });
