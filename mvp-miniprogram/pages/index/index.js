@@ -547,13 +547,20 @@ Page({
   async analyzeChat() {
     if (this.data.chatAnalyzing || this.data.chatTranscribing || this.data.chatRecording) return;
     const text = String(this.data.chatText || '').trim();
-    if (!text) {
-      wx.showToast({ title: '请先粘贴或录制聊天文字', icon: 'none' });
+    if (this.data.chatUploading) {
+      wx.showToast({ title: '聊天截图上传中，请稍候', icon: 'none' });
+      return;
+    }
+    const images = (this.data.chatImages || [])
+      .filter((item) => item.key && !item.uploading)
+      .map((item) => ({ key: item.key }));
+    if (!text && !images.length) {
+      wx.showToast({ title: '请先粘贴聊天文字或添加聊天截图', icon: 'none' });
       return;
     }
     this.setData({ chatAnalyzing: true });
     try {
-      const result = await api.analyzeChat({ text, images: [] });
+      const result = await api.analyzeChat({ text, images });
       const fields = (result && result.fields) || {};
       const hasAny = NARRATIVE_KEYS.some((key) => String(fields[key] || '').trim())
         || fields.vin || fields.vehicle || fields.brand || fields.model || fields.mileage;
