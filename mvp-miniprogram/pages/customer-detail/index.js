@@ -52,15 +52,49 @@ function formatMoney(cents) {
   return value % 100 === 0 ? `${value / 100}` : (value / 100).toFixed(2);
 }
 
+function highlightRows(source, fromOrder) {
+  const record = source || {};
+  const values = fromOrder
+    ? {
+      demand: record.demand,
+      done: record.done,
+      notDone: record.notDone,
+      warranty: record.warranty
+    }
+    : {
+      demand: record.symptom,
+      done: record.repair,
+      notDone: record.notDone,
+      warranty: record.warranty
+    };
+  return [
+    { key: 'demand', label: '诉求', text: String(values.demand || '').trim() || '未填写' },
+    { key: 'done', label: '做了什么', text: String(values.done || '').trim() || '未填写' },
+    { key: 'notDone', label: '没做什么', text: String(values.notDone || '').trim() || '未填写' },
+    { key: 'warranty', label: '质保', text: String(values.warranty || '').trim() || '未填写' }
+  ];
+}
+
 function recordLines(record) {
   const source = record || {};
   return [
     { key: 'inspection', label: '检测', text: source.inspection || '' },
-    { key: 'repair', label: '施工', text: source.repair || '' },
     { key: 'result', label: '修后', text: source.result || '' },
-    { key: 'costNote', label: '报价', text: source.costNote || '' },
-    { key: 'warranty', label: '质保', text: source.warranty || '' }
+    { key: 'costNote', label: '报价', text: source.costNote || '' }
   ].filter((item) => String(item.text || '').trim());
+}
+
+function flattenOrderImages(imageGroups) {
+  const groups = imageGroups && typeof imageGroups === 'object' ? imageGroups : {};
+  const out = [];
+  Object.keys(groups).forEach((groupKey) => {
+    const list = Array.isArray(groups[groupKey]) ? groups[groupKey] : [];
+    list.forEach((item) => {
+      const url = String((item && (item.previewUrl || item.url)) || '').trim();
+      if (url) out.push({ id: item.id || `${groupKey}_${out.length}`, key: item.key || '', url, group: groupKey });
+    });
+  });
+  return out;
 }
 
 function decorateDetail(result) {
@@ -83,17 +117,30 @@ function decorateDetail(result) {
       actionText: item ? '修改' : '设置'
     };
   });
-  const orders = (source.orders || []).map((order) => ({
-    id: order.id,
-    dateText: formatDate(order.createdAt),
-    status: order.status,
-    statusLabel: order.statusLabel || (order.status === 'delivered' ? '已交车' : '进行中'),
-    demand: order.demand || '未填写需求',
-    recordLines: recordLines(order.record),
-    works: (order.works || []).map((work) => work.name).filter(Boolean),
-    mileageText: order.mileage ? `${order.mileage} km` : '',
-    totalText: formatMoney(order.totalCents)
-  }));
+  const orders = (source.orders || []).map((order) => {
+    const record = order.record || {};
+    return {
+      id: order.id,
+      dateText: formatDate(order.createdAt),
+      status: order.status,
+      statusLabel: order.statusLabel || (order.status === 'delivered' ? '已交车' : '进行中'),
+      demand: order.demand || '未填写需求',
+      highlights: highlightRows(record, false),
+      recordLines: recordLines(record),
+      works: (order.works || []).map((work) => work.name).filter(Boolean),
+      images: flattenOrderImages(order.images),
+      mileageText: order.mileage ? `${order.mileage} km` : '',
+      totalText: formatMoney(order.totalCents)
+    };
+  });
+  const lastRaw = source.lastWorkOrder || vehicle.lastWorkOrder || null;
+  const lastOrder = lastRaw
+    ? {
+      orderId: lastRaw.orderId || '',
+      dateText: formatDate(lastRaw.createdAt),
+      highlights: highlightRows(lastRaw, true)
+    }
+    : null;
   const summary = source.summary || {};
   return {
     vehicle: {
@@ -105,6 +152,7 @@ function decorateDetail(result) {
     summaryText: summary.orderCount
       ? `${summary.orderCount} 次进店 · 最近 ${formatDate(summary.lastVisitAt)}${summary.lastMileage ? ` · ${summary.lastMileage} km` : ''}`
       : '暂无进店工单',
+    lastOrder,
     dueCards,
     orders
   };
@@ -158,6 +206,17 @@ Page({
     const orderId = event.currentTarget.dataset.id;
     if (!orderId) return;
     wx.navigateTo({ url: `/pages/result/index?orderId=${encodeURIComponent(orderId)}` });
+  },
+
+  previewRecordImage(event) {
+    const orderId = event.currentTarget.dataset.order;
+    const imageId = event.currentTarget.dataset.image;
+    const order = ((this.data.detail && this.data.detail.orders) || []).find((item) => item.id === orderId);
+    const images = (order && order.images) || [];
+    const urls = images.map((item) => item.url).filter(Boolean);
+    if (!urls.length) return;
+    const target = images.find((item) => item.id === imageId);
+    wx.previewImage({ current: (target && target.url) || urls[0], urls });
   },
 
   onPullDownRefresh() {

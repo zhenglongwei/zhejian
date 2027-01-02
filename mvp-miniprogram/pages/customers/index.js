@@ -1,8 +1,11 @@
 const api = require('../../services/api');
+const { HIGHLIGHT_FIELDS } = require('../../constants/work-order-template');
 
 const DUE_TYPES = [
   { key: 'maintenance', label: '保养' },
-  { key: 'insurance', label: '保险' }
+  { key: 'insurance', label: '保险' },
+  { key: 'inspection', label: '年检' },
+  { key: 'warranty', label: '质保' }
 ];
 
 function pad(value) {
@@ -39,6 +42,7 @@ function dueTone(due) {
 function decorate(item) {
   const due = item.due || {};
   const owner = [item.ownerName, item.ownerPhone].filter(Boolean).join(' · ');
+  const last = item.lastWorkOrder || null;
   return Object.assign({}, item, {
     plateText: item.plate || '待登记',
     modelText: item.displayModel || '车型未登记',
@@ -46,6 +50,14 @@ function decorate(item) {
     visitText: item.orderCount
       ? `${item.orderCount} 次进店 · 最近 ${formatDate(item.lastVisitAt)}`
       : '暂无工单',
+    lastOrderDate: last ? formatDate(last.createdAt) : '',
+    lastOrderRows: last
+      ? HIGHLIGHT_FIELDS.map((field) => ({
+        key: field.key,
+        label: field.label,
+        text: String(last[field.key] || '').trim() || '未填写'
+      }))
+      : [],
     dueRows: DUE_TYPES.map((type) => {
       const value = due[type.key];
       return { key: type.key, label: type.label, text: dueText(value), tone: dueTone(value) };
@@ -146,7 +158,7 @@ Page({
             ownerName: (ocr && ocr.ownerName) || ''
           });
           wx.hideLoading();
-          wx.showToast({ title: result && result.existed ? '已带出车辆档案' : '已新建车辆档案', icon: 'success' });
+          wx.showToast({ title: result && result.existed ? '已带出上次工单' : '已新建车辆档案', icon: 'success' });
           wx.navigateTo({ url: `/pages/customer-detail/index?vehicleId=${encodeURIComponent(result.vehicleId)}` });
         } catch (error) {
           wx.hideLoading();

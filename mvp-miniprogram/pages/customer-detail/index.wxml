@@ -16,6 +16,20 @@
       <view class="vh-vin" wx:if="{{detail.vehicle.vin}}">VIN {{detail.vehicle.vin}}</view>
     </view>
 
+    <view class="card last-order-card" wx:if="{{detail.lastOrder}}">
+      <view class="last-order-head">
+        <view class="last-order-head-left">
+          <text class="last-order-title">上次工单</text>
+          <text class="last-order-date">{{detail.lastOrder.dateText}}</text>
+        </view>
+        <view class="last-order-link" wx:if="{{detail.lastOrder.orderId}}" data-id="{{detail.lastOrder.orderId}}" bindtap="openOrderEdit">查看 ›</view>
+      </view>
+      <view class="highlight-row" wx:for="{{detail.lastOrder.highlights}}" wx:for-item="row" wx:key="key">
+        <text class="highlight-label">{{row.label}}</text>
+        <text class="highlight-text" user-select>{{row.text}}</text>
+      </view>
+    </view>
+
     <view class="section-head">
       <view class="section-title">到期提醒</view>
     </view>
@@ -40,27 +54,45 @@
     </view>
     <view wx:if="{{!detail.orders.length}}" class="card empty-card">暂无工单</view>
     <view wx:else class="order-list">
-      <view class="card order-card" wx:for="{{detail.orders}}" wx:key="id">
+      <view class="card order-card" wx:for="{{detail.orders}}" wx:for-item="order" wx:key="id">
         <view class="order-head">
-          <view class="order-date">{{item.dateText}}</view>
+          <view class="order-date">{{order.dateText}}</view>
           <view class="order-head-right">
-            <view class="order-status order-status-{{item.status}}">{{item.statusLabel}}</view>
-            <view class="order-edit" data-id="{{item.id}}" catchtap="openOrderEdit">编辑 ›</view>
+            <view class="order-status order-status-{{order.status}}">{{order.statusLabel}}</view>
+            <view class="order-edit" data-id="{{order.id}}" catchtap="openOrderEdit">编辑 ›</view>
           </view>
         </view>
-        <view class="order-demand">{{item.demand}}</view>
-        <view class="order-record" wx:if="{{item.recordLines.length}}">
-          <view class="record-line" wx:for="{{item.recordLines}}" wx:for-item="line" wx:key="key">
+        <view class="order-highlights">
+          <view class="highlight-row" wx:for="{{order.highlights}}" wx:for-item="row" wx:key="key">
+            <text class="highlight-label">{{row.label}}</text>
+            <text class="highlight-text" user-select>{{row.text}}</text>
+          </view>
+        </view>
+        <view class="order-record" wx:if="{{order.recordLines.length}}">
+          <view class="record-line" wx:for="{{order.recordLines}}" wx:for-item="line" wx:key="key">
             <text class="record-label">{{line.label}}</text>
             <text class="record-text" user-select>{{line.text}}</text>
           </view>
         </view>
-        <view class="order-works" wx:if="{{item.works.length}}">
-          <view class="work-tag" wx:for="{{item.works}}" wx:for-item="work" wx:key="*this">{{work}}</view>
+        <view class="order-images" wx:if="{{order.images.length}}">
+          <image
+            class="order-image"
+            wx:for="{{order.images}}"
+            wx:for-item="img"
+            wx:key="id"
+            src="{{img.url}}"
+            mode="aspectFill"
+            data-order="{{order.id}}"
+            data-image="{{img.id}}"
+            bindtap="previewRecordImage"
+          />
+        </view>
+        <view class="order-works" wx:if="{{order.works.length}}">
+          <view class="work-tag" wx:for="{{order.works}}" wx:for-item="work" wx:key="*this">{{work}}</view>
         </view>
         <view class="order-foot">
-          <text class="order-mileage" wx:if="{{item.mileageText}}">{{item.mileageText}}</text>
-          <text class="order-total" wx:if="{{item.totalText}}">¥{{item.totalText}}</text>
+          <text class="order-mileage" wx:if="{{order.mileageText}}">{{order.mileageText}}</text>
+          <text class="order-total" wx:if="{{order.totalText}}">¥{{order.totalText}}</text>
         </view>
       </view>
     </view>

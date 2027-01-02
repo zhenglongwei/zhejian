@@ -14,7 +14,7 @@ const IMAGE_PROCESS = 'image/resize,w_1200/format,jpg/quality,q_78';
 const FIELD_LIMITS = {
   plate: 20, vin: 17, brand: 40, model: 80, modelYear: 20, vehicle: 200,
   ownerName: 40, ownerPhone: 30,
-  symptom: 1200, inspection: 1200, repair: 1200, result: 1200, costNote: 1000, warranty: 800,
+  symptom: 1200, inspection: 1200, repair: 1200, notDone: 1000, result: 1200, costNote: 1000, warranty: 800,
   maintenanceDueAt: 20, insuranceDueAt: 20, inspectionDueAt: 20, summary: 200
 };
 
@@ -113,12 +113,12 @@ function buildPrompt(text) {
     '字段要求：',
     'plate：车牌号（没有就空字符串）；vin：17 位车架号（没有就空）；brand/model/modelYear：品牌、车型、年款（能确定才写）；vehicle：车型描述（如“大众朗逸 2019款 1.4T”）；mileage：里程数字（公里，只填数字，没有就 0）。',
     'ownerName：车主称呼/姓名（聊天中明确出现才填，不要从“老板”猜）；ownerPhone：车主手机号（出现才填）；',
-    'symptom：车主报修现象或送修需求；inspection：检查过程与发现；repair：维修/施工/更换方案；result：维修结果/交车情况；costNote：费用、报价、配件说明；warranty：质保说明。只写聊天里说到的，没提到就空字符串。',
+    'symptom：车主报修现象或送修需求；inspection：检查过程与发现；repair：做了什么（实际维修/施工/更换方案）；notDone：没做什么（车主暂缓、建议下次再做、本次明确不做的项目及原因，只写聊天里明确说到的）；result：维修结果/交车情况；costNote：费用、报价、配件说明；warranty：质保说明。只写聊天里说到的，没提到就空字符串。',
     'maintenanceDueAt/insuranceDueAt/inspectionDueAt：聊天里明确提到的下次保养、保险到期、年检到期日期，统一转为 YYYY-MM-DD；只提到“下个月/明年”等无法确定具体日期的留空。',
     'summary：一句话概括这次车主需求（最多 40 字）。',
     '如果附带聊天截图，请同时读取截图中的文字、车辆信息、报价/项目/日期等可见事实，与粘贴的文字合并；截图里看不清或不确定的内容不要猜。',
     '只输出一个 JSON 对象，不要 Markdown、不要解释。格式：',
-    '{"plate":"","vin":"","brand":"","model":"","modelYear":"","vehicle":"","mileage":0,"ownerName":"","ownerPhone":"","symptom":"","inspection":"","repair":"","result":"","costNote":"","warranty":"","maintenanceDueAt":"","insuranceDueAt":"","inspectionDueAt":"","summary":""}',
+    '{"plate":"","vin":"","brand":"","model":"","modelYear":"","vehicle":"","mileage":0,"ownerName":"","ownerPhone":"","symptom":"","inspection":"","repair":"","notDone":"","result":"","costNote":"","warranty":"","maintenanceDueAt":"","insuranceDueAt":"","inspectionDueAt":"","summary":""}',
     '聊天文字：',
     String(text || '').trim() || '（未粘贴文字，仅识别截图）'
   ].join('\n');

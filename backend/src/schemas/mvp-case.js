@@ -82,6 +82,7 @@ const workRecordSchema = z.object({
   symptom: z.string().trim().max(2000).optional().default(''),
   inspection: z.string().trim().max(2500).optional().default(''),
   repair: z.string().trim().max(3000).optional().default(''),
+  notDone: z.string().trim().max(1000).optional().default(''),
   result: z.string().trim().max(2000).optional().default(''),
   costNote: z.string().trim().max(1000).optional().default(''),
   warranty: z.string().trim().max(800).optional().default(''),

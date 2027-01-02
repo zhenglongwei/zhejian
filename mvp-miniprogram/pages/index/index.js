@@ -4,7 +4,7 @@ const MAX_PHOTOS = 18;
 const MAX_PICK_PER_TIME = 9;
 const MAX_CHAT_IMAGES = 9;
 const VALID_VIN = /^[A-HJ-NPR-Z0-9]{17}$/;
-const NARRATIVE_KEYS = ['symptom', 'inspection', 'repair', 'result', 'costNote', 'warranty'];
+const NARRATIVE_KEYS = ['symptom', 'inspection', 'repair', 'notDone', 'result', 'costNote', 'warranty'];
 // 文案里的“处理思路/处理过程”是生成结果，不回写到工单的检测/施工输入框。
 const DIAGNOSIS_ANSWER_KEY = { inspection: 'analysis', repair: 'process' };
 const EXTRA_ANSWER_KEYS = ['analysis', 'process'];
@@ -18,7 +18,7 @@ const PHOTO_GROUPS = [
 const CARD_TEXT_KEYS = {
   symptom: ['symptom'],
   inspection: ['inspection'],
-  work: ['repair', 'result'],
+  work: ['repair', 'notDone', 'result'],
   cost: ['costNote'],
   warranty: ['warranty']
 };
@@ -33,6 +33,7 @@ const ANSWER_CARD_KEY = {
   symptom: 'symptom',
   inspection: 'inspection',
   repair: 'work',
+  notDone: 'work',
   result: 'work',
   costNote: 'cost',
   warranty: 'warranty'
@@ -227,7 +228,9 @@ Page({
     chatImages: [],
     maxChatImages: MAX_CHAT_IMAGES,
     chatUploading: false,
-    chatAnalyzing: false
+    chatAnalyzing: false,
+    previousWorkOrder: null,
+    previousVehicleId: ''
   },
 
   async onLoad() {
@@ -359,17 +362,17 @@ Page({
       blocks: [],
       geo: null,
       geoMissing: [],
-      workOrderMeta: {
-        plate: String(fields.plate || '').trim(),
-        brand: String(fields.brand || '').trim(),
-        model: String(fields.model || '').trim(),
-        modelYear: String(fields.modelYear || '').trim(),
-        ownerName: String(fields.ownerName || '').trim(),
-        ownerPhone: String(fields.ownerPhone || '').trim(),
-        maintenanceDueAt: String(fields.maintenanceDueAt || '').trim(),
-        insuranceDueAt: String(fields.insuranceDueAt || '').trim(),
-        inspectionDueAt: String(fields.inspectionDueAt || '').trim()
-      },
+      workOrderMeta: Object.assign({}, this.data.workOrderMeta || {}, {
+        plate: String(fields.plate || '').trim() || String((this.data.workOrderMeta || {}).plate || ''),
+        brand: String(fields.brand || '').trim() || String((this.data.workOrderMeta || {}).brand || ''),
+        model: String(fields.model || '').trim() || String((this.data.workOrderMeta || {}).model || ''),
+        modelYear: String(fields.modelYear || '').trim() || String((this.data.workOrderMeta || {}).modelYear || ''),
+        ownerName: String(fields.ownerName || '').trim() || String((this.data.workOrderMeta || {}).ownerName || ''),
+        ownerPhone: String(fields.ownerPhone || '').trim() || String((this.data.workOrderMeta || {}).ownerPhone || ''),
+        maintenanceDueAt: String(fields.maintenanceDueAt || '').trim() || String((this.data.workOrderMeta || {}).maintenanceDueAt || ''),
+        insuranceDueAt: String(fields.insuranceDueAt || '').trim() || String((this.data.workOrderMeta || {}).insuranceDueAt || ''),
+        inspectionDueAt: String(fields.inspectionDueAt || '').trim() || String((this.data.workOrderMeta || {}).inspectionDueAt || '')
+      }),
       published: null
     };
     patch.hasContent = this.computeHasContent(patch);
@@ -404,6 +407,8 @@ Page({
       const recognizedVin = normalizeVin(fields.vin || '');
       if (VALID_VIN.test(recognizedVin) && this.data.decodedVin !== recognizedVin) {
         await this.decodeVinFor(recognizedVin);
+      } else {
+        await this.lookupPreviousVehicle();
       }
       wx.showToast({ title: '已识别并填入', icon: 'success' });
       setTimeout(() => {
@@ -735,17 +740,17 @@ Page({
         const vehicle = [decoded.brand, model].filter(Boolean).join(' ').trim();
         if (!vehicle) {
           this.setData(Object.assign({ decodedVin: '', vinNote: '未解析到车型，可直接生成' }, emptyVehiclePatch));
-          return;
+        } else {
+          const details = pickVehicleDetails(decoded);
+          this.setData({
+            vehicle,
+            decodedVin: vin,
+            vehicleDetails: details,
+            vehicleSpecText: buildVehicleSpecText(details),
+            vinError: '',
+            vinNote: ''
+          });
         }
-        const details = pickVehicleDetails(decoded);
-        this.setData({
-          vehicle,
-          decodedVin: vin,
-          vehicleDetails: details,
-          vehicleSpecText: buildVehicleSpecText(details),
-          vinError: '',
-          vinNote: ''
-        });
       } catch (error) {
         if (seq === this._decodeSeq && normalizeVin(this.data.vin) === vin) {
           this.setData(Object.assign({ decodedVin: '', vinNote: error.message || '车型解析失败，可直接生成' }, emptyVehiclePatch));
@@ -753,6 +758,7 @@ Page({
       } finally {
         if (seq === this._decodeSeq) this.setData({ decodingVehicle: false });
       }
+      if (seq === this._decodeSeq) await this.lookupPreviousVehicle();
     })();
     this._decodePromise = task;
     task.then(() => {
@@ -761,14 +767,64 @@ Page({
     return task;
   },
 
+  async lookupPreviousVehicle() {
+    const meta = this.data.workOrderMeta || {};
+    const plate = String(meta.plate || '').trim();
+    const vin = normalizeVin(this.data.vin || '');
+    const key = `${plate}|${vin}`;
+    if (!plate && !vin) {
+      this._lookupKey = '';
+      this.setData({ previousWorkOrder: null, previousVehicleId: '' });
+      return;
+    }
+    if (this._lookupKey === key) return;
+    this._lookupKey = key;
+    const seq = (this._lookupSeq || 0) + 1;
+    this._lookupSeq = seq;
+    try {
+      const result = await api.lookupCustomerVehicle({ plate: plate || '', vin: vin || '' });
+      if (seq !== this._lookupSeq) return;
+      if (!result || !result.found || !result.customer) {
+        this.setData({ previousWorkOrder: null, previousVehicleId: '' });
+        return;
+      }
+      const customer = result.customer || {};
+      const last = customer.lastWorkOrder || null;
+      const due = customer.due || {};
+      const metaNow = this.data.workOrderMeta || {};
+      const nextMeta = Object.assign({}, metaNow);
+      if (!nextMeta.plate && customer.plate) nextMeta.plate = customer.plate;
+      if (!nextMeta.ownerName && customer.ownerName) nextMeta.ownerName = customer.ownerName;
+      if (!nextMeta.ownerPhone && customer.ownerPhone) nextMeta.ownerPhone = customer.ownerPhone;
+      if (!nextMeta.maintenanceDueAt && due.maintenance && due.maintenance.dueDate) nextMeta.maintenanceDueAt = due.maintenance.dueDate;
+      if (!nextMeta.insuranceDueAt && due.insurance && due.insurance.dueDate) nextMeta.insuranceDueAt = due.insurance.dueDate;
+      if (!nextMeta.inspectionDueAt && due.inspection && due.inspection.dueDate) nextMeta.inspectionDueAt = due.inspection.dueDate;
+      this.setData({
+        previousWorkOrder: last
+          ? Object.assign({}, last, { dateText: formatPublishedDate(last.createdAt) })
+          : null,
+        previousVehicleId: result.vehicleId || customer.id || '',
+        workOrderMeta: nextMeta
+      });
+    } catch (error) {
+      if (seq === this._lookupSeq) this.setData({ previousWorkOrder: null, previousVehicleId: '' });
+    }
+  },
+
   onVinBlur() {
     const vin = normalizeVin(this.data.vin);
-    if (!vin) return;
+    if (!vin) {
+      this.lookupPreviousVehicle();
+      return;
+    }
     if (!VALID_VIN.test(vin)) {
       this.setData({ vinError: '请输入 17 位车架号' });
       return;
     }
-    if (this.data.decodedVin === vin && this.data.vehicle) return;
+    if (this.data.decodedVin === vin && this.data.vehicle) {
+      this.lookupPreviousVehicle();
+      return;
+    }
     this.decodeVinFor(vin);
   },
 
@@ -1110,6 +1166,7 @@ Page({
             symptom: recordSource.symptom || article.symptom || '',
             inspection: recordSource.inspection || article.inspection || '',
             repair: recordSource.repair || article.repair || '',
+            notDone: recordSource.notDone || '',
             result: recordSource.result || article.result || '',
             costNote: recordSource.costNote || article.costNote || '',
             warranty: recordSource.warranty || article.warranty || '',

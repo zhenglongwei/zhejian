@@ -590,3 +590,9 @@
 .is-busy {
   opacity: 0.6;
 }
+
+.stage-field {
+  margin-top: 24rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx solid #E8EEE9;
+}

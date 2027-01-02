@@ -39,6 +39,16 @@
       </view>
       <view class="model">{{item.modelText}}</view>
       <view class="owner">{{item.ownerText}}</view>
+      <view class="last-work" wx:if="{{item.lastOrderRows.length}}">
+        <view class="last-work-head">
+          <text class="last-work-title">上次工单</text>
+          <text class="last-work-date">{{item.lastOrderDate}}</text>
+        </view>
+        <view class="last-work-row" wx:for="{{item.lastOrderRows}}" wx:for-item="row" wx:key="key">
+          <text class="last-work-label">{{row.label}}</text>
+          <text class="last-work-text">{{row.text}}</text>
+        </view>
+      </view>
       <view class="due-list">
         <view class="due-row" wx:for="{{item.dueRows}}" wx:for-item="due" wx:key="key">
           <text class="due-label">{{due.label}}</text>

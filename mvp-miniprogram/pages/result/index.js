@@ -1,4 +1,5 @@
 const api = require('../../services/api');
+const { WORK_ORDER_STAGES } = require('../../constants/work-order-template');
 
 const MAX_PHOTOS = 18;
 const MAX_PICK_PER_TIME = 9;
@@ -10,14 +11,7 @@ const CASE_SECTIONS = [
   { key: 'costNote', label: '费用说明', placeholder: '费用汇总、配件选择或报价口径', max: 1000 },
   { key: 'warranty', label: '质保说明', placeholder: '质保范围与期限', max: 800 }
 ];
-const WORK_SECTIONS = [
-  { key: 'symptom', label: '症状登记', placeholder: '车主报修时的症状、场景或送修需求', max: 2000 },
-  { key: 'inspection', label: '检测记录', placeholder: '检查部位、读数、现象和判断依据', max: 2500 },
-  { key: 'repair', label: '施工记录', placeholder: '施工项目、配件和具体过程', max: 3000 },
-  { key: 'result', label: '修后结果', placeholder: '修完后的验证结果或交车状态', max: 2000 },
-  { key: 'costNote', label: '报价 / 费用', placeholder: '报价项目、配件、价格和车主确认情况', max: 1000 },
-  { key: 'warranty', label: '质保', placeholder: '质保范围与期限', max: 800 }
-];
+const WORK_SECTIONS = WORK_ORDER_STAGES.reduce((list, stage) => list.concat(stage.fields), []);
 const PHOTO_GROUPS = [
   { key: 'intake', label: '接车资料', limit: 4, sectionKey: 'symptom', defaultSelected: false },
   { key: 'inspection', label: '检测照片', limit: 9, sectionKey: 'repair', defaultSelected: true },
@@ -27,7 +21,7 @@ const PHOTO_GROUPS = [
   { key: 'chat', label: '聊天截图', limit: 9, sectionKey: 'symptom', defaultSelected: false }
 ];
 const ARTICLE_TEXT_KEYS = ['title', 'vehicle', 'serviceName', 'summary', 'symptom', 'inspection', 'repair', 'result', 'costNote', 'warranty'];
-const RECORD_TEXT_KEYS = ['symptom', 'inspection', 'repair', 'result', 'costNote', 'warranty', 'analysis', 'process'];
+const RECORD_TEXT_KEYS = ['symptom', 'inspection', 'repair', 'notDone', 'result', 'costNote', 'warranty', 'analysis', 'process'];
 const ENTERPRISE_FIELDS = [
   { key: 'name', label: '企业名称', min: 2 },
   { key: 'address', label: '企业地址', min: 2 },
@@ -217,6 +211,7 @@ Page({
     photoTotal: 0,
     maxPhotos: MAX_PHOTOS,
     caseSections: CASE_SECTIONS,
+    workStages: WORK_ORDER_STAGES,
     workSections: WORK_SECTIONS,
     dirty: false,
     saving: false,

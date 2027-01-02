@@ -115,7 +115,8 @@
       <view class="card error-card" wx:elif="{{workOrderError}}">{{workOrderError}}</view>
 
       <view class="section-head">
-        <text class="section-title">车辆与车主</text>
+        <text class="section-title">接车</text>
+        <text class="section-meta">车辆与车主</text>
       </view>
       <view class="card form-card">
         <view class="form-grid">
@@ -152,17 +153,26 @@
             <input class="edit-input" value="{{vehicleForm.ownerPhone}}" maxlength="30" data-field="ownerPhone" bindinput="onVehicleInput" placeholder="手机号" placeholder-class="ph" />
           </view>
         </view>
-      </view>
-
-      <view class="section-head">
-        <text class="section-title">工单记录</text>
-      </view>
-      <view class="card article-card">
-        <view class="section-block" wx:for="{{workSections}}" wx:key="key">
-          <view class="field-label">{{item.label}}</view>
-          <textarea class="edit-textarea" value="{{record[item.key]}}" maxlength="{{item.max}}" data-key="{{item.key}}" bindinput="onRecordInput" placeholder="{{item.placeholder}}" placeholder-class="ph" auto-height></textarea>
+        <view class="section-block stage-field">
+          <view class="field-label">{{workStages[0].fields[0].label}}</view>
+          <textarea class="edit-textarea" value="{{record.symptom}}" maxlength="{{workStages[0].fields[0].max}}" data-key="symptom" bindinput="onRecordInput" placeholder="{{workStages[0].fields[0].placeholder}}" placeholder-class="ph" auto-height></textarea>
         </view>
       </view>
+
+      <block wx:for="{{workStages}}" wx:for-item="stage" wx:for-index="stageIndex" wx:key="key">
+        <block wx:if="{{stageIndex > 0}}">
+          <view class="section-head">
+            <text class="section-title">{{stage.label}}</text>
+            <text class="section-meta">{{stage.hint}}</text>
+          </view>
+          <view class="card article-card">
+            <view class="section-block" wx:for="{{stage.fields}}" wx:for-item="field" wx:key="key">
+              <view class="field-label">{{field.label}}</view>
+              <textarea class="edit-textarea" value="{{record[field.key]}}" maxlength="{{field.max}}" data-key="{{field.key}}" bindinput="onRecordInput" placeholder="{{field.placeholder}}" placeholder-class="ph" auto-height></textarea>
+            </view>
+          </view>
+        </block>
+      </block>
 
       <view class="section-head">
         <text class="section-title">工单图片</text>

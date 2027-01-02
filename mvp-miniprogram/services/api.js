@@ -293,6 +293,17 @@ function getCustomer(vehicleId) {
   });
 }
 
+function lookupCustomerVehicle(payload) {
+  const source = payload || {};
+  const query = [];
+  if (source.plate) query.push(`plate=${encodeURIComponent(source.plate)}`);
+  if (source.vin) query.push(`vin=${encodeURIComponent(source.vin)}`);
+  return request(`/merchant/mvp/customers/lookup${query.length ? `?${query.join('&')}` : ''}`, {
+    method: 'GET',
+    timeout: 20000
+  });
+}
+
 function getWorkOrder(orderId) {
   return request(`/merchant/mvp/workorders/${encodeURIComponent(orderId)}`, {
     method: 'GET',
@@ -376,6 +387,7 @@ module.exports = {
   applyChat,
   listCustomers,
   getCustomer,
+  lookupCustomerVehicle,
   getWorkOrder,
   updateWorkOrder,
   scanCustomerVehicle,

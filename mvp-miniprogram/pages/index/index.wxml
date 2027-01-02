@@ -28,6 +28,29 @@
     <view class="result-entry-link">查看 ›</view>
   </view>
 
+  <view class="card prev-order-card" wx:if="{{previousWorkOrder}}">
+    <view class="prev-order-head">
+      <text class="prev-order-title">上次工单</text>
+      <text class="prev-order-date">{{previousWorkOrder.dateText}}</text>
+    </view>
+    <view class="prev-order-row">
+      <text class="prev-order-label">诉求</text>
+      <text class="prev-order-text">{{previousWorkOrder.demand || '未填写'}}</text>
+    </view>
+    <view class="prev-order-row">
+      <text class="prev-order-label">做了什么</text>
+      <text class="prev-order-text">{{previousWorkOrder.done || '未填写'}}</text>
+    </view>
+    <view class="prev-order-row">
+      <text class="prev-order-label">没做什么</text>
+      <text class="prev-order-text">{{previousWorkOrder.notDone || '未填写'}}</text>
+    </view>
+    <view class="prev-order-row">
+      <text class="prev-order-label">质保</text>
+      <text class="prev-order-text">{{previousWorkOrder.warranty || '未填写'}}</text>
+    </view>
+  </view>
+
   <view class="card chat-card">
     <view class="chat-head">
       <view class="chat-head-left">
@@ -215,7 +238,7 @@
       </view>
     </view>
     <block wx:if="{{inputModes.work === 'text'}}">
-      <view class="field-sublabel">施工记录</view>
+      <view class="field-sublabel">做了什么</view>
       <textarea
         class="field-textarea"
         value="{{answers.repair}}"
@@ -224,6 +247,17 @@
         data-key="repair"
         bindinput="onAnswerInput"
         maxlength="1000"
+        auto-height
+      ></textarea>
+      <view class="field-sublabel">没做什么</view>
+      <textarea
+        class="field-textarea"
+        value="{{answers.notDone}}"
+        placeholder="车主暂缓、建议下次做或本次未做及原因"
+        placeholder-class="ph"
+        data-key="notDone"
+        bindinput="onAnswerInput"
+        maxlength="800"
         auto-height
       ></textarea>
       <view class="field-sublabel">修后结果</view>

@@ -36,6 +36,7 @@ const ANSWER_LABELS = {
   symptom: '症状登记（客户需求原始记录）',
   inspection: '检测记录（工单检测过程）',
   repair: '施工记录（工单施工过程）',
+  notDone: '没做什么（车主暂缓/建议下次/本次明确不做及原因）',
   result: '修后结果/交车记录',
   costNote: '报价与费用记录（工单报价过程）',
   warranty: '质保信息',
@@ -314,6 +315,7 @@ function buildPrompt(answers, store) {
     '5.1 客户需求(symptom)：对应工单的“症状登记”，写清车主报修时的场景、症状和想解决的问题，保留症状细节，不扩写不编造。',
     '5.2 处理思路(inspection)：看到这个故障时先出一段总结性的故障分析，讲清可能是什么问题、判断依据或检查方向、为什么建议这样处理；这是分析摘要，不要把检测项流水账搬到这里。',
     '5.3 处理过程(repair)：按实际顺序完整写清“检测→报价→施工”三个环节。检测保留检查部位、读数/现象、判断依据（含门店填写的检测记录和图片可见事实）；报价保留项目、配件品牌/型号（有就写）、数量/价格、车主确认或同意情况（有就写）；施工保留项目、更换配件、施工步骤和过程事实。不得只写一两句概括，不得省略工单文字或图片里已经明确给出的事实；可以用自然段或“检测/报价/施工”小标题。',
+    '5.3.1 没做什么(notDone)：只提取信息里明确说的未做项目及原因（例如车主暂缓、建议下次再做、本次未处理），用于内部工单，不要编造；没有就空字符串。',
     '5.4 修后结果(result)：修完后的验证结果、路试/质检或交车状态。',
     '5.5 费用说明(costNote)：费用汇总或报价口径，与处理过程中的报价明细保持一致，不得矛盾；质保说明(warranty)写质保范围与期限。',
     '5.6 summary 用一两句话直接回答客户需求、门店判断和处理结果。使用消费者能看懂的口吻，但不要把工单事实删掉。',
@@ -321,7 +323,7 @@ function buildPrompt(answers, store) {
     '7. 标题要自然包含车型和车主的问题或需求关键词，方便车主搜索和 AI 引用，但不要堆关键词；vehicle 字段要保留车型、年款和已知车辆配置（排量、变速箱、发动机型号、底盘代号等），不要省略门店提供的配置。',
     '8. 如果提供了检测照片，请从检测照片中提取可见的检测发现，放入 inspectionFindings 数组（没有就空数组）。每个发现只写照片里能看到的事实：name 为部位或配件名称（如制动摩擦片、制动盘、轮胎、蓄电池、机油等），bodyPart 为位置（如左前、前轮、后轮，可空），value 为明确读数数值（没有就 null），unit 为读数单位（如 mm、%、V），note 为可见现象或读数原文。不要写处理建议，不要引用标准，不要猜测。',
     '9. 只输出 JSON，不要输出 Markdown 或解释。格式：',
-    '{"title":"案例标题","vehicle":"车型/年款/排量/变速箱/发动机型号/里程","serviceName":"服务项目","summary":"一句话摘要","symptom":"客户需求（来自症状登记）","inspection":"处理思路（故障分析总结）","repair":"处理过程（检测、报价、施工完整过程）","result":"修后结果","costNote":"费用说明","warranty":"质保说明","faq":[{"question":"问题","answer":"回答"}],"inspectionFindings":[{"name":"制动摩擦片","bodyPart":"前轮","value":2.2,"unit":"mm","note":"厚度约2.2mm"}]}',
+    '{"title":"案例标题","vehicle":"车型/年款/排量/变速箱/发动机型号/里程","serviceName":"服务项目","summary":"一句话摘要","symptom":"客户需求（来自症状登记）","inspection":"处理思路（故障分析总结）","repair":"处理过程（检测、报价、施工完整过程）","notDone":"没做什么（明确未做项目及原因，没有就空字符串）","result":"修后结果","costNote":"费用说明","warranty":"质保说明","faq":[{"question":"问题","answer":"回答"}],"inspectionFindings":[{"name":"制动摩擦片","bodyPart":"前轮","value":2.2,"unit":"mm","note":"厚度约2.2mm"}]}',
     ...storeProfileLines(store),
     buildUserPrompt(answers)
   ].filter(Boolean).join('\n');
@@ -759,6 +761,23 @@ async function extractInspectionFindings(images, options) {
   }
 }
 
+// 工单模板固定为四段：接车（诉求）→ 检测（检测记录）→ 施工（做了什么 / 没做什么 / 报价）→ 交车（修后结果 / 质保）。
+// 把聊天截图、用户上传照片、手填内容与 AI 文案统一回填到这套模板字段，避免工单缺项或只存在文案里。
+function buildWorkOrderRecord(answers, article, raw) {
+  const input = answers || {};
+  const written = article || {};
+  const extracted = raw && typeof raw === 'object' ? raw : {};
+  return {
+    symptom: cleanText(input.symptom || written.symptom || extracted.symptom || '', 2000),
+    inspection: cleanText(input.inspection || written.inspection || extracted.inspection || '', 2500),
+    repair: cleanText(input.repair || written.repair || extracted.repair || '', 3000),
+    notDone: cleanText(input.notDone || extracted.notDone || '', 1000),
+    costNote: cleanText(input.costNote || written.costNote || extracted.costNote || '', 1000),
+    result: cleanText(input.result || written.result || extracted.result || '', 2000),
+    warranty: cleanText(input.warranty || written.warranty || extracted.warranty || '', 800)
+  };
+}
+
 async function generate(input, auth, options = {}) {
   const inputAnswers = (input && input.answers) || {};
   const groupsInput = input && input.images && typeof input.images === 'object' && !Array.isArray(input.images)
@@ -789,8 +808,10 @@ async function generate(input, auth, options = {}) {
   const standards = applyDetectionStandards(article, findings, article.vehicle || answers.vehicle);
   const diagnosis = diagnosisFor(article);
   const geo = geoDiagnosisFor(article, vehicleDetails);
+  const workOrderRecord = buildWorkOrderRecord(answers, article, raw);
   return {
     article,
+    workOrderRecord,
     diagnosis,
     geo,
     standards,

@@ -23,6 +23,7 @@ const RECORD_TEXT_MAX = {
   symptom: 2000,
   inspection: 2500,
   repair: 3000,
+  notDone: 1000,
   result: 2000,
   costNote: 1000,
   warranty: 800,
@@ -168,7 +169,7 @@ function orderRecord(order) {
   const record = parseRecordValue(order && order.mvpRecord);
   if (!Object.keys(record).length) return null;
   const out = {};
-  ['symptom', 'inspection', 'repair', 'result', 'costNote', 'warranty', 'analysis', 'process'].forEach((key) => {
+  ['symptom', 'inspection', 'repair', 'notDone', 'result', 'costNote', 'warranty', 'analysis', 'process'].forEach((key) => {
     const value = cleanText(record[key], key === 'repair' ? 3000 : 2000);
     if (value) out[key] = value;
   });
@@ -258,6 +259,21 @@ function dueViewOf(reminder) {
   };
 }
 
+function workOrderHighlight(order) {
+  if (!order) return null;
+  const stored = parseRecordValue(order.mvpRecord);
+  const record = orderRecord(order) || {};
+  return {
+    orderId: order.id,
+    createdAt: order.createdAt || null,
+    deliveredAt: order.deliveredAt || null,
+    demand: cleanText(stored.symptom || order.ownerRequest || '', 2000),
+    done: cleanText(stored.repair || stored.process || '', 3000),
+    notDone: cleanText(stored.notDone || '', 1000),
+    warranty: cleanText(stored.warranty || '', 800)
+  };
+}
+
 function buildCustomerSummary(vehicle, orders, reminderRows, now) {
   const list = orders || [];
   const owner = latestOwner(list, vehicle);
@@ -276,6 +292,7 @@ function buildCustomerSummary(vehicle, orders, reminderRows, now) {
     orderCount: list.length,
     lastVisitAt: last ? last.createdAt : null,
     lastMileage: last ? Number(last.intakeMileage) || 0 : 0,
+    lastWorkOrder: workOrderHighlight(last),
     due: {
       maintenance: dueViewOf(due.maintenance),
       insurance: dueViewOf(due.insurance),
@@ -300,7 +317,7 @@ async function listCustomers(auth, query = {}, options = {}) {
     db.repairOrder.findMany({
       where: { storeId, vehicleId: { in: ids }, cancelledAt: null },
       orderBy: [{ createdAt: 'desc' }],
-      select: { id: true, vehicleId: true, ownerName: true, ownerPhone: true, intakeMileage: true, ownerRequest: true, createdAt: true, deliveredAt: true }
+      select: { id: true, vehicleId: true, ownerName: true, ownerPhone: true, intakeMileage: true, ownerRequest: true, mvpRecord: true, createdAt: true, deliveredAt: true }
     }),
     db.reminder.findMany({
       where: { storeId, vehicleId: { in: ids }, status: { in: OPEN_REMINDER_STATUSES } },
@@ -357,21 +374,26 @@ async function getCustomerDetail(auth, vehicleId, options = {}) {
     })
   ]);
   const summary = buildCustomerSummary(vehicle, orders, reminderRows, now);
-  const orderViews = (orders || []).map((order) => ({
-    id: order.id,
-    plate: isPlaceholderPlate(order.plateNumber) ? '' : order.plateNumber,
-    createdAt: order.createdAt,
-    deliveredAt: order.deliveredAt || null,
-    status: order.deliveredAt ? 'delivered' : 'open',
-    statusLabel: order.deliveredAt ? '已交车' : '进行中',
-    mileage: Number(order.intakeMileage) || 0,
-    demand: order.ownerRequest || '',
-    works: orderWorks(order),
-    totalCents: orderTotalCents(order),
-    record: orderRecord(order)
-  }));
+  const orderViews = (orders || []).map((order) => {
+    const stored = parseRecordValue(order.mvpRecord);
+    return {
+      id: order.id,
+      plate: isPlaceholderPlate(order.plateNumber) ? '' : order.plateNumber,
+      createdAt: order.createdAt,
+      deliveredAt: order.deliveredAt || null,
+      status: order.deliveredAt ? 'delivered' : 'open',
+      statusLabel: order.deliveredAt ? '已交车' : '进行中',
+      mileage: Number(order.intakeMileage) || 0,
+      demand: order.ownerRequest || '',
+      works: orderWorks(order),
+      totalCents: orderTotalCents(order),
+      record: orderRecord(order),
+      images: recordImagesView(stored.images, storeId)
+    };
+  });
   return {
     vehicle: summary,
+    lastWorkOrder: summary.lastWorkOrder,
     due: summary.due,
     summary: {
       orderCount: summary.orderCount,
@@ -381,6 +403,34 @@ async function getCustomerDetail(auth, vehicleId, options = {}) {
     },
     orders: orderViews
   };
+}
+
+// 扫车牌/VIN 或聊天识别带出车辆时只读查询：命中就返回上次工单重点和车辆档案，不主动建档。
+async function lookupCustomerVehicle(auth, query = {}, options = {}) {
+  const db = options.db || prisma;
+  const now = options.now || new Date();
+  const storeId = auth.storeId;
+  const plate = normalizePlate(cleanText(query.plate, 20));
+  const vin = cleanText(query.vin, 17).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 17);
+  if (!plate && !vin) return { found: false };
+  const vehicle = await findVehicleForScan(db, storeId, {
+    plate: isPlaceholderPlate(plate) ? '' : plate,
+    vin
+  });
+  if (!vehicle) return { found: false };
+  const [orders, reminderRows] = await Promise.all([
+    db.repairOrder.findMany({
+      where: { storeId, vehicleId: vehicle.id, cancelledAt: null },
+      orderBy: [{ createdAt: 'desc' }],
+      take: 30
+    }),
+    db.reminder.findMany({
+      where: { storeId, vehicleId: vehicle.id, status: { in: OPEN_REMINDER_STATUSES } },
+      orderBy: [{ dueAt: 'asc' }]
+    })
+  ]);
+  const summary = buildCustomerSummary(vehicle, orders, reminderRows, now);
+  return { found: true, vehicleId: vehicle.id, customer: summary };
 }
 
 async function findVehicleForScan(db, storeId, { plate, vin }) {
@@ -443,6 +493,7 @@ function cleanChatFields(input = {}) {
     symptom: cleanText(input.symptom, 1200),
     inspection: cleanText(input.inspection, 1200),
     repair: cleanText(input.repair, 1200),
+    notDone: cleanText(input.notDone, 1000),
     result: cleanText(input.result, 1200),
     costNote: cleanText(input.costNote, 1000),
     warranty: cleanText(input.warranty, 800),
@@ -474,6 +525,7 @@ function prefillFromChat(fields) {
       symptom: fields.symptom || '',
       inspection: fields.inspection || '',
       repair: fields.repair || '',
+      notDone: fields.notDone || '',
       result: fields.result || '',
       costNote: fields.costNote || '',
       warranty: fields.warranty || ''
@@ -522,6 +574,21 @@ async function createChatWorkOrder(auth, rawFields, options = {}) {
     }
     const plateNumber = isPlaceholderPlate(fields.plate) ? '待登记' : fields.plate;
     const demand = fields.symptom || fields.repair || fields.vehicle || '微信聊天识别的维修工单';
+    const record = {
+      version: 1,
+      source: 'chat',
+      vehicleText: fields.vehicle || [fields.brand, fields.model, fields.modelYear ? `${fields.modelYear}款` : ''].filter(Boolean).join(' '),
+      mileage: fields.mileage,
+      symptom: fields.symptom,
+      inspection: fields.inspection,
+      repair: fields.repair,
+      notDone: fields.notDone,
+      result: fields.result,
+      costNote: fields.costNote,
+      warranty: fields.warranty,
+      vin: fields.vin,
+      images: {}
+    };
     const order = await tx.repairOrder.create({
       data: {
         id: orderId,
@@ -532,6 +599,7 @@ async function createChatWorkOrder(auth, rawFields, options = {}) {
         ownerPhone: fields.ownerPhone,
         intakeMileage: fields.mileage,
         ownerRequest: demand,
+        mvpRecord: record,
         precheckSchemaVersion: VEHICLE_PRECHECK_SCHEMA_VERSION,
         createdById: auth.employeeId
       }
@@ -636,17 +704,19 @@ async function saveGeneratedWorkOrder(auth, input = {}, article = {}, options = 
   const ownerName = cleanText(meta.ownerName, 40);
   const ownerPhone = cleanText(meta.ownerPhone, 30);
   const mileage = parseMileage(input.mileage != null && input.mileage !== '' ? input.mileage : meta.mileage);
+  const templateRecord = options && options.record && typeof options.record === 'object' ? options.record : {};
   const record = {
-    version: 1,
+    version: 2,
     source,
     vehicleText,
     mileage,
-    symptom: generatedRecordText(answers.symptom, article.symptom, 1200),
-    inspection: generatedRecordText(answers.inspection, article.inspection, 2000),
-    repair: generatedRecordText(answers.repair, article.repair, 3000),
-    result: generatedRecordText(answers.result, article.result, 1200),
-    costNote: generatedRecordText(answers.costNote, article.costNote, 1000),
-    warranty: generatedRecordText(answers.warranty, article.warranty, 800),
+    symptom: generatedRecordText(templateRecord.symptom || answers.symptom, article.symptom, 2000),
+    inspection: generatedRecordText(templateRecord.inspection || answers.inspection, article.inspection, 2500),
+    repair: generatedRecordText(templateRecord.repair || answers.repair, article.repair, 3000),
+    notDone: cleanText(templateRecord.notDone || answers.notDone || '', 1000),
+    result: generatedRecordText(templateRecord.result || answers.result, article.result, 1200),
+    costNote: generatedRecordText(templateRecord.costNote || answers.costNote, article.costNote, 1000),
+    warranty: generatedRecordText(templateRecord.warranty || answers.warranty, article.warranty, 800),
     analysis: cleanText(answers.analysis, 1200),
     process: cleanText(answers.process, 1200),
     summary: cleanText(article.summary || article.title, 300),
@@ -788,6 +858,7 @@ async function getWorkOrderRecord(auth, orderId, options = {}) {
     symptom: cleanText(stored.symptom || order.ownerRequest || '', 2000),
     inspection: cleanText(stored.inspection || '', 2500),
     repair: cleanText(stored.repair || '', 3000),
+    notDone: cleanText(stored.notDone || '', 1000),
     result: cleanText(stored.result || '', 2000),
     costNote: cleanText(stored.costNote || '', 1000),
     warranty: cleanText(stored.warranty || '', 800),
@@ -934,6 +1005,7 @@ module.exports = {
   scanVehicle,
   createChatWorkOrder,
   findVehicleForScan,
+  lookupCustomerVehicle,
   plateVariants,
   parseMileage
 };

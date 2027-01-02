@@ -14,7 +14,7 @@ test('聊天字段清洗与日期归一化', () => {
   const fields = chat.normalizeFields({
     plate: ' 浙A12345 ', vin: 'lsv-ab1234567890 12', brand: '大众', model: '朗逸', modelYear: '2019',
     mileage: '约 5.2 万公里', ownerPhone: '13800001111',
-    maintenanceDueAt: '2027年2月1日', insuranceDueAt: '2027/03/08', inspectionDueAt: '明年三月', summary: '保养'
+    maintenanceDueAt: '2027年2月1日', insuranceDueAt: '2027/03/08', inspectionDueAt: '明年三月', summary: '保养', notDone: ' 建议下次换雨刮，车主暂缓 '
   });
   assert.equal(fields.vin, 'LSVAB123456789012');
   assert.equal(fields.mileage, 52000);
@@ -24,6 +24,7 @@ test('聊天字段清洗与日期归一化', () => {
   assert.equal(fields.insuranceDueAt, '2027-03-08');
   assert.equal(fields.inspectionDueAt, '');
   assert.equal(fields.vehicle, '大众 朗逸 2019款');
+  assert.equal(fields.notDone, '建议下次换雨刮，车主暂缓');
   assert.equal(chat.normalizeDate('2027-02-31'), '');
   assert.equal(chat.normalizeDate('2026年12月5日'), '2026-12-05');
   assert.equal(customer.displayVehicle({ brand: '丰田', model: '雷凌 2014款', modelYear: '2014' }), '丰田 雷凌 2014款');
@@ -45,7 +46,7 @@ test('analyzeChat：文字与截图一起交给视觉模型并解析 JSON', asyn
         return {
           choices: [{
             message: {
-              content: '```json\n{"plate":"浙A12345","brand":"宝马","model":"3系","modelYear":"2020","mileage":"约6万公里","symptom":"车主说保养灯亮，顺便检查刹车","inspection":"检查刹车片还剩 3mm","repair":"更换前刹车片","result":"已交车","costNote":"刹车片 680 元","warranty":"质保 1 年","insuranceDueAt":"2027-06-01","summary":"保养并换刹车片"}\n```'
+              content: '```json\n{"plate":"浙A12345","brand":"宝马","model":"3系","modelYear":"2020","mileage":"约6万公里","symptom":"车主说保养灯亮，顺便检查刹车","inspection":"检查刹车片还剩 3mm","repair":"更换前刹车片","notDone":"建议下次更换刹车油，车主暂缓","result":"已交车","costNote":"刹车片 680 元","warranty":"质保 1 年","insuranceDueAt":"2027-06-01","summary":"保养并换刹车片"}\n```'
             }
           }]
         };
@@ -71,6 +72,7 @@ test('analyzeChat：文字与截图一起交给视觉模型并解析 JSON', asyn
   assert.equal(result.fields.mileage, 60000);
   assert.equal(result.fields.symptom, '车主说保养灯亮，顺便检查刹车');
   assert.equal(result.fields.repair, '更换前刹车片');
+  assert.equal(result.fields.notDone, '建议下次更换刹车油，车主暂缓');
   assert.equal(result.fields.insuranceDueAt, '2027-06-01');
 });
 
@@ -490,4 +492,58 @@ test('结果页编辑案例/工单文字和图片后保存回同一张工单，�
   assert.equal(second.record.result, '再次路试正常');
   assert.equal(second.record.symptom, '过减速带底盘咯噔响');
   assert.equal(second.article.title, '奥迪A4L底盘异响（车主版）');
+});
+
+test('工单模板回填没做什么，上次工单重点随列表/详情/扫码查询带出', async () => {
+  const db = fakeCustomerDb();
+  const saved = await customer.saveGeneratedWorkOrder(AUTH, {
+    vin: '',
+    vehicle: '宝马3系',
+    vehicleDetails: { brand: '宝马', model: '3系', modelYear: '2020' },
+    mileage: '62000',
+    answers: { symptom: '刹车异响', inspection: '前片磨损', repair: '更换前刹车片', result: '异响消失', warranty: '1 年' },
+    images: { chat: [{ key: 'chat-1.jpg' }] },
+    workOrder: { plate: '浙B67890', ownerName: '李女士', ownerPhone: '13900002222', source: 'chat+photo' }
+  }, { title: '宝马3系刹车异响' }, {
+    db,
+    now: NOW,
+    record: {
+      symptom: '刹车异响',
+      inspection: '前片磨损',
+      repair: '更换前刹车片',
+      notDone: '建议下次更换后刹车片，车主暂缓',
+      result: '异响消失',
+      warranty: '1 年或 2 万公里'
+    }
+  });
+  const order = db.state.orders.find((item) => item.id === saved.orderId);
+  assert.equal(order.mvpRecord.notDone, '建议下次更换后刹车片，车主暂缓');
+  assert.equal(order.mvpRecord.warranty, '1 年或 2 万公里');
+
+  const detail = await customer.getCustomerDetail(AUTH, saved.vehicleId, { db, now: NOW });
+  assert.equal(detail.orders[0].record.notDone, '建议下次更换后刹车片，车主暂缓');
+  assert.equal(detail.lastWorkOrder.demand, '刹车异响');
+  assert.equal(detail.lastWorkOrder.done, '更换前刹车片');
+  assert.equal(detail.lastWorkOrder.notDone, '建议下次更换后刹车片，车主暂缓');
+  assert.equal(detail.lastWorkOrder.warranty, '1 年或 2 万公里');
+  assert.ok(detail.orders[0].images.chat.length >= 0);
+
+  const list = await customer.listCustomers(AUTH, {}, { db, now: NOW });
+  const card = list.items.find((item) => item.id === saved.vehicleId);
+  assert.equal(card.lastWorkOrder.notDone, '建议下次更换后刹车片，车主暂缓');
+
+  const lookup = await customer.lookupCustomerVehicle(AUTH, { vin: 'LSVAB123456789012' }, { db, now: NOW });
+  assert.equal(lookup.found, true);
+  const byPlate = await customer.lookupCustomerVehicle(AUTH, { plate: '浙B67890' }, { db, now: NOW });
+  assert.equal(byPlate.found, true);
+  assert.equal(byPlate.vehicleId, saved.vehicleId);
+  assert.equal(byPlate.customer.lastWorkOrder.warranty, '1 年或 2 万公里');
+  assert.equal(byPlate.customer.due.maintenance, null);
+  assert.equal((await customer.lookupCustomerVehicle(AUTH, { plate: '浙Z99999' }, { db, now: NOW })).found, false);
+
+  const edited = await customer.updateGeneratedWorkOrder(AUTH, saved.orderId, {
+    record: { notDone: '后刹车片留待下次' }
+  }, { db, now: NOW });
+  assert.equal(edited.record.notDone, '后刹车片留待下次');
+  assert.equal(edited.record.repair, '更换前刹车片');
 });

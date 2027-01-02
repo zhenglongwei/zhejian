@@ -1276,3 +1276,58 @@
 .result-entry-top + .chat-card {
   margin-top: 18rpx;
 }
+
+.prev-order-card {
+  margin-top: 20rpx;
+  padding: 24rpx 28rpx;
+  border-color: #C9DED4;
+  background: #F8FBF9;
+}
+
+.prev-order-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+}
+
+.prev-order-title {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #1C4D3C;
+}
+
+.prev-order-date {
+  font-size: 22rpx;
+  color: #6C7C73;
+}
+
+.prev-order-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding-top: 12rpx;
+  border-top: 1rpx solid #E5EEE9;
+}
+
+.prev-order-row + .prev-order-row {
+  margin-top: 12rpx;
+}
+
+.prev-order-label {
+  flex-shrink: 0;
+  width: 108rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #1F4E3D;
+}
+
+.prev-order-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 24rpx;
+  line-height: 1.55;
+  color: #3A4A42;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

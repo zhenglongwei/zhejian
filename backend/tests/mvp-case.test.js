@@ -107,6 +107,7 @@ test('generate 带图调用视觉模型并返回文章与诊断', async () => {
                 symptom: '出风不凉',
                 inspection: '检查冷凝器脏堵',
                 repair: '清洗冷凝器',
+                notDone: '建议下次更换雨刮',
                 result: '制冷恢复',
                 costNote: '清洗与工时 300 元',
                 warranty: ''
@@ -145,6 +146,11 @@ test('generate 带图调用视觉模型并返回文章与诊断', async () => {
   assert.equal(capturedFindings.body.messages[0].content.filter((part) => part.type === 'image_url').length, 1);
   assert.equal(result.article.title, '朗逸空调不制冷');
   assert.equal(result.article.vehicle, '大众朗逸 2021 款，排量 1.4T，变速箱 自动，发动机型号 EA211');
+  assert.equal(result.workOrderRecord.symptom, '出风不凉');
+  assert.equal(result.workOrderRecord.inspection, '检查冷凝器脏堵');
+  assert.equal(result.workOrderRecord.repair, '清洗冷凝器');
+  assert.equal(result.workOrderRecord.notDone, '建议下次更换雨刮');
+  assert.equal(result.workOrderRecord.result, '制冷恢复');
   assert.equal(result.complete, true);
   assert.deepEqual(result.diagnosis.map((item) => item.key), ['warranty']);
   assert.equal(result.geo.total, 10);

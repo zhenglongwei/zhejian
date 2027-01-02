@@ -171,7 +171,7 @@ router.post('/mvp/generate', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(as
   let workOrder = null;
   let workOrderError = '';
   try {
-    workOrder = await mvpCustomers.saveGeneratedWorkOrder(req.auth, payload, result.article);
+    workOrder = await mvpCustomers.saveGeneratedWorkOrder(req.auth, payload, result.article, { record: result.workOrderRecord });
   } catch (error) {
     workOrderError = '工单保存失败，请稍后重试';
     console.error('[mvp-case] auto save work order failed', error && error.code, error && error.message);
@@ -280,6 +280,13 @@ router.post('/mvp/chat-import/apply', permit(PERMISSIONS.ORDER_CREATE), asyncHan
 // 极简案例小程序 · 客户管理：按车列表（最近进店/到期日）、车辆档案（历次工单与到期提醒）、扫行驶证建档。
 router.get('/mvp/customers', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, await mvpCustomers.listCustomers(req.auth, { q: req.query.q || '' }));
+}));
+
+router.get('/mvp/customers/lookup', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await mvpCustomers.lookupCustomerVehicle(req.auth, {
+    plate: req.query.plate || '',
+    vin: req.query.vin || ''
+  }));
 }));
 
 router.post('/mvp/customers/scan', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req, res) => {
