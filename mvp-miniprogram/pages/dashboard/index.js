@@ -33,6 +33,78 @@ function formatDateTimeLabel(value) {
   return `${date.getMonth() + 1}月${date.getDate()}日 ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
+function computeGuideSteps(status, generating) {
+  const effective = generating ? 'empty' : status;
+  const pending = effective === 'pending_confirmation' || effective === 'empty';
+  const started = ['running', 'paused', 'ready', 'cancelled', 'failed'].includes(effective);
+  const step1 = pending ? 'active' : 'done';
+  const step2 = effective === 'confirmed' ? 'active' : (started ? 'done' : 'todo');
+  const step3 = effective === 'ready' ? 'done' : ((effective === 'running' || effective === 'paused') ? 'active' : 'todo');
+  return [
+    { key: 'questions', label: '确认问题', state: step1 },
+    { key: 'start', label: '开始监测', state: step2 },
+    { key: 'result', label: '查看结果', state: step3 }
+  ];
+}
+
+function buildGuide(input) {
+  const source = input || {};
+  if (!source.visibilityActive) return null;
+  const count = Array.isArray(source.questions) ? source.questions.length : 0;
+  const status = source.status || 'empty';
+  if (source.generateError) {
+    return {
+      state: 'error',
+      title: '监测问题生成失败',
+      desc: '重新生成后由你确认',
+      action: 'generate',
+      actionText: '重新生成问题',
+      busy: false
+    };
+  }
+  if (source.generating) {
+    return {
+      state: 'generating',
+      title: '正在生成监测问题',
+      desc: '生成后由你确认，再开始监测',
+      action: '',
+      actionText: '生成中…',
+      busy: true
+    };
+  }
+  if (status === 'empty') {
+    return {
+      state: 'questions',
+      title: '先生成监测问题',
+      desc: '根据门店信息生成本地找店问题',
+      action: 'generate',
+      actionText: '生成监测问题',
+      busy: false
+    };
+  }
+  if (status === 'pending_confirmation') {
+    return {
+      state: 'questions',
+      title: `确认 ${count || 10} 个监测问题`,
+      desc: '确认后进入下一步，开始监测',
+      action: 'questions',
+      actionText: `去确认问题${count ? `（${count}）` : ''}`,
+      busy: false
+    };
+  }
+  if (status === 'confirmed') {
+    return {
+      state: 'start',
+      title: '问题已确认，开始本周监测',
+      desc: `${count || 10} 个问题 × 4 个 AI 平台`,
+      action: 'start',
+      actionText: source.runActionLoading ? '启动中…' : '开始监测',
+      busy: !!source.runActionLoading
+    };
+  }
+  return null;
+}
+
 Page({
   data: {
     storeName: '',
@@ -57,7 +129,11 @@ Page({
     runStateTitle: '',
     runStateBadge: '',
     runNote: '',
+    runActionText: '开始监测',
     showRunCard: false,
+    guide: null,
+    showGuide: false,
+    guideSteps: [],
     runProgressText: '',
     lastRunLabel: '',
     questionMeta: '',
@@ -264,12 +340,21 @@ Page({
       runStateBadge = lastRunLabel || '已完成';
       runNote = runTotal ? `共 ${runTotal} 次采样` : '';
     }
-    const showRunCard = status === 'confirmed'
-      || status === 'running'
+    const showRunCard = status === 'running'
       || status === 'paused'
       || status === 'cancelled'
       || status === 'failed'
       || status === 'ready';
+    const runActionText = status === 'cancelled' || status === 'failed' ? '重新监测' : '开始监测';
+    const guide = buildGuide({
+      status,
+      questions,
+      visibilityActive: visBilling.active === true,
+      generating: this.data.generating,
+      generateError: this.data.generateError,
+      runActionLoading: this.data.runActionLoading
+    });
+    const guideSteps = computeGuideSteps(status, this.data.generating);
     const nextData = {
       loading: false,
       status,
@@ -290,7 +375,11 @@ Page({
       runStateTitle,
       runStateBadge,
       runNote,
+      runActionText,
       showRunCard,
+      guide,
+      showGuide: !!guide,
+      guideSteps,
       lastRunLabel,
       questionMeta,
       coreQuestionCount,
@@ -332,16 +421,43 @@ Page({
     if (this._generating) return;
     this._generating = true;
     this.setData({ generating: true, generateError: false, statusText: '生成中', statusValue: '生成问题', questionMeta: '生成中' });
+    this.syncGuide({ generating: true, generateError: false });
     try {
       const result = await api.generateAiVisibilityQuestions();
       this.setData({ generating: false });
       this.applyOverview(result);
     } catch (error) {
       this.setData({ generating: false, generateError: true, statusText: '生成失败', statusValue: '待重试', questionMeta: '生成失败，点击重试' });
+      this.syncGuide({ generating: false, generateError: true });
       wx.showToast({ title: (error && error.message) || '问题生成失败，请重试', icon: 'none' });
     } finally {
       this._generating = false;
     }
+  },
+
+  syncGuide(patch) {
+    const state = Object.assign({
+      status: this.data.status,
+      questions: this.data.questions,
+      visibilityActive: this.data.visibilityActive,
+      generating: this.data.generating,
+      generateError: this.data.generateError,
+      runActionLoading: this.data.runActionLoading
+    }, patch || {});
+    const guide = buildGuide(state);
+    this.setData({
+      guide,
+      showGuide: !!guide,
+      guideSteps: computeGuideSteps(state.status, state.generating)
+    });
+  },
+
+  onGuideAction() {
+    const guide = this.data.guide;
+    if (!guide || guide.busy) return;
+    if (guide.action === 'questions') this.goQuestions();
+    else if (guide.action === 'start') this.startRun();
+    else if (guide.action === 'generate') this.generateQuestions();
   },
 
   goQuestions() {
@@ -359,6 +475,7 @@ Page({
       return;
     }
     this.setData({ runActionLoading: true });
+    this.syncGuide({ runActionLoading: true });
     try {
       await api.startAiVisibilityRun();
       wx.showToast({ title: '已开始监测', icon: 'none' });
@@ -368,6 +485,7 @@ Page({
       wx.showToast({ title: (error && error.message) || '启动失败，请重试', icon: 'none' });
     } finally {
       this.setData({ runActionLoading: false });
+      this.syncGuide({ runActionLoading: false });
     }
   },
 

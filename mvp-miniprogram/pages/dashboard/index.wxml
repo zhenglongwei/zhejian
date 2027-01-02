@@ -16,29 +16,27 @@
     <view class="paywall-btn">开通</view>
   </view>
 
+  <view class="card guide-card" wx:if="{{showGuide && guide}}">
+    <view class="guide-kicker">AI 可见度 · 下一步</view>
+    <view class="guide-title">{{guide.title}}</view>
+    <view class="guide-desc" wx:if="{{guide.desc}}">{{guide.desc}}</view>
+    <view class="guide-steps">
+      <block wx:for="{{guideSteps}}" wx:key="key">
+        <view class="guide-step {{item.state}}">
+          <view class="guide-step-dot">{{item.state === 'done' ? '✓' : index + 1}}</view>
+          <view class="guide-step-label">{{item.label}}</view>
+        </view>
+        <view class="guide-step-line {{item.state === 'done' ? 'is-done' : ''}}" wx:if="{{index < guideSteps.length - 1}}"></view>
+      </block>
+    </view>
+    <view class="guide-action {{guide.busy ? 'is-busy' : ''}}" bindtap="onGuideAction">{{guide.actionText}}</view>
+  </view>
+
   <view class="section">
     <view class="section-head">
       <text class="section-title">AI 可见度</text>
       <text class="section-range">{{sectionRange}}</text>
     </view>
-    <view class="metric-grid">
-      <view class="metric-card card">
-        <view class="metric-num">{{metrics.mentionRateText}}</view>
-        <view class="metric-label">AI 提及率</view>
-        <view class="metric-delta">{{metrics.deltaAnswered}}</view>
-      </view>
-      <view class="metric-card card">
-        <view class="metric-num">{{metrics.coreMentionRateText}}</view>
-        <view class="metric-label">特色问题提及率</view>
-        <view class="metric-delta">{{metrics.deltaCore}}</view>
-      </view>
-      <view class="metric-card card">
-        <view class="metric-num">{{metrics.citedCount}}</view>
-        <view class="metric-label">被引用次数</view>
-        <view class="metric-delta">{{lastRunLabel ? lastRunLabel + ' 采样' : '待首轮监测'}}</view>
-      </view>
-    </view>
-
     <view class="run-card {{status}}" wx:if="{{showRunCard}}">
       <view class="run-glow"></view>
       <view class="run-head">
@@ -73,11 +71,29 @@
 
       <view class="run-note" wx:if="{{runNote}}">{{runNote}}</view>
 
-      <view class="run-actions" wx:if="{{runActive || status === 'confirmed' || status === 'cancelled' || status === 'failed' || (status === 'ready' && visibilityRemaining > 0)}}">
+      <view class="run-actions" wx:if="{{runActive || status === 'cancelled' || status === 'failed' || (status === 'ready' && visibilityRemaining > 0)}}">
         <view class="run-btn pause" wx:if="{{running}}" bindtap="pauseRun">{{runActionLoading ? '处理中' : '暂停'}}</view>
         <view class="run-btn resume" wx:if="{{paused}}" bindtap="resumeRun">{{runActionLoading ? '处理中' : '继续监测'}}</view>
         <view class="run-btn cancel" wx:if="{{runActive}}" bindtap="cancelRun">取消</view>
-        <view class="run-btn primary" wx:if="{{status === 'confirmed' || status === 'cancelled' || status === 'failed' || (status === 'ready' && visibilityRemaining > 0)}}" bindtap="startRun">{{runActionLoading ? '处理中' : '开始监测'}}</view>
+        <view class="run-btn primary" wx:if="{{status === 'cancelled' || status === 'failed' || (status === 'ready' && visibilityRemaining > 0)}}" bindtap="startRun">{{runActionLoading ? '处理中' : runActionText}}</view>
+      </view>
+    </view>
+
+    <view class="metric-grid">
+      <view class="metric-card card">
+        <view class="metric-num">{{metrics.mentionRateText}}</view>
+        <view class="metric-label">AI 提及率</view>
+        <view class="metric-delta">{{metrics.deltaAnswered}}</view>
+      </view>
+      <view class="metric-card card">
+        <view class="metric-num">{{metrics.coreMentionRateText}}</view>
+        <view class="metric-label">特色问题提及率</view>
+        <view class="metric-delta">{{metrics.deltaCore}}</view>
+      </view>
+      <view class="metric-card card">
+        <view class="metric-num">{{metrics.citedCount}}</view>
+        <view class="metric-label">被引用次数</view>
+        <view class="metric-delta">{{lastRunLabel ? lastRunLabel + ' 采样' : '待首轮监测'}}</view>
       </view>
     </view>
 
