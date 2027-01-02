@@ -17,15 +17,22 @@ const CATEGORY_VALUES = Object.keys(CATEGORY_LABELS);
 const TARGET_QUESTIONS = 10;
 const MAX_QUESTIONS = 20;
 const QUESTION_SYSTEM_PROMPT = [
-  '你是本地汽修门店的 GEO 顾问。请根据门店资料，生成 10 个真实车主可能会向 AI 助手提出的问题，用来监测门店在 AI 回答中的可见度。',
+  '你是本地汽修门店的 GEO 顾问。请根据门店资料，生成 10 个真实车主会向 AI 助手提出的「本地找店 / 求推荐」问题，用来监测门店在 AI 回答中的可见度。',
   '必须遵守：',
   '1. 只使用门店资料里明确写出的特色、服务项目、擅长品牌/车型、设备、开票、配件原则、资质或案例；资料没有写的内容不要编造。',
-  '2. 问题分四类：specialty（特色专长/招牌服务）3 个，core 必须为 true；brand（品牌/车型）2 到 3 个；service（常见维修保养需求）3 个；trust（信任/交易，如开票、原厂件、能修不换、质保）1 到 2 个。总数必须为 10 个。',
-  '3. 用普通车主向 AI 提问的自然口吻，每条不超过 30 个字。问题里带上门店所在城市/区县，或具体品牌车型/服务；不要出现门店名称、电话、价格、促销广告。',
-  '4. 每条问题都必须明确落在汽车/汽修/修车/保养/车型场景，不能写成“维修方案”“维修店”这类可能被理解成家电维修的泛问题；除开票/质保规则外，尽量问“哪家店好/去哪修/推荐哪家店”，让 AI 回答时直接推荐本地汽修门店。',
-  '5. 门店开票说明明确时可写一条开票问题；门店有明确配件/维修原则时可写一条信任问题；不要生凑门店资料里没有的特色。',
-  '6. 问题之间不要重复或只换一个词。',
-  '7. 只输出 JSON，不要输出 Markdown 或解释。格式：{"questions":[{"text":"杭州临平汽车保养哪家店靠谱？","category":"service","core":false}]}'
+  '2. 每条问题都必须是「让 AI 推荐本地汽修店」的问法，必须包含找店词（哪些店 / 哪家店 / 哪家 / 哪里 / 去哪家 / 推荐哪家 / 有哪几家），回答时必须能直接说出具体门店名称。',
+  '3. 每条问题都必须带上门店所在地区（例如「杭州临平」），并明确落在汽车 / 汽修 / 修车 / 保养 / 车型场景；不能只写「维修方案」「维修店」这类可能被理解成家电维修的泛问题。',
+  '4. 严禁是非题、常识题、价格题和泛泛提问：禁止出现「……吗？」「是否……」「……多少钱？」这类句式。每条都要问「哪些店 / 哪家店 / 去哪家 / 推荐哪家」。',
+  '5. 正确与错误示例（必须按正确方式写）：',
+  '   错误：临平修车用原厂配件吗？ → 正确：临平哪些店修车用的是原厂配件？',
+  '   错误：临平修车支持开具正规发票吗？ → 正确：临平哪些修车店可以开发票？',
+  '   错误：临平有做全车精洗美容的店吗？ → 正确：临平哪些店做全车精洗美容？',
+  '   错误：临平汽车保养多少钱？ → 正确：临平汽车保养哪家店靠谱？',
+  '   错误：临平宝马维修去哪？ → 正确：临平宝马专修哪家店比较好？',
+  '6. 问题分四类：specialty（特色专长/招牌服务）3 个，core 必须为 true；brand（品牌/车型）2 到 3 个；service（常见维修保养需求）3 个；trust（信任/交易，如开票、原厂件、能修不换、质保）1 到 2 个。总数必须为 10 个。',
+  '7. 门店开票说明明确时可写一条开票问题；门店有明确配件/维修原则时可写一条信任问题；不要生凑门店资料里没有的特色。trust 类也必须问「哪些店 / 哪家店」，不能写成「支持……吗？」。',
+  '8. 问题之间不要重复或只换一个词；语句要通顺自然，直接引用门店特色时不要拼接成病句或自相矛盾（例如不要把「能修不换」写成「能修不换只换件」）。输出前逐条自检：如果一句话是在问「有没有 / 是否 / 吗」，或者 AI 只需回答「是 / 否 / 常识」而不需要推荐具体门店，就必须改写成「哪些店 / 哪家店 / 去哪家」的问法。',
+  '9. 只输出 JSON，不要输出 Markdown 或解释。格式：{"questions":[{"text":"杭州临平汽车保养哪家店靠谱？","category":"service","core":false}]}'
 ].join('\n');
 
 function cleanText(value, max = 200) {
@@ -63,6 +70,28 @@ function locationLabel(store) {
   return city || district || '本地';
 }
 
+function locationTokens(store) {
+  const loc = locationLabel(store);
+  const city = cleanText(store && store.city, 40).replace(/市$/, '');
+  const address = cleanText(store && store.address, 200);
+  const districtMatch = address.match(/市([\u4e00-\u9fa5]{2,5}?区)/)
+    || address.match(/([\u4e00-\u9fa5]{2,5}?区)/);
+  const district = districtMatch ? districtMatch[1].replace(/区$/, '') : '';
+  return [...new Set([loc, city, district].filter((item) => item && item !== '本地'))];
+}
+
+// AI 生成的问题必须是「本地找店/求推荐」问法：带地域和找店词，不能是是非题或常识题。
+// 只用于生成后的校验与兜底；老板手动编辑问题时不受此限制。
+function isShopDiscoveryQuestion(text, store) {
+  const value = cleanText(text, 120);
+  if (!value) return false;
+  if (/吗[？?]?$/.test(value) || /是否|能不能|可不可以/.test(value)) return false;
+  if (!/哪些|哪家|哪里|去哪|哪儿|在哪|有哪几家|推荐|有什么.{0,8}店/.test(value)) return false;
+  const tokens = locationTokens(store);
+  if (tokens.length && !tokens.some((token) => value.includes(token))) return false;
+  return true;
+}
+
 function fallbackQuestions(store) {
   const loc = locationLabel(store);
   const services = textList(store && store.services);
@@ -86,74 +115,79 @@ function fallbackQuestions(store) {
   };
 
   fillCategory('specialty', [
-    ...services.slice(0, 3).map((service) => `${loc}${service}哪家店专业？`),
-    `${loc}汽车维修哪家店专业？`,
-    `${loc}汽车保养哪家店专业？`,
-    `${loc}汽车检测哪家店专业？`
+    ...services.slice(0, 3).map((service) => `在${loc}，做${service}的汽修店哪家专业？`),
+    `在${loc}，汽车维修哪家店专业？`,
+    `在${loc}，汽车保养哪家店专业？`,
+    `在${loc}，汽车检测哪家店专业？`
   ], 3, true);
 
   const brands = capabilities.filter((item) => !/新能源/.test(item)).slice(0, 2);
   fillCategory('brand', [
-    ...brands.map((brand) => `在${loc}，${brand}维修保养去哪家好？`),
-    `在${loc}，新能源汽车维修去哪家好？`,
-    `在${loc}，汽车维修保养去哪家好？`
+    ...brands.map((brand) => `在${loc}，修${brand}去哪家店比较好？`),
+    `在${loc}，新能源汽车维修去哪家店好？`,
+    `在${loc}，汽车维修保养去哪家店好？`
   ], 2, false);
 
   fillCategory('service', [
-    ...services.slice(3, 4).map((service) => `${loc}${service}哪家店靠谱？`),
-    `${loc}汽车保养哪家店靠谱？`,
-    `${loc}汽车检查去哪家店靠谱？`,
-    `${loc}汽车维修哪家店口碑好？`,
-    `${loc}汽车检测去哪家店靠谱？`
+    ...services.slice(3, 4).map((service) => `在${loc}，做${service}的汽修店哪家靠谱？`),
+    `在${loc}，汽车保养哪家店靠谱？`,
+    `在${loc}，汽车检查去哪家店靠谱？`,
+    `在${loc}，汽车维修哪家店口碑好？`,
+    `在${loc}，汽车检测去哪家店靠谱？`
   ], 3, false);
 
   fillCategory('trust', [
-    ...(invoiceNote ? [`在${loc}修车能开发票的店哪家好？`] : []),
+    ...(invoiceNote ? [`在${loc}，修车能开发票的店有哪些？`] : []),
     ...(policies.some((key) => ['safety_original', 'no_salvage', 'offer_tiers'].includes(key))
-      ? [`在${loc}用原厂件修车去哪家？`]
+      ? [`在${loc}，哪些店修车用原厂配件？`]
       : []),
-    `在${loc}修车质保有保障的店哪家好？`,
-    `在${loc}修车价格透明的店哪家好？`,
-    `在${loc}修车能开票的店哪家好？`
+    `在${loc}，修车质保有保障的店哪家好？`,
+    `在${loc}，修车价格透明的店哪家好？`,
+    `在${loc}，能开发票的修车店哪家靠谱？`
   ], 2, false);
 
   return questions;
 }
 
 function completeQuestionSet(input, store) {
-  const normalized = [];
+  const target = Math.min(TARGET_QUESTIONS, MAX_QUESTIONS);
+  const categoryQuotas = { specialty: 3, brand: 2, service: 3, trust: 2 };
+  const fallback = fallbackQuestions(store);
+  const result = [];
   const seen = new Set();
-  (Array.isArray(input) ? input : []).forEach((raw) => {
-    const item = typeof raw === 'string' ? { text: raw } : (raw && typeof raw === 'object' ? raw : {});
+  const counts = {};
+
+  const add = (item) => {
+    if (result.length >= target) return false;
     const value = cleanText(item.text, 80);
-    if (!value || value.length < 4 || seen.has(value)) return;
-    seen.add(value);
+    if (!value || value.length < 4 || seen.has(value)) return false;
     const category = normalizeCategory(item.category);
-    normalized.push({
+    if (!isShopDiscoveryQuestion(value, store)) return false;
+    const limit = categoryQuotas[category] || target;
+    if ((counts[category] || 0) >= limit) return false;
+    seen.add(value);
+    counts[category] = (counts[category] || 0) + 1;
+    result.push({
       text: value,
       category,
-      isCore: category === 'specialty' ? true : item.isCore === true
+      isCore: category === 'specialty'
+    });
+    return true;
+  };
+
+  (Array.isArray(input) ? input : []).forEach((raw) => {
+    const item = typeof raw === 'string' ? { text: raw } : (raw && typeof raw === 'object' ? raw : {});
+    add({
+      text: item.text || item.question || '',
+      category: item.category,
+      isCore: item.isCore === true || item.core === true
     });
   });
 
-  const result = normalized.slice(0, MAX_QUESTIONS);
-  const fallback = fallbackQuestions(store);
-
-  // 保证至少 2 条特色问题：不足时用门店资料生成的特色问题补到前面。
-  while (result.filter((item) => item.isCore).length < 2) {
-    const seed = fallback.find((item) => item.isCore && !seen.has(item.text));
-    if (!seed) break;
-    seen.add(seed.text);
-    result.unshift({ ...seed });
-    if (result.length > MAX_QUESTIONS) result.pop();
-  }
-
-  const target = Math.min(TARGET_QUESTIONS, MAX_QUESTIONS);
+  // 模型有缺项、敷衍是非题或分类超额时，用门店资料生成的推荐问法按分类配额补齐。
   for (const seed of fallback) {
     if (result.length >= target) break;
-    if (seen.has(seed.text)) continue;
-    seen.add(seed.text);
-    result.push({ ...seed });
+    add(seed);
   }
   return result.slice(0, target);
 }
@@ -988,6 +1022,7 @@ module.exports = {
   TARGET_QUESTIONS,
   MAX_QUESTIONS,
   locationLabel,
+  isShopDiscoveryQuestion,
   fallbackQuestions,
   completeQuestionSet,
   parseQuestionResponse,
@@ -1006,6 +1041,7 @@ module.exports = {
     cleanText,
     stripAnswerMarkup,
     extractArkOutputText,
+    callQuestionModel,
     callVisibilityModel,
     aliasList,
     platformRate,

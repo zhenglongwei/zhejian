@@ -30,6 +30,37 @@ test('fallbackQuestions 按门店资料生成 10 个问题，含 3 个特色核�
   assert.ok(list.some((item) => item.text.includes('大众') && item.category === 'brand'));
   assert.ok(list.some((item) => item.text.includes('开发票') && item.category === 'trust'));
   assert.ok(list.every((item) => !item.text.includes('辙见示范店')));
+  assert.ok(list.every((item) => service.isShopDiscoveryQuestion(item.text, demoStore)), JSON.stringify(list.map((item) => item.text)));
+});
+
+test('isShopDiscoveryQuestion 拒绝是非题，要求本地找店/求推荐问法', () => {
+  assert.equal(service.isShopDiscoveryQuestion('临平修车用原厂配件吗？', demoStore), false);
+  assert.equal(service.isShopDiscoveryQuestion('临平修车支持开具正规发票吗？', demoStore), false);
+  assert.equal(service.isShopDiscoveryQuestion('临平有做全车精洗美容的店吗？', demoStore), false);
+  assert.equal(service.isShopDiscoveryQuestion('临平哪些店修车用的是原厂配件？', demoStore), true);
+  assert.equal(service.isShopDiscoveryQuestion('杭州临平汽车保养哪家店靠谱？', demoStore), true);
+  assert.equal(service.isShopDiscoveryQuestion('在杭州临平，修车能开发票的店有哪些？', demoStore), true);
+  assert.equal(service.isShopDiscoveryQuestion('汽车保养哪家店靠谱？', demoStore), false);
+});
+
+test('completeQuestionSet 过滤 AI 生成的敷衍是非题，并用推荐问法补齐到 10 条', () => {
+  const list = service.completeQuestionSet([
+    { text: '杭州临平汽车保养哪家店靠谱？', category: 'service' },
+    { text: '临平修车用原厂配件吗？', category: 'trust' },
+    { text: '临平修车支持开具正规发票吗？', category: 'trust' },
+    { text: '临平有做全车精洗美容的店吗？', category: 'specialty', isCore: true },
+    { text: '临平哪些店修车用的是原厂配件？', category: 'trust' }
+  ], demoStore);
+  assert.equal(list.length, 10);
+  assert.ok(list.every((item) => service.isShopDiscoveryQuestion(item.text, demoStore)));
+  assert.ok(list.every((item) => !/吗[？?]?$/.test(item.text)));
+  assert.ok(list.some((item) => item.text === '临平哪些店修车用的是原厂配件？'));
+  assert.ok(!list.some((item) => item.text === '临平修车用原厂配件吗？'));
+  assert.equal(list.filter((item) => item.isCore).length, 3);
+  assert.equal(list.filter((item) => item.category === 'specialty').length, 3);
+  assert.equal(list.filter((item) => item.category === 'brand').length, 2);
+  assert.equal(list.filter((item) => item.category === 'service').length, 3);
+  assert.equal(list.filter((item) => item.category === 'trust').length, 2);
 });
 
 test('completeQuestionSet 容忍模型缺项/重复，自动补齐到 10 个并保证至少 2 个特色', () => {
