@@ -84,6 +84,50 @@
     <view class="od-demand">「{{order.demand}}」</view>
   </view>
 
+  <view class="card od-vehicle-card">
+    <view class="card-title">车辆信息</view>
+    <view class="info-row between">
+      <text class="label">品牌车型</text>
+      <text class="info-row__value">{{order.brand || '未登记'}} {{order.model}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">年款</text>
+      <text class="info-row__value">{{order.modelYear || '未登记'}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">车架号</text>
+      <text class="info-row__value od-vin__value">{{order.vin || '未登记'}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">发动机型号</text>
+      <text class="info-row__value">{{order.engineModel || '未登记'}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">排量</text>
+      <text class="info-row__value">{{order.displacement || '未登记'}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">变速箱</text>
+      <text class="info-row__value">{{order.gearbox || '未登记'}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">底盘代号</text>
+      <text class="info-row__value">{{order.chassisCode || '未登记'}}</text>
+    </view>
+    <view wx:if="{{vehicleFuelTypeText}}" class="info-row between">
+      <text class="label">能源类型</text>
+      <text class="info-row__value">{{vehicleFuelTypeText}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">进店里程</text>
+      <text class="info-row__value">{{order.mileage || '未登记'}}</text>
+    </view>
+    <view class="info-row between">
+      <text class="label">油量 / 电量</text>
+      <text class="info-row__value">{{order.fuelLevel || '未登记'}}</text>
+    </view>
+  </view>
+
   <view class="card">
     <view class="between">
       <view class="card-title">车主</view>
@@ -91,11 +135,6 @@
     </view>
     <view class="od-owner">{{order.ownerName}}</view>
     <view class="muted">手机号 {{order.ownerPhoneMasked}}</view>
-    <view wx:if="{{order.mileage}}" class="muted">进店里程 {{order.mileage}}</view>
-    <view wx:if="{{order.vin}}" class="od-vin">
-      <text class="label">车架号</text>
-      <text class="od-vin__value">{{order.vin}}</text>
-    </view>
     <view class="divider"></view>
     <view class="between info-row info-row--link" bindtap="goVehicleArchive">
       <text class="label">车辆档案</text>
@@ -148,22 +187,16 @@
       </view>
     </view>
     <view wx:if="{{!precheckPhotos.length}}" class="photo-empty">暂无预检照片；异常检查项仍需按清单补充现场证据。</view>
-    <view wx:if="{{order.precheckCompletedAt}}" class="precheck-report-entry" bindtap="goPrecheckReport">
-      <view class="precheck-report-entry__main">
-        <text class="precheck-report-entry__title">车主检查报告</text>
-        <text class="precheck-report-entry__desc">三级问题、车主理由、证据照片与未检查范围</text>
+    <view wx:if="{{order.precheckCompletedAt}}" class="precheck-report-box">
+      <view class="precheck-report-entry" bindtap="goPrecheckReport">
+        <view class="precheck-report-entry__main">
+          <text class="precheck-report-entry__title">车主检查报告</text>
+          <text class="precheck-report-entry__state {{order.precheckReports && order.precheckReports.length ? 'is-published' : ''}}">{{order.precheckReports && order.precheckReports.length ? '已发布' : '未发布'}}</text>
+        </view>
+        <text class="precheck-report-entry__action">预览 ›</text>
       </view>
-      <text class="precheck-report-entry__action">预览 / 分享</text>
+      <view class="btn btn--block precheck-report-send {{sendingReport ? 'btn--disabled' : ''}}" bindtap="sendPrecheckReport">{{sendingReport ? '正在生成分享入口…' : '发送检测报告给车主'}}</view>
     </view>
-  </view>
-
-  <view class="card report-card" wx:if="{{order.precheckReports && order.precheckReports.length}}">
-    <view class="between">
-      <view class="card-title">检查报告</view>
-      <text class="tiny">已发布 {{order.precheckReports.length}} 版</text>
-    </view>
-    <view class="od-body-note">车主可只读查看；发错可以随时再发一次，每次都会生成新的车主链接。</view>
-    <view class="btn btn--secondary btn--block" data-scope="precheck" bindtap="openOwnerLink">发送检查报告给车主</view>
   </view>
 
   <view class="card teardown-card" wx:if="{{order.precheckCompletedAt}}">

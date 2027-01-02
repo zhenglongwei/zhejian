@@ -1,0 +1,148 @@
+.reminders-page {
+  padding-bottom: 48rpx;
+}
+
+.reminders-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.reminders-head__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12rpx;
+}
+
+.reminders-form {
+  margin-top: 20rpx;
+}
+
+.reminders-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-bottom: 8rpx;
+}
+
+.reminders-type {
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #5b6472;
+  background: #f1f3f6;
+}
+
+.reminders-type--on {
+  color: #ffffff;
+  background: #1f6fff;
+}
+
+.reminders-form__pair {
+  display: flex;
+  gap: 16rpx;
+}
+
+.reminders-form__pair .form-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.picker-value {
+  display: flex;
+  align-items: center;
+  min-height: 72rpx;
+  color: #1f2937;
+}
+
+.reminders-tabs {
+  display: flex;
+  gap: 10rpx;
+  margin: 24rpx 0 16rpx;
+}
+
+.reminders-tab {
+  padding: 12rpx 30rpx;
+  border-radius: 999rpx;
+  font-size: 27rpx;
+  font-weight: 600;
+  color: #5b6472;
+  background: #eef1f5;
+}
+
+.reminders-tab--on {
+  color: #ffffff;
+  background: #1f6fff;
+}
+
+.reminders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.reminder-item__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.reminder-item__title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1a2233;
+}
+
+.reminder-item__due {
+  margin-top: 12rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1a2233;
+}
+
+.reminder-item__note {
+  margin-top: 8rpx;
+  line-height: 1.5;
+}
+
+.reminder-item__result {
+  margin-top: 8rpx;
+}
+
+.reminder-item__actions {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 20rpx;
+}
+
+.sheet-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.action-sheet {
+  padding: 36rpx 32rpx calc(36rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+}
+
+.reminder-sheet__line {
+  margin: 12rpx 0 8rpx;
+}
+
+.reminder-sheet__input {
+  width: 100%;
+  min-height: 160rpx;
+  box-sizing: border-box;
+  margin: 16rpx 0 20rpx;
+}

@@ -1,11 +1,4 @@
-<nav-bar title="报价单" show-back="{{true}}" bind:back="onBack">
-  <view slot="right" class="ai-alert-entry {{alertPending > 0 ? 'is-active' : ''}} {{alertError ? 'is-error' : ''}} {{alertNudge ? 'is-nudge' : ''}}" hover-class="ai-alert-entry--hover" bindtap="openAiAlerts" aria-label="{{alertPending > 0 ? 'AI预警，' + alertPending + '条待处理' : 'AI预警'}}">
-    <view class="ai-alert-entry__icon">!</view>
-    <text class="ai-alert-entry__label">预警</text>
-    <text wx:if="{{alertPending > 0}}" class="ai-alert-entry__count">{{alertPending > 99 ? '99+' : alertPending}}</text>
-    <view wx:elif="{{alertLoading}}" class="ai-alert-entry__spinner"></view>
-  </view>
-</nav-bar>
+<nav-bar title="报价单" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
 <view class="page quote-edit" wx:if="{{order}}">
   <view class="document-head quote-head">
@@ -386,7 +379,7 @@
         <text class="quote-bar-total__label">合计</text>
         <text class="quote-bar-total__amount">{{totalText}}</text>
       </view>
-      <view class="btn quote-submit {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{alertChecking ? 'AI检查中…' : (submitting ? '发送中…' : '发给车主确认')}}</view>
+      <view class="btn quote-submit {{submitting ? 'btn--disabled' : ''}}" bindtap="submit">{{submitting ? '发送中…' : '发给车主确认'}}</view>
     </view>
   </view>
   <view wx:else class="quote-readonly">{{canWrite === false && !quoteLocked ? '当前角色仅可查看报价与施工依据。' : (viewQuoteId ? '正在查看已生成的报价单，仅可查看。需要新增项目请点上方「新建报价单」。' : '报价单已生成或已确认，仅可查看。需要调整时，请返回维修单重新报价。')}}</view>
@@ -410,7 +403,6 @@
   </view>
 </view>
 
-<ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{readOnly}}" wx:if="{{order}}" review-mode="{{alertReviewMode}}" proceed-text="仍要发给车主" bind:rescan="onAlertsRescan" bind:alertstate="onAlertState" bind:marketscan="onMarketScan" bind:proceed="onAlertReviewProceed"></ai-alerts>
 
 <agent-chat
   id="agent-chat"

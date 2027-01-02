@@ -22,7 +22,19 @@ Component({
     }
   },
 
+  data: {
+    open: {}
+  },
+
   methods: {
+    toggleFold(event) {
+      const key = event.currentTarget.dataset.key;
+      if (!key) return;
+      const patch = {};
+      patch['open.' + key] = !this.data.open[key];
+      this.setData(patch);
+    },
+
     previewPhoto(event) {
       const current = event.currentTarget.dataset.url;
       const report = this.data.report || {};

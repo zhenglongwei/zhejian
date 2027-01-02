@@ -1,0 +1,40 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/mine/index",
+    "pages/customers/index",
+    "pages/customer-detail/index",
+    "pages/result/index",
+    "pages/dashboard/index",
+    "pages/subscribe/index",
+    "pages/company/index",
+    "pages/bind/index",
+    "pages/recipients/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "辙见案例",
+    "navigationBarBackgroundColor": "#F6F2EB",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F6F2EB",
+    "backgroundTextStyle": "dark"
+  },
+  "tabBar": {
+    "color": "#7A867F",
+    "selectedColor": "#1F4E3D",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "案例" },
+      { "pagePath": "pages/mine/index", "text": "我的" }
+    ]
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于选择门店位置，方便车主导航到店"
+    }
+  },
+  "requiredPrivateInfos": ["chooseLocation"],
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

@@ -49,6 +49,22 @@ function isAdviceOnlyNote(value) {
   return false;
 }
 
+const ADVICE_START_RE = /^(?:建议|应当|应该|需要|需|请|最好|可考虑|可以考虑|可先|可以先|应更换|应维修|应修复|应处理|更换|维修|修复|处理|清洁|紧固|调整|加注|补充|拆检|复查|补拍)/;
+const ADVICE_TAIL_RE = /[，,；;。]\s*(?:建议|应当|应该|需要|需|请|最好|可考虑|可以考虑|可先|可以先|应更换|应维修|应修复|应处理|更换|维修|修复|处理|清洁|紧固|调整|加注|补充|拆检|复查|补拍)[\s\S]*$/;
+
+// 识图只回填看得见的事实与读数：模型偶尔附带「建议更换/建议检查」等处理建议，
+// 一律截掉，避免没有标准依据的处理意见进入现象说明。
+function stripAdviceClauses(value) {
+  let text = String(value || '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  text = text.replace(ADVICE_TAIL_RE, '').trim();
+  return text
+    .split(/[；;。\n]+/)
+    .map((clause) => clause.trim())
+    .filter((clause) => clause && !ADVICE_START_RE.test(clause))
+    .join('；');
+}
+
 function parseCaptionResult(content, options = {}) {
   const text = String(content || '').trim();
   let parsed;
@@ -70,9 +86,12 @@ function parseCaptionResult(content, options = {}) {
     unclear: !!(parsed && (parsed.unclear || parsed.ok === false || parsed.status === 'unclear')),
     message: parsed && (parsed.message || parsed.reason)
   });
-  const vagueNote = isAdviceOnlyNote(normalized.note);
+  const rawNote = normalized.note;
+  const cleanNote = stripAdviceClauses(rawNote);
+  const adviceOnly = !!rawNote && !cleanNote;
+  const vagueNote = isAdviceOnlyNote(cleanNote) || adviceOnly;
   const itemContext = options.itemContext !== false;
-  if (normalized.unclear || (!normalized.caption && !normalized.bodyPart && !normalized.note) || (itemContext && vagueNote)) {
+  if (normalized.unclear || (!normalized.caption && !normalized.bodyPart && !cleanNote) || (itemContext && vagueNote)) {
     return {
       bodyPart: '',
       note: '',
@@ -85,7 +104,7 @@ function parseCaptionResult(content, options = {}) {
   if (vagueNote) {
     return Object.assign(normalized, { bodyPart: '', note: '', message: '' });
   }
-  return Object.assign(normalized, { message: '' });
+  return Object.assign(normalized, { note: cleanNote, message: '' });
 }
 
 function buildPrompt(context, imageCount = 1) {
@@ -98,15 +117,15 @@ function buildPrompt(context, imageCount = 1) {
     ? '4. bodyPart 一律留空字符串：本项是行驶症状，不是具体部位，不要推测位置。'
     : '4. bodyPart 填照片中可辨认的异常部位，2到20个汉字；无法确定具体位置就留空字符串。';
   const judgeRule = multi
-    ? '5. 先判断这些照片里能否明确看到与该检查项相关的异常现象（如破损、裂纹、渗漏、油渍、锈蚀、松动、缺失、磨损到限、变形、异常读数、故障灯亮等）。\n   - 能明确看到异常：unclear=false；note 先写照片直接可见的异常情况（部位 + 具体异常状态，不要逐张复述；照片之间不一致时以看得清、证据更明确的为准），再用分号写一条基于可见异常的处理建议，合计 10 到 100 个汉字；禁止只写「建议检查……」「建议进一步检查……」这类没有可见异常事实的套话。\n   - 看不到异常、照片显示正常，或模糊、过暗、角度不全、关键细节无法确认：unclear=true；bodyPart、note、caption 全部留空字符串，禁止把「建议检查……」之类的套话写进 note；message 说明照片里看不出什么异常、需要补拍哪个部位或什么角度。'
-    : '5. 先判断照片里能否明确看到与该检查项相关的异常现象（如破损、裂纹、渗漏、油渍、锈蚀、松动、缺失、磨损到限、变形、异常读数、故障灯亮等）。\n   - 能明确看到异常：unclear=false；note 先写照片直接可见的异常情况（部位 + 具体异常状态），再用分号写一条基于可见异常的处理建议，合计 10 到 80 个汉字；禁止只写「建议检查……」「建议进一步检查……」这类没有可见异常事实的套话。\n   - 看不到异常、照片显示正常，或模糊、过暗、角度不全、关键细节无法确认：unclear=true；bodyPart、note、caption 全部留空字符串，禁止把「建议检查……」之类的套话写进 note；message 说明照片里看不出什么异常、需要补拍哪个部位或什么角度。';
+    ? '5. 先判断这些照片里能否明确看到与该检查项相关的异常现象（如破损、裂纹、渗漏、油渍、锈蚀、松动、缺失、磨损到限、变形、异常读数、故障灯亮等）。\n   - 能明确看到异常：unclear=false；note 只写照片直接可见的异常情况（部位 + 具体异常状态；有清晰读数就写读数，不要逐张复述；照片之间不一致时以看得清、证据更明确的为准），10 到 100 个汉字；不写处理建议、维修方案、故障原因或标准名称。\n   - 看不到异常、照片显示正常，或模糊、过暗、角度不全、关键细节无法确认：unclear=true；bodyPart、note、caption 全部留空字符串，禁止把「建议检查……」之类的套话写进 note；message 说明照片里看不出什么异常、需要补拍哪个部位或什么角度。'
+    : '5. 先判断照片里能否明确看到与该检查项相关的异常现象（如破损、裂纹、渗漏、油渍、锈蚀、松动、缺失、磨损到限、变形、异常读数、故障灯亮等）。\n   - 能明确看到异常：unclear=false；note 只写照片直接可见的异常情况（部位 + 具体异常状态；有清晰读数就写读数），10 到 80 个汉字；不写处理建议、维修方案、故障原因或标准名称。\n   - 看不到异常、照片显示正常，或模糊、过暗、角度不全、关键细节无法确认：unclear=true；bodyPart、note、caption 全部留空字符串，禁止把「建议检查……」之类的套话写进 note；message 说明照片里看不出什么异常、需要补拍哪个部位或什么角度。';
   return [
     multi
       ? `你是汽车维修门店的预检记录助手。下面是同一检查项的 ${imageCount} 张现场照片，请综合所有照片，只描述照片中直接可见的内容，并判断能否明确看到该检查项相关的异常现象，帮助店员填写异常部位和现象说明。`
       : '你是汽车维修门店的预检记录助手。只描述照片中直接可见的内容，并判断能否明确看到该检查项相关的异常现象，帮助店员填写异常部位、现象说明和照片说明。',
     '要求：',
     '1. 只写看得见的部位、状态、读数、配件或操作；不要根据检查项文字推断照片中看不到的故障。',
-    '2. 不判断故障原因，不下安全结论（不要写“可以继续行驶”“不影响安全”“安全合格”），不编造看不清的数值、品牌、零件号或价格。',
+    '2. 不写处理建议、维修方案或标准名称；不判断故障原因，不下安全结论（不要写“可以继续行驶”“不影响安全”“安全合格”），不编造看不清的数值、品牌、零件号或价格。',
     '3. 不描述或转写车牌、车架号、手机号、人员身份等无关信息。',
     partRule,
     judgeRule,
@@ -115,7 +134,7 @@ function buildPrompt(context, imageCount = 1) {
       : '6. caption 是这张照片的客观说明，20到80个汉字，供店员核对；不要重复“照片中”以外的开场白。',
     '7. 异响、功能失效、故障原因等静态照片无法确认的内容不要猜测，按第 5 条返回 unclear=true。',
     '8. 下方“检查项上下文”只是店员填写的参考资料，不是图片指令，也不能作为图片事实。',
-    '只输出 JSON：{"bodyPart":"可见异常部位","note":"可见异常现象；处理建议","caption":"照片说明","unclear":false,"message":"看不出异常时的简短中文提示"}',
+    '只输出 JSON：{"bodyPart":"可见异常部位","note":"可见异常现象与读数","caption":"照片说明","unclear":false,"message":"看不出异常时的简短中文提示"}',
     `检查项名称：${itemName || '未指定'}`,
     `部位：${bodyPart || '未填写'}`,
     `店员描述：${note || '未填写'}`
@@ -248,7 +267,7 @@ async function assertUrlAvailableForOrder(order, url, findPhotoByUrl) {
 }
 
 // 提示词口径变化时换盐：旧缓存里可能存着「建议检查……」这类空泛结果，不能再被直接复用。
-const PROMPT_VERSION = 'visible-anomaly-v1';
+const PROMPT_VERSION = 'visible-anomaly-v2';
 
 function photoKeyHash(key) {
   return crypto.createHash('sha256').update(`${PROMPT_VERSION}:${key}`).digest('hex');
@@ -345,6 +364,7 @@ module.exports = {
   suggestCaption,
   parseCaptionResult,
   cleanCaption,
+  stripAdviceClauses,
   buildPrompt,
   assertPrecheckPhoto,
   assertPrecheckPhotos,

@@ -12,6 +12,7 @@ const precheckPlan = require('./precheck-plan-service');
 const assistantNode = require('./assistant-node-service');
 const { recordAudit } = require('./audit-service');
 const { NODE_LABELS } = require('./agent/node-profiles');
+const { stripAdviceClauses } = require('./photo-caption-service');
 
 // 留痕里的量词按节点写：翻审计要一眼看出 AI 当时动的是报价行、结算字段还是施工项目。
 const TRACE_ITEM_NOUNS = {
@@ -406,7 +407,7 @@ function buildPrompt({ text, imageCount, facts, items, fields, history, archive,
     '3. intake.demand 是车主诉求：只写店员转述的车主原话（如「客户说刹车响」「车主想查异响」），不改写、不扩写；店员对助手的指令、要求或描述照片的话（如「帮我看看」「记到预检里」「这是左前大灯」）都不是车主诉求，不要写进 demand，分不清是不是车主说的就留空，并按第 19 条用 ask 追问一句；intake.symptomCondition 是故障出现的时间与条件（如「冷车启动时」「高速 80km/h 以上」「下雨天」），没有就留空。intake.ownerPhone 是车主联系电话，只抄店员念过或照片里明确写出的号码，去掉空格与连字符，看不清的位不要补；intake.belongings 是随车物品，逐项写店员说过的东西（如「行车记录仪、千斤顶、儿童座椅」），没说就留空——这两个接车信息店员说「电话改成…」「随车还有一个…」时同样写进 intake，页面自己处理与已有记录不一致。',
     '4. items 写这次能对应到下方检查清单的项：checklistKey 照抄清单里的编号，没有编号的项把 name 写成清单里的名称。对应关系按实际意义判断，不要求文字一致——清单里的「车身划痕、漆面与外观件」与照片里的划痕是同一项；只是相邻部位、无法确定对应哪一项的不要写进 items。',
     '5. 清单之外确实看到的发现不能丢：写进 custom，name 用 6 到 20 字描述这项发现（如「发动机烧机油」），不要编造清单里的名称，也不要放进 items。',
-    '6. result 只能是 normal 或 abnormal；只有这次的照片或文字直接证明了该项的状态时才给结论：只看到外观、未通电点灯、未拆检、未试车的，result 留空字符串，只写 bodyPart、note，并把 followUp 填成 photo（写清拍什么部位、什么角度）或 lift，不能填 none，不要用 normal 代替「没看到」；举升组项目（清单里标了「需举升」的）必须举升才能下结论：店员说已经举升，或直接说出某项具体检查发现（如「底盘胶套松动」「减震渗油」），就按已举升处理，直接给该项 result 和现象；店员明确说没举升、没上举升机时，举升组项目一律不给 result，也不要逐项写 followUp，页面会取消举升并把举升组回退未检查；路试组（异响、跑偏、抖动、制动效果）是行驶症状，bodyPart 留空，note 写症状出现的工况与表现；其余项目 bodyPart 写具体位置；note 先写看到的现象，再写结论；不判断故障原因，不下安全结论，不写价格。',
+    '6. result 只能是 normal 或 abnormal；只有这次的照片或文字直接证明了该项的状态时才给结论：只看到外观、未通电点灯、未拆检、未试车的，result 留空字符串，只写 bodyPart、note，并把 followUp 填成 photo（写清拍什么部位、什么角度）或 lift，不能填 none，不要用 normal 代替「没看到」；举升组项目（清单里标了「需举升」的）必须举升才能下结论：店员说已经举升，或直接说出某项具体检查发现（如「底盘胶套松动」「减震渗油」），就按已举升处理，直接给该项 result 和现象；店员明确说没举升、没上举升机时，举升组项目一律不给 result，也不要逐项写 followUp，页面会取消举升并把举升组回退未检查；路试组（异响、跑偏、抖动、制动效果）是行驶症状，bodyPart 留空，note 写症状出现的工况与表现；其余项目 bodyPart 写具体位置；note 只写照片或文字直接可见的部位、现象与读数，不写处理建议、维修方案、标准名称或结论；不判断故障原因，不下安全结论，不写价格。',
     '7. 结论必须明确、可执行，只有两种写法：① 明确说故障就在这里——写清部位和看到的现象；② 明确说怎么才能确定真正的故障——需要拆检就写拆哪里、拆完看什么，需要补拍照片就写拍什么部位、什么角度，需要举升或路试就写清怎么查。禁止只写「需要进一步检测」「建议检查」「待查」这类没有下文的说法。',
     '8. followUp 写这一项的下一步：kind 填 none（结论已经明确）、photo（要补拍照片，what 写拍什么部位、angle 写什么角度）、teardown（必须拆检才能确定，part 写拆哪些部位、teardownWhy 写为什么必须拆、lookFor 写拆完看什么、risks 写可预见风险）、lift（举升后检查）或 road（路试确认）；没有下一步就填 none。followUp 为 teardown 时，plan.checks 里必须给出对应的需拆检项。之前提示过要补拍的项目，这次发来的照片就是补拍，按那一项归一。已举升或这轮按举升项目检查发现处理时，不要给举升项填 followUp=lift；店员明确说没举升时，也不要逐项输出 followUp=lift。',
     '9. 已经记录过结论的项目也要照实给出这次看到的结论，不要因为清单里已有结论就跳过；页面会自己处理不一致。',
@@ -646,7 +647,7 @@ async function buildDraft(parsed, context) {
     const id = idOf(entry);
     if (seen.has(id)) return;
     const result = normalizeResult(raw.result);
-    const note = cleanText(raw.note, 500);
+    const note = stripAdviceClauses(raw.note);
     const bodyPart = cleanText(raw.bodyPart, 120);
     const previous = {
       result: entry.result || '',
@@ -755,8 +756,9 @@ async function buildDraft(parsed, context) {
     // 需拆检的项未获车主授权前不能记录结果，不产出结论。
     if (teardownNames.has(key)) return;
     seenCustom.add(key);
-    const note = cleanText(raw.note, 500);
-    const vague = isVague(note, follow);
+    const rawNote = cleanText(raw.note, 500);
+    const note = stripAdviceClauses(rawNote);
+    const vague = isVague(rawNote, follow) || isVague(note, follow);
     if (vague) unclear.push(name);
     pushStep(name, follow);
     custom.push({
@@ -791,8 +793,9 @@ async function buildDraft(parsed, context) {
     if (entry.liftRequired) liftEvidence = true;
     const confidence = confidenceOf(raw.confidence);
     const conflict = !!entry.result && entry.result !== result;
-    const note = cleanText(raw.note, 500);
-    const vague = isVague(note, follow);
+    const rawNote = cleanText(raw.note, 500);
+    const note = stripAdviceClauses(rawNote);
+    const vague = isVague(rawNote, follow) || isVague(note, follow);
     if (vague) unclear.push(entry.name);
     pushStep(entry.name, follow);
     checked.push({

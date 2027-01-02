@@ -503,6 +503,12 @@ function normalizeItems(payload, photos, existingItems, locked) {
         : (item.checklistKey || (existing ? existing.checklistKey : '') || ''),
       result: lockedExisting && unchangedCore ? existingResult : mapped.result,
       handling: lockedExisting && unchangedCore ? existingHandling : mapped.handling,
+      measure: lockedExisting && !refillable
+        ? (existing.measure || '')
+        : String(item.measure !== undefined ? (item.measure || '') : (existing && existing.measure) || '').trim().slice(0, 40),
+      action: lockedExisting && !refillable
+        ? (existing.action || '')
+        : (item.action !== undefined ? (item.action || '') : (existing && existing.action) || ''),
       state: lockedExisting && unchangedCore ? existingState : legacy.state,
       disposition: lockedExisting && unchangedCore ? existingDisposition : legacy.disposition,
       photoId: lockedExisting
@@ -558,7 +564,7 @@ function photoSignature(photo) {
 function itemSignature(item) {
   // groupName/checklistKey 仅用于分组展示与清单关联，不参与锁定比较
   return JSON.stringify([
-    item.name, item.result || '', item.handling || '',
+    item.name, item.result || '', item.handling || '', item.action || '', item.measure || '',
     item.state, item.disposition || '', item.photoId || '', item.note || '', item.bodyPart || ''
   ]);
 }
@@ -732,6 +738,8 @@ async function saveItems(tx, order, payload, photos, locked) {
       checklistKey: item.checklistKey || '',
       result: item.result || '',
       handling: item.handling || '',
+      measure: item.measure || '',
+      action: item.action || '',
       disposition: item.disposition || '',
       state: item.state || '',
       photoId: item.photoId,

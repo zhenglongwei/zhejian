@@ -1,0 +1,199 @@
+<view class="store-profile-page">
+  <view class="profile-hero">
+    <view class="profile-hero__kicker">STORE PROFILE</view>
+    <view class="profile-hero__title">让车主到店前，先看清门店</view>
+    <view class="profile-hero__desc">真实环境、设备与团队资料，会和已公开维修案例一起展示。</view>
+    <view class="completion-row">
+      <view class="completion-track"><view class="completion-value" style="{{completion.style}}"></view></view>
+      <text class="completion-number">{{completion.percent}}%</text>
+    </view>
+    <view class="completion-text">已完善 {{completion.completed}} / {{completion.total}} 项<text wx:if="{{completion.missing.length}}"> · 可继续补充{{completion.missing[0]}}</text></view>
+    <button class="profile-preview-button" bindtap="togglePreview">{{previewMode ? '返回编辑' : '预览公开效果'}}</button>
+  </view>
+
+  <view wx:if="{{error}}" class="company-error">{{error}}</view>
+
+  <view wx:if="{{loading}}" class="card profile-loading">正在读取门店资料…</view>
+
+  <block wx:elif="{{previewMode}}">
+    <view class="preview-notice">这是当前填写内容的公开效果预览。实际公开需开启“公开门店与案例”，并至少有一篇已发布案例。</view>
+    <view class="card public-preview">
+      <view class="public-preview__eyebrow">门店公开档案</view>
+      <view class="public-preview__name">{{preview.name}}</view>
+      <view wx:if="{{preview.city}}" class="public-preview__meta">{{preview.city}}</view>
+    </view>
+
+    <block wx:for="{{photoGroups}}" wx:key="key" wx:for-index="groupIndex">
+      <view wx:if="{{item.items.length}}" class="card preview-section">
+        <view class="section-title">{{item.label}}</view>
+        <scroll-view scroll-x enhanced show-scrollbar="{{false}}" class="preview-photo-scroll">
+          <view class="preview-photo-row">
+            <image wx:for="{{item.items}}" wx:for-item="photo" wx:key="index" src="{{photo.previewUrl || photo.localPath}}" mode="aspectFill" class="preview-photo" data-group="{{groupIndex}}" data-index="{{index}}" bindtap="previewPhoto" />
+          </view>
+        </scroll-view>
+      </view>
+    </block>
+
+    <view class="card preview-section">
+      <view class="section-title">联系与到店信息</view>
+      <view class="preview-fact"><text>地址</text><text>{{preview.address || '未填写'}}</text></view>
+      <view class="preview-fact"><text>电话</text><text>{{preview.phone || '未填写'}}</text></view>
+      <view class="preview-fact"><text>营业时间</text><text>{{preview.openingHours || '未填写'}}</text></view>
+    </view>
+
+    <view wx:if="{{preview.intro}}" class="card preview-section">
+      <view class="section-title">门店简介</view>
+      <view class="preview-prose">{{preview.intro}}</view>
+    </view>
+
+    <view wx:if="{{preview.services.length || preview.capabilities.length || preview.equipmentTags.length}}" class="card preview-section">
+      <view wx:if="{{preview.services.length}}" class="preview-tag-group"><view class="section-title">服务项目</view><view class="preview-tags"><text wx:for="{{preview.services}}" wx:key="*this">{{item}}</text></view></view>
+      <view wx:if="{{preview.capabilities.length}}" class="preview-tag-group"><view class="section-title">擅长品牌 / 车型</view><view class="preview-tags"><text wx:for="{{preview.capabilities}}" wx:key="*this">{{item}}</text></view></view>
+      <view wx:if="{{preview.equipmentTags.length}}" class="preview-tag-group"><view class="section-title">设备能力</view><view class="preview-tags"><text wx:for="{{preview.equipmentTags}}" wx:key="*this">{{item}}</text></view></view>
+    </view>
+
+    <view wx:if="{{preview.technicians.length}}" class="card preview-section">
+      <view class="section-title">技师团队</view>
+      <view class="preview-tech" wx:for="{{preview.technicians}}" wx:key="index">
+        <image wx:if="{{item.avatarPreviewUrl}}" src="{{item.avatarPreviewUrl}}" mode="aspectFill" />
+        <view wx:else class="preview-tech__placeholder">{{item.name[0]}}</view>
+        <view><view class="preview-tech__name">{{item.name}}</view><view class="muted">{{item.years || 0}} 年维修经验</view></view>
+      </view>
+    </view>
+
+    <view wx:if="{{preview.certificates.length || preview.qualification}}" class="card preview-section">
+      <view class="section-title">资质与证书资料</view>
+      <view wx:for="{{preview.certificates}}" wx:key="*this" class="preview-certificate">{{item}}</view>
+      <block wx:if="{{preview.qualification}}">
+        <view wx:if="{{preview.qualification.type || preview.qualification.number}}" class="preview-certificate">维修资质：{{preview.qualification.type || '已登记'}}<text wx:if="{{preview.qualification.number}}"> · {{preview.qualification.number}}</text></view>
+        <image wx:if="{{preview.qualification.photoPreviewUrl}}" class="preview-qualification-image" src="{{preview.qualification.photoPreviewUrl}}" mode="aspectFit" />
+        <view wx:if="{{preview.qualification.newEnergy}}" class="preview-certificate">新能源维修能力<text wx:if="{{preview.qualification.newEnergyNumber}}"> · {{preview.qualification.newEnergyNumber}}</text><text wx:if="{{preview.qualification.newEnergyValidTo}}"> · 有效期至 {{preview.qualification.newEnergyValidTo}}</text></view>
+        <image wx:if="{{preview.qualification.newEnergy && preview.qualification.newEnergyPhotoPreviewUrl}}" class="preview-qualification-image" src="{{preview.qualification.newEnergyPhotoPreviewUrl}}" mode="aspectFit" />
+      </block>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view wx:if="{{readiness.total}}" class="card readiness-card">
+      <view class="readiness-head">
+        <text class="section-title">AI 推荐力体检</text>
+        <text class="readiness-count">{{readiness.readyCount}} / {{readiness.total}} 就绪</text>
+      </view>
+      <view wx:if="{{readiness.missing.length}}" class="readiness-list">
+        <view wx:for="{{readiness.missing}}" wx:key="key" class="readiness-item" data-anchor="{{item.anchor}}" data-page="{{item.page}}" bindtap="jumpReadiness">
+          <text>{{item.label}}</text>
+          <text class="readiness-action">{{item.page ? '去写案例' : '去补'}}</text>
+        </view>
+      </view>
+      <view wx:else class="readiness-done">资料与案例证据已齐全</view>
+    </view>
+
+    <view class="card form-card">
+      <view class="section-head"><view><view class="section-title">基础信息</view></view></view>
+      <view id="store-name" class="field">
+        <text class="form-label">门店名称<text class="form-required">必填</text></text>
+        <input class="input" value="{{form.name}}" data-field="name" bindinput="onInput" maxlength="80" placeholder="例如：西湖辙见汽修" disabled="{{loading || saving}}" />
+      </view>
+      <view id="store-contact" class="field">
+        <text class="form-label">联系人<text class="form-required">必填</text></text>
+        <input class="input" value="{{form.contactName}}" data-field="contactName" bindinput="onInput" maxlength="40" placeholder="填写负责人姓名" disabled="{{loading || saving}}" />
+      </view>
+      <view class="field"><text class="form-label">公开联系电话</text><input class="input" type="number" value="{{form.phone}}" data-field="phone" bindinput="onInput" maxlength="30" placeholder="手机或座机" disabled="{{loading || saving}}" /></view>
+      <view class="field"><text class="form-label">所在城市</text><input class="input" value="{{form.city}}" data-field="city" bindinput="onInput" maxlength="40" placeholder="例如：杭州市" disabled="{{loading || saving}}" /></view>
+      <view class="field"><text class="form-label">门店简介与特色</text><textarea class="input form-textarea" value="{{form.intro}}" data-field="intro" bindinput="onInput" maxlength="2000" placeholder="如实介绍门店历史、服务范围和特色，例如只用原厂件、能修不换、按车主需求推荐最具性价比的方案" disabled="{{loading || saving}}"></textarea></view>
+      <view class="field"><text class="form-label">开票说明（选填）</text><input id="store-invoice" class="input" value="{{form.invoiceNote}}" data-field="invoiceNote" bindinput="onInput" maxlength="160" placeholder="例如：可开增值税普通发票和专用发票，税率 6%" disabled="{{loading || saving}}" /></view>
+      <view id="store-official-links" class="field"><text class="form-label">官方主页链接（选填）</text><textarea class="input form-textarea form-textarea--short" value="{{form.officialLinksText}}" data-field="officialLinksText" bindinput="onInput" placeholder="每行一个，官网 / 公众号 / 头条 / 地图主页链接" disabled="{{loading || saving}}"></textarea></view>
+    </view>
+
+    <view class="card form-card">
+      <view class="section-title">地址与地图位置</view>
+      <view class="section-desc">地图坐标用于公开网站导航，文字地址仍可与车主确认。</view>
+      <view id="store-address" class="field">
+        <text class="form-label">详细地址<text class="form-required">必填</text></text>
+        <textarea class="input form-textarea form-textarea--short" value="{{form.address}}" data-field="address" bindinput="onInput" maxlength="200" disabled="{{loading || saving}}"></textarea>
+      </view>
+      <view class="location-card" bindtap="chooseLocation">
+        <view class="location-card__pin">位置</view>
+        <view class="location-card__main"><view>{{locationLabel}}</view><text wx:if="{{form.latitude !== null && form.latitude !== undefined}}">已记录坐标 {{form.latitude}}，{{form.longitude}}</text><text wx:else>点击选择地图位置</text></view>
+        <text class="location-card__action">选择</text>
+      </view>
+      <view wx:if="{{form.latitude !== null && form.latitude !== undefined}}" class="text-action" bindtap="clearLocation">清除地图坐标</view>
+    </view>
+
+    <view id="store-hours" class="card form-card">
+      <view class="section-title">营业时间</view>
+      <view class="section-desc">按星期和起止时间填写，保存后自动生成网站展示文本。</view>
+      <view class="weekday-row"><view wx:for="{{weekOptions}}" wx:key="value" class="weekday {{item.selected ? 'weekday--active' : ''}}" data-value="{{item.value}}" bindtap="toggleWeekday">{{item.label}}</view></view>
+      <view class="time-row">
+        <picker mode="time" value="{{businessHours.openTime}}" data-field="openTime" bindchange="onTimeChange"><view class="time-picker"><text>开始时间</text><text>{{businessHours.openTime || '请选择'}}</text></view></picker>
+        <view class="time-separator">至</view>
+        <picker mode="time" value="{{businessHours.closeTime}}" data-field="closeTime" bindchange="onTimeChange"><view class="time-picker"><text>结束时间</text><text>{{businessHours.closeTime || '请选择'}}</text></view></picker>
+      </view>
+      <input class="input hours-note" value="{{businessHours.note}}" bindinput="onHoursInput" maxlength="80" placeholder="补充说明，如法定节假日休息（选填）" />
+    </view>
+
+    <view id="store-photos" class="card form-card">
+      <view class="section-title">门店实景</view>
+      <view class="section-desc">请上传本店真实照片，避免使用网图、二维码、联系方式或与门店无关的图片。</view>
+      <view wx:for="{{photoGroups}}" wx:key="key" wx:for-index="groupIndex" class="photo-group">
+        <view class="photo-group__head"><view><view class="photo-group__title">{{item.label}}</view><view class="photo-group__hint">{{item.hint}}</view></view><text>{{item.items.length}} / {{item.max}}</text></view>
+        <view class="photo-grid">
+          <view wx:for="{{item.items}}" wx:for-item="photo" wx:key="index" class="photo-item">
+            <image src="{{photo.previewUrl || photo.localPath}}" mode="aspectFill" data-group="{{groupIndex}}" data-index="{{index}}" bindtap="previewPhoto" />
+            <view class="photo-remove" data-group="{{groupIndex}}" data-index="{{index}}" catchtap="removePhoto">删除</view>
+          </view>
+          <view wx:if="{{item.items.length < item.max}}" class="photo-add" data-index="{{groupIndex}}" bindtap="choosePhotos"><text>＋</text><text>添加照片</text></view>
+        </view>
+      </view>
+    </view>
+
+    <view id="store-services" class="card form-card">
+      <view class="section-title">服务与设备能力</view>
+      <view class="field"><text class="form-label">擅长服务</text><input class="input" value="{{form.servicesText}}" data-field="servicesText" bindinput="onInput" placeholder="用顿号分隔，例如：制动系统、常规保养" disabled="{{loading || saving}}" /></view>
+      <view class="field"><text class="form-label">擅长品牌 / 车型</text><input class="input" value="{{form.capabilitiesText}}" data-field="capabilitiesText" bindinput="onInput" placeholder="例如：宝马、丰田、大众" disabled="{{loading || saving}}" /></view>
+      <view class="field"><text class="form-label">设备与专项能力</text><textarea class="input form-textarea form-textarea--short" value="{{form.equipmentText}}" data-field="equipmentText" bindinput="onInput" placeholder="例如：四轮定位仪、新能源电池检测、铝车身修复" disabled="{{loading || saving}}"></textarea></view>
+      <view id="store-parts-policy" class="field">
+        <text class="form-label">配件选择原则<text class="form-label__optional">选填</text></text>
+        <view class="policy-options">
+          <view wx:for="{{partPolicyOptions}}" wx:key="value" class="policy-option {{item.selected ? 'is-on' : ''}}" data-value="{{item.value}}" bindtap="togglePartPolicy">{{item.label}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view id="store-technicians" class="card form-card">
+      <view class="section-head"><view><view class="section-title">技师团队</view><view class="section-desc">展示真实一线技师，最多 12 位；从业年限填 0 表示未注明。</view></view><text class="section-action" bindtap="addTechnician">＋ 添加</text></view>
+      <view wx:if="{{!technicians.length}}" class="inline-empty" bindtap="addTechnician">尚未添加技师，点击补充团队信息</view>
+      <view wx:for="{{technicians}}" wx:key="index" class="technician-card">
+        <view class="technician-card__head"><text>技师 {{index + 1}}</text><text class="text-action text-action--danger" data-index="{{index}}" bindtap="removeTechnician">移除</text></view>
+        <view class="technician-card__body">
+          <view class="technician-avatar" data-index="{{index}}" bindtap="chooseTechnicianAvatar"><image wx:if="{{item.avatarPreviewUrl}}" src="{{item.avatarPreviewUrl}}" mode="aspectFill" /><text wx:else>＋ 头像</text></view>
+          <view class="technician-fields"><input class="input" value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="onTechnicianInput" maxlength="40" placeholder="技师姓名或展示称呼" /><input class="input technician-years" type="number" value="{{item.years}}" data-index="{{index}}" data-field="years" bindinput="onTechnicianInput" placeholder="从业年限" /></view>
+        </view>
+        <view wx:if="{{item.avatarPreviewUrl}}" class="text-action" data-index="{{index}}" bindtap="clearTechnicianAvatar">移除头像</view>
+      </view>
+    </view>
+
+    <view id="store-qualification" class="card form-card">
+      <view class="section-title">维修与新能源资质</view>
+      <view class="section-desc">仅填写真实有效资料；证件图片默认不公开，可在下方开启公开。</view>
+      <view class="field"><text class="form-label">维修资质类型 / 等级</text><input class="input" value="{{qualification.type}}" data-field="type" bindinput="onQualificationInput" maxlength="80" placeholder="例如：二类汽车维修经营备案" /></view>
+      <view class="field"><text class="form-label">资质编号</text><input class="input" value="{{qualification.number}}" data-field="number" bindinput="onQualificationInput" maxlength="80" /></view>
+      <view class="qualification-upload"><view class="qualification-upload__head"><text>维修资质图片</text><text class="text-action" data-field="photo" bindtap="chooseQualificationPhoto">{{qualification.photoPreviewUrl ? '重新选择' : '上传图片'}}</text></view><image wx:if="{{qualification.photoPreviewUrl}}" src="{{qualification.photoPreviewUrl}}" mode="aspectFit" data-field="photo" bindtap="chooseQualificationPhoto" /><view wx:if="{{qualification.photoPreviewUrl}}" class="text-action" data-field="photo" bindtap="clearQualificationPhoto">移除图片</view></view>
+      <view class="switch-row"><view><view class="switch-row__title">具备新能源维修能力</view><view class="switch-row__desc">开启后可继续填写新能源资质</view></view><switch checked="{{qualification.newEnergy}}" color="#1F4E3D" bindchange="onQualificationSwitch" /></view>
+      <block wx:if="{{qualification.newEnergy}}">
+        <view class="field"><text class="form-label">新能源资质 / 培训证书编号</text><input class="input" value="{{qualification.newEnergyNumber}}" data-field="newEnergyNumber" bindinput="onQualificationInput" maxlength="80" /></view>
+        <view class="field"><text class="form-label">有效期至</text><picker mode="date" value="{{qualification.newEnergyValidTo}}" data-field="newEnergyValidTo" bindchange="onQualificationInput"><view class="input picker-input">{{qualification.newEnergyValidTo || '请选择日期（选填）'}}</view></picker></view>
+        <view class="qualification-upload"><view class="qualification-upload__head"><text>新能源资质图片</text><text class="text-action" data-field="newEnergyPhoto" bindtap="chooseQualificationPhoto">{{qualification.newEnergyPhotoPreviewUrl ? '重新选择' : '上传图片'}}</text></view><image wx:if="{{qualification.newEnergyPhotoPreviewUrl}}" src="{{qualification.newEnergyPhotoPreviewUrl}}" mode="aspectFit" data-field="newEnergyPhoto" bindtap="chooseQualificationPhoto" /><view wx:if="{{qualification.newEnergyPhotoPreviewUrl}}" class="text-action" data-field="newEnergyPhoto" bindtap="clearQualificationPhoto">移除图片</view></view>
+      </block>
+      <view class="field"><text class="form-label">其他资质 / 证书</text><textarea class="input form-textarea form-textarea--short" value="{{form.certificatesText}}" data-field="certificatesText" bindinput="onInput" placeholder="用顿号分隔，例如：厂家认证、技师培训证书" disabled="{{loading || saving}}"></textarea></view>
+    </view>
+
+    <view class="card form-card">
+      <view class="section-title">公开设置</view>
+      <view class="switch-row"><view><view class="switch-row__title">公开门店与案例</view><view class="switch-row__desc">关闭后门店及案例不再对外展示，不影响店内业务</view></view><switch checked="{{form.publicProfile}}" data-field="publicProfile" color="#1F4E3D" bindchange="onSwitch" /></view>
+      <view class="switch-row"><view><view class="switch-row__title">公开维修 / 新能源资质</view><view class="switch-row__desc">关闭后仅保留在商家后台，不进入公开网站</view></view><switch checked="{{form.showQualification}}" data-field="showQualification" color="#1F4E3D" bindchange="onSwitch" /></view>
+    </view>
+  </block>
+
+  <view class="profile-save-bar"><button class="btn btn-primary btn--block" loading="{{saving}}" disabled="{{saving || loading}}" bindtap="save">保存门店信息</button></view>
+</view>

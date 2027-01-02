@@ -1,8 +1,11 @@
 const crypto = require('crypto');
+
+const ACTION_LABELS = { replace: '更换', repair: '维修', adjust: '调整', tighten: '紧固', clean: '清洁', refill: '补充' };
 const prisma = require('../lib/prisma');
 const { badRequest, conflict, notFound } = require('../lib/http-error');
 const { HANDLING_META, HANDLING_ORDER, scopeLabel, scopeOptions, isValidScope } = require('../../../constants/precheck-report');
 const { adviceHashOf, isItemLockedByQuoteReport, buildOwnerAdviceDraft } = require('../domain/precheck-advice');
+const { standardBasisOf } = require('../../../constants/detection-standards');
 const teardownDomain = require('../domain/teardown');
 const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
@@ -85,6 +88,17 @@ async function loadOwnerDiagnosis(order, db) {
 function itemView(order, item, options) {
   const meta = HANDLING_META[item.handling] || null;
   const photos = itemPhotos(order, item).map((photo) => photoView(photo, order.storeId, !options || options.signedPhotos !== false));
+  // 判定依据：异常项按「品牌 + 部位 + 实测值」查本地标准规则表，命中才带出（不调模型、不联网）。
+  const standardBasis = item.result === 'abnormal'
+    ? standardBasisOf({
+      brand: (order.vehicle && order.vehicle.brand) || order.vehicleBrand || '',
+      name: item.name,
+      bodyPart: item.bodyPart || photos.map((photo) => photo.bodyPart).find(Boolean) || '',
+      checklistKey: item.checklistKey || '',
+      note: item.note || '',
+      value: item.measure || ''
+    })
+    : null;
   return {
     id: item.id,
     name: item.name,
@@ -92,10 +106,14 @@ function itemView(order, item, options) {
     result: item.result || '',
     handling: item.handling || '',
     handlingLabel: meta ? meta.label : '',
+    measure: item.measure || '',
+    action: item.action || '',
+    actionLabel: ACTION_LABELS[item.action] || '',
     handlingTone: meta ? meta.tone : 'neutral',
     handlingDescription: meta ? meta.desc : '',
     bodyPart: item.bodyPart || photos.map((photo) => photo.bodyPart).find(Boolean) || '',
     note: item.note || '',
+    standardBasis,
     planSource: item.planSource || '',
     planRequired: !!item.planRequired,
     planMethod: item.planMethod || '',
@@ -456,7 +474,7 @@ async function draftAdvice(orderId, itemId, auth) {
   if (item.ownerAdvice && item.ownerAdviceStatus === 'confirmed') {
     return { ownerAdvice: item.ownerAdvice, preserved: true };
   }
-  const draft = item.ownerAdvice || buildOwnerAdviceDraft(item);
+  const draft = item.ownerAdvice || buildOwnerAdviceDraft(item, { brand: (order.vehicle && order.vehicle.brand) || '' });
   if (!item.ownerAdvice) {
     await prisma.inspectionItem.update({
       where: { id: item.id },
@@ -506,6 +524,16 @@ function presentSnapshot(rawSnapshot, order) {
   snapshot.teardown = teardownSection(order);
   const photoById = new Map(committedPhotos(order.photos).map((photo) => [photo.id, photo]));
   (snapshot.groups || []).forEach((group) => group.items.forEach((item) => {
+    // 旧快照未固化判定依据时，读取时用当前快照里的车型信息补算，只读不改存储。
+    if (item.result === 'abnormal' && !item.standardBasis) {
+      item.standardBasis = standardBasisOf({
+        brand: (snapshot.vehicle && snapshot.vehicle.brand) || '',
+        name: item.name,
+        bodyPart: item.bodyPart || '',
+        checklistKey: item.checklistKey || '',
+        note: item.note || ''
+      });
+    }
     item.photos = (item.photos || []).map((evidence) => {
       // 新快照固化 storageKey；旧快照没有该字段时回退到当前照片，仅用于历史兼容。
       const current = photoById.get(evidence.id);
@@ -545,6 +573,7 @@ module.exports = {
   draftAdvice,
   getReportForOwner,
   buildSnapshot,
+  presentSnapshot,
   ownerDiagnosisView,
   deriveScope,
   assertCanPublish

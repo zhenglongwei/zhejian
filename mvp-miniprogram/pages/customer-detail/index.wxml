@@ -1,0 +1,97 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="state-card card">加载中…</view>
+  <view wx:elif="{{error}}" class="state-card card">
+    <view class="state-text">{{error}}</view>
+    <view class="state-action" bindtap="retry">重试</view>
+  </view>
+
+  <block wx:elif="{{detail}}">
+    <view class="vehicle-hero">
+      <view class="vh-top">
+        <view class="vh-plate">{{detail.vehicle.plateText}}</view>
+        <view class="vh-model">{{detail.vehicle.modelText}}</view>
+      </view>
+      <view class="vh-owner">{{detail.vehicle.ownerText}}</view>
+      <view class="vh-summary">{{detail.summaryText}}</view>
+      <view class="vh-vin" wx:if="{{detail.vehicle.vin}}">VIN {{detail.vehicle.vin}}</view>
+    </view>
+
+    <view class="section-head">
+      <view class="section-title">到期提醒</view>
+    </view>
+    <view class="card due-card">
+      <view class="due-item" wx:for="{{detail.dueCards}}" wx:key="key">
+        <view class="due-main">
+          <view class="due-label">{{item.label}}</view>
+          <view class="due-date" wx:if="{{item.has}}">{{item.dueDate}}</view>
+          <view class="due-empty" wx:else>未设置</view>
+          <view class="due-recipient" wx:if="{{item.recipientText}}">{{item.recipientText}}</view>
+        </view>
+        <view class="due-side">
+          <view class="due-status due-{{item.tone}}" wx:if="{{item.has}}">{{item.statusText}}</view>
+          <view class="due-notify" wx:if="{{item.notifyText}}">{{item.notifyText}}</view>
+          <view class="due-action" data-key="{{item.key}}" bindtap="openEdit">{{item.actionText}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="section-head">
+      <view class="section-title">历史工单</view>
+      <view class="section-count">{{detail.orders.length}}</view>
+    </view>
+    <view wx:if="{{!detail.orders.length}}" class="card empty-card">暂无工单</view>
+    <view wx:else class="order-list">
+      <view class="card order-card" wx:for="{{detail.orders}}" wx:key="id">
+        <view class="order-head">
+          <view class="order-date">{{item.dateText}}</view>
+          <view class="order-head-right">
+            <view class="order-status order-status-{{item.status}}">{{item.statusLabel}}</view>
+            <view class="order-edit" data-id="{{item.id}}" catchtap="openOrderEdit">编辑 ›</view>
+          </view>
+        </view>
+        <view class="order-demand">{{item.demand}}</view>
+        <view class="order-record" wx:if="{{item.recordLines.length}}">
+          <view class="record-line" wx:for="{{item.recordLines}}" wx:for-item="line" wx:key="key">
+            <text class="record-label">{{line.label}}</text>
+            <text class="record-text" user-select>{{line.text}}</text>
+          </view>
+        </view>
+        <view class="order-works" wx:if="{{item.works.length}}">
+          <view class="work-tag" wx:for="{{item.works}}" wx:for-item="work" wx:key="*this">{{work}}</view>
+        </view>
+        <view class="order-foot">
+          <text class="order-mileage" wx:if="{{item.mileageText}}">{{item.mileageText}}</text>
+          <text class="order-total" wx:if="{{item.totalText}}">¥{{item.totalText}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>
+
+<view wx:if="{{editing}}" class="modal-mask" bindtap="closeEdit">
+  <view class="modal-sheet" catchtap="stopPropagation">
+    <view class="modal-title">{{editing.label}}</view>
+    <view class="modal-row">
+      <view class="modal-label">到期日</view>
+      <picker class="modal-picker" mode="date" value="{{editing.date}}" start="2020-01-01" end="2035-12-31" bindchange="onDateChange">
+        <view class="picker-value">{{editing.date}} ›</view>
+      </picker>
+    </view>
+    <view class="modal-label modal-label-block">提前提醒</view>
+    <view class="lead-options">
+      <view class="lead-chip {{item.selected ? 'lead-chip-on' : ''}}" wx:for="{{leadOptions}}" wx:key="days" data-days="{{item.days}}" bindtap="toggleLead">{{item.days}} 天</view>
+    </view>
+    <view class="modal-label modal-label-block">微信提醒发给</view>
+    <view class="recipient-options">
+      <view class="recipient-chip {{item.selected ? 'recipient-chip-on' : ''}}" wx:for="{{recipientOptions}}" wx:key="id" data-id="{{item.id}}" bindtap="selectRecipient">
+        <text>{{item.name}}{{item.isSelf ? '（我）' : ''}}</text>
+        <text class="recipient-chip-state" wx:if="{{item.statusText}}">{{item.statusText}}</text>
+      </view>
+    </view>
+    <view class="recipient-hint" wx:if="{{editing.recipientHint}}">{{editing.recipientHint}}</view>
+    <view class="modal-actions">
+      <view class="modal-btn modal-btn-ghost" bindtap="closeEdit">取消</view>
+      <view class="modal-btn modal-btn-primary {{saving ? 'modal-btn-busy' : ''}}" bindtap="saveReminder">{{saving ? '保存中' : '保存'}}</view>
+    </view>
+  </view>
+</view>

@@ -92,6 +92,17 @@ function createPublicEngagementService(db = prisma, cases = null) {
         sourcePath: safePath(body.path)
       }
     });
+    // 案例详情页上的联系动作（电话/微信/地图）计为一次点击；门店页面的联系动作不归属具体案例。
+    if (caseId && db.publicCase && typeof db.publicCase.updateMany === 'function') {
+      try {
+        await db.publicCase.updateMany({
+          where: { id: caseId, storeId, status: 'published' },
+          data: { clickCount: { increment: 1 } }
+        });
+      } catch (error) {
+        // 点击计数失败不影响留痕
+      }
+    }
     return { accepted: true };
   }
 

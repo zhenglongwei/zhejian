@@ -22,6 +22,30 @@ const HANDLING_META = {
 
 const HANDLING_ORDER = ['now', 'suggest', 'observe'];
 
+// 日本点检整备记录簿的处置记号，平移为 6 个建议动作（车主的「换 / 修 / 调 / 紧 / 清 / 加」）。
+const ACTION_META = {
+  replace: { label: '更换', short: '换' },
+  repair: { label: '维修', short: '修' },
+  adjust: { label: '调整', short: '调' },
+  tighten: { label: '紧固', short: '紧' },
+  clean: { label: '清洁', short: '清' },
+  refill: { label: '补充', short: '加' }
+};
+
+const ACTION_ORDER = ['replace', 'repair', 'adjust', 'tighten', 'clean', 'refill'];
+
+function actionLabel(key) {
+  return ACTION_META[key] ? ACTION_META[key].label : '';
+}
+
+function actionOptions() {
+  return ACTION_ORDER.map((key) => ({
+    key,
+    label: ACTION_META[key].label,
+    short: ACTION_META[key].short
+  }));
+}
+
 // 报告范围：不同检查范围的报告并列存在、同时有效，不使用版本号暗示替换。
 const SCOPE_META = {
   precheck: {
@@ -73,6 +97,10 @@ module.exports = {
   HANDLING_ORDER,
   handlingLabel,
   handlingOptions,
+  ACTION_META,
+  ACTION_ORDER,
+  actionLabel,
+  actionOptions,
   SCOPE_META,
   SCOPE_ORDER,
   scopeLabel,

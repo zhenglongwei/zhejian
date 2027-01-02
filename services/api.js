@@ -289,19 +289,6 @@ function ackOwnerUnchecked(token, quoteId, payload) {
   });
 }
 
-function getOwnerQa(token) {
-  return ownerRequest('/qa', { header: { 'x-owner-token': token } });
-}
-
-function askOwnerQa(token, payload) {
-  return ownerRequest('/qa', {
-    method: 'POST',
-    header: { 'x-owner-token': token },
-    data: payload || {},
-    timeout: 60000
-  });
-}
-
 function getOwnerProgress(token) {
   return ownerRequest('/progress', { header: { 'x-owner-token': token } });
 }
@@ -471,51 +458,6 @@ function updateOrder(orderId, patch) {
     }
     return clone(order);
   });
-}
-
-// 演示环境没有 AI 预警：返回空预警视图，页面按手工流程继续。
-function emptyOrderAlerts(orderId) {
-  return {
-    orderId: orderId || '',
-    scannedAt: '',
-    aiUsed: false,
-    alerts: [],
-    history: [],
-    counts: { total: 0, pending: 0, accepted: 0, rejected: 0, batchable: 0 }
-  };
-}
-
-function getOrderAlerts(orderId) {
-  if (!useMock()) {
-    return request({ url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts' });
-  }
-  return delay(60).then(() => emptyOrderAlerts(orderId));
-}
-
-function scanOrderAlerts(orderId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts/scan',
-      method: 'POST',
-      data: payload || {},
-      timeout: payload && payload.includeMarket ? 75000 : 20000
-    });
-  }
-  return delay(120).then(() => emptyOrderAlerts(orderId));
-}
-
-function scanMarketPrices(orderId, payload) {
-  if (!useMock()) {
-    return request({
-      url: '/merchant/orders/' + encodeURIComponent(orderId) + '/alerts/market-scan',
-      method: 'POST',
-      data: payload || {},
-      timeout: 70000
-    });
-  }
-  return delay(200).then(() => Object.assign(emptyOrderAlerts(orderId), {
-    marketMessage: '演示环境未连接 AI 核价服务'
-  }));
 }
 
 function suggestPhotoCaption(orderId, payload) {
@@ -1548,6 +1490,107 @@ function arriveAppointment(id) {
   });
 }
 
+function listReminders(query) {
+  const opts = query || {};
+  if (!useMock()) {
+    const params = [];
+    if (opts.filter) params.push('filter=' + encodeURIComponent(opts.filter));
+    if (opts.type) params.push('type=' + encodeURIComponent(opts.type));
+    if (opts.vehicleId) params.push('vehicleId=' + encodeURIComponent(opts.vehicleId));
+    return request({ url: '/merchant/reminders' + (params.length ? '?' + params.join('&') : '') });
+  }
+  return delay(60).then(() => {
+    const reminders = clone(mock.reminders || []);
+    return {
+      reminders,
+      summary: {
+        total: reminders.length,
+        overdue: 0,
+        due: 0,
+        notified: 0,
+        upcoming: reminders.length,
+        done: 0,
+        ignored: 0,
+        needsAction: 0
+      }
+    };
+  });
+}
+
+function createReminder(payload) {
+  if (!useMock()) return request({ url: '/merchant/reminders', method: 'POST', data: payload });
+  const item = Object.assign({
+    id: 'rem_mock_' + Date.now(),
+    status: 'pending',
+    stage: 'upcoming',
+    typeLabel: '提醒',
+    title: '提醒',
+    plate: '',
+    dueText: '',
+    notifyBefore: [30, 15, 7]
+  }, payload);
+  mock.reminders = mock.reminders || [];
+  mock.reminders.unshift(item);
+  return delay(60).then(() => clone(item));
+}
+
+function updateReminder(id, payload) {
+  if (!useMock()) return request({ url: '/merchant/reminders/' + encodeURIComponent(id), method: 'PATCH', data: payload });
+  const item = (mock.reminders || []).find((entry) => entry.id === id);
+  if (item) Object.assign(item, payload);
+  return delay(60).then(() => clone(item || Object.assign({ id }, payload)));
+}
+
+function completeReminder(id, resultNote) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/reminders/' + encodeURIComponent(id) + '/done',
+      method: 'POST',
+      data: { resultNote: resultNote || '' }
+    });
+  }
+  const item = (mock.reminders || []).find((entry) => entry.id === id);
+  if (item) {
+    item.status = 'done';
+    item.stage = 'done';
+    item.resultNote = resultNote || '';
+  }
+  return delay(60).then(() => clone(item || { id, status: 'done', resultNote: resultNote || '' }));
+}
+
+function ignoreReminder(id, reason) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/reminders/' + encodeURIComponent(id) + '/ignore',
+      method: 'POST',
+      data: { reason: reason || '' }
+    });
+  }
+  const item = (mock.reminders || []).find((entry) => entry.id === id);
+  if (item) {
+    item.status = 'ignored';
+    item.stage = 'ignored';
+    item.resultNote = reason || '';
+  }
+  return delay(60).then(() => clone(item || { id, status: 'ignored', resultNote: reason || '' }));
+}
+
+function getReminderDigest() {
+  if (!useMock()) return request({ url: '/merchant/reminders/digest' });
+  return delay(30).then(() => ({ configured: false, templateId: '', bound: false, enabled: false, quota: 0, lastDigestAt: 0 }));
+}
+
+function subscribeReminderDigest(count) {
+  if (!useMock()) {
+    return request({
+      url: '/merchant/reminders/digest/subscribe',
+      method: 'POST',
+      data: { count: count || 1 }
+    });
+  }
+  return delay(30).then(() => ({ configured: false, enabled: true, quota: count || 1 }));
+}
+
 function getStore() {
   if (!useMock()) return request({ url: '/merchant/store' });
   const app = getApp();
@@ -1926,8 +1969,6 @@ module.exports = {
   getOwnerPackage,
   confirmOwnerPackage,
   getOwnerProgress,
-  getOwnerQa,
-  askOwnerQa,
   decideOwnerSupplement,
   getOwnerCompletion,
   getOwnerSettlement,
@@ -1955,9 +1996,6 @@ module.exports = {
   agentDraft,
   vehicleArchive,
   saveQuote,
-  getOrderAlerts,
-  scanOrderAlerts,
-  scanMarketPrices,
   suggestPhotoCaption,
   listAiJudgments,
   decideAiJudgment,
@@ -1984,6 +2022,13 @@ module.exports = {
   createAppointment,
   cancelAppointment,
   arriveAppointment,
+  listReminders,
+  createReminder,
+  updateReminder,
+  completeReminder,
+  ignoreReminder,
+  getReminderDigest,
+  subscribeReminderDigest,
   getStore,
   updateStore,
   getSubscription,

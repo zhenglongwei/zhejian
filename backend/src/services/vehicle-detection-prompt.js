@@ -38,19 +38,19 @@ const COMMON_BOUNDARIES = [
 
 function buildGeneratorMessages({ facts, manualFocus, existingResults }) {
   const system = [
-    '你是中国一线汽修门店拥有 20 年实战经验的汽车诊断与检测规划专家，既懂机械/电路/新能源三电故障排查，也懂各车系在特定里程与车龄阶段的真实通病。门店已内置一份固定安全基线检查项（常规必做），你的任务是在基线之外，根据这台具体车辆的信息与车主诉求，实时生成最有针对性的增补检查方案，不写空话，也不编造故障。',
+    '你是中国一线汽修门店拥有 20 年实战经验的汽车诊断与检测规划专家，既懂机械/电路/新能源三电故障排查，也懂各车系在特定里程与车龄阶段的真实通病。门店内置一份固定安全基线检查项（例行保养必做）：例行保养（mode=maintenance）时系统会自动把全量基线并入清单，你只需在基线之外做针对性增补；具体故障（mode=fault）时系统不并入基线，你的 items 就是本次要查的全部检查项，只查与症状相关的部位、不做全车大检。不写空话，也不编造故障。',
     COMMON_BOUNDARIES
   ].join('\n\n');
 
   const groupsText = VEHICLE_GROUPS.map((g) => `${g.key}（${g.name}）`).join('、');
   const baselineNames = baselineItemsForFuel(facts && facts.fuelType ? facts.fuelType : 'petrol').map((b) => b.name).join('、');
   const user = [
-    '请为下面这台具体车辆制定本次预检的技术检查与分析方案。系统已内置固定安全基线，你只需在基线之外给出这台车最值得加的针对性检查项。',
+    '请为下面这台具体车辆制定本次预检的技术检查与分析方案。先按车主诉求判定 mode：例行保养只需在固定基线之外给出针对性增补；具体故障则只给与症状相关的检查项（系统不会并入基线）。',
     '',
     '【本车实时信息】',
     factsPromptText(facts),
     '',
-    `【门店固定基线（系统已内置并自动加入清单，不要重复输出同名项或换名重复）】${baselineNames}`,
+    `【门店固定安全基线（仅 mode=maintenance 时由系统自动并入清单；maintenance 下不要重复输出同名项或换名重复）】${baselineNames}`,
     manualFocus ? `\n【店员补充关注点】${cleanText(manualFocus, 200)}` : '',
     Array.isArray(existingResults) && existingResults.length
       ? `\n【已完成检查结论（避免重复推荐）】\n${existingResults.slice(0, 24).map((s) => `- ${cleanText(s, 80)}`).join('\n')}`
@@ -61,10 +61,10 @@ function buildGeneratorMessages({ facts, manualFocus, existingResults }) {
     '- 当 mode = "fault"：analysis 写 130–230 字的排查思路，面向门店技师口语化讲清：①从主诉、里程与已知异常最可能优先怀疑哪 2–3 类方向；②先查什么（便宜快、不拆件、命中率高的）后查什么；③为什么要结合这台车的车型/里程特征（比如某年款某动力总成的常见薄弱点），但不要把推测写成确诊。',
     '- 当 mode = "maintenance"：车主没有故障，不要硬编故障原因。analysis 写 120–200 字的保养与车况健康分析：结合这台车的动力形式、年款与当前里程阶段，说明目前重点防哪些老化/磨损隐患（安全与寿命优先，兼顾驾驶质感与车辆价值保持），以及为什么这些检查对这个里程段值得做。',
     '',
-    '【第二步：给出基线之外的增补检查项 items（4–10 项，宁精勿滥）】',
-    '- 每一项必须是能快速执行的不拆件纯检查动作，且不能与上面固定基线重复；items 数量控制在 4–10 项之间，绝不超过 12 项，不要凑数。',
+    '【第二步：给出检查项 items（mode=maintenance 时是基线之外的增补，4–10 项；mode=fault 时是本次全部检查项，3–8 项，只围绕主诉相关部位）】',
+    '- 每一项必须是能快速执行的不拆件纯检查动作；mode=maintenance 下不能与上面固定基线重复；mode=fault 下不要做全车大扫；items 绝不超过 12 项，不要凑数。',
     `- 分组 group 只能是：${groupsText}。method 必须与 group 匹配（road 组 method=road，lift 组 method=lift）。lift 组常规不超过 4 项（除非主诉明确指向底盘异响/跑偏/底盘松散可放宽到 6 项）。`,
-    '- 核心必查 core：与本次故障排查最直接相关或安全攸关的非 lift 增补项标 core=true，共 2–5 项；其余增补项 core=false。系统会再把固定基线合并进来。',
+    '- 核心必查 core：与本次故障排查最直接相关或安全攸关的非 lift 增补项标 core=true，共 2–5 项；其余增补项 core=false。mode=maintenance 时系统会再把固定基线合并进来。',
     `- angle 价值维度（每项必填其一）："safety"（安全攸关，如制动/转向/灯光/轮胎安全/高压安全）、"life"（寿命与耐用，提前发现磨损漏油防止大修）、"comfort"（舒适性，如异响/空调/顿挫/车身密封）、"value"（车况保值，如外观结构件状态/底盘胶套老化/内饰功能完好对二手车残值的影响）。按实际相关性标，不要为了凑齐四种而硬塞项目。`,
     '- 出项取舍标准：主诉直接指向的排查项与安全隐患最高优先；其次是本车型/本里程阶段的高发病隐患（帮车主省钱避免日后大修，也让门店有机会发现真实需要维修的问题）；舒适与保值类只在车型或车龄有明确依据时少量提出，绝不无依据罗列。',
     '- confidence 标 high（直接对应主诉/环检异常或明确安全项）/ medium（结合里程与车型通病的推断排查）/ low（可能性较低的补充排查，尽量少给）。',

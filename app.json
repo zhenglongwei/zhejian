@@ -5,6 +5,7 @@
     "pages/order/detail/index",
     "pages/vehicle/index",
     "pages/appointment/index",
+    "pages/reminders/index",
     "pages/onboarding/index",
     "pages/stores/index",
     "pages/certification/index",
@@ -77,8 +78,7 @@
     "stamp": "/components/stamp/index",
     "empty-state": "/components/empty-state/index",
     "nav-bar": "/components/nav-bar/index",
-    "form-error-panel": "/components/form-error-panel/index",
-    "ai-alerts": "/components/ai-alerts/index"
+    "form-error-panel": "/components/form-error-panel/index"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

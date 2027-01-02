@@ -122,7 +122,7 @@ test('仪表 OCR 按需只识别缺失字段：只请求油量时不返回里程
   );
 });
 
-test('v2 只卡仪表双照已上传成功，不再卡油量文字；上传中/失败/挂单照片不算有效留证', () => {
+test('v2 只卡里程表照片已上传成功（油量表选拍），不再卡油量文字；上传中/失败/挂单照片不算有效留证', () => {
   const photos = [{ id: 'p1', url: 'intake/dash.jpg', stage: 'intake', evidenceKind: 'dashboard' }];
   const ring = ringChecklistItems().map((it) => ({ name: it.name, checklistKey: it.key, result: 'normal', note: '' }));
   const baseOrder = {
@@ -142,7 +142,7 @@ test('v2 只卡仪表双照已上传成功，不再卡油量文字；上传中/�
   assert.throws(() => assertMainQuoteIntakeEvidence({ ...baseOrder, fuelLevel: '满箱油', photos: [] }), (err) => err.status === 400);
 
   // 已写 url 但仍在 uploading 或 uploadError 也不算完成上传
-  assert.deepEqual(missingIntakeEvidencePhotos([{ url: 'a.jpg', uploading: true, stage: 'intake', evidenceKind: 'dashboard' }]).map((m) => m.kind).sort(), ['fuel_level', 'odometer']);
+  assert.deepEqual(missingIntakeEvidencePhotos([{ url: 'a.jpg', uploading: true, stage: 'intake', evidenceKind: 'dashboard' }]).map((m) => m.kind), ['odometer']);
   assert.throws(() => assertPrecheckComplete(baseOrder, {
     ...payload, photos: [{ url: 'a.jpg', uploadError: true, stage: 'intake', evidenceKind: 'dashboard' }]
   }, { roadTestRequired: false }));

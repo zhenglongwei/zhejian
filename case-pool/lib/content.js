@@ -10,19 +10,25 @@ const CASE_FACT_BOUNDARY = '事实边界：检测发现只代表本单已记录�
 
 // 新版案例正文按「节点」存储：每段首行是「小标题」，其余是正文。
 const CASE_BODY_TITLE_KEY = {
+  '客户需求': 'symptom',
+  '客户诉求': 'symptom',
   '故障现象': 'symptom',
   '故障描述': 'symptom',
   '问题概述': 'symptom',
   '车主诉求': 'symptom',
+  '处理思路': 'inspect',
   '检测过程': 'inspect',
   '检测发现': 'inspect',
+  '处理过程': 'repair',
   '施工过程': 'repair',
   '施工': 'repair',
   '费用': 'quote',
   '报价': 'quote',
+  '修后结果': 'delivery',
   '交车结果': 'delivery',
   '质检与交车': 'delivery',
-  '验证与交车': 'delivery'
+  '验证与交车': 'delivery',
+  '质保说明': 'warranty'
 };
 const CASE_BODY_NODE_ORDER = ['symptom', 'inspect', 'quote', 'repair', 'delivery'];
 

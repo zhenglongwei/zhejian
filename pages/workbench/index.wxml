@@ -47,7 +47,8 @@
       </view>
 
       <view class="btns">
-        <view class="btn btn--block" bindtap="goFocus" data-id="{{focus.id}}">{{focus.primaryText}}</view>
+        <view wx:if="{{focus.workflowStatus === 'quote_ready'}}" class="btn btn--block" bindtap="sendFocusReport">发送检测报告</view>
+        <view class="btn btn--block {{focus.workflowStatus === 'quote_ready' ? 'btn--secondary' : ''}}" bindtap="goFocus" data-id="{{focus.id}}">{{focus.primaryText}}</view>
       </view>
     </view>
   </view>
@@ -62,6 +63,22 @@
         <text class="wb-appointment__time">{{item.timeText}}</text>
         <text class="wb-appointment__plate">{{item.plate}}</text>
         <text class="tiny">{{item.request || item.ownerName || '预约到店'}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="sec" wx:if="{{reminderSummary && reminderSummary.total > 0}}">
+    <view class="sec-h">
+      <view class="sec-h__title">售后提醒</view>
+      <text class="sec-h__link" bindtap="goReminders">{{reminderSummary.needsAction > 0 ? reminderSummary.needsAction + ' 条待跟进 ›' : '全部提醒 ›'}}</text>
+    </view>
+    <view class="card wb-reminders" bindtap="goReminders">
+      <view wx:for="{{reminderPreview}}" wx:key="id" class="wb-reminder">
+        <view class="wb-reminder__main">
+          <view class="wb-reminder__title">{{item.titleText}}</view>
+          <view class="tiny">{{item.plate || '未登记车牌'}} · {{item.typeText}}</view>
+        </view>
+        <text class="pill {{item.stageClass}}">{{item.dueText}}</text>
       </view>
     </view>
   </view>
@@ -89,6 +106,18 @@
       <view wx:if="{{perm.appointmentWrite}}" class="btn btn--secondary wb-appointment-btn" bindtap="goAppointments">预约</view>
     </view>
     <view class="emptynote wb-done"><text class="wb-done__check">✓</text> 今日已完成 {{doneCount}} 台</view>
+  </view>
+
+  <view wx:if="{{reminderPopup}}" class="sheet-mask" bindtap="closeReminderPopup">
+    <view class="action-sheet reminder-popup" catchtap="noop">
+      <view class="card-title">今天有 {{reminderPopup.count}} 条售后提醒待跟进</view>
+      <view wx:if="{{reminderPopup.first}}" class="reminder-popup__first">
+        <view class="reminder-popup__title">{{reminderPopup.first.titleText}}</view>
+        <view class="tiny">{{reminderPopup.first.plate || '未登记车牌'}} · {{reminderPopup.first.typeText}} · {{reminderPopup.first.dueText}}</view>
+      </view>
+      <view class="btn btn--block" bindtap="goReminders">去处理</view>
+      <view class="btn btn--ghost btn--block" bindtap="closeReminderPopup">知道了</view>
+    </view>
   </view>
 
   <view wx:if="{{ownerLink}}" class="sheet-mask" bindtap="closeOwnerLink">

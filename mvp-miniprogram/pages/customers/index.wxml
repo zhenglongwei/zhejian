@@ -1,0 +1,50 @@
+<view class="page">
+  <view class="top-bar">
+    <view class="search-box">
+      <text class="search-icon">⌕</text>
+      <input
+        class="search-input"
+        value="{{keyword}}"
+        placeholder="车牌 / 车主 / 手机号"
+        placeholder-class="ph"
+        confirm-type="search"
+        bindinput="onSearchInput"
+        bindconfirm="retry"
+      />
+      <view class="search-clear" wx:if="{{keyword}}" bindtap="clearSearch">×</view>
+    </view>
+    <view class="scan-btn {{scanning ? 'scan-btn-busy' : ''}}" bindtap="scanVehicle">{{scanning ? '识别中' : '扫行驶证'}}</view>
+  </view>
+
+  <view class="summary" wx:if="{{!loading && !error}}">
+    <text class="summary-count">{{total}}</text>
+    <text class="summary-label">台车</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="state-card card">加载中…</view>
+  <view wx:elif="{{error}}" class="state-card card">
+    <view class="state-text">{{error}}</view>
+    <view class="state-action" bindtap="retry">重试</view>
+  </view>
+  <view wx:elif="{{!items.length}}" class="state-card card">
+    <view class="state-text">{{keyword ? '没有找到匹配的车辆' : '还没有客户车辆'}}</view>
+    <view class="state-action" wx:if="{{!keyword}}" bindtap="scanVehicle">扫行驶证建档</view>
+  </view>
+
+  <view wx:else class="list">
+    <view class="card customer-card" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="openCustomer">
+      <view class="customer-head">
+        <view class="plate">{{item.plateText}}</view>
+        <view class="customer-visit">{{item.visitText}}</view>
+      </view>
+      <view class="model">{{item.modelText}}</view>
+      <view class="owner">{{item.ownerText}}</view>
+      <view class="due-list">
+        <view class="due-row" wx:for="{{item.dueRows}}" wx:for-item="due" wx:key="key">
+          <text class="due-label">{{due.label}}</text>
+          <text class="due-value due-{{due.tone}}">{{due.text}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

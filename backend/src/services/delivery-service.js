@@ -8,6 +8,7 @@ const { loadOrder } = require('./order-service');
 const { recordAudit } = require('./audit-service');
 const { appendNodePhotos } = require('./evidence-service');
 const { localDraft, assertSettlementTextConsistent } = require('./delivery-report-ai-service');
+const reminders = require('./reminder-service');
 
 function diagnosisOnlyFor(order) {
   return !!(order.settlement && order.settlement.kind === 'diagnosis_only');
@@ -104,6 +105,9 @@ async function handover(orderId, payload, auth) {
       where: { id: orderId },
       data: { deliveredAt: now }
     });
+
+    // 交车即进入售后：同一事务里生成「回访 + 保养」两条提醒；按 orderId + type 幂等，诊断单只做回访。
+    await reminders.createDeliveryReminders(tx, order, { deliveredAt: now, finalMileage, diagnosisOnly });
 
     if (!diagnosisOnly) {
       const existingCase = await tx.publicCase.findFirst({

@@ -1,0 +1,526 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero-top">
+      <view class="eyebrow">辙见 · 案例文案</view>
+    </view>
+    <view class="hero-title">维修案例文案</view>
+    <view class="hero-sub" wx:if="{{storeName}}">{{storeName}}</view>
+    <view class="hero-quota" wx:if="{{billingText}}" bindtap="goSubscribe">{{billingText}} ›</view>
+  </view>
+
+  <view class="tabs-wrap">
+    <view class="tabs">
+      <view class="tab {{activeTab === 'compose' ? 'tab-on' : ''}}" data-tab="compose" bindtap="switchTab">写案例</view>
+      <view class="tab {{activeTab === 'history' ? 'tab-on' : ''}}" data-tab="history" bindtap="switchTab">
+        <text>历史案例</text>
+        <text class="tab-badge" wx:if="{{statsReady && stats.published}}">{{stats.published}}</text>
+      </view>
+    </view>
+  </view>
+
+  <block wx:if="{{activeTab === 'compose'}}">
+
+  <view class="result-entry result-entry-top card" wx:if="{{hasResult}}" bindtap="openCachedResult">
+    <view class="result-entry-main">
+      <view class="result-entry-title">{{resultTitle}}</view>
+      <view class="result-entry-meta" wx:if="{{resultMeta}}">{{resultMeta}}</view>
+    </view>
+    <view class="result-entry-link">查看 ›</view>
+  </view>
+
+  <view class="card chat-card">
+    <view class="chat-head">
+      <view class="chat-head-left">
+        <view class="chat-badge">聊</view>
+        <text class="chat-title">微信聊天</text>
+      </view>
+      <text class="chat-count" wx:if="{{chatText}}">{{chatText.length}}/{{maxChatText}}</text>
+    </view>
+    <textarea
+      class="chat-textarea"
+      value="{{chatText}}"
+      maxlength="{{maxChatText}}"
+      placeholder="在微信聊天里全选复制，粘贴到这里"
+      placeholder-class="ph"
+      bindinput="onChatTextInput"
+      auto-height
+    ></textarea>
+    <view class="chat-actions">
+      <view class="chat-action chat-action-primary" bindtap="readChatClipboard">读取剪贴板</view>
+      <view class="chat-action {{chatRecording ? 'chat-action-recording' : ''}} {{chatTranscribing ? 'chat-action-busy' : ''}}" bindtap="toggleChatRecording">{{chatTranscribing ? '转文字中…' : chatRecordButtonText}}</view>
+      <view class="chat-action" wx:if="{{chatText}}" bindtap="clearChatText">清空</view>
+    </view>
+    <view class="chat-analyze {{chatAnalyzing ? 'is-busy' : ''}}" bindtap="analyzeChat">{{chatAnalyzing ? '识别中…' : '识别并填入'}}</view>
+    <view class="chat-archive">
+      <view class="chat-archive-head">
+        <text class="chat-archive-title">聊天截图</text>
+        <text class="chat-archive-count">{{chatImages.length}}/{{maxChatImages}}</text>
+      </view>
+      <view class="chat-shot-grid">
+        <view class="chat-shot-item" wx:for="{{chatImages}}" wx:key="id">
+          <image class="chat-shot-img" src="{{item.localPath || item.previewUrl}}" mode="aspectFill" data-index="{{index}}" bindtap="previewChatImage" />
+          <view class="chat-shot-remove" data-id="{{item.id}}" catchtap="removeChatImage">×</view>
+          <view class="chat-shot-uploading" wx:if="{{item.uploading}}">上传中</view>
+        </view>
+        <view class="chat-shot-add" wx:if="{{chatImages.length < maxChatImages && photoTotal + chatImages.length < maxPhotos}}" bindtap="chooseChatImages">
+          <text class="chat-shot-add-plus">＋</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card info-card">
+    <view class="info-row">
+      <view class="info-label">车架号</view>
+      <view class="info-main">
+        <input
+          class="info-input"
+          value="{{vin}}"
+          maxlength="17"
+          placeholder="17 位车架号"
+          placeholder-class="ph"
+          bindinput="onVinInput"
+          bindblur="onVinBlur"
+        />
+        <view class="info-action {{recognizingVin ? 'info-action-busy' : ''}}" bindtap="chooseVinPhoto">{{recognizingVin ? '识别中' : '拍照识别'}}</view>
+      </view>
+    </view>
+    <view class="info-note" wx:if="{{decodingVehicle}}">正在带出车型…</view>
+    <view class="info-note" wx:elif="{{vinNote}}">{{vinNote}}</view>
+    <view class="info-note info-note-err" wx:elif="{{vinError}}">{{vinError}}</view>
+
+    <view class="info-divider"></view>
+
+    <view class="info-row">
+      <view class="info-label">车型</view>
+      <view class="info-main">
+        <input
+          class="info-input"
+          value="{{vehicle}}"
+          placeholder="VIN 自动带出，也可手填"
+          placeholder-class="ph"
+          bindinput="onVehicleInput"
+        />
+      </view>
+    </view>
+    <view class="info-note info-note-spec" wx:if="{{vehicleSpecText}}">{{vehicleSpecText}}</view>
+
+    <view class="info-divider"></view>
+
+    <view class="info-row">
+      <view class="info-label">里程</view>
+      <view class="info-main">
+        <input
+          class="info-input"
+          type="number"
+          value="{{mileage}}"
+          placeholder="里程数（公里）"
+          placeholder-class="ph"
+          bindinput="onMileageInput"
+        />
+        <view class="info-action {{recognizingMileage ? 'info-action-busy' : ''}}" bindtap="chooseMileagePhoto">{{recognizingMileage ? '识别中' : '拍照识别'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="card field-card">
+    <view class="field-head">
+      <view class="field-head-left">
+        <text class="field-title">症状登记</text>
+        <text class="field-tag">必填</text>
+      </view>
+      <view class="mode-switch">
+        <view class="mode-option {{inputModes.symptom === 'text' ? 'mode-option-on' : ''}}" data-key="symptom" data-mode="text" bindtap="switchInputMode">手填</view>
+        <view class="mode-option {{inputModes.symptom === 'photo' ? 'mode-option-on' : ''}}" data-key="symptom" data-mode="photo" bindtap="switchInputMode">传照片</view>
+      </view>
+    </view>
+    <textarea
+      wx:if="{{inputModes.symptom === 'text'}}"
+      class="field-textarea"
+      value="{{answers.symptom}}"
+      placeholder="车主报修时的症状、场景或送修需求"
+      placeholder-class="ph"
+      data-key="symptom"
+      bindinput="onAnswerInput"
+      maxlength="1000"
+      auto-height
+    ></textarea>
+    <block wx:else>
+      <view class="photo-head">
+        <text class="photo-title">接车单 / 报价单 / 手写稿等</text>
+        <text class="photo-count">{{photoGroups.intake.length}}/{{limits.intake}}</text>
+      </view>
+      <view class="photo-grid">
+        <view class="photo-item" wx:for="{{photoGroups.intake}}" wx:key="id" wx:for-item="photo" wx:for-index="idx">
+          <image class="photo-img" src="{{photo.localPath || photo.previewUrl}}" mode="aspectFill" bindtap="previewPhoto" data-group="intake" data-index="{{idx}}" />
+          <view class="photo-remove" catchtap="removePhoto" data-id="{{photo.id}}">×</view>
+          <view class="photo-uploading" wx:if="{{photo.uploading}}">上传中</view>
+        </view>
+        <view class="photo-add" wx:if="{{photoGroups.intake.length < limits.intake && photoTotal < maxPhotos}}" bindtap="choosePhotos" data-group="intake">
+          <text class="photo-add-plus">＋</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <view class="card field-card">
+    <view class="field-head">
+      <view class="field-head-left">
+        <text class="field-title">检测记录</text>
+        <text class="field-tag">必填</text>
+      </view>
+      <view class="mode-switch">
+        <view class="mode-option {{inputModes.inspection === 'text' ? 'mode-option-on' : ''}}" data-key="inspection" data-mode="text" bindtap="switchInputMode">手填</view>
+        <view class="mode-option {{inputModes.inspection === 'photo' ? 'mode-option-on' : ''}}" data-key="inspection" data-mode="photo" bindtap="switchInputMode">传照片</view>
+      </view>
+    </view>
+    <textarea
+      wx:if="{{inputModes.inspection === 'text'}}"
+      class="field-textarea"
+      value="{{answers.inspection}}"
+      placeholder="检查部位、读数、现象和判断依据"
+      placeholder-class="ph"
+      data-key="inspection"
+      bindinput="onAnswerInput"
+      maxlength="1000"
+      auto-height
+    ></textarea>
+    <block wx:else>
+      <view class="photo-head">
+        <text class="photo-title">检测照片</text>
+        <text class="photo-count">{{photoGroups.inspection.length}}/{{limits.inspection}}</text>
+      </view>
+      <view class="photo-grid">
+        <view class="photo-item" wx:for="{{photoGroups.inspection}}" wx:key="id" wx:for-item="photo" wx:for-index="idx">
+          <image class="photo-img" src="{{photo.localPath || photo.previewUrl}}" mode="aspectFill" bindtap="previewPhoto" data-group="inspection" data-index="{{idx}}" />
+          <view class="photo-remove" catchtap="removePhoto" data-id="{{photo.id}}">×</view>
+          <view class="photo-uploading" wx:if="{{photo.uploading}}">上传中</view>
+        </view>
+        <view class="photo-add" wx:if="{{photoGroups.inspection.length < limits.inspection && photoTotal < maxPhotos}}" bindtap="choosePhotos" data-group="inspection">
+          <text class="photo-add-plus">＋</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <view class="card field-card">
+    <view class="field-head">
+      <view class="field-head-left">
+        <text class="field-title">施工记录与修后结果</text>
+        <text class="field-tag">必填</text>
+      </view>
+      <view class="mode-switch">
+        <view class="mode-option {{inputModes.work === 'text' ? 'mode-option-on' : ''}}" data-key="work" data-mode="text" bindtap="switchInputMode">手填</view>
+        <view class="mode-option {{inputModes.work === 'photo' ? 'mode-option-on' : ''}}" data-key="work" data-mode="photo" bindtap="switchInputMode">传照片</view>
+      </view>
+    </view>
+    <block wx:if="{{inputModes.work === 'text'}}">
+      <view class="field-sublabel">施工记录</view>
+      <textarea
+        class="field-textarea"
+        value="{{answers.repair}}"
+        placeholder="做了哪些项目、换了什么配件、具体怎么施工？"
+        placeholder-class="ph"
+        data-key="repair"
+        bindinput="onAnswerInput"
+        maxlength="1000"
+        auto-height
+      ></textarea>
+      <view class="field-sublabel">修后结果</view>
+      <textarea
+        class="field-textarea"
+        value="{{answers.result}}"
+        placeholder="修完后的验证结果或交车状态？"
+        placeholder-class="ph"
+        data-key="result"
+        bindinput="onAnswerInput"
+        maxlength="600"
+        auto-height
+      ></textarea>
+    </block>
+    <block wx:else>
+      <view class="photo-head">
+        <text class="photo-title">施工照片 · 新旧配件 / 过程图</text>
+        <text class="photo-count">{{photoGroups.work.length}}/{{limits.work}}</text>
+      </view>
+      <view class="photo-grid">
+        <view class="photo-item" wx:for="{{photoGroups.work}}" wx:key="id" wx:for-item="photo" wx:for-index="idx">
+          <image class="photo-img" src="{{photo.localPath || photo.previewUrl}}" mode="aspectFill" bindtap="previewPhoto" data-group="work" data-index="{{idx}}" />
+          <view class="photo-remove" catchtap="removePhoto" data-id="{{photo.id}}">×</view>
+          <view class="photo-uploading" wx:if="{{photo.uploading}}">上传中</view>
+        </view>
+        <view class="photo-add" wx:if="{{photoGroups.work.length < limits.work && photoTotal < maxPhotos}}" bindtap="choosePhotos" data-group="work">
+          <text class="photo-add-plus">＋</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <view class="card field-card">
+    <view class="field-head">
+      <view class="field-head-left">
+        <text class="field-title">报价 / 费用</text>
+        <text class="field-tag">必填</text>
+      </view>
+      <view class="mode-switch">
+        <view class="mode-option {{inputModes.cost === 'text' ? 'mode-option-on' : ''}}" data-key="cost" data-mode="text" bindtap="switchInputMode">手填</view>
+        <view class="mode-option {{inputModes.cost === 'photo' ? 'mode-option-on' : ''}}" data-key="cost" data-mode="photo" bindtap="switchInputMode">传照片</view>
+      </view>
+    </view>
+    <textarea
+      wx:if="{{inputModes.cost === 'text'}}"
+      class="field-textarea"
+      value="{{answers.costNote}}"
+      placeholder="报价项目、配件、价格、车主确认情况和费用合计"
+      placeholder-class="ph"
+      data-key="costNote"
+      bindinput="onAnswerInput"
+      maxlength="600"
+      auto-height
+    ></textarea>
+    <block wx:else>
+      <view class="photo-head">
+        <text class="photo-title">报价单 / 费用草稿</text>
+        <text class="photo-count">{{photoGroups.quote.length}}/{{limits.quote}}</text>
+      </view>
+      <view class="photo-grid">
+        <view class="photo-item" wx:for="{{photoGroups.quote}}" wx:key="id" wx:for-item="photo" wx:for-index="idx">
+          <image class="photo-img" src="{{photo.localPath || photo.previewUrl}}" mode="aspectFill" bindtap="previewPhoto" data-group="quote" data-index="{{idx}}" />
+          <view class="photo-remove" catchtap="removePhoto" data-id="{{photo.id}}">×</view>
+          <view class="photo-uploading" wx:if="{{photo.uploading}}">上传中</view>
+        </view>
+        <view class="photo-add" wx:if="{{photoGroups.quote.length < limits.quote && photoTotal < maxPhotos}}" bindtap="choosePhotos" data-group="quote">
+          <text class="photo-add-plus">＋</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <view class="card field-card">
+    <view class="field-head">
+      <view class="field-head-left">
+        <text class="field-title">质保</text>
+        <text class="field-tag field-tag-soft">选填</text>
+      </view>
+      <view class="mode-switch">
+        <view class="mode-option {{inputModes.warranty === 'text' ? 'mode-option-on' : ''}}" data-key="warranty" data-mode="text" bindtap="switchInputMode">手填</view>
+        <view class="mode-option {{inputModes.warranty === 'photo' ? 'mode-option-on' : ''}}" data-key="warranty" data-mode="photo" bindtap="switchInputMode">传照片</view>
+      </view>
+    </view>
+    <textarea
+      wx:if="{{inputModes.warranty === 'text'}}"
+      class="field-textarea"
+      value="{{answers.warranty}}"
+      placeholder="质保范围与期限"
+      placeholder-class="ph"
+      data-key="warranty"
+      bindinput="onAnswerInput"
+      maxlength="600"
+      auto-height
+    ></textarea>
+    <block wx:else>
+      <view class="photo-head">
+        <text class="photo-title">质保凭证 / 质保说明照片</text>
+        <text class="photo-count">{{photoGroups.warranty.length}}/{{limits.warranty}}</text>
+      </view>
+      <view class="photo-grid">
+        <view class="photo-item" wx:for="{{photoGroups.warranty}}" wx:key="id" wx:for-item="photo" wx:for-index="idx">
+          <image class="photo-img" src="{{photo.localPath || photo.previewUrl}}" mode="aspectFill" bindtap="previewPhoto" data-group="warranty" data-index="{{idx}}" />
+          <view class="photo-remove" catchtap="removePhoto" data-id="{{photo.id}}">×</view>
+          <view class="photo-uploading" wx:if="{{photo.uploading}}">上传中</view>
+        </view>
+        <view class="photo-add" wx:if="{{photoGroups.warranty.length < limits.warranty && photoTotal < maxPhotos}}" bindtap="choosePhotos" data-group="warranty">
+          <text class="photo-add-plus">＋</text>
+        </view>
+      </view>
+    </block>
+  </view>
+
+  <view class="result-entry card" wx:if="{{hasResult}}" bindtap="openCachedResult">
+    <view class="result-entry-main">
+      <view class="result-entry-title">{{resultTitle}}</view>
+      <view class="result-entry-meta" wx:if="{{resultMeta}}">{{resultMeta}}</view>
+    </view>
+    <view class="result-entry-link">查看 ›</view>
+  </view>
+
+  <button
+    class="btn btn-primary generate-btn"
+    loading="{{generating}}"
+    disabled="{{generating || uploading || chatUploading || chatAnalyzing || recognizingVin || recognizingMileage || !hasContent}}"
+    bindtap="generate"
+  >{{article ? '重新生成文案' : '生成案例文案'}}</button>
+
+  <block wx:if="{{article}}">
+    <view class="section-head">
+      <text class="section-title">案例文案</text>
+      <text class="section-meta">{{storeName}}</text>
+    </view>
+
+    <view class="article card">
+      <view class="article-title">{{article.title}}</view>
+      <view class="article-meta" wx:if="{{article.vehicle || article.serviceName}}">
+        <text wx:if="{{article.vehicle}}">{{article.vehicle}}</text>
+        <text wx:if="{{article.vehicle && article.serviceName}}" class="meta-dot">·</text>
+        <text wx:if="{{article.serviceName}}">{{article.serviceName}}</text>
+      </view>
+      <view class="article-summary" wx:if="{{article.summary}}">{{article.summary}}</view>
+
+      <view class="article-block" wx:for="{{blocks}}" wx:key="key">
+        <view class="block-head">{{item.label}}</view>
+        <text class="block-text" user-select>{{item.text}}</text>
+      </view>
+
+      <view class="faq-block" wx:if="{{article.faq.length}}">
+        <view class="block-head">常见问题</view>
+        <view class="faq-item" wx:for="{{article.faq}}" wx:key="question">
+          <view class="faq-q">问：{{item.question}}</view>
+          <view class="faq-a">答：{{item.answer}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="workorder card" wx:if="{{workOrderSaved}}" bindtap="openWorkOrderCustomer">
+      <view class="workorder-main">
+        <view class="workorder-title">工单已存入客户管理</view>
+        <view class="workorder-meta">{{workOrderSaved.plateText}} · {{workOrderSaved.dateText}}</view>
+      </view>
+      <view class="workorder-link">查看档案 ›</view>
+    </view>
+
+    <view class="geo card" wx:if="{{geo}}">
+      <view class="geo-head">
+        <view class="geo-head-left">
+          <view class="geo-title">GEO 诊断</view>
+          <view class="geo-sub">文章被 AI 引用的完整度</view>
+        </view>
+        <view class="geo-score">
+          <text class="geo-num">{{geo.score}}</text>
+          <text class="geo-unit">分</text>
+        </view>
+      </view>
+      <view class="geo-bar">
+        <view class="geo-bar-fill" style="width: {{geo.score}}%;"></view>
+      </view>
+      <view class="geo-meta">{{geo.level}} · 已具备 {{geo.passed}}/{{geo.total}} 项</view>
+      <view class="geo-missing" wx:if="{{geoMissing.length}}">
+        <view class="geo-item" wx:for="{{geoMissing}}" wx:key="key">
+          <view class="geo-item-head">
+            <view class="geo-item-name">
+              <text class="geo-dot"></text>
+              <text class="geo-label">{{item.label}}</text>
+            </view>
+            <text class="diag-tag {{item.required ? 'diag-required' : ''}}" wx:if="{{item.editable}}">{{item.required ? '必补' : '可选'}}</text>
+          </view>
+          <view class="geo-detail">{{item.detail}}</view>
+          <textarea
+            wx:if="{{item.editable}}"
+            class="diag-input"
+            value="{{item.value}}"
+            placeholder="{{item.question}}"
+            placeholder-class="ph"
+            data-key="{{item.key}}"
+            data-source="diagnosis"
+            bindinput="onAnswerInput"
+            maxlength="600"
+            auto-height
+          ></textarea>
+        </view>
+        <button
+          wx:if="{{diagnosis.length}}"
+          class="btn btn-soft update-btn"
+          loading="{{generating}}"
+          disabled="{{generating || uploading}}"
+          bindtap="generate"
+        >补全并更新文案</button>
+      </view>
+      <view class="geo-pass" wx:else>GEO 要素已完整</view>
+    </view>
+
+    <view class="complete-tip" wx:if="{{!diagnosis.length && !geoMissing.length}}">
+      <text>信息已完整，可以下载或发布</text>
+    </view>
+
+    <view class="action-row">
+      <button class="btn btn-ghost action-btn" bindtap="copyArticle">复制全文</button>
+      <button class="btn btn-ghost action-btn" loading="{{exporting}}" disabled="{{exporting}}" bindtap="downloadDocx">下载 Word</button>
+    </view>
+
+    <button
+      class="btn btn-primary publish-btn"
+      loading="{{publishing}}"
+      disabled="{{publishing || generating}}"
+      bindtap="publish"
+    >{{published ? '复制案例链接' : '发布到辙见案例站'}}</button>
+
+    <view class="publish-result card" wx:if="{{published}}">
+      <view class="pub-head">
+        <text class="pub-title">已发布到辙见案例站</text>
+        <text class="pub-badge">公开可见</text>
+      </view>
+      <view class="pub-url" user-select>{{published.url}}</view>
+      <button class="btn btn-soft pub-copy" bindtap="copyLink">复制案例链接</button>
+    </view>
+  </block>
+
+  </block>
+
+  <block wx:else>
+    <view class="history-state card" wx:if="{{historyLoading}}">加载中…</view>
+    <view class="history-state card" wx:elif="{{historyError}}">
+      <view class="history-state-title">历史案例加载失败</view>
+      <view class="history-retry" bindtap="loadHistory">重试</view>
+    </view>
+    <view class="history-empty card" wx:elif="{{!history.length}}">
+      <view class="history-empty-title">还没有发布案例</view>
+      <button class="btn btn-primary history-empty-btn" data-tab="compose" bindtap="switchTab">写第一篇案例</button>
+    </view>
+    <view class="history-list" wx:else>
+      <view class="history-card card" wx:for="{{history}}" wx:key="id">
+        <view class="history-title">{{item.title}}</view>
+        <view class="history-meta" wx:if="{{item.vehicle || item.serviceName}}">
+          <text wx:if="{{item.vehicle}}">{{item.vehicle}}</text>
+          <text wx:if="{{item.vehicle && item.serviceName}}" class="meta-dot">·</text>
+          <text wx:if="{{item.serviceName}}">{{item.serviceName}}</text>
+        </view>
+        <view class="history-date" wx:if="{{item.publishedDate}}">{{item.publishedDate}} 发布</view>
+        <view class="history-foot">
+          <view class="history-stats">
+            <view class="history-stat">
+              <text class="history-num">{{item.viewCount}}</text>
+              <text class="history-unit">浏览</text>
+            </view>
+            <view class="history-stat">
+              <text class="history-num">{{item.clickCount}}</text>
+              <text class="history-unit">点击</text>
+            </view>
+          </view>
+          <view class="history-copy" data-url="{{item.url}}" bindtap="copyHistoryLink">复制链接</view>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>
+
+<view class="pub-sheet-mask" wx:if="{{publishSheetOpen}}" catchtouchmove="noop">
+  <view class="pub-sheet">
+    <view class="pub-sheet-head">
+      <text class="pub-sheet-title">公开图片</text>
+      <text class="pub-sheet-count">已选 {{publishSelectedCount}}/{{publishImages.length}}</text>
+    </view>
+    <scroll-view class="pub-sheet-scroll" scroll-y>
+      <view class="pub-sheet-grid" wx:if="{{publishImages.length}}">
+        <view class="pub-shot {{item.selected ? 'pub-shot-on' : ''}}" wx:for="{{publishImages}}" wx:key="id" data-id="{{item.id}}" bindtap="togglePublishImage">
+          <image class="pub-shot-img" src="{{item.localPath || item.previewUrl}}" mode="aspectFill" />
+          <view class="pub-shot-label">{{item.groupLabel}}</view>
+          <view class="pub-shot-check">{{item.selected ? '✓' : ''}}</view>
+        </view>
+      </view>
+      <view class="pub-sheet-empty" wx:else>暂无可公开图片</view>
+    </scroll-view>
+    <view class="pub-sheet-actions">
+      <view class="pub-sheet-cancel" bindtap="closePublishSheet">取消</view>
+      <view class="pub-sheet-confirm {{publishing ? 'is-busy' : ''}}" bindtap="confirmPublish">{{publishing ? '发布中…' : '确认发布'}}</view>
+    </view>
+  </view>
+</view>

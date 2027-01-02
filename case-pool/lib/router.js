@@ -113,6 +113,9 @@ function createCaseSiteRouter(options = {}) {
     try {
       noStore(res);
       const item = content.normalizeCase(await service.getCase(req.params.id, {}, { fullContent: true }));
+      if (typeof service.recordCaseView === 'function') {
+        try { await service.recordCaseView(item.id); } catch (error) { /* 浏览计数失败不阻塞页面 */ }
+      }
       const data = await loadCases();
       res.type('html').send(render.renderCase({
         site,

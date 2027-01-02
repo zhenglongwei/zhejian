@@ -596,3 +596,48 @@
   line-height: 1.55;
   color: #8A958E;
 }
+
+/* ===== 2027-01-01 视觉改版：白底三色、无衬线、结论先行、可折叠 ===== */
+.pcr{
+  --pcr-danger:#E5252A; --pcr-danger-bg:#FFF0F0; --pcr-danger-border:#F6C9CA;
+  --pcr-warning:#D99400; --pcr-warning-bg:#FFF6E0; --pcr-warning-border:#F0D9A2;
+  --pcr-neutral:#0C9B62; --pcr-neutral-bg:#E8F7EF; --pcr-neutral-border:#BFE8D4;
+  color:#0B0D10;
+  font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Noto Sans SC','Microsoft YaHei',sans-serif;
+}
+.pcr .pcr-card{background:#FFFFFF;border-color:#E6E8EC;border-radius:20rpx;box-shadow:none;}
+.pcr .pcr-vehicle{background:#0B0D10;border-color:#0B0D10;}
+.pcr .pcr-vehicle__plate,.pcr .pcr-vehicle__name,.pcr .pcr-version{color:#fff;font-family:inherit;}
+.pcr .pcr-vehicle__meta,.pcr .pcr-vehicle__store{color:rgba(255,255,255,.62);}
+.pcr .pcr-vehicle__plate{font-weight:900;letter-spacing:2rpx;}
+.pcr .pcr-section-title,.pcr .pcr-summary__num,.pcr .pcr-issue__name,.pcr .pcr-demand__text,.pcr .pcr-unchecked__name,.pcr .pcr-verdict__n{font-family:inherit;}
+.pcr .pcr-verdict{padding:26rpx 26rpx 22rpx;}
+.pcr .pcr-verdict__kicker{font-size:24rpx;color:#4B5563;}
+.pcr .pcr-verdict__big{display:flex;align-items:baseline;gap:12rpx;margin-top:4rpx;}
+.pcr .pcr-verdict__n{font-size:110rpx;font-weight:700;line-height:.95;color:#E5252A;font-variant-numeric:tabular-nums;}
+.pcr .pcr-verdict__u{font-size:36rpx;font-weight:900;color:#0B0D10;}
+.pcr .pcr-verdict__sub{display:flex;flex-wrap:wrap;gap:16rpx;margin-top:8rpx;font-size:26rpx;font-weight:800;}
+.pcr .pcr-verdict__r{color:#E5252A;}
+.pcr .pcr-verdict__a{color:#D99400;}
+.pcr .pcr-verdict .pcr-summary__levels{margin-top:18rpx;}
+.pcr .pcr-verdict .pcr-summary__num{font-size:52rpx;font-weight:800;}
+.pcr .pcr-fold{padding:22rpx 26rpx;}
+.pcr .pcr-fold__head{display:flex;align-items:center;justify-content:space-between;gap:16rpx;}
+.pcr .pcr-fold__head .pcr-section-title{font-size:28rpx;font-weight:800;color:#0B0D10;}
+.pcr .pcr-issue{border-left:8rpx solid var(--pcr-danger);}
+.pcr .pcr-issue--warning{border-left-color:var(--pcr-warning);}
+.pcr .pcr-issue--neutral{border-left-color:var(--pcr-neutral);}
+.pcr .pcr-badge--danger{background:var(--pcr-danger-bg);color:var(--pcr-danger);}
+.pcr .pcr-badge--warning{background:var(--pcr-warning-bg);color:var(--pcr-warning);}
+.pcr .pcr-badge--neutral{background:var(--pcr-neutral-bg);color:var(--pcr-neutral);}
+
+/* 判定依据（标准来源）：异常项命中标准表时显示「级别标签 + 阈值 + 出处」 */
+.pcr .pcr-basis{display:flex;align-items:flex-start;gap:14rpx;margin-top:16rpx;padding:16rpx 18rpx;border-radius:12rpx;background:#F5F7FA;}
+.pcr .pcr-basis__tag{flex:none;padding:4rpx 14rpx;border-radius:8rpx;font-size:22rpx;font-weight:800;line-height:1.6;background:#E8EEF5;color:#1F4E79;white-space:nowrap;}
+.pcr .pcr-basis--oem .pcr-basis__tag{background:#E8F0FE;color:#1A56DB;}
+.pcr .pcr-basis--national .pcr-basis__tag{background:#FFF2E0;color:#B45309;}
+.pcr .pcr-basis--industry .pcr-basis__tag{background:#EEF2FF;color:#4338CA;}
+.pcr .pcr-basis--experience .pcr-basis__tag{background:#ECEFF1;color:#546E7A;}
+.pcr .pcr-basis__body{display:flex;flex-direction:column;gap:2rpx;min-width:0;}
+.pcr .pcr-basis__text{font-size:25rpx;font-weight:700;color:#0B0D10;line-height:1.5;}
+.pcr .pcr-basis__src{font-size:22rpx;color:#6B7280;line-height:1.5;}

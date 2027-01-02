@@ -1,0 +1,183 @@
+.page {
+  min-height: 100vh;
+  padding: 28rpx 28rpx 110rpx;
+}
+
+.sub-hero {
+  padding: 28rpx 30rpx 30rpx;
+  border-radius: 32rpx;
+  background: #1F4E3D;
+  box-shadow: 0 18rpx 38rpx rgba(31, 78, 61, 0.18);
+}
+
+.sub-eyebrow {
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 3rpx;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.sub-title {
+  margin-top: 18rpx;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 52rpx;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.sub-store {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.loading-card {
+  margin-top: 28rpx;
+  padding: 40rpx;
+  text-align: center;
+  color: #9AA69F;
+  font-size: 24rpx;
+}
+
+.section {
+  margin-top: 32rpx;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 8rpx 16rpx;
+}
+
+.section-title {
+  font-size: 31rpx;
+  font-weight: 700;
+  color: #1E352B;
+  letter-spacing: 1rpx;
+}
+
+.section-range {
+  font-size: 22rpx;
+  color: #7D8C84;
+}
+
+.plan-grid {
+  display: flex;
+  gap: 16rpx;
+}
+
+.plan-card {
+  flex: 1;
+  min-width: 0;
+  padding: 24rpx 22rpx 22rpx;
+  border-radius: 26rpx;
+  background: #FFFFFF;
+  border: 2rpx solid transparent;
+  box-shadow: 0 8rpx 24rpx rgba(31, 78, 61, 0.06);
+}
+
+.plan-card.is-current {
+  border-color: #1F4E3D;
+  background: #F4F8F5;
+}
+
+.plan-name {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #4E6258;
+}
+
+.plan-price {
+  margin-top: 10rpx;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 44rpx;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #1F4E3D;
+}
+
+.plan-quota {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #6B7B72;
+}
+
+.plan-btn {
+  margin-top: 20rpx;
+  height: 64rpx;
+  border-radius: 999rpx;
+  background: #1F4E3D;
+  color: #FFFFFF;
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 64rpx;
+  text-align: center;
+}
+
+.case-note,
+.vis-meta {
+  margin: 14rpx 8rpx 0;
+  font-size: 22rpx;
+  color: #7D8C84;
+}
+
+.vis-card {
+  padding: 26rpx;
+  border-radius: 26rpx;
+}
+
+.vis-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16rpx;
+}
+
+.vis-name {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #1E352B;
+}
+
+.vis-rule {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #6B7B72;
+}
+
+.vis-price {
+  flex-shrink: 0;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #1F4E3D;
+}
+
+.pay-btn {
+  margin-top: 24rpx;
+  height: 78rpx;
+  border-radius: 999rpx;
+  background: #1F4E3D;
+  color: #FFFFFF;
+  font-size: 27rpx;
+  font-weight: 600;
+  line-height: 78rpx;
+  text-align: center;
+}
+
+.pay-btn::after {
+  border: none;
+}
+
+.pay-btn.is-disabled {
+  background: #C8D1CC;
+}
+
+.pay-tip {
+  margin-top: 26rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: #9AA69F;
+}

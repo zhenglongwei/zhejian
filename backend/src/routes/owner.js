@@ -3,7 +3,6 @@ const multer = require('multer');
 const { asyncHandler, sendData } = require('../lib/response');
 const { badRequest, HttpError } = require('../lib/http-error');
 const ownerService = require('../services/owner-service');
-const ownerQa = require('../services/owner-qa-service');
 
 const router = express.Router();
 const signatureUpload = multer({
@@ -73,15 +72,6 @@ router.get('/progress', asyncHandler(async (req, res) => {
 
 router.post('/progress/supplements/:quoteId/decision', asyncHandler(async (req, res) => {
   sendData(res, await ownerService.decideProgressSupplement(tokenOf(req), req.params.quoteId, req.body || {}));
-}));
-
-// 车主问答：任何有效车主链接都可提问；中立的 AI 只依据本单事实回答，不转交门店。
-router.get('/qa', asyncHandler(async (req, res) => {
-  sendData(res, await ownerQa.listForOwner(tokenOf(req)));
-}));
-
-router.post('/qa', asyncHandler(async (req, res) => {
-  sendData(res, await ownerQa.ask(tokenOf(req), req.body || {}));
 }));
 
 router.get('/completion', asyncHandler(async (req, res) => {

@@ -1,0 +1,98 @@
+.bind-page {
+  min-height: 100vh;
+  padding: 110rpx 32rpx 100rpx;
+}
+
+.bind-brand {
+  padding: 0 10rpx 46rpx;
+}
+
+.bind-mark {
+  font-size: 24rpx;
+  color: #2E6B55;
+  font-weight: 700;
+  letter-spacing: 8rpx;
+}
+
+.bind-title {
+  margin-top: 18rpx;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 54rpx;
+  font-weight: 700;
+  color: #173329;
+}
+
+.bind-sub {
+  margin-top: 14rpx;
+  font-size: 26rpx;
+  color: #7E8D85;
+}
+
+.bind-card {
+  padding: 24rpx 30rpx 36rpx;
+}
+
+.mode-tabs {
+  display: flex;
+  padding: 8rpx;
+  margin-bottom: 28rpx;
+  border-radius: 20rpx;
+  background: #F2F5F3;
+}
+
+.mode-tab {
+  flex: 1;
+  height: 74rpx;
+  line-height: 74rpx;
+  border-radius: 15rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: #71837A;
+  font-weight: 600;
+}
+
+.mode-active {
+  background: #FFFFFF;
+  color: #1F4E3D;
+  box-shadow: 0 4rpx 14rpx rgba(31, 78, 61, 0.08);
+}
+
+.field {
+  margin-top: 22rpx;
+}
+
+.field-label {
+  margin-bottom: 12rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #2B4036;
+}
+
+.field-input {
+  width: 100%;
+  height: 90rpx;
+  padding: 0 24rpx;
+  border-radius: 18rpx;
+  background: #F7F9F7;
+  font-size: 29rpx;
+  color: #20352B;
+}
+
+.submit-btn {
+  margin-top: 34rpx;
+}
+
+.bind-error {
+  margin-top: 22rpx;
+  font-size: 25rpx;
+  line-height: 1.6;
+  color: #B4473C;
+}
+
+.retry-link {
+  margin-top: 28rpx;
+  text-align: center;
+  font-size: 25rpx;
+  color: #2E6B55;
+  text-decoration: underline;
+}

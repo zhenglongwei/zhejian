@@ -13,7 +13,6 @@ const workflow = require('../src/services/workflow-service');
 const agentService = require('../src/services/agent/agent-service');
 const { signConfirmation, signManualSemanticToken } = require('../src/services/agent/confirmation');
 const { createCaseService } = require('../src/services/case-service');
-const ownerQa = require('../src/services/owner-qa-service');
 const { settlementSchema } = require('../src/schemas/order');
 
 const AUTH = { storeId: 's1', employeeId: 'u_boss', actorName: '王老板', name: '王老板', roles: ['owner'] };
@@ -420,83 +419,4 @@ test('案例草稿 ownerqa 读取清理：非 manual 段落不进草稿视图，
     publicCase: { findFirst: async () => mkCase('c_pub', 'published', 'generated') }
   }).getCase('c_pub', 's1');
   assert.equal(pubView.sections.filter((section) => section.key === 'ownerqa').length, 1, '已发布历史案例保持原样不裁剪');
-});
-
-test('车主问答事实与规则纠偏：待确认不误标违规、未绑部位不再叫“未发起授权”、拒绝报价不算拆检、历史按范围哈希筛选、换件自带工序与答案脱敏去重', () => {
-  const baseInput = {
-    id: 'o1', storeId: 's1', ownerRequest: '刹车异响', intakeMileage: 60000,
-    vehicle: { brand: '大众', model: '朗逸' },
-    inspectionItems: baseOrder().inspectionItems,
-    diagnosticAuthorizations: [],
-    teardownItems: [
-      teardownItem('ti_unbound', '前刹车分泵', { authorizationId: '', nonTeardownBasis: validBasis(), reason: '门店怀疑分泵卡滞' })
-    ],
-    quotes: [{
-      id: 'q_rej', kind: 'main', status: 'rejected', version: 1, diagnosticAuthorizationId: '',
-      lines: [{ id: 'l_old', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, priceCents: 20000, decision: 'reject' }]
-    }],
-    ownerQuestions: []
-  };
-  const facts0 = ownerQa.buildFacts(baseInput);
-  baseInput.ownerQuestions = [
-    { id: 'h1', question: '这个报价合理吗？', answer: '上一轮回答', status: 'answered', facts: facts0, askedAt: new Date('2026-12-26T09:00:00Z') },
-    { id: 'h2', question: '别的问题', answer: '别的回答', status: 'answered', facts: { quotes: [{ id: 'q_other', status: 'sent', version: 99, lines: [] }] }, askedAt: new Date('2026-12-26T10:00:00Z') },
-    { id: 'h3', question: '未答问题', answer: '', status: 'pending', facts: facts0, askedAt: new Date('2026-12-26T11:00:00Z') }
-  ];
-
-  const facts = ownerQa.buildFacts(baseInput);
-  assert.equal(facts.teardownItems.length, 0, '不在有效报价/授权里的孤儿未绑部位不喂给车主问答作为当前拆检事项');
-
-  // 同一未绑部位若被有效 sent 报价快照明确列明，则作为待确认范围展示且不标“未发起授权”
-  const withScope = Object.assign({}, baseInput, {
-    quotes: [{
-      id: 'q_scope', kind: 'main', status: 'sent', version: 1, diagnosticAuthorizationId: '',
-      lines: [{ id: 'l_s', kind: 'inspection', name: '拆检费', qty: 1, priceCents: 20000, decision: 'pending',
-        proposedScopeSnapshot: { items: [{ itemId: 'ti_unbound', part: '前刹车分泵' }] } }]
-    }]
-  });
-  const scopedFacts = ownerQa.buildFacts(withScope);
-  const unboundItem = scopedFacts.teardownItems.find((item) => item.part === '前刹车分泵');
-  assert.ok(unboundItem.authorizationStatusLabel.includes('尚未授权'));
-  assert.doesNotMatch(unboundItem.authorizationStatusLabel, /未发起授权/);
-  assert.ok(unboundItem.reasonNatureLabel && unboundItem.reasonNatureLabel.length > 0);
-  assert.equal(unboundItem.verifiedNonTeardownChecks.length, 1);
-
-  // rejected 报价带 inspection 行不触发拆检快捷问题
-  const quickRejected = ownerQa.quickQuestionsFor(baseInput);
-  assert.ok(!quickRejected.some((q) => q.includes('拆检范围和费用')));
-
-  const history = ownerQa.selectHistoryMessages(baseInput, facts, 4);
-  assert.equal(history.length, 2, '只带同 scopeHash 且已回答的历史，不含 pending 或其他 scope');
-  assert.equal(history[0].content, '这个报价合理吗？');
-
-  // 换件自带工序：车主同意后不再重复拆检收费，未同意前不借维修名义拆
-  const withRepair = Object.assign({}, baseInput, {
-    teardownItems: [teardownItem('ti_pad', '左前刹车片', { authorizationId: '', nonTeardownBasis: validBasis() })],
-    quotes: [{
-      id: 'q_sent', kind: 'main', status: 'sent', version: 2, diagnosticAuthorizationId: '',
-      lines: [
-        { id: 'l_r', kind: 'repair', name: '更换前刹车片', qty: 1, priceCents: 38000, decision: 'pending' },
-        { id: 'l_i', kind: 'inspection', name: '深度诊断/拆检费', qty: 1, priceCents: 20000, decision: 'pending', feeTerms: '200元' }
-      ]
-    }]
-  });
-  const factsSent = ownerQa.buildFacts(withRepair);
-  assert.match(factsSent.teardownItems[0].builtinRoutineInspectionLabel, /未同意前不能借维修名义拆检/);
-  const rules = ownerQa.buildSystemRules(factsSent);
-  assert.match(rules, /同意报价/);
-  assert.match(rules, /换件自带常规拆装检查规则/);
-  assert.doesNotMatch(rules, /feeTerms|proposedScopeSnapshot|inspectTarget/);
-
-  // 车主同意后识别为已被维修自带常规检查覆盖
-  withRepair.quotes[0].lines[0].decision = 'agree';
-  withRepair.quotes[0].status = 'confirmed';
-  const factsConfirmed = ownerQa.buildFacts(withRepair);
-  assert.match(factsConfirmed.teardownItems[0].builtinRoutineInspectionLabel, /不应再作为收费拆检重复收取/);
-  assert.equal(isBuiltInCovered('前刹车分泵', [{ name: '更换前刹车片', kind: 'repair' }]), false, '分泵内部拆检不属于换刹车片自带工序');
-
-  // 答案脱敏与重复行去重
-  const cleaned = ownerQa.parseAnswer(JSON.stringify({ answer: '根据 feeTerms 约定，这项 inspection 待确认。\n根据 feeTerms 约定，这项 inspection 待确认。\n拆检部位建议参考 proposedScopeSnapshot 范围。' })).answer;
-  assert.doesNotMatch(cleaned, /feeTerms|proposedScopeSnapshot/);
-  assert.equal(cleaned.split('待确认').length - 1, 1, '重复整行只保留一次');
 });

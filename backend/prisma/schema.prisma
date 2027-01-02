@@ -8,53 +8,59 @@ datasource db {
 }
 
 model Store {
-  id             String   @id
-  name           String
-  address        String   @default("")
-  phone          String   @default("")
-  contactName    String   @default("")
-  status         String   @default("active")
-  city           String   @default("") @db.VarChar(40)
-  openingHours   String   @default("") @db.VarChar(120)
-  intro          String   @default("") @db.VarChar(2000)
-  services       Json?
-  capabilities   Json?
-  certificates   Json?
-  profilePhotos  Json?
-  businessHours  Json?
-  equipmentTags  Json?
-  technicians    Json?
-  qualification  Json?
-  latitude       Float?
-  longitude      Float?
-  showLicense    Boolean  @default(false)
-  showQualification Boolean @default(false)
-  publicProfile  Boolean  @default(true)
+  id                     String    @id
+  name                   String
+  address                String    @default("")
+  phone                  String    @default("")
+  contactName            String    @default("")
+  status                 String    @default("active")
+  city                   String    @default("") @db.VarChar(40)
+  openingHours           String    @default("") @db.VarChar(120)
+  intro                  String    @default("") @db.VarChar(2000)
+  services               Json?
+  capabilities           Json?
+  certificates           Json?
+  profilePhotos          Json?
+  businessHours          Json?
+  equipmentTags          Json?
+  technicians            Json?
+  qualification          Json?
+  latitude               Float?
+  longitude              Float?
+  showLicense            Boolean   @default(false)
+  showQualification      Boolean   @default(false)
+  publicProfile          Boolean   @default(true)
   // 竣工出厂合格证「未签发」说明的门店级默认值：竣工页选择未签发时自动带出，店员可改。
-  certificateNoteDefault String @default("") @db.VarChar(200)
+  certificateNoteDefault String    @default("") @db.VarChar(200)
   // 门店开票口径（票种/税率/开票所需信息）：写进案例固定 FAQ 的「能不能开票」，供车主和 AI 直接引用。
-  invoiceNote    String   @default("") @db.VarChar(160)
+  invoiceNote            String    @default("") @db.VarChar(160)
   // 门店自选的配件选择原则；只展示已选规则，不推断门店偏好。
-  partsPolicy    Json?
+  partsPolicy            Json?
   // 门店官方主页（官网/公众号/头条/地图等）链接，用作结构化数据 sameAs。
-  officialLinks  Json?
+  officialLinks          Json?
   // 门店订阅：试用截止（注册起 7 天）与付费/线下开通截止；状态由两字段派生，不单独存状态列。
-  trialEndsAt    DateTime?
-  paidThroughAt  DateTime?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  trialEndsAt            DateTime?
+  paidThroughAt          DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
-  certification StoreCertification?
-  registration  StoreRegistration?
-  employees     Employee[]
-  vehicles      Vehicle[]
-  orders        RepairOrder[]
-  cases         PublicCase[]
-  audits        AuditTrail[]
-  appointments  Appointment[]
-  feeTerms      StoreFeeTerm[]
-  parts         StorePart[]
-  subscriptionOrders SubscriptionOrder[]
+  certification         StoreCertification?
+  registration          StoreRegistration?
+  employees             Employee[]
+  vehicles              Vehicle[]
+  orders                RepairOrder[]
+  cases                 PublicCase[]
+  audits                AuditTrail[]
+  appointments          Appointment[]
+  feeTerms              StoreFeeTerm[]
+  parts                 StorePart[]
+  reminders             Reminder[]
+  subscriptionOrders    SubscriptionOrder[]
+  aiVisibilityQuestions AiVisibilityQuestion[]
+  aiVisibilityRuns      AiVisibilityRun[]
+  mvpSubscription       MvpSubscription?
+  mvpOrders             MvpOrder[]
+  mvpCaseGenerations    MvpCaseGeneration[]
 }
 
 // 门店订阅订单：微信支付（wechat）与线下收款后台开通（offline）共用一张表。
@@ -92,19 +98,78 @@ model StoreRegistration {
   @@index([openid, createdAt])
 }
 
-model Employee {
-  id            String    @id
+// 极简案例文案小程序：案例与 AI 可见度分别计费，互不影响主 SaaS 的 Store.paidThroughAt。
+model MvpSubscription {
+  id                    String    @id @default(cuid())
+  storeId               String    @unique
+  casePlan              String    @default("trial") @db.VarChar(20)
+  casePaidThrough       DateTime?
+  visibilityPaidThrough DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([visibilityPaidThrough])
+}
+
+model MvpOrder {
+  id            String    @id @default(cuid())
+  outTradeNo    String    @unique @db.VarChar(40)
   storeId       String
-  name          String
-  phone         String?
-  roles         String    @default("staff")
-  status        String    @default("active")
-  authEpoch     Int       @default(0)
-  wechatOpenId  String?   @db.VarChar(64)
-  wechatUnionId String?   @db.VarChar(64)
-  wechatBoundAt DateTime?
+  product       String    @db.VarChar(20)
+  plan          String    @db.VarChar(20)
+  amount        Int
+  days          Int
+  channel       String    @db.VarChar(20)
+  status        String    @default("pending") @db.VarChar(20)
+  transactionId String    @default("") @db.VarChar(64)
+  paidAt        DateTime?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+  @@index([storeId, status])
+}
+
+model MvpCaseGeneration {
+  id        String   @id @default(cuid())
+  storeId   String
+  createdAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
+}
+
+// 极简案例文案小程序全局收费开关：单行记录（id = "default"）。billingEnabled=false 时全站免费。
+model MvpBillingSetting {
+  id             String   @id @default("default") @db.VarChar(40)
+  billingEnabled Boolean  @default(false)
+  updatedByName  String   @default("") @db.VarChar(40)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Employee {
+  id                    String    @id
+  storeId               String
+  name                  String
+  phone                 String?
+  roles                 String    @default("staff")
+  status                String    @default("active")
+  authEpoch             Int       @default(0)
+  wechatOpenId          String?   @db.VarChar(64)
+  wechatUnionId         String?   @db.VarChar(64)
+  wechatBoundAt         DateTime?
+  // 每日售后提醒汇总（订阅消息）：是否开启 + 剩余可发条数（一次性订阅每授权一次 +1，发送一次 -1）。
+  reminderDigestEnabled Boolean   @default(false)
+  reminderDigestQuota   Int       @default(0)
+  reminderDigestLastAt  DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   store          Store            @relation(fields: [storeId], references: [id])
   ordersCreated  RepairOrder[]    @relation("OrderCreator")
@@ -174,6 +239,9 @@ model Vehicle {
   displacement String   @default("") @db.VarChar(40)
   gearbox      String   @default("") @db.VarChar(80)
   fuelType     String   @default("") @db.VarChar(30)
+  // 客户管理：门店扫行驶证/聊天识别带出的车主信息；历史工单仍保留各自的车主姓名与电话。
+  ownerName    String   @default("") @db.VarChar(40)
+  ownerPhone   String   @default("") @db.VarChar(30)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -194,6 +262,8 @@ model RepairOrder {
   ownerPhone         String    @default("")
   intakeMileage      Int       @default(0)
   ownerRequest       String    @db.Text
+  // 极简案例小程序：首屏一次录入同时保存的工单记录（症状/检测/施工/报价/结果/质保等结构化内容）。
+  mvpRecord          Json?
   inspectState       String    @default("none")
   intakeLocked       Boolean   @default(false)
   expectedDeliveryAt DateTime?
@@ -227,42 +297,42 @@ model RepairOrder {
   assistantMessages        AssistantMessage[]
   agentDrafts              AgentDraft[]
 
-  precheckCompletedAt  DateTime?
-  precheckMode         String    @default("quick") @db.VarChar(20)
-  precheckSchemaVersion Int      @default(1)
-  quotePath            String    @default("") @db.VarChar(30)
-  symptomCondition     String    @default("") @db.VarChar(300)
-  liftDone             Boolean   @default(false)
+  precheckCompletedAt   DateTime?
+  precheckMode          String    @default("quick") @db.VarChar(20)
+  precheckSchemaVersion Int       @default(1)
+  quotePath             String    @default("") @db.VarChar(30)
+  symptomCondition      String    @default("") @db.VarChar(300)
+  liftDone              Boolean   @default(false)
   // 本单是否允许 AI 参与预检（诊断、清单编排与图片自动识别）；默认开启，店员可按单关闭。
-  aiAssistEnabled      Boolean   @default(true)
-  fuelLevel            String    @default("")
-  belongings           String    @default("") @db.VarChar(500)
-  assignedToId         String?
-  startedAt            DateTime?
-  repairCompletedAt    DateTime?
-  qualityStatus        String    @default("")
-  qualityNote          String?   @db.Text
-  qualityChecks        Json?
-  qualityCheckedAt     DateTime?
+  aiAssistEnabled       Boolean   @default(true)
+  fuelLevel             String    @default("")
+  belongings            String    @default("") @db.VarChar(500)
+  assignedToId          String?
+  startedAt             DateTime?
+  repairCompletedAt     DateTime?
+  qualityStatus         String    @default("")
+  qualityNote           String?   @db.Text
+  qualityChecks         Json?
+  qualityCheckedAt      DateTime?
   // O3 竣工自检与合格证有/无声明；只在质检通过后按实际情况留档。
-  finalChecks          Json?
-  roadTestDistanceKm   Float?
-  roadTestResult       String?   @db.VarChar(300)
-  completionDeclaredAt DateTime?
-  completionInspector  String    @default("") @db.VarChar(40)
-  certificateIssued    Boolean?
-  certificateNo        String    @default("") @db.VarChar(80)
-  certificateNote      String    @default("") @db.VarChar(200)
-  certificatePhotoId   String?   @db.VarChar(191)
-  certificateIssuedAt  DateTime?
-  reworkReason         String?   @db.Text
-  reworkCount          Int       @default(0)
-  cancelledAt          DateTime?
-  cancelReason         String?   @db.Text
-  endType              String    @default("")
+  finalChecks           Json?
+  roadTestDistanceKm    Float?
+  roadTestResult        String?   @db.VarChar(300)
+  completionDeclaredAt  DateTime?
+  completionInspector   String    @default("") @db.VarChar(40)
+  certificateIssued     Boolean?
+  certificateNo         String    @default("") @db.VarChar(80)
+  certificateNote       String    @default("") @db.VarChar(200)
+  certificatePhotoId    String?   @db.VarChar(191)
+  certificateIssuedAt   DateTime?
+  reworkReason          String?   @db.Text
+  reworkCount           Int       @default(0)
+  cancelledAt           DateTime?
+  cancelReason          String?   @db.Text
+  endType               String    @default("")
   // 车主对未检查项要求补检后，门店安排补检的记录：{ status: 'planned', note, quoteId, byName, at }。
   // 只记安排，不记完成：补检进度按预检页真实补录的结论实时计算。
-  uncheckedFollowUp    Json?
+  uncheckedFollowUp     Json?
 
   assignedTo Employee? @relation("OrderAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
 
@@ -318,27 +388,27 @@ model DiagnosticAuthorization {
 
 // 拆检清单项：拆哪个部位、为什么必须拆、拆完看什么。挂在拆检授权下，授权确认之后才能记录结果。
 model TeardownItem {
-  id              String   @id @default(cuid())
-  orderId         String
+  id                 String   @id @default(cuid())
+  orderId            String
   // 归属的拆检授权；未发起授权时为空，店员可编辑。
-  authorizationId String   @default("") @db.VarChar(191)
-  part            String   @db.VarChar(60)
-  partKey         String   @default("") @db.VarChar(60)
-  side            String   @default("") @db.VarChar(20)
-  reason          String   @db.VarChar(300)
-  inspectTarget   String   @db.VarChar(300)
-  nonTeardownBasis Json?
-  basisConfirmedHash String @default("") @db.Char(64)
+  authorizationId    String   @default("") @db.VarChar(191)
+  part               String   @db.VarChar(60)
+  partKey            String   @default("") @db.VarChar(60)
+  side               String   @default("") @db.VarChar(20)
+  reason             String   @db.VarChar(300)
+  inspectTarget      String   @db.VarChar(300)
+  nonTeardownBasis   Json?
+  basisConfirmedHash String   @default("") @db.Char(64)
   // precheck=预检异常项；vehicle=车型常见故障；manual=店员补充
-  source          String   @default("precheck") @db.VarChar(20)
-  sourceItemName  String   @default("") @db.VarChar(100)
+  source             String   @default("precheck") @db.VarChar(20)
+  sourceItemName     String   @default("") @db.VarChar(100)
   // 空串=待拆检；normal / abnormal / unchecked
-  result          String   @default("") @db.VarChar(20)
-  finding         String   @default("") @db.VarChar(500)
-  photoId         String   @default("") @db.VarChar(191)
-  sortOrder       Int      @default(0)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  result             String   @default("") @db.VarChar(20)
+  finding            String   @default("") @db.VarChar(500)
+  photoId            String   @default("") @db.VarChar(191)
+  sortOrder          Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
@@ -426,6 +496,9 @@ model InspectionItem {
   planReason             String?   @db.Text
   result                 String    @default("") @db.VarChar(20)
   handling               String    @default("") @db.VarChar(20)
+  // 日本点检式录入：实测值（如 2.5mm / 6.4mm）与建议动作（replace/repair/adjust/tighten/clean/refill）
+  measure                String    @default("") @db.VarChar(40)
+  action                 String    @default("") @db.VarChar(20)
   bodyPart               String    @default("") @db.VarChar(120)
   // 车主报告理由：草稿可自动生成，正式发布前必须由店员核对确认。
   ownerAdvice            String?   @db.VarChar(300)
@@ -506,26 +579,26 @@ model PhotoAiSuggestion {
 // AI 判断留痕：每条判断带依据、把握程度和风险类别，店员可确认或否决。
 // 同一输入指纹被否决后不再重试，避免 AI 反复给出同一个已被否掉的答案。
 model AiJudgment {
-  id           String    @id @default(cuid())
-  orderId      String
-  stage        String    @db.VarChar(30)
-  kind         String    @db.VarChar(60)
-  targetKey    String    @default("") @db.VarChar(120)
-  inputHash    String    @db.VarChar(64)
-  payload      Json
-  reason       String    @db.Text
-  confidence   String    @default("medium") @db.VarChar(10)
-  risk         String    @default("") @db.VarChar(10)
-  status       String    @default("pending") @db.VarChar(20)
-  decidedById  String    @default("") @db.VarChar(191)
-  decidedByName String   @default("") @db.VarChar(80)
-  decidedAt    DateTime?
-  decisionNote String    @default("") @db.VarChar(300)
+  id            String    @id @default(cuid())
+  orderId       String
+  stage         String    @db.VarChar(30)
+  kind          String    @db.VarChar(60)
+  targetKey     String    @default("") @db.VarChar(120)
+  inputHash     String    @db.VarChar(64)
+  payload       Json
+  reason        String    @db.Text
+  confidence    String    @default("medium") @db.VarChar(10)
+  risk          String    @default("") @db.VarChar(10)
+  status        String    @default("pending") @db.VarChar(20)
+  decidedById   String    @default("") @db.VarChar(191)
+  decidedByName String    @default("") @db.VarChar(80)
+  decidedAt     DateTime?
+  decisionNote  String    @default("") @db.VarChar(300)
   // 店员改判：AI 的判断未被采纳时，记录店员自己的处置；AI 原判断保留在 payload。
-  override     Json?
-  model        String    @default("") @db.VarChar(120)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  override      Json?
+  model         String    @default("") @db.VarChar(120)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   order RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
@@ -534,29 +607,29 @@ model AiJudgment {
 }
 
 model RepairWork {
-  id             String    @id @default(cuid())
-  orderId        String
-  quoteLineId    String    @unique
-  name           String
+  id                  String    @id @default(cuid())
+  orderId             String
+  quoteLineId         String    @unique
+  name                String
   // 数量允许小数（如机油 4.5 升）。
-  qty            Float     @default(1)
-  partInfo       Json?
-  note           String?   @db.Text
+  qty                 Float     @default(1)
+  partInfo            Json?
+  note                String?   @db.Text
   // confirmed_fault / replaced_recovered / owner_request / other；历史记录为空，不推断原因。
-  actionBasis     String    @default("") @db.VarChar(30)
-  actionBasisNote String    @default("") @db.VarChar(300)
-  oldPartsStatus String    @default("") @db.VarChar(30)
-  oldPartsNote   String    @default("") @db.VarChar(300)
+  actionBasis         String    @default("") @db.VarChar(30)
+  actionBasisNote     String    @default("") @db.VarChar(300)
+  oldPartsStatus      String    @default("") @db.VarChar(30)
+  oldPartsNote        String    @default("") @db.VarChar(300)
   // 只引用本单检查照片作为旧件依据，不移动或复制 Photo 记录；原图仍归检查档案。
-  oldPartPhotoIds Json?
+  oldPartPhotoIds     Json?
   // 施工工位（如 1 号举升机）；同一工位连续施工的项目可以共用一张完工照。
   station             String    @default("") @db.VarChar(40)
   // 引用本单其他施工项的完工照 id；不复制照片，原图仍归原项目。
   sharedFinishPhotoId String    @default("") @db.VarChar(80)
-  completedAt    DateTime?
-  completedById  String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  completedAt         DateTime?
+  completedById       String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   order       RepairOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
   quoteLine   QuoteLine   @relation(fields: [quoteLineId], references: [id], onDelete: Cascade)
@@ -623,40 +696,40 @@ model PrecheckReport {
 }
 
 model QuoteLine {
-  id                    String    @id @default(cuid())
-  quoteId               String
-  evidencePhotoId       String?
-  kind                  String    @default("repair")
-  name                  String
+  id                      String    @id @default(cuid())
+  quoteId                 String
+  evidencePhotoId         String?
+  kind                    String    @default("repair")
+  name                    String
   // 数量允许两位小数（如机油 4.5 升）；金额 0 表示免费/赠送项。
-  qty                   Float
+  qty                     Float
   // 选填单位（升/桶/条/面/套/次等），只做展示。
-  unit                  String    @default("") @db.VarChar(20)
-  priceCents            Int
-  evidenceNote          String?   @db.Text
+  unit                    String    @default("") @db.VarChar(20)
+  priceCents              Int
+  evidenceNote            String?   @db.Text
   // 车主逐项授权：agree / defer / reject；历史已确认报价为空时按全部 agree 兼容。
-  decision              String    @default("") @db.VarChar(20)
-  decisionNote          String    @default("") @db.VarChar(200)
-  decidedAt             DateTime?
-  decidedBy             String    @default("") @db.VarChar(80)
-  feeTerms              String?   @db.VarChar(120)
-  authorizationSnapshot Json?
-  proposedScopeSnapshot Json?
+  decision                String    @default("") @db.VarChar(20)
+  decisionNote            String    @default("") @db.VarChar(200)
+  decidedAt               DateTime?
+  decidedBy               String    @default("") @db.VarChar(80)
+  feeTerms                String?   @db.VarChar(120)
+  authorizationSnapshot   Json?
+  proposedScopeSnapshot   Json?
   includedInspectionParts Json?
-  supplyType            String    @default("service") @db.VarChar(20)
-  partBrand             String    @default("") @db.VarChar(80)
-  partModel             String    @default("") @db.VarChar(120)
-  partSource            String    @default("") @db.VarChar(30)
+  supplyType              String    @default("service") @db.VarChar(20)
+  partBrand               String    @default("") @db.VarChar(80)
+  partModel               String    @default("") @db.VarChar(120)
+  partSource              String    @default("") @db.VarChar(30)
   // 配件类型与选择依据：只记录真实选择，公开案例/门店页据此展示，不推断门店偏好。
-  partTier              String    @default("") @db.VarChar(30)
-  partBasis             String    @default("") @db.VarChar(30)
-  warranty              String    @default("") @db.VarChar(120)
+  partTier                String    @default("") @db.VarChar(30)
+  partBasis               String    @default("") @db.VarChar(30)
+  warranty                String    @default("") @db.VarChar(120)
   // 可选费用拆分，单位为整个报价项目；NULL 表示打包价未拆分，0 是已确认的明确金额。
-  partsFeeCents         Int?
-  laborFeeCents         Int?
-  otherFeeCents         Int?
-  feeSplitNote          String    @default("") @db.VarChar(120)
-  sortOrder             Int       @default(0)
+  partsFeeCents           Int?
+  laborFeeCents           Int?
+  otherFeeCents           Int?
+  feeSplitNote            String    @default("") @db.VarChar(120)
+  sortOrder               Int       @default(0)
 
   quote         RepairQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
   evidencePhoto Photo?      @relation(fields: [evidencePhotoId], references: [id], onDelete: SetNull)
@@ -756,6 +829,9 @@ model PublicCase {
   faq                     Json?
   // 案例结构化事实：检测清单（全部/异常）与报价明细，正文文本只写结论，明细靠这份数据渲染。
   caseFacts               Json?
+  // 公开案例页被打开的次数与联系动作（电话/微信/地图）被点击的次数。
+  viewCount               Int       @default(0)
+  clickCount              Int       @default(0)
   // 门店对施工月份/耗时的修正（为空时按工单时间戳算出的 caseFacts.serviceMonth / duration）。
   serviceMonthOverride    String?   @db.VarChar(40)
   durationOverride        String?   @db.VarChar(40)
@@ -777,22 +853,22 @@ model PublicCase {
 }
 
 model CaseSection {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   caseId         String
   sectionKey     String
   title          String
-  body           String   @db.Text
-  sortOrder      Int      @default(0)
+  body           String    @db.Text
+  sortOrder      Int       @default(0)
   // 保存时与 PublicCase.contentVersion 对齐；未修改段落仍属于上一内容版本。
-  contentVersion Int      @default(1)
-  source         String   @default("generated") @db.VarChar(20)
+  contentVersion Int       @default(1)
+  source         String    @default("generated") @db.VarChar(20)
   // 自动生成段落由店员标记「已核对」的时间与姓名；内容改动后清空。
   reviewedAt     DateTime?
-  reviewedByName String?  @db.VarChar(80)
-  editedById     String?  @db.VarChar(191)
-  editedByName   String?  @db.VarChar(80)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now()) @updatedAt
+  reviewedByName String?   @db.VarChar(80)
+  editedById     String?   @db.VarChar(191)
+  editedByName   String?   @db.VarChar(80)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
 
   case PublicCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
 
@@ -862,28 +938,28 @@ model CaseReviewBatch {
 }
 
 model CaseReport {
-  id          String   @id @default(cuid())
-  caseId      String?  @db.VarChar(191)
-  storeId     String?  @db.VarChar(191)
-  reason      String   @db.VarChar(80)
-  detail      String   @db.VarChar(2000)
-  contact     String   @default("") @db.VarChar(120)
-  path        String   @default("") @db.VarChar(300)
-  status      String   @default("pending") @db.VarChar(20)
-  createdAt   DateTime @default(now())
-  handledAt   DateTime?
+  id        String    @id @default(cuid())
+  caseId    String?   @db.VarChar(191)
+  storeId   String?   @db.VarChar(191)
+  reason    String    @db.VarChar(80)
+  detail    String    @db.VarChar(2000)
+  contact   String    @default("") @db.VarChar(120)
+  path      String    @default("") @db.VarChar(300)
+  status    String    @default("pending") @db.VarChar(20)
+  createdAt DateTime  @default(now())
+  handledAt DateTime?
 
   @@index([status, createdAt])
   @@index([caseId])
 }
 
 model PublicLead {
-  id          String   @id @default(cuid())
-  storeId     String
-  caseId      String?  @db.VarChar(191)
-  action      String   @db.VarChar(30)
-  sourcePath  String   @default("") @db.VarChar(300)
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  storeId    String
+  caseId     String?  @db.VarChar(191)
+  action     String   @db.VarChar(30)
+  sourcePath String   @default("") @db.VarChar(300)
+  createdAt  DateTime @default(now())
 
   @@index([storeId, createdAt])
   @@index([caseId, createdAt])
@@ -1014,4 +1090,114 @@ model ConsumedConfirmation {
   createdAt DateTime @default(now())
 
   @@index([orderId, createdAt])
+}
+
+// 售后提醒：交车自动生成回访 / 保养，门店手录保险 / 年检 / 质保到期；状态与阶段口径见 docs/01_PRD/10_售后提醒与客户回访_后端.md。
+model Reminder {
+  id            String    @id
+  storeId       String
+  vehicleId     String    @default("") @db.VarChar(191)
+  orderId       String?   @db.VarChar(191)
+  plateNumber   String    @default("") @db.VarChar(40)
+  type          String    @db.VarChar(20)
+  title         String    @default("") @db.VarChar(120)
+  dueAt         DateTime?
+  dueMileage    Int?
+  notifyBefore  Json?
+  status        String    @default("pending") @db.VarChar(20)
+  source        String    @default("manual") @db.VarChar(20)
+  note          String    @default("") @db.Text
+  resultNote    String    @default("") @db.Text
+  handledById   String    @default("") @db.VarChar(191)
+  handledByName  String    @default("") @db.VarChar(40)
+  // 每日微信提醒的指定接收人（同店员工）；空串表示历史数据，按门店全员发送。
+  recipientEmployeeId String @default("") @db.VarChar(191)
+  recipientName  String    @default("") @db.VarChar(40)
+  handledAt      DateTime?
+  notifiedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([orderId, type])
+  @@index([storeId, status, dueAt])
+  @@index([storeId, vehicleId])
+  @@index([storeId, type])
+  @@index([storeId, recipientEmployeeId])
+}
+
+// AI 可见度监测问题：店主确认前为 pending，确认后为 active；改题/换题时归档旧版本。
+model AiVisibilityQuestion {
+  id            String    @id @default(cuid())
+  storeId       String
+  text          String    @db.VarChar(120)
+  category      String    @default("service") @db.VarChar(20)
+  isCore        Boolean   @default(false)
+  sortOrder     Int       @default(0)
+  status        String    @default("pending") @db.VarChar(20)
+  version       Int       @default(1)
+  confirmedAt   DateTime?
+  confirmedById String?   @db.VarChar(191)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  store   Store                @relation(fields: [storeId], references: [id])
+  answers AiVisibilityAnswer[]
+
+  @@index([storeId, status, sortOrder])
+}
+
+// AI 可见度单轮采样：记录本轮问题版本、进度与汇总指标。
+model AiVisibilityRun {
+  id                String    @id @default(cuid())
+  storeId           String
+  questionVersion   Int       @default(1)
+  status            String    @default("running") @db.VarChar(20)
+  trigger           String    @default("initial") @db.VarChar(20)
+  platformCount     Int       @default(0)
+  questionCount     Int       @default(0)
+  totalCalls        Int       @default(0)
+  completedCalls    Int       @default(0)
+  answeredCount     Int       @default(0)
+  mentionCount      Int       @default(0)
+  coreAnsweredCount Int       @default(0)
+  coreMentionCount  Int       @default(0)
+  citedCount        Int       @default(0)
+  mentionRate       Int       @default(0)
+  coreMentionRate   Int       @default(0)
+  error             String?   @db.Text
+  startedAt         DateTime  @default(now())
+  finishedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  store   Store                @relation(fields: [storeId], references: [id])
+  answers AiVisibilityAnswer[]
+
+  @@index([storeId, createdAt])
+  @@index([storeId, status, finishedAt])
+}
+
+// 单条问题在某平台的一次回答与判定结果；失败也落一条带 error 的记录。
+model AiVisibilityAnswer {
+  id           String   @id @default(cuid())
+  runId        String
+  storeId      String
+  questionId   String
+  platform     String   @db.VarChar(30)
+  platformName String   @default("") @db.VarChar(40)
+  model        String   @default("") @db.VarChar(80)
+  mentioned    Boolean  @default(false)
+  rank         Int?
+  cited        Boolean  @default(false)
+  answerText   String   @default("") @db.Text
+  excerpt      String   @default("") @db.VarChar(600)
+  error        String   @default("") @db.VarChar(300)
+  createdAt    DateTime @default(now())
+
+  run      AiVisibilityRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  question AiVisibilityQuestion @relation(fields: [questionId], references: [id])
+
+  @@index([runId])
+  @@index([storeId, questionId])
 }

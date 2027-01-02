@@ -102,6 +102,29 @@ body {
   font-size: 13px;
 }
 
+.ops-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 2px 10px rgba(31, 78, 61, .08);
+}
+
+.ops-setting__title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.ops-setting__status {
+  margin-top: 2px;
+  font-size: 13px;
+  color: #5a6a60;
+}
+
 .ops-toolbar {
   display: flex;
   gap: 8px;

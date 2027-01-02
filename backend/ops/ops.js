@@ -17,6 +17,9 @@
   var searchBtn = document.getElementById('search-btn');
   var opsMessage = document.getElementById('ops-message');
   var storeList = document.getElementById('store-list');
+  var billingStatus = document.getElementById('billing-status');
+  var billingToggle = document.getElementById('billing-toggle');
+  var billingSetting = null;
 
   function el(tag, className, text) {
     var node = document.createElement(tag);
@@ -254,6 +257,54 @@
     });
   }
 
+  function renderBillingSetting() {
+    if (!billingSetting) {
+      billingStatus.textContent = '加载失败';
+      billingToggle.textContent = '重试';
+      billingToggle.disabled = false;
+      return;
+    }
+    var enabled = billingSetting.billingEnabled === true;
+    billingStatus.textContent = enabled ? '已开启 · 按套餐收费' : '已关闭 · 全部免费';
+    billingToggle.textContent = enabled ? '关闭收费，全部免费' : '开启在线收费';
+    billingToggle.className = 'ops-btn ops-btn--small' + (enabled ? '' : ' ops-btn--primary');
+    billingToggle.disabled = false;
+  }
+
+  function loadBillingSetting() {
+    api('/mvp-billing').then(function (data) {
+      billingSetting = data;
+      renderBillingSetting();
+    }).catch(function () {
+      billingSetting = null;
+      renderBillingSetting();
+    });
+  }
+
+  function toggleBillingSetting() {
+    if (!billingSetting) {
+      loadBillingSetting();
+      return;
+    }
+    var next = !billingSetting.billingEnabled;
+    var tip = next
+      ? '确认开启在线收费？门店生成案例和 AI 可见度将按现有套餐与额度限制执行。'
+      : '确认关闭收费？关闭后所有门店的案例文案与 AI 可见度全部免费，不再弹出套餐与支付入口。';
+    if (!window.confirm(tip)) return;
+    billingToggle.disabled = true;
+    api('/mvp-billing', {
+      method: 'PUT',
+      body: { enabled: next, operator: getOperator() }
+    }).then(function (data) {
+      billingSetting = data;
+      renderBillingSetting();
+      setMessage(data.billingEnabled ? '已开启在线收费' : '已关闭收费，全部免费');
+    }).catch(function (error) {
+      billingToggle.disabled = false;
+      setMessage(error.message || '保存失败');
+    });
+  }
+
   function loadStores(query) {
     setMessage('加载中…');
     api('/stores' + (query ? '?query=' + encodeURIComponent(query) : '')).then(function (data) {
@@ -277,6 +328,7 @@
       setToken(data.token);
       passwordInput.value = '';
       showMain();
+      loadBillingSetting();
       loadStores('');
     }).catch(function (error) {
       loginError.textContent = error.message || '登录失败';
@@ -303,8 +355,10 @@
 
   if (token()) {
     showMain();
+    loadBillingSetting();
     loadStores('');
   } else {
     showLogin('');
   }
+  billingToggle.addEventListener('click', toggleBillingSetting);
 }());

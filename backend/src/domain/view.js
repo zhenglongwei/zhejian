@@ -8,7 +8,7 @@ const { adviceHashOf } = require('./precheck-advice');
 const { authorizationView } = require('./diagnostic-authorization');
 const teardownDomain = require('./teardown');
 const { classifyCaseInput, questionForSlug } = require('./case-taxonomy');
-const { handlingLabel, scopeLabel } = require('../../../constants/precheck-report');
+const { handlingLabel, scopeLabel, actionLabel } = require('../../../constants/precheck-report');
 const { followUpQuoteOf, quoteUncheckedFollowUpView } = require('./unchecked-follow-up');
 const { committedPhotos, pendingPhotos } = require('./photo-pending');
 
@@ -264,6 +264,9 @@ function toOrderView(order) {
       result: item.result || '',
       handling: item.handling || '',
       handlingLabel: handlingLabel(item.handling),
+      measure: item.measure || '',
+      action: item.action || '',
+      actionLabel: actionLabel(item.action),
       bodyPart: item.bodyPart || '',
       ownerAdvice: item.ownerAdvice || '',
       ownerAdviceStatus: item.ownerAdviceStatus || '',

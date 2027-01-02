@@ -88,7 +88,7 @@ function findSavedForEntry(items, entry) {
 function assertV2IntakeEvidence(order, payload, photos) {
   const missingPhotos = missingIntakeEvidencePhotos(photos);
   if (missingPhotos.length) {
-    throw badRequest(`请拍摄并上传${missingPhotos.map((entry) => entry.label).join('和')}（一张仪表同显照可同证两项，光填文字不算）`);
+    throw badRequest(`请拍摄并上传${missingPhotos.map((entry) => entry.label).join('和')}（光填文字不算）`);
   }
 }
 

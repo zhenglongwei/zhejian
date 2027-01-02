@@ -11,11 +11,19 @@ const vehicleArchive = require('../services/vehicle-archive-service');
 const storage = require('../services/storage-service');
 const vinDecode = require('../services/vin-decode-service');
 const quotes = require('../services/quote-service');
-const aiAlerts = require('../services/ai-alert-service');
 const photoCaption = require('../services/photo-caption-service');
+const mvpCase = require('../services/mvp-case-service');
+const mvpBilling = require('../services/mvp-billing-service');
+const mvpCustomers = require('../services/mvp-customer-service');
+const mvpChat = require('../services/mvp-chat-service');
+const aiVisibility = require('../services/ai-visibility-service');
+const { confirmQuestionsSchema: aiVisibilityConfirmSchema } = require('../schemas/ai-visibility');
+const { generateSchema: mvpGenerateSchema, publishSchema: mvpPublishSchema, docxSchema: mvpDocxSchema, workOrderUpdateSchema: mvpWorkOrderUpdateSchema } = require('../schemas/mvp-case');
 const photoStaging = require('../services/photo-staging-service');
 const deliveryReportAi = require('../services/delivery-report-ai-service');
 const appointments = require('../services/appointment-service');
+const reminders = require('../services/reminder-service');
+const reminderDigest = require('../services/reminder-digest-service');
 const workflow = require('../services/workflow-service');
 const prisma = require('../lib/prisma');
 const delivery = require('../services/delivery-service');
@@ -51,7 +59,6 @@ const {
   teardownResultsSchema
 } = require('../schemas/teardown');
 const { createEmployeeSchema, updateEmployeeSchema } = require('../schemas/employee');
-const { alertScanSchema } = require('../schemas/ai-alert');
 const { assistantRecognizeSchema, assistantMessagesQuerySchema, assistantThreadsQuerySchema, assistantTraceSchema } = require('../schemas/assistant');
 const { agentRunSchema, agentConfirmSchema, agentUndoSchema, agentDraftQuerySchema } = require('../schemas/agent');
 const {
@@ -61,6 +68,7 @@ const {
   workAssistDecisionSchema
 } = require('../schemas/work-assist');
 const { registerStoreSchema, updateStoreSchema, feeTermSchema, itemPriceQuerySchema } = require('../schemas/store');
+const { createReminderSchema, updateReminderSchema, completeReminderSchema, ignoreReminderSchema } = require('../schemas/reminder');
 const { toOrderView } = require('../domain/view');
 const { PERMISSIONS, normalizeRoles, assertPermission } = require('../domain/permissions');
 const { requirePermission } = require('../middleware/require-permission');
@@ -120,6 +128,31 @@ function uploadOcrImage(req, res, next) {
   });
 }
 
+const uploadChatAudio = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 4 },
+  fileFilter(req, file, callback) {
+    const mime = String(file.mimetype || '').toLowerCase();
+    const name = String(file.originalname || '').toLowerCase();
+    if (mime.startsWith('audio/') || mime === 'application/octet-stream' || /\.(mp3|m4a|aac|wav|ogg|webm)$/.test(name)) {
+      callback(null, true);
+      return;
+    }
+    callback(badRequest('仅支持 MP3、M4A、AAC、WAV 录音'));
+  }
+});
+
+function uploadChatAudioFile(req, res, next) {
+  uploadChatAudio.single('audio')(req, res, (error) => {
+    if (!error) { next(); return; }
+    if (error.code === 'LIMIT_FILE_SIZE') {
+      next(new HttpError(413, '录音不能超过 10MB，请缩短后重试', 'MVP_CHAT_AUDIO_TOO_LARGE'));
+      return;
+    }
+    next(error instanceof HttpError ? error : badRequest('录音上传失败，请重新录制'));
+  });
+}
+
 router.post('/certification/uploads', permit(PERMISSIONS.EMPLOYEE_MANAGE), uploadOcrImage, asyncHandler(async (req, res) => {
   if (!req.file || !req.file.buffer || !req.file.buffer.length) throw badRequest('请选择需要上传的证件图片');
   const kind = String(req.body.kind || '').trim();
@@ -131,11 +164,142 @@ router.post('/certification/uploads', permit(PERMISSIONS.EMPLOYEE_MANAGE), uploa
   sendData(res, result, 201);
 }));
 
+router.post('/mvp/generate', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(mvpGenerateSchema, req.body || {});
+  await mvpBilling.assertCaseGenerate(req.auth);
+  const result = await mvpCase.generate(payload, req.auth);
+  let workOrder = null;
+  let workOrderError = '';
+  try {
+    workOrder = await mvpCustomers.saveGeneratedWorkOrder(req.auth, payload, result.article);
+  } catch (error) {
+    workOrderError = '工单保存失败，请稍后重试';
+    console.error('[mvp-case] auto save work order failed', error && error.code, error && error.message);
+  }
+  await mvpBilling.recordCaseGeneration(req.auth);
+  sendData(res, Object.assign({}, result, { workOrder, workOrderError }));
+}));
+
+router.get('/mvp/billing', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await mvpBilling.getBillingOverview(req.auth));
+}));
+
+router.post('/mvp/orders', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await mvpBilling.createOrder(req.auth, req.body || {}), 201);
+}));
+
+router.get('/mvp/orders/:id', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await mvpBilling.getOrder(req.auth, req.params.id));
+}));
+
+router.post('/mvp/orders/:id/mock-pay', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await mvpBilling.mockPayOrder(req.auth, req.params.id));
+}));
+
+router.post('/mvp/publish', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  const payload = parse(mvpPublishSchema, req.body || {});
+  sendData(res, await mvpCase.publish(payload, req.auth), 201);
+}));
+
+router.get('/mvp/cases', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await mvpCase.listPublishedCases(req.auth));
+}));
+
+router.patch('/mvp/enterprise', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await stores.updateEnterpriseInfo(req.body || {}, req.auth));
+}));
+
+router.get('/ai-visibility', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  let overview = await aiVisibility.getOverview(req.auth);
+  let billing = await mvpBilling.getBillingOverview(req.auth);
+  // 已开通且本周尚未监测：打开看板即自动启动本周一轮（失败不扣周配额，可手动重试）。
+  if (
+    billing.visibility.active
+    && billing.visibility.remaining > 0
+    && overview.status === 'ready'
+    && !(overview.run && overview.run.status === 'running')
+  ) {
+    try {
+      await aiVisibility.startRun(req.auth);
+      overview = await aiVisibility.getOverview(req.auth);
+      billing = await mvpBilling.getBillingOverview(req.auth);
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.code !== 'AI_VISIBILITY_RUN_ACTIVE') {
+        console.warn('[ai-visibility] auto weekly run failed', error && error.message);
+      }
+    }
+  }
+  sendData(res, Object.assign({}, overview, { billing }));
+}));
+
+router.post('/ai-visibility/questions/generate', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await aiVisibility.generateQuestions(req.auth));
+}));
+
+router.post('/ai-visibility/questions/confirm', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  const payload = parse(aiVisibilityConfirmSchema, req.body || {});
+  await mvpBilling.assertVisibilityCanRun(req.auth);
+  sendData(res, await aiVisibility.confirmQuestions(req.auth, payload), 201);
+}));
+
+router.post('/ai-visibility/run', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  await mvpBilling.assertVisibilityCanRun(req.auth);
+  sendData(res, await aiVisibility.startRun(req.auth), 201);
+}));
+
+// 极简案例小程序 · 微信聊天识别：文字 + 聊天截图 + 小程序录音，统一转成工单与案例预填字段。
+router.post('/mvp/chat-import/images', permit(PERMISSIONS.CASE_PUBLISH), uploadOcrImage, asyncHandler(async (req, res) => {
+  if (!req.file || !req.file.buffer || !req.file.buffer.length) throw badRequest('请选择聊天截图');
+  const result = await storage.saveImage(req.auth.storeId, req.file.buffer, req.file.originalname, 'mvp_chat', { dedupe: false });
+  sendData(res, { key: result.key, url: result.url, previewUrl: result.previewUrl, contentType: result.contentType }, 201);
+}));
+
+router.post('/mvp/chat-import/transcribe', permit(PERMISSIONS.CASE_PUBLISH), uploadChatAudioFile, asyncHandler(async (req, res) => {
+  sendData(res, await mvpChat.transcribeAudio(req.file));
+}));
+
+router.post('/mvp/chat-import/analyze', permit(PERMISSIONS.CASE_PUBLISH), asyncHandler(async (req, res) => {
+  sendData(res, await mvpChat.analyzeChat(req.auth, req.body || {}));
+}));
+
+router.post('/mvp/chat-import/apply', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req, res) => {
+  sendData(res, await mvpChat.applyChat(req.auth, req.body || {}), 201);
+}));
+
+// 极简案例小程序 · 客户管理：按车列表（最近进店/到期日）、车辆档案（历次工单与到期提醒）、扫行驶证建档。
+router.get('/mvp/customers', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await mvpCustomers.listCustomers(req.auth, { q: req.query.q || '' }));
+}));
+
+router.post('/mvp/customers/scan', permit(PERMISSIONS.ORDER_CREATE), asyncHandler(async (req, res) => {
+  sendData(res, await mvpCustomers.scanVehicle(req.auth, req.body || {}), 201);
+}));
+
+router.get('/mvp/customers/:vehicleId', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await mvpCustomers.getCustomerDetail(req.auth, req.params.vehicleId));
+}));
+
+// 结果页：读取单张工单的完整记录与案例文稿，编辑后写回同一张工单。
+router.get('/mvp/workorders/:orderId', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await mvpCustomers.getWorkOrderRecord(req.auth, req.params.orderId));
+}));
+
+router.patch('/mvp/workorders/:orderId', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(mvpWorkOrderUpdateSchema, req.body || {});
+  sendData(res, await mvpCustomers.updateGeneratedWorkOrder(req.auth, req.params.orderId, payload));
+}));
+
+router.post('/mvp/docx', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
+  const payload = parse(mvpDocxSchema, req.body || {});
+  sendData(res, mvpCase.buildDocxPayload(payload));
+}));
+
 router.post('/uploads/images', permit(PERMISSIONS.PRECHECK_WRITE), uploadOcrImage, asyncHandler(async (req, res) => {
   if (!req.file || !req.file.buffer || !req.file.buffer.length) throw badRequest('请选择需要上传的图片');
   const method = String(req.body.method || 'general').trim();
   if (method === 'certification') throw badRequest('证件图片只能通过认证入口上传');
   if (method === 'store') assertPermission(req.auth.roles || [], PERMISSIONS.EMPLOYEE_MANAGE);
+  if (method === 'mvp_store') assertPermission(req.auth.roles || [], PERMISSIONS.CASE_PUBLISH);
   // 带工单号时上传即登记未保存照片行：清缓存、换手机后仍能按工单捞回，AI 也读得到。
   const orderId = String(req.body.orderId || '').trim();
   const result = await storage.saveImage(
@@ -341,6 +505,44 @@ router.post('/appointments/:id/arrive', permit(PERMISSIONS.APPOINTMENT_WRITE), a
   sendData(res, await appointments.arriveAppointment(req.params.id, req.auth));
 }));
 
+// 售后提醒：回访 / 保养 / 保险 / 年检 / 质保。口径见 docs/01_PRD/10_售后提醒与客户回访_后端.md。
+router.get('/reminders', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await reminders.listReminders(req.auth, {
+    filter: req.query.filter,
+    type: req.query.type,
+    vehicleId: req.query.vehicleId
+  }));
+}));
+
+// 每日提醒汇总（微信订阅消息）：查配置与剩余可发条数；员工点允许订阅后记一次配额。
+router.get('/reminders/digest', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await reminderDigest.getDigestStatus(req.auth));
+}));
+
+router.get('/reminders/recipients', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
+  sendData(res, await reminderDigest.listReminderRecipients(req.auth));
+}));
+
+router.post('/reminders/digest/subscribe', permit(PERMISSIONS.APPOINTMENT_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await reminderDigest.recordDigestSubscribe(req.auth, req.body || {}));
+}));
+
+router.post('/reminders', permit(PERMISSIONS.APPOINTMENT_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await reminders.createReminder(req.auth, parse(createReminderSchema, req.body)), 201);
+}));
+
+router.patch('/reminders/:id', permit(PERMISSIONS.APPOINTMENT_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await reminders.updateReminder(req.auth, req.params.id, parse(updateReminderSchema, req.body)));
+}));
+
+router.post('/reminders/:id/done', permit(PERMISSIONS.APPOINTMENT_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await reminders.completeReminder(req.auth, req.params.id, parse(completeReminderSchema, req.body)));
+}));
+
+router.post('/reminders/:id/ignore', permit(PERMISSIONS.APPOINTMENT_WRITE), asyncHandler(async (req, res) => {
+  sendData(res, await reminders.ignoreReminder(req.auth, req.params.id, parse(ignoreReminderSchema, req.body)));
+}));
+
 router.get('/orders', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
   sendData(res, await orders.listOrders(req.auth.storeId, req.query.filter || 'all', {
     cursor: req.query.cursor,
@@ -390,20 +592,6 @@ router.post('/orders/:id/inspection-items/:itemId/owner-advice/draft', permit(PE
 
 router.patch('/orders/:id/inspection-items/:itemId/owner-advice', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {
   sendData(res, await precheckReports.saveAdvice(req.params.id, req.params.itemId, req.body || {}, req.auth));
-}));
-
-router.get('/orders/:id/alerts', permit(PERMISSIONS.ORDER_READ), asyncHandler(async (req, res) => {
-  sendData(res, await aiAlerts.getAlerts(req.params.id, req.auth));
-}));
-
-router.post('/orders/:id/alerts/scan', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(alertScanSchema, req.body);
-  sendData(res, await aiAlerts.scanAlerts(req.params.id, payload, req.auth));
-}));
-
-router.post('/orders/:id/alerts/market-scan', permit(PERMISSIONS.AI_JUDGMENT_WRITE), asyncHandler(async (req, res) => {
-  const payload = parse(alertScanSchema, req.body);
-  sendData(res, await aiAlerts.scanMarketPriceAlerts(req.params.id, payload, req.auth));
 }));
 
 router.post('/orders/:id/photos/caption', permit(PERMISSIONS.PRECHECK_WRITE), asyncHandler(async (req, res) => {

@@ -7,6 +7,7 @@
     bindtap="onTap"
   >
     <view class="tabbar__icon">
+      <text wx:if="{{index === 0 && badge > 0}}" class="tabbar__badge">{{badge > 99 ? '99+' : badge}}</text>
       <block wx:if="{{item.icon === 'grid'}}">
         <view class="icon-grid">
           <view class="icon-grid__cell"></view>

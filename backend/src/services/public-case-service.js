@@ -67,6 +67,12 @@ function isStoreCertified(item) {
   return certificationStatus(item) === 'approved';
 }
 
+// 极简案例文案小程序发布的门店自述案例：不伪造认证，页面明确标注未认证。
+const MVP_REVIEW_STATUS = 'mvp_published';
+function isMvpPublished(item) {
+  return !!item && item.reviewStatus === MVP_REVIEW_STATUS;
+}
+
 function isCurrentPublishedVersion(item) {
   return !!item
     && item.status === 'published'
@@ -76,8 +82,9 @@ function isCurrentPublishedVersion(item) {
 }
 
 function isPubliclyVisible(item) {
-  return isCurrentPublishedVersion(item) && isStoreActive(item) && isStoreCertified(item)
-    && item.store.publicProfile !== false
+  if (!isCurrentPublishedVersion(item) || !isStoreActive(item) || item.store.publicProfile === false) return false;
+  if (isMvpPublished(item)) return true;
+  return isStoreCertified(item)
     && !!textOrEmpty(item.store.certification && item.store.certification.licenseName).trim();
 }
 
@@ -100,15 +107,28 @@ function visibilityWhere(extra = {}) {
     ...extra,
     status: 'published',
     publishedContentVersion: { not: null },
-    store: {
-      is: {
-        status: 'active',
-        publicProfile: true,
-        certification: {
-          is: { status: 'approved' }
+    OR: [
+      {
+        store: {
+          is: {
+            status: 'active',
+            publicProfile: true,
+            certification: {
+              is: { status: 'approved' }
+            }
+          }
+        }
+      },
+      {
+        reviewStatus: MVP_REVIEW_STATUS,
+        store: {
+          is: {
+            status: 'active',
+            publicProfile: true
+          }
         }
       }
-    }
+    ]
   };
 }
 
@@ -147,7 +167,9 @@ function publicStore(store, fullProfile, options = {}) {
   const base = {
     id: textOrEmpty(store.id).slice(0, 191),
     // 公开名称只取认证主体；自由编辑的门店昵称不能替代认证名称。
-    name: textOrEmpty(certification.licenseName || store.licenseName).slice(0, 120),
+    // 极简案例功能允许未认证门店发布，此时明确标为门店自述并展示门店名称。
+    name: textOrEmpty(certification.licenseName || store.licenseName
+      || (options.unverifiedStore ? store.name : '')).slice(0, 120),
     city: safePublicCity(store.city)
   };
   if (!fullProfile) return base;
@@ -360,6 +382,9 @@ function buildPublicCaseView(item, options = {}) {
   const sections = publicSections(item, options);
   const full = !!options.fullContent;
   const templateVersion = Number(item.templateVersion) >= 2 ? 2 : 1;
+  const storeOptions = isMvpPublished(item) && !isStoreCertified(item)
+    ? { ...options, unverifiedStore: true }
+    : options;
   if (templateVersion === 2) {
     // 新版案例公开：标题、车型/年款/里程、门店资料、图片、正文、FAQ。
     // 列表视图只带门店名称与城市；详情/门店页需要完整门店资料（地址、电话、营业时间），
@@ -384,7 +409,7 @@ function buildPublicCaseView(item, options = {}) {
       durationText: textOrEmpty(item.durationOverride).slice(0, 40)
         || textOrEmpty(item.caseFacts && item.caseFacts.duration).slice(0, 40),
       publishedAt: publicDate(item.publishedAt),
-      store: publicStore(item.store, fullProfile, options),
+      store: publicStore(item.store, fullProfile, storeOptions),
       images: publicImages(item, options),
       ...(fullProfile ? {
         contentVersion: options.merchantPreview ? currentVersion(item) : undefined,
@@ -413,7 +438,7 @@ function buildPublicCaseView(item, options = {}) {
     faq: publicFaq(item),
     ...publicWorkMeta(item),
     publishedAt: publicDate(item.publishedAt),
-    store: publicStore(item.store, full, options),
+    store: publicStore(item.store, full, storeOptions),
     images: publicImages(item, options),
     ...(full || options.merchantPreview ? {
       contentVersion: options.merchantPreview ? currentVersion(item) : undefined,
@@ -953,6 +978,7 @@ function createPublicCaseService(db, options = {}) {
             faq: true,
             templateVersion: true,
             status: true,
+            reviewStatus: true,
             contentVersion: true,
             publishedContentVersion: true,
             sections: { select: { sectionKey: true, title: true, body: true, sortOrder: true } },
@@ -961,6 +987,7 @@ function createPublicCaseService(db, options = {}) {
                 name: true,
                 address: true,
                 status: true,
+                publicProfile: true,
                 certification: { select: { status: true, licenseName: true } }
               }
             }
@@ -982,9 +1009,25 @@ function createPublicCaseService(db, options = {}) {
     });
   }
 
+  // 公开案例详情页每打开一次记录一次浏览；失败不影响页面渲染。
+  async function recordCaseView(id) {
+    const caseId = validCaseId(id);
+    if (!caseId || !db.publicCase || typeof db.publicCase.updateMany !== 'function') return false;
+    try {
+      const result = await db.publicCase.updateMany({
+        where: { id: caseId, status: 'published' },
+        data: { viewCount: { increment: 1 } }
+      });
+      return !!(result && result.count);
+    } catch (error) {
+      return false;
+    }
+  }
+
   return {
     findVisiblePublicCases,
     findVisiblePublicCase,
+    recordCaseView,
     listCases,
     getCase,
     getMerchantPreview,

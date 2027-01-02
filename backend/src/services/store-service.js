@@ -182,7 +182,7 @@ async function getStore(auth) {
   });
   if (!store) throw notFound('门店不存在');
   let profile = {};
-  if (store.status === 'active' && store.publicProfile !== false && store.certification && store.certification.status === 'approved') {
+  if (store.status === 'active' && store.publicProfile !== false) {
     try {
       profile = await publicCases.getStoreProfile(auth.storeId);
     } catch (error) {
@@ -190,6 +190,62 @@ async function getStore(auth) {
     }
   }
   return { store: storeView({ store }), readiness: buildRecommendationReadiness(store, profile) };
+}
+
+// 极简案例企业信息页：沿用原门店资料的完整字段，排除平台认证（营业执照/认证状态）；
+// 权限由路由按案例发布权限控制，普通员工也能维护用于案例展示的门店资料。
+async function updateEnterpriseInfo(payload, auth) {
+  const input = payload && typeof payload === 'object' ? payload : {};
+  const raw = Object.assign({}, input);
+  // 平台认证相关开关不随极简版企业信息开放。
+  delete raw.showLicense;
+  const { updateStoreSchema } = require('../schemas/store');
+  const checked = updateStoreSchema.safeParse(raw);
+  if (!checked.success) {
+    const issue = checked.error.issues && checked.error.issues[0];
+    throw badRequest((issue && issue.message) || '企业信息格式不正确');
+  }
+  const parsed = checked.data;
+  const data = {};
+  if (parsed.name !== undefined) {
+    if (parsed.name.length < 2) throw badRequest('请填写企业名称');
+    data.name = parsed.name;
+  }
+  if (parsed.address !== undefined) {
+    if (parsed.address.length < 2) throw badRequest('请填写企业地址');
+    data.address = parsed.address;
+  }
+  if (parsed.contactName !== undefined) {
+    if (!parsed.contactName) throw badRequest('请填写联系人');
+    data.contactName = parsed.contactName;
+  }
+  if (parsed.phone !== undefined) data.phone = normalizePhone(parsed.phone);
+  if (parsed.city !== undefined) data.city = parsed.city;
+  if (parsed.openingHours !== undefined) data.openingHours = parsed.openingHours;
+  if (parsed.intro !== undefined) data.intro = parsed.intro;
+  for (const key of ['services', 'capabilities', 'certificates']) {
+    if (parsed[key] !== undefined) {
+      data[key] = [...new Set((parsed[key] || []).map((value) => String(value).trim()).filter(Boolean))];
+    }
+  }
+  Object.assign(data, normalizeProfileData(parsed, auth.storeId));
+  if (parsed.publicProfile !== undefined) data.publicProfile = parsed.publicProfile === true;
+  if (!Object.keys(data).length) throw badRequest('请填写企业信息');
+  const store = await prisma.$transaction(async (tx) => {
+    const result = await tx.store.updateMany({ where: { id: auth.storeId, status: 'active' }, data });
+    if (result.count !== 1) throw notFound('门店不存在或已停用');
+    const updated = await tx.store.findUnique({
+      where: { id: auth.storeId },
+      include: { certification: true }
+    });
+    await recordAudit(tx, {
+      auth,
+      action: 'store.enterprise_info_updated',
+      text: `更新企业信息与门店资料：${Object.keys(data).join('、')}`
+    });
+    return updated;
+  });
+  return { store: storeView({ store }) };
 }
 
 async function updateStore(payload, auth) {
@@ -232,6 +288,7 @@ module.exports = {
   verifyBindTicket,
   getStore,
   updateStore,
+  updateEnterpriseInfo,
   normalizePhone,
   buildRecommendationReadiness,
   __testing: {

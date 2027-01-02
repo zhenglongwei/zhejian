@@ -58,9 +58,10 @@ Page({
     this.load();
   },
 
-  load() {
+  load(silent) {
     if (!this.data.orderId) return;
-    this.setData({ loading: true, error: '', formErrorVisible: false });
+    if (!silent) this.setData({ loading: true, error: '', formErrorVisible: false });
+    else this.setData({ error: '', formErrorVisible: false });
     Promise.all([
       api.getPrecheckReport(this.data.orderId),
       api.getOrder(this.data.orderId).catch(() => null)
@@ -107,11 +108,9 @@ Page({
     });
   },
 
-  publish() {
-    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return;
-    if (this.data.publishing) return;
+  validatePublish() {
     if (!this.data.precheckCompleted) {
-      return validation.showErrors(this, [{
+      validation.showErrors(this, [{
         key: 'precheck',
         label: '预检尚未完成',
         message: '请先完成并保存检查结果，再发布报告',
@@ -122,9 +121,10 @@ Page({
         summary: '请先完成预检，再发布报告',
         toast: false
       });
+      return false;
     }
     if (this.data.missingHandling.length) {
-      return validation.showErrors(this, [{
+      validation.showErrors(this, [{
         key: 'handling',
         label: '异常项缺少处理结论',
         message: `还有 ${this.data.missingHandling.length} 项异常未选择处理结论，请返回预检补齐`,
@@ -135,11 +135,28 @@ Page({
         toast: false,
         locate: false
       });
+      return false;
     }
+    return true;
+  },
+
+  publish() {
+    return this.doPublish(false);
+  },
+
+  publishAndSend() {
+    return this.doPublish(true);
+  },
+
+  doPublish(sendAfter) {
+    if (!ensurePermission(this, PERMISSIONS.PRECHECK_WRITE)) return false;
+    if (this.data.publishing) return false;
+    if (!this.validatePublish()) return false;
     this.setData({ publishing: true });
     api.publishPrecheckReport(this.data.orderId, this.data.selectedScope).then((result) => {
-      wx.showToast({ title: (result.scopeLabel || '检查报告') + '已发布', icon: 'success' });
-      this.load();
+      if (!sendAfter) wx.showToast({ title: (result.scopeLabel || '检查报告') + '已发布', icon: 'success' });
+      this.load(true);
+      if (sendAfter) this.generateShareLink();
     }).catch((error) => {
       wx.showToast({ title: error.message || '发布失败，请稍后重试', icon: 'none', duration: 2800 });
     }).finally(() => this.setData({ publishing: false }));
@@ -190,6 +207,12 @@ Page({
       this.setData({ ownerLink: null, sharePath: '' });
       return;
     }
+    this.generateShareLink();
+  },
+
+  generateShareLink() {
+    if (this._shareLinkPending) return;
+    this._shareLinkPending = true;
     wx.showLoading({ title: '生成分享入口', mask: true });
     api.createOwnerLink(this.data.orderId, 'precheck').then((link) => {
       const sharePath = link.token
@@ -198,7 +221,10 @@ Page({
       this.setData({ ownerLink: Object.assign({}, link, { path: sharePath }), sharePath });
     }).catch((error) => {
       wx.showToast({ title: error.message || '暂时无法生成分享入口', icon: 'none' });
-    }).finally(() => wx.hideLoading());
+    }).finally(() => {
+      this._shareLinkPending = false;
+      wx.hideLoading();
+    });
   },
 
   copyPath() {

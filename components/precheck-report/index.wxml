@@ -15,33 +15,16 @@
     </view>
   </view>
 
-  <view wx:if="{{report.demand}}" class="pcr-card pcr-demand">
-    <text class="pcr-section-label">车主诉求</text>
-    <view class="pcr-demand__text">{{report.demand}}</view>
-  </view>
-
-  <view wx:if="{{report.diagnosis}}" class="pcr-card pcr-diagnosis">
-    <view class="pcr-section-head">
-      <text class="pcr-section-title">症状分析与排查方向</text>
-      <text class="pcr-section-aside">初步分析</text>
+  <!-- 结论先行：一个数字 + 三档条 -->
+  <view class="pcr-card pcr-summary pcr-verdict">
+    <view class="pcr-verdict__kicker">已检查 {{report.summary.inspected}} / {{report.summary.total}} 项</view>
+    <view class="pcr-verdict__big">
+      <text class="pcr-verdict__n">{{report.summary.now + report.summary.suggest + report.summary.observe}}</text>
+      <text class="pcr-verdict__u">项要处理</text>
     </view>
-    <view wx:if="{{report.diagnosis.symptomSummary}}" class="pcr-diagnosis__summary">{{report.diagnosis.symptomSummary}}</view>
-    <view wx:for="{{report.diagnosis.directions}}" wx:for-item="dir" wx:key="title" class="pcr-diagnosis__dir">
-      <view class="pcr-diagnosis__dir-head">
-        <text class="pcr-diagnosis__dir-title">{{dir.title}}</text>
-        <text class="pcr-diagnosis__dir-tag">{{dir.actionLabel}}</text>
-      </view>
-      <view wx:if="{{dir.rationale}}" class="pcr-diagnosis__line">现象依据：{{dir.rationale}}</view>
-      <view wx:if="{{dir.actionText}}" class="pcr-diagnosis__line pcr-diagnosis__line--how">检查方式：{{dir.actionText}}</view>
-    </view>
-    <view wx:if="{{report.diagnosis.repairAdvice}}" class="pcr-diagnosis__repair">维修方向参考：{{report.diagnosis.repairAdvice}}</view>
-    <view wx:if="{{showNotice}}" class="pcr-diagnosis__notice">{{report.diagnosis.notice}}</view>
-  </view>
-
-  <view class="pcr-card pcr-summary">
-    <view class="pcr-section-head">
-      <text class="pcr-section-title">本次检查概况</text>
-      <text class="pcr-section-aside">已检查 {{report.summary.inspected}} / {{report.summary.total}} 项</text>
+    <view class="pcr-verdict__sub">
+      <text class="pcr-verdict__r">现在必须做 {{report.summary.now}} 项</text>
+      <text wx:if="{{report.summary.suggest}}" class="pcr-verdict__a">可以再等等 {{report.summary.suggest}} 项</text>
     </view>
     <view class="pcr-summary__levels">
       <view class="pcr-summary__level pcr-tone-danger">
@@ -57,6 +40,11 @@
         <text class="pcr-summary__label">暂时不用管</text>
       </view>
     </view>
+  </view>
+
+  <view wx:if="{{report.demand}}" class="pcr-card pcr-demand">
+    <text class="pcr-section-label">车主诉求</text>
+    <view class="pcr-demand__text">{{report.demand}}</view>
   </view>
 
   <view wx:if="{{!report.issues.length}}" class="pcr-card pcr-empty-issues">
@@ -94,6 +82,14 @@
         <text class="pcr-fact__value">{{issue.note}}</text>
       </view>
 
+      <view wx:if="{{issue.standardBasis}}" class="pcr-basis pcr-basis--{{issue.standardBasis.level}}">
+        <text class="pcr-basis__tag">{{issue.standardBasis.levelTag}}</text>
+        <view class="pcr-basis__body">
+          <text class="pcr-basis__text">{{issue.standardBasis.thresholdText}}</text>
+          <text wx:if="{{issue.standardBasis.sourceName}}" class="pcr-basis__src">{{issue.standardBasis.sourceName}}</text>
+        </view>
+      </view>
+
       <view wx:if="{{issue.photos.length}}" class="pcr-photos">
         <view wx:for="{{issue.photos}}" wx:for-item="photo" wx:key="id" class="pcr-photo {{photo.caption ? 'pcr-photo--caption' : ''}}" data-url="{{photo.url}}" bindtap="previewPhoto">
           <image src="{{photo.url}}" mode="aspectFill" lazy-load="{{true}}" />
@@ -103,73 +99,100 @@
     </view>
   </view>
 
-  <view wx:if="{{report.normalItems && report.normalItems.length}}" class="pcr-card pcr-unchecked pcr-normal-list">
-    <view class="pcr-section-head">
+  <view wx:if="{{report.normalItems && report.normalItems.length}}" class="pcr-card pcr-unchecked pcr-normal-list pcr-fold">
+    <view class="pcr-fold__head" data-key="normal" bindtap="toggleFold">
       <text class="pcr-section-title">正常与不适用明细</text>
-      <text class="pcr-section-aside">{{report.normalItems.length}} 项</text>
+      <text class="pcr-section-aside">{{report.normalItems.length}} 项 {{open.normal ? '▾' : '▸'}}</text>
     </view>
-    <view class="pcr-muted pcr-unchecked__hint">含「正常」与「不适用」；不适用项不计入上方已检查数。</view>
-    <view wx:for="{{report.normalItems}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
-      <view class="pcr-unchecked__top">
-        <text class="pcr-unchecked__name">{{item.name}}</text>
-        <text class="pcr-unchecked__tag {{item.result === 'normal' ? 'pcr-unchecked__tag--normal' : ''}}">{{item.resultLabel || '正常'}}</text>
-      </view>
-      <text wx:if="{{item.groupName}}" class="pcr-unchecked__group">{{item.groupName}}</text>
-      <text wx:if="{{item.note}}" class="pcr-unchecked__reason">{{item.note}}</text>
-      <view wx:if="{{item.photos && item.photos.length}}" class="pcr-photos">
-        <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="pcr-photo {{photo.caption ? 'pcr-photo--caption' : ''}}" data-url="{{photo.url}}" bindtap="previewPhoto">
-          <image src="{{photo.url}}" mode="aspectFill" lazy-load="{{true}}" />
-          <text wx:if="{{photo.caption}}" class="pcr-photo__caption">{{photo.caption}}</text>
+    <block wx:if="{{open.normal}}">
+      <view class="pcr-muted pcr-unchecked__hint">含「正常」与「不适用」；不适用项不计入上方已检查数。</view>
+      <view wx:for="{{report.normalItems}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+        <view class="pcr-unchecked__top">
+          <text class="pcr-unchecked__name">{{item.name}}</text>
+          <text class="pcr-unchecked__tag {{item.result === 'normal' ? 'pcr-unchecked__tag--normal' : ''}}">{{item.resultLabel || '正常'}}</text>
+        </view>
+        <text wx:if="{{item.groupName}}" class="pcr-unchecked__group">{{item.groupName}}</text>
+        <text wx:if="{{item.note}}" class="pcr-unchecked__reason">{{item.note}}</text>
+        <view wx:if="{{item.photos && item.photos.length}}" class="pcr-photos">
+          <view wx:for="{{item.photos}}" wx:for-item="photo" wx:key="id" class="pcr-photo {{photo.caption ? 'pcr-photo--caption' : ''}}" data-url="{{photo.url}}" bindtap="previewPhoto">
+            <image src="{{photo.url}}" mode="aspectFill" lazy-load="{{true}}" />
+            <text wx:if="{{photo.caption}}" class="pcr-photo__caption">{{photo.caption}}</text>
+          </view>
         </view>
       </view>
-    </view>
+    </block>
   </view>
 
-  <view wx:if="{{report.teardown}}" class="pcr-card pcr-teardown">
-    <view class="pcr-section-head">
+  <view wx:if="{{report.teardown}}" class="pcr-card pcr-teardown pcr-fold">
+    <view class="pcr-fold__head" data-key="teardown" bindtap="toggleFold">
       <text class="pcr-section-title">拆检情况</text>
-      <text class="pcr-section-aside">已拆检 {{report.teardown.summary.abnormal + report.teardown.summary.normal}} 项 · 待授权 {{report.teardown.summary.pending}} 项</text>
+      <text class="pcr-section-aside">已拆检 {{report.teardown.summary.abnormal + report.teardown.summary.normal}} 项 · 待授权 {{report.teardown.summary.pending}} 项 {{open.teardown ? '▾' : '▸'}}</text>
     </view>
-    <view class="pcr-muted pcr-unchecked__hint">{{report.teardown.notice}}</view>
-    <view wx:for="{{report.teardown.findings}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
-      <view class="pcr-unchecked__top">
-        <text class="pcr-unchecked__name">{{item.part}}</text>
-        <text class="pcr-unchecked__tag">{{item.resultLabel}}</text>
+    <block wx:if="{{open.teardown}}">
+      <view class="pcr-muted pcr-unchecked__hint">{{report.teardown.notice}}</view>
+      <view wx:for="{{report.teardown.findings}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+        <view class="pcr-unchecked__top">
+          <text class="pcr-unchecked__name">{{item.part}}</text>
+          <text class="pcr-unchecked__tag">{{item.resultLabel}}</text>
+        </view>
+        <text wx:if="{{item.finding}}" class="pcr-unchecked__reason">拆检看到：{{item.finding}}</text>
+        <text wx:if="{{item.inspectTarget}}" class="pcr-unchecked__group">拆完看什么：{{item.inspectTarget}}</text>
       </view>
-      <text wx:if="{{item.finding}}" class="pcr-unchecked__reason">拆检看到：{{item.finding}}</text>
-      <text wx:if="{{item.inspectTarget}}" class="pcr-unchecked__group">拆完看什么：{{item.inspectTarget}}</text>
-    </view>
-    <view wx:if="{{report.teardown.unchecked.length}}" class="pcr-muted pcr-unchecked__hint">以下部位本次没有拆检，不代表正常。</view>
-    <view wx:for="{{report.teardown.unchecked}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
-      <view class="pcr-unchecked__top">
-        <text class="pcr-unchecked__name">{{item.part}}</text>
-        <text class="pcr-unchecked__tag">本次未拆检</text>
+      <view wx:if="{{report.teardown.unchecked.length}}" class="pcr-muted pcr-unchecked__hint">以下部位本次没有拆检，不代表正常。</view>
+      <view wx:for="{{report.teardown.unchecked}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+        <view class="pcr-unchecked__top">
+          <text class="pcr-unchecked__name">{{item.part}}</text>
+          <text class="pcr-unchecked__tag">本次未拆检</text>
+        </view>
+        <text wx:if="{{item.reason}}" class="pcr-unchecked__reason">原因：{{item.reason}}</text>
       </view>
-      <text wx:if="{{item.reason}}" class="pcr-unchecked__reason">原因：{{item.reason}}</text>
-    </view>
-    <view wx:for="{{report.teardown.pending}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
-      <view class="pcr-unchecked__top">
-        <text class="pcr-unchecked__name">{{item.part}}</text>
-        <text class="pcr-unchecked__tag">{{item.statusLabel}}</text>
+      <view wx:for="{{report.teardown.pending}}" wx:for-item="item" wx:key="id" class="pcr-unchecked__item">
+        <view class="pcr-unchecked__top">
+          <text class="pcr-unchecked__name">{{item.part}}</text>
+          <text class="pcr-unchecked__tag">{{item.statusLabel}}</text>
+        </view>
+        <text class="pcr-unchecked__reason">确认授权后才会拆检，目前尚未拆检。</text>
       </view>
-      <text class="pcr-unchecked__reason">确认授权后才会拆检，目前尚未拆检。</text>
-    </view>
+    </block>
   </view>
 
-  <view wx:if="{{report.unchecked.length}}" class="pcr-card pcr-unchecked">
-    <view class="pcr-section-head">
+  <view wx:if="{{report.unchecked.length}}" class="pcr-card pcr-unchecked pcr-fold">
+    <view class="pcr-fold__head" data-key="unchecked" bindtap="toggleFold">
       <text class="pcr-section-title">本次未检查</text>
-      <text class="pcr-section-aside">{{report.unchecked.length}} 项</text>
+      <text class="pcr-section-aside">{{report.unchecked.length}} 项 {{open.unchecked ? '▾' : '▸'}}</text>
     </view>
-    <view class="pcr-muted pcr-unchecked__hint">以下项目本次没有检查，不代表正常。</view>
-    <view wx:for="{{report.unchecked}}" wx:for-item="item" wx:key="name" class="pcr-unchecked__item">
-      <view class="pcr-unchecked__top">
-        <text class="pcr-unchecked__name">{{item.name}}</text>
-        <text class="pcr-unchecked__tag">{{item.resultLabel || '本次未检查'}}</text>
+    <block wx:if="{{open.unchecked}}">
+      <view class="pcr-muted pcr-unchecked__hint">以下项目本次没有检查，不代表正常。</view>
+      <view wx:for="{{report.unchecked}}" wx:for-item="item" wx:key="name" class="pcr-unchecked__item">
+        <view class="pcr-unchecked__top">
+          <text class="pcr-unchecked__name">{{item.name}}</text>
+          <text class="pcr-unchecked__tag">{{item.resultLabel || '本次未检查'}}</text>
+        </view>
+        <text wx:if="{{item.reason}}" class="pcr-unchecked__reason">原因：{{item.reason}}</text>
+        <text wx:if="{{item.groupName}}" class="pcr-unchecked__group">{{item.groupName}}</text>
       </view>
-      <text wx:if="{{item.reason}}" class="pcr-unchecked__reason">原因：{{item.reason}}</text>
-      <text wx:if="{{item.groupName}}" class="pcr-unchecked__group">{{item.groupName}}</text>
+    </block>
+  </view>
+
+  <!-- 门店内部推理，默认收起，不给车主添堵 -->
+  <view wx:if="{{report.diagnosis}}" class="pcr-card pcr-diagnosis pcr-fold">
+    <view class="pcr-fold__head" data-key="diagnosis" bindtap="toggleFold">
+      <text class="pcr-section-title">症状分析与排查方向</text>
+      <text class="pcr-section-aside">{{open.diagnosis ? '▾' : '▸'}}</text>
     </view>
+    <block wx:if="{{open.diagnosis}}">
+      <view wx:if="{{report.diagnosis.symptomSummary}}" class="pcr-diagnosis__summary">{{report.diagnosis.symptomSummary}}</view>
+      <view wx:for="{{report.diagnosis.directions}}" wx:for-item="dir" wx:key="title" class="pcr-diagnosis__dir">
+        <view class="pcr-diagnosis__dir-head">
+          <text class="pcr-diagnosis__dir-title">{{dir.title}}</text>
+          <text class="pcr-diagnosis__dir-tag">{{dir.actionLabel}}</text>
+        </view>
+        <view wx:if="{{dir.rationale}}" class="pcr-diagnosis__line">现象依据：{{dir.rationale}}</view>
+        <view wx:if="{{dir.actionText}}" class="pcr-diagnosis__line pcr-diagnosis__line--how">检查方式：{{dir.actionText}}</view>
+      </view>
+      <view wx:if="{{report.diagnosis.repairAdvice}}" class="pcr-diagnosis__repair">维修方向参考：{{report.diagnosis.repairAdvice}}</view>
+      <view wx:if="{{showNotice}}" class="pcr-diagnosis__notice">{{report.diagnosis.notice}}</view>
+    </block>
   </view>
 
   <view wx:if="{{showNotice}}" class="pcr-notice">

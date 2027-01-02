@@ -1,0 +1,71 @@
+.page {
+  min-height: 100vh;
+  padding: 32rpx 28rpx 80rpx;
+}
+
+.mine-hero {
+  padding: 32rpx 34rpx 38rpx;
+  border-radius: 34rpx;
+  background: #1F4E3D;
+  box-shadow: 0 18rpx 38rpx rgba(31, 78, 61, 0.18);
+}
+
+.mine-eyebrow {
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 3rpx;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.mine-title {
+  margin-top: 18rpx;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 52rpx;
+  line-height: 1.25;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.menu {
+  margin-top: 28rpx;
+  padding: 8rpx 28rpx;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  height: 128rpx;
+}
+
+.menu-badge {
+  width: 68rpx;
+  height: 68rpx;
+  flex-shrink: 0;
+  border-radius: 20rpx;
+  background: #EAF2EE;
+  color: #1F4E3D;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 68rpx;
+  text-align: center;
+}
+
+.menu-label {
+  flex: 1;
+  margin-left: 24rpx;
+  font-size: 31rpx;
+  font-weight: 600;
+  color: #18352B;
+}
+
+.menu-arrow {
+  font-size: 40rpx;
+  color: #A7B3AC;
+  line-height: 1;
+}
+
+.menu-divider {
+  height: 1rpx;
+  margin-left: 92rpx;
+  background: #EEF2EF;
+}

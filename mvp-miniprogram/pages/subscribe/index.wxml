@@ -1,0 +1,93 @@
+<view class="page">
+  <view class="sub-hero">
+    <view class="sub-eyebrow">辙见 · 服务开通</view>
+    <view class="sub-title">{{billing && billing.freeMode ? '全部免费' : '开通服务'}}</view>
+    <view class="sub-store" wx:if="{{storeName}}">{{storeName}}</view>
+  </view>
+
+  <view class="card loading-card" wx:if="{{loading}}">加载中…</view>
+
+  <block wx:elif="{{billing.freeMode}}">
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">案例文案</text>
+        <text class="section-range">全部免费</text>
+      </view>
+      <view class="vis-card card">
+        <view class="vis-top">
+          <view>
+            <view class="vis-name">案例文案</view>
+            <view class="vis-rule">不限次数生成</view>
+          </view>
+          <view class="vis-price">免费</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">AI 可见度</text>
+        <text class="section-range">{{billing.visibility.quotaText}}</text>
+      </view>
+      <view class="vis-card card">
+        <view class="vis-top">
+          <view>
+            <view class="vis-name">AI 可见度</view>
+            <view class="vis-rule">每周自动监测 1 轮 · 4 个 AI 平台</view>
+          </view>
+          <view class="vis-price">免费</view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">案例文案</text>
+        <text class="section-range">{{billing.case.quotaText}}</text>
+      </view>
+      <view class="plan-grid">
+        <view
+          class="plan-card {{billing.case.planKey === item.key ? 'is-current' : ''}}"
+          wx:for="{{casePlans}}"
+          wx:key="key"
+          data-key="{{item.key}}"
+          bindtap="buyPlan"
+        >
+          <view class="plan-name">{{item.name}}</view>
+          <view class="plan-price">{{item.priceText}}</view>
+          <view class="plan-quota">每月 {{item.monthlyQuota}} 个案例</view>
+          <view class="plan-btn">{{payingKey === item.key ? '支付中…' : (billing.case.planKey === item.key ? '续费' : '开通')}}</view>
+        </view>
+      </view>
+      <view class="case-note" wx:if="{{billing.case.paidThrough}}">有效期至 {{casePaidText}}</view>
+    </view>
+
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">AI 可见度</text>
+        <text class="section-range">{{billing.visibility.quotaText}}</text>
+      </view>
+      <view class="vis-card card">
+        <view class="vis-top">
+          <view>
+            <view class="vis-name">{{billing.visibility.planName}}</view>
+            <view class="vis-rule">每周自动监测 1 轮 · 4 个 AI 平台</view>
+          </view>
+          <view class="vis-price">{{billing.visibility.priceText}}</view>
+        </view>
+        <view class="vis-meta" wx:if="{{billing.visibility.paidThrough}}">有效期至 {{visibilityPaidText}}</view>
+        <button
+          class="pay-btn {{billing.payable ? '' : 'is-disabled'}}"
+          disabled="{{!!payingKey}}"
+          bindtap="buyPlan"
+          data-key="visibility"
+        >{{payingKey === 'visibility' ? '支付中…' : (mockMode ? '模拟支付并开通' : (billing.visibility.active ? '续费' : '开通 AI 可见度'))}}</button>
+      </view>
+    </view>
+
+    <view class="pay-tip" wx:if="{{!billing.payable}}">在线支付暂未开通，请联系辙见客服</view>
+    <view class="pay-tip" wx:elif="{{mockMode}}">当前为测试环境，点击后模拟支付成功</view>
+  </block>
+</view>

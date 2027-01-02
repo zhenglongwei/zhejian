@@ -221,7 +221,8 @@ function createDb(rows, image = null) {
     image,
     listWhere: null,
     detailWhere: null,
-    imageReads: []
+    imageReads: [],
+    imageSelect: null
   };
   function matchesId(row, where) {
     if (where.id !== undefined && row.id !== where.id) return false;
@@ -241,7 +242,8 @@ function createDb(rows, image = null) {
       }
     },
     caseImage: {
-      async findUnique({ where }) {
+      async findUnique({ where, select }) {
+        state.imageSelect = select || null;
         if (!state.image || state.image.id !== where.id) return null;
         const row = state.rows.find((entry) => entry.id === state.image.caseId);
         return clone({ ...state.image, case: row || null });
@@ -399,7 +401,8 @@ test('列表和详情只返回当前已发布版本且门店认证 approved 的�
   assert.deepEqual(list.map((item) => item.id), ['c1']);
   assert.equal(state.listWhere.status, 'published');
   assert.equal(state.listWhere.publishedContentVersion.not, null);
-  assert.equal(state.listWhere.store.is.certification.is.status, 'approved');
+  assert.equal(state.listWhere.OR[0].store.is.certification.is.status, 'approved');
+  assert.equal(state.listWhere.OR[1].reviewStatus, 'mvp_published');
 
   const detail = await service.getCase('c1');
   assert.equal(detail.id, 'c1');
@@ -446,6 +449,8 @@ test('公开图片只读取 CaseImage.publicKey，并在撤回、版本或资质
 
   const result = await service.getPublicImage('ci1');
   assert.equal(result.contentType, 'image/jpeg');
+  assert.equal(state.imageSelect.case.select.reviewStatus, true);
+  assert.equal(state.imageSelect.case.select.store.select.publicProfile, true);
   assert.deepEqual(state.imageReads[0], {
     key: 'public-cases/s1/c1/masked-1.jpg',
     options: {
@@ -659,6 +664,25 @@ test('公开店名只取认证名称，自由修改门店昵称不改变公开�
   assert.equal(buildPublicCaseView(item).store.name, '');
 });
 
+test('极简案例门店未认证也可公开，公开页不展示认证栏目', async () => {
+  const item = makeCase({
+    reviewStatus: 'mvp_published',
+    templateVersion: 2,
+    sections: [{ sectionKey: 'body', title: '维修过程', body: '「故障现象」\n异响' }],
+    faq: []
+  });
+  item.store.name = '临平辙见服务中心';
+  item.store.certification = null;
+  const view = buildPublicCaseView(item, { fullContent: true });
+  assert.equal(view.store.name, '临平辙见服务中心');
+  assert.equal(view.store.verificationText, '');
+  const { service } = createDb([item]);
+  const listed = await service.listCases();
+  assert.equal(listed.length, 1);
+  const detail = await service.getCase('c1', {}, { fullContent: true });
+  assert.equal(detail.store.verificationText, '');
+});
+
 test('公开城市只接受规范城市名称，不从详细地址或认证字段提取', () => {
   const item = makeCase();
   item.store.address = '浙江省车主姓名张三市幸福路88号2幢301室';
@@ -723,4 +747,23 @@ test('公开投影里的报价确认只留项数与是否专属链接确认，�
 
   item.caseFacts.quote.confirmation = { agreed: 1, deferred: 0, rejected: 0, ownerLink: false };
   assert.deepEqual(buildPublicCaseView(item, { fullContent: true }).caseFacts.quote.confirmation, { agreed: 1, deferred: 0, rejected: 0, ownerLink: false });
+});
+
+test('公开案例浏览计数按案例累加，非法或下架案例不累加', async () => {
+  const updates = [];
+  const service = createPublicCaseService({
+    publicCase: {
+      updateMany: async (args) => {
+        updates.push(args);
+        return { count: args.where.id === 'case-1' ? 1 : 0 };
+      }
+    }
+  });
+  assert.equal(await service.recordCaseView('case-1'), true);
+  assert.deepEqual(updates[0], {
+    where: { id: 'case-1', status: 'published' },
+    data: { viewCount: { increment: 1 } }
+  });
+  assert.equal(await service.recordCaseView('bad/id'), false);
+  assert.equal(updates.length, 1);
 });

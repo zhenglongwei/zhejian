@@ -574,3 +574,52 @@
   opacity: .55;
 }
 
+.wb-reminders {
+  padding: 4px 0;
+}
+
+.wb-reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--color-border-soft, #EDE9E1);
+}
+
+.wb-reminder:last-child {
+  border-bottom: none;
+}
+
+.wb-reminder__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.wb-reminder__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text, #1F2421);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reminder-popup .btn {
+  margin-top: 16rpx;
+}
+
+.reminder-popup__first {
+  margin: 16rpx 0 8rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: rgba(31, 78, 61, .06);
+}
+
+.reminder-popup__title {
+  margin-bottom: 6rpx;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text, #1F2421);
+}
+

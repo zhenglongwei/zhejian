@@ -52,6 +52,8 @@ function fakeService(initial = [makeCase()]) {
   let rows = initial;
   const service = {
     visible: true,
+    viewed: [],
+    async recordCaseView(id) { service.viewed.push(id); return true; },
     async listCases() { return service.visible ? rows.map((item) => structuredClone(item)) : []; },
     async getCase(id) {
       const item = rows.find((entry) => entry.id === id);
@@ -105,6 +107,7 @@ test('案例站所有核心页面在 HTML 源码中直接包含事实与问答�
     if (expected === 'Brake') continue;
     assert.ok(detail.includes(expected), `案例源码应包含 ${expected}`);
   }
+  assert.deepEqual(service.viewed, ['case-1', 'case-1'], '每次渲染公开案例详情页记录一次浏览');
   const markdown = await (await fetch(`${origin}/cases/case-1.md`)).text();
   assert.match(markdown, /^# 丰田/m);
   assert.match(markdown, /## 检测发现/);

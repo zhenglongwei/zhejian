@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { HANDLING_META } = require('../../../constants/precheck-report');
+const { matchStandard, isStandardLevel } = require('../../../constants/detection-standards');
 
 function adviceFacts(item) {
   return JSON.stringify([
@@ -63,10 +64,30 @@ function isItemLockedByQuoteReport(order, item) {
   });
 }
 
-function buildOwnerAdviceDraft(item) {
+// 处理意见草稿：只走本地规则（检测判定标准表 + 部位主题兜底），不调用模型。
+// context.brand 为车辆品牌（来自工单车辆信息），用于命中品牌厂家标准；缺省时退回国标 / 行标 / 经验判定。
+function buildOwnerAdviceDraft(item, context = {}) {
   const handling = HANDLING_META[item.handling] ? item.handling : 'suggest';
   const key = String(item.checklistKey || '');
   const name = String(item.name || '');
+  const brand = (context && (context.brand || (context.vehicle && context.vehicle.brand))) || item.brand || '';
+  const match = matchStandard({
+    brand,
+    name,
+    bodyPart: item.bodyPart || '',
+    checklistKey: key,
+    note: item.note || '',
+    value: item.value
+  });
+  if (match && match.triggered && match.action && isStandardLevel(match.level)) {
+    const tail = handling === 'now'
+      ? `建议本次${match.action}。`
+      : (handling === 'suggest'
+        ? `建议近期安排${match.action}，现象加重时提前处理。`
+        : `暂可先观察，下次保养复查；如现象加重及时处理。`);
+    const basis = match.sourceName ? `${match.thresholdText}，${match.sourceName}` : match.thresholdText;
+    return `${match.levelTag}（${basis}）：${match.summary}，${tail}`.slice(0, 300);
+  }
   const topic = TOPIC_RULES.find((rule) => {
     return rule.keys.includes(key) || rule.keys.some((candidate) => name.includes(candidate));
   });

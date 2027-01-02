@@ -76,6 +76,9 @@ const inspectionSchema = z.object({
     // 四态：正常 / 异常 / 未检（已确认未检查）/ 不适用；空串只表示尚未选择。
     result: z.enum(['normal', 'abnormal', 'unchecked', 'na', '']).optional().default(''),
     handling: z.enum(['now', 'suggest', 'observe', '']).optional().default(''),
+    // 建议动作：换件 / 维修 / 调整 / 紧固 / 清洁 / 补充；measure 为实测值文本（如 2.5mm）
+    action: z.enum(['replace', 'repair', 'adjust', 'tighten', 'clean', 'refill', '']).optional().default(''),
+    measure: z.string().trim().max(40).optional().default(''),
     bodyPart: z.string().trim().max(120).optional().default(''),
     ownerAdvice: z.string().trim().max(300).optional(),
     ownerAdviceStatus: z.enum(['', 'draft', 'confirmed']).optional().default(''),

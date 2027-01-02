@@ -1,0 +1,71 @@
+page {
+  background: #F6F2EB;
+  color: #1E2A24;
+  font-family: "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+view, text, button, textarea, input {
+  box-sizing: border-box;
+}
+
+button {
+  margin: 0;
+  padding: 0;
+  line-height: normal;
+  background: transparent;
+  font-size: 30rpx;
+  border-radius: 0;
+}
+
+button::after {
+  border: none;
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100% !important;
+  margin-left: 0;
+  margin-right: 0;
+  height: 92rpx;
+  border-radius: 24rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+}
+
+.btn-primary {
+  background: #1F4E3D;
+  color: #FFFFFF;
+  box-shadow: 0 12rpx 26rpx rgba(31, 78, 61, 0.2);
+}
+
+.btn-primary[disabled] {
+  background: #B9C7C0;
+  color: #F4F6F5;
+  box-shadow: none;
+}
+
+.btn-soft {
+  background: #E7F0EC;
+  color: #1F4E3D;
+}
+
+.btn-ghost {
+  background: #FFFFFF;
+  color: #1F4E3D;
+  border: 1rpx solid #D8E1DB;
+}
+
+.card {
+  background: #FFFFFF;
+  border-radius: 32rpx;
+  border: 1rpx solid rgba(31, 78, 61, 0.07);
+  box-shadow: 0 14rpx 40rpx rgba(48, 38, 22, 0.055);
+}
+
+.ph {
+  color: #A7B3AC;
+}

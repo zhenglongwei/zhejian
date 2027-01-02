@@ -781,24 +781,56 @@
   line-height: 1.55;
 }
 
-.order-detail .precheck-report-entry {
+.order-detail .precheck-report-box {
   margin-top: 12px;
-  padding: 12px;
+}
+
+.order-detail .precheck-report-entry {
+  margin-top: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--color-primary-soft);
+  background: #fff;
   box-shadow: none;
 }
 
-.order-detail .precheck-report-entry__desc {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
+.order-detail .precheck-report-entry__main {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.order-detail .precheck-report-entry__title {
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.order-detail .precheck-report-entry__state {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #F1EEE6;
+  color: var(--color-text-tertiary);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.order-detail .precheck-report-entry__state.is-published {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 .order-detail .precheck-report-entry__action {
+  color: var(--color-primary);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+.order-detail .precheck-report-send {
+  margin-top: 10px;
 }
 
 .photo-placeholder {

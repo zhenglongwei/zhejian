@@ -301,41 +301,6 @@ const config = {
     model: envStr('REPORT_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
     timeoutMs: envNumber('REPORT_AI_TIMEOUT_MS', 30000)
   },
-  ownerQa: {
-    // 车主问答只发送本单结构化事实与车主问题，不发送照片；未单独配置时复用门店文本模型。
-    baseUrl: (envStr('OWNER_QA_BASE_URL') || envStr('WORK_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL')
-      || envStr('REPORT_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')
-      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
-    apiKey: envStr('OWNER_QA_API_KEY') || envStr('WORK_AI_API_KEY') || envStr('QUOTE_AI_API_KEY')
-      || envStr('REPORT_AI_API_KEY') || envStr('PHOTO_CAPTION_API_KEY') || envStr('DASHSCOPE_API_KEY'),
-    model: envStr('OWNER_QA_MODEL') || envStr('WORK_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
-    timeoutMs: envNumber('OWNER_QA_TIMEOUT_MS', 30000)
-  },
-  alertAi: {
-    // 只比对项目名称与检测发现是否对得上，不发送照片；未单独配置时复用门店文本模型。
-    enabled: envBool('ALERT_AI_ENABLED', Boolean(envStr('ALERT_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'))),
-    baseUrl: (envStr('ALERT_AI_BASE_URL') || envStr('QUOTE_AI_BASE_URL') || envStr('PHOTO_CAPTION_BASE_URL')
-      || (envStr('DASHSCOPE_API_KEY') ? 'https://dashscope.aliyuncs.com/compatible-mode/v1' : '')).replace(/\/$/, ''),
-    apiKey: envStr('ALERT_AI_API_KEY') || envStr('QUOTE_AI_API_KEY') || envStr('DASHSCOPE_API_KEY'),
-    model: envStr('ALERT_AI_MODEL') || envStr('QUOTE_AI_MODEL', 'qwen-plus'),
-    timeoutMs: envNumber('ALERT_AI_TIMEOUT_MS', 12000)
-  },
-  doubaoMarketAi: {
-    // 市场价参考默认通道：火山方舟豆包（纯模型回复，不联网）；模型不可用时回落通义千问、腾讯混元。
-    enabled: envBool('ARK_MARKET_AI_ENABLED', Boolean(envStr('ARK_API_KEY'))),
-    baseUrl: envStr('ARK_BASE_URL', 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/$/, ''),
-    apiKey: envStr('ARK_API_KEY'),
-    model: envStr('ARK_MARKET_MODEL') || envStr('ARK_MODEL', 'doubao-seed-1-6-flash-250828'),
-    timeoutMs: envNumber('ARK_MARKET_TIMEOUT_MS', 10000)
-  },
-  hunyuanMarketAi: {
-    // 兜底通道：腾讯混元（纯模型 OpenAI 兼容接口），配了 HUNYUAN_API_KEY 即自动生效。
-    enabled: envBool('HUNYUAN_MARKET_AI_ENABLED', Boolean(envStr('HUNYUAN_API_KEY') || envStr('TENCENT_HUNYUAN_API_KEY'))),
-    baseUrl: envStr('HUNYUAN_BASE_URL', 'https://api.hunyuan.cloud.tencent.com/v1').replace(/\/$/, ''),
-    apiKey: envStr('HUNYUAN_API_KEY') || envStr('TENCENT_HUNYUAN_API_KEY'),
-    model: envStr('HUNYUAN_MARKET_MODEL') || envStr('HUNYUAN_MODEL', 'hunyuan-turbo'),
-    timeoutMs: envNumber('HUNYUAN_MARKET_TIMEOUT_MS', 12000)
-  },
   aliyunVin: {
     appCode: envStr('ALIYUN_VIN_APPCODE'),
     host: envStr('ALIYUN_VIN_HOST', 'https://sxvinv2.market.alicloudapi.com'),
@@ -367,6 +332,24 @@ const config = {
     apiBase: envStr('WXPAY_API_BASE', 'https://api.mch.weixin.qq.com').replace(/\/$/, ''),
     timeoutMs: envNumber('WXPAY_TIMEOUT_MS', 10000)
   },
+  // 极简案例文案小程序在线收费：微信小程序虚拟支付 2.0（wx.requestVirtualPayment）。
+  // 沙箱/现网 AppKey 与商品 ID 在小程序后台「虚拟支付 -> 基础配置 / 道具管理」配置后填入 env。
+  mvpPay: {
+    mock: envBool('MVP_PAY_MOCK', false),
+    notifyToken: envStr('WX_VIRTUAL_PAY_NOTIFY_TOKEN'),
+    encodingAESKey: envStr('WX_VIRTUAL_PAY_ENCODING_AES_KEY'),
+    virtual: {
+      offerId: envStr('WX_VIRTUAL_PAY_OFFER_ID'),
+      appKey: envStr('WX_VIRTUAL_PAY_APP_KEY'),
+      sandboxAppKey: envStr('WX_VIRTUAL_PAY_SANDBOX_APP_KEY'),
+      env: envStr('WX_VIRTUAL_PAY_ENV', '0') === '1' ? 1 : 0,
+      productIds: {
+        case20: envStr('WX_VIRTUAL_PAY_PRODUCT_CASE20'),
+        case50: envStr('WX_VIRTUAL_PAY_PRODUCT_CASE50'),
+        visibility: envStr('WX_VIRTUAL_PAY_PRODUCT_VISIBILITY')
+      }
+    }
+  },
   subscription: {
     // 在线开通总开关：默认关闭。关闭时小程序全端不展示任何购买入口。
     onlinePayEnabled: envBool('SUBSCRIPTION_ONLINE_PAY_ENABLED', false),
@@ -375,6 +358,37 @@ const config = {
   },
   ops: {
     adminPassword: envStr('OPS_ADMIN_PASSWORD')
+  },
+  aiVisibility: {
+    // AI 可见度采样：DashScope 兼容模式覆盖通义千问/DeepSeek/Kimi；方舟走 Responses API 的 web_search 覆盖豆包。
+    enabled: envBool('AI_VISIBILITY_ENABLED', Boolean(envStr('DASHSCOPE_API_KEY') || envStr('ARK_API_KEY'))),
+    baseUrl: envStr('AI_VISIBILITY_BASE_URL', 'https://dashscope.aliyuncs.com/compatible-mode/v1').replace(/\/$/, ''),
+    apiKey: envStr('AI_VISIBILITY_API_KEY') || envStr('DASHSCOPE_API_KEY'),
+    questionModel: envStr('AI_VISIBILITY_QUESTION_MODEL', 'qwen3.7-flash'),
+    timeoutMs: envNumber('AI_VISIBILITY_TIMEOUT_MS', 60000),
+    questionTimeoutMs: envNumber('AI_VISIBILITY_QUESTION_TIMEOUT_MS', 45000),
+    concurrency: Math.max(1, Math.floor(envNumber('AI_VISIBILITY_CONCURRENCY', 4))),
+    maxQuestions: 20,
+    defaultQuestions: 10,
+    ark: {
+      baseUrl: envStr('ARK_BASE_URL', 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/$/, ''),
+      apiKey: envStr('ARK_API_KEY')
+    },
+    platforms: [
+      { key: 'qwen', name: '通义千问', model: envStr('AI_VISIBILITY_QWEN_MODEL', 'qwen3.7-flash'), provider: 'dashscope' },
+      { key: 'deepseek', name: 'DeepSeek', model: envStr('AI_VISIBILITY_DEEPSEEK_MODEL', 'deepseek-v4.1-flash'), provider: 'dashscope' },
+      { key: 'kimi', name: 'Kimi', model: envStr('AI_VISIBILITY_KIMI_MODEL', 'kimi-k3'), provider: 'dashscope' },
+      { key: 'doubao', name: '豆包', model: envStr('AI_VISIBILITY_DOUBAO_MODEL', 'doubao-seed-2-1-lite-260915'), provider: 'ark' }
+    ]
+  },
+  reminderDigest: {
+    // 每日售后提醒汇总（微信订阅消息）：小程序后台「订阅消息」里的「增项待确认通知」模板（维修保养 / 待办提醒场景，模板编号 77931），
+    // 字段固定为 car_number1（车牌号）、thing2（维修项目）、thing4（备注）。留空则只保留小程序内提醒，不发微信通知。
+    templateId: envStr('WX_REMINDER_TEMPLATE_ID'),
+    page: envStr('WX_REMINDER_PAGE', 'pages/recipients/index'),
+    miniprogramState: envStr('WX_REMINDER_MINIPROGRAM_STATE', 'formal'),
+    apiBase: envStr('WX_API_BASE', 'https://api.weixin.qq.com').replace(/\/$/, ''),
+    timeoutMs: envNumber('WX_REMINDER_TIMEOUT_MS', 8000)
   }
 };
 

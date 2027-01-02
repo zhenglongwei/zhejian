@@ -45,3 +45,21 @@ test('联系动作只接受白名单类型，并校验来源案例属于该门�
   assert.deepEqual(calls.at(-1), { id: 'c1', query: { storeId: 's1' } });
   assert.equal(db.leads[0].action, 'phone');
 });
+
+test('案例详情页联系动作累加点击次数，门店页动作不归属案例', async () => {
+  const db = fakeDb();
+  const clickUpdates = [];
+  db.publicCase = { updateMany: async (args) => { clickUpdates.push(args); return { count: 1 }; } };
+  const cases = {
+    async findVisiblePublicCase(id, query) { return query.storeId === 's1' ? { id } : null; },
+    async findVisiblePublicCases() { return [{ id: 'c1' }]; }
+  };
+  const service = createPublicEngagementService(db, cases);
+  await service.trackLead({ action: 'map', storeId: 's1', caseId: 'c1', path: '/cases/c1' }, { ip: '127.0.0.3' });
+  assert.deepEqual(clickUpdates[0], {
+    where: { id: 'c1', storeId: 's1', status: 'published' },
+    data: { clickCount: { increment: 1 } }
+  });
+  await service.trackLead({ action: 'phone', storeId: 's1', path: '/stores/s1' }, { ip: '127.0.0.4' });
+  assert.equal(clickUpdates.length, 1, '没有具体案例时不累加点击');
+});

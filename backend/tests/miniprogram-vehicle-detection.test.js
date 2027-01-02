@@ -146,7 +146,7 @@ test('三页 WXML 契约：步骤条、三页按钮、无“环车接车”字�
   assert.match(wxml, /bindtap="manualGenerateVehicleDetection"/);
   assert.match(wxml, /bindtap="addFreeDeepSuggestion"/);
   assert.match(wxml, /bindtap="chargeDeepSuggestion"/);
-  assert.match(wxml, /bindtap="markRingAllNormal"/);
+  assert.ok(!wxml.includes('bindtap="markRingAllNormal"'), 'v2 不再保留旧版批量记正常入口');
   assert.match(wxml, /data-kind="dashboard"/);
   assert.match(wxml, /(bindtap|catchtap)="toggleVehicleItemRequired"/);
   assert.match(wxml, /(bindtap|catchtap)="toggleVehicleItemGuide"/, '怎么查/依据默认收起，点名称展开');
@@ -348,13 +348,20 @@ test('翻页前先落库（A 口径）：下一步先 updateOrder 草稿落库�
   }
 });
 
-test('AI 页留证文案精确到缺哪张；生成直写后正式清单仍在；步骤条可直接回看 AI 页不重跑', async () => {
+test('AI 页留证文案：油量表选拍，只拍里程表不拍油量表直接视为已留证；生成直写后正式清单仍在；步骤条可直接回看 AI 页不重跑', async () => {
   const page = setupV2Page();
-  // 只拍里程表，油量未拍但交叉识别填了油量文字：精确提示油量表未拍，而非笼统“仪表照片未拍”
+  // 只拍里程表、油量未拍但交叉识别填了油量文字：油量选拍，直接视为仪表留证已齐
   page.setData({ photos: [{ id: 'pm', url: 'u.jpg', uploading: false, uploadError: false, stage: 'intake', evidenceKind: 'odometer' }], fuelLevel: '半箱油' });
   page.refreshGroupSummaries();
-  assert.equal(page.data.meterEvidenceText, '油量表未拍（必拍）');
-  // 一张同屏仪表照抵两张：不再提示未拍
+  assert.equal(page.data.meterEvidenceText, '仪表照片已留证');
+  assert.equal(page.data.hasOdometerPhoto, true);
+  assert.equal(page.data.hasFuelPhoto, false);
+  // 只拍油量表不拍里程表：仍提示里程表未拍
+  page.setData({ photos: [{ id: 'pf', url: 'u.jpg', uploading: false, uploadError: false, stage: 'intake', evidenceKind: 'fuel_level' }] });
+  page.refreshGroupSummaries();
+  assert.equal(page.data.meterEvidenceText, '里程表未拍（必拍）');
+  assert.equal(page.data.hasFuelPhoto, true);
+  // 一张同屏仪表照：不再提示未拍
   page.setData({ photos: [{ id: 'pd', url: 'u.jpg', uploading: false, uploadError: false, stage: 'intake', evidenceKind: 'dashboard' }] });
   page.refreshGroupSummaries();
   assert.equal(page.data.meterEvidenceText, '仪表照片已留证');
@@ -512,7 +519,7 @@ test('收费做在预检未完成时入口即拦截：不写缓存、不跳报�
   assert.ok(page.data.formErrorVisible, '按完成预检口径展示缺口面板并定位');
 });
 
-test('v2 仪表留证改在第 1 页确认时精确拦截；validateCompletion 不再卡仪表照；强行报价缺双照仍拦截', async () => {
+test('v2 仪表留证改在第 1 页确认时拦截缺里程表；只拍里程表（无油量表）即放行；validateCompletion 不再卡仪表照；强行报价缺里程表仍拦截', async () => {
   const page = setupV2Page();
   assert.equal(page.validateIntake(), true, '油量文字为空但车型里程诉求齐全时 validateIntake 直接通过');
 
@@ -520,6 +527,7 @@ test('v2 仪表留证改在第 1 页确认时精确拦截；validateCompletion �
   const ringItem = page.data.checklist[0].items[0];
   ringItem.result = 'abnormal';
   ringItem.handling = 'now';
+  ringItem.action = 'repair';
   ringItem.bodyPart = '前保险杠';
   ringItem.note = '细微划痕';
 
@@ -546,6 +554,11 @@ test('v2 仪表留证改在第 1 页确认时精确拦截；validateCompletion �
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(page.data.v2Step, 2, '仪表照拍齐后第 1 页确认放行');
 
+  // 只拍里程表、没拍油量表：油量选拍，同样通过
+  page.setData({ v2Step: 1, photos: [{ id: 'p_odo', url: 'u2.jpg', uploading: false, stage: 'intake', evidenceKind: 'odometer', uploadError: false }], fuelLevel: '' });
+  page.refreshGroupSummaries();
+  assert.equal(page.validateIntakeEvidence(), true, '只拍里程表未拍油量表也通过');
+
   // 完成校验仍卡 AI 核心项未确认
   page.setData({ v2Step: 3 });
   const groups = page.data.checklist.filter((g) => g.workspace === 'vehicle');
@@ -563,7 +576,7 @@ test('v2 仪表留证改在第 1 页确认时精确拦截；validateCompletion �
   vGroup.items[vGroup.items.length - 2].result = 'normal';
   assert.equal(page.validateCompletion(), true, '非重点采用项留空不拦完成');
 
-  // 强行报价缺双照仍拦截（报价留证独立口径）
+  // 强行报价缺里程表照片仍拦截（报价留证独立口径）
   page.setData({ photos: [], fuelLevel: '满箱油' });
   let pushed = null;
   page.pushAssistantApplied = (msgId, payload) => { pushed = payload; };
@@ -574,9 +587,9 @@ test('v2 仪表留证改在第 1 页确认时精确拦截；validateCompletion �
   assert.equal(saveAllCount, 0);
 
   pushed = null;
-  page.setData({ photos: [{ id: 'p1', url: 'u1.jpg', uploading: false, stage: 'intake', evidenceKind: 'dashboard', uploadError: false }], fuelLevel: '' });
+  page.setData({ photos: [{ id: 'p1', url: 'u1.jpg', uploading: false, stage: 'intake', evidenceKind: 'odometer', uploadError: false }], fuelLevel: '' });
   await page.onAssistantAdvance({ detail: { messageId: 'msg_2', action: 'force' } });
-  assert.equal(saveAllCount, 1, '强行报价有双照即可放行，不再强求油量文字');
+  assert.equal(saveAllCount, 1, '强行报价有里程表照片即可放行，不再强求油量照片或文字');
   assert.ok(pushed && pushed.advance.status === 'done' && /force=1/.test(pushed.advance.quoteUrl));
 });
 
@@ -1127,3 +1140,73 @@ test('深度诊断免费/收费选择可来回修改：预检完成后按钮仍�
   }
 });
 
+
+test('日式点检录入：v2 检查项三态选择（正常/异常/本车无此装置）、实测值、标准依据、换修调紧清加建议、车主预览，并能随预检落库', () => {
+  const wxml = fs.readFileSync(path.join(ROOT, 'pages/inspect/index.wxml'), 'utf8');
+  assert.ok(wxml.includes('class="check-seg check-seg--v2"'), 'v2 使用三态选择区');
+  assert.ok(wxml.includes('wx:for="{{v2Results}}"'), '三态选项来自 v2Results');
+  assert.ok(wxml.includes('bindinput="onItemMeasureInput"'), '正常和异常项都有测量输入');
+  assert.ok(wxml.includes('class="v2-actions"') && wxml.includes('bindtap="setAction"'), '异常项有六字建议动作');
+  assert.ok(wxml.includes('v2-owner-preview'), '异常项底部实时显示车主会看到的一句话');
+  assert.ok(!wxml.includes('check-quick'), '不再使用上一版只有正常/异常两态的快捷按钮');
+
+  const page = setupV2Page();
+  assert.deepEqual(page.data.v2Results.map((r) => r.key), ['normal', 'abnormal', 'na'], 'v2 只给正常/异常/本车无此装置三态');
+  assert.deepEqual(page.data.actionOptions.map((a) => a.short), ['换', '修', '调', '紧', '清', '加'], '建议动作固定六字');
+
+  const gi = page.data.checklist.findIndex((g) => g.workspace === 'vehicle');
+  const group = page.data.checklist[gi];
+  group.items.push({
+    key: 'vb_brake_pads', id: '', name: '制动片与制动盘厚度', groupName: group.groupName, checklistKey: 'vb_brake_pads',
+    result: '', handling: '', handlingLabel: '', measure: '', action: '', actionLabel: '', standardHint: '', actionReady: false,
+    v2Item: true, vehiclePlanItem: true, vehicleRing: false, planSource: 'fixed', planRequired: true, planMethod: 'lift',
+    visible: true, locked: false, requiredNow: true, bodyPart: '', note: '', aiReview: '', invalid: false
+  });
+  const ii = group.items.length - 1;
+  const item = group.items[ii];
+  const base = { list: 'checklist', gi, ii, itemKey: item.key };
+  page.setResult({ currentTarget: { dataset: Object.assign({}, base, { result: 'abnormal' }) } });
+  page.onItemMeasureInput({ currentTarget: { dataset: base }, detail: { value: '2.5' } });
+  page.setAction({ currentTarget: { dataset: Object.assign({}, base, { action: 'replace' }) } });
+  page.setResult; // no-op
+  page.refreshGroupSummaries();
+  const after = page.data.checklist[gi].items[ii];
+  assert.equal(after.result, 'abnormal');
+  assert.equal(after.measure, '2.5');
+  assert.equal(after.action, 'replace');
+  assert.equal(after.actionLabel, '更换');
+  assert.match(after.standardHint || '', /厂家标准|国家标准|行业标准/, '实测值实时匹配真实标准依据');
+  assert.match(after.standardHint || '', /mm/, '依据里带阈值');
+  assert.doesNotMatch(after.standardHint || '', /经验判定/, '经验判定不当标准输出');
+
+  const payload = page.inspectionItemsPayload();
+  const sent = (Array.isArray(payload) ? payload : (payload.items || [])).find((it) => it.name === item.name);
+  assert.ok(sent, '检查项进入保存载荷');
+  assert.equal(sent.result, 'abnormal');
+  assert.equal(sent.measure, '2.5');
+  assert.equal(sent.action, 'replace');
+
+  // 本车无此装置不需要再填不适用原因
+  page.setResult({ currentTarget: { dataset: Object.assign({}, base, { result: 'na' }) } });
+  const na = page.data.checklist[gi].items[ii];
+  assert.equal(na.result, 'na');
+  assert.equal(na.action, '', '改成本车无此装置后清掉建议动作');
+  assert.equal(na.handling, '', '改成本车无此装置后清掉时机');
+  page.refreshGroupSummaries();
+  assert.equal(page.data.progress.naMissing, 0, 'v2 本车无此装置不计入不适用原因缺失');
+
+  // 正常/本车无此装置默认收起成一行，点结果徽标展开编辑；在编辑态里再点当前结果不清空，只收起
+  assert.ok(wxml.includes('is-compact') && wxml.includes('toggleResultEditing') && wxml.includes('v2-result-badge'), 'v2 正常/无此装置收起为一行结果，可点徽标展开');
+  page.toggleResultEditing({ currentTarget: { dataset: base } });
+  assert.equal(page.data.checklist[gi].items[ii].resultEditing, true, '点结果徽标展开 na 的编辑态');
+  page.setResult({ currentTarget: { dataset: Object.assign({}, base, { result: 'normal' }) } });
+  const normalItem = page.data.checklist[gi].items[ii];
+  assert.equal(normalItem.result, 'normal');
+  assert.equal(normalItem.resultEditing, false, '选完正常后自动收起');
+  page.toggleResultEditing({ currentTarget: { dataset: base } });
+  assert.equal(page.data.checklist[gi].items[ii].resultEditing, true, '收起后仍可点徽标展开修改');
+  page.setResult({ currentTarget: { dataset: Object.assign({}, base, { result: 'normal' }) } });
+  const sameNormal = page.data.checklist[gi].items[ii];
+  assert.equal(sameNormal.result, 'normal', 'v2 在编辑态再点当前结果不清空结果');
+  assert.equal(sameNormal.resultEditing, false, '再点当前结果后收起回一行');
+});

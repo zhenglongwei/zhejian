@@ -1,5 +1,5 @@
 .merchant-report {
-  padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  padding-bottom: calc(172px + env(safe-area-inset-bottom));
 }
 
 .report-state {
@@ -129,6 +129,35 @@
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.report-publish-bar__row--sub {
+  margin-top: 8px;
+}
+
+.report-publish-bar > .report-publish-bar__picker + .report-send-bar__btn {
+  margin-top: 8px;
+}
+
+.report-send-bar__btn {
+  margin: 0;
+  width: 100%;
+  height: var(--height-button);
+  box-sizing: border-box;
+}
+
+.report-publish-bar__scope--compact {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  height: 38px;
+  padding: 0 10px;
+}
+
+.report-publish-bar__row--sub .report-publish-bar__btn {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
 }
 
 .report-publish-bar__picker {

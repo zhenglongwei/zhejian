@@ -85,7 +85,7 @@ function uncheckedSnapshotOf(order) {
   }));
 }
 
-// v2 主报价接车必留证：即使店员选「仍然报价」跳过技术检测，也必须拍齐仪表双照（只认照片，不卡油量文字）。
+// v2 主报价接车必留证：即使店员选「仍然报价」跳过技术检测，也必须拍齐里程表照片（只认照片，不卡油量）。
 function assertMainQuoteIntakeEvidence(order) {
   const missing = missingIntakeEvidencePhotos(committedPhotos(order.photos));
   if (missing.length) {
@@ -281,7 +281,7 @@ async function saveAndIssue(orderId, payload, auth, options = {}) {
       if (authorized.length) await teardownService.ensureReportSnapshot(tx, order, auth, { auto: true });
     }
     // 预检未完成时默认拦住；店员本人选择「仍然报价」时放行，并把「预检未完成强行报价」与当时缺哪些项留在报价单和审计里。
-    // v2 的接车油量/电量文字与仪表双照是必留证，强行报价不能绕过；增项报价不重复卡。
+    // v2 的接车里程表照片是必留证（油量表选拍），强行报价不能绕过；增项报价不重复卡。
     if (kind === 'main' && Number(order.precheckSchemaVersion) === 2) {
       assertMainQuoteIntakeEvidence(order);
     }

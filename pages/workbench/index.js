@@ -5,10 +5,12 @@ const { syncTabBar } = require('../../utils/tabbar');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const { buildReportPicker } = require('../../utils/quote-report');
 const { plateOf } = require('../../utils/intake-draft');
+const { presentList, todayKey } = require('../../utils/reminders');
 
 const OWNER_LINK_TIPS = {
   quote: '车主打开后可逐项同意、暂缓或不做，并由本人确认。链接 7 天内有效。',
-  supplement: '车主可核对项目、原因和照片，并由本人确认。链接 7 天内有效。'
+  supplement: '车主可核对项目、原因和照片，并由本人确认。链接 7 天内有效。',
+  precheck: '车主可只读查看车辆检查情况、问题理由、证据照片和未检查范围，不能在报告中确认施工。链接 30 天内有效。'
 };
 
 // 首页只渲染卡片和「下一步」按钮；报告与报价明细只在点「发车主确认」时用于配对报告版本。
@@ -130,7 +132,10 @@ Page({
     selectedReportIndex: 0,
     selectedReportId: '',
     selectedReportLabel: '',
-    selectedReportPublishedAtText: ''
+    selectedReportPublishedAtText: '',
+    reminderSummary: null,
+    reminderPreview: [],
+    reminderPopup: null
   },
 
   onLoad() {
@@ -151,7 +156,8 @@ Page({
       api.listTodo(),
       api.getOverview(),
       api.listAppointments(),
-      api.getSubscription().catch(() => null)
+      api.getSubscription().catch(() => null),
+      (typeof api.listReminders === 'function' ? api.listReminders({ filter: 'open' }) : Promise.resolve(null)).catch(() => null)
     ]).then((result) => {
       // 待办与统计都只走摘要接口：不再拉「已交车」全量历史回来自己数。
       const todoResult = result[0];
@@ -195,6 +201,7 @@ Page({
           tipText: descFor(focusOrder),
           quoteId: pendingQuote ? pendingQuote.id : '',
           precheckReports: (focusOrder.precheckReports || []).map(reportPickerOf),
+          reportPublished: (focusOrder.precheckReports || []).length > 0,
           quotes: (focusOrder.quotes || []).map(quotePickerOf),
           primaryText: nextActionFor(focusOrder)
         };
@@ -215,6 +222,10 @@ Page({
       const repairCount = counts.repair || 0;
       const settlementCount = counts.settlement || 0;
       const activeCount = Number(overview.activeCount) || orders.length;
+      const reminderPresented = result[4]
+        ? presentList(result[4])
+        : { reminders: [], summary: { total: 0, needsAction: 0, overdue: 0, due: 0 } };
+      const reminderPreview = reminderPresented.reminders.slice(0, 3);
 
       this.setData({
         heroCount: activeCount < 10 ? '0' + activeCount : String(activeCount),
@@ -238,9 +249,48 @@ Page({
         subBadge: summary.badge,
         subTone: summary.tone,
         subState: summary.state,
+        reminderSummary: reminderPresented.summary,
+        reminderPreview,
         loading: false
       });
+      this.syncReminderBadge(reminderPresented.summary);
+      this.maybePopupReminders(reminderPresented.summary, reminderPreview);
     }).catch(() => this.setData({ loading: false }));
+  },
+
+  // 底栏「工作台」角标 = 待跟进（已到期/已通知）的售后提醒数。
+  syncReminderBadge(summary) {
+    if (typeof this.getTabBar !== 'function') return;
+    const tabBar = this.getTabBar();
+    if (!tabBar || typeof tabBar.setData !== 'function') return;
+    const count = (summary && summary.needsAction) || 0;
+    tabBar.setData({ badge: count > 0 ? count : 0 });
+  },
+
+  // 当天第一次进工作台且有到期提醒时弹一次，按门店+日期只弹一次。
+  maybePopupReminders(summary, preview) {
+    if (!summary || !(summary.needsAction > 0)) return;
+    const app = getApp();
+    const store = (app && app.globalData && app.globalData.store) || {};
+    const storeId = store.id || 'default';
+    const key = `reminder_popup_${storeId}_${todayKey(new Date())}`;
+    try {
+      if (wx.getStorageSync(key)) return;
+      wx.setStorageSync(key, 1);
+    } catch (error) {
+      // storage 不可用时仍弹一次
+    }
+    const first = (preview || []).find((item) => item.needsAction) || (preview || [])[0] || null;
+    this.setData({ reminderPopup: { count: summary.needsAction, first } });
+  },
+
+  goReminders() {
+    this.setData({ reminderPopup: null });
+    wx.navigateTo({ url: '/pages/reminders/index' });
+  },
+
+  closeReminderPopup() {
+    this.setData({ reminderPopup: null });
   },
 
   goSubscription() {
@@ -285,6 +335,60 @@ Page({
       return;
     }
     this.goOrder({ currentTarget: { dataset: { id: focus.id } } });
+  },
+
+  sendFocusReport() {
+    const focus = this.data.focus;
+    if (!focus || this.data.ownerLinkSubmitting) return;
+    if (!ensurePermission(this, PERMISSIONS.ORDER_READ)) return;
+    const orderId = focus.id;
+    const needsPublish = !focus.reportPublished && !(focus.precheckReports || []).length;
+    this.setData({ ownerLinkSubmitting: true });
+    wx.showLoading({ title: needsPublish ? '发布检测报告' : '生成分享入口', mask: true });
+    const ready = needsPublish
+      ? api.publishPrecheckReport(orderId).then(() => {
+          this.setData({ 'focus.reportPublished': true });
+          wx.showLoading({ title: '生成分享入口', mask: true });
+        })
+      : Promise.resolve();
+    ready.then(() => api.createOwnerLink(orderId, 'precheck')).then((link) => {
+      const sharePath = link.token
+        ? `/pages/owner/precheck/index?token=${encodeURIComponent(link.token)}`
+        : (link.path || '');
+      this.setData({
+        ownerLink: Object.assign({}, link, { path: sharePath }),
+        ownerLinkTitle: '发送车辆检查报告',
+        ownerLinkTip: OWNER_LINK_TIPS.precheck,
+        ownerLinkOrderId: orderId,
+        ownerLinkQuoteId: '',
+        ownerLinkCanFaceConfirm: false,
+        availableReports: [],
+        selectedReportIndex: 0,
+        selectedReportId: '',
+        selectedReportLabel: '',
+        selectedReportPublishedAtText: ''
+      });
+    }).catch((error) => {
+      wx.hideLoading();
+      const message = (error && error.message) || '请先补齐异常项处理结论后再发送';
+      if (needsPublish) {
+        wx.showModal({
+          title: '暂时无法发送检测报告',
+          content: message,
+          confirmText: '去处理',
+          cancelText: '取消',
+          success: (res) => {
+            if (res.confirm) wx.navigateTo({ url: '/pages/precheck-report/index?id=' + encodeURIComponent(orderId) });
+          },
+          fail: () => wx.showToast({ title: message, icon: 'none', duration: 2600 })
+        });
+      } else {
+        wx.showToast({ title: (error && error.message) || '暂时无法生成分享入口', icon: 'none', duration: 2600 });
+      }
+    }).finally(() => {
+      wx.hideLoading();
+      this.setData({ ownerLinkSubmitting: false });
+    });
   },
 
   goFocusOrder() {

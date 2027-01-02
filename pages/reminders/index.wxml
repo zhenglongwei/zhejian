@@ -1,0 +1,75 @@
+<nav-bar title="售后提醒" show-back="{{true}}" bind:back="onBack"></nav-bar>
+
+<view class="page reminders-page">
+  <view class="card reminders-head">
+    <view class="reminders-head__main">
+      <view class="card-title">待跟进 {{summary.needsAction}} 条</view>
+      <view class="tiny">已过期 {{summary.overdue}} · 待跟进 {{summary.due}}</view>
+    </view>
+    <view class="reminders-head__side">
+      <view wx:if="{{digest && digest.configured}}" class="btn btn--sm {{digest.enabled && digest.quota > 0 ? 'btn--ghost' : ''}}" bindtap="enableDigest">{{digestText}}</view>
+      <view wx:if="{{perm.appointmentWrite}}" class="btn btn--sm btn--ghost" bindtap="toggleCreate">{{showCreate ? '收起' : '+ 记一条'}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{showCreate}}" class="card reminders-form">
+    <view class="reminders-types">
+      <text wx:for="{{createTypes}}" wx:key="key" class="reminders-type {{createIndex === index ? 'reminders-type--on' : ''}}" data-index="{{index}}" bindtap="onTypeTap">{{item.label}}</text>
+    </view>
+    <view class="form-row">
+      <text class="form-label">车牌</text>
+      <input class="input" value="{{form.plate}}" data-field="plate" bindinput="onFieldInput" placeholder="如：浙A·12345" maxlength="20" />
+    </view>
+    <view class="reminders-form__pair">
+      <view class="form-row">
+        <text class="form-label">到期日期</text>
+        <picker mode="date" start="{{minDate}}" value="{{form.date}}" bindchange="onDateChange">
+          <view class="input picker-value">{{form.date || '选择日期'}}</view>
+        </picker>
+      </view>
+      <view class="form-row">
+        <text class="form-label">或到期里程</text>
+        <input class="input" type="number" value="{{form.mileage}}" data-field="mileage" bindinput="onFieldInput" placeholder="km" />
+      </view>
+    </view>
+    <view class="form-row">
+      <text class="form-label">备注</text>
+      <input class="input" value="{{form.note}}" data-field="note" bindinput="onFieldInput" placeholder="选填" maxlength="200" />
+    </view>
+    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submitCreate">{{submitting ? '保存中…' : '保存提醒'}}</view>
+  </view>
+
+  <view class="reminders-tabs">
+    <text wx:for="{{filters}}" wx:key="key" class="reminders-tab {{filter === item.key ? 'reminders-tab--on' : ''}}" data-key="{{item.key}}" bindtap="switchFilter">{{item.label}}</text>
+  </view>
+
+  <view class="reminders-list">
+    <empty-state wx:if="{{!loading && !reminders.length}}" text="{{filter === 'done' ? '还没有已完成的提醒' : '暂无提醒'}}"></empty-state>
+    <view wx:for="{{reminders}}" wx:key="id" class="card reminder-item">
+      <view class="between">
+        <view class="reminder-item__main">
+          <view class="reminder-item__title">{{item.titleText}}</view>
+          <view class="tiny">{{item.plate || '未登记车牌'}} · {{item.typeText}}</view>
+        </view>
+        <text class="pill {{item.stageClass}}">{{item.stageLabel}}</text>
+      </view>
+      <view class="reminder-item__due">{{item.dueText}}<text wx:if="{{item.dueLine}}"> · {{item.dueLine}}</text></view>
+      <view wx:if="{{item.note}}" class="t2 reminder-item__note">{{item.note}}</view>
+      <view wx:if="{{item.resultNote}}" class="tiny reminder-item__result">跟进：{{item.resultNote}}</view>
+      <view wx:if="{{(item.status === 'pending' || item.status === 'notified') && perm.appointmentWrite}}" class="reminder-item__actions">
+        <view class="btn btn--sm" data-id="{{item.id}}" bindtap="openComplete">{{item.completeText}}</view>
+        <view class="btn btn--ghost btn--sm" data-id="{{item.id}}" bindtap="ignoreReminder">忽略</view>
+      </view>
+    </view>
+  </view>
+</view>
+
+<view wx:if="{{completeSheet}}" class="sheet-mask" bindtap="closeComplete">
+  <view class="action-sheet reminder-sheet" catchtap="noop">
+    <view class="card-title">{{completeSheet.completeText}} · {{completeSheet.typeText}}</view>
+    <view class="muted reminder-sheet__line">{{completeSheet.titleText}}{{completeSheet.plate ? ' · ' + completeSheet.plate : ''}}</view>
+    <textarea class="input input--area reminder-sheet__input" value="{{completeNote}}" bindinput="onCompleteNote" placeholder="{{completeSheet.completePlaceholder}}" maxlength="200"></textarea>
+    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="submitComplete">{{submitting ? '保存中…' : '保存'}}</view>
+    <view class="btn btn--ghost btn--block" bindtap="closeComplete">取消</view>
+  </view>
+</view>

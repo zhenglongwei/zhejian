@@ -1,0 +1,87 @@
+<view class="page">
+  <view class="page-head">
+    <view class="page-eyebrow">辙见 · 微信提醒</view>
+    <view class="page-title">提醒接收人</view>
+    <view class="page-store" wx:if="{{storeName}}">{{storeName}}</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="card state-card">加载中…</view>
+  <view wx:elif="{{error}}" class="card state-card">
+    <view class="state-text">{{error}}</view>
+    <view class="state-action" bindtap="retry">重试</view>
+  </view>
+
+  <block wx:else>
+    <view class="card self-card">
+      <view class="self-top">
+        <view class="self-avatar">{{me.initial}}</view>
+        <view class="self-info">
+          <view class="self-name">{{me.name}}<text class="self-role">{{me.roleLabel}}</text></view>
+          <view class="self-status self-{{selfTone}}">{{selfStatusText}}</view>
+        </view>
+        <view class="self-quota" wx:if="{{digest.enabled && digest.quota > 0}}">{{digest.quota}} 条</view>
+      </view>
+      <view class="self-last" wx:if="{{lastText}}">上次发送 {{lastText}}</view>
+      <view class="self-last" wx:if="{{!digest.configured}}">后台未配置微信提醒模板</view>
+      <view class="self-last" wx:if="{{digest.configured && !digest.bound}}">当前微信未绑定门店账号</view>
+      <button class="btn btn-primary self-btn" wx:if="{{digest.configured && digest.bound}}" loading="{{subscribing}}" disabled="{{subscribing}}" bindtap="openWechatReminder">{{digest.enabled && digest.quota > 0 ? '再开一条' : '开启微信提醒'}}</button>
+    </view>
+
+    <view class="section-head">
+      <view class="section-title">接收人</view>
+      <view class="section-count">{{recipients.length}}</view>
+      <view class="section-add" wx:if="{{isOwner}}" bindtap="openAdd">+ 添加</view>
+    </view>
+
+    <view class="card recipient-list">
+      <view class="recipient-row" wx:for="{{recipients}}" wx:key="id">
+        <view class="r-avatar">{{item.initial}}</view>
+        <view class="r-main">
+          <view class="r-name">
+            <text>{{item.name}}</text>
+            <text class="r-tag" wx:if="{{item.isSelf}}">我</text>
+            <text class="r-tag r-tag-owner" wx:if="{{item.owner}}">老板</text>
+          </view>
+          <view class="r-status r-status-{{item.tone}}">{{item.statusText}}</view>
+        </view>
+        <view class="r-action" wx:if="{{isOwner && !item.isSelf && !item.wechatBound}}" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="inviteEmployee">{{inviting ? '生成中' : '生成绑定码'}}</view>
+        <view class="r-quota" wx:elif="{{item.ready}}">{{item.quota}} 条</view>
+      </view>
+    </view>
+  </block>
+</view>
+
+<view wx:if="{{adding}}" class="modal-mask" bindtap="closeAdd">
+  <view class="modal-sheet" catchtap="stopPropagation">
+    <view class="modal-title">添加接收人</view>
+    <view class="field">
+      <view class="field-label">姓名</view>
+      <input class="field-input" value="{{newName}}" bindinput="onNameInput" placeholder="填写员工姓名" placeholder-class="ph" maxlength="40" />
+    </view>
+    <view class="field">
+      <view class="field-label">手机号</view>
+      <input class="field-input" type="number" value="{{newPhone}}" bindinput="onPhoneInput" placeholder="选填" placeholder-class="ph" maxlength="20" />
+    </view>
+    <view class="modal-actions">
+      <view class="modal-btn modal-btn-ghost" bindtap="closeAdd">取消</view>
+      <view class="modal-btn modal-btn-primary {{creating ? 'modal-btn-busy' : ''}}" bindtap="submitAdd">{{creating ? '添加中' : '添加并生成绑定码'}}</view>
+    </view>
+  </view>
+</view>
+
+<view wx:if="{{invite}}" class="modal-mask" bindtap="closeInvite">
+  <view class="modal-sheet" catchtap="stopPropagation">
+    <view class="modal-title">邀请 {{invite.employeeName}} 绑定</view>
+    <view class="invite-block">
+      <view class="invite-label">员工编号</view>
+      <view class="invite-value" user-select>{{invite.employeeId}}</view>
+    </view>
+    <view class="invite-block">
+      <view class="invite-label">一次性绑定码</view>
+      <view class="invite-value invite-code" user-select>{{invite.bindCode}}</view>
+    </view>
+    <view class="invite-expire">24 小时内有效</view>
+    <button class="btn btn-primary invite-copy" bindtap="copyInvite">复制邀请</button>
+    <view class="invite-done" bindtap="closeInvite">完成</view>
+  </view>
+</view>

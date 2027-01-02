@@ -424,13 +424,11 @@ test('报价页按操作顺序排版：报价项目手工维护（无内嵌 AI �
   const wxml = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxml'), 'utf8');
   const wxss = fs.readFileSync(path.join(ROOT, 'pages/quote/edit/index.wxss'), 'utf8');
 
-  const alertsAt = wxml.indexOf('<ai-alerts');
   const linesAt = wxml.indexOf('id="quote-lines"');
   const additionalAt = wxml.indexOf('class="quote-additional"');
   const detectionAt = wxml.indexOf('class="card detection-fee"');
   const submitAt = wxml.indexOf('class="quote-submit-bar"');
-  assert.ok(alertsAt > linesAt, '预警面板默认收起，不占报价项目上方空间');
-  assert.match(wxml, /slot="right" class="ai-alert-entry[^"]*"[^>]*bindtap="openAiAlerts"/);
+  assert.doesNotMatch(wxml, /<ai-alerts|ai-alert-entry|openAiAlerts|AI检查中/, '报价页已移除 AI 预警入口与提交前 AI 检查');
   assert.ok(linesAt < additionalAt && detectionAt > additionalAt, '附加费用排在报价项目之后');
   assert.ok(detectionAt < submitAt, '底部固定栏在最后');
 

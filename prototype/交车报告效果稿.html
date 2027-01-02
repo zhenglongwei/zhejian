@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>辙见 · 检测报告 / 交车报告 · 效果稿</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+:root{
+  --ink:#0B0D10;
+  --ink-2:#4B5563;
+  --ink-3:#8B93A1;
+  --bg:#F1F2F5;
+  --card:#FFFFFF;
+  --line:#E6E8EC;
+  --red:#E5252A;
+  --red-bg:#FFF0F0;
+  --amber:#D99400;
+  --amber-bg:#FFF6E0;
+  --green:#0C9B62;
+  --green-bg:#E8F7EF;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+html{-webkit-text-size-adjust:100%;}
+body{
+  font-family:'Noto Sans SC',-apple-system,BlinkMacSystemFont,'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  background:#DDE1E7; color:var(--ink); font-size:15px; line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+b{font-weight:800;}
+.cn{font-family:'Barlow Condensed','Noto Sans SC',sans-serif;font-variant-numeric:tabular-nums;}
+
+.shell{max-width:430px;margin:0 auto;background:var(--bg);min-height:100vh;min-height:100dvh;position:relative;padding-bottom:26px;}
+@media (min-width:520px){
+  body{padding:22px 0;}
+  .shell{border-radius:32px;overflow:hidden;box-shadow:0 30px 70px rgba(11,13,16,.25);min-height:0;}
+}
+
+/* ---------- 切换 ---------- */
+.switcher{position:sticky;top:0;z-index:20;display:flex;gap:6px;justify-content:center;padding:10px 16px;
+  background:rgba(241,242,245,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);}
+.switcher button{appearance:none;border:0;background:transparent;color:var(--ink-2);font:inherit;font-size:13px;
+  font-weight:700;padding:7px 12px;border-radius:999px;cursor:pointer;}
+.switcher button.on{background:var(--ink);color:#fff;}
+
+/* ---------- 深色头 ---------- */
+.hero{background:#0B0D10;color:#fff;padding:22px 20px 26px;position:relative;overflow:hidden;}
+.hero::after{content:'';position:absolute;right:-70px;top:-90px;width:240px;height:240px;border-radius:50%;
+  background:radial-gradient(circle,rgba(229,37,42,.55),rgba(229,37,42,0) 68%);pointer-events:none;}
+.hero__top{position:relative;z-index:1;display:flex;align-items:center;justify-content:space-between;}
+.hero__store{font-size:12px;color:rgba(255,255,255,.55);letter-spacing:.4px;}
+.hero__type{font-size:12px;font-weight:700;letter-spacing:1.5px;padding:3px 9px;border:1px solid rgba(255,255,255,.28);border-radius:6px;}
+.hero__plate{position:relative;z-index:1;font-size:46px;font-weight:900;letter-spacing:2px;line-height:1.12;margin-top:20px;}
+.hero__meta{position:relative;z-index:1;margin-top:6px;font-size:12.5px;color:rgba(255,255,255,.6);}
+
+/* ---------- 大结论 ---------- */
+.verdict{background:var(--card);padding:22px 20px 20px;}
+.verdict__kicker{font-size:13px;color:var(--ink-2);}
+.verdict__big{display:flex;align-items:baseline;gap:10px;margin-top:2px;}
+.verdict__n{font-family:'Barlow Condensed',sans-serif;font-size:96px;font-weight:700;line-height:.92;letter-spacing:-1px;color:var(--red);font-variant-numeric:tabular-nums;}
+.verdict__u{font-size:21px;font-weight:900;letter-spacing:.2px;}
+.verdict__sub{margin-top:6px;font-size:13px;color:var(--ink-2);}
+.verdict__sub b{color:var(--ink);}
+.verdict__sub .r{color:var(--red);}
+.verdict__sub .a{color:var(--amber);}
+
+.bar{display:flex;gap:2px;height:10px;border-radius:6px;overflow:hidden;margin-top:16px;background:#E5E7EB;}
+.bar i{display:block;height:100%;}
+.bar .r{background:var(--red);} .bar .a{background:var(--amber);} .bar .g{background:#12B76A;}
+.legend{display:flex;gap:18px;margin-top:10px;}
+.legend span{display:flex;align-items:baseline;gap:5px;font-size:12.5px;color:var(--ink-2);}
+.legend b{font-family:'Barlow Condensed',sans-serif;font-size:20px;font-weight:700;line-height:1;color:var(--ink);}
+
+/* ---------- 异常卡片 ---------- */
+.issues{padding:16px 14px 0;display:flex;flex-direction:column;gap:12px;}
+.issue{position:relative;background:var(--card);border-radius:16px;padding:16px 16px 0;overflow:hidden;box-shadow:0 2px 0 rgba(11,13,16,.03);}
+.issue::before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--red);}
+.issue--amber::before{background:var(--amber);}
+.issue__top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.issue__idx{font-family:'Barlow Condensed',sans-serif;font-size:13px;font-weight:700;letter-spacing:1.5px;color:var(--ink-3);}
+.chip{flex:0 0 auto;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:6px;line-height:1.6;}
+.chip--red{color:var(--red);background:var(--red-bg);}
+.chip--amber{color:var(--amber);background:var(--amber-bg);}
+.chip--grey{color:var(--ink-2);background:#EEF0F3;}
+.chip--green{color:var(--green);background:var(--green-bg);}
+.issue__name{font-size:20px;font-weight:900;line-height:1.3;margin-top:2px;letter-spacing:.2px;}
+.read{display:flex;align-items:baseline;gap:4px;margin-top:8px;}
+.read b{font-family:'Barlow Condensed',sans-serif;font-size:52px;font-weight:700;line-height:.95;letter-spacing:-.5px;color:var(--ink);font-variant-numeric:tabular-nums;}
+.read .unit{font-size:14px;font-weight:800;color:var(--ink-2);margin-right:4px;}
+.read .ref{font-size:12px;color:var(--ink-3);margin-left:8px;}
+.basis{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12.5px;color:var(--ink-2);line-height:1.5;}
+.basis__tag{flex:0 0 auto;font-size:10.5px;font-weight:800;letter-spacing:.3px;padding:1px 6px;border-radius:5px;background:var(--ink);color:#fff;}
+.basis__tag--shop{background:#EDEEF1;color:var(--ink-2);}
+.issue--red .read b{color:var(--red);}
+.issue--amber .read b{color:var(--amber);}
+.say{font-size:14.5px;color:var(--ink-2);margin-top:4px;line-height:1.55;}
+.act{margin:14px -16px 0;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;
+  background:var(--red-bg);color:var(--red);font-size:14.5px;font-weight:800;}
+.issue--amber .act{background:var(--amber-bg);color:var(--amber);}
+.act em{font-style:normal;font-weight:800;font-size:16px;letter-spacing:.2px;}
+.act__r{display:flex;align-items:center;gap:10px;}
+.qbox{width:22px;height:22px;border-radius:50%;border:1.6px solid currentColor;display:inline-flex;align-items:center;justify-content:center;
+  font-size:12px;font-style:normal;font-weight:800;line-height:1;flex:0 0 auto;}
+.qbox.on{background:var(--red);border-color:var(--red);color:#fff;}
+.issue--amber .qbox.on{background:var(--amber);border-color:var(--amber);}
+
+/* ---------- 报价合计条 ---------- */
+.totalbar{margin:14px 14px 0;background:#0B0D10;color:#fff;border-radius:16px;padding:14px 16px;display:flex;align-items:center;gap:12px;}
+.totalbar__l{flex:1;min-width:0;}
+.totalbar__l span{display:block;font-size:11.5px;color:rgba(255,255,255,.55);letter-spacing:.4px;}
+.totalbar__l b{display:block;font-family:'Barlow Condensed',sans-serif;font-size:34px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums;}
+.totalbar__l b i{font-style:normal;font-size:19px;margin-right:2px;}
+.totalbar__l small{display:block;font-size:11px;color:rgba(255,255,255,.45);}
+.totalbar__btn{flex:0 0 auto;appearance:none;border:0;background:var(--red);color:#fff;font:inherit;font-size:14.5px;font-weight:800;padding:13px 18px;border-radius:12px;cursor:pointer;}
+
+/* ---------- 折叠 / 落款 ---------- */
+.more{margin:14px 14px 0;background:var(--card);border-radius:16px;overflow:hidden;}
+.more summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:15px 16px;font-size:14px;font-weight:700;}
+.more summary::-webkit-details-marker{display:none;}
+.more summary::before{content:'';width:6px;height:6px;border-right:1.6px solid var(--ink-3);border-bottom:1.6px solid var(--ink-3);transform:rotate(-45deg);transition:transform .15s;margin-right:2px;}
+.more[open] summary::before{transform:rotate(45deg);}
+.more .hint{font-size:11.5px;color:var(--ink-3);font-weight:400;margin-left:auto;}
+.more__body{padding:0 16px 14px;}
+.alllist{list-style:none;}
+.alllist li{display:flex;align-items:baseline;gap:8px;padding:8px 0;border-top:1px solid #F1F2F5;font-size:13.5px;color:var(--ink-2);}
+.alllist li .t{color:var(--green);font-size:12px;flex:0 0 14px;font-weight:700;}
+.alllist li .v{margin-left:auto;color:var(--ink-3);font-size:12px;font-variant-numeric:tabular-nums;}
+.alllist li.no{color:var(--ink-3);}
+.alllist li.no .t{color:var(--ink-3);}
+.allsub{font-size:11.5px;color:var(--ink-3);margin:14px 0 2px;letter-spacing:.4px;}
+
+.sign{margin:18px 20px 0;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3);line-height:1.85;}
+
+/* ---------- 交车：大数字 ---------- */
+.verdict__big--money{gap:2px;align-items:baseline;}
+.verdict__big--money .cur{font-size:26px;font-weight:900;color:var(--ink);margin-right:2px;}
+.verdict__big--money .n{color:var(--ink);}
+
+/* ---------- 交车：做了什么 ---------- */
+.blk{margin:18px 14px 0;}
+.blk__title{font-size:12px;font-weight:800;letter-spacing:2px;color:var(--ink-3);padding:0 4px 8px;}
+.do-card{background:var(--card);border-radius:16px;overflow:hidden;}
+.do{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #F1F2F5;}
+.do:last-child{border-bottom:0;}
+.badge{flex:0 0 auto;width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:900;}
+.badge--r{background:var(--red-bg);color:var(--red);}
+.badge--b{background:#EDF2FF;color:#1D4ED8;}
+.badge--g{background:var(--green-bg);color:var(--green);}
+.do__main{flex:1;min-width:0;}
+.do__name{font-size:16px;font-weight:800;line-height:1.35;}
+.do__detail{margin-top:1px;font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;}
+.do__detail b{font-family:'Barlow Condensed',sans-serif;font-size:17px;font-weight:700;color:var(--ink);margin-left:1px;}
+.do__detail .arrow{color:var(--ink-3);margin:0 3px;}
+.do__price{flex:0 0 auto;text-align:right;font-family:'Barlow Condensed',sans-serif;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;}
+.do__price small{display:block;font-family:'Noto Sans SC',sans-serif;font-size:10.5px;color:var(--ink-3);font-weight:400;}
+
+/* ---------- 交车：没做什么 ---------- */
+.not-card{background:var(--card);border-radius:16px;overflow:hidden;}
+.not{padding:13px 16px;border-bottom:1px solid #F1F2F5;}
+.not:last-child{border-bottom:0;}
+.not__top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.not__name{font-size:15px;font-weight:800;}
+.not__note{margin-top:3px;font-size:12.5px;color:var(--ink-2);}
+.not__note b{color:var(--ink);}
+
+/* ---------- 交车：后续注意 ---------- */
+.next-card{background:var(--card);border-radius:16px;overflow:hidden;}
+.next{display:flex;align-items:baseline;gap:12px;padding:14px 16px;border-bottom:1px solid #F1F2F5;}
+.next:last-child{border-bottom:0;}
+.next__k{flex:0 0 62px;font-size:12px;color:var(--ink-3);letter-spacing:.4px;}
+.next__v{flex:1;font-size:15px;font-weight:700;}
+.next__v .cn{font-family:'Barlow Condensed',sans-serif;font-size:20px;}
+.next__v small{font-size:12px;color:var(--ink-2);font-weight:400;}
+
+/* ---------- 商家端：检测录入 ---------- */
+.tier{background:var(--card);padding:16px 18px 16px;}
+.tier__label{font-size:11.5px;font-weight:800;letter-spacing:2px;color:var(--ink-3);}
+.tier__seg{display:flex;gap:4px;margin-top:8px;padding:4px;border-radius:12px;background:#EEF0F3;}
+.tier__seg button{flex:1;appearance:none;border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:700;color:var(--ink-2);padding:9px 0;border-radius:9px;cursor:pointer;}
+.tier__seg button.on{background:var(--ink);color:#fff;}
+.tier__seg small{font-family:'Barlow Condensed',sans-serif;font-size:16px;font-weight:700;margin-left:2px;}
+.tier__hint{margin-top:9px;font-size:12.5px;color:var(--ink-2);}
+.tier__hint u{color:var(--ink);font-weight:700;text-decoration:none;border-bottom:1.5px solid var(--ink);padding-bottom:1px;}
+
+.m-list{padding:14px 14px 0;display:flex;flex-direction:column;gap:12px;}
+.m-item{background:var(--card);border-radius:16px;padding:14px 16px 12px;}
+.m-item--ab{box-shadow:inset 0 0 0 1.5px rgba(229,37,42,.30);}
+.m-item__head{display:flex;align-items:center;gap:9px;}
+.m-item__idx{font-family:'Barlow Condensed',sans-serif;font-size:13px;font-weight:700;letter-spacing:1.5px;color:var(--ink-3);}
+.m-item__name{flex:1;font-size:17px;font-weight:800;line-height:1.35;}
+.m-state{flex:0 0 auto;font-size:11.5px;font-weight:800;padding:2px 8px;border-radius:6px;}
+.m-state--ab{color:var(--red);background:var(--red-bg);}
+.m-state--ok{color:var(--green);background:var(--green-bg);}
+
+.m-row{display:flex;align-items:center;gap:10px;margin-top:11px;}
+.m-row > label{flex:0 0 30px;font-size:12px;color:var(--ink-3);line-height:1.3;}
+.m-measure{display:flex;align-items:baseline;gap:3px;background:#F5F6F8;border-radius:10px;padding:4px 12px 5px;min-width:92px;}
+.m-measure b{font-family:'Barlow Condensed',sans-serif;font-size:30px;font-weight:700;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums;}
+.m-measure span{font-size:12px;font-weight:800;color:var(--ink-2);}
+.m-measure em{font-style:normal;margin-left:auto;font-size:11.5px;color:var(--ink-3);}
+.m-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.m-chip{font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:8px;background:#F1F3F5;color:var(--ink-2);}
+.m-chip.on{background:var(--ink);color:#fff;}
+.m-chip--r.on{background:var(--red);color:#fff;}
+.m-chip--a.on{background:var(--amber);color:#fff;}
+.m-input{flex:1;background:#F5F6F8;border-radius:10px;padding:8px 12px;font-size:13.5px;color:var(--ink);line-height:1.5;}
+.m-input--ph{color:var(--ink-3);}
+.m-preview{margin-top:11px;padding-top:10px;border-top:1px solid #F1F2F5;font-size:12.5px;color:var(--ink-2);display:flex;gap:6px;align-items:baseline;}
+.m-preview b{color:var(--red);}
+.m-preview::before{content:'车主会看到';font-size:11.5px;color:var(--ink-3);}
+
+.m-bar{display:flex;gap:10px;padding:16px 14px 20px;}
+.m-btn{flex:1;border:0;font:inherit;font-size:15px;font-weight:800;padding:14px 0;border-radius:14px;cursor:pointer;}
+.m-btn--ghost{background:#E7EAEF;color:var(--ink);}
+.m-btn--main{background:var(--ink);color:#fff;}
+
+/* ---------- 报价单 ---------- */
+.ql{padding:16px 14px 0;display:flex;flex-direction:column;gap:10px;}
+.qcard{background:var(--card);border-radius:16px;padding:14px 16px 0;position:relative;overflow:hidden;box-shadow:0 2px 0 rgba(11,13,16,.03);}
+.qcard::before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--red);}
+.qcard--defer::before{background:var(--amber);}
+.qcard__top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+.qcard__name{font-size:19px;font-weight:900;line-height:1.35;letter-spacing:.2px;}
+.qcard__name small{font-size:12px;font-weight:800;color:var(--ink-2);margin-left:6px;}
+.qcard__price{flex:0 0 auto;font-family:'Barlow Condensed',sans-serif;font-size:28px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;}
+.qcard--defer .qcard__price{color:var(--ink-3);}
+.qcard__from{margin-top:5px;font-size:12.5px;color:var(--ink-2);}
+.qcard__from b{color:var(--ink);font-variant-numeric:tabular-nums;}
+.qcard__foot{margin:11px -16px 0;padding:9px 16px;display:flex;justify-content:space-between;align-items:center;
+  font-size:13px;font-weight:800;background:var(--red-bg);color:var(--red);}
+.qcard--defer .qcard__foot{background:var(--amber-bg);color:var(--amber);}
+.qcard__foot span:last-child{font-weight:700;}
+
+.hidden{display:none;}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="switcher" role="tablist">
+    <button type="button" data-view="inspection" class="on">检测报告</button>
+    <button type="button" data-view="quote">报价单</button>
+    <button type="button" data-view="delivery">交车报告</button>
+    <button type="button" data-view="merchant">商家端</button>
+  </div>
+
+  <!-- ===== View: 检测报告 ===== -->
+  <main id="view-inspection">
+    <header class="hero">
+      <div class="hero__top">
+        <span class="hero__store">成业汽修 · 杭州萧山</span>
+        <span class="hero__type">车辆检测报告</span>
+      </div>
+      <div class="hero__plate">浙A·5K7Q2</div>
+      <div class="hero__meta">2019 宝马 320Li · 进店 86,420 km · 2026-12-31</div>
+    </header>
+
+    <section class="verdict">
+      <div class="verdict__kicker">本次检查 16 项，其中</div>
+      <div class="verdict__big"><span class="verdict__n">3</span><span class="verdict__u">项要处理</span></div>
+      <div class="verdict__sub"><b class="r">2 项现在必须做</b>，<b class="a">1 项可以再等等</b></div>
+      <div class="bar"><i class="r" style="width:12.5%"></i><i class="a" style="width:6.25%"></i><i class="g" style="width:81.25%"></i></div>
+      <div class="legend">
+        <span><b>2</b> 必须做</span>
+        <span><b>1</b> 可以等</span>
+        <span><b>13</b> 正常</span>
+      </div>
+    </section>
+
+    <div class="issues">
+      <article class="issue issue--red">
+        <div class="issue__top"><span class="issue__idx">01</span><span class="chip chip--red">现在必须做</span></div>
+        <h3 class="issue__name">前刹车片</h3>
+        <div class="read"><b>2.5</b><span class="unit">mm</span></div>
+        <div class="basis"><span class="basis__tag">厂家标准</span>磨损极限 3 mm · 宝马 3 系 G20 维修手册</div>
+        <p class="say">低于磨损极限 0.5 mm，还能跑约 3,000 公里，再磨会露出金属背板。</p>
+        <div class="act"><span>处理建议</span><span class="act__r"><em>更换</em></span></div>
+      </article>
+
+      <article class="issue issue--red">
+        <div class="issue__top"><span class="issue__idx">02</span><span class="chip chip--red">现在必须做</span></div>
+        <h3 class="issue__name">前刹车盘</h3>
+        <div class="read"><b>22.1</b><span class="unit">mm</span></div>
+        <div class="basis"><span class="basis__tag">厂家标准</span>最小厚度 22.4 mm · 盘缘钢印</div>
+        <p class="say">已薄 0.3 mm，盘面起沟，只换片会刮片、刹车响，建议这次一起换。</p>
+        <div class="act"><span>处理建议</span><span class="act__r"><em>更换</em></span></div>
+      </article>
+
+      <article class="issue issue--amber">
+        <div class="issue__top"><span class="issue__idx">03</span><span class="chip chip--amber">可以再等等</span></div>
+        <h3 class="issue__name">雨刮片</h3>
+        <div class="read"><b>3</b><span class="unit">道</span></div>
+        <div class="basis"><span class="basis__tag basis__tag--shop">经验判定</span>刮后连续水痕 · 无强制标准</div>
+        <p class="say">影响雨天视线，大约 3 个月内换都可以。</p>
+        <div class="act"><span>处理建议</span><span class="act__r"><em>更换</em></span></div>
+      </article>
+    </div>
+
+    <details class="more">
+      <summary>全部检查结果（16 项）<span class="hint">正常 · 没这装置 · 未检查</span></summary>
+      <div class="more__body">
+        <ul class="alllist">
+          <li><span class="t">✓</span>机油液位与品质<span class="v">正常</span></li>
+          <li><span class="t">✓</span>冷却液液位与冰点<span class="v">-28℃</span></li>
+          <li><span class="t">✓</span>刹车油液位与状态<span class="v">正常</span></li>
+          <li><span class="t">✓</span>电瓶电压与状态<span class="v">12.4 V</span></li>
+          <li><span class="t">✓</span>空气滤芯<span class="v">正常</span></li>
+          <li><span class="t">✓</span>空调滤芯<span class="v">正常</span></li>
+          <li><span class="t">✓</span>灯光与喇叭<span class="v">正常</span></li>
+          <li><span class="t">✓</span>诊断电脑故障码<span class="v">0 条</span></li>
+          <li><span class="t">✓</span>轮胎磨损与胎压<span class="v">6.4 mm</span></li>
+          <li><span class="t">✓</span>底盘渗漏<span class="v">正常</span></li>
+          <li><span class="t">✓</span>悬挂与球头胶套<span class="v">正常</span></li>
+          <li><span class="t">✓</span>玻璃水液位<span class="v">正常</span></li>
+          <li><span class="t">✓</span>排气管与消声器<span class="v">正常</span></li>
+        </ul>
+        <div class="allsub">本车无此装置</div>
+        <ul class="alllist"><li class="no"><span class="t">—</span>后雨刮<span class="v">轿车无</span></li></ul>
+        <div class="allsub">本次未查</div>
+        <ul class="alllist">
+          <li class="no"><span class="t">·</span>变速箱油<span class="v">需拆检，本次未做</span></li>
+          <li class="no"><span class="t">·</span>火花塞<span class="v">未到里程，未拆</span></li>
+        </ul>
+      </div>
+    </details>
+
+    <footer class="sign">检查技师 王师傅<br>成业汽修 · 2026-12-31 10:42</footer>
+  </main>
+
+  <!-- ===== View: 报价单 ===== -->
+  <main id="view-quote" class="hidden">
+    <header class="hero">
+      <div class="hero__top">
+        <span class="hero__store">成业汽修 · 杭州萧山</span>
+        <span class="hero__type">报 价 单</span>
+      </div>
+      <div class="hero__plate">浙A·5K7Q2</div>
+      <div class="hero__meta">2019 宝马 320Li · 86,420 km · 2026-12-31 · 单号 BJ-1231-07</div>
+    </header>
+
+    <section class="verdict">
+      <div class="verdict__kicker">检测 16 项 · 沟通后本次报价</div>
+      <div class="verdict__big verdict__big--money"><span class="cur">¥</span><span class="verdict__n">1,660</span></div>
+      <div class="verdict__sub"><b class="r">本次做 2 项</b> · 车主暂缓 1 项（¥120）</div>
+    </section>
+
+    <div class="ql">
+      <article class="qcard">
+        <div class="qcard__top">
+          <h3 class="qcard__name">前刹车片<small>更换</small></h3>
+          <span class="qcard__price">¥680</span>
+        </div>
+        <div class="qcard__from">检测：<b>2.5 mm</b>，低于磨损极限 3 mm（厂家标准）</div>
+        <div class="qcard__foot"><span>本次做 · 门店建议现在就做</span><span>含工时</span></div>
+      </article>
+
+      <article class="qcard">
+        <div class="qcard__top">
+          <h3 class="qcard__name">前刹车盘<small>更换</small></h3>
+          <span class="qcard__price">¥980</span>
+        </div>
+        <div class="qcard__from">检测：<b>22.1 mm</b>，低于最小厚度 22.4 mm（厂家标准）</div>
+        <div class="qcard__foot"><span>本次做 · 门店建议现在就做</span><span>含工时</span></div>
+      </article>
+
+      <article class="qcard qcard--defer">
+        <div class="qcard__top">
+          <h3 class="qcard__name">雨刮片<small>更换</small></h3>
+          <span class="qcard__price">¥120</span>
+        </div>
+        <div class="qcard__from">检测：<b>3 道水痕</b>（经验判定）</div>
+        <div class="qcard__foot"><span>车主暂缓 · 3 个月内换</span><span>未计入合计</span></div>
+      </article>
+    </div>
+
+    <section class="totalbar">
+      <div class="totalbar__l">
+        <span>本次合计 · 2 项</span>
+        <b><i>¥</i>1,660</b>
+        <small>暂缓：雨刮片 ¥120</small>
+      </div>
+      <button type="button" class="totalbar__btn">确认报价</button>
+    </section>
+
+    <footer class="sign">报价人 张顾问 · 成业汽修<br>2026-12-31 · 报价有效期 7 天</footer>
+  </main>
+
+  <!-- ===== View: 交车报告 ===== -->
+  <main id="view-delivery" class="hidden">
+    <header class="hero">
+      <div class="hero__top">
+        <span class="hero__store">成业汽修 · 杭州萧山</span>
+        <span class="hero__type">交车报告</span>
+      </div>
+      <div class="hero__plate">浙A·5K7Q2</div>
+      <div class="hero__meta">2019 宝马 320Li · 交车里程 86,420 km · 2026-12-31</div>
+    </header>
+
+    <section class="verdict">
+      <div class="verdict__kicker">这次做了 4 项，合计</div>
+      <div class="verdict__big verdict__big--money"><span class="cur">¥</span><span class="verdict__n">2,220</span></div>
+      <div class="verdict__sub">配件质保 <b>1 年或 2 万公里</b>（先到为准）</div>
+    </section>
+
+    <section class="blk">
+      <div class="blk__title">做 了 什 么</div>
+      <div class="do-card">
+        <div class="do">
+          <div class="badge badge--r">换</div>
+          <div class="do__main">
+            <div class="do__name">前刹车片</div>
+            <div class="do__detail">2.5 mm<span class="arrow">→</span><b>10 mm</b></div>
+          </div>
+          <div class="do__price">¥680<small>质保 1 年</small></div>
+        </div>
+        <div class="do">
+          <div class="badge badge--r">换</div>
+          <div class="do__main">
+            <div class="do__name">前刹车盘</div>
+            <div class="do__detail">22.4 mm<span class="arrow">→</span><b>26 mm</b></div>
+          </div>
+          <div class="do__price">¥980<small>质保 1 年</small></div>
+        </div>
+        <div class="do">
+          <div class="badge badge--b">换</div>
+          <div class="do__main">
+            <div class="do__name">机油机滤</div>
+            <div class="do__detail">5W-30 全合成 · 4.5 L</div>
+          </div>
+          <div class="do__price">¥380<small>质保 6 个月</small></div>
+        </div>
+        <div class="do">
+          <div class="badge badge--g">清</div>
+          <div class="do__main">
+            <div class="do__name">节气门清洁</div>
+            <div class="do__detail">积碳明显，怠速抖动已消除</div>
+          </div>
+          <div class="do__price">¥180</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="blk">
+      <div class="blk__title">没 做 什 么</div>
+      <div class="not-card">
+        <div class="not">
+          <div class="not__top"><span class="not__name">空调滤芯</span><span class="chip chip--amber">车主暂缓</span></div>
+          <div class="not__note">脏了，建议 <b>3 个月内</b>换，到时候提醒你。</div>
+        </div>
+        <div class="not">
+          <div class="not__top"><span class="not__name">雨刮片</span><span class="chip chip--amber">车主暂缓</span></div>
+          <div class="not__note">刮后留水痕，建议 <b>3 个月内</b>换。</div>
+        </div>
+        <div class="not">
+          <div class="not__top"><span class="not__name">后刹车片</span><span class="chip chip--grey">建议下次</span></div>
+          <div class="not__note">还剩 <b>5 mm</b>，这次不用换，下次保养一起看。</div>
+        </div>
+        <div class="not">
+          <div class="not__top"><span class="not__name">火花塞</span><span class="chip chip--grey">未到里程</span></div>
+          <div class="not__note">官方建议 6 万公里，目前不到，不用做。</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="blk">
+      <div class="blk__title">后 续 注 意</div>
+      <div class="next-card">
+        <div class="next"><span class="next__k">下次保养</span><span class="next__v"><span class="cn">87,000</span> km <small>或</small> <span class="cn">2027-06</span></span></div>
+        <div class="next"><span class="next__k">保险到期</span><span class="next__v"><span class="cn">2027-03-15</span></span></div>
+        <div class="next"><span class="next__k">复查</span><span class="next__v">水泵有轻微渗漏 <small>下次保养一起看</small></span></div>
+      </div>
+    </section>
+
+    <footer class="sign">交车技师 李师傅<br>成业汽修 · 2026-12-31</footer>
+  </main>
+
+  <!-- ===== View: 商家端 · 检测录入 ===== -->
+  <main id="view-merchant" class="hidden">
+    <header class="hero">
+      <div class="hero__top">
+        <span class="hero__store">成业汽修 · 杭州萧山</span>
+        <span class="hero__type">检测录入</span>
+      </div>
+      <div class="hero__plate">浙A·5K7Q2</div>
+      <div class="hero__meta">2019 宝马 320Li · 进店 86,420 km · 车主说：踩刹车吱吱响</div>
+    </header>
+
+    <section class="tier">
+      <div class="tier__label">检 查 范 围</div>
+      <div class="tier__seg">
+        <button type="button">基础<small>12</small></button>
+        <button type="button" class="on">症状<small>8</small></button>
+        <button type="button">全面<small>36</small></button>
+      </div>
+      <div class="tier__hint">按车主说的部位，只查相关 8 项 · <u>改成全车检查</u></div>
+    </section>
+
+    <div class="m-list">
+      <article class="m-item m-item--ab">
+        <div class="m-item__head">
+          <span class="m-item__idx">01</span>
+          <span class="m-item__name">前刹车片</span>
+          <span class="m-state m-state--ab">异常</span>
+        </div>
+        <div class="m-row">
+          <label>测量</label>
+          <div class="m-measure"><b>2.5</b><span>mm</span><em>厂家标准 · 极限 3 mm</em></div>
+        </div>
+        <div class="m-row">
+          <label>建议</label>
+          <div class="m-chips">
+            <span class="m-chip on">换</span><span class="m-chip">修</span><span class="m-chip">调</span><span class="m-chip">紧</span><span class="m-chip">清</span><span class="m-chip">加</span>
+          </div>
+        </div>
+        <div class="m-row">
+          <label>时机</label>
+          <div class="m-chips">
+            <span class="m-chip m-chip--r on">现在必须做</span><span class="m-chip">可以再等等</span><span class="m-chip">先观察</span>
+          </div>
+        </div>
+        <div class="m-row">
+          <label>现象</label>
+          <div class="m-input">低于磨损极限 0.5mm（极限 3mm），边缘起沟</div>
+        </div>
+        <div class="m-preview"><span>建议更换 · <b>现在必须做</b></span></div>
+      </article>
+
+      <article class="m-item m-item--ab">
+        <div class="m-item__head">
+          <span class="m-item__idx">02</span>
+          <span class="m-item__name">前刹车盘</span>
+          <span class="m-state m-state--ab">异常</span>
+        </div>
+        <div class="m-row">
+          <label>测量</label>
+          <div class="m-measure"><b>22.1</b><span>mm</span><em>厂家标准 · 最小 22.4 mm</em></div>
+        </div>
+        <div class="m-row">
+          <label>建议</label>
+          <div class="m-chips">
+            <span class="m-chip on">换</span><span class="m-chip">修</span><span class="m-chip">调</span><span class="m-chip">紧</span><span class="m-chip">清</span><span class="m-chip">加</span>
+          </div>
+        </div>
+        <div class="m-row">
+          <label>时机</label>
+          <div class="m-chips">
+            <span class="m-chip m-chip--r on">现在必须做</span><span class="m-chip">可以再等等</span><span class="m-chip">先观察</span>
+          </div>
+        </div>
+        <div class="m-row">
+          <label>现象</label>
+          <div class="m-input">低于最小厚度 0.3mm，盘面起沟</div>
+        </div>
+        <div class="m-preview"><span>建议更换 · <b>现在必须做</b></span></div>
+      </article>
+
+      <article class="m-item m-item--ab">
+        <div class="m-item__head">
+          <span class="m-item__idx">03</span>
+          <span class="m-item__name">雨刮片</span>
+          <span class="m-state m-state--ab">异常</span>
+        </div>
+        <div class="m-row">
+          <label>测量</label>
+          <div class="m-measure"><b>3</b><span>道水痕</span><em>经验判定</em></div>
+        </div>
+        <div class="m-row">
+          <label>建议</label>
+          <div class="m-chips">
+            <span class="m-chip on">换</span><span class="m-chip">修</span><span class="m-chip">调</span><span class="m-chip">紧</span><span class="m-chip">清</span><span class="m-chip">加</span>
+          </div>
+        </div>
+        <div class="m-row">
+          <label>时机</label>
+          <div class="m-chips">
+            <span class="m-chip">现在必须做</span><span class="m-chip m-chip--a on">可以再等等</span><span class="m-chip">先观察</span>
+          </div>
+        </div>
+        <div class="m-row">
+          <label>现象</label>
+          <div class="m-input">刮后留 3 道水痕</div>
+        </div>
+        <div class="m-preview"><span>建议更换 · <b style="color:var(--amber)">可以再等等</b></span></div>
+      </article>
+
+      <article class="m-item">
+        <div class="m-item__head">
+          <span class="m-item__idx">04</span>
+          <span class="m-item__name">刹车油液位与状态</span>
+          <span class="m-state m-state--ok">✓ 正常</span>
+        </div>
+        <div class="m-row">
+          <label>测量</label>
+          <div class="m-input">含水 2%</div>
+        </div>
+      </article>
+
+      <article class="m-item">
+        <div class="m-item__head">
+          <span class="m-item__idx">05</span>
+          <span class="m-item__name">轮胎磨损与胎压</span>
+          <span class="m-state m-state--ok">✓ 正常</span>
+        </div>
+        <div class="m-row">
+          <label>测量</label>
+          <div class="m-input">6.4 mm · 2.4 bar</div>
+        </div>
+      </article>
+
+      <article class="m-item">
+        <div class="m-item__head">
+          <span class="m-item__idx">06</span>
+          <span class="m-item__name">后雨刮</span>
+          <span class="m-state" style="color:var(--ink-3);background:#F1F3F5;">本车无此装置</span>
+        </div>
+      </article>
+    </div>
+
+    <div class="m-bar">
+      <button type="button" class="m-btn m-btn--ghost">存草稿</button>
+      <button type="button" class="m-btn m-btn--main">预览报告</button>
+    </div>
+  </main>
+</div>
+
+<script>
+(function(){
+  var btns = document.querySelectorAll('.switcher button');
+  var views = {
+    inspection: document.getElementById('view-inspection'),
+    quote: document.getElementById('view-quote'),
+    delivery: document.getElementById('view-delivery'),
+    merchant: document.getElementById('view-merchant')
+  };
+  var titles = { inspection: '辙见 · 检测报告', quote: '辙见 · 报价单', delivery: '辙见 · 交车报告', merchant: '辙见 · 商家端检测录入' };
+  function show(name){
+    if(!views[name]) name = 'inspection';
+    btns.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-view') === name); });
+    Object.keys(views).forEach(function(k){ views[k].classList.toggle('hidden', k !== name); });
+    document.title = titles[name] || titles.inspection;
+  }
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){
+      var name = b.getAttribute('data-view');
+      history.replaceState(null, '', '#' + name);
+      show(name);
+      window.scrollTo(0,0);
+    });
+  });
+  show((location.hash || '').replace('#','') || 'inspection');
+})();
+</script>
+</body>
+</html>

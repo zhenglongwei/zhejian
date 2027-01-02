@@ -6,6 +6,10 @@
     </view>
     <view class="muted" wx:if="{{vehicle.brand || vehicle.model}}">{{vehicle.brand}} {{vehicle.model}} {{vehicle.modelYear}}</view>
     <view class="muted" wx:if="{{vehicle.vin}}">车架号 {{vehicle.vin}}</view>
+    <view class="muted" wx:if="{{vehicle.engineModel}}">发动机型号 {{vehicle.engineModel}}</view>
+    <view class="muted" wx:if="{{vehicle.displacement}}">排量 {{vehicle.displacement}}</view>
+    <view class="muted" wx:if="{{vehicle.gearbox}}">变速箱 {{vehicle.gearbox}}</view>
+    <view class="muted" wx:if="{{vehicle.chassisCode}}">底盘代号 {{vehicle.chassisCode}}</view>
   </view>
 
   <view wx:if="{{loading}}" class="card">

@@ -431,8 +431,10 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
       .filter((item) => item.planSource !== VEHICLE_PLAN_SOURCE)
       .map((item) => cleanText(item.name, 60))
       .filter(Boolean);
-    // 固定基线由系统合并，AI 只出增补项：与基线同名的候选先被护栏剔除，避免重复。
-    const baselineNames = baselineItemsForFuel(facts.fuelType).map((item) => item.name);
+    const mode = generated.mode === 'maintenance' ? 'maintenance' : 'fault';
+    // 只有保养单才并入全量固定安全基线；故障单只查症状相关部位（AI 直接给出，不并入基线）。
+    // 基线由系统合并，AI 只出增补项：与基线同名的候选先被护栏剔除，避免重复。
+    const baselineNames = mode === 'maintenance' ? baselineItemsForFuel(facts.fuelType).map((item) => item.name) : [];
     const guarded = guardVehicleItems(rawItems, { fuelType: facts.fuelType, existingNames: ringNames.concat(baselineNames, manualFormalNames) });
     if (!guarded.items.length) {
       throw new HttpError(502, 'AI 候选清单经安全规则检查后为空（可能含拆件或车型不符项），请重新生成', 'VEHICLE_DETECTION_ALL_DROPPED');
@@ -441,7 +443,6 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
       fuelType: facts.fuelType,
       existingNames: ringNames.concat(allFormalNames).concat(guarded.items.map((i) => i.name))
     });
-    const mode = generated.mode === 'maintenance' ? 'maintenance' : 'fault';
     const analysis = cleanText(generated.analysis, 800) || cleanText(generated.summary, 80);
 
     // 复核段容灾：主复核 → 跨平台备复核（均须与实际生成模型不同型号才称交叉复核）→ 全失败降级本地硬护栏。
@@ -503,8 +504,11 @@ async function generateVehicleDetection(orderId, payload = {}, auth, options = {
       reviewMeta.label = `异模型复核未完成（${cleanText(reviewError && reviewError.message, 50) || '超时或异常'}），已降级为生成模型 + 本地规则护栏`;
     }
 
-    // 固定安全基线合并：基线永远在清单里、排在前面、key 稳定，AI 与复核都删不掉；AI 增补项随后。
-    finalItems = mergeBaselineIntoItems(finalItems, facts.fuelType);
+    // 固定安全基线合并：仅保养单（mode=maintenance）并入全量基线，排在前面、key 稳定；
+    // 故障单（mode=fault）只保留症状相关检查项，不并入基线，避免「换个症状也全车大检」。
+    if (mode === 'maintenance') {
+      finalItems = mergeBaselineIntoItems(finalItems, facts.fuelType);
+    }
     // 门店已删除的项（排除名单）不再推荐回来。
     if (excludedKeySet.size) {
       finalItems = finalItems.filter((item) => !excludedKeySet.has(dedupeNameKey(item.name)));

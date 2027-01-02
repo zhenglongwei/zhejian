@@ -1,11 +1,4 @@
-<nav-bar title="交车" show-back="{{true}}" bind:back="onBack">
-  <view slot="right" class="ai-alert-entry {{alertPending > 0 ? 'is-active' : ''}} {{alertError ? 'is-error' : ''}} {{alertNudge ? 'is-nudge' : ''}}" hover-class="ai-alert-entry--hover" bindtap="openAiAlerts" aria-label="{{alertPending > 0 ? 'AI预警，' + alertPending + '条待处理' : 'AI预警'}}">
-    <view class="ai-alert-entry__icon">!</view>
-    <text class="ai-alert-entry__label">预警</text>
-    <text wx:if="{{alertPending > 0}}" class="ai-alert-entry__count">{{alertPending > 99 ? '99+' : alertPending}}</text>
-    <view wx:elif="{{alertLoading}}" class="ai-alert-entry__spinner"></view>
-  </view>
-</nav-bar>
+<nav-bar title="交车" show-back="{{true}}" bind:back="onBack"></nav-bar>
 
 <view class="page handover-page" wx:if="{{order}}">
   <view class="document-head handover-head">
@@ -175,12 +168,11 @@
 
   <view wx:if="{{!delivered && formUnlocked}}" class="handover-submit-bar">
     <view class="handover-submit-hint {{canSubmitHandover ? 'is-ready' : ''}}">{{submitHint}}</view>
-    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="requestSubmit">{{alertChecking ? 'AI检查中…' : (submitting ? '提交中…' : '确认交车')}}</view>
+    <view class="btn btn--block {{submitting ? 'btn--disabled' : ''}}" bindtap="requestSubmit">{{submitting ? '提交中…' : '确认交车'}}</view>
   </view>
   <view wx:if="{{delivered}}" class="btn btn--secondary btn--block handover-back" bindtap="back">返回维修单</view>
 </view>
 
-<ai-alerts id="ai-alerts" order-id="{{orderId}}" read-only="{{delivered}}" wx:if="{{order}}" review-mode="{{alertReviewMode}}" proceed-text="仍要确认交车" bind:rescan="onAlertsRescan" bind:alertstate="onAlertState" bind:marketscan="onMarketScan" bind:proceed="onAlertReviewProceed"></ai-alerts>
 
 <agent-chat
   id="agent-chat"

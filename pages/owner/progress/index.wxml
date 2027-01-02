@@ -267,8 +267,6 @@
   </block>
 </view>
 
-<owner-qa-chat token="{{token}}" />
-
 <form-error-panel
   visible="{{formErrorVisible}}"
   errors="{{formErrors}}"

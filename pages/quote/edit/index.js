@@ -655,10 +655,6 @@ Page({
     // 预检未完成时由对话框里的「仍然报价」带进来：发出报价时带上强行标记，服务端放行并留痕。
     forceWithoutPrecheck: false,
     order: null,
-    alertPending: 0,
-    alertLoading: false,
-    alertError: false,
-    alertNudge: false,
     authorizations: [],
     selectedAuthorizationId: '',
     lines: [],
@@ -710,8 +706,6 @@ Page({
     readOnly: false,
     quoteLocked: false,
     submitting: false,
-    alertChecking: false,
-    alertReviewMode: false,
     missingFindingsCount: 0,
     // 检查全正常但车主诉求是保养时，可一键带出的保养施工行名称。
     maintenanceNames: [],
@@ -1417,8 +1411,7 @@ Page({
     line.amountText = formatMoney(lineAmountCents(line.qty, line.price));
     lines[index] = line;
     if (['name', 'qty', 'price', 'note'].includes(field)) this.agentFocusItem = String(line.name || '').trim();
-    this.setData({ lines, alertReviewMode: false }, () => {
-      this.alertApprovedKey = '';
+    this.setData({ lines }, () => {
       const errorKey = lineErrorKey(line, field);
       validation.clearFieldError(this, errorKey);
       const isCandidate = line.name.trim() || Number(line.price) > 0 || line.note.trim();
@@ -1438,8 +1431,7 @@ Page({
     if (!lines[index]) return;
     const line = Object.assign({}, lines[index], { price: 0, priceText: '0' });
     lines[index] = line;
-    this.alertApprovedKey = '';
-    this.setData({ lines, alertReviewMode: false });
+    this.setData({ lines });
     validation.clearFieldError(this, lineErrorKey(line, 'price'));
     if (line.name.trim() || line.note.trim()) validation.clearFieldError(this, 'quoteEmpty');
     this.recalc();
@@ -1532,83 +1524,9 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  // 预警只在店员手动点「查市场价 / 重新检查」或点提交报价时触发，平时编辑与进页面不自动扫描。
-  buildAlertPayload() {
-    return {
-      quote: {
-        kind: this.data.quoteKind,
-        lines: (this.data.lines || []).map((line) => ({
-          name: String(line.name || '').trim(),
-          price: Math.max(0, Math.round(Number(line.price) || 0)),
-          supplyType: line.supplyType || '',
-          warranty: String(line.warranty || '').trim(),
-          photoId: line.photoId || '',
-          note: String(line.note || '').trim(),
-          partBrand: String(line.partBrand || '').trim(),
-          partModel: String(line.partModel || '').trim(),
-          partSource: String(line.partSource || '').trim()
-        }))
-      }
-    };
-  },
-
-  scanAlerts() {
-    if (this.data.readOnly) return;
-    if (!this.selectComponent) return;
-    const panel = this.selectComponent('#ai-alerts');
-    if (!panel) {
-      // 预警面板随页面渲染创建，首次数据回调时可能还没挂载；稍后重试一次。
-      if (this.alertScanRetried) return;
-      this.alertScanRetried = true;
-      setTimeout(() => this.scanAlerts(), 200);
-      return;
-    }
-    panel.scan(this.buildAlertPayload());
-  },
-
-  onAlertsRescan() {
-    this.alertApprovedKey = '';
-    this.setData({ alertReviewMode: false });
-    this.scanAlerts();
-  },
-
-  alertReviewKeyOf(payload) {
-    return JSON.stringify((payload && payload.quote) || {});
-  },
-
-  onAlertReviewProceed() {
-    if (this.data.submitting || this.data.readOnly) return;
-    const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-    if (panel && typeof panel.closePanel === 'function') panel.closePanel();
-    this.alertApprovedKey = this.alertReviewKeyOf(this.buildAlertPayload());
-    this.setData({ alertReviewMode: false });
-    this.submit();
-  },
-
-  onMarketScan() {
-    const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-    if (panel && typeof panel.scanMarket === 'function') panel.scanMarket(this.buildAlertPayload());
-  },
-
-  onAlertState(event) {
-    const detail = (event && event.detail) || {};
-    this.setData({
-      alertPending: Number(detail.pending) || 0,
-      alertLoading: !!detail.loading,
-      alertError: !!detail.hasError,
-      alertNudge: !!detail.nudge
-    });
-  },
-
-  openAiAlerts() {
-    const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-    if (panel && typeof panel.openPanel === 'function') panel.openPanel();
-  },
-
   addLine() {
     if (this.data.readOnly) return;
-    this.alertApprovedKey = '';
-    this.setData({ lines: this.data.lines.concat([blankLine()]), alertReviewMode: false });
+    this.setData({ lines: this.data.lines.concat([blankLine()]) });
     if (this.draft) this.draft.schedule();
   },
 
@@ -1676,7 +1594,7 @@ Page({
       return;
     }
     const appended = names.map((name) => blankLine(name));
-    this.setData({ lines: this.data.lines.concat(appended), alertReviewMode: false }, () => this.recalc());
+    this.setData({ lines: this.data.lines.concat(appended) }, () => this.recalc());
     validation.clearFieldError(this, 'quoteEmpty');
     if (this.draft) this.draft.schedule();
   },
@@ -1693,7 +1611,7 @@ Page({
       const line = findingLine(finding);
       return Object.assign(line, { photoId: autoPhotoIdForLine(this.data.order, line, photos) });
     });
-    this.setData({ lines: this.data.lines.concat(appended), alertReviewMode: false }, () => this.recalc());
+    this.setData({ lines: this.data.lines.concat(appended) }, () => this.recalc());
     if (this.draft) this.draft.schedule();
   },
 
@@ -1702,8 +1620,7 @@ Page({
     const index = Number(event.currentTarget.dataset.index);
     const lines = this.data.lines.slice();
     lines.splice(index, 1);
-    this.alertApprovedKey = '';
-    this.setData({ lines, alertReviewMode: false }, () => {
+    this.setData({ lines }, () => {
       const candidates = this.data.lines.filter((item) => item.name.trim() || Number(item.price) > 0 || item.note.trim());
       if (candidates.length) validation.clearFieldError(this, 'quoteEmpty');
       this.recalc();
@@ -2206,8 +2123,7 @@ Page({
     if (!Object.keys(patch).length) return '这条内容已失效';
     this.rememberQuoteLine(this.assistantUndoOf(messageId || ''), line, false);
     lines[target.index] = withLineView(Object.assign({}, line, patch));
-    this.setData({ lines, alertReviewMode: false }, () => {
-      this.alertApprovedKey = '';
+    this.setData({ lines }, () => {
       validation.clearFieldError(this, 'quoteEmpty');
       this.recalc();
       if (this.draft) this.draft.schedule();
@@ -2271,8 +2187,7 @@ Page({
     });
     if (!names.length) return { done: false, reason: '这次改动已经不在报价单上了' };
 
-    await new Promise((resolve) => this.setData({ lines, alertReviewMode: false }, () => {
-      this.alertApprovedKey = '';
+    await new Promise((resolve) => this.setData({ lines }, () => {
       this.recalc();
       if (this.draft) this.draft.schedule();
       resolve();
@@ -2327,8 +2242,7 @@ Page({
           || String(previous.photoId || '') !== String(line.photoId || '');
       });
     if (changed) {
-      await new Promise((resolve) => this.setData({ lines, alertReviewMode: false }, () => {
-        this.alertApprovedKey = '';
+      await new Promise((resolve) => this.setData({ lines }, () => {
         validation.clearFieldError(this, 'quoteEmpty');
         this.recalc();
         if (this.draft) this.draft.schedule();
@@ -2542,55 +2456,7 @@ Page({
       lines, usedPending, usedPendingKeys, repairCandidates,
       feeTerms, lockedAuthorizationTerms, customTerms
     };
-    const payload = this.buildAlertPayload();
-    const reviewKey = this.alertReviewKeyOf(payload);
-    if (this.alertApprovedKey && this.alertApprovedKey === reviewKey) {
-      this.alertApprovedKey = '';
-      this.performQuoteSubmit(prepared);
-      return;
-    }
-    this.runQuoteAlertPreflight(prepared, payload, reviewKey);
-  },
-
-  // 点提交报价：基本信息校验通过后自动跑 AI 预警与市场价核查；无待处理预警直接发，有问题交给店员决定。
-  runQuoteAlertPreflight(prepared, payload) {
-    this.setData({ submitting: true, alertChecking: true, alertReviewMode: false });
-    if (wx.showLoading) wx.showLoading({ title: 'AI 检查中…', mask: true });
-    Promise.resolve().then(() => api.scanOrderAlerts(this.data.orderId, Object.assign({}, payload, { includeMarket: true })))
-      .then((view) => {
-        if (wx.hideLoading) wx.hideLoading();
-        const pending = Number(view && view.counts && view.counts.pending) || 0;
-        const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-        if (pending > 0) {
-          this.setData({ submitting: false, alertChecking: false, alertReviewMode: true }, () => {
-            if (panel && typeof panel.presentReview === 'function') {
-              panel.presentReview(view);
-            } else if (panel) {
-              panel.applyView(view);
-              panel.openPanel();
-            }
-          });
-          return;
-        }
-        if (panel && typeof panel.applyView === 'function') {
-          panel.applyView(view);
-          if (typeof panel.notifyState === 'function') panel.notifyState();
-        }
-        this.performQuoteSubmit(prepared);
-      })
-      .catch((error) => {
-        if (wx.hideLoading) wx.hideLoading();
-        this.setData({ submitting: false, alertChecking: false, alertReviewMode: false });
-        wx.showModal({
-          title: 'AI 检查未完成',
-          content: ((error && error.message) || '网络异常') + '，报价还没发给车主。',
-          confirmText: '直接发送',
-          cancelText: '返回修改',
-          success: (res) => {
-            if (res && res.confirm) this.performQuoteSubmit(prepared);
-          }
-        });
-      });
+    this.performQuoteSubmit(prepared);
   },
 
   performQuoteSubmit(prepared) {
@@ -2598,8 +2464,7 @@ Page({
       lines, usedPending, usedPendingKeys, repairCandidates,
       feeTerms, lockedAuthorizationTerms, customTerms
     } = prepared;
-    this.alertApprovedKey = '';
-    this.setData({ submitting: true, alertChecking: false, alertReviewMode: false });
+    this.setData({ submitting: true });
     let quoteIssued = false;
     let reportMissing = false;
     api.saveQuote(this.data.orderId, lines, {

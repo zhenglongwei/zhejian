@@ -90,7 +90,7 @@ const PRECHECK_INTAKE_FIELDS = [
   { key: 'mileage', label: '里程数', required: true },
   { key: 'demand', label: '客户诉求', required: true },
   { key: 'symptomCondition', label: '故障出现时间与条件（冷/热车、低/高速）', required: 'conditional' },
-  { key: 'fuelLevel', label: '油量/电量', required: true },
+  { key: 'fuelLevel', label: '油量/电量', required: false },
   { key: 'belongings', label: '随车物品与贵重物品确认', required: true }
 ];
 

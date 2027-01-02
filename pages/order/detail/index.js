@@ -5,6 +5,7 @@ const { STAGES, STAGE_LABELS } = require('../../../constants/enums');
 const { formatMoney, formatDate, maskPhone } = require('../../../utils/format');
 const { lineAmountCents } = require('../../../utils/quote-line');
 const { handlingLabel } = require('../../../constants/precheck-report');
+const { fuelTypeLabel } = require('../../../constants/vehicle-precheck');
 const { buildReportPicker } = require('../../../utils/quote-report');
 const { refreshPermissions, ensurePermission, can, roleLabel, PERMISSIONS } = require('../../../constants/permissions');
 const { handoverReadiness } = require('../../../utils/handover-readiness');
@@ -121,6 +122,7 @@ Page({
     qualityCheckViews: [],
     showEnd: false,
     endReason: '',
+    sendingReport: false,
     ownerLink: null,
     ownerLinkTitle: '',
     ownerLinkTip: '',
@@ -385,6 +387,7 @@ Page({
       timeText: formatDate(item.at, true)
     }));
     this.setData({
+      vehicleFuelTypeText: order.fuelType && order.fuelType !== 'unknown' ? fuelTypeLabel(order.fuelType) : '',
       workflowActions,
       moreActions: workflowActions.slice(1),
       moreActionsOpen: false,
@@ -1926,6 +1929,42 @@ Page({
   },
 
   noop() {},
+
+  sendPrecheckReport() {
+    if (this._sendingPrecheckReport) return;
+    if (!ensurePermission(this, PERMISSIONS.ORDER_READ)) return;
+    const order = this.data.order || {};
+    const datasets = { currentTarget: { dataset: { scope: 'precheck' } } };
+    if ((order.precheckReports || []).length) {
+      this.openOwnerLink(datasets);
+      return;
+    }
+    this._sendingPrecheckReport = true;
+    this.setData({ sendingReport: true });
+    wx.showLoading({ title: '发布检测报告', mask: true });
+    api.publishPrecheckReport(this.orderId).then(() => {
+      wx.hideLoading();
+      this.refresh({ silent: true });
+      this.openOwnerLink(datasets);
+    }).catch((error) => {
+      wx.hideLoading();
+      const message = (error && error.message) || '请先补齐异常项处理结论后再发送';
+      wx.showModal({
+        title: '暂时无法发送检测报告',
+        content: message,
+        confirmText: '去处理',
+        cancelText: '取消',
+        success: (res) => {
+          if (res.confirm) this.goPrecheckReport();
+        },
+        fail: () => wx.showToast({ title: message, icon: 'none', duration: 2600 })
+      });
+    }).finally(() => {
+      wx.hideLoading();
+      this._sendingPrecheckReport = false;
+      this.setData({ sendingReport: false });
+    });
+  },
 
   openOwnerLink(event) {
     const requestedScope = event.currentTarget.dataset.scope;

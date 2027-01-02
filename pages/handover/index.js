@@ -33,10 +33,6 @@ Page({
   data: {
     orderId: '',
     order: null,
-    alertPending: 0,
-    alertLoading: false,
-    alertError: false,
-    alertNudge: false,
     report: null,
     diagnosisOnly: false,
     oldParts: 'take',
@@ -61,8 +57,6 @@ Page({
     reportPreviewSections: [],
     reportPreviewOpen: false,
     submitting: false,
-    alertChecking: false,
-    alertReviewMode: false,
     delivered: false,
     caseId: '',
     canHandover: false,
@@ -108,7 +102,6 @@ Page({
 
   onUnload() {
     this._unloaded = true;
-    if (this._alertScanTimer) clearTimeout(this._alertScanTimer);
     if (this._photoQueue) this._photoQueue.clear();
     if (this.draft) this.draft.flush();
   },
@@ -685,49 +678,12 @@ Page({
     if (this.draft) this.draft.schedule();
   },
 
-  // 预警按当前填写的交车里程判断：与进店里程相同时提醒核对。
-  scanAlerts() {
-    if (!this.selectComponent) return;
-    const panel = this.selectComponent('#ai-alerts');
-    if (!panel) {
-      if (this.alertScanRetried) return;
-      this.alertScanRetried = true;
-      setTimeout(() => this.scanAlerts(), 200);
-      return;
-    }
-    panel.scan({ finalMileage: this.data.finalMileage });
-  },
-
-  onAlertsRescan() {
-    this.scanAlerts();
-  },
-
-  onMarketScan() {
-    const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-    if (panel && typeof panel.scanMarket === 'function') panel.scanMarket({ finalMileage: this.data.finalMileage });
-  },
-
-  onAlertState(event) {
-    const detail = (event && event.detail) || {};
-    this.setData({
-      alertPending: Number(detail.pending) || 0,
-      alertLoading: !!detail.loading,
-      alertError: !!detail.hasError,
-      alertNudge: !!detail.nudge
-    });
-  },
-
-  openAiAlerts() {
-    const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-    if (panel && typeof panel.openPanel === 'function') panel.openPanel();
-  },
-
   onFieldInput(event) {
     if (this.data.delivered || this.data.submitting) return;
     const field = event.currentTarget.dataset.field;
     let value = event.detail.value;
     if (field === 'finalMileage') value = mileageDigits(value);
-    const patch = { [field]: value, alertReviewMode: false };
+    const patch = { [field]: value };
     if (field === 'warrantyNote') {
       patch.warrantyNote = value;
     }
@@ -1391,55 +1347,6 @@ Page({
       return;
     }
     if (!this.validateBeforeSubmit()) return;
-    this.runHandoverAlertCheck();
-  },
-
-  // 确认交车时才跑 AI 预警：无待处理预警直接交车，有问题打开抽屉由店员决定继续或返回修改。
-  runHandoverAlertCheck() {
-    this.setData({ submitting: true, alertChecking: true, alertReviewMode: false });
-    if (wx.showLoading) wx.showLoading({ title: 'AI 检查中…', mask: true });
-    Promise.resolve().then(() => api.scanOrderAlerts(this.data.orderId, { finalMileage: this.data.finalMileage }))
-      .then((view) => {
-        if (wx.hideLoading) wx.hideLoading();
-        const pending = Number(view && view.counts && view.counts.pending) || 0;
-        const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-        if (pending > 0) {
-          this.setData({ submitting: false, alertChecking: false, alertReviewMode: true }, () => {
-            if (panel && typeof panel.presentReview === 'function') {
-              panel.presentReview(view);
-            } else if (panel) {
-              panel.applyView(view);
-              panel.openPanel();
-            }
-          });
-          return;
-        }
-        if (panel && typeof panel.applyView === 'function') {
-          panel.applyView(view);
-          if (typeof panel.notifyState === 'function') panel.notifyState();
-        }
-        this.setData({ submitting: false, alertChecking: false }, () => this.performSubmit());
-      })
-      .catch((error) => {
-        if (wx.hideLoading) wx.hideLoading();
-        this.setData({ submitting: false, alertChecking: false, alertReviewMode: false });
-        wx.showModal({
-          title: 'AI 检查未完成',
-          content: ((error && error.message) || '网络异常') + '，还未交车。',
-          confirmText: '直接交车',
-          cancelText: '返回修改',
-          success: (res) => {
-            if (res && res.confirm) this.performSubmit();
-          }
-        });
-      });
-  },
-
-  onAlertReviewProceed() {
-    if (this.data.submitting || this.data.delivered) return;
-    const panel = this.selectComponent && this.selectComponent('#ai-alerts');
-    if (panel && typeof panel.closePanel === 'function') panel.closePanel();
-    this.setData({ alertReviewMode: false });
     this.performSubmit();
   },
 
@@ -1447,7 +1354,7 @@ Page({
     if (this.data.submitting || this.data.delivered) return;
     const diagnosisOnly = this.data.diagnosisOnly;
     const oldParts = diagnosisOnly ? 'none' : this.deriveOldParts(this.data.order || {}).value;
-    this.setData({ submitting: true, alertChecking: false, alertReviewMode: false });
+    this.setData({ submitting: true });
     api.handover(this.data.orderId, {
       oldParts: oldParts || this.data.oldParts || 'not_applicable',
       cleaned: diagnosisOnly ? true : this.data.cleaned,

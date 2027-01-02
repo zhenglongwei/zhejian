@@ -104,10 +104,10 @@
         </view>
       </view>
 
-      <!-- 里程与油量/电量：各按里程表/油量表留证，OCR 任一照同时读两项回填两框；同屏读出两项升级为仪表照抵两项 -->
+      <!-- 里程与油量/电量：里程表必拍，油量/电量表选拍；OCR 任一仪表照同时读两项回填两框，同屏读出两项升级为仪表照 -->
       <view id="field-v2-evidence" class="v2-meter-group">
         <view class="form-row form-row--col">
-          <text class="form-label">里程<text class="form-label__optional">km</text></text>
+          <text class="form-label">里程<text class="v2-meter-hint__tag">必拍</text><text class="form-label__optional">km</text></text>
           <view class="v2-pf-row">
             <view wx:if="{{mileageSlot || (!intakeLocked && !readOnly)}}" class="v2-pf-slot {{mileageSlot ? 'has-photo' : ''}}" data-slot="mileage" bindtap="onFieldPhotoTap" aria-label="拍里程表">
               <block wx:if="{{mileageSlot}}">
@@ -126,7 +126,7 @@
           </view>
         </view>
         <view class="form-row form-row--col">
-          <text class="form-label">油量 / 电量</text>
+          <text class="form-label">油量 / 电量<text class="form-label__optional">选拍</text></text>
           <view class="v2-pf-row">
             <view wx:if="{{fuelSlot || (!intakeLocked && !readOnly)}}" class="v2-pf-slot {{fuelSlot ? 'has-photo' : ''}}" data-slot="fuel" bindtap="onFieldPhotoTap" aria-label="拍油量表">
               <block wx:if="{{fuelSlot}}">
@@ -144,7 +144,7 @@
             </view>
           </view>
         </view>
-        <view class="v2-meter-hint"><text class="v2-meter-hint__tag">必拍</text><text wx:if="{{dashboardRecognizing}}">{{dashboardRecognizingText}}</text></view>
+        <view wx:if="{{dashboardRecognizing}}" class="v2-meter-hint"><text>{{dashboardRecognizingText}}</text></view>
       </view>
 
       <view id="field-intake-demand" class="form-row form-row--col v2-last-field {{fieldErrors.demand ? 'form-field--error' : ''}} {{formErrorFocus === 'field-intake-demand' ? 'form-field--focus' : ''}}">
@@ -163,12 +163,12 @@
             <view class="card-title">环检留证</view>
             <text class="v2-card-sub">外观、玻璃、仪表灯状态确认；异常照片选拍</text>
           </view>
-          <text wx:if="{{!readOnly && !recordsLocked}}" class="v2-quick-normal" bindtap="markRingAllNormal">一键正常</text>
         </view>
         <block wx:for="{{checklist}}" wx:for-item="group" wx:for-index="gi" wx:key="group">
           <block wx:if="{{group.isRingGroup}}">
             <view wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-              <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
+              <template wx:if="{{item.v2Item}}" is="checkItemV2" data="{{item, index: ii, list: 'checklist', gi: gi, v2Results, actionOptions, handlingOptions, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:else is="checkItem" data="{{item, index: ii, list: 'checklist', gi: gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
             </view>
           </block>
         </block>
@@ -469,7 +469,8 @@
 
         <view wx:if="{{!group.collapsed}}" class="check-group__body">
           <block wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-            <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:if="{{item.v2Item}}" is="checkItemV2" data="{{item, index: ii, list: 'checklist', gi: gi, v2Results, actionOptions, handlingOptions, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:else is="checkItem" data="{{item, index: ii, list: 'checklist', gi: gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
           </block>
         </view>
       </view>
@@ -489,7 +490,8 @@
         </view>
         <view class="check-group__body">
           <block wx:for="{{extras}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-            <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:if="{{item.v2Item}}" is="checkItemV2" data="{{item, index: ii, list: 'extras', gi: 0, v2Results, actionOptions, handlingOptions, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:else is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
           </block>
         </view>
       </view>
@@ -550,13 +552,13 @@
       </view>
       <view class="v2-summary-row">
         <view class="v2-summary-main">
-          <view class="v2-summary-title v2-summary-status {{!hasOdometerPhoto || !hasFuelPhoto ? 'is-warn' : 'is-ok'}}">{{meterEvidenceText}}</view>
+          <view class="v2-summary-title v2-summary-status {{!hasOdometerPhoto ? 'is-warn' : 'is-ok'}}">{{meterEvidenceText}}</view>
         </view>
-        <text class="v2-summary-edit {{!hasOdometerPhoto || !hasFuelPhoto ? 'is-warn' : ''}}" data-step="1" bindtap="goV2Step">补拍照片</text>
+        <text class="v2-summary-edit {{!hasOdometerPhoto ? 'is-warn' : ''}}" data-step="1" bindtap="goV2Step">补拍照片</text>
       </view>
       <view class="v2-summary-row">
         <view class="v2-summary-main">
-          <view class="v2-summary-title v2-summary-status {{checklist[0].doneCount === 3 ? 'is-ok' : ''}}">环检 {{checklist[0].doneCount || 0}}/3<text wx:if="{{checklist[0].abnormalCount}}" class="v2-summary-warn"> · 异常 {{checklist[0].abnormalCount}} 项</text></view>
+          <view class="v2-summary-title v2-summary-status {{checklist[0].abnormalCount ? 'is-warn' : 'is-ok'}}">{{ringProgressText}}</view>
           <view class="v2-summary-sub">外观与轮毂、玻璃、仪表故障灯留证</view>
         </view>
         <text class="v2-summary-edit" data-step="2" bindtap="goV2Step">改环检</text>
@@ -601,7 +603,7 @@
       </view>
 
       <!-- AI 直出 + 手动补充的车辆正式检查项（四分组） -->
-      <view wx:if="{{vehicleItemCount || extras.length}}" id="v2-vehicle-checklist" class="card checklist-card">
+      <view wx:if="{{vehicleItemCount || extras.length}}" id="v2-vehicle-checklist" class="card checklist-card v2-checklist-card">
         <view class="checklist-head">
           <view class="checklist-head__title">
             <view class="card-title">本次车辆检查清单</view>
@@ -618,13 +620,14 @@
                   <text class="check-group__name">{{group.groupName}}</text>
                   <text wx:if="{{group.abnormalCount}}" class="check-group__abnormal">{{group.abnormalCount}} 异常</text>
                 </view>
-                <view class="check-group__meta"><text>{{group.doneCount}} 已确认</text><text wx:if="{{group.requiredLeft}}" class="check-group__required"> · 必检剩 {{group.requiredLeft}}</text></view>
+                <view class="check-group__meta"><text>共 {{group.activeTotal || group.items.length}} 项 · 异常 {{group.abnormalCount || 0}} 项</text></view>
               </view>
               <view class="check-group__right"><view class="inspect-chevron {{group.collapsed ? 'is-collapsed' : ''}}"></view></view>
             </view>
             <view wx:if="{{!group.collapsed}}" class="check-group__body">
               <view wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-                <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
+                <template wx:if="{{item.v2Item}}" is="checkItemV2" data="{{item, index: ii, list: 'checklist', gi: gi, v2Results, actionOptions, handlingOptions, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:else is="checkItem" data="{{item, index: ii, list: 'checklist', gi: gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
               </view>
             </view>
           </view>
@@ -641,7 +644,8 @@
             </view>
             <view class="check-group__body">
               <view wx:for="{{extras}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-                <template is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
+                <template wx:if="{{item.v2Item}}" is="checkItemV2" data="{{item, index: ii, list: 'extras', gi: 0, v2Results, actionOptions, handlingOptions, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:else is="checkItem" data="{{item, index: ii, list: 'extras', gi: 0, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
               </view>
             </view>
           </view>
@@ -656,13 +660,14 @@
                   <text class="check-group__name">{{group.groupName}}</text>
                   <text wx:if="{{group.abnormalCount}}" class="check-group__abnormal">{{group.abnormalCount}} 异常</text>
                 </view>
-                <view class="check-group__meta"><text>{{group.doneCount}} 已确认</text><text wx:if="{{group.requiredLeft}}" class="check-group__required"> · 必检剩 {{group.requiredLeft}}</text></view>
+                <view class="check-group__meta"><text>共 {{group.activeTotal || group.items.length}} 项 · 异常 {{group.abnormalCount || 0}} 项</text></view>
               </view>
               <view class="check-group__right"><view class="inspect-chevron {{group.collapsed ? 'is-collapsed' : ''}}"></view></view>
             </view>
             <view wx:if="{{!group.collapsed}}" class="check-group__body">
               <view wx:for="{{group.items}}" wx:for-item="item" wx:for-index="ii" wx:key="key">
-                <template is="checkItem" data="{{item, index: ii, list: 'checklist', gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
+                <template wx:if="{{item.v2Item}}" is="checkItemV2" data="{{item, index: ii, list: 'checklist', gi: gi, v2Results, actionOptions, handlingOptions, readOnly, intakeLocked, formErrorFocus}}" />
+            <template wx:else is="checkItem" data="{{item, index: ii, list: 'checklist', gi: gi, results, handlingOptions, precheckMode, readOnly, intakeLocked, formErrorFocus}}" />
               </view>
             </view>
           </view>
@@ -775,6 +780,191 @@
   </view>
 </view>
 
+<template name="checkItemV2">
+  <view
+    id="item-{{item.key}}"
+    class="check-item check-item--v2 result-{{item.result || 'none'}} {{(item.result === 'normal' || item.result === 'na') && !item.resultEditing ? 'is-compact' : ''}} {{item.locked ? 'check-item--locked' : ''}} {{item.invalid ? 'is-invalid' : ''}} {{item.aiReview ? 'check-item--ai-review' : ''}} {{item.aiFocus ? 'check-item--ai-focus' : ''}} {{formErrorFocus === 'item-' + item.key ? 'check-item--focus' : ''}}"
+    hidden="{{!item.visible || item.aiSwitchHidden}}"
+  >
+    <view class="v2-card__head">
+      <text class="v2-card__seq">{{item.seq}}</text>
+      <view class="v2-card__main">
+        <view class="v2-card__title-row">
+          <text class="v2-card__title {{item.vehiclePlanItem && (item.vehicleGuide || item.vehicleReason) ? 'is-expandable' : ''}}" data-item-key="{{item.key}}" bindtap="toggleVehicleItemGuide">{{item.name}}</text>
+          <view wx:if="{{item.vehiclePlanItem && (item.vehicleGuide || item.vehicleReason)}}" class="vehicle-guide-arrow {{item.guideExpanded ? 'is-open' : ''}}" data-item-key="{{item.key}}" catchtap="toggleVehicleItemGuide"></view>
+          <view class="v2-card__spacer"></view>
+          <view wx:if="{{item.result}}" class="v2-result-badge v2-result-badge--{{item.result}} {{!item.locked && !readOnly && item.result !== 'abnormal' ? 'is-tappable' : ''}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" catchtap="toggleResultEditing">
+            <text class="v2-result-badge__mark">{{item.result === 'normal' ? '✓' : (item.result === 'abnormal' ? '!' : '—')}}</text>
+            <text class="v2-result-badge__text">{{item.result === 'normal' ? '正常' : (item.result === 'abnormal' ? '异常' : '本车无此装置')}}</text>
+            <view wx:if="{{!readOnly && !item.locked && item.result !== 'abnormal'}}" class="v2-result-badge__arrow {{item.resultEditing ? 'is-open' : ''}}"></view>
+          </view>
+          <view wx:if="{{item.aiJudgmentId && !readOnly}}" class="v2-card__remove" data-judgment-id="{{item.aiJudgmentId}}" catchtap="removePlanItem">×</view>
+          <view wx:if="{{item.aiAssistant && !readOnly}}" class="v2-card__remove" data-item-key="{{item.key}}" catchtap="removeAssistantItem">×</view>
+          <view wx:if="{{item.vehiclePlanItem && !item.locked && !readOnly && !intakeLocked}}" class="v2-card__remove" data-item-key="{{item.key}}" catchtap="removeVehiclePlanItem">×</view>
+          <view wx:if="{{list === 'extras' && !item.vehiclePlanItem && !item.aiJudgmentId && !item.aiAssistant && !item.locked && !readOnly && !intakeLocked}}" class="v2-card__remove" data-item-key="{{item.key}}" catchtap="removeExtraItem">×</view>
+        </view>
+
+        <view wx:if="{{item.aiReview || item.oral || item.aiJudgmentId || item.aiAssistant || item.aiRelatedFixed}}" class="v2-card__alerts">
+          <text wx:if="{{item.aiReview}}" class="check-badge check-badge--ai">AI 已填 · 请确认</text>
+          <text wx:if="{{item.oral}}" class="check-badge check-badge--ai">按口述记正常</text>
+          <text wx:if="{{item.aiJudgmentId || item.aiAssistant}}" class="check-badge check-badge--ai">AI 推荐</text>
+          <text wx:if="{{item.aiRelatedFixed}}" class="check-badge check-badge--related">补充：{{item.aiRelatedFixed}}</text>
+        </view>
+
+        <view class="v2-card__tags">
+          <text wx:if="{{item.safety}}" class="check-badge check-badge--safety">安全</text>
+          <text wx:if="{{item.quantified}}" class="check-badge check-badge--q">读数</text>
+          <text wx:if="{{item.vehiclePlanItem && item.isBaseline}}" class="check-badge check-badge--base">标准项</text>
+          <text wx:if="{{item.vehiclePlanItem}}" class="check-badge">{{item.methodLabel}}</text>
+          <text wx:if="{{item.vehiclePlanItem}}" class="v2-core-chip {{item.planRequired ? 'is-core' : ''}} {{item.locked ? 'is-locked' : ''}}" data-item-key="{{item.key}}" catchtap="toggleVehicleItemRequired">{{item.planRequired ? '重点必查' : '常规项'}}</text>
+        </view>
+
+        <view wx:if="{{item.vehiclePlanItem && item.guideExpanded && (item.vehicleGuide || item.vehicleReason)}}" class="vehicle-guide">
+          <text wx:if="{{item.vehicleGuide}}" class="vehicle-guide__line">怎么查：{{item.vehicleGuide}}</text>
+          <text wx:if="{{item.vehicleReason}}" class="vehicle-guide__why">{{item.isBaseline ? '依据' : '本车理由'}}：{{item.vehicleReason}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{(item.result === 'normal' || item.result === 'na') && !item.resultEditing}}" class="v2-compact-meta">
+      <text wx:if="{{item.measure}}" class="v2-compact-meta__measure">{{item.measure}}</text>
+      <text wx:if="{{item.measure && item.standardHint}}" class="v2-compact-meta__std">{{item.standardHint}}</text>
+    </view>
+
+    <block wx:if="{{!item.result || item.result === 'abnormal' || item.resultEditing}}">
+      <view class="check-seg check-seg--v2" role="group" aria-label="{{item.name}}检查结果">
+        <view
+          wx:for="{{v2Results}}"
+          wx:for-item="res"
+          wx:for-index="ri"
+          wx:key="key"
+          class="check-seg__opt check-seg__opt--{{res.key}} {{item.result === res.key ? 'is-on' : ''}} {{item.locked ? 'is-disabled' : ''}}"
+          data-list="{{list}}"
+          data-gi="{{gi}}"
+          data-ii="{{index}}"
+          data-item-key="{{item.key}}"
+          data-result="{{res.key}}"
+          bindtap="setResult"
+          hover-class="check-seg__opt--hover"
+          hover-stay-time="80"
+        >
+          <text class="check-seg__mark">{{res.key === 'normal' ? '✓' : (res.key === 'abnormal' ? '!' : '—')}}</text>
+          <text class="check-seg__label">{{res.short}}</text>
+        </view>
+      </view>
+
+      <view wx:if="{{item.result === 'normal' || item.result === 'abnormal'}}" class="v2-row v2-measure">
+        <text class="v2-row__label">测量</text>
+        <view class="v2-measure__box {{item.result === 'abnormal' ? 'is-abnormal' : ''}} {{item.measure ? 'has-value' : ''}}">
+          <input wx:if="{{!item.locked}}" class="v2-measure__input" placeholder-class="v2-input-ph" value="{{item.measure}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemMeasureInput" placeholder="输入实测值" maxlength="40" />
+          <text wx:else class="v2-measure__value">{{item.measure || '—'}}</text>
+          <text wx:if="{{item.standardHint && item.measure}}" class="v2-measure__std">{{item.standardHint}}</text>
+        </view>
+      </view>
+
+      <block wx:if="{{item.result === 'abnormal' && item.locked}}">
+        <view class="v2-row">
+          <text class="v2-row__label">建议</text>
+          <text class="v2-row__text">{{item.actionLabel || '—'}}<text wx:if="{{item.handlingLabel}}"> · {{item.handling === 'observe' ? '先观察' : item.handlingLabel}}</text></text>
+        </view>
+        <view wx:if="{{item.bodyPart}}" class="v2-row">
+          <text class="v2-row__label">部位</text>
+          <text class="v2-row__text">{{item.bodyPart}}</text>
+        </view>
+        <view wx:if="{{item.note}}" class="v2-row">
+          <text class="v2-row__label">现象</text>
+          <text class="v2-row__text">{{item.note}}</text>
+        </view>
+      </block>
+
+      <block wx:if="{{item.result === 'abnormal' && !item.locked}}">
+        <view class="v2-row">
+          <text class="v2-row__label">建议</text>
+          <view class="v2-actions">
+            <view
+              wx:for="{{actionOptions}}"
+              wx:for-item="a"
+              wx:key="key"
+              class="v2-action {{item.action === a.key ? 'is-on' : ''}}"
+              data-list="{{list}}"
+              data-gi="{{gi}}"
+              data-ii="{{index}}"
+              data-item-key="{{item.key}}"
+              data-action="{{a.key}}"
+              bindtap="setAction"
+              hover-class="v2-action--hover"
+            >{{a.short}}</view>
+          </view>
+        </view>
+
+        <view class="v2-row">
+          <text class="v2-row__label">时机</text>
+          <view class="v2-timing">
+            <view
+              wx:for="{{handlingOptions}}"
+              wx:for-item="h"
+              wx:for-index="hi"
+              wx:key="key"
+              class="v2-timing__opt v2-timing__opt--{{h.key}} {{item.handling === h.key ? 'is-on' : ''}}"
+              data-list="{{list}}"
+              data-gi="{{gi}}"
+              data-ii="{{index}}"
+              data-item-key="{{item.key}}"
+              data-handling="{{h.key}}"
+              bindtap="setHandling"
+              hover-class="v2-timing__opt--hover"
+            >{{h.key === 'observe' ? '先观察' : h.label}}</view>
+          </view>
+        </view>
+
+        <view class="v2-row">
+          <text class="v2-row__label">照片</text>
+          <view class="v2-photos">
+            <view wx:for="{{item.boundPhotos}}" wx:for-item="bp" wx:key="id" class="photo-item inspect-photo evidence-photo v2-photo">
+              <image wx:if="{{bp.previewUrl || bp.url}}" src="{{bp.previewUrl || bp.url}}" mode="aspectFill" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="previewPhoto" binderror="onPhotoImageError" />
+              <view wx:else class="photo-placeholder">待上传</view>
+              <view wx:if="{{bp.uploading || bp.uploadError}}" class="inspect-photo__status {{bp.uploadError ? 'inspect-photo__status--error' : ''}}" data-list="inspection" data-index="{{bp.photosIndex}}" bindtap="retryPhotoUpload">{{bp.uploadError ? '重试' : '上传中'}}</view>
+              <view wx:if="{{!bp.locked}}" class="inspect-photo__del" data-index="{{bp.photosIndex}}" catchtap="removePhoto">×</view>
+            </view>
+            <view class="v2-photo-add" data-item-key="{{item.key}}" data-body-part="{{item.bodyPart}}" bindtap="addItemPhoto" hover-class="v2-photo-add--hover">
+              <text class="v2-photo-add__plus">＋</text>
+              <text class="v2-photo-add__text">拍照</text>
+            </view>
+          </view>
+        </view>
+
+        <view wx:if="{{!readOnly}}" class="v2-ai-row">
+          <view class="v2-ai-link {{item.aiState === 'loading' ? 'is-loading' : ''}}" data-item-key="{{item.key}}" data-force="{{item.aiApplied || item.aiState === 'error' || item.aiState === 'notice'}}" bindtap="recognizeItem" hover-class="v2-ai-link--hover">
+            <text class="v2-ai-link__spark">AI</text>
+            <text>{{item.aiState === 'loading' ? '正在识别部位、现象与建议…' : (item.aiApplied ? '重新识别' : '帮我识别并填写')}}</text>
+          </view>
+          <view wx:if="{{item.aiMessage}}" class="v2-ai-msg {{item.aiState === 'error' ? 'is-error' : ''}} {{item.aiState === 'notice' ? 'is-notice' : ''}}">{{item.aiMessage}}</view>
+        </view>
+
+        <view wx:if="{{!item.symptomOnly}}" class="v2-row">
+          <text class="v2-row__label">部位</text>
+          <input class="v2-input {{item.bodyPart ? 'has-value' : ''}}" placeholder-class="v2-input-ph" value="{{item.bodyPart}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" bindinput="onItemBodyPartInput" placeholder="{{item.bodyPartPlaceholder}}" maxlength="120" />
+        </view>
+
+        <view class="v2-row">
+          <text class="v2-row__label">{{item.symptomOnly ? '症状' : '现象'}}</text>
+          <textarea class="v2-input v2-textarea {{item.note ? 'has-value' : ''}}" placeholder-class="v2-input-ph" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.notePlaceholder}}" />
+        </view>
+      </block>
+
+      <view wx:if="{{item.result === 'abnormal' && item.action && item.handling}}" class="v2-owner-preview">
+        <text class="v2-owner-preview__label">车主会看到</text>
+        <text class="v2-owner-preview__action">建议{{item.actionLabel}}</text>
+        <text class="v2-owner-preview__timing v2-owner-preview__timing--{{item.handling}}">{{item.handling === 'observe' ? '先观察' : item.handlingLabel}}</text>
+      </view>
+    </block>
+
+    <view wx:if="{{item.invalid}}" class="check-item__error">
+      <text class="check-item__error-mark">!</text>
+      <text>{{item.errorText}}</text>
+    </view>
+  </view>
+</template>
 <template name="checkItem">
   <view
     id="item-{{item.key}}"
@@ -809,7 +999,26 @@
           <text wx:if="{{item.vehicleReason}}" class="vehicle-guide__why">{{item.isBaseline ? '依据' : '本车理由'}}：{{item.vehicleReason}}</text>
         </view>
 
-        <view class="check-seg" role="group" aria-label="{{item.name}}检查结果">
+        <view wx:if="{{item.v2Item}}" class="check-seg check-seg--v2" role="group" aria-label="{{item.name}}检查结果">
+          <view
+            wx:for="{{v2Results}}"
+            wx:for-item="res"
+            wx:for-index="ri"
+            wx:key="key"
+            class="check-seg__opt check-seg__opt--{{res.key}} {{item.result === res.key ? 'is-on' : ''}} {{item.locked ? 'is-disabled' : ''}}"
+            data-list="{{list}}"
+            data-gi="{{gi}}"
+            data-ii="{{index}}"
+            data-item-key="{{item.key}}"
+            data-result="{{res.key}}"
+            bindtap="setResult"
+            hover-class="check-seg__opt--hover"
+            hover-stay-time="80"
+          >
+            <text class="check-seg__label">{{res.short}}</text>
+          </view>
+        </view>
+        <view wx:else class="check-seg" role="group" aria-label="{{item.name}}检查结果">
           <view
             wx:for="{{results}}"
             wx:for-item="res"
@@ -829,6 +1038,16 @@
             <text class="check-seg__label">{{res.short}}</text>
           </view>
         </view>
+
+        <view wx:if="{{item.v2Item && (item.result === 'normal' || item.result === 'abnormal')}}" class="v2-measure">
+          <view class="v2-measure__head">
+            <text class="check-field__label">测量</text>
+            <text wx:if="{{item.standardHint}}" class="v2-measure__std">{{item.standardHint}}</text>
+          </view>
+          <input wx:if="{{!item.locked}}" class="input v2-measure__input {{item.measure ? 'has-value' : ''}}" value="{{item.measure}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemMeasureInput" placeholder="实测值，如 2.5" maxlength="40" />
+          <text wx:else class="v2-measure__readonly">{{item.measure || '—'}}</text>
+        </view>
+
       </view>
     </view>
 
@@ -838,7 +1057,8 @@
     </view>
 
     <view wx:if="{{item.result === 'abnormal' && item.locked}}" class="check-evidence check-evidence--locked">
-      <text class="check-evidence__locked-title">{{item.handlingLabel || '未选处理结论'}}</text>
+      <text class="check-evidence__locked-title">{{item.v2Item && item.actionLabel ? ('建议' + item.actionLabel + (item.handlingLabel ? ' · ' + item.handlingLabel : '')) : (item.handlingLabel || '未选处理结论')}}</text>
+      <text wx:if="{{item.measure}}" class="check-evidence__locked-text">测量：{{item.measure}}</text>
       <text wx:if="{{item.handlingDescription}}" class="check-evidence__locked-text">{{item.handlingDescription}}</text>
       <text class="check-evidence__locked-text"><block wx:if="{{item.bodyPart}}">部位：{{item.bodyPart}}</block><block wx:if="{{item.bodyPart && item.note}}"> · </block><block wx:if="{{item.note}}">现象说明：{{item.note}}</block></text>
     </view>
@@ -847,7 +1067,29 @@
       <view class="check-evidence">
         <view class="check-evidence__title-row">
           <text class="check-evidence__title">异常证据</text>
-          <text class="check-evidence__required">{{item.symptomOnly ? '两项齐全才能完成' : '三项齐全才能完成'}}</text>
+          <text class="check-evidence__required">{{item.v2Item ? '建议、时机、照片、现象齐全才能完成' : (item.symptomOnly ? '两项齐全才能完成' : '三项齐全才能完成')}}</text>
+        </view>
+
+        <view wx:if="{{item.v2Item}}" class="check-field">
+          <view class="check-field__head">
+            <text class="check-field__label">建议</text>
+            <text wx:if="{{item.actionReady}}" class="check-field__state is-ready">✓ 已选择</text>
+          </view>
+          <view class="v2-actions">
+            <view
+              wx:for="{{actionOptions}}"
+              wx:for-item="a"
+              wx:key="key"
+              class="v2-action {{item.action === a.key ? 'is-on' : ''}}"
+              data-list="{{list}}"
+              data-gi="{{gi}}"
+              data-ii="{{index}}"
+              data-item-key="{{item.key}}"
+              data-action="{{a.key}}"
+              bindtap="setAction"
+              hover-class="v2-action--hover"
+            >{{a.short}}</view>
+          </view>
         </view>
 
         <view class="check-field">
@@ -929,16 +1171,18 @@
           <textarea class="input input--area check-evidence__textarea {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemNoteInput" maxlength="500" placeholder="{{item.notePlaceholder}}" />
         </view>
       </view>
+      <view wx:if="{{item.v2Item && (item.actionLabel || item.handlingLabel)}}" class="v2-owner-preview">车主会看到 {{item.action ? '建议' + item.actionLabel : '异常'}}{{item.handling ? ' · ' + item.handlingLabel : ''}}</view>
     </block>
 
-    <view wx:if="{{item.result === 'na' && !item.locked}}" class="check-evidence check-evidence--na">
+    <view wx:if="{{item.v2Item && item.result === 'na'}}" class="check-evidence check-evidence--na v2-na-note">本车无此装置</view>
+    <view wx:if="{{item.result === 'na' && !item.locked && !item.v2Item}}" class="check-evidence check-evidence--na">
       <view class="check-field__head">
         <text class="check-field__label">不适用原因</text>
         <text class="check-field__state {{item.noteReady ? 'is-ready' : 'is-required'}}">{{item.noteReady ? '✓ 已填写' : '必填'}}</text>
       </view>
       <input class="input {{item.note ? 'has-value' : ''}}" value="{{item.note}}" data-list="{{list}}" data-gi="{{gi}}" data-ii="{{index}}" data-item-key="{{item.key}}" bindinput="onItemNoteInput" placeholder="如：无备胎 / 暂无法检查" maxlength="500" />
     </view>
-    <view wx:if="{{item.result === 'na' && item.locked}}" class="check-evidence check-evidence--locked">
+    <view wx:if="{{item.result === 'na' && item.locked && !item.v2Item}}" class="check-evidence check-evidence--locked">
       <text class="check-evidence__locked-title">不适用</text>
       <text class="check-evidence__locked-text">{{item.note || '未填写原因'}}</text>
     </view>

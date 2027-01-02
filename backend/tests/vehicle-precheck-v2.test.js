@@ -162,7 +162,7 @@ function createServiceHarness(options = {}) {
     fetchCalls.push({ url, body: JSON.parse(init.body) });
     const model = JSON.parse(init.body).model;
     if (model === 'review-model') return jsonResponse({ verdicts: [] });
-    return jsonResponse({ summary: '凯美瑞 2.0L 定向检测', items: [cand('气门室盖渗油观察', { part: '气门室盖' })] });
+    return jsonResponse({ mode: 'maintenance', summary: '凯美瑞 2.0L 定向检测', items: [cand('气门室盖渗油观察', { part: '气门室盖' })] });
   });
 
   const baseOptions = {
@@ -212,27 +212,30 @@ test('v2 护栏：拦施工词、拆件动作、纯电燃油车项、HEV 外接�
   assert.ok(many.items.filter((i) => i.core).length <= MAX_CORE_ITEMS);
 });
 
-test('v2 双照判定：一张 dashboard 同抵两项，分开两张也可；上传失败/无 URL/非 intake 不算', () => {
+test('v2 仪表留证判定：只硬卡里程表照片，油量表选拍；dashboard 同屏照可抵里程表；上传失败/无 URL/非 intake 不算', () => {
   assert.equal(missingIntakeEvidencePhotos(VALID_PHOTOS).length, 0);
   assert.equal(missingIntakeEvidencePhotos([
     { url: 'a.jpg', stage: 'intake', evidenceKind: 'odometer' },
     { url: 'b.jpg', evidenceKind: 'fuel_level' }
   ]).length, 0);
-  assert.deepEqual(missingIntakeEvidencePhotos([
+  assert.equal(missingIntakeEvidencePhotos([
     { url: 'a.jpg', stage: 'intake', evidenceKind: 'odometer' }
-  ]).map((m) => m.kind), ['fuel_level']);
+  ]).length, 0, '只拍里程表、不拍油量表也算留证齐全');
+  assert.deepEqual(missingIntakeEvidencePhotos([
+    { url: 'b.jpg', stage: 'intake', evidenceKind: 'fuel_level' }
+  ]).map((m) => m.kind), ['odometer'], '只拍油量表不能代替里程表');
   assert.equal(missingIntakeEvidencePhotos([
     { url: '', stage: 'intake', evidenceKind: 'dashboard' },
     { url: 'x.jpg', uploadError: true, stage: 'intake', evidenceKind: 'dashboard' },
     { url: 'w.jpg', stage: 'inspect', evidenceKind: 'dashboard' }
-  ]).length, 2);
+  ]).length, 1);
   assert.equal(normalizeVehicleFacts({ mileage: '9.2万公里', fuelType: '增程式' }).mileage, 92000);
   assert.equal(normalizeVehicleFacts({ mileage: '9.2万公里', fuelType: '增程式' }).fuelType, 'phev');
 });
 
 // ---------- 完成校验 / 缺口 / 接车确认 / 强行报价 ----------
 
-test('v2 完成校验：环车3项可选未检，核心项必确认、选检可不填，异常不要求照片，仪表双照必拍且不再卡油量文字', () => {
+test('v2 完成校验：环车3项可选未检，核心项必确认、选检可不填，异常不要求照片，仪表只卡里程表且不再卡油量文字', () => {
   const coreAbnormal = {
     name: '气门室盖渗油观察', checklistKey: 'vp_core1', planSource: 'ai_vehicle', planRequired: true, planMethod: 'visual',
     result: 'abnormal', handling: 'now', bodyPart: '气门室盖', note: '垫片渗油', photos: []
@@ -245,8 +248,9 @@ test('v2 完成校验：环车3项可选未检，核心项必确认、选检可�
   };
   assert.doesNotThrow(() => assertPrecheckComplete(v2Order(), payload, { roadTestRequired: false }));
 
-  assert.doesNotThrow(() => assertPrecheckComplete(v2Order(), { ...payload, fuelLevel: '' }), '双照已传齐时油量文字为空也允许通过');
-  assert.throws(() => assertPrecheckComplete(v2Order(), { ...payload, photos: [{ url: 'a.jpg', stage: 'intake', evidenceKind: 'odometer' }] }), /油量\/电量表照片/);
+  assert.doesNotThrow(() => assertPrecheckComplete(v2Order(), { ...payload, fuelLevel: '' }), '油量文字为空也允许通过');
+  assert.doesNotThrow(() => assertPrecheckComplete(v2Order(), { ...payload, photos: [{ url: 'a.jpg', stage: 'intake', evidenceKind: 'odometer' }] }), '只拍里程表、没拍油量表也允许通过');
+  assert.throws(() => assertPrecheckComplete(v2Order(), { ...payload, photos: [{ url: 'a.jpg', stage: 'intake', evidenceKind: 'fuel_level' }] }), /里程表照片/);
 
   const missingRing = payload.items.filter((it) => it.name !== ringChecklistItems()[0].name);
   assert.throws(() => assertPrecheckComplete(v2Order(), { ...payload, items: missingRing }), /尚未确认/);
@@ -260,7 +264,7 @@ test('v2 完成校验：环车3项可选未检，核心项必确认、选检可�
   assert.doesNotThrow(() => assertPrecheckComplete(v2Order(), { ...payload, items: payload.items.concat([{ ...liftNormal, result: 'unchecked' }]) }));
 });
 
-test('v2 缺口与接车确认 readiness：只卡仪表双照不卡油量文字，挂单 pendingRef 照片不算，v1 口径不受双照影响', () => {
+test('v2 缺口与接车确认 readiness：只卡里程表照片不卡油量，挂单 pendingRef 照片不算，v1 口径不受双照影响', () => {
   const gaps = precheckGaps(v2Order({ fuelLevel: '', photos: [] }));
   assert.ok(!gaps.some((g) => g.kind === 'intake' && g.text.includes('油量/电量')), '缺口列表不再要求手填油量/电量');
   assert.ok(gaps.some((g) => g.kind === 'intake_photo' && g.blocking));
@@ -275,6 +279,7 @@ test('v2 缺口与接车确认 readiness：只卡仪表双照不卡油量文字�
   assert.ok(pendingOnly.missing.includes('里程表照片'));
 
   assertMainQuoteIntakeEvidence(v2Order());
+  assertMainQuoteIntakeEvidence(v2Order({ photos: [{ url: 'a.jpg', stage: 'intake', evidenceKind: 'odometer' }] }));
   assert.throws(() => assertMainQuoteIntakeEvidence(v2Order({ photos: [] })), (err) => err.status === 400 && (err.data === 'INTAKE_EVIDENCE_REQUIRED' || JSON.stringify(err).includes('INTAKE_EVIDENCE_REQUIRED')));
 
   // v1 不受双照/油量约束
@@ -296,6 +301,7 @@ test('生成结果直接写入正式 InspectionItem（无待采用候选）；�
       h.fetchCalls.push({ url, body: JSON.parse(init.body) });
       assert.equal(JSON.parse(init.body).enable_thinking, false, '车辆检测显式关闭思考链以提速');
       return jsonResponse({
+        mode: 'maintenance',
         summary: '纯电定向',
         items: [cand('高压线束绝缘外观检查', { part: '高压线束' }), cand('机油液位与油尺检查', { part: '机油尺' })]
       });
@@ -358,7 +364,7 @@ test('异模型交叉复核 drop/revise 生效且不自由加项；复核失败�
           extraItems: [cand('复核私加项')]
         });
       }
-      return jsonResponse({ summary: '凯美瑞定向', items: three });
+      return jsonResponse({ mode: 'maintenance', summary: '凯美瑞定向', items: three });
     }
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol' } }, AUTH, h.runOptions());
@@ -375,7 +381,7 @@ test('异模型交叉复核 drop/revise 生效且不自由加项；复核失败�
     fetchImpl: async (url, init) => {
       const body = JSON.parse(init.body);
       if (body.model === 'review-model') return jsonResponse({ ok: true });
-      return jsonResponse({ summary: 's', items: three });
+      return jsonResponse({ mode: 'maintenance', summary: 's', items: three });
     }
   });
   const degraded = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol' } }, AUTH, h2.runOptions());
@@ -387,7 +393,7 @@ test('异模型交叉复核 drop/revise 生效且不自由加项；复核失败�
   // 主模型全部候选违规或接口 500：不写新会话、不覆盖已有项
   const before = h2.judgments.length;
   const badPrimary = h2.runOptions({
-    fetchImpl: async () => jsonResponse({ summary: 's', items: [cand('拆检变速箱总成', { guideText: '拆解变速箱壳体检查离合器片磨损程度' })] })
+    fetchImpl: async () => jsonResponse({ mode: 'maintenance', summary: 's', items: [cand('拆检变速箱总成', { guideText: '拆解变速箱壳体检查离合器片磨损程度' })] })
   });
   await assert.rejects(() => generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol' }, force: true }, AUTH, badPrimary), (err) => err.status === 502);
   assert.equal(h2.judgments.length, before);
@@ -413,7 +419,7 @@ test('直写正式清单合并：保留已录结论、更新未做项、清理�
     })
   });
   const generated = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol' } }, AUTH, h.runOptions({
-    fetchImpl: async () => jsonResponse({ summary: 's', items: genItems })
+    fetchImpl: async () => jsonResponse({ mode: 'maintenance', summary: 's', items: genItems })
   }));
   const [c0, c1, c2] = aiItemsOf(generated);
   assert.equal(generated.status, 'accepted');
@@ -444,7 +450,7 @@ test('直写正式清单合并：保留已录结论、更新未做项、清理�
   // 预检已完成后拒绝再次生成/采用
   h.order.precheckCompletedAt = new Date();
   await assert.rejects(() => generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol' }, force: true }, AUTH, h.runOptions({
-    fetchImpl: async () => jsonResponse({ summary: 's', items: genItems })
+    fetchImpl: async () => jsonResponse({ mode: 'maintenance', summary: 's', items: genItems })
   })), (err) => err.status === 409);
   await assert.rejects(() => adoptVehicleDetection('o_v2', { sessionId: generated.id }, AUTH, h.runOptions()), (err) => err.status === 409);
 });
@@ -452,7 +458,7 @@ test('直写正式清单合并：保留已录结论、更新未做项、清理�
 test('重新分析合并：排除名单不加回、按整单出结果不清空未赋结果项、手动项与免费深度项不被清理、已有结论不被覆盖', async () => {
   const reply = { items: [] };
   const h = createServiceHarness({
-    fetchImpl: async () => jsonResponse({ summary: 's', items: reply.items })
+    fetchImpl: async () => jsonResponse({ mode: 'maintenance', summary: 's', items: reply.items })
   });
   const opts = () => h.runOptions({ reviewConfig: { enabled: false, baseUrl: '', apiKey: '', model: '' } });
   reply.items = [cand('旧未做AI项', { part: '旧部位' }), cand('冷启动点火线圈外观', { part: '点火线圈' })];
@@ -648,7 +654,7 @@ test('容灾：主模型挂→同平台备1成功，留痕实际模型与兜底�
       const m = JSON.parse(init.body).model;
       if (m === 'gen-fail') throw new Error('model down');
       if (m === 'review-ok') return jsonResponse({ verdicts: [] });
-      return jsonResponse({ summary: 's', items: [cand('高压线束绝缘外观检查', { part: '高压线束' })] });
+      return jsonResponse({ mode: 'maintenance', summary: 's', items: [cand('高压线束绝缘外观检查', { part: '高压线束' })] });
     }
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'bev', brand: '比亚迪', model: '汉EV' } }, AUTH, h.runOptions({
@@ -669,7 +675,7 @@ test('容灾：方舟整体挂（主+备1均失败）→跨平台 DashScope 备2
       const m = JSON.parse(init.body).model;
       if (m === 'gen-fail' || m === 'gen-fail2' || m === 'review-fail') throw new Error('ark down');
       if (m === 'review-ok-dash') return jsonResponse({ verdicts: [] });
-      return jsonResponse({ summary: 's', items: [cand('气门室盖渗油观察', { part: '气门室盖' })] });
+      return jsonResponse({ mode: 'maintenance', summary: 's', items: [cand('气门室盖渗油观察', { part: '气门室盖' })] });
     }
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, h.runOptions({
@@ -709,7 +715,7 @@ test('容灾：复核主+备均挂→降级生成模型+本地硬护栏，清单
     fetchImpl: async (url, init) => {
       const m = JSON.parse(init.body).model;
       if (m === 'review-fail' || m === 'review-fail2') throw new Error('review down');
-      return jsonResponse({ summary: 's', items: [cand('气门室盖渗油观察', { part: '气门室盖' })] });
+      return jsonResponse({ mode: 'maintenance', summary: 's', items: [cand('气门室盖渗油观察', { part: '气门室盖' })] });
     }
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, h.runOptions({
@@ -766,6 +772,7 @@ test('基线合并：基线排前且稳定落库、AI 同名项归并到基线 k
 test('生成会话 = 固定基线 + AI 增补；AI 重复基线同名项被剔除；管线全挂仍报错不静默落空清单', async () => {
   const h = createServiceHarness({
     fetchImpl: async () => jsonResponse({
+      mode: 'maintenance',
       summary: 's',
       items: [
         cand('轮胎磨损与胎压', { part: '轮胎', group: 'lift', method: 'lift', core: false }), // 与基线同名 → 剔除
@@ -785,7 +792,7 @@ test('生成会话 = 固定基线 + AI 增补；AI 重复基线同名项被剔�
 
 test('采用落库：基线保留 vb_ 稳定 key 与 baseline 标记，核心按店员入参勾选，未勾的基线不落库', async () => {
   const h = createServiceHarness({
-    fetchImpl: async () => jsonResponse({ summary: 's', items: [cand('冷启动点火线圈外观', { part: '点火线圈', group: 'engine_bay' })] })
+    fetchImpl: async () => jsonResponse({ mode: 'maintenance', summary: 's', items: [cand('冷启动点火线圈外观', { part: '点火线圈', group: 'engine_bay' })] })
   });
   const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞' } }, AUTH, h.runOptions({ reviewConfig: { enabled: false, model: '' } }));
   // 店员取消勾选了一项基线（vb_dtc）与 AI 增补，且把灯光从重点必查点成了常规项
@@ -807,4 +814,19 @@ test('采用落库：基线保留 vb_ 稳定 key 与 baseline 标记，核心按
   const stored = res.session.items.filter((it) => it.baseline === true);
   assert.equal(stored.length, 11, '会话回传保留已采用的 11 项基线标记');
   assert.ok(stored.every((it) => /^vb_/.test(it.key)), '基线 key 不被重算为 vp_ 哈希');
+});
+
+test('工单分流：故障单（mode=fault）不并入全量固定基线，只保留症状相关检查项', async () => {
+  const h = createServiceHarness({
+    fetchImpl: async () => jsonResponse({
+      mode: 'fault',
+      summary: '怠速抖动排查',
+      items: [cand('节气门积碳与开度检查', { part: '节气门', group: 'engine_bay' })]
+    })
+  });
+  const session = await generateVehicleDetection('o_v2', { facts: { fuelType: 'petrol', brand: '丰田', model: '凯美瑞', demand: '怠速抖动' } }, AUTH, h.runOptions({ reviewConfig: { enabled: false, model: '' } }));
+  assert.equal(session.mode, 'fault');
+  assert.equal(baselineItemsOf(session).length, 0, '故障单不并入 12 项全量基线');
+  assert.equal(session.items.length, 1, '只保留症状相关的 AI 检查项');
+  assert.equal(session.items[0].name, '节气门积碳与开度检查');
 });

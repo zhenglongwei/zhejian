@@ -1,0 +1,32 @@
+<view class="page">
+  <view class="mine-hero">
+    <view class="mine-eyebrow">辙见 · 门店管理</view>
+    <view class="mine-title">{{storeName || '我的门店'}}</view>
+  </view>
+
+  <view class="card menu">
+    <view class="menu-item" bindtap="goDashboard">
+      <view class="menu-badge">看</view>
+      <view class="menu-label">数据看板</view>
+      <view class="menu-arrow">›</view>
+    </view>
+    <view class="menu-divider"></view>
+    <view class="menu-item" bindtap="goCustomers">
+      <view class="menu-badge">客</view>
+      <view class="menu-label">客户管理</view>
+      <view class="menu-arrow">›</view>
+    </view>
+    <view class="menu-divider"></view>
+    <view class="menu-item" bindtap="goRecipients">
+      <view class="menu-badge">提</view>
+      <view class="menu-label">提醒接收人</view>
+      <view class="menu-arrow">›</view>
+    </view>
+    <view class="menu-divider"></view>
+    <view class="menu-item" bindtap="goCompany">
+      <view class="menu-badge">企</view>
+      <view class="menu-label">企业信息</view>
+      <view class="menu-arrow">›</view>
+    </view>
+  </view>
+</view>

@@ -775,6 +775,20 @@ test('门店地址、常规保养建议、未填写地址和泛称不被误报',
   assert.ok(codes(realNames).includes('TEXT_OWNER_NAME'));
 });
 
+test('技师/车主的正常施工叙述不被误判为姓名，真实姓名仍拦截', () => {
+  const prose = local({
+    symptom: '车主高速行驶时出现抖动。',
+    solution: '技师顺便检测了轮胎状况，技师使用扭力扳手按照原厂规定扭矩紧固螺栓。'
+  });
+  assert.deepEqual(codes(prose).filter((code) => code === 'TEXT_OWNER_NAME'), [], JSON.stringify(prose.issues, null, 2));
+  for (const line of ['技师张师傅负责本次施工。', '技师李明负责本次施工。', '车主王先生反馈抖动。']) {
+    const flagged = local({ solution: line });
+    assert.ok(codes(flagged).includes('TEXT_OWNER_NAME'), line);
+  }
+  const explicitNickname = local({ ownerName: '阿强' });
+  assert.ok(codes(explicitNickname).includes('TEXT_OWNER_NAME'));
+});
+
 test('内部元数据不扫描，独立车主字段与全角打码可识别', () => {
   const metadata = local({
     id: 'c1',

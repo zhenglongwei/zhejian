@@ -2,7 +2,8 @@ const api = require('../../services/api');
 const storage = require('../../utils/storage');
 const tempFiles = require('../../utils/temp-files');
 const { PRECHECK_CHECKLIST } = require('../../constants/precheck-checklist');
-const { HANDLING_META, handlingOptions, handlingLabel } = require('../../constants/precheck-report');
+const { HANDLING_META, handlingOptions, handlingLabel, actionOptions, actionLabel } = require('../../constants/precheck-report');
+const { matchStandard, isStandardLevel } = require('../../constants/detection-standards');
 const { checkMethodLabel } = require('../../constants/precheck-plan');
 const { refreshPermissions, ensurePermission, PERMISSIONS } = require('../../constants/permissions');
 const validation = require('../../utils/form-validation');
@@ -91,6 +92,7 @@ function makeVehiclePlanItemView(saved, liftDone, readOnly, recordsLocked, seq) 
     liftDone,
     roadItem: false,
     symptomOnly: method === 'road',
+    v2Item: true,
     locked: readOnly || (recordsLocked && !!(saved.state || (saved.result && saved.result !== 'unchecked')))
   });
   view.checklistKey = checklistKey;
@@ -165,6 +167,7 @@ function buildV2Checklist(savedItems, liftDone, readOnly, recordsLocked) {
         liftRequired: false,
         liftDone,
         roadItem: false,
+        v2Item: true,
         locked: readOnly || (recordsLocked && !!(saved && (saved.state || (saved.result && saved.result !== 'unchecked'))))
       });
       item.vehicleRing = true;
@@ -217,6 +220,7 @@ function buildV2Checklist(savedItems, liftDone, readOnly, recordsLocked) {
         entry: null,
         saved: item,
         seq: '+' + String(index + 1).padStart(2, '0'),
+        v2Item: true,
         locked: readOnly || (recordsLocked && !!(item.state || (item.result && item.result !== 'unchecked')))
       });
       view.workspace = 'vehicle';
@@ -262,6 +266,13 @@ const RESULTS = [
   { key: 'na', label: '不适用', short: '不适用', icon: '—' }
 ];
 
+// v2 按日本点检整备记录簿三句话：正常 / 异常 / 本车无此装置（不再提供「未检」按钮）。
+const V2_RESULTS = [
+  { key: 'normal', label: '正常', short: '正常', icon: '✓' },
+  { key: 'abnormal', label: '异常', short: '异常', icon: '!' },
+  { key: 'na', label: '本车无此装置', short: '本车无此装置', icon: '—' }
+];
+
 const FILTERS = [
   { key: 'all', label: '全部' },
   { key: 'abnormal', label: '异常' },
@@ -271,6 +282,22 @@ const FILTERS = [
 
 // 结论不一致时给店员看的说法：页面已有结论与 AI 新结论各写一行。
 const RESULT_TEXT = { normal: '正常', abnormal: '异常', unchecked: '未检查', na: '不适用' };
+
+// 本地标准规则表实时匹配：填了实测值时显示判定依据，不调模型、不联网。
+function standardHintOf(item, brand) {
+  if (!item || !item.v2Item) return '';
+  const match = matchStandard({
+    brand: brand || '',
+    name: item.name || '',
+    bodyPart: item.bodyPart || '',
+    note: item.note || '',
+    value: item.measure || ''
+  });
+  if (match && isStandardLevel(match.level)) {
+    return match.levelLabel + (match.thresholdText ? ' · ' + match.thresholdText : '');
+  }
+  return '';
+}
 
 // 冲突说明要写清新结论的来源：照片识别、车架号解析，还是店员在对话框里说的。
 const FIELD_ORIGIN = {
@@ -464,8 +491,15 @@ function makeItemView(options) {
     groupName: options.groupName,
     checklistKey: entry ? entry.key : '',
     result,
+    // 正常/本车无此装置收起成一行，点结果徽标才展开修改。
+    resultEditing: false,
     handling,
     handlingLabel: autoUnchecked ? '' : (saved.handlingLabel || handlingLabel(handling)),
+    measure: saved.measure || '',
+    action: saved.action || '',
+    actionLabel: saved.action ? (saved.actionLabel || actionLabel(saved.action)) : '',
+    standardHint: '',
+    actionReady: !!saved.action,
     handlingDescription: autoUnchecked ? '' : ((HANDLING_META[handling] || {}).desc || ''),
     autoUnchecked,
     note: saved.note || '',
@@ -515,7 +549,8 @@ function makeItemView(options) {
     aiAssistant: !!options.aiAssistant,
     // 「现在去检测」定位到这一项时短暂高亮。
     aiFocus: false,
-    locked: !!options.locked
+    locked: !!options.locked,
+    v2Item: !!options.v2Item
   };
 }
 
@@ -539,7 +574,9 @@ Page({
       ownerPhone: ''
     },
     results: RESULTS,
+    v2Results: V2_RESULTS,
     handlingOptions: handlingOptions(),
+    actionOptions: actionOptions(),
     belongingOptions: [
       { label: '随车工具', selected: false },
       { label: '备胎', selected: false },
@@ -1324,7 +1361,8 @@ Page({
         groupName: SYMPTOM_GROUP_NAME,
         entry: null,
         saved: null,
-        seq: '+' + String(this.data.extras.length + index + 1).padStart(2, '0')
+        seq: '+' + String(this.data.extras.length + index + 1).padStart(2, '0'),
+        v2Item: !!this.data.isVehicleSchemaV2
       }),
       { aiJudgmentId: check.judgmentId || '', aiReason: check.purpose || '' }
     )));
@@ -1414,6 +1452,8 @@ Page({
       groupName: item.groupName || '',
       result: item.result || '',
       handling: item.handling || '',
+      measure: item.measure || '',
+      action: item.action || '',
       note: item.note || '',
       bodyPart: item.bodyPart || '',
       autoUnchecked: !!item.autoUnchecked,
@@ -1582,6 +1622,11 @@ Page({
     built.checklist.forEach((group) => group.items.forEach((item) => {
       const d = byKey.get(item.checklistKey) || byName.get(item.name);
       if (!d) return;
+      if (d.measure !== undefined) item.measure = d.measure || '';
+      if (d.action !== undefined) {
+        item.action = d.action || '';
+        item.actionLabel = item.action ? actionLabel(item.action) : '';
+      }
       if (d.result) {
         item.result = d.result;
         // 草稿里的结果以草稿为准：是否系统自动记的未检也一并回填。
@@ -1601,6 +1646,11 @@ Page({
     draft.items.filter((d) => d.isExtra).forEach((d, i) => {
       const existing = built.extras.find((it) => it.name === d.name);
       if (existing) {
+        if (d.measure !== undefined) existing.measure = d.measure || '';
+        if (d.action !== undefined) {
+          existing.action = d.action || '';
+          existing.actionLabel = existing.action ? actionLabel(existing.action) : '';
+        }
         if (d.result) existing.result = d.result;
         if (d.handling) existing.handling = d.handling;
         if (d.note) existing.note = d.note;
@@ -1621,6 +1671,7 @@ Page({
           },
           seq: '+' + String(built.extras.length + 1).padStart(2, '0'),
           oral: !!d.oral,
+          v2Item: !!d.v2Item,
           locked: false
         }));
       }
@@ -2026,12 +2077,14 @@ Page({
       const bodyReady = item.symptomOnly ? true : !!(item.bodyPart && String(item.bodyPart).trim());
       const noteReady = !!(item.note && String(item.note).trim());
       const handlingReady = !!item.handling;
+      const actionReady = item.v2Item ? !!item.action : true;
       return {
         photoReady,
         bodyReady,
         noteReady,
         handlingReady,
-        evidenceComplete: bodyReady && noteReady && handlingReady
+        actionReady,
+        evidenceComplete: bodyReady && noteReady && handlingReady && actionReady
       };
     };
 
@@ -2048,7 +2101,7 @@ Page({
         abnormalAll += 1;
         if (!evidence.evidenceComplete) evidenceMissing += 1;
       }
-      if (item.result === 'na' && !evidence.noteReady) naMissing += 1;
+      if (item.result === 'na' && !item.v2Item && !evidence.noteReady) naMissing += 1;
     };
 
     const aiMap = this.aiInfo();
@@ -2089,6 +2142,10 @@ Page({
       group.items.forEach((item, ii) => {
         const path = `checklist[${gi}].items[${ii}]`;
         applyAi(item, path);
+        if (item.v2Item) {
+          const hint = standardHintOf(item, (this.data.intake && this.data.intake.brand) || '');
+          if (item.standardHint !== hint) patch[path + '.standardHint'] = hint;
+        }
         const switchHidden = !aiOn && !item.checklistKey && !!item.aiJudgmentId;
         if (item.aiSwitchHidden !== switchHidden) {
           item.aiSwitchHidden = switchHidden;
@@ -2123,12 +2180,15 @@ Page({
       requiredLeft += groupRequiredLeft;
       const total = group.items.filter((item) => !item.aiSwitchHidden).length;
       const activeDone = group.items.filter((item) => !item.aiSwitchHidden && !!item.result).length;
-      const summary = '正常 ' + counts.normal + ' · 异常 ' + counts.abnormal + ' · 未检查 ' + counts.unchecked
-        + (counts.na ? ' · 不适用 ' + counts.na : '');
+      const summary = this.data.isVehicleSchemaV2
+        ? ('正常 ' + counts.normal + ' · 异常 ' + counts.abnormal + (counts.na ? ' · 无此装置 ' + counts.na : '') + (counts.unchecked ? ' · 待检查 ' + counts.unchecked : ''))
+        : ('正常 ' + counts.normal + ' · 异常 ' + counts.abnormal + ' · 未检查 ' + counts.unchecked
+          + (counts.na ? ' · 不适用 ' + counts.na : ''));
       const groupPercent = total ? Math.round(activeDone / total * 100) : 0;
       const groupPatch = {
         summary,
         activeTotal: total,
+        normalCount: counts.normal,
         doneCount: activeDone,
         abnormalCount: counts.abnormal,
         uncheckedCount: counts.unchecked,
@@ -2147,6 +2207,10 @@ Page({
     extras.forEach((item, ei) => {
       const path = `extras[${ei}]`;
       applyAi(item, path);
+      if (item.v2Item) {
+        const hint = standardHintOf(item, (this.data.intake && this.data.intake.brand) || '');
+        if (item.standardHint !== hint) patch[path + '.standardHint'] = hint;
+      }
       const switchHidden = !aiOn && !!item.aiJudgmentId;
       if (item.aiSwitchHidden !== switchHidden) {
         item.aiSwitchHidden = switchHidden;
@@ -2186,15 +2250,16 @@ Page({
     if (this.data.isVehicleSchemaV2) {
       const missingPhotos = missingIntakeEvidencePhotos(photos);
       hasOdometerPhoto = !missingPhotos.some((entry) => entry.kind === 'odometer');
-      hasFuelPhoto = !missingPhotos.some((entry) => entry.kind === 'fuel_level');
-      // 仪表留证是第 1 页的责任：精确指出缺哪张；一张同屏仪表照抵两张时不提示。完成预检不再就此拦截。
-      if (!hasOdometerPhoto && !hasFuelPhoto) meterEvidenceText = '里程表/油量表未拍（必拍）';
-      else if (!hasFuelPhoto) meterEvidenceText = '油量表未拍（必拍）';
-      else if (!hasOdometerPhoto) meterEvidenceText = '里程表未拍（必拍）';
+      // 油量表选拍：仅记录是否留证，不参与必拍校验与告警。
+      hasFuelPhoto = (photos || []).some((p) => p && p.url && !p.uploading && !p.uploadError
+        && (p.stage || 'intake') === 'intake' && !p.localOnly
+        && ['fuel_level', 'dashboard'].includes(p.evidenceKind));
+      // 仪表留证是第 1 页的责任：只卡里程表；一张同屏仪表照同样算已拍，完成预检不再就此拦截。
+      if (!hasOdometerPhoto) meterEvidenceText = '里程表未拍（必拍）';
       const ringItems = this.data.checklist.filter((g) => g.workspace === 'intake').reduce((acc, g) => acc.concat(g.items), []);
       const vehicleItems = this.data.checklist.filter((g) => g.workspace === 'vehicle').reduce((acc, g) => acc.concat(g.items), []);
-      ringProgressText = `环检留证 ${ringItems.filter((it) => !!it.result).length}/${ringItems.length}`;
-      vehicleProgressText = `本车检测 ${vehicleItems.filter((it) => !!it.result).length}/${vehicleItems.length} · 必检核心剩 ${vehicleItems.filter((it) => this.isRequiredNow(it) && !it.result).length}`;
+      ringProgressText = `环检 ${ringItems.length} 项 · 异常 ${ringItems.filter((it) => it.result === 'abnormal').length} 项`;
+      vehicleProgressText = `本车检测 ${vehicleItems.length} 项 · 异常 ${vehicleItems.filter((it) => it.result === 'abnormal').length} 项`;
       if (this.data.vehicleItemCount !== vehicleItems.length) patch.vehicleItemCount = vehicleItems.length;
     }
     if (evidenceMissing) issues.push('异常证据待补 ' + evidenceMissing);
@@ -2240,7 +2305,10 @@ Page({
       unchecked: shown.filter((item) => !item.result || item.result === 'unchecked').length,
       required: requiredLeft
     };
-    const filters = FILTERS.map((entry) => Object.assign({}, entry, { count: filterCounts[entry.key] || 0 }));
+    const filterDefs = this.data.isVehicleSchemaV2
+      ? FILTERS.filter((entry) => entry.key === 'all' || entry.key === 'abnormal')
+      : FILTERS;
+    const filters = filterDefs.map((entry) => Object.assign({}, entry, { count: filterCounts[entry.key] || 0 }));
     if (JSON.stringify(filters) !== JSON.stringify(this.data.filters)) patch.filters = filters;
 
     // 未绑定检查项的历史/暂存照片单独保留，避免隐藏统一照片区后无处查看
@@ -2694,7 +2762,7 @@ Page({
     this.setV2Step(2);
   },
 
-  // 仪表留证校验（第 1 页责任）：缺哪张精确提示哪张并定位到仪表拍照区；同屏仪表照抵两张则通过。
+  // 仪表留证校验（第 1 页责任）：只卡里程表照片（油量表选拍）；缺项时定位到仪表拍照区。
   validateIntakeEvidence() {
     const missing = missingIntakeEvidencePhotos(this.data.photos);
     if (!missing.length) return true;
@@ -2705,10 +2773,8 @@ Page({
     const names = missing.map((entry) => entry.label.replace('照片', ''));
     const group = {
       kind: 'intake_evidence',
-      label: missing.length > 1 ? '里程表与油量表未拍齐' : `${names[0]}未拍（必拍）`,
-      message: missing.length > 1
-        ? '里程表与油量表照片都要拍并上传成功（一张同屏仪表照可抵两张）'
-        : `请拍摄并上传${missing[0].label}（必拍）`,
+      label: `${names[0]}未拍（必拍）`,
+      message: `请拍摄并上传${missing[0].label}（必拍）`,
       actionLabel: '去拍摄', count: missing.length, names, safetyCount: 0
     };
     validation.showErrors(this, errors, {
@@ -3516,15 +3582,20 @@ Page({
       return;
     }
     const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
-    const nextResult = item.result === result ? '' : result;
+    // v2 三态覆盖全部情况，点当前结果不清空，只收起编辑态；旧版保留再次点击取消。
+    const nextResult = item.v2Item ? result : (item.result === result ? '' : result);
     const patch = {};
     patch[path + '.result'] = nextResult;
+    if (item.v2Item) patch[path + '.resultEditing'] = false;
     // 店员动手选过之后不再是系统自动记的未检，举升后不会自动清空。
     patch[path + '.autoUnchecked'] = false;
     if (nextResult === 'abnormal') {
       if (!item.handling) patch[path + '.handling'] = item.defaultAction || 'suggest';
     } else {
       patch[path + '.handling'] = '';
+      patch[path + '.action'] = '';
+      patch[path + '.actionLabel'] = '';
+      patch[path + '.actionReady'] = false;
     }
     const nextHandling = patch[path + '.handling'] !== undefined ? patch[path + '.handling'] : item.handling;
     patch[path + '.handlingLabel'] = nextHandling ? handlingLabel(nextHandling) : '';
@@ -3541,6 +3612,17 @@ Page({
       if (photos !== this.data.photos) patch.photos = photos;
     }
     this.setData(patch, () => { this.syncItemPhotos(); this.refreshGroupSummaries(); this.schedulePersistDraft(); this.schedulePlanAfterFindingsChange(); });
+  },
+
+  // 正常/本车无此装置默认收起，点右上角结果徽标展开三态与测量项以便修改。
+  toggleResultEditing(event) {
+    if (this.data.readOnly) return;
+    const dataset = event.currentTarget.dataset || {};
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    if (!item || item.locked) return;
+    if (item.result !== 'normal' && item.result !== 'na') return;
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    this.setData({ [path + '.resultEditing']: !item.resultEditing });
   },
 
   setHandling(event) {
@@ -3562,6 +3644,37 @@ Page({
       patch[path + '.errorText'] = '';
     }
     if (item.aiReview) patch[path + '.aiReview'] = '';
+    this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
+  },
+
+  onItemMeasureInput(event) {
+    const dataset = event.currentTarget.dataset;
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    const measure = String(event.detail.value || '').slice(0, 40);
+    this.setControlledValue(path + '.measure', measure);
+    if (item && item.invalid) {
+      this.setData({ [path + '.invalid']: false, [path + '.errorText']: '' });
+    }
+    this.refreshGroupSummaries();
+    this.schedulePersistDraft();
+  },
+
+  setAction(event) {
+    if (this.data.readOnly) return;
+    const dataset = event.currentTarget.dataset;
+    const item = this.findItem(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    if (!item || item.locked) return;
+    const path = this.itemPath(dataset.list, dataset.gi, dataset.ii, dataset.itemKey);
+    const next = item.action === dataset.action ? '' : dataset.action;
+    const patch = {};
+    patch[path + '.action'] = next;
+    patch[path + '.actionLabel'] = next ? actionLabel(next) : '';
+    patch[path + '.actionReady'] = !!next;
+    if (item.invalid && item.action) {
+      patch[path + '.invalid'] = false;
+      patch[path + '.errorText'] = '';
+    }
     this.setData(patch, () => { this.refreshGroupSummaries(); this.schedulePersistDraft(); });
   },
 
@@ -3785,7 +3898,8 @@ Page({
           groupName: '其他发现',
           entry: null,
           saved: null,
-          seq: '+' + String(self.data.extras.length + 1).padStart(2, '0')
+          seq: '+' + String(self.data.extras.length + 1).padStart(2, '0'),
+          v2Item: !!self.data.isVehicleSchemaV2
         })]);
         self.setData({ extras }, () => {
           self.refreshGroupSummaries();
@@ -5421,7 +5535,7 @@ Page({
               status: 'blocked',
               choices: ['continue', 'force'],
               hint: this.data.isVehicleSchemaV2
-                ? '预检还没满足完成条件：可以继续预检，也可以仍然报价（但里程表与油量表照片仍必须先拍齐）'
+                ? '预检还没满足完成条件：可以继续预检，也可以仍然报价（但里程表照片仍必须先拍上传）'
                 : '预检还没满足完成条件：可以继续预检，也可以仍然报价（会在报价单与审计里留痕）'
             }
           });
@@ -5432,17 +5546,17 @@ Page({
       // 「仍然报价」放行但不放宽：不补做预检，带 force 标记进报价页，实际保存/发出报价时由服务端留痕。
       const forced = action === 'force' && !this.data.precheckCompleted;
       if (forced && this.data.isVehicleSchemaV2) {
-        // v2 强行报价只豁免技术检测完成，不豁免接车仪表双照；先在本页校验并落库再跳转。
+        // v2 强行报价只豁免技术检测完成，不豁免接车里程表留证；先在本页校验并落库再跳转。
         this.setData({ v2Step: 1, activeWorkspace: 'intake', intakeExpanded: true }, () => this.refreshGroupSummaries());
         await this.waitUploads();
         if (missingIntakeEvidencePhotos(this.data.photos).length) {
-          wx.showToast({ title: '请先拍齐里程表、油量表照片并等上传完成', icon: 'none', duration: 3000 });
+          wx.showToast({ title: '请先拍里程表照片并等上传完成', icon: 'none', duration: 3000 });
           this.pushAssistantApplied(messageId, {
             progressText: this.assistantProgress(undefined, { detailed: true }).text,
             advance: {
               status: 'blocked',
               choices: ['continue'],
-              hint: '「仍然报价」也不能缺少里程表和油量表照片（只认照片，光填文字不算）。请先在第 1 页「信息登记」仪表拍照卡拍齐上传后重试；仪表同显照一张可抵两项。'
+              hint: '「仍然报价」也不能缺少里程表照片（只认照片，光填文字不算）。请先在第 1 页「信息登记」拍里程表并上传后重试。'
             }
           });
           return;
@@ -5556,6 +5670,8 @@ Page({
       name: item.name,
       result: item.result || '',
       handling: item.handling || '',
+      measure: item.measure || '',
+      action: item.action || '',
       bodyPart: item.bodyPart || '',
       note: item.note || '',
       oral: !!item.oral
@@ -6035,12 +6151,15 @@ Page({
       let toast = '';
       let kind = '';
       if (item.liftBlocked && (item.result === 'normal' || item.result === 'abnormal')) {
-        message = '需举升后才能检查，请改为未检查或不适用';
+        message = item.v2Item ? '需举升后才能检查' : '需举升后才能检查，请改为未检查或不适用';
         toast = '需举升后才能检查';
         kind = 'lift';
       } else if (item.result === 'abnormal') {
         kind = 'abnormal';
-        if (!item.handling) {
+        if (item.v2Item && !item.action) {
+          message = '请选择建议（换 / 修 / 调 / 紧 / 清 / 加）';
+          toast = '请选择建议';
+        } else if (!item.handling) {
           message = '请选择处理结论';
           toast = '请选择处理结论';
         } else if (!item.symptomOnly && (!item.bodyPart || !String(item.bodyPart).trim())) {
@@ -6050,19 +6169,19 @@ Page({
           message = '请写清看到的情况和处理建议';
           toast = '请写清情况和处理建议';
         }
-      } else if (item.result === 'na' && (!item.note || !String(item.note).trim())) {
+      } else if (item.result === 'na' && !item.v2Item && (!item.note || !String(item.note).trim())) {
         message = '请填写不适用原因';
         toast = '请填写不适用原因';
         kind = 'na';
       } else if (this.isRequiredNow(item) && !item.result) {
-        message = '必检项未确认，请选择正常、异常、未检或不适用';
-        toast = '必检项未检查';
+        message = item.v2Item ? '必检项未确认，请选择正常、异常或本车无此装置' : '必检项未确认，请选择正常、异常、未检或不适用';
+        toast = item.v2Item ? '必检项未确认' : '必检项未检查';
         kind = 'required';
       }
       if (message) mark(ref, message, toast, kind);
     });
 
-    // 仪表留证（里程/油量表照片）属第 1 页责任，已在离开第 1 页时由 validateIntakeEvidence 校验，完成预检不再重复拦截。
+    // 仪表留证（里程表照片必拍、油量表选拍）属第 1 页责任，已在离开第 1 页时由 validateIntakeEvidence 校验，完成预检不再重复拦截。
 
     // 清除上一轮已恢复项的错误标记
     refs.forEach((ref) => {
@@ -6103,7 +6222,7 @@ Page({
     groups.forEach((group) => {
       if (group.kind === 'intake_evidence') {
         group.label = group.names.length > 1 ? `接车必拍留证未齐（${group.names.length} 项）` : group.names[0];
-        group.message = '里程表与油量表照片必须拍齐并上传成功（光填文字不算，一张同显仪表照可抵两张）';
+        group.message = '里程表照片必须拍齐并上传成功（光填文字不算）';
         group.actionLabel = '去拍摄';
       } else if (group.kind === 'required') {
         group.label = `还有 ${group.count} 项${group.safetyCount === group.count ? '安全必检' : '必检'}未确认`;
@@ -6193,14 +6312,17 @@ Page({
       return bound ? (bound.photoId || (!bound.isNew ? bound.id : '')) : '';
     };
     return this.allItems({ includeSwitchHidden: true }).map((item) => {
+      const result = item.result || '';
       const base = {
         id: item.id || undefined,
         key: item.key,
         name: item.name,
         groupName: item.groupName || '',
         checklistKey: item.checklistKey || '',
-        result: item.result || '',
-        handling: item.result === 'abnormal' ? (item.handling || '') : '',
+        result,
+        handling: result === 'abnormal' ? (item.handling || '') : '',
+        action: result === 'abnormal' ? (item.action || '') : '',
+        measure: item.measure || '',
         bodyPart: item.bodyPart || '',
         photoId: item.result === 'abnormal' ? firstBoundPhotoId(item) : '',
         note: item.note || ''
@@ -6251,6 +6373,10 @@ Page({
       patch[path + '.id'] = server.id;
       patch[path + '.result'] = server.result || '';
       patch[path + '.handling'] = server.handling || '';
+      patch[path + '.measure'] = server.measure || '';
+      patch[path + '.action'] = server.action || '';
+      patch[path + '.actionLabel'] = server.action ? actionLabel(server.action) : '';
+      patch[path + '.actionReady'] = !!server.action;
       patch[path + '.photoId'] = server.photoId || '';
       patch[path + '.note'] = server.note || '';
       patch[path + '.bodyPart'] = server.bodyPart || item.bodyPart || '';

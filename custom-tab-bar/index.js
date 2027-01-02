@@ -1,6 +1,7 @@
 Component({
   data: {
     selected: 0,
+    badge: 0,
     list: [
       { pagePath: '/pages/workbench/index', text: '工作台', icon: 'grid' },
       { pagePath: '/pages/orders/index', text: '车辆', icon: 'car' },

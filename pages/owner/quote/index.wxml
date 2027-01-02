@@ -219,12 +219,6 @@
   </block>
 </view>
 
-<owner-qa-chat
-  wx:if="{{detail && token}}"
-  token="{{token}}"
-  fab-bottom="{{canDecide ? (hasInspection ? 'calc(172px + env(safe-area-inset-bottom))' : 'calc(124px + env(safe-area-inset-bottom))') : 'calc(24px + env(safe-area-inset-bottom))'}}"
-></owner-qa-chat>
-
 <view wx:if="{{reasonIndex >= 0}}" class="owner-sheet-mask" bindtap="closeReason">
   <view class="owner-sheet" catchtap="noop">
     <view class="owner-sheet__title">填写原因</view>

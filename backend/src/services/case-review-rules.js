@@ -285,14 +285,31 @@ function isNegated(text, index) {
   return /(?:并非|不能|无法|不会|不可|不再|不作|不做|不构成|不保证|不承诺|没有|没|未|无|非|不|避免|防止)(?:再|会|能|可|保证|承诺|是|存在|出现|发生|进行|作|做|予|以|完全|彻底|永久|永远|任何)?\s*$/.test(prefix);
 }
 
-function nameFromCapture(capture) {
+// 常见单字姓氏（百家姓常用字），用于区分「技师张伟」这类真实姓名与
+// 「技师顺便检测」「技师使用扭力扳手」这类正常施工描述，避免把普通叙述误判为姓名。
+const COMMON_SURNAMES = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜戚谢邹喻柏水窦章云苏潘葛奚范彭郎鲁韦昌马苗凤花方俞任袁柳鲍史唐费廉岑薛雷贺倪汤滕殷罗毕郝邬安常乐于时傅皮卞齐康伍余元卜顾孟平黄和穆萧尹姚邵湛汪祁毛禹狄米贝明臧计伏成戴谈宋茅庞熊纪舒屈项祝董梁杜阮蓝闵席季麻强贾路娄危江童颜郭梅盛林刁钟徐邱骆高夏蔡田樊胡凌霍虞万支柯管卢莫经房裘缪干解应宗丁宣邓郁单杭洪包诸左石崔吉龚程邢滑裴陆荣翁荀羊惠甄曲家封芮羿储靳汲松井段富巫乌焦巴弓牧山谷车侯全班仰秋仲伊宫宁仇甘厉戎祖武符刘景詹束龙叶幸司韶黎薄印宿白怀蒲从鄂索咸赖卓蔺屠蒙池乔阴苍双闻莘党翟谭贡劳姬申扶堵冉宰郦雍桑桂濮牛寿通边扈燕冀浦尚农温别庄晏柴瞿阎充慕连茹习艾鱼容向古易慎戈廖庾终居衡步都耿满弘匡国文寇广东欧沃利蔚越隆师巩聂晃勾敖融冷辛简饶曾沙鞠丰巢关查后荆红游权盖益桓';
+
+function hasCommonSurname(name) {
+  return !!name && COMMON_SURNAMES.includes(name[0]);
+}
+
+function nameFromCapture(capture, options = {}) {
   let name = String(capture || '').trim();
-  name = name.split(/的|反映|反馈|描述|表示|说|称|确认|同意|拒绝|暂缓|选择|要求|希望|告知|来电|到店|负责|正在|已经|完成|进行|检查|检测|施工|操作|培训|维修|保养|记录|按照|根据|已|未|将|需|建议/)[0];
+  name = name.split(/的|反映|反馈|描述|表示|说|称|确认|同意|拒绝|暂缓|选择|要求|希望|告知|来电|到店|负责|正在|已经|完成|进行|检查|检测|测量|观察|判断|发现|处理|施工|操作|培训|维修|保养|清理|清洁|拆卸|拆除|安装|更换|紧固|调整|测试|路试|试车|复测|交车|交付|记录|按照|根据|通过|借助|利用|使用|采用|顺便|快速|仔细|认真|随后|然后|接着|立即|马上|及时|重新|再次|分别|依次|同时|一起|逐一|高速|低速|行驶|已|未|将|需|建议/)[0];
   name = name.replace(/(?:先生|女士|小姐|师傅)$/, (match) => match);
-  if (name.length < 2 || name.length > 12) return '';
+  const honorific = name.match(/^(.+?)(?:先生|女士|小姐|师傅)$/);
+  if (honorific) {
+    const base = honorific[1];
+    if (base.length < 1 || base.length > 3) return '';
+    if (!options.allowPlain && !hasCommonSurname(base)) return '';
+    return name;
+  }
+  const maxLength = options.allowPlain ? 12 : 4;
+  if (name.length < 2 || name.length > maxLength) return '';
   if (/^(?:暂无|无|未知|未提供|未填写|不详|已隐藏|已打码|匿名|先生|女士|小姐|师傅)$/.test(name)) return '';
   if (/^(?:反映|反馈|描述|表示|说明|认为|要求|希望|确认|同意|拒绝|暂缓|选择|告知|沟通|来电|到店|地址|电话|手机|微信|联系方式|姓名|车辆|爱车|本次|案例|维修|保养|刹车|发动机|变速箱|轮胎|已|未|的|在|于|将|需|可|不|没有)/.test(name)) return '';
   if (/[的了着过和与及或在是有都也很]/.test(name)) return '';
+  if (!options.allowPlain && !hasCommonSurname(name)) return '';
   return name;
 }
 
@@ -399,8 +416,15 @@ const LOCAL_RULES = [
     source: '(?:车主姓名|客户姓名|联系人|员工姓名|技师姓名|员工|技师|服务顾问|顾问|车主(?!地址|电话|手机|微信|联系方式|姓名)|所有人(?!地址|电话|手机|联系方式|姓名))\\s*(?:[:：]|名叫|叫做|是)?\\s*[\\u4e00-\\u9fa5·]{2,20}|[\\u4e00-\\u9fa5·]{1,4}(?:先生|女士|小姐)',
     validate: (value) => {
       if (/(?:先生|女士|小姐)$/.test(value) && !/^(?:车主|所有人|联系人)/.test(value)) return true;
-      const capture = value
+      const roleMatch = String(value || '').trim().match(/^(?:车主姓名|客户姓名|联系人|员工姓名|技师姓名|车主|所有人|员工|技师|服务顾问|顾问)\s*[:：]\s*(.+)$/);
+      if (roleMatch) {
+        const explicit = roleMatch[1].trim();
+        if (!explicit || /^(?:暂无|无|未知|未提供|未填写|不详|已隐藏|已打码|匿名)$/.test(explicit)) return false;
+        return explicit.length >= 1 && explicit.length <= 20;
+      }
+      const capture = String(value || '')
         .replace(/^(?:车主姓名|客户姓名|联系人|车主|所有人|员工姓名|技师姓名|员工|技师|服务顾问|顾问)/, '')
+        .replace(/^[为是]\s*/, '')
         .replace(/^\s*(?:[:：]|名叫|叫做|是)?\s*/, '');
       // “车主诉求 / 车主地址 / 车主电话”等是栏目或字段泛称，后面没有姓名。
       if (/^(?:诉求|请求|描述|反馈|问题|现象|故障|需求|说明|陈述|原话|信息|资料|档案|车辆|爱车|地址|电话|手机|微信|联系方式|姓名)$/.test(capture.trim())) {

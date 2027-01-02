@@ -1,0 +1,16 @@
+{
+  "description": "辙见极简案例文案小程序",
+  "appid": "wx54cc6c18cc01b815",
+  "projectname": "zhejian-case-mvp",
+  "compileType": "miniprogram",
+  "libVersion": "3.7.12",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "ignoreUploadUnusedFiles": true
+  },
+  "condition": {}
+}

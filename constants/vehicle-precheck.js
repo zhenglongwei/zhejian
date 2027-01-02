@@ -7,7 +7,7 @@ const VEHICLE_PLAN_SOURCE = 'ai_vehicle';
 // 免费加入正式清单的非拆件深度诊断项统一用该分组名标记，页面置底单独成组。
 const VEHICLE_DEEP_GROUP_NAME = '深度诊断';
 const VEHICLE_SESSION_KIND = 'vehicle_detection_session';
-const VEHICLE_PROMPT_VERSION = 'vp-2026-12-30-1';
+const VEHICLE_PROMPT_VERSION = 'vp-2026-12-31-1';
 
 const MAX_VEHICLE_ITEMS = 24;
 const MAX_CORE_ITEMS = 8;
@@ -560,7 +560,7 @@ function applyReviewVerdicts(candidates, reviewRaw, context = {}) {
   };
 }
 
-// 里程表、油量/电量表照片判定：两张分别上传或一张 dashboard 同显照均可。
+// 仪表留证判定：只硬卡里程表（odometer 或 dashboard 同显照）；油量/电量照片为选拍，不列入缺项。
 function photoHasEvidencePhoto(photo) {
   return !!(photo && photo.url && !photo.uploading && !photo.uploadError && (photo.stage || 'intake') === 'intake' && !photo.localOnly);
 }
@@ -568,10 +568,8 @@ function photoHasEvidencePhoto(photo) {
 function missingIntakeEvidencePhotos(photos = []) {
   const list = (Array.isArray(photos) ? photos : []).filter(photoHasEvidencePhoto);
   const hasOdometer = list.some((p) => ['odometer', 'dashboard'].includes(p.evidenceKind));
-  const hasFuel = list.some((p) => ['fuel_level', 'dashboard'].includes(p.evidenceKind));
   const missing = [];
   if (!hasOdometer) missing.push({ kind: 'odometer', label: '里程表照片' });
-  if (!hasFuel) missing.push({ kind: 'fuel_level', label: '油量/电量表照片' });
   return missing;
 }
 

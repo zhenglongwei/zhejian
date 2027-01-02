@@ -14,6 +14,7 @@ const publicRoutes = require('./routes/public');
 const opsRoutes = require('./routes/ops');
 const wxpayRoutes = require('./routes/wxpay');
 const subscriptionPublicRoutes = require('./routes/subscription-public');
+const mvpPayPublicRoutes = require('./routes/mvp-pay-public');
 const { createCaseSiteRouter } = require('../../case-pool/lib/router');
 const storage = require('./services/storage-service');
 const publicCases = require('./services/public-case-service');
@@ -89,6 +90,7 @@ app.get('/api/v1/files/certification/:storeId/:kind', asyncHandler(async (req, r
 }));
 
 app.use('/api/v1/public/subscription', subscriptionPublicRoutes);
+app.use('/api/v1/public/mvp-pay', mvpPayPublicRoutes);
 app.use('/api/v1/public', publicRoutes);
 app.use('/api/v1/public/wxpay', wxpayRoutes);
 app.use('/api/v1/ops', opsRoutes);
