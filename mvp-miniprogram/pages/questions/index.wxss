@@ -1,0 +1,403 @@
+.page {
+  min-height: 100vh;
+  padding: 28rpx 28rpx 110rpx;
+}
+
+.q-hero {
+  padding: 28rpx 30rpx 30rpx;
+  border-radius: 32rpx;
+  background: #1F4E3D;
+  box-shadow: 0 18rpx 38rpx rgba(31, 78, 61, 0.18);
+}
+
+.q-eyebrow {
+  font-size: 22rpx;
+  font-weight: 600;
+  letter-spacing: 3rpx;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.q-title {
+  margin-top: 18rpx;
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 52rpx;
+  line-height: 1.2;
+  font-weight: 700;
+  color: #FFFFFF;
+  letter-spacing: 1rpx;
+}
+
+.q-sub {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.7);
+  letter-spacing: 1rpx;
+}
+
+.state-card {
+  margin-top: 20rpx;
+  padding: 48rpx 26rpx;
+  text-align: center;
+}
+
+.state-text {
+  font-size: 25rpx;
+  color: #8E9C95;
+}
+
+.state-btn {
+  margin: 24rpx auto 0;
+  width: 220rpx;
+  height: 68rpx;
+  border-radius: 999rpx;
+  background: #EEF4F0;
+  color: #1F4E3D;
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 68rpx;
+}
+
+.panel {
+  margin-top: 20rpx;
+  padding: 26rpx 26rpx 24rpx;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-title {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #263B31;
+}
+
+.panel-meta {
+  font-size: 21rpx;
+  color: #9AA69F;
+}
+
+.question-item {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0;
+  border-top: 1rpx solid #F0F3F1;
+}
+
+.question-item:first-of-type {
+  margin-top: 14rpx;
+}
+
+.question-bar {
+  flex: 1;
+  min-width: 0;
+  height: 22rpx;
+  border-radius: 999rpx;
+  background: #E4ECE7;
+}
+
+.question-status {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  padding: 5rpx 14rpx;
+  border-radius: 999rpx;
+  background: #F3F0EA;
+  color: #8B9992;
+  font-size: 20rpx;
+}
+
+.q-skeleton {
+  padding-bottom: 2rpx;
+}
+
+.q-empty-action,
+.q-retry-main {
+  margin-top: 20rpx;
+  height: 76rpx;
+  border-radius: 20rpx;
+  background: #EEF4F0;
+  color: #1F4E3D;
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 76rpx;
+  text-align: center;
+}
+
+.q-edit-item {
+  margin-top: 18rpx;
+  padding: 18rpx 20rpx 16rpx;
+  border-radius: 20rpx;
+  background: #FAFBF9;
+  border: 1rpx solid #EDF2EF;
+}
+
+.q-edit-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10rpx;
+}
+
+.q-cat {
+  padding: 3rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 19rpx;
+  line-height: 1.5;
+  color: #5E6F66;
+  background: #EEF2EF;
+}
+
+.q-cat-specialty {
+  color: #1F4E3D;
+  background: #E1EFE7;
+}
+
+.q-cat-brand {
+  color: #4A5E83;
+  background: #E9EEF8;
+}
+
+.q-cat-trust {
+  color: #875A2A;
+  background: #F6EEE2;
+}
+
+.q-core-toggle {
+  margin-left: 12rpx;
+  padding: 3rpx 12rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid #D9E2DC;
+  color: #9AA69F;
+  font-size: 19rpx;
+  line-height: 1.5;
+}
+
+.q-core-toggle.active {
+  border-color: #1F4E3D;
+  background: #1F4E3D;
+  color: #FFFFFF;
+}
+
+.q-remove {
+  margin-left: auto;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  color: #9AA69F;
+  font-size: 34rpx;
+  line-height: 40rpx;
+  text-align: center;
+}
+
+.q-input {
+  width: 100%;
+  height: 64rpx;
+  font-size: 26rpx;
+  line-height: 64rpx;
+  color: #263B31;
+  box-sizing: border-box;
+}
+
+.q-add {
+  margin-top: 16rpx;
+  height: 68rpx;
+  border-radius: 18rpx;
+  border: 1rpx dashed #C8D6CD;
+  color: #1F4E3D;
+  font-size: 24rpx;
+  font-weight: 600;
+  line-height: 68rpx;
+  text-align: center;
+}
+
+.q-confirm-btn {
+  margin-top: 20rpx;
+  width: 100%;
+  height: 84rpx;
+  border-radius: 22rpx;
+  background: #1F4E3D;
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 84rpx;
+}
+
+.q-confirm-btn::after {
+  border: none;
+}
+
+.q-confirm-btn[disabled] {
+  background: #A9BDB1;
+  color: #FFFFFF;
+}
+
+.q-item {
+  padding: 20rpx 0;
+  border-top: 1rpx solid #F0F3F1;
+}
+
+.q-item:first-child {
+  margin-top: 12rpx;
+}
+
+.q-head {
+  display: flex;
+  align-items: flex-start;
+}
+
+.q-index {
+  flex: 0 0 38rpx;
+  height: 34rpx;
+  margin-top: 2rpx;
+  border-radius: 10rpx;
+  background: #EEF4F0;
+  color: #5E7A6A;
+  font-size: 20rpx;
+  line-height: 34rpx;
+  text-align: center;
+}
+
+.q-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0 14rpx;
+}
+
+.q-text {
+  font-size: 26rpx;
+  line-height: 1.5;
+  color: #263B31;
+}
+
+.q-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10rpx;
+  margin-top: 10rpx;
+}
+
+.q-core-tag {
+  padding: 3rpx 12rpx;
+  border-radius: 999rpx;
+  background: #1F4E3D;
+  color: #FFFFFF;
+  font-size: 19rpx;
+  line-height: 1.5;
+}
+
+.q-cite-tag {
+  padding: 3rpx 12rpx;
+  border-radius: 999rpx;
+  background: #E9EEF8;
+  color: #4A5E83;
+  font-size: 19rpx;
+  line-height: 1.5;
+}
+
+.q-waiting {
+  font-size: 19rpx;
+  color: #9AA69F;
+}
+
+.q-result {
+  flex-shrink: 0;
+  margin-top: 2rpx;
+  padding: 5rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  font-weight: 600;
+}
+
+.q-result.hit {
+  background: #E1EFE7;
+  color: #1F4E3D;
+}
+
+.q-result.miss {
+  background: #F3F0EA;
+  color: #8B9992;
+}
+
+.q-result.idle {
+  background: #F3F4F3;
+  color: #A1ADA6;
+  font-weight: 400;
+}
+
+.q-arrow {
+  flex: 0 0 26rpx;
+  margin-top: 2rpx;
+  color: #A1ADA6;
+  font-size: 30rpx;
+  line-height: 34rpx;
+  text-align: right;
+  transition: transform 0.2s ease;
+}
+
+.q-arrow.open {
+  transform: rotate(90deg);
+}
+
+.q-detail {
+  margin: 16rpx 0 4rpx 52rpx;
+  padding: 8rpx 18rpx;
+  border-radius: 18rpx;
+  background: #FAFBF9;
+}
+
+.q-answer {
+  padding: 16rpx 0;
+  border-top: 1rpx solid #EDF2EF;
+}
+
+.q-answer:first-child {
+  border-top: none;
+}
+
+.q-ans-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.q-ans-platform {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: #263B31;
+}
+
+.q-ans-status {
+  font-size: 20rpx;
+  color: #9AA69F;
+}
+
+.q-ans-status.hit {
+  color: #1F4E3D;
+  font-weight: 600;
+}
+
+.q-ans-status.error {
+  color: #B4533A;
+}
+
+.q-ans-excerpt {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.55;
+  color: #5F6E66;
+}
+
+.q-ans-error {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  line-height: 1.5;
+  color: #B4533A;
+}
+
+.q-ans-empty {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: #A1ADA6;
+}

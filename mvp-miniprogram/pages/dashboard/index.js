@@ -47,11 +47,12 @@ Page({
     running: false,
     runProgressText: '',
     lastRunLabel: '',
+    questionMeta: '',
+    coreQuestionCount: 0,
     questions: [],
     metrics: EMPTY_METRICS,
     platforms: [],
     trend: [],
-    skeletonRows: [1, 2, 3],
     chartLines: [1, 2, 3, 4],
     advicePlaceholders: [
       { key: 'advice_1', titleWidth: 58, bodyWidth: 84 },
@@ -123,11 +124,9 @@ Page({
     const running = status === 'running' || !!(source.run && source.run.status === 'running');
     const lastRunLabel = formatDateLabel(source.lastRunAt);
     const metricsSource = source.metrics || {};
-    const expanded = this._expanded || {};
     const questions = (Array.isArray(source.questions) ? source.questions : []).map((item) => ({
       ...item,
-      key: item.id,
-      expanded: expanded[item.id] === true
+      key: item.id || item.key
     }));
     const trend = (Array.isArray(source.trend) ? source.trend : []).map((item) => ({
       ...item,
@@ -170,6 +169,21 @@ Page({
     }
     const run = source.run || {};
     const runProgressText = running ? `${run.completedCalls || 0}/${run.totalCalls || 0}` : '';
+    let questionMeta = '';
+    if (this.data.generating) {
+      questionMeta = '生成中';
+    } else if (this.data.generateError) {
+      questionMeta = '生成失败，点击重试';
+    } else if (status === 'pending_confirmation' || status === 'empty') {
+      questionMeta = `${questions.length} 个 · 待确认`;
+    } else if (running) {
+      questionMeta = `${questions.length} 个 · 监测中${runProgressText ? ' ' + runProgressText : ''}`;
+    } else if (status === 'failed') {
+      questionMeta = `${questions.length} 个 · 监测失败`;
+    } else {
+      questionMeta = `${questions.length} 个 · ${lastRunLabel ? lastRunLabel + ' 采样' : '待监测'}`;
+    }
+    const coreQuestionCount = questions.filter((item) => item.isCore === true).length;
     const sectionRange = lastRunLabel ? `${lastRunLabel} 更新` : '待首轮监测';
     const billing = source.billing || this.data.billing || null;
     const visBilling = (billing && billing.visibility) || {};
@@ -187,6 +201,8 @@ Page({
       running,
       runProgressText,
       lastRunLabel,
+      questionMeta,
+      coreQuestionCount,
       questions,
       metrics,
       platforms,
@@ -224,89 +240,21 @@ Page({
   async generateQuestions() {
     if (this._generating) return;
     this._generating = true;
-    this.setData({ generating: true, generateError: false, statusText: '生成中', statusValue: '生成问题' });
+    this.setData({ generating: true, generateError: false, statusText: '生成中', statusValue: '生成问题', questionMeta: '生成中' });
     try {
       const result = await api.generateAiVisibilityQuestions();
       this.setData({ generating: false });
       this.applyOverview(result);
     } catch (error) {
-      this.setData({ generating: false, generateError: true, statusText: '生成失败', statusValue: '待重试' });
+      this.setData({ generating: false, generateError: true, statusText: '生成失败', statusValue: '待重试', questionMeta: '生成失败，点击重试' });
       wx.showToast({ title: (error && error.message) || '问题生成失败，请重试', icon: 'none' });
     } finally {
       this._generating = false;
     }
   },
 
-  onQuestionInput(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    const value = event.detail.value;
-    if (!Number.isInteger(index) || index < 0 || index >= this.data.questions.length) return;
-    this.setData({ [`questions[${index}].text`]: value });
-  },
-
-  toggleCore(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    if (!Number.isInteger(index) || index < 0 || index >= this.data.questions.length) return;
-    if (this.data.status === 'pending_confirmation' || this.data.status === 'empty') {
-      const next = !this.data.questions[index].isCore;
-      this.setData({ [`questions[${index}].isCore`]: next });
-    }
-  },
-
-  removeQuestion(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    if (!Number.isInteger(index) || index < 0 || index >= this.data.questions.length) return;
-    const questions = this.data.questions.slice();
-    questions.splice(index, 1);
-    this.setData({ questions });
-  },
-
-  addQuestion() {
-    const questions = this.data.questions.slice();
-    if (questions.length >= 20) {
-      wx.showToast({ title: '最多 20 个问题', icon: 'none' });
-      return;
-    }
-    questions.push({
-      key: `new_${Date.now()}`,
-      text: '',
-      category: 'custom',
-      categoryLabel: '其他',
-      isCore: false
-    });
-    this.setData({ questions });
-  },
-
-  async confirmQuestions() {
-    if (this.data.confirming) return;
-    const questions = (this.data.questions || []).map((item) => ({
-      text: String(item.text || '').trim(),
-      category: item.category || 'service',
-      isCore: item.isCore === true
-    }));
-    if (!questions.length) {
-      wx.showToast({ title: '请至少保留一个问题', icon: 'none' });
-      return;
-    }
-    if (questions.some((item) => !item.text || item.text.length < 4)) {
-      wx.showToast({ title: '问题需填写完整', icon: 'none' });
-      return;
-    }
-    if (questions.filter((item) => item.isCore).length < 2) {
-      wx.showToast({ title: '至少保留 2 个特色问题', icon: 'none' });
-      return;
-    }
-    this.setData({ confirming: true });
-    try {
-      await api.confirmAiVisibilityQuestions(questions);
-      wx.showToast({ title: '已开始首轮监测', icon: 'none' });
-      this.setData({ confirming: false });
-      await this.loadOverview(false);
-    } catch (error) {
-      this.setData({ confirming: false });
-      if (await this.handleBillingError(error)) return;
-      wx.showToast({ title: (error && error.message) || '操作失败，请重试', icon: 'none' });
-    }
+  goQuestions() {
+    wx.navigateTo({ url: '/pages/questions/index' });
   },
 
   async startRun() {
@@ -358,18 +306,5 @@ Page({
         if (res.confirm) wx.navigateTo({ url: '/pages/subscribe/index' });
       }
     });
-  },
-
-  toggleQuestion(event) {
-    const id = event.currentTarget.dataset.id;
-    if (!id) return;
-    const questions = (this.data.questions || []).map((item) => ({
-      ...item,
-      expanded: item.id === id ? !item.expanded : item.expanded
-    }));
-    this._expanded = this._expanded || {};
-    const target = questions.find((item) => item.id === id);
-    if (target) this._expanded[id] = !!target.expanded;
-    this.setData({ questions });
   }
 });

@@ -1,0 +1,76 @@
+<view class="page">
+  <view class="q-hero">
+    <view class="q-eyebrow">辙见 · AI 可见度</view>
+    <view class="q-title">监测问题</view>
+    <view class="q-sub" wx:if="{{!loading && !loadError}}">{{questions.length}} 个问题 · {{statusText}}</view>
+  </view>
+
+  <view class="card state-card" wx:if="{{loading}}">
+    <view class="state-text">加载中…</view>
+  </view>
+
+  <view class="card state-card" wx:elif="{{loadError}}">
+    <view class="state-text">{{loadError}}</view>
+    <view class="state-btn" bindtap="loadQuestions">重新加载</view>
+  </view>
+
+  <view class="card panel" wx:else>
+    <view class="panel-head">
+      <text class="panel-title">问题列表</text>
+      <text class="panel-meta">{{questionMeta}}</text>
+    </view>
+
+    <block wx:if="{{status === 'pending_confirmation' || status === 'empty' || generating}}">
+      <view class="q-skeleton" wx:if="{{generating}}">
+        <view class="question-item" wx:for="{{skeletonRows}}" wx:key="*this">
+          <view class="question-bar" style="width: {{index == 1 ? '62%' : '80%'}};"></view>
+          <view class="question-status">生成中</view>
+        </view>
+      </view>
+      <view class="q-empty-action" wx:elif="{{status === 'empty' && !questions.length}}" bindtap="generateQuestions">{{generateError ? '重新生成问题' : '生成监测问题'}}</view>
+      <block wx:else>
+        <view class="q-edit-item" wx:for="{{questions}}" wx:key="key">
+          <view class="q-edit-head">
+            <text class="q-cat q-cat-{{item.category}}">{{item.categoryLabel}}</text>
+            <view class="q-core-toggle {{item.isCore ? 'active' : ''}}" data-index="{{index}}" catchtap="toggleCore">特色</view>
+            <view class="q-remove" data-index="{{index}}" catchtap="removeQuestion">×</view>
+          </view>
+          <input class="q-input" value="{{item.text}}" data-index="{{index}}" bindinput="onQuestionInput" maxlength="60" placeholder="" />
+        </view>
+        <view class="q-add" wx:if="{{questions.length < 20}}" bindtap="addQuestion">+ 添加问题</view>
+        <button class="q-confirm-btn" loading="{{confirming}}" disabled="{{confirming}}" bindtap="confirmQuestions">确认并开始监测</button>
+      </block>
+    </block>
+
+    <block wx:else>
+      <view class="q-item" wx:for="{{questions}}" wx:key="key" data-id="{{item.id}}" bindtap="toggleQuestion">
+        <view class="q-head">
+          <view class="q-index">{{index + 1}}</view>
+          <view class="q-main">
+            <view class="q-text">{{item.text}}</view>
+            <view class="q-tags">
+              <text class="q-cat q-cat-{{item.category}}">{{item.categoryLabel}}</text>
+              <text class="q-core-tag" wx:if="{{item.isCore}}">特色</text>
+              <text class="q-cite-tag" wx:if="{{item.citedCount > 0}}">引用 {{item.citedCount}}</text>
+              <text class="q-waiting" wx:if="{{running && !item.total}}">监测中</text>
+            </view>
+          </view>
+          <view class="q-result {{item.mentionedCount > 0 ? 'hit' : (item.total ? 'miss' : 'idle')}}">{{item.hitText}}</view>
+          <view class="q-arrow {{item.expanded ? 'open' : ''}}">›</view>
+        </view>
+        <view class="q-detail" wx:if="{{item.expanded}}">
+          <view class="q-answer" wx:for="{{item.answers}}" wx:for-item="ans" wx:for-index="ansIndex" wx:key="platform">
+            <view class="q-ans-head">
+              <text class="q-ans-platform">{{ans.platformName}}</text>
+              <text class="q-ans-status {{ans.mentioned ? 'hit' : (ans.error ? 'error' : '')}}">{{ans.statusText}}</text>
+            </view>
+            <view class="q-ans-excerpt" wx:if="{{ans.excerpt}}">{{ans.excerpt}}</view>
+            <view class="q-ans-error" wx:if="{{ans.error}}">{{ans.error}}</view>
+            <view class="q-ans-empty" wx:if="{{!ans.excerpt && !ans.error}}">—</view>
+          </view>
+        </view>
+      </view>
+      <view class="q-retry-main" wx:if="{{status === 'failed'}}" bindtap="startRun">重新监测</view>
+    </block>
+  </view>
+</view>

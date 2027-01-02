@@ -6,6 +6,7 @@
     "pages/customer-detail/index",
     "pages/result/index",
     "pages/dashboard/index",
+    "pages/questions/index",
     "pages/subscribe/index",
     "pages/company/index",
     "pages/bind/index",
